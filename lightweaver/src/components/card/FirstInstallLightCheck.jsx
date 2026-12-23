@@ -19,7 +19,6 @@ const COLOUR_ROWS = Object.freeze([
   ['red', 'green', 'blue'], ['green', 'red', 'blue'], ['blue', 'red', 'green'],
   ['red', 'blue', 'green'], ['green', 'blue', 'red'], ['blue', 'green', 'red'],
 ]);
-const WAIT_EXIT_MS = 5000;
 
 // The question's picture: a short strip, with the lights to look at marked.
 function CheckStrip({ look = [], purpleLast = false, rows = 1, testId }) {
@@ -50,7 +49,6 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
   const [step, setStep] = useState('colour');
   const [colourFix, setColourFix] = useState(null);
   const [lit, setLit] = useState({ sent: 0, failing: false, reason: '' });
-  const [slow, setSlow] = useState(false);
   const connection = useMemo(() => ({ host, transport, cardId, bootId }), [host, transport, cardId, bootId]);
   const frameRef = useRef(null);
   const streamRef = useRef(null);
@@ -124,11 +122,6 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
 
   // Nothing to answer until the strip shows what the question is about.
   const waiting = lit.connection !== connection || lit.frame !== frame || !lit.sent || lit.failing;
-  useEffect(() => {
-    if (!waiting) { setSlow(false); return undefined; }
-    const timer = setTimeout(() => setSlow(true), WAIT_EXIT_MS);
-    return () => clearTimeout(timer);
-  }, [waiting]);
 
   const answerColour = row => {
     const verdict = colourRowVerdict(row, savedOrder);
@@ -208,7 +201,9 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
           {lit.failing ? 'Waiting for the card to take the lights. It may still be restarting.' : 'Waiting for the card to light up.'}
         </p>
       )}
-      {waiting && slow && frame && onClose && (
+      {/* A delivered frame is not a visual check. Leave without claiming
+          colours or strip lengths even when the card is responding. */}
+      {(step === 'colour' || step === 'ends') && onClose && (
         <button type="button" className="btn btn-ghost" data-testid="first-install-check-close" onClick={onClose}>Return to Card</button>
       )}
     </section>

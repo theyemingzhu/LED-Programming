@@ -590,6 +590,37 @@ test('passwordless readiness fails closed until D1 migration and an approved own
   assert.deepEqual(await (await f.request('methods')).json(), { enabled: false, google: false, email: false });
 });
 
+test('a temporary owner lookup failure does not hide sign-in options or skip the active owner check', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  let reads = 0;
+  let outcome = 'recover';
+  f.env.PROJECTS_DB = {
+    prepare(sql) {
+      const query = f.db.prepare(sql);
+      if (!sql.includes('FROM account_sign_in_emails AS e JOIN accounts')) return query;
+      return { async first() {
+        reads++;
+        if (outcome === 'absent') return null;
+        if (outcome === 'down' || reads === 1) throw new Error('Temporary read failure');
+        return query.first();
+      } };
+    },
+  };
+  const methods = async () => (await f.request('methods')).json();
+  assert.deepEqual(await methods(), { enabled: true, google: true, email: true });
+  assert.equal(reads, 2);
+  outcome = 'down';
+  reads = 0;
+  assert.deepEqual(await methods(), { enabled: true, google: false, email: false });
+  assert.equal(reads, 2);
+  outcome = 'absent';
+  reads = 0;
+  assert.deepEqual(await methods(), { enabled: true, google: false, email: false });
+  assert.equal(reads, 1);
+  assert.equal(f.mail.length, 0);
+});
+
 test('only an owner can invite buyers by email, and a buyer can open only the artwork assigned to their account', async t => {
   const f = await fixture(t);
   await f.migrateAndLink();
@@ -915,13 +946,15 @@ async function shareFixture(t, { mandala = false } = {}) {
   return { f, owner, official, share, token };
 }
 
-async function googleVisitor(f, { email, subject, share, hd, addFrom, verified = true, onStart, options = {} }) {
+async function googleVisitor(f, { email, subject, share, hd, addFrom, verified = true, onStart, options = {}, accessFrom }) {
   const keys = await generateKeyPair('RS256', { extractable: true });
   const jwk = { ...await exportJWK(keys.publicKey), kid: 'tests' };
   const googleJwks = createLocalJWKSet({ keys: [jwk] });
   const started = addFrom
     ? await f.request('google/start?add=1', { headers: { cookie: addFrom } })
-    : await f.request(`google/start${share ? `?share=${share}` : ''}`);
+    : accessFrom !== undefined
+      ? await f.request('google/start?access=1', { headers: { cookie: accessFrom, 'sec-fetch-site': 'same-origin' } })
+      : await f.request(`google/start${share ? `?share=${share}` : ''}`);
   assert.equal(started.status, 302);
   onStart?.(started);
   const authorization = new URL(started.headers.get('location'));
@@ -1290,6 +1323,383 @@ test('worker application stays optional during a staged queue migration', async 
   assert.equal(status.status, 200);
   assert.deepEqual(await status.json(), { canRequest: false });
   assert.equal(await accountCount(f), 1);
+});
+
+async function linkFixture(t) {
+  const f = await accessFixture(t);
+  for (const name of ['0019_studio_admin', '0020_studio_access_links']) {
+    const sql = await readFile(new URL(`../../../migrations/${name}.sql`, import.meta.url), 'utf8');
+    for (const statement of sql.split(';').map(value => value.trim()).filter(Boolean)) await f.db.prepare(statement).run();
+  }
+  const manage = (body, suffix = '', cookie = f.ownerCookie, headers = {}, options = {}) =>
+    f.library('access-links' + suffix, cookie, body, body ? 'POST' : 'GET', { now: f.now, ...options },
+      { 'sec-fetch-site': 'same-origin', ...expected('founder'), ...headers });
+  const links = async () => (await (await manage()).json()).links;
+  async function issue() {
+    const response = await manage({});
+    assert.equal(response.status, 201);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const issued = await response.json();
+    assert.match(issued.token, /^[A-Za-z0-9_-]{43}$/);
+    assert.match(issued.link.id, /^[a-f0-9-]{36}$/);
+    assert.equal(Date.parse(issued.link.expiresAt) - Date.parse(issued.link.createdAt), DAY);
+    return issued;
+  }
+  function visitor(cookie = '', username = '-') {
+    const jar = new Map(cookie ? cookie.split('; ').map(value => value.split('=')) : []);
+    const cookies = () => [...jar].map(([key, value]) => key + '=' + value).join('; ');
+    function apply(response) {
+      for (const value of response.headers.getSetCookie()) {
+        const [key, token] = value.split(';')[0].split('=');
+        if (token) jar.set(key, token);
+        else jar.delete(key);
+      }
+      return response;
+    }
+    const session = () => f.request('session', { headers: { cookie: cookies() } });
+    async function google(claims = {}) {
+      const response = apply(await googleVisitor(f, { ...APPLICANT, ...claims, accessFrom: cookies(), onStart: apply }));
+      const state = await session();
+      if (state.ok) username = (await state.json()).session.username;
+      return response.headers.get('location');
+    }
+    async function mandala(claims = {}) {
+      f.env.STUDIO_MANDALA_SIGN_IN_ENABLED = 'true';
+      const start = apply(await f.request('google/start?access=1', {
+        headers: { cookie: cookies(), 'sec-fetch-site': 'same-origin' },
+      }));
+      const state = new URL(start.headers.get('location')).searchParams.get('state');
+      const response = apply(await f.request('mandala/callback?code=grant&state=' + state, {
+        headers: { cookie: '__Host-lightweaver_oauth=' + jar.get('__Host-lightweaver_oauth') },
+        options: { providerFetch: async () => Response.json({
+          subject: 'mandala-applicant', email: APPLICANT.email, email_verified: true,
+          google_subject: APPLICANT.subject, ...claims,
+        }) },
+      }));
+      const status = await session();
+      if (status.ok) username = (await status.json()).session.username;
+      return response.headers.get('location');
+    }
+    const call = (body, suffix, options) => f.request('access-link' + suffix, {
+      headers: { cookie: cookies(), ...expected(username) }, body, ...options,
+    });
+    const preview = (token, options) => call({ token }, '', options);
+    const accept = (token, offerId, options) => call({ token, offerId }, '/accept', options);
+    return { google, mandala, apply, cookies, preview, accept, session };
+  }
+  return { ...f, manage, links, issue, visitor };
+}
+
+test('one-use Admin link requires a verified recipient, exact confirmation, and one atomic winner', async t => {
+  const f = await linkFixture(t);
+  const { token, link } = await f.issue();
+  assert.deepEqual(await f.links(), [link]);
+  assert.equal(JSON.stringify(await f.db.prepare('SELECT * FROM studio_access_links').all()).includes(token), false);
+  const a = f.visitor();
+  const b = f.visitor();
+  assert.deepEqual(await (await a.preview(token)).json(), { available: true, recipient: null, reason: 'verify_google' });
+  await failure(await a.accept(token, crypto.randomUUID()), 409, 'account_changed');
+  await failure(await a.preview(token, { sameOrigin: false }), 403, 'invalid_origin');
+  await failure(await f.request('google/start?access=1', { headers: { 'sec-fetch-site': 'cross-site' } }), 403, 'invalid_origin');
+  await failure(await f.request('access-link'), 405, 'method_not_allowed');
+  assert.equal(await a.google(), '/?lwSignIn=not-approved&studio-access=1');
+  assert.equal(await b.google({ email: 'second@example.test', subject: 'second-google' }), '/?lwSignIn=not-approved&studio-access=1');
+  const first = (await (await a.preview(token)).json()).recipient;
+  const second = (await (await b.preview(token)).json()).recipient;
+  assert.equal(first.email, APPLICANT.email);
+  assert.equal(second.email, 'second@example.test');
+  assert.deepEqual(Object.keys(first).sort(), ['email', 'offerId']);
+  assert.notEqual(first.offerId, second.offerId);
+  await failure(await a.accept(token, second.offerId), 409, 'account_changed');
+  await failure(await a.accept(token, first.offerId, { sameOrigin: false }), 403, 'invalid_origin');
+  await failure(await a.accept(token, first.offerId, { body: { token, offerId: first.offerId, role: 'owner' } }), 400, 'invalid_request');
+  await failure(await a.accept(token, first.offerId, { body: { token, offerId: first.offerId, email: second.email } }), 400, 'invalid_request');
+  assert.equal(await accountCount(f), 1);
+  assert.deepEqual(await f.links(), [link]);
+  const results = await Promise.all([a.accept(token, first.offerId), b.accept(token, second.offerId)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const winner = results[0].ok ? 0 : 1;
+  const browser = [a, b][winner];
+  const { accepted, session } = await browser.apply(results[winner]).json();
+  assert.equal(accepted, true);
+  assert.equal(session.role, 'worker');
+  assert.equal(session.studioAdmin, true);
+  assert.equal(session.mustChangePassword, false);
+  assert.deepEqual((await (await browser.session()).json()).session, session);
+  assert.equal(await accountCount(f), 2);
+  assert.deepEqual(await f.links(), [{ ...link, claimedAt: new Date(f.now()).toISOString(), email: [first, second][winner].email }]);
+  const unused = [b, a][winner];
+  await failure(await unused.preview(token), 409, 'access_link_unavailable');
+  await failure(await unused.accept(token, [second, first][winner].offerId), 409, 'access_link_unavailable');
+  assert.equal((await unused.session()).status, 401);
+  assert.equal(f.mail.length, 0);
+});
+
+test('one-use Admin link promotes a fresh active Worker and retires every older session', async t => {
+  const f = await linkFixture(t);
+  const row = await f.accountStore.createPasswordlessAccount({
+    email: APPLICANT.email, displayName: 'Original worker', role: 'worker',
+  });
+  const first = await f.session(row.id, APPLICANT.email);
+  const other = await f.session(row.id, APPLICANT.email);
+  const { token } = await f.issue();
+  const worker = f.visitor(first, row.username);
+  assert.equal((await (await worker.preview(token)).json()).recipient, null);
+  assert.equal(await worker.google(), '/?lwSignIn=success&studio-access=1');
+  const { recipient } = await (await worker.preview(token)).json();
+  assert.equal(recipient.email, APPLICANT.email);
+  const success = worker.apply(await worker.accept(token, recipient.offerId));
+  const { session } = await success.json();
+  assert.equal(session.username, row.username);
+  assert.equal(session.studioAdmin, true);
+  assert.equal(session.role, 'worker');
+  assert.deepEqual((await (await worker.session()).json()).session, session);
+  for (const cookie of [first, other]) await failure(await f.request('session', { headers: { cookie } }), 401, 'unauthenticated');
+  assert.equal(await accountCount(f), 2);
+  await failure(await f.manage({}, '', worker.cookies(), expected(row.username)), 403, 'forbidden');
+});
+
+test('one-use Admin link rejects non-Owners, stale account headers, cancellation, expiry and issuer revocation', async t => {
+  const f = await linkFixture(t);
+  await failure(await f.manage({}, '', ''), 401, 'unauthenticated');
+  await failure(await f.manage({ role: 'owner' }), 400, 'invalid_request');
+  await failure(await f.manage({}, '', f.ownerCookie, expected('another-account')), 409, 'account_changed');
+  await failure(await f.manage({}, '', f.ownerCookie, { 'sec-fetch-site': 'cross-site' }), 403, 'invalid_origin');
+  await failure(await f.manage(undefined, '', f.ownerCookie, { 'sec-fetch-site': 'cross-site' }), 403, 'invalid_origin');
+  const cancelled = await f.issue();
+  const cancel = '/' + cancelled.link.id + '/cancel';
+  for (const role of ['worker', 'admin', 'customer']) {
+    const email = role + '@example.test';
+    const account = await f.accountStore.createPasswordlessAccount({ email, role, displayName: role });
+    const cookie = await f.session(account.id, email);
+    for (const [body, path] of [[undefined, ''], [{}, ''], [{}, cancel]]) {
+      await failure(await f.manage(body, path, cookie, expected(account.username)), 403, 'forbidden');
+    }
+  }
+  const browser = f.visitor();
+  await browser.google();
+  const { recipient } = await (await browser.preview(cancelled.token)).json();
+  assert.deepEqual(await (await f.manage({}, cancel)).json(), { cancelled: true });
+  await failure(await f.manage({}, cancel), 409, 'access_link_unavailable');
+  await failure(await browser.accept(cancelled.token, recipient.offerId), 409, 'access_link_unavailable');
+  const active = [];
+  for (let i = 0; i < 10; i++) active.push(await f.issue());
+  await failure(await f.manage({}), 409, 'access_link_limit');
+  assert.equal((await f.links()).length, 10);
+  f.advance(DAY);
+  await failure(await browser.preview(active[0].token), 409, 'access_link_unavailable');
+  assert.deepEqual(await f.links(), []);
+  const expiring = await f.issue();
+  await browser.mandala();
+  const { recipient: offer } = await (await browser.preview(expiring.token)).json();
+  for (const change of ["role = 'worker'", "status = 'disabled'", 'session_generation = session_generation + 1']) {
+    await f.db.prepare('UPDATE accounts SET ' + change + ' WHERE id = ?').bind(f.owner.id).run();
+    await failure(await browser.accept(expiring.token, offer.offerId), 409, 'access_link_unavailable');
+    await f.db.prepare("UPDATE accounts SET status = 'active', role = 'owner' WHERE id = ?").bind(f.owner.id).run();
+  }
+  assert.equal(await accountCount(f), 4);
+});
+
+test('one-use Admin link accepts a verified pending Google applicant without a second pending account', async t => {
+  const f = await linkFixture(t);
+  const proof = { subject: 'mandala-applicant', google_subject: APPLICANT.subject };
+  const applicant = await f.application(f.mandala(proof));
+  assert.equal((await f.submit(applicant.cookie, applicant.offerId)).status, 200);
+  const [{ id }] = (await (await f.review()).json()).requests;
+  const { token } = await f.issue();
+  const guest = f.visitor();
+  assert.equal(await guest.mandala(), '/?lwSignIn=worker-pending&studio-access=1');
+  const { recipient } = await (await guest.preview(token)).json();
+  assert.equal(recipient.email, APPLICANT.email);
+  assert.equal((await (await f.review()).json()).requests[0].id, id);
+  const result = await guest.apply(await guest.accept(token, recipient.offerId)).json();
+  assert.equal(result.session.studioAdmin, true);
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  await failure(await f.review('/' + id + '/approve', {}), 409, 'access_request_unavailable');
+  assert.equal(await accountCount(f), 2);
+  const second = await f.issue();
+  const { reason } = await (await guest.preview(second.token, {
+    headers: { cookie: guest.cookies(), ...expected(result.session.username) },
+  })).json();
+  assert.equal(reason, 'not_eligible');
+  f.advance(7 * DAY);
+  assert.deepEqual(await f.links(), []);
+});
+
+test('one-use Admin link refuses unverified, expired and conflicting identities, stale tabs and account races', async t => {
+  const f = await linkFixture(t);
+  const { token, link } = await f.issue();
+  const guest = f.visitor();
+  assert.equal(await guest.google({ verified: false }), '/?lwSignIn=error&studio-access=1');
+  assert.equal((await (await guest.preview(token)).json()).recipient, null);
+  await guest.mandala({ email_verified: false });
+  assert.equal((await (await guest.preview(token)).json()).recipient, null);
+  await guest.mandala({ google_subject: null });
+  assert.equal((await (await guest.preview(token)).json()).recipient, null);
+  await guest.mandala();
+  const first = (await (await guest.preview(token)).json()).recipient;
+  await guest.mandala();
+  await failure(await guest.accept(token, first.offerId), 409, 'account_changed');
+  const second = (await (await guest.preview(token)).json()).recipient;
+  await failure(await guest.accept(token, second.offerId, { headers: { cookie: guest.cookies() } }), 409, 'account_changed');
+  f.advance(600_000);
+  await failure(await guest.accept(token, second.offerId), 409, 'account_changed');
+  await guest.mandala();
+  const third = (await (await guest.preview(token)).json()).recipient;
+  const customer = await f.accountStore.createPasswordlessAccount({
+    email: APPLICANT.email, displayName: 'An art owner', role: 'customer',
+  });
+  await failure(await guest.accept(token, third.offerId), 403, 'ineligible_account');
+  const customerBrowser = f.visitor();
+  await customerBrowser.mandala();
+  assert.equal((await (await customerBrowser.preview(token)).json()).reason, 'not_eligible');
+  assert.equal((await f.accountStore.getAccount(customer.id)).role, 'customer');
+  await f.accountStore.setAccountStatus({ id: customer.id, status: 'disabled' });
+  await guest.mandala();
+  assert.equal((await (await guest.preview(token)).json()).recipient, null);
+  await guest.mandala({ email: 'new-address@example.test' });
+  assert.equal((await (await guest.preview(token)).json()).recipient, null);
+  assert.deepEqual(await f.links(), [link]);
+  assert.equal(await accountCount(f), 2);
+});
+
+test('one-use Admin link preserves staff checks at acceptance and on future sessions', async t => {
+  const f = await linkFixture(t);
+  f.staff.ask = async email => email === APPLICANT.email ? 'worker' : null;
+  const { token, link } = await f.issue();
+  const staff = f.visitor();
+  assert.equal(await staff.google(), '/?lwSignIn=success&studio-access=1');
+  const { recipient } = await (await staff.preview(token)).json();
+  assert.equal(recipient.email, APPLICANT.email);
+  f.staff.ask = async () => null;
+  await failure(await staff.accept(token, recipient.offerId), 409, 'account_changed');
+  assert.deepEqual(await f.links(), [link]);
+  f.staff.ask = async () => 'worker';
+  const { session } = await staff.apply(await staff.accept(token, recipient.offerId)).json();
+  assert.equal(session.studioAdmin, true);
+  assert.equal((await staff.session()).status, 200);
+  f.staff.ask = async () => null;
+  assert.equal((await staff.session()).status, 401);
+  const again = f.visitor();
+  assert.equal(await again.google(), '/?lwSignIn=error&studio-access=1');
+  assert.equal((await again.session()).status, 401);
+});
+
+test('one-use Admin link rechecks a staff-backed Owner and rejects an unlinked issuer', async t => {
+  const f = await linkFixture(t);
+  const owner = await f.accountStore.createPasswordlessAccount({
+    email: 'promoted@example.test', displayName: 'Promoted', role: 'owner',
+  });
+  await f.db.prepare('UPDATE accounts SET staff_list_email = ? WHERE id = ?').bind(owner.email, owner.id).run();
+  f.staff.ask = async email => email === owner.email ? 'worker' : null;
+  const cookie = await f.session(owner.id, owner.email);
+  const created = await f.manage({}, '', cookie, expected(owner.username));
+  assert.equal(created.status, 201);
+  const { token } = await created.json();
+  const browser = f.visitor();
+  await browser.google();
+  const { recipient } = await (await browser.preview(token)).json();
+  assert.equal(recipient.email, APPLICANT.email);
+  f.staff.ask = async () => null;
+  await failure(await browser.accept(token, recipient.offerId), 409, 'access_link_unavailable');
+  f.staff.ask = async () => { throw new Error('registry unavailable'); };
+  await failure(await browser.accept(token, recipient.offerId), 409, 'access_link_unavailable');
+  f.staff.ask = async () => 'worker';
+  await f.db.prepare('DELETE FROM account_sign_in_emails WHERE account_id = ?').bind(owner.id).run();
+  await failure(await browser.accept(token, recipient.offerId), 409, 'access_link_unavailable');
+  assert.equal(await accountCount(f), 2);
+});
+
+test('one-use Admin link leaves the current identity alone and rechecks a competing role change during claim', async t => {
+  const f = await linkFixture(t);
+  const { token, link } = await f.issue();
+  const worker = await f.accountStore.createPasswordlessAccount({
+    email: APPLICANT.email, displayName: 'Current worker', role: 'worker',
+  });
+  const cookie = await f.session(worker.id, worker.email);
+  const browser = f.visitor(cookie, worker.username);
+  await browser.google({ email: 'someone-else@example.test', subject: 'someone-else' });
+  assert.equal((await (await browser.session()).json()).session.username, worker.username);
+  assert.equal((await (await browser.preview(token)).json()).recipient, null);
+  await browser.google();
+  const { recipient } = await (await browser.preview(token)).json();
+  const attempt = await browser.accept(token, recipient.offerId, { options: {
+    accountStore: {
+      ...f.accountStore,
+      async authenticateSession(value, options) {
+        const active = await f.accountStore.authenticateSession(value, options);
+        await f.accountStore.setAccountRole({ id: worker.id, role: 'owner' });
+        return active;
+      },
+    },
+  } });
+  await failure(attempt, 409, 'access_link_unavailable');
+  assert.equal((await f.accountStore.getAccount(worker.id)).role, 'owner');
+  assert.deepEqual(await f.links(), [link]);
+});
+
+test('one-use Admin link rolls back a failed grant and reports a committed grant even if sign-in fails', async t => {
+  const f = await linkFixture(t);
+  const { token, link } = await f.issue();
+  const browser = f.visitor();
+  await browser.google();
+  const { recipient } = await (await browser.preview(token)).json();
+  await f.db.prepare(`
+    CREATE TRIGGER fail_test_binding BEFORE INSERT ON account_sign_in_emails
+    BEGIN SELECT RAISE(ABORT, 'fixture binding failed'); END
+  `).run();
+  await failure(await browser.accept(token, recipient.offerId), 500, 'internal_error');
+  assert.equal(await accountCount(f), 1);
+  assert.deepEqual(await f.links(), [link]);
+  await f.db.prepare('DROP TRIGGER fail_test_binding').run();
+  const accepted = await browser.accept(token, recipient.offerId, { options: {
+    accountStore: { ...f.accountStore, async createSession() { throw new Error('fixture login failed'); } },
+  } });
+  assert.deepEqual(await accepted.json(), { accepted: true, session: null });
+  await failure(await browser.accept(token, recipient.offerId), 409, 'access_link_unavailable');
+  assert.equal(await accountCount(f), 2);
+  const later = await googleVisitor(f, APPLICANT);
+  const active = await f.request('session', { headers: { cookie: cookieFrom(later) } });
+  assert.equal((await active.json()).session.studioAdmin, true);
+});
+
+test('one-use Admin link cancellation is distinct from ordinary sign-in and cannot be replayed', async t => {
+  const f = await linkFixture(t);
+  const { token, link } = await f.issue();
+  f.env.STUDIO_MANDALA_SIGN_IN_ENABLED = 'true';
+  const start = await f.request('google/start?access=1', { headers: { 'sec-fetch-site': 'same-origin' } });
+  const url = new URL(start.headers.get('location'));
+  assert.equal(url.href.includes(token), false);
+  assert.equal(url.searchParams.has('access'), false);
+  const state = url.searchParams.get('state');
+  const cookie = start.headers.getSetCookie()[0].split(';')[0];
+  const canceled = await f.request('mandala/callback?error=access_denied&state=' + state, { headers: { cookie } });
+  assert.equal(canceled.headers.get('location'), '/?lwSignIn=error&studio-access=1');
+  const replay = await f.request('mandala/callback?code=old&state=' + state, {
+    headers: { cookie },
+    options: { providerFetch: async () => Response.json({
+      subject: 'canceled', email: APPLICANT.email, email_verified: true, google_subject: APPLICANT.subject,
+    }) },
+  });
+  assert.equal(replay.headers.get('location'), '/?lwSignIn=error&studio-access=1');
+  const ordinary = await f.mandala({ google_subject: APPLICANT.subject });
+  assert.equal(ordinary.headers.get('location'), '/?lwSignIn=not-approved');
+  assert.deepEqual(await f.links(), [link]);
+});
+
+test('one-use Admin link cannot select a delayed acceptance over a later Google login', async t => {
+  const f = await linkFixture(t);
+  const { token } = await f.issue();
+  const browser = f.visitor();
+  await browser.google();
+  const { recipient } = await (await browser.preview(token)).json();
+  const delayed = await browser.accept(token, recipient.offerId);
+  assert.equal(delayed.status, 200);
+  const current = await googleVisitor(f, { email: EMAIL, subject: 'founder-google', hd: 'example.test' });
+  assert.equal(current.headers.get('location'), '/?lwSignIn=success');
+  browser.apply(current);
+  browser.apply(delayed);
+  assert.equal((await (await browser.session()).json()).session.username, 'founder');
 });
 
 test('a Google sign-in that begins from a valid share link creates a customer account and a private copy', async t => {

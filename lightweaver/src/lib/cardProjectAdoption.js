@@ -74,21 +74,23 @@ import { CARD_READ_RETRY, withCardReadRetry } from './cardPushClient.js';
 import { noteCardLooksReadWhole, noteCardLooksUnreadable } from './cardLookReadState.js';
 
 // L1: the plain words for a card whose look list could not be read whole.
-export const LOOKS_UNREADABLE_MESSAGE = 'Studio could not read every look on this card, so nothing was opened and your open project is unchanged. Check the card has power and is on this Wi-Fi, then try again.';
+export const LOOKS_UNREADABLE_MESSAGE = 'Studio could not read every look on this card, so nothing was opened. Your project is unchanged. Check the card’s power and Wi-Fi, then try again.';
 
 export const SAVE_FAILURE_MESSAGES = Object.freeze({
-  'browser-recovery-failed': 'Studio could not create a browser recovery copy. Your current project is still open; free browser storage and retry.',
-  offline: 'The current online project has not been saved because Studio is offline. Reconnect, then retry.',
-  queued: 'The current online save is still pending. Wait for Saved online, then retry.',
-  conflict: 'The current online project has a save conflict. Resolve it in Preferences before switching.',
-  'stale-session': 'Your session changed before the current project was saved. Sign in again, then retry.',
-  'workspace-changed': 'The current project changed while Studio was saving it. Your edits are still open; retry to save the newest version.',
-  'association-handoff-failed': 'Studio could not establish a safe save destination for this project. Saving is blocked; open another project or retry after browser storage is available.',
+  'browser-recovery-failed': 'Studio couldn’t back up your open project in this browser. Free up browser storage and try again.',
+  'browser-library-failed': 'Studio couldn’t save the open project in this browser. Check browser storage and try again.',
+  'browser-library-mismatch': 'Studio couldn’t confirm which project was saved in this browser. Your project is still open. Check Projects before switching.',
+  offline: 'You’re offline. Your project is still open in Studio. Reconnect to the internet and save it online before switching.',
+  queued: 'Studio is still saving your open project online. Wait for “Saved online”, then try again.',
+  conflict: 'Your edits differ from the online version. In Projects, open Online library to choose which copy to keep.',
+  'stale-session': 'Your sign-in changed before Studio could confirm the save. Check your account and save the open project before switching.',
+  'workspace-changed': 'The open project changed during the save. Your edits are still in Studio. Save them before switching.',
+  'association-handoff-failed': 'Saving is paused because Studio couldn’t confirm where to save this project. Check browser storage and try again, or open another project.',
 });
 
 export function projectSwitchSaveFailureMessage(reason) {
   return SAVE_FAILURE_MESSAGES[reason]
-    || 'Studio could not confirm that the current project was saved. Your current project is still open; retry before switching.';
+    || 'Studio couldn’t confirm the save. Your project is still open. Save it before switching.';
 }
 
 export function resolvedMatchKey(match) {
@@ -621,7 +623,7 @@ async function runResolvedStrategy(deps, {
       flight.pendingProbe.current = null;
     }
   }
-  ui.report({ status: 'loading', message: 'Reading the exact project installed on this card…' });
+  ui.report({ status: 'loading', message: 'Checking which project is on this card…' });
   let replacementCommitted = false;
   let associationHandoffFailed = false;
   let replacementCloudSessionLost = false;
@@ -675,7 +677,7 @@ async function runResolvedStrategy(deps, {
           !deps.isCardLinkConnected(sharedLink)
           || !sameCardResolutionContext(requestContext, contextFrom(sharedLink), { workspace: false })
         ))) {
-        throw new Error('The card or open Studio project changed while resolving. Nothing was replaced.');
+        throw new Error('The card connection or the open project changed during the check. Studio kept your open project.');
       }
     };
     const readExactCardSnapshot = async (expectedEvidence = null, { workspace = true } = {}) => {
@@ -696,10 +698,10 @@ async function runResolvedStrategy(deps, {
         || evidence.cardId !== requestContext.cardId
         || (requestContext.firmwareVersion && evidence.firmwareVersion !== requestContext.firmwareVersion)
         || (requestContext.buildId && evidence.buildId !== requestContext.buildId)) {
-        throw new Error('The exact card is no longer Ready. Nothing was replaced.');
+        throw new Error('Studio can’t confirm this is the same card and firmware. Your project is still open. Reconnect the original card and try again.');
       }
       if (expectedEvidence && !sameCardProjectEvidence(expectedEvidence, evidence)) {
-        throw new Error('The project installed on the card changed while Studio was resolving it. Nothing was replaced.');
+        throw new Error('The project on the card changed during the check. Studio kept your open project.');
       }
       assertContextCurrent({ workspace });
       return evidence;
@@ -714,10 +716,10 @@ async function runResolvedStrategy(deps, {
       // /api/status, and the handoff looped rather than opening.
       const statusProjectId = installedProjectIdFromCardStatus(cardLink?.readiness);
       if (!statusProjectId) {
-        throw new Error('This card’s firmware does not report which project is installed, so Studio cannot open Patterns against it. Update the card from Install or update, then try again.');
+        throw new Error('This card’s firmware does not identify the installed project. To open Patterns, update the firmware in Install or update, then try again.');
       }
       if (evidence.projectId && evidence.projectId !== statusProjectId) {
-        throw new Error('The card reported two different installed projects while Studio was resolving it. Nothing was opened in Patterns.');
+        throw new Error('The card reported two different projects. Patterns stayed closed. Reconnect this card and check again.');
       }
       const binding = {
         intent: authorization.getCardEditIntent(),
@@ -738,7 +740,7 @@ async function runResolvedStrategy(deps, {
         ? authorization.issueSignedProductionCardEditAuthorization(binding, signedProductionProject)
         : authorization.issueCardEditAuthorization(binding);
       if (!issued) {
-        throw new Error('Studio could not authorize this exact card and project for Pattern commands. Nothing was opened in Patterns.');
+        throw new Error('Studio couldn’t verify that this project can control this card. Patterns stayed closed. Reconnect this card and try again.');
       }
       // A fresh grant supersedes an earlier failed claim: whatever went
       // wrong last time, this card and this project are authorized now.
@@ -750,7 +752,7 @@ async function runResolvedStrategy(deps, {
       const index = await io.loadProductionJobIndex();
       const entry = index.jobs.find(candidate => candidate.jobId === evidence.productionJobId);
       if (!entry || entry.digest !== evidence.productionJobDigest) {
-        throw new Error('No verified production project matches the exact job digest reported by this card.');
+        throw new Error('The job on this card doesn’t match a verified Workshop job. Check the job and version before trying again.');
       }
       productionJobs.push(await io.loadProductionJobFromIndexEntry(entry));
     }
@@ -786,24 +788,26 @@ async function runResolvedStrategy(deps, {
       if (!selectionKey) {
         ui.report({
           status: 'ambiguous',
-          message: 'More than one exact active match was found. Choose the project to load; Studio will verify it again before replacing anything.',
+          message: 'Several saved copies match this card. Choose one to open. Studio checks it again and saves your open project before switching.',
           matches: resolved.matches,
         });
         return;
       }
       resolved = resolved.matches.find(match => resolvedMatchKey(match) === selectionKey);
-      if (!resolved) throw new Error('The selected exact match changed. Nothing was replaced.');
+      if (!resolved) throw new Error('The copy you chose no longer matches the card. Your project is still open. Check the card and choose again.');
     }
     if (resolved.status !== 'match') {
-      throw new Error('No active Studio project exactly matches the project identity on this card.');
+      throw new Error('Studio couldn’t find a copy that matches this card. Check that you connected the right card.');
     }
     if (selectionKey && resolvedMatchKey(resolved) !== selectionKey) {
-      throw new Error('The selected exact match changed. Nothing was replaced.');
+      throw new Error('The copy you chose no longer matches the card. Your project is still open. Check the card and choose again.');
     }
     if (probeOnly) {
       ui.report({
         status: 'offer',
-        message: 'Exact match found: loading it saves the current workspace, then continues to Patterns.',
+        message: resolved.source === 'current'
+          ? 'The open project matches this card. Open Patterns to work on it.'
+          : 'This copy matches the card. Studio saves your open project before opening this copy in Patterns.',
         selectionKey: resolvedMatchKey(resolved),
         matchLabel: describeResolvedCardProject(resolved),
       });
@@ -812,7 +816,7 @@ async function runResolvedStrategy(deps, {
     if (autoIntent && resolved.source !== 'current') {
       ui.report({
         status: 'offer',
-        message: 'Exact match found: loading it saves the current workspace before Studio opens the card project.',
+        message: 'This copy matches the card. Studio saves your open project before switching to this copy.',
         selectionKey: resolvedMatchKey(resolved),
         matchLabel: describeResolvedCardProject(resolved),
       });
@@ -821,14 +825,14 @@ async function runResolvedStrategy(deps, {
     if (resolved.source === 'current') {
       await readExactCardSnapshot(evidence);
       if (autoIntent && authorization.getCardEditIntent() !== autoIntent) {
-        throw new Error('The requested pattern or look changed while Studio was resolving the card. Nothing was opened.');
+        throw new Error('The pattern or look changed during the check. Nothing opened. Choose the pattern or look again.');
       }
       authorizeResolvedProject(resolved.project, projectGeneration);
       ui.openPatterns();
       return;
     }
 
-    ui.report({ status: 'saving', message: 'Saving current project…' });
+    ui.report({ status: 'saving', message: 'Saving the open project…' });
     let savedCurrent;
     try {
       savedCurrent = await actions.saveBeforeCardProjectSwitch?.();
@@ -869,13 +873,13 @@ async function runResolvedStrategy(deps, {
             throw new Error(projectSwitchSaveFailureMessage('association-handoff-failed'));
           }
           replacementCloudSessionLost = true;
-          throw new Error('The online project was loaded, but the session changed before Studio could associate it.');
+          throw new Error('The online copy opened, but your sign-in changed before Studio could link it to your account.');
         }
         throw new Error(result?.reason === 'precondition-changed'
-          ? 'The card or current project changed after saving. Your current project is still open; retry.'
+          ? 'The card or project changed after the save. Your project is still open. Check the card and try again.'
           : result?.reason === 'cancelled'
-            ? 'The current Studio project was kept.'
-            : 'The active online project changed or was archived before Studio could open it. Nothing was opened in Patterns.');
+            ? 'Studio kept your open project.'
+            : 'The online copy changed or was archived. Patterns stayed closed. Check the project in Online library.');
       }
       replacementCommitted = true;
       const associationResult = await actions.onMatchedProjectLoaded?.({
@@ -889,7 +893,7 @@ async function runResolvedStrategy(deps, {
       const verifiedEvidence = await readExactCardSnapshot(evidence, { workspace: false });
       const installed = actions.onMatchedProjectVerified?.({ evidence: verifiedEvidence, expectedMarker: result.marker });
       if (installed?.ok !== true) {
-        throw new Error('The matching project loaded, but Studio could not bind its exact installed revision. Controls remain paused.');
+        throw new Error('The project opened, but Studio couldn’t confirm the version on the card. Card controls are paused.');
       }
       authorizeResolvedProject(resolved.project, projectGeneration + 1);
       ui.openPatterns();
@@ -910,7 +914,7 @@ async function runResolvedStrategy(deps, {
       revalidated = resolveCardProject({ evidence, productionJobs: freshJobs });
     }
     if (revalidated?.status !== 'match' || resolvedMatchKey(revalidated) !== resolvedMatchKey(resolved)) {
-      throw new Error('The selected project changed while Studio was saving the current project. Nothing was replaced.');
+      throw new Error('The selected project changed during the save. Studio kept your open project. Choose a copy again.');
     }
     resolved = revalidated;
     if (resolved.source === 'production') {
@@ -936,7 +940,7 @@ async function runResolvedStrategy(deps, {
     if (!result.ok) {
       ui.report({
         status: result.reason === 'cancelled' ? 'idle' : 'error',
-        message: result.reason === 'cancelled' ? 'The current Studio project was kept.' : 'The matching card project could not be opened.',
+        message: result.reason === 'cancelled' ? 'Studio kept your open project.' : 'Studio couldn’t open the matching project. Your project is still open.',
       });
       return;
     }
@@ -957,7 +961,7 @@ async function runResolvedStrategy(deps, {
     const verifiedEvidence = await readExactCardSnapshot(evidence, { workspace: false });
     const installed = actions.onMatchedProjectVerified?.({ evidence: verifiedEvidence, expectedMarker: result.marker });
     if (installed?.ok !== true) {
-      throw new Error('The matching project loaded, but Studio could not bind its exact installed revision. Controls remain paused.');
+      throw new Error('The project opened, but Studio couldn’t confirm the version on the card. Card controls are paused.');
     }
     authorizeResolvedProject(studioProject, projectGeneration + 1, resolved.source === 'production' ? {
       jobId: resolved.candidate.jobId,
@@ -970,12 +974,12 @@ async function runResolvedStrategy(deps, {
     ui.report({
       status: 'error',
       message: associationHandoffFailed
-        ? 'The matching project was loaded and your previous project was saved, but Studio could not establish a safe save destination for the loaded project. Saving is blocked; open another project or retry after browser storage is available.'
+        ? 'Your previous project was saved. The matching copy opened, but saving is paused because Studio couldn’t confirm where to save it. Check browser storage and try again, or open another project.'
         : replacementCloudSessionLost
-          ? 'The matching online project was loaded and your previous project was saved, but your session changed before Studio could associate the loaded project. Sign in again before saving online.'
+          ? 'Your previous project was saved. The online copy opened, but your sign-in changed. Sign in to the correct account before saving online.'
         : replacementCommitted
-        ? 'The matching project was loaded and your previous project was saved, but Studio could not complete the final card check. Reconnect the card before changing patterns.'
-        : error?.message || 'The matching card project could not be loaded.',
+        ? 'Your previous project was saved. The matching copy opened, but Studio couldn’t verify it on this card. Reconnect the card before changing patterns.'
+        : error?.message || 'Studio couldn’t open the matching project. Check the card connection and try again.',
     });
   } finally {
     flight.inFlight.current = false;

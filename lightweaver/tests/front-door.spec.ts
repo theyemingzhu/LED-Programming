@@ -139,6 +139,36 @@ test('cancelling Google before entering Studio leaves welcome and its retry with
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /^lw_(autosave_v3|project_lifecycle_v1)/.test(key)))).toEqual([]);
 });
 
+test('opening Give access during an edit keeps the other tab’s newer drawing on reload', async ({ page, context }) => {
+  await page.clock.install();
+  await strangerAt(page, '#screen=layout');
+  const name = page.getByTestId('project-name-edit');
+  await expect(name).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.pauseAt(new Date(Date.now() + 12_000));
+  const copies = () => page.evaluate(() => ['lw_autosave_v3', 'lw_autosave_v3_backup'].map(
+    key => JSON.parse(localStorage.getItem(key) || 'null')?.name,
+  ));
+  const title = 'New lantern in the editor';
+  await name.click();
+  await page.getByTestId('project-name-input').fill(title);
+  await page.getByTestId('project-name-input').press('Enter');
+  await expect(name).toHaveText(title);
+  await page.clock.runFor(220);
+  const account = await context.newPage();
+  await strangerAt(account, '#screen=layout&home=account&give=admin');
+  await expect(account.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  expect(await copies()).not.toContain(title);
+  await page.clock.runFor(350);
+  expect(await copies()).toEqual([title, title]);
+  // The unedited Account page started before the editor saved. Its own
+  // pending startup autosave must leave both newer recovery copies alone.
+  await page.clock.runFor(900);
+  expect(await copies()).toEqual([title, title]);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(name).toHaveText(title);
+});
+
 for (const from of ['welcome', 'editor']) {
   test('Google from an older ' + from + ' tab cannot overwrite another tab’s newer draft', async ({ page, context }) => {
     const editor = from === 'editor';
@@ -171,6 +201,37 @@ for (const from of ['welcome', 'editor']) {
     await expect(newer.getByTestId('project-name-edit')).toHaveText('Second tab lantern');
   });
 }
+
+test('the worker link adopts sign-in options recovered by the later session check', async ({ page }) => {
+  const fixture = new LibraryFixture(null);
+  fixture.googleSignInAs = 'client';
+  await fixture.install(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let checks = 0;
+  await page.route('**/api/account/session', async route => {
+    await wait;
+    await route.fallback();
+  });
+  await page.route('**/api/account/methods', async route => {
+    checks++;
+    if (checks === 1) return route.fulfill({ json: { enabled: true, google: false, email: false } });
+    await route.fallback();
+  });
+  const outage = page.getByText('The online library is unavailable', { exact: true });
+  try {
+    await page.goto('/#screen=layout&home=online', { waitUntil: 'domcontentloaded' });
+    await expect(outage).toBeVisible();
+    expect(checks).toBe(1);
+  } finally { release(); }
+  await expect.poll(() => checks).toBe(2);
+  await expect(page.getByRole('button', { name: 'Continue with Google', exact: true })).toBeEnabled();
+  await expect(outage).toHaveCount(0);
+  expect(fixture.googleStarts).toEqual([]);
+  expect(fixture.emailCodeRequests).toEqual([]);
+  expect(checks).toBe(2);
+});
 
 async function delayedEntry(page: Page, endpoint: 'session' | 'methods', customer = false) {
   const fixture = new LibraryFixture(customer ? 'customer' : null, 'guest@example.test');

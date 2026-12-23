@@ -49,6 +49,21 @@ import { MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID, cardState } f
 
 export const CARD_HOSTS = ['lightweaver.local', '192.168.4.1', '192.168.18.70'];
 
+// Some journeys create the drawing in Studio before a simulated card exists.
+// During that step only, answer local startup's two status reads as offline.
+// Leave all other traffic (in particular every write) to the network guard.
+export async function beforeCardIsPresent<T>(page: Page, prepare: () => Promise<T>): Promise<T> {
+  const status = /^http:\/\/(?:lightweaver\.local|192\.168\.4\.1)\/api\/status(?:\?.*)?$/;
+  const offline = (route: Route) => route.request().method() === 'GET'
+    ? route.abort('connectionrefused') : route.fallback();
+  await page.route(status, offline);
+  try {
+    return await prepare();
+  } finally {
+    await page.unroute(status, offline);
+  }
+}
+
 // The approved output menu minus the GPIOs the default control assignment
 // claims (encoder, buttons, status LED) — see BENCH_RESERVED_CONTROL_PINS in
 // src/lib/benchConfig.js. Verified against LightweaverWeb.cpp's compiled pin
@@ -2425,7 +2440,7 @@ export async function readyInstallProject(page: Page, edit?: (project: Record<st
  */
 export async function seedWiringDivergedProject(page: Page, stateId = 'installed-match') {
   const spec = cardState(stateId);
-  await readyInstallProject(page, project => {
+  await beforeCardIsPresent(page, () => readyInstallProject(page, project => {
     project.id = spec.projectId;
     project.name = 'Test Strip';
     const strips = project.layout.strips;
@@ -2435,7 +2450,7 @@ export async function seedWiringDivergedProject(page: Page, stateId = 'installed
     project.portRoles = (project.portRoles || []).map((entry: Record<string, any>) => (
       entry.pin === 16 ? { ...entry, role: 'strip', pixelCount: spec.pixels, controlKind: '' } : entry
     ));
-  });
+  }));
   await page.addInitScript(({ id, firmwareVersion, buildId }) => {
     if (window !== window.top) return;
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));

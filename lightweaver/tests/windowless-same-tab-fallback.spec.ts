@@ -28,7 +28,7 @@ const clockContexts = new WeakSet<BrowserContext>();
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   cardBundle = await mkdtemp(join(tmpdir(), 'lw-handoff-browser-'));
-  execFileSync(join(directory, 'node_modules/.bin/vite'), ['build', '--mode', 'card'], {
+  execFileSync(process.execPath, [join(directory, 'node_modules/vite/bin/vite.js'), 'build', '--mode', 'card'], {
     cwd: directory,
     env: { ...process.env, LW_CARD_STUDIO_RAW_DIR: cardBundle },
     stdio: 'pipe',

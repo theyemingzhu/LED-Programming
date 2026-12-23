@@ -6,7 +6,9 @@ import { createCardSimulator, readyInstallProject } from './harness/cardSimulato
 import { BENCH_DISCOVERY_STATE, BENCH_DISCOVERY_OUTPUTS } from './harness/benchDiscoveryCard';
 import { LAYOUT_BACKUP_CARD_STATE } from './harness/cardStates';
 import { openCardHome } from './harness/cardHomeSetup';
-import { LibraryFixture } from './harness/libraryFixture';
+import { openProjectsPanel } from './harness/projectActions';
+import { useOwnerLayout } from './harness/ownerLayout';
+import { LibraryFixture, portable } from './harness/libraryFixture';
 import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 
 test.describe.configure({ timeout: 120000 });
@@ -36,6 +38,180 @@ const libraryNames = (page: any) => page.evaluate(() => {
     for (const m of value.matchAll(/"name":"([^"]+)"/g)) found.push(m[1]);
   }
   return found;
+});
+
+async function savedDrawingReadyToInstall(page: any) {
+  const card = createCardSimulator(cardState('factory-blank'));
+  const library = new LibraryFixture('owner');
+  const source = portable('First Lantern');
+  source.layout.svgText = '<svg xmlns="http://www.w3.org/2000/svg"><circle id="source-circle" r="4"/></svg>';
+  source.layout.starterPending = false;
+  const wiring = source.layout.wiring;
+  wiring.verified = true;
+  wiring.locked = true;
+  wiring.runs.forEach((run: any) => { run.verified = true; });
+  const led = source.devices.standaloneController.led;
+  led.colorOrder = 'GRB';
+  led.colorOrderConfirmed = true;
+  led.confirmedColorOrder = 'GRB';
+  const record = library.seed(source.name, { revisions: [source] });
+  await useOwnerLayout(page);
+  await library.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  const panel = await openProjectsPanel(page);
+  await panel.getByRole('button', { name: 'Online library', exact: true }).click();
+  await panel.getByRole('button', { name: 'Open First Lantern', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Continue First Lantern', exact: true })).toBeVisible();
+  const save = page.getByTestId('blank-card-save');
+  await expect(save).toBeVisible({ timeout: 20000 });
+  return { card, library, source, record, save };
+}
+
+test('a newer online edit during first install keeps both copies and offers conflict review', async ({ page }) => {
+  const { card, library, source, record, save } = await savedDrawingReadyToInstall(page);
+  library.forceNextConflict = true;
+  await save.click();
+  await expect.poll(() => card.state.projectId, { timeout: 30000 }).toBe(source.id);
+  await expect.poll(() => record.title, { timeout: 30000 }).toBe('Latest online version');
+  const notice = page.getByTestId('workspace-notice');
+  await expect(notice).toContainText('Online conflict');
+  // A stream receipt cannot prove that anyone can see the lights. Leave
+  // without guessing a colour or confirming the strip length.
+  const check = page.getByRole('dialog', { name: 'Check the lights' });
+  await expect(check.getByRole('button', { name: 'red, green, blue' })).toBeEnabled({ timeout: 15000 });
+  await expect(check.getByRole('button', { name: 'Return to Card' })).toBeVisible({ timeout: 3000 });
+  await check.getByRole('button', { name: 'Return to Card' }).click();
+  await expect(check).toBeHidden();
+  await notice.getByRole('button', { name: 'Review' }).click({ timeout: 5000 });
+  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Online conflict');
+  const local = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
+  expect(local.name).toBe(source.name);
+  expect(local.layout.svgText).toContain('source-circle');
+  expect(local.cardBinding.cardId).toBe(card.state.cardId);
+  expect(record.revision).toBe(2);
+  expect(record.document.name).toBe('Latest online version');
+  await expect(page.getByText('Lights checked.', { exact: true })).toHaveCount(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+});
+
+test('a first install of a saved drawing links it online for another browser after a simulated reset', async ({ page, browser }) => {
+  const { card, library, source, record, save } = await savedDrawingReadyToInstall(page);
+  await save.click();
+  await expect.poll(() => card.state.projectId, { timeout: 30000 }).toBe(source.id);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').cardBinding?.cardId),
+    { timeout: 30000 }).toBe(card.state.cardId);
+  await expect.poll(() => (record.document as any).cardBinding?.cardId,
+    { timeout: 10000 }).toBe(card.state.cardId);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+  expect(library.projects.size).toBe(1);
+  expect(record.revision).toBe(2);
+  await page.getByRole('dialog', { name: 'Check the lights' }).getByRole('button', { name: 'Return to Card' }).click({ timeout: 15000 });
+  await expect(page.getByTestId('first-install-check-sheet')).toHaveCount(0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('setup-identity-connection')).toContainText('Connected', { timeout: 20000 });
+  await expect(page.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.svgText))
+    .toContain('source-circle');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+  expect(record.revision).toBe(2);
+  const next = await browser.newPage();
+  try {
+    const reset = createCardSimulator({ ...cardState('factory-blank'), cardId: card.state.cardId });
+    await library.install(next);
+    await reset.install(next);
+    await openCardHome(next, reset);
+    await next.getByRole('button', { name: 'Open First Lantern', exact: true }).click();
+    await expect(next).toHaveURL(/screen=layout/);
+    await expect.poll(() => next.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.svgText))
+      .toContain('source-circle');
+    expect(reset.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    expect(record.revision).toBe(2);
+  } finally {
+    await next.close();
+  }
+});
+
+async function emptyCardWithDrawing(page: any, hasWork = false) {
+  const card = createCardSimulator(cardState('factory-blank'));
+  const library = new LibraryFixture('owner');
+  const source = portable('Library Lantern');
+  source.layout.svgText = '<svg xmlns="http://www.w3.org/2000/svg"><path id="full-artwork" d="M0 0L10 10"/></svg>';
+  const saved = { ...source, cardBinding: { cardId: card.state.cardId, projectRevision: 3, at: 10 } };
+  const record = library.seed(source.name, { revisions: [saved] });
+  await library.install(page);
+  await card.install(page);
+  if (hasWork) await seedTestStrip(page);
+  await openCardHome(page, card);
+  const option = page.getByRole('button', { name: 'Open Library Lantern', exact: true });
+  await expect(option).toHaveCount(1, { timeout: 30000 });
+  return { card, library, record, option, saved };
+}
+
+test('a paired simulated empty card in a browser without project memory offers its exact drawing without writing it', async ({ page }) => {
+  const { card, option, library } = await emptyCardWithDrawing(page);
+  await option.click();
+  await expect(page).toHaveURL(/screen=layout/);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.svgText))
+    .toContain('full-artwork');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  expect(page.url()).not.toContain('task=install-project');
+  expect(library.projects.size).toBe(1);
+});
+
+test('the empty card offer refuses a second online match and a drawing removed before open', async ({ page }) => {
+  const { card, library, record, option, saved } = await emptyCardWithDrawing(page);
+  const rival = library.seed('Other project', { revisions: [{ ...saved, id: 'lwproj-other' }] });
+  const rejected = page.getByRole('alert').filter({ hasText: 'drawing is missing' });
+  await option.click();
+  await expect(rejected).toBeVisible();
+  library.projects.delete(rival.id);
+  library.holdRead(record.id);
+  await option.click();
+  await library.delayedReadStarted;
+  record.document.layout.svgText = '';
+  library.releaseRead();
+  await expect(rejected).toBeVisible();
+  await expect(page).toHaveURL(/screen=card/);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('a failed drawing download leaves a visible retry and keeps the open project', async ({ page }) => {
+  const { library, option, card } = await emptyCardWithDrawing(page, true);
+  const keep = page.getByRole('button', { name: 'Continue Test Strip', exact: true });
+  await expect(keep).toBeVisible();
+  library.projectReadFailures.push(503, 503, 503);
+  await option.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not confirm this drawing' })).toBeVisible();
+  await expect(keep).toBeVisible();
+  await expect(option).toBeEnabled();
+  library.projectReadFailures.length = 0;
+  await option.click();
+  await expect(page).toHaveURL(/screen=layout/);
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Library Lantern');
+  expect(await libraryNames(page)).toContain('Test Strip');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('the empty card offer never replaces the workspace if a different card answers during the download', async ({ page }) => {
+  const { card, library, record, option } = await emptyCardWithDrawing(page);
+  library.holdRead(record.id);
+  await option.click();
+  await library.delayedReadStarted;
+  card.state.cardId = 'lw-different-112233';
+  const wrongCard = page.getByRole('button', { name: 'Connection Wrong card' });
+  const read = page.waitForResponse(r => r.url().endsWith('/projects/' + record.id));
+  try {
+    await expect(wrongCard).toBeVisible({ timeout: 30000 });
+  } finally {
+    library.releaseRead();
+  }
+  await (await read).finished();
+  await expect(wrongCard).toBeVisible();
+  await expect(page).toHaveURL(/screen=card/);
+  expect(await page.evaluate(() => localStorage.getItem('lw_autosave_v3'))).not.toContain('full-artwork');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
 test('incident replay: Test Strip open, card holds the strip-finding setup', async ({ page }) => {
@@ -95,7 +271,7 @@ test('signed out, card holds Gallery Lotus with the layout backup: open the offl
 
 // The open project is the one the card holds. Whether the account's library
 // has it decides if Card Home offers to save it online.
-async function openMatchingProject(page: any, library: LibraryFixture, afterInstall?: () => Promise<void>) {
+async function openMatchingProject(page: any, library: LibraryFixture, afterInstall?: () => Promise<void>, partial = false) {
   const card = createCardSimulator(cardState('installed-match'));
   await library.install(page);
   await afterInstall?.();
@@ -103,6 +279,8 @@ async function openMatchingProject(page: any, library: LibraryFixture, afterInst
   await readyInstallProject(page, project => {
     project.id = MATRIX_PROJECT_ID;
     project.name = 'Innerstellar';
+    project.layout.svgText = partial ? '' : '<svg xmlns="http://www.w3.org/2000/svg"><circle r="3"/></svg>';
+    if (partial) project.origin = { kind: 'card-partial', cardId: card.state.cardId, at: Date.now() };
   });
   await openCardHome(page, card);
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
@@ -121,13 +299,24 @@ test('signed in, project not in the library: one click saves it online under the
   expect(library.projects.size).toBe(0);
 
   await primary.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved online. Other computers will now open it with its artwork.' })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('status').filter({ hasText: 'Saved online with artwork.' })).toBeVisible({ timeout: 30000 });
   expect(library.projects.size).toBe(1);
   const saved = [...library.projects.values()][0];
   expect(saved.title).toBe('Innerstellar');
   expect(saved.document.id).toBe(MATRIX_PROJECT_ID);
   // Now in the library: no second offer.
   await expect(primary).toHaveCount(0);
+});
+
+test('saving a partial copy online never claims the missing artwork was recovered', async ({ page }) => {
+  const library = new LibraryFixture('owner');
+  await openMatchingProject(page, library, undefined, true);
+  const row = page.getByTestId('card-project-link');
+  await expect(row).toContainText('missing the original artwork');
+  await page.getByTestId('card-project-link-primary').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Partial copy saved online' })).toBeVisible();
+  expect(library.projects.size).toBe(1);
+  expect([...library.projects.values()][0].document.layout.svgText).toBeFalsy();
 });
 
 test('signed out, project not in a library: offers to sign in to save it online', async ({ page }) => {

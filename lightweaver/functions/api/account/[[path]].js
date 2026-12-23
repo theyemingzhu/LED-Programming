@@ -272,27 +272,29 @@ async function handleAccountRequest(context, accountStore, options) {
     if (accountChanged(request, token && await accountStore.authenticateSession(token))) return changedAccount();
   }
   const passwordless = await handleStudioPasswordless({
-    context, options, segments, readJson, jsonResponse, errorResponse,
+    context, options, segments, readJson, jsonResponse, errorResponse, accountStore,
     async addSelection() {
       const selection = rememberedSelection(request);
       if (!selection) return null;
       const session = await accountStore.authenticateSession(readSessionCookie(request), { sessionDetails: true });
       return session?.passwordless ? selection : null;
     },
-    async openSession(challenge, email, googleSelection) {
+    async openSession(challenge, email, googleSelection, replaceCurrent = false) {
       const session = await accountStore.createSession(challenge.account_id, {
         expectedGeneration: challenge.account_generation,
         passwordlessEmail: email,
       });
       const identity = await accountStore.authenticateSession(session.token);
       if (!identity) throw new Error('The new sign-in session could not be read.');
-      const selection = request.method === 'POST' && request.headers.has(ACCOUNT_HEADER)
-        ? rememberedSelection(request) : googleSelection;
-      const cookies = selection
-        ? addSession(selection, session.token, accountStore.sessionTtlSeconds)
-        : selectSession(request, session.token, accountStore.sessionTtlSeconds);
+      const selection = googleSelection || (request.method === 'POST' && request.headers.has(ACCOUNT_HEADER)
+        ? rememberedSelection(request) : null);
+      const cookies = replaceCurrent
+        ? renewSessionCookies(request, session.token, accountStore.sessionTtlSeconds)
+        : selection ? addSession(selection, session.token, accountStore.sessionTtlSeconds)
+          : selectSession(request, session.token, accountStore.sessionTtlSeconds);
       if (request.method === 'POST') cookies.push(...cancelOAuth(request));
-      return { cookies, session: publicSession(identity) };
+      // Only the public session is ever returned to the client.
+      return { cookies, session: publicSession(identity), token: session.token };
     },
   });
   if (passwordless) return passwordless;

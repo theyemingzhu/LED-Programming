@@ -41,7 +41,7 @@ test('zones not read is "not known", not a difference', () => {
 test('changed lights and pins are stated', () => {
   assert.equal(deriveDraftDifference({ ...base, installedOutputs: [{ pin: 18, pixels: 41 }] }).lights.text, '41 → 30 on GPIO 18');
   assert.equal(deriveDraftDifference({ ...base, installedOutputs: [{ pin: 16, pixels: 30 }] }).lights.text, '30 on GPIO 16 → 30 on GPIO 18');
-  assert.match(deriveDraftDifference({ ...base, installedOutputs: null }).lights.text, /^Not compared yet\. Your draft has 30 lights on GPIO 18\.$/);
+  assert.equal(deriveDraftDifference({ ...base, installedOutputs: null }).lights.text, 'Card count unknown. The project in Studio has 30 lights on GPIO 18');
 });
 
 test('drifted wiring is not saveable, groups errors once, and never throws', () => {

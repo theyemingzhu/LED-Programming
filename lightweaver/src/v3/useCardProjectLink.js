@@ -3,7 +3,7 @@
 // This hook gathers the inputs (card link, open project, signed-in library,
 // this browser's memory), asks lib/cardProjectLink.js, and runs the action the
 // answer offers. Nothing here decides wording.
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -12,11 +12,11 @@ import { useCardActions } from './CardActionsProvider.jsx';
 import { EMPTY_CARD_BACKUP, readCardBackupResult, useOpenCardProject } from './CardPickup.jsx';
 import { deriveCardProjectLink } from '../lib/cardProjectLink.js';
 import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
-import { forgetCardProject, readCardProjectMemory, rememberCardProject } from '../lib/cardProjectMemory.js';
+import { readCardProjectMemory, rememberCardProject } from '../lib/cardProjectMemory.js';
 import { projectFromCardParts } from '../lib/cardPickup.js';
 import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
-import { listProjectLibraryRecords } from '../lib/projectStorage.js';
+import { projectCopyKind } from '../lib/projectCopyLabel.js';
 import { NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
 
 // A customer's Load is the ordinary install handoff: the save starts on its own
@@ -44,7 +44,6 @@ export function useCardProjectLink() {
   const library = useLibrarySafely();
   const cardActions = useCardActions();
   const openCardProject = useOpenCardProject();
-  const [, bump] = useReducer(count => count + 1, 0);
 
   const [backup, setBackup] = useState(null);
 
@@ -93,15 +92,9 @@ export function useCardProjectLink() {
     if (connected && cardId) attempt(6);
     return () => { live = false; if (timer) clearTimeout(timer); };
   }, [connected, bootKey]);
-  // A library record bound to this card follows the account to any browser;
-  // this browser's own note is the fallback.
-  const boundMatch = useMemo(() => {
-    const found = cardId && Array.isArray(library?.activeProjects)
-      ? library.activeProjects.find(project => project.boundCardId === cardId && project.embeddedProjectId) : null;
-    return found ? { projectId: found.embeddedProjectId, name: found.title || '', cloudId: found.id } : null;
-  }, [library?.activeProjects, cardId]);
-  const localMemory = cardId ? readCardProjectMemory()[cardId] || null : null;
-  const memory = boundMatch ? { ...(localMemory || {}), ...boundMatch } : localMemory;
+  // Never merge an unrelated browser record into a cloud match. Factory-blank
+  // cards get the separate read-only suggestion on Card Home.
+  const memory = cardId ? readCardProjectMemory()[cardId] || null : null;
   const signedIn = library?.session?.status === 'authenticated';
   const active = library?.activeProjects;
   // "Not in the library" is only true once the library has said so: a signed-in
@@ -138,12 +131,8 @@ export function useCardProjectLink() {
   // After an unarchive the active list arrives on a later render.
   const activeRef = useRef(active);
   activeRef.current = active;
-  // A wiped card has no project id to match: the remembered one stands in.
-  const rememberedMatch = useMemo(() => {
-    const found = memory?.projectId && Array.isArray(active)
-      ? active.find(project => project.embeddedProjectId === memory.projectId) : null;
-    return found ? { cloudId: found.id, title: found.title || memory.name } : null;
-  }, [active, memory?.projectId, memory?.name]);
+  const partial = useMemo(() => Boolean(connected && projectOrigin
+    && projectCopyKind(serializeProject()) === 'card-partial'), [connected, projectOrigin, serializeProject]);
 
   const artworks = library?.artworks;
   const openRemoteId = library?.activeRemoteProject?.id || '';
@@ -174,10 +163,9 @@ export function useCardProjectLink() {
       account: library?.session?.status === 'authenticated'
         ? { id: library.session.accountId || library.session.id || '', username: library.session.username || '' } : null,
       newVersion,
-      openProject: { id: projectId, name: projectName, fingerprint: openFingerprint, starterPending, origin: projectOrigin, draftMoved },
-      memory: memory ? { ...memory, name: rememberedMatch?.title || memory.name } : null,
+      openProject: { id: projectId, name: projectName, fingerprint: openFingerprint, starterPending, origin: projectOrigin, draftMoved, partial },
     });
-  }, [archivedMatch, backup, blank, cardId, connected, draftMoved, installedId, library?.session, libraryMatch, libraryReady, memory, openFingerprint, projectId, projectName, projectOrigin, readiness, rememberedMatch, role, signedIn, starterPending]);
+  }, [archivedMatch, backup, blank, cardId, connected, draftMoved, installedId, library?.session, libraryMatch, libraryReady, newVersion, openFingerprint, partial, projectId, projectName, projectOrigin, readiness, role, signedIn, starterPending]);
 
   // Remember the library record beside the card, so another visit can find it.
   const staleCloudId = Boolean(libraryMatch && memory && cardId && memory.projectId === installedId
@@ -198,21 +186,6 @@ export function useCardProjectLink() {
     };
     return replaceProject(project, { confirmDiscard: () => true });
   }, [cardActions, cardId, replaceProject]);
-
-  const restoreRemembered = useCallback(async () => {
-    if (!memory) return { ok: false, reason: 'nothing-remembered' };
-    const cloudId = rememberedMatch?.cloudId || memory.cloudId || '';
-    let opened = { ok: false };
-    if (cloudId && openCardProject) opened = await openCardProject({ cloudId });
-    if (!opened.ok && memory.libraryRecordId) {
-      // The browser's own copy, when the library does not have it.
-      const record = listProjectLibraryRecords().find(item => item.id === memory.libraryRecordId);
-      const saved = await cardActions?.saveBeforeSwitch?.();
-      if (record?.project && (!saved || saved.ok)) opened = await replaceProject(record.project, { confirmDiscard: () => true });
-    }
-    if (opened.ok) window.location.hash = INSTALL_ROUTE;
-    return opened;
-  }, [cardActions, memory, openCardProject, rememberedMatch, replaceProject]);
 
   // Unarchive the card's project, then open it as "Open <title>" does. A failed
   // unarchive reports an error and changes nothing.
@@ -257,10 +230,13 @@ export function useCardProjectLink() {
         // library record keeps it and other computers recognise the card.
         const saved = await library?.createProject?.(projectName);
         if (saved?.ok) {
-          report?.({ status: 'saved', message: 'Saved online. Other computers will now open it with its artwork.' });
+          const message = saved.project?.summary?.art === true
+            ? 'Saved online with artwork.'
+            : partial ? 'Partial copy saved online. The original artwork is still missing.' : 'Saved online.';
+          report?.({ status: 'saved', message });
           return { ok: true };
         }
-        report?.({ status: 'error', message: 'Studio could not save this project online. Nothing was changed. Try again.' });
+        report?.({ status: 'error', message: 'Online save unconfirmed. Check the online library before trying again.' });
         return { ok: false, reason: saved?.reason || 'save-online-failed' };
       }
       case 'sign-in-to-save':
@@ -303,17 +279,10 @@ export function useCardProjectLink() {
       }
       case 'make-from-strips':
         return makeFromStrips();
-      case 'restore-remembered':
-        return restoreRemembered();
-      case 'start-fresh':
-        forgetCardProject(cardId);
-        bump();
-        window.location.hash = '#screen=card&section=setup';
-        return { ok: true };
       default:
         return { ok: false, reason: 'unknown-action' };
     }
-  }, [backup, cardId, libraryMatch, library, link?.artworkId, makeFromStrips, projectName, openCardProject, restoreArchived, restoreRemembered]);
+  }, [backup, libraryMatch, library, link?.artworkId, makeFromStrips, partial, projectName, openCardProject, restoreArchived]);
 
   return { link, run, cardId, installedId };
 }

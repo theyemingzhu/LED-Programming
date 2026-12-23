@@ -48,10 +48,8 @@ function benchLine(outputs) {
  * @param {object|null} input.account the signed-in account: { id }
  * @param {object|null} input.newVersion a version the owner sent for this card that it does not hold yet
  *                                   (lib/artworkSend.js newVersionForCard): { version, artworkName, publisher, maker, projectOpen }
- * @param {object|null} input.memory this browser's note for this card; or a library record bound to it:
- *                                   { projectId, name, cloudId? }
  */
-export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch = null, signedIn = false, libraryReady = false, role = null, openProject, memory, backup = null, account = null, newVersion = null } = {}) {
+export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch = null, signedIn = false, libraryReady = false, role = null, openProject, backup = null, account = null, newVersion = null } = {}) {
   const open = openProject && text(openProject.id) && openProject.starterPending !== true
     ? { id: text(openProject.id), name: text(openProject.name) || 'Untitled Project', fingerprint: text(openProject.fingerprint).toLowerCase(), origin: openProject.origin || null, draftMoved: openProject.draftMoved === true }
     : null;
@@ -90,18 +88,8 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
   }
 
   if (card?.blank === true || (!cardId && !card?.outputs?.length)) {
-    const note = memory && text(memory.projectId) ? memory : null;
-    if (note) {
-      const name = text(note.name) || 'your project';
-      return {
-        state: 'wiped-remembered',
-        line: `This card is empty. It last played ${name}`,
-        primary: { id: 'restore-remembered', label: `Restore ${name} to this card` },
-        secondary: { id: 'start-fresh', label: 'Start fresh' },
-        rememberedName: name,
-      };
-    }
-    return { state: 'blank', line: 'This card is empty', primary: null, secondary: null };
+    // A remembered name or address alone cannot prove a restorable project.
+    return card?.blank === true ? { state: 'blank', line: 'This card is empty', primary: null, secondary: null } : null;
   }
 
   if (isBenchProjectEvidence(card)) {
@@ -152,9 +140,9 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
       return {
         state: 'matches',
         line: `${open.name} is on this card`,
-        hint: signedIn
-          ? 'It is not in your online library yet. Other computers open it without its artwork.'
-          : 'Sign in to keep it online, so other computers open it with its artwork.',
+        hint: openProject.partial
+          ? 'This card copy is missing the original artwork. Saving it online keeps only this copy.'
+          : signedIn ? 'Save it online to open it on another computer.' : 'Sign in to keep a copy online.',
         primary: signedIn
           ? { id: 'save-online', label: 'Save this project online' }
           : { id: 'sign-in-to-save', label: 'Sign in to save this project online' },

@@ -49,7 +49,9 @@ function goToInstall() {
 
 const SETUP_HOST = '192.168.4.1';
 const exactCardId = /^lw-[a-f\d]{12}$/;
-const SETUP_FOCUS_TARGETS = ['installed-control-open', 'setup-continue-wifi', 'setup-lights-action', 'card-link-status'];
+// Pairing can replace the setup action with the playback screen. Keep
+// keyboard users on the next visible action when their opener disappears.
+const SETUP_FOCUS_TARGETS = ['play-patterns', 'installed-control-open', 'setup-continue-wifi', 'setup-lights-action', 'card-link-status'];
 
 function canReceiveFocus(element) {
   return typeof element?.focus === 'function' && element.isConnected
@@ -1114,7 +1116,7 @@ export function CardConnectionCenter({
             const error = onOpenLocalHandoff(directAttempt.localHandoff);
             if (error) setFailure(error);
           }}>Open this card in this tab</button>
-          <small>Your draft stays in online Studio. If the card cannot open Studio, use Back.</small>
+          <small>Studio keeps your open project in this browser. Use Back to return to it.</small>
         </div>
       )}
       {takeoverHost && (

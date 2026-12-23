@@ -209,6 +209,7 @@ export async function handleLibraryRequest({
   accountStore,
   passwordlessAccounts = false,
   accessRequests = null,
+  accessLinks = null,
   firmwareUpdateGrantIssuer,
   registryHeld,
   registryKeepers,
@@ -277,6 +278,35 @@ export async function handleLibraryRequest({
       return jsonResponse(await firmwareUpdateGrantIssuer(body.grantPayload, {
         studioOrigin: new URL(request.url).origin,
       }));
+    }
+
+    if (segments[0] === 'access-links') {
+      if (!isNativeIdentity(identity) || identity.role !== 'owner') {
+        return errorResponse(403, 'forbidden', 'Only a Studio Owner can manage access links.', requestId);
+      }
+      if (!accessRequestOrigin(request)) {
+        return errorResponse(403, 'invalid_origin', 'The request origin is not allowed.', requestId);
+      }
+      if (!accessLinks) return errorResponse(503, 'account_unavailable', 'Account access is unavailable.', requestId);
+      if (segments.length === 1 && method === 'GET') return jsonResponse(await accessLinks.list(request, identity));
+      const cancel = segments.length === 3 && segments[2] === 'cancel';
+      if (method !== 'POST' || (segments.length !== 1 && !cancel)) {
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+      if (accountChanged(request, identity, true)) {
+        return errorResponse(409, 'account_changed', 'Check the signed-in account.', requestId);
+      }
+      if (Object.keys(await readJson(request, 1024)).length) {
+        throw new LibraryValidationError('invalid_request', 'No account details are accepted.');
+      }
+      if (cancel) {
+        return await accessLinks.cancel(request, identity, segments[1]) ? jsonResponse({ cancelled: true })
+          : errorResponse(409, 'access_link_unavailable', 'This link is no longer available.', requestId);
+      }
+      const result = await accessLinks.issue(request, identity);
+      if (result?.changed) return errorResponse(409, 'account_changed', 'Check the signed-in account.', requestId);
+      return result ? jsonResponse(result, 201)
+        : errorResponse(409, 'access_link_limit', 'Check your account or cancel an unused link first.', requestId);
     }
 
     if (segments[0] === 'access-requests') {

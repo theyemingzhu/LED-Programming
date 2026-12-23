@@ -52,14 +52,13 @@ for (const viewport of [
       }
 
       const status = page.getByRole('region', { name: 'Card status' });
-      const lights = status.getByRole('button', { name: 'Lights Not counted yet Open card setup', exact: true });
-      await expect(lights).toBeVisible();
-      expect((await lights.boundingBox())?.height).toBeGreaterThanOrEqual(phone ? 44 : DESKTOP_TAP);
+      await expect(status.getByTestId('setup-identity-lights')).toHaveCount(0);
+      await expect(status.getByTestId('setup-identity-row')).not.toContainText(/Your draft|Project not installed|This card is empty/i);
       await expect(page.getByText('Find my strips counts them', { exact: true })).toHaveCount(1);
       await expect(page.getByRole('region', { name: 'This card' }).getByTestId('fact-lights'))
         .toContainText('Find my strips counts them');
       await expect(page.getByTestId('setup-phase-lights')).toHaveCount(0);
-      await lights.press('Enter');
+      await start.getByRole('button', { name: 'Set up this card', exact: true }).press('Enter');
       const connect = page.getByRole('dialog', { name: 'Connect Lightweaver' });
       await expect(connect.getByRole('heading', { name: 'Set up this card' })).toBeVisible();
       await expect(connect).toBeFocused();
@@ -80,18 +79,31 @@ for (const viewport of [
       await press('Start a layout');
       await expect(page).toHaveURL(/#screen=layout/);
       const layoutStart = page.getByTestId('layout-primitive-picker');
-      await expect(layoutStart.getByRole('button', { name: 'Import SVG' })).toBeVisible();
+      const importButton = page.getByRole('button', { name: 'Import SVG', exact: true });
+      if (phone) {
+        await expect(importButton).toHaveCount(1);
+        await expect(importButton).toBeInViewport();
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), importButton.tap()]);
+        await chooser.setFiles([]);
+      } else {
+        await expect(layoutStart.getByRole('button', { name: 'Import SVG' })).toBeVisible();
+      }
       await expect(layoutStart).toContainText('Enter the real LED count');
 
       await page.getByRole('button', { name: 'Card', exact: true }).click();
       await press('Open saved work');
       const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
       await expect(projects).toBeVisible();
-      for (const name of ['On this device', 'Online library']) {
-        const destination = projects.getByRole('button', { name, exact: true });
-        await expect(destination).toBeVisible();
-        await expect(destination).toBeEnabled();
+      if (phone) {
+        const more = projects.getByRole('combobox', { name: 'More project pages' });
+        await expect(more).toBeInViewport();
+        await more.selectOption({ label: 'On this device' });
+      } else {
+        await projects.getByRole('button', { name: 'On this device', exact: true }).click();
       }
+      await expect(projects.getByRole('heading', { name: 'On this device', exact: true })).toBeVisible();
+      await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+      await expect(projects.getByRole('heading', { name: 'Online library', exact: true })).toBeVisible();
     });
   });
 }

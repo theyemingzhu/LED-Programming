@@ -162,8 +162,9 @@ test('a Google account that is not set up for Studio is named, and the draft sta
   await page.getByTestId('topbar-brand').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
-  const signIn = page.getByRole('dialog', { name: 'Sign in' });
+  const signIn = page.getByTestId('project-library-panel');
   await expect(signIn.getByRole('alert')).toContainText('isn’t set up for this Studio');
+  await expect(page.getByRole('dialog', { name: 'Sign in' })).toHaveCount(0);
   await expect(signIn.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   await expect(page.getByTestId('project-name-edit')).toHaveText('Wrong account draft');
@@ -213,6 +214,32 @@ async function ownerPage(page: Page) {
   return panel;
 }
 
+test('an owner can preapprove by email and select the public link if clipboard access is unavailable', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = await ownerPage(page);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async () => { throw new Error('unavailable'); } },
+  }));
+  await panel.getByLabel('New account email').fill('crew@example.test');
+  await expect(panel.getByLabel('New account display name')).not.toHaveAttribute('required');
+  await panel.getByRole('button', { name: 'Add account' }).click();
+  const copy = panel.getByRole('button', { name: 'Copy sign-in link' });
+  await expect(copy).toBeVisible();
+  await copy.click();
+  const url = panel.getByLabel('Copy this sign-in link');
+  await expect(url).toHaveValue('https://led.mandalacodes.com/#screen=layout&home=online');
+  await expect(url).not.toBeEditable();
+  await expect(panel).not.toContainText('Link copied');
+  await url.focus();
+  await expect.poll(() => url.evaluate((el: HTMLInputElement) => el.selectionEnd! - el.selectionStart!)).toBe((await url.inputValue()).length);
+  expect(calls.filter(item => item.body)).toEqual([{
+    path: '/api/library/accounts', body: { email: 'crew@example.test', displayName: 'crew', role: 'worker' },
+  }]);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('worker-copy-manually.png') });
+});
+
 test('owner creation checks the exact email, respects Google-only sign-in and resets the next role', async ({ page }) => {
   const calls = await installSignInFixture(page, { owner: true });
   await page.route('**/api/account/methods', route => json(route, { enabled: true, google: true, email: false }));
@@ -241,6 +268,7 @@ test('owner creation checks the exact email, respects Google-only sign-in and re
   await expect(row).toContainText('active');
   await expect(role).toHaveValue('worker');
   await expect(panel).toContainText(`${email} · Owner · active`);
+  await expect(panel.getByRole('button', { name: 'Copy sign-in link' })).toHaveCount(0);
   expect(calls.filter(item => item.body)).toEqual([{
     path: '/api/library/accounts', body: { email, displayName: 'First member', role: 'owner' },
   }]);
@@ -293,9 +321,11 @@ for (const failure of ['network', 'missing row'] as const) {
     await expect.poll(() => reads).toBe(2);
     await expect(panel).toContainText('could not verify', { timeout: 2500 });
     await expect(panel).not.toContainText('Added helper');
+    await expect(panel.getByRole('button', { name: 'Copy sign-in link' })).toHaveCount(0);
     await expect(add).toBeDisabled();
     await panel.getByRole('button', { name: 'Refresh accounts' }).click();
     await expect(panel).toContainText('helper@example.test · Worker · active');
+    await expect(panel.getByRole('button', { name: 'Copy sign-in link' })).toBeVisible();
     await expect(panel.getByTestId('account-row')).toContainText('helper@example.test');
     await expect(add).toBeEnabled();
     expect(calls.filter(item => item.body)).toHaveLength(1);
@@ -387,6 +417,8 @@ test('the top bar opens Account, and a Google return lands on the same screen', 
   await renameDraft(page, 'Top bar draft');
   await openAccount(page);
   const signIn = page.getByTestId('home-account-page');
+  await expect(signIn).toContainText('To open “Top bar draft” on another computer, sign in and save it online.');
+  await expect(signIn).not.toContainText('Your draft stays');
   await signIn.getByRole('button', { name: 'Continue without signing in' }).click();
   await expect(signIn).toHaveCount(0);
   await openAccount(page);
@@ -433,6 +465,37 @@ test.describe('worker access', () => {
     await panel.getByText('Manage accounts', { exact: true }).click();
     return panel;
   }
+
+  test('a worker link offers one request and one press to keep drawing while approval is pending', async ({ page }) => {
+    await installSignInFixture(page, { wrongAccount: true });
+    await page.setViewportSize({ width: 320, height: 650 });
+    const calls: string[] = [];
+    await page.route('**/api/account/request-access', route => {
+      calls.push(route.request().method());
+      return json(route, route.request().method() === 'GET' ? offer : { requested: true });
+    });
+    await page.goto('/#screen=layout&home=online');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    const projects = page.getByRole('dialog', { name: 'Projects' });
+    const request = projects.getByRole('button', { name: 'Request worker access' });
+    await expect(request).toBeInViewport();
+    await expect(projects.getByText('Worker access', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Sign in' })).toHaveCount(0);
+    await request.click();
+    await expect(projects.getByRole('status').filter({ hasText: 'Request sent' })).toContainText('save in this browser');
+    await page.screenshot({ path: test.info().outputPath('worker-draw-while-waiting.png') });
+    await expect(projects.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+    await expect(request).toHaveCount(0);
+    const work = projects.getByRole('button', { name: 'Work in Layout' });
+    await expect(work).toBeInViewport();
+    await work.click();
+    await expect(page.getByTestId('layout-primitive-picker')).toBeVisible();
+    await page.getByTestId('topbar-brand').click();
+    await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+    await expect(projects.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(request).toHaveCount(0);
+    expect(calls).toEqual(['GET', 'POST']);
+  });
 
   test('a Google return offers a deliberate request, never an automatic application', async ({ page }) => {
     await installSignInFixture(page, { wrongAccount: true });

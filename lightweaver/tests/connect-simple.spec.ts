@@ -92,10 +92,11 @@ test('a connected card with a different project offers recovery and a separate d
   await seedKnownCard(page);
   await page.goto('/#screen=card&section=setup');
 
+  await expect(page.getByRole('region', { name: 'Project playback' })).toHaveCount(0);
   const installed = page.getByRole('region', { name: 'Installed project' });
-  await expect(installed.getByTestId('card-draft-difference')).toContainText('Your draft differs from the installed project.');
+  await expect(installed.getByTestId('card-draft-difference')).toContainText('The project in Studio differs from the one on the card.');
   await expect(installed.getByTestId('card-draft-difference')).toContainText(draft.name);
-  await expect(installed.getByRole('button', { name: 'Review and save draft', exact: true })).toBeEnabled();
+  await expect(installed.getByRole('button', { name: 'Review before saving to card', exact: true })).toBeEnabled();
   await expect(installed.getByRole('button', { name: 'Control installed project', exact: true })).toBeEnabled();
   await expect(page.getByTestId('setup-connect-card')).toHaveCount(0);
   await waitForCardProject(page, draft.id);
@@ -114,10 +115,13 @@ test('an already-set-up card offers installed control and opens Patterns from St
   await seedKnownCard(page);
   await page.goto('/#screen=card&section=setup');
 
+  const playback = page.getByRole('region', { name: 'Project playback' });
+  await expect(playback.getByRole('button', { name: 'Play patterns' })).toBeEnabled();
+  await playback.getByRole('button', { name: 'Card settings' }).click();
   const installed = page.getByRole('region', { name: 'Installed project' });
   await expect(installed.getByRole('button', { name: 'Control installed project', exact: true })).toBeEnabled();
   await waitForCardProject(page, card.state.projectId);
-  await expect(installed.getByTestId('card-draft-difference')).toContainText('Your draft matches the installed project.');
+  await expect(installed.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
   await expect(installed.getByRole('button', { name: 'Open installed project', exact: true })).toHaveCount(0);
   await expect(page.locator('[data-testid^="setup-phase-"]')).toHaveCount(0);
 
@@ -248,12 +252,12 @@ test('a discovered unpaired card offers one-tap pair, not another Connect this c
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Found . pair/);
+  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName('Found, pair');
 
   // One tap: "Found, pair" pairs (simpler-journeys C5), with no dialog and
   // no second Connect this card. On the pair surface the control's accessible
   // name is the status itself ("Found, pair"), not "Connect Lightweaver · ...".
-  await page.getByRole('button', { name: /Found . pair/ }).click();
+  await page.getByRole('button', { name: 'Found, pair', exact: true }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe('lw-found-unpaired');
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
 });
@@ -282,7 +286,7 @@ test('a found factory card on the setup AP can pair before opening its preservin
       readiness: envelope, allowAdopt: false,
     });
   }, status);
-  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Found . pair/);
+  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName('Found, pair');
   await page.getByTestId('card-link-status').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe(cardId);
   await page.goto('/#screen=card&section=install', { waitUntil: 'domcontentloaded' });

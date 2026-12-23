@@ -23,14 +23,18 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
     && (!projectLifecycle || lifecycleLabel(projectLifecycle) === 'New project');
   let relationship = !project || untouchedStarter ? 'none' : 'unknown';
   if (untouchedStarter) { /* nothing to compare */ }
+  // A recorded installation can still identify the project while Studio has
+  // newer, unsent edits. Compare current evidence before the saved identity.
+  else if (['length-mismatch','content-mismatch'].includes(life.state)) relationship = 'differs';
   // L1: never "matches" while this card's look list could not be read whole.
   else if (life.exactProject && !cardLooksUnreadable(r.cardId || link.card?.id)) relationship = 'matches';
-  else if (id && cardId && id !== cardId || fp && cardFp && fp !== cardFp
-    || ['length-mismatch','content-mismatch'].includes(life.state)) relationship = 'differs';
+  else if (id && cardId && id !== cardId || fp && cardFp && fp !== cardFp) relationship = 'differs';
   const changedDomains = life.state === 'length-mismatch' ? ['wiring'] : [];
   const installationState = r.safeMode ? 'recovery' : r.provisionalSetup ? 'provisional'
     : link.cardBlank === true ? 'empty' : r.knownGoodProject === true ? 'installed' : 'unknown';
   const freshStatus = status?.cardId === (r.cardId || link.card?.id) && status?.bootId === r.bootId ? status : null;
+  const reportedTitle = r.projectName || freshStatus?.projectName || freshStatus?.piece?.name;
+  const namesDiffer = reportedTitle && project?.name && reportedTitle !== project.name;
   const playlist = r.playlist || freshStatus?.playlist;
   const source = r.outputSourceClass || freshStatus?.lwOutput?.sourceClass || '';
   const playbackState = r.safeMode ? 'fault' : ['artnet','e131','external'].includes(source) ? 'externally-driven'
@@ -43,15 +47,17 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
     identity: { cardId: r.cardId || link.card?.id || '', bootId: r.bootId || '' },
     observation: { freshness, observedAt: link.acknowledgedAt || null },
     connection: { state: current ? 'Connected' : freshness === 'stale' ? 'Reconnecting · last seen' : life.connectionLabel, reason: life.reason },
-    installation: { state: installationState, projectId: cardId, name: r.projectName || freshStatus?.projectName || freshStatus?.piece?.name || link.card?.name || 'Installed project', outputs: r.outputs || freshStatus?.outputs || [], revision: r.projectRevision, fingerprint: cardFp, wiringDigest: r.wiringDigest || '' },
+    installation: { state: installationState, projectId: cardId, name: reportedTitle || 'Installed project', outputs: r.outputs || freshStatus?.outputs || [], revision: r.projectRevision, fingerprint: cardFp, wiringDigest: r.wiringDigest || '' },
     playback: { state: playbackState, patternId: playlist?.patternId || r.currentPatternId || freshStatus?.currentPatternId || '', source },
     draft: { relationship, changedDomains },
     checks: { count: 'unknown', colour: 'unknown', direction: 'unknown', source: 'No card-bound physical confirmation reported' },
-    capabilities: { installedControl, draftEdit: installedControl && life.exactProject, projectReadback: current },
+    capabilities: { installedControl, draftEdit: installedControl && relationship === 'matches', projectReadback: current },
     summaryCode,
     primaryAction: installedControl ? 'Control installed project' : life.label,
-    differenceCopy: untouchedStarter ? '' : relationship === 'matches' ? 'Your draft matches the installed project.' : relationship === 'differs'
-      ? changedDomains.includes('wiring') ? 'Your draft has a different configured pixel count.' : 'Your draft differs from the installed project.'
-      : 'The installed project and your draft have not been fully compared.',
+    differenceCopy: untouchedStarter || !current ? '' : relationship === 'matches'
+      ? namesDiffer ? 'The project names differ.' : 'Studio and the card match.'
+      : relationship === 'differs'
+      ? changedDomains.includes('wiring') ? 'The light counts in Studio and on the card differ.' : 'The project in Studio differs from the one on the card.'
+      : 'Studio can’t confirm that these copies match.',
   };
 }

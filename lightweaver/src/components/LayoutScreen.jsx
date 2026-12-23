@@ -67,7 +67,7 @@ import './layout/lights-down.css';
 import { createStudioRouteStore, isLayoutSpecsRoute } from '../lib/studioRoute.js';
 import { STRIP_DISCOVERY_ROUTE } from '../lib/cardAction.js';
 import { lifecycleLabel } from '../lib/projectLifecycle.js';
-import { takeLedTotal } from '../lib/ledCountHandoff.js';
+import { canSaveLedTotal, takeLedTotal } from '../lib/ledCountHandoff.js';
 import { displayStripName } from '../lib/stripLabels.js';
 import './layout/layout-polish.css';
 import './layout/layout-type.css';
@@ -181,7 +181,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
   const setupRoute = new URLSearchParams(routeHash.slice(1));
   const installerSetup = setupRoute.get('installer') === '1';
-  const installedOnCard = lifecycleLabel(useProject().projectLifecycle || {}) === 'Installed on card';
+  const { wiring, compiledWiring, updateWiring, standaloneController, projectId, projectLifecycle } = useProject();
+  const installedOnCard = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
   const endInstallerGuide = useCallback(() => {
     const next = new URLSearchParams(routeStore.read().slice(1));
     next.delete('installer');
@@ -263,18 +264,18 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, [toolStrip, roomyHeader]);
   const showInstallerSheet = installerSetup && setupRoute.get('sheet') === '1';
   // Card Home's Lights row hands a new total here (lib/ledCountHandoff.js):
-  // apply it with Layout's own setter, then, once the counted strips have
-  // rendered, continue to Save to card exactly as the button below does.
-  const [handoffSave, setHandoffSave] = useState(false);
+  // apply it with Layout's own setter. Only the explicit Save to card button
+  // requests the second step. Editing an unsent layout ends here.
+  const [handoffSave, setHandoffSave] = useState(null);
   const handoffTakenRef = useRef(false);
   useEffect(() => {
     if (handoffTakenRef.current) return;
     handoffTakenRef.current = true;
-    const total = takeLedTotal();
-    if (total == null) return;
-    const result = state.setTotalLedCount?.(total);
-    if (result?.ok) setHandoffSave(true);
-  }, [state]);
+    const request = takeLedTotal({ projectId, lifecycle: projectLifecycle });
+    if (!request) return;
+    const result = state.setTotalLedCount?.(request.total);
+    if (result?.ok && request.target) setHandoffSave(request);
+  }, [state, projectId, projectLifecycle]);
   useEffect(() => {
     if (!handoffSave) return undefined;
     // A new count re-derives the wiring runs over the next renders. Save only
@@ -282,11 +283,12 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     // project that is still changing (and cancel itself). `state` is a new
     // object on every render, so each render restarts the wait.
     const timer = setTimeout(() => {
-      setHandoffSave(false);
+      setHandoffSave(null);
+      if (!canSaveLedTotal(handoffSave, projectId, projectLifecycle, getCardLinkState())) return;
       openCardFlow('install-project', { startProjectInstall: true });
     }, 600);
     return () => clearTimeout(timer);
-  }, [handoffSave, state]);
+  }, [handoffSave, state, projectId, projectLifecycle]);
   // The inspector owns the pin, count, flip and split handlers; the Layers panel calls them through this.
   const wiringActionsRef = useRef(null);
   // The frame the canvas is drawing, kept for the Arrange "On the lights" stream.
@@ -371,7 +373,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // Live values from the starter panel ({ shape, ledCount, density, lengthM }
   // or null) — drives the ghost preview of the primitive on the canvas.
   const [starterPreview, setStarterPreview] = useState(null);
-  const { wiring, compiledWiring, updateWiring, standaloneController, projectId, projectLifecycle } = useProject();
   const { maximumFps, longestOutputSetsLimit } = estimateWiringFrameTiming(compiledWiring);
   const showRefreshWarning = !inspectorCollapsed && maximumFps !== null && maximumFps < 30;
   const refreshWarning = showRefreshWarning && (
@@ -1507,6 +1508,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           <div className={`la-inspector-main${shapesOpen && !state.starterLayoutActive ? ' is-choosing-shape' : ''}`} hidden={specsOpen || showLayers}>
             <DrawModePanel state={state}
                          installerSetup={installerSetup}
+                         showStarterImport={toolStrip || installerSetup}
                          legacyInspector={legacyDefault}
                          selectionInPanel={selectionInPanel}
                          addChooserOpen={shapesOpen}

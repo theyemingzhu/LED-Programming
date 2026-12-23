@@ -194,21 +194,24 @@ export function CardFacts({
   };
 
   // ── light count, edited in the row ──────────────────────────────────
-  const [countDraft, setCountDraft] = useState(String(count || ''));
+  // In a project the field edits Layout. A discovery count may be missing
+  // or out of date and is not the total the worker is editing.
+  const editCount = (countEditor?.editOnly || countEditor?.saves) && designCount ? designCount : count;
+  const [countDraft, setCountDraft] = useState(String(editCount || ''));
   // Follow the project's count only while the owner is not mid-edit: a status
   // poll that re-reads the count must not wipe a number being typed.
-  const lastCountRef = useRef(count);
+  const lastCountRef = useRef(editCount);
   useEffect(() => {
     const previous = String(lastCountRef.current || '');
-    lastCountRef.current = count;
-    setCountDraft(draft => (draft === previous || draft === '' ? String(count || '') : draft));
-  }, [count]);
+    lastCountRef.current = editCount;
+    setCountDraft(draft => (draft === previous || draft === '' ? String(editCount || '') : draft));
+  }, [editCount]);
   const draftNumber = Math.trunc(Number(countDraft));
   const draftValid = Number.isSafeInteger(draftNumber) && draftNumber >= 1;
-  const countChanged = draftValid && draftNumber !== count;
+  const countChanged = draftValid && draftNumber !== editCount;
   const canSetCount = Boolean(countEditor?.apply) && !countEditor?.busy;
-  const nudge = delta => setCountDraft(String(Math.max(1, (draftValid ? draftNumber : count || 0) + delta)));
-  const applyCount = () => { if (canSetCount && draftValid) countEditor.apply(draftNumber); };
+  const nudge = delta => setCountDraft(String(Math.max(1, (draftValid ? draftNumber : editCount || 0) + delta)));
+  const applyCount = (save = false) => { if (canSetCount && countChanged) countEditor.apply(draftNumber, save); };
 
   // ── colour order, tried on the strip right now ──────────────────────
   const [colorStatus, setColorStatus] = useState({ kind: '', text: '' });
@@ -406,7 +409,7 @@ export function CardFacts({
             </Row>
           )}
           <Row
-            label={designCount ? 'Design lights' : 'Lights'}
+            label={designCount ? 'Lights in Studio' : 'Lights'}
             hint={awaitingFirstCard ? '' : pinEvidence.countHistoryUnknown ? 'Last counted: unknown'
               : pinEvidence.lastCount ? `Last counted: ${pinEvidence.lastCount.toLocaleString()}` : 'No count recorded'}
             testId="fact-lights"
@@ -429,9 +432,10 @@ export function CardFacts({
                 />
                 <button type="button" className="lw-stepper-key lw-coarse-only" aria-label="One more light" disabled={!canSetCount} onClick={() => nudge(1)}>+</button>
                 {(countChanged || countEditor.busy) && (
-                  <button type="button" className={countChanged ? 'btn primary lw-fact-act' : 'btn lw-fact-act'} data-testid="fact-lights-set" disabled={!canSetCount || !countChanged} onClick={applyCount}>
-                {countEditor.saves ? (countEditor.busy ? 'Saving…' : 'Save to card') : (countEditor.busy ? 'Setting…' : 'Set')}
-              </button>
+                  <button type="button" className={countChanged ? 'btn primary lw-fact-act' : 'btn lw-fact-act'} data-testid="fact-lights-set" disabled={!canSetCount || !countChanged} onClick={() => applyCount(countEditor.saves)}>
+                    {countEditor.editOnly ? 'Apply in Studio'
+                      : countEditor.saves ? (countEditor.busy ? 'Saving…' : 'Save to card') : (countEditor.busy ? 'Setting…' : 'Set')}
+                  </button>
                 )}
               </div>
             ) : awaitingFirstCard ? (
@@ -524,8 +528,10 @@ export function CardFacts({
           </Row>
           <Row label="Artwork" hint={resumeLayout ? (arrival.tasks.lights === 'verified' ? 'Lights verified' : 'Artwork in progress') : 'Optional'} testId="fact-artwork" last>
             <a className={`lw-rv lw-rv-link${drawn ? '' : ' is-dim'}`} href={artworkHref} title={artworkAction} onClick={linkTo(artworkHref)}>
-              {drawn ? (strips.length === 1 ? '1 strip' : `${strips.length} strips`) : 'Not drawn'}
-              <span className="lw-sr-only"> {artworkAction}</span>
+              {resumeLayout && !drawn ? artworkAction : <>
+                {drawn ? (strips.length === 1 ? '1 strip' : `${strips.length} strips`) : 'Not drawn'}
+                <span className="lw-sr-only"> {artworkAction}</span>
+              </>}
               <Icon.Go />
             </a>
           </Row>
@@ -553,9 +559,10 @@ export function CardFacts({
             ) : (
               <a className="lw-rv-link" href={releaseHref} data-testid="fact-release-open" title="Card software" onClick={linkTo(releaseHref)}>
                 <Readout dim={installedBuildLabel === null}>
-                  {firmwareStatus?.state === 'current' && installedBuildLabel ? 'View updates' : installedBuildLabel ?? 'Unknown'}
+                  {updateRequired && !installedBuildLabel ? 'Check for update'
+                    : firmwareStatus?.state === 'current' && installedBuildLabel ? 'View updates' : installedBuildLabel ?? 'Unknown'}
                 </Readout>
-                <span className="lw-sr-only"> Card software</span>
+                {(!updateRequired || installedBuildLabel) && <span className="lw-sr-only"> Card software</span>}
                 <Icon.Go />
               </a>
             )}

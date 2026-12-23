@@ -265,20 +265,27 @@ test('[U1d] unresolved same-id copies keep Setup resolution visible and the Inst
 
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await waitConnectedUnaided(page, 'U1d connect');
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 10000 });
   await expect(journeyLocator(page)).toBeVisible({ timeout: CONNECT_BUDGET_MS });
 
+  const difference = page.getByTestId('card-draft-difference');
+  await expect(difference).toContainText('Studio can’t confirm that these copies match.');
+  await expect(page.getByTestId('setup-identity-row')).toContainText('Test Strip');
+  await expect(page.getByTestId('setup-card-project-title')).toContainText('Matrix piece');
+  await expect(page.getByTestId('installed-project-open')).toBeEnabled();
+  await page.getByTestId('installed-draft-review').click({ timeout: 6000 });
   const installedValue = page.getByTestId('setup-identity-installed');
-  await expect(installedValue).toHaveText('Same project, not yet verified');
+  await expect(installedValue).toHaveText('Same project, but the copies may differ.');
   await expect(journeyLocator(page), 'same-id copies without a verified revision must remain unresolved').toHaveAttribute('data-journey-complete', 'false');
   await expect(page.getByTestId('setup-progress')).not.toHaveText('Setup complete');
-  await expect(page.getByTestId('setup-active-task')).toBeVisible();
-  await expect(page.getByTestId('setup-start-from-card')).toBeVisible();
-  await expect(page.getByTestId('setup-overwrite-card')).toBeVisible();
+  await expect(page.getByTestId('layout-send-to-card')).toBeEnabled();
+  await expect(page.getByTestId('card-save-summary')).toContainText('GPIO 18 → 41 on GPIO 16');
+  await expect(page.getByTestId('setup-verify-action')).toHaveCount(0, { timeout: 3000 });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(150);
 
-  await expect(installedValue).toHaveText('Same project, not yet verified');
+  await expect(installedValue).toHaveText('Same project, but the copies may differ.');
   await expect(page.getByTestId('setup-progress')).not.toHaveText('Setup complete');
   const box = await installedValue.evaluate(node => ({
     scrollWidth: node.scrollWidth,
@@ -294,6 +301,20 @@ test('[U1d] unresolved same-id copies keep Setup resolution visible and the Inst
 
   await captureAfter(page, 'wiring-diverged', 1440, 900);
   await captureAfter(page, 'wiring-diverged', 390, 844);
+});
+
+test('Patterns preview in card review opens the editor without entering install or writing the card', async ({ page }) => {
+  const spec = await seedWiringDivergedProject(page);
+  const card = createCardSimulator(spec);
+  await card.install(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 20000 });
+  await page.getByTestId('installed-draft-review').click({ timeout: 6000 });
+  await expect(page.getByTestId('setup-open-patterns')).toContainText('preview');
+  await page.getByTestId('setup-open-patterns').click();
+  await expect(page).toHaveURL(/#screen=pattern(?:&|$)/, { timeout: 5000 });
+  await expect(page.getByRole('heading', { name: 'Patterns', level: 1, exact: true })).toBeVisible();
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
 // ---------------------------------------------------------------------------

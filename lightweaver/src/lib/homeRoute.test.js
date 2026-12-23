@@ -1,9 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME_PAGES, homePageFromHash, homePieceFromHash, withHomePage, withHomePiece, withoutHome } from './homeRoute.js';
+import { HOME_PAGES, homePageFromHash, homePieceFromHash, isStudioInvitationRoute, withHomePage, withHomePiece, withoutHome } from './homeRoute.js';
 
 test('Home includes Account and the legacy people route', () => {
   assert.deepEqual(HOME_PAGES, ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'account', 'people', 'archived']);
+});
+
+test('Give access stays open on the Owner return from sign-in and leaves no action on another page', () => {
+  const entry = '#screen=layout&home=account&give=admin';
+  assert.ok(isStudioInvitationRoute(entry));
+  const recipient = '#screen=layout&home=online&via=invitation';
+  assert.ok(isStudioInvitationRoute(recipient));
+  assert.equal(withoutHome(recipient), '#screen=layout');
+  assert.equal(withHomePage(recipient, 'device'), '#screen=layout&home=device');
+  assert.equal(isStudioInvitationRoute('#screen=layout&home=online'), false);
+  assert.equal(isStudioInvitationRoute('#home=account'), false);
+  assert.equal(withoutHome('#home=account&via=other'), '#via=other');
+  assert.equal(withHomePage(entry, 'account'), entry);
+  assert.equal(withHomePage(entry, 'online'), '#screen=layout&home=online');
+  assert.equal(withoutHome(entry), '#screen=layout');
 });
 
 test('reads the page from the hash', () => {

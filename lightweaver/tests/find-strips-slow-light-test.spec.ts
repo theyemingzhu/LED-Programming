@@ -59,7 +59,7 @@ test('a slow card that is testing the saved wiring reaches the light test, and S
     save: Boolean(document.querySelector('[data-testid="layout-send-to-card"]')),
     premature: Boolean(document.querySelector('[data-testid="setup-open-patterns"]'))
       || document.querySelector('[data-testid="setup-progress"]')?.textContent === 'Setup complete',
-    prompt: /Confirm or restore it|Check the wall|Nothing is permanent yet/.test(document.body.innerText),
+    prompt: /Keep the new setup if they look right|Confirm or restore it|Check the wall|Nothing is permanent yet/.test(document.body.innerText),
     connection: document.querySelector('[data-testid="setup-identity-connection"]')?.textContent,
   }));
   expect(pending).toMatchObject({ busy: 'true', save: false, prompt: false, premature: false });

@@ -307,7 +307,7 @@ for (const route of ['#screen=card', '#screen=card&section=setup&next=patterns']
     await openAt(page, card, route);
     if (route === '#screen=card') await page.getByRole('button', { name: 'Card settings', exact: true }).click();
     const load = page.getByTestId('setup-load-matched');
-    await expect(load).toHaveText('Load Tree');
+    await expect(load).toHaveText(route === '#screen=card' ? 'Open copy from this browser' : 'Open Tree');
     await expect(page.getByTestId('setup-todo')).toHaveCount(0);
     for (const width of [1920, 1024, 390]) {
       await page.setViewportSize({ width, height: 900 });

@@ -221,6 +221,7 @@ function flowSentence(names) {
 export function DrawModePanel({
   state,
   installerSetup = false,
+  showStarterImport = true,
   firstLedPicker,
   firstLedError,
   onBeginFirstLedPicker,
@@ -1626,7 +1627,7 @@ export function DrawModePanel({
             defaultDensity={density}
             ledType={ledType}
             onLedTypeChange={setLedType}
-            onImport={() => fileRef.current?.click()}
+            onImport={showStarterImport ? () => fileRef.current?.click() : undefined}
             onCreate={createStarterPrimitive}
             onPreviewChange={onStarterPreviewChange}
             onFreeDraw={() => {

@@ -503,6 +503,32 @@ test('worker switch after an expired first save session protects the recovered d
   expect(projectWrites(second)).toEqual([]);
 });
 
+test('returning from an invitation keeps an existing guest drawing local until an explicit online save', async ({ page }) => {
+  const guest = new LibraryFixture(null);
+  const recipient = new LibraryFixture('worker', 'new-admin@example.test');
+  await start(page, guest);
+  await page.clock.runFor(2000);
+  await recipient.install(page);
+  // A full navigation back from the separate invitation, not a change of tab
+  // inside the editor. The old guest drawing is still in this browser.
+  await page.goto('/?fromTest=invite#screen=layout&home=online&via=invitation', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.runFor(3000);
+  await expect(page.getByTestId('projects-association')).toContainText('Automatic online saving is off.');
+  expect(projectWrites(recipient)).toEqual([]);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.runFor(3000);
+  expect(projectWrites(recipient)).toEqual([]);
+  await projectAction(page, 'Save project');
+  await page.getByRole('button', { name: 'Save online', exact: true }).click();
+  await page.clock.runFor(500);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  expect(projectWrites(recipient)).toEqual(['POST /projects']);
+  expect([...recipient.projects.values()][0].document.name).toBe('Paper Lantern');
+});
+
 test('a guest draft with no previous worker still saves for the first worker', async ({ page }) => {
   const guest = new LibraryFixture(null);
   const first = new LibraryFixture('worker', 'first@example.test');

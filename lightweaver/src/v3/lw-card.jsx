@@ -23,7 +23,10 @@ import { useOnline } from '../components/home/HomeStatus.jsx';
 import { requestProjectsPanel } from '../components/home/homeEvents.js';
 import { requestSignIn } from '../components/projects/SignInDialog.jsx';
 import { projectAccountLabel } from '../lib/projectAccountLabel.js';
+import { emptyCardProjectOffer } from '../lib/emptyCardProject.js';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
+import { useProject } from '../state/ProjectContext.jsx';
+import { hasUnsavedChanges } from '../lib/projectLifecycle.js';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { useSetupJourney, useCommissioningFlow } from '../hooks/useSetupJourney.js';
 import { ladderOwnsPrimary as deriveLadderOwnsPrimary, showFreshWorkerStart } from '../lib/setupJourneyInputs.js';
@@ -306,7 +309,7 @@ function CardHomePanels({
     blank: () => ({
       tone: factoryCardAwaitingSetup ? 'connected' : 'failure',
       message: factoryCardAwaitingSetup
-        ? 'This factory card is connected and ready for setup. Continue with the next setup step.'
+        ? 'Connected and ready for setup.'
         : 'Blank — load a project, or find this card’s strips first.',
     }),
     bench: () => ({
@@ -740,17 +743,9 @@ function CardHomePanels({
           for a card this browser has never held. Keep the idle Load only when
           the card names a production job — that click is the digest check. */}
       {ready && !suppressMatchingProject && !benchProject && !cardHoldsOpenProject && matchingProjectOffer && (
-        <section className="card-support-panel" aria-label="Matching card project">
-          <h2>Matching card project</h2>
-          {/* Two sentences here restated what the identity row above already
-              says about this card and its project. Say only what pressing the
-              button does — and when the card is already holding the project
-              open in Studio, that is a re-check, not an open. */}
-          <p>
-            {cardHoldsOpenProject
-              ? 'Re-read the project installed on this card and confirm it still matches the one open here.'
-              : 'Open the project installed on this card, so its LED count, wiring, protocol, and power limit stay aligned.'}
-          </p>
+        <section className="card-support-panel" aria-label="Open a project that matches this card">
+          <h2>Open a project that matches this card</h2>
+          <p>Opening a copy in Studio leaves the project on the card unchanged.</p>
           {matchingProjectState.status !== 'ambiguous' && (
             <button
               type="button"
@@ -762,16 +757,16 @@ function CardHomePanels({
               onClick={() => void loadMatchingCardProject({ selectionKey: matchingProjectState.selectionKey || '' })}
             >
               {matchingProjectState.status === 'saving'
-                ? 'Saving current project…'
+                ? 'Saving…'
                 : matchingProjectState.status === 'loading'
-                ? 'Verifying project…'
+                ? 'Checking…'
                 : matchingProjectState.matchLabel
-                  ? `Load ${matchingProjectState.matchLabel}`
-                  : 'Load matching card project'}
+                  ? `Open ${matchingProjectState.matchLabel}`
+                  : 'Open matching project'}
             </button>
           )}
           {matchingProjectState.status === 'ambiguous' && (
-            <div className="card-overview-actions" aria-label="Exact matching projects">
+            <div className="card-overview-actions" aria-label="Copies that match this card">
               {matchingProjectState.matches.map(match => (
                 <button
                   key={resolvedMatchKey(match)}
@@ -779,7 +774,7 @@ function CardHomePanels({
                   className="btn"
                   onClick={() => void loadMatchingCardProject({ selectionKey: resolvedMatchKey(match) })}
                 >
-                  Load {describeResolvedCardProject(match)}
+                  Open {describeResolvedCardProject(match)}
                 </button>
               ))}
             </div>
@@ -1000,6 +995,63 @@ export function CardScreen(props) {
   return <MakerCardScreen {...props} />;
 }
 
+function EmptyCardDrawing({ offer, library, freshWorkspace, saveBeforeSwitch, isSnapshotCurrent, go }) {
+  const { projectLifecycle } = useProject();
+  const untouched = freshWorkspace && !library.activeRemoteProject && !hasUnsavedChanges(projectLifecycle);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState('');
+  const busy = useRef(false);
+  const current = useRef(null);
+  React.useLayoutEffect(() => {
+    current.current = { library, untouched };
+    return () => { current.current = null; };
+  });
+  const open = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setOpening(true);
+    setError('');
+    try {
+      const start = window.location.hash;
+      const stillOffered = () => current.current && window.location.hash === start
+        && emptyCardProjectOffer(getCardLinkState(), current.current.library)?.key === offer.key;
+      if (!stillOffered()) return;
+      const saved = untouched ? null : await saveBeforeSwitch?.();
+      const canApply = () => stillOffered() && (untouched
+        ? current.current.untouched
+        : saved?.ok === true && isSnapshotCurrent?.(saved.snapshot) === true);
+      if (!canApply()) {
+        setError('Save your open project before switching to this drawing.');
+        return;
+      }
+      const result = await library.openProject(offer.record.id, { emptyCardProject: offer.record, canApply });
+      if (result.ok) go('layout');
+      else if (result.reason === 'card-project-mismatch') {
+        setError('The saved project changed or its drawing is missing. Choose a project from the library.');
+      } else {
+        setError('Could not confirm this drawing. Check your connection or load an existing project.');
+      }
+    } catch {
+      setError('Could not open the saved drawing. Check your connection and try again.');
+    } finally {
+      busy.current = false;
+      setOpening(false);
+    }
+  };
+  return (
+    <>
+      <button className={freshWorkspace ? 'btn primary' : 'btn'} type="button" onClick={open} disabled={opening}
+        aria-labelledby="card-online-drawing" aria-describedby="card-online-drawing-detail">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+        <span><strong id="card-online-drawing">{opening ? 'Checking saved drawing…' : `Open ${offer.record.title}`}</strong>
+          <small id="card-online-drawing-detail">Saved online for this empty card. Review it before installing.</small>
+        </span>
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
 function ProjectChoices({ onStartNewProject, onOpenProjects, primary = false }) {
   return (
     <>
@@ -1050,9 +1102,9 @@ function CardResetReview({ cardId, onOpenInstaller }) {
   const dialog = useRef(null);
   return (
     <div className="card-reset-review">
-      <p id="card-reset-warning">Erases projects, Wi-Fi and settings from the card.</p>
       <button type="button" className="lw-link" aria-haspopup="dialog" aria-describedby="card-reset-warning"
         onClick={() => dialog.current.showModal()}>Flash card and start fresh</button>
+      <p id="card-reset-warning">Erases projects, Wi-Fi and settings from the card.</p>
       <dialog ref={dialog} aria-labelledby="card-reset-title" aria-describedby="card-reset-details">
         <h2 id="card-reset-title">Flash card and start fresh</h2>
         <div id="card-reset-details">
@@ -1295,14 +1347,20 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     });
   };
   const lightCount = cardReportedLedCount(installed);
+  const studioLightCount = studioTypedLedCount(currentProject);
+  const differentCount = cardLifecycle?.state === 'length-mismatch'
+    && studioLightCount > 0 && lightCount > 0 && studioLightCount !== lightCount;
   const stripCount = cardLifecycle?.exactProject && !freshWorkspace && lightCount > 0
-    && studioTypedLedCount(currentProject) === lightCount
+    && studioLightCount === lightCount
     ? physicalStrips(currentProject?.layout?.strips || []).length : 0;
   const showProjectStart = route.section === 'overview' && !playbackHome && !showPublicWorkerStart
     && !(setupLoadOffer && currentProject?.id && currentProject.id === cardLink?.readiness?.projectId)
     && !installIntentOpen && !cardRoute.get('task') && !wiringTestActive && !cardBlackedOut
     && !['updating', 'update-recovering', 'wrong-card', 'update-rolled-back', 'wiring-test-restart', 'discovery-setup'].includes(cardLifecycle?.state);
   const canContinue = !freshWorkspace && Boolean(currentProject?.name);
+  const library = useOptionalCloudLibrary();
+  const onlineDrawing = showProjectStart && !pendingInstallationVerification
+    ? emptyCardProjectOffer(cardLink, library) : null;
   const resetReview = (
     <CardResetReview
       cardId={cardLink?.expectedCard?.id || cardLink?.card?.id || cardLink?.readiness?.cardId}
@@ -1377,7 +1435,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   // found a card, or need an update or Wi-Fi, the actual setup step takes
   // its place. Entering setup from a blank card's guide must also advance.
   const showWelcome = showPublicWorkerStart || (
-    observedCard && cardRoute.get('section') !== 'setup' && !installIntentOpen
+    observedCard && !emptyCard && route.section !== 'setup' && !installIntentOpen
     && !['pair-card', 'update-firmware', 'configure-wifi'].includes(sharedJourney.taskId)
   );
   const editInstallWiring = () => {
@@ -1442,7 +1500,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
             compact
             connected={connected}
             cardHost={cardHost}
-            yieldPrimary={ladderOwnsPrimary}
+            yieldPrimary={ladderOwnsPrimary && !(installTaskOpen && sharedJourney.currentPhaseId === 'verify' && installed?.commandReady)}
             demote={sharedJourney.setupComplete === true}
             onEditInWire={editInstallWiring}
           />
@@ -1612,7 +1670,13 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
             <section className="card-playback" data-testid="card-playback-home" aria-label="Project playback">
               <div className="card-playback-actions">
                 <h1 tabIndex={-1} ref={projectHeading}>{installed.projectName || installed.piece?.name || currentProject?.name || 'Your project'} is connected</h1>
-                {lightCount > 0 && <p>{lightCount} {lightCount === 1 ? 'light' : 'lights'}{stripCount > 0 && ` · ${stripCount} ${stripCount === 1 ? 'strip' : 'strips'}`}</p>}
+                {lightCount > 0 && (
+                  <p>
+                    {lightCount} {lightCount === 1 ? 'light' : 'lights'}
+                    {differentCount && ` on the card · ${studioLightCount} in Studio`}
+                    {stripCount > 0 && ` · ${stripCount} ${stripCount === 1 ? 'strip' : 'strips'}`}
+                  </p>
+                )}
                 {!canPlay ? (
                   <>
                     <p role="status">{cardLink.activity === 'failed' || cardLink.reason === 'operation-uncertain'
@@ -1657,7 +1721,12 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                     </span>
                   </button>
                 )}
-                <ProjectChoices primary={!canContinue} onStartNewProject={onStartNewProject} onOpenProjects={onOpenProjects} />
+                {onlineDrawing && (
+                  <EmptyCardDrawing key={onlineDrawing.key} offer={onlineDrawing} library={library}
+                    freshWorkspace={freshWorkspace} saveBeforeSwitch={saveBeforeCardProjectSwitch}
+                    isSnapshotCurrent={isProjectSwitchSnapshotCurrent} go={go} />
+                )}
+                <ProjectChoices primary={!canContinue && !onlineDrawing} onStartNewProject={onStartNewProject} onOpenProjects={onOpenProjects} />
                 <div className="card-project-hardware">
                   <button className="btn card-settings-jump" type="button" onClick={showSettings} aria-controls="card-settings">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" /></svg>

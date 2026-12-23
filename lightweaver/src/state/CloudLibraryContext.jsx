@@ -1,4 +1,4 @@
-import { withoutHome } from '../lib/homeRoute.js';
+import { isStudioInvitationRoute, withoutHome } from '../lib/homeRoute.js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createCloudLibraryClient, CloudLibraryError } from '../lib/cloudLibraryClient.js';
@@ -10,8 +10,9 @@ import { createProjectId, migrateProject } from '../lib/projectModel.js';
 import { makePortableProject } from '../lib/projectTransfer.js';
 import { ARTWORK_READONLY_KIND, readOnlyArtworkOrigin } from '../lib/artworkSend.js';
 import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
-import { beginStudioGoogleSignIn, readStudioPasswordlessMethods } from '../lib/studioPasswordlessClient.js';
+import { beginStudioGoogleSignIn, readStudioPasswordlessMethods, studioGoogleSignInOutcome, studioGoogleSignInReturnHash } from '../lib/studioPasswordlessClient.js';
 import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectResolver.js';
+import { needsCardBindingSave, verifyEmptyCardProject } from '../lib/emptyCardProject.js';
 import {
   PROJECT_LIBRARY_BACKUP_STORAGE_KEY,
   PROJECT_LIBRARY_CHANGED_EVENT,
@@ -552,6 +553,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const [projectsByState, setProjectsByState] = useState({ active: [], archived: [] });
   const [activeRemoteProject, setActiveRemoteProject] = useState(null);
   const [draftAccount, setDraftAccount] = useState(readActiveRemoteAssociation);
+  const [invitationEntry] = useState(() => typeof window !== 'undefined' && (
+    isStudioInvitationRoute(window.location.hash)
+    || Boolean(studioGoogleSignInOutcome() && isStudioInvitationRoute(studioGoogleSignInReturnHash()))
+  ));
   const [restoringOnlineProject, setRestoringOnlineProject] = useState(false);
   // True once the signed-in library list and any remembered project have
   // loaded, so automatic online saving can tell new work from existing work.
@@ -596,6 +601,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const inFlightRef = useRef(false);
   const queuedRef = useRef(false);
   const acknowledgedMarkerRef = useRef(null);
+  const acknowledgedBindingRef = useRef(null);
   const retryRef = useRef(null);
   const mountedRef = useRef(true);
   const openOperationRef = useRef(0);
@@ -624,6 +630,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   lifecycleRef.current = projectLifecycle;
   documentRef.current = serializeProject();
+  const bindingPending = needsCardBindingSave(activeRemoteProject, documentRef.current, projectLifecycle, session, acknowledgedBindingRef.current);
+  const hasPendingBinding = useCallback(() => needsCardBindingSave(
+    activeRemoteRef.current, documentRef.current, lifecycleRef.current, sessionRef.current, acknowledgedBindingRef.current,
+  ), []);
   activeRemoteRef.current = activeRemoteProject;
   sessionRef.current = session;
   conflictRef.current = conflict;
@@ -698,6 +708,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     setActiveRemoteProject(project);
     if (!keepStored) writeActiveRemoteAssociation(project, syncedDocument, sessionRef.current);
     acknowledgedMarkerRef.current = acknowledgedMarker;
+    acknowledgedBindingRef.current = syncedDocument?.cardBinding || null;
     if (pendingWasSuperseded) resumeAfterSupersededSave(acknowledgedMarker);
   }, [resumeAfterSupersededSave]);
 
@@ -768,6 +779,16 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     rememberDraftAccount(projectId, principal);
     setDraftAccount(old => old?.projectId === projectId && old.principal ? old : { projectId, principal });
   }, []);
+
+  // An Owner may open the shortcut in an existing Studio tab. Reserve the
+  // current drawing before a sign-in with a different account.
+  useEffect(() => {
+    const onRoute = () => {
+      if (isStudioInvitationRoute(window.location.hash)) protectLocalDraft();
+    };
+    window.addEventListener('hashchange', onRoute);
+    return () => window.removeEventListener('hashchange', onRoute);
+  }, [protectLocalDraft]);
 
   // The other tab has the new cookie. Never adopt its account for this
   // document automatically, even when both accounts can open the same work.
@@ -1150,7 +1171,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         setActiveRemoteProject(associated);
       } else if (!conflictRef.current && associated.revision > (activeRemoteRef.current?.revision || 0)
         && !pendingSaveOperationRef.current && !inFlightRef.current && !queuedRef.current
-        && acknowledgedMarkerRef.current
+        && acknowledgedMarkerRef.current && !hasPendingBinding()
         && markerKey(acknowledgedMarkerRef.current) === markerKey(projectMarker(lifecycleRef.current))) {
         // This tab has nothing unsaved: take the newer revision another
         // browser saved, rather than calling it a conflict.
@@ -1168,7 +1189,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       setActiveRemote(null);
     }
     return { active, archived };
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, setActiveRemote, setCurrentConflict]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, hasPendingBinding, setActiveRemote, setCurrentConflict]);
 
   const loadSession = useCallback(async ({ expectedUsername, startup = false } = {}) => {
     if (sessionRef.current?.error?.code === 'account_changed') protectLocalDraft();
@@ -1581,13 +1602,14 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       setActiveRemoteProject(acknowledged);
       writeActiveRemoteAssociation(acknowledged, operation.document, sessionRef.current);
       acknowledgedMarkerRef.current = operation.marker;
+      acknowledgedBindingRef.current = operation.document.cardBinding || null;
       setProjectsByState(current => ({
         active: current.active.map(item => item.id === acknowledged.id ? acknowledged : item),
         archived: current.archived.map(item => item.id === acknowledged.id ? acknowledged : item),
       }));
       const currentMarker = projectMarker(lifecycleRef.current);
       markProjectPersisted('cloud', operation.marker);
-      if (markerKey(currentMarker) === capturedKey) {
+      if (markerKey(currentMarker) === capturedKey && !hasPendingBinding()) {
         setSyncStatus('saved');
       } else {
         queuedRef.current = true;
@@ -1659,7 +1681,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         setRefreshTick(value => value + 1);
       }
     }
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, markProjectPersisted, resumeAfterSupersededSave, setCurrentConflict]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, hasPendingBinding, markProjectPersisted, resumeAfterSupersededSave, setCurrentConflict]);
   performSaveRef.current = performSave;
 
   useEffect(() => {
@@ -1669,12 +1691,12 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const currentMarker = projectMarker(projectLifecycle);
     const pendingOperation = pendingSaveOperationRef.current;
     if (pendingOperation) {
-      if (markerKey(pendingOperation.marker) !== markerKey(currentMarker)) queuedRef.current = true;
+      if (markerKey(pendingOperation.marker) !== markerKey(currentMarker) || bindingPending) queuedRef.current = true;
       if (!inFlightRef.current) setSyncStatus('waiting');
       return undefined;
     }
     const acknowledgedMarker = acknowledgedMarkerRef.current;
-    if (acknowledgedMarker && markerKey(acknowledgedMarker) === markerKey(currentMarker)) {
+    if (acknowledgedMarker && markerKey(acknowledgedMarker) === markerKey(currentMarker) && !bindingPending) {
       if (!inFlightRef.current) setSyncStatus('saved');
       return undefined;
     }
@@ -1693,7 +1715,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       if (mountedRef.current) void performSaveRef.current?.(operation);
     }, CLOUD_SAVE_DEBOUNCE_MS);
     return () => clearTimeout(saveTimerRef.current);
-  }, [activeRemoteProject, conflict, online, projectLifecycle.editedRevision, projectLifecycle.generation, refreshTick, session.status]);
+  }, [activeRemoteProject, bindingPending, conflict, online, projectLifecycle.editedRevision, projectLifecycle.generation, refreshTick, session.status]);
 
   // A name being edited lives in its form, outside the project document.
   // Give that form and any explicit Open (including confirmation) priority.
@@ -1710,14 +1732,26 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const draftId = documentRef.current?.id || '';
   const principal = authenticatedPrincipal(session);
   const createScope = `${principal}:${projectLifecycle.generation}:${draftId}`;
+  // On a full navigation the editor restores the previous drawing after
+  // the first render. Never adopt that guest drawing for the person who
+  // came to issue or accept an invitation. An existing association always
+  // wins. New projects and normal sign-ins retain automatic first save.
+  const keepGuestLocal = invitationEntry && projectLifecycle.generation === 0
+    && projectLifecycle.restored && draftId && !activeRemoteProject
+    && !(draftAccount?.projectId === draftId && draftAccount.principal);
   const differentDraftAccount = canUseWorkspaceAssets(session) && !activeRemoteProject
-    && Boolean(draftId && draftAccount?.projectId === draftId && draftAccount.principal && draftAccount.principal !== principal);
+    && Boolean(keepGuestLocal || (draftId && draftAccount?.projectId === draftId && draftAccount.principal && draftAccount.principal !== principal));
   const recoveredRequestId = !activeRemoteProject && session.status === 'authenticated'
     && draftAccount?.projectId === draftId && draftAccount?.principal === principal && draftAccount.pendingRequestId;
   // Remember attribution before the first timer or network response. A local
   // draft has no remote id and cannot confer a saved status. An explicit
   // create or Open establishes a new association through setActiveRemote.
   useEffect(() => {
+    if (keepGuestLocal && !hasOnlineCardHandoffDraft()) {
+      rememberDraftAccount(draftId, UNASSIGNED_DRAFT);
+      setDraftAccount({ projectId: draftId, principal: UNASSIGNED_DRAFT });
+      return;
+    }
     if (!draftId || !canUseWorkspaceAssets(session) || hasOnlineCardHandoffDraft() || differentDraftAccount) return;
     if (!activeRemoteProject && !projectLifecycle.editedRevision && !projectLifecycle.restored) return;
     if (draftAccount?.projectId === draftId && draftAccount.principal === principal
@@ -1725,7 +1759,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const account = { projectId: draftId, principal };
     setDraftAccount(account);
     if (!activeRemoteProject) rememberDraftAccount(draftId, principal);
-  }, [activeRemoteProject, differentDraftAccount, draftAccount, draftId, principal, projectLifecycle.editedRevision,
+  }, [activeRemoteProject, differentDraftAccount, draftAccount, draftId, keepGuestLocal, principal, projectLifecycle.editedRevision,
     projectLifecycle.restored, session]);
   const firstSaveRef = useRef(null);
   const [firstSaveState, setFirstSaveState] = useState(null);
@@ -1932,10 +1966,23 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const resumeAutoCreate = pauseAutoCreate();
     const capturedMarker = projectMarker(lifecycleRef.current);
     try {
-      const remote = await client.readProject(id);
+      const match = options?.emptyCardProject;
+      const [remote, lists] = await Promise.all([client.readProject(id), match ? readProjectLists(client) : null]);
       if (!authenticatedSessionIsCurrent(authToken) || operation !== openOperationRef.current) return { ok: false, reason: 'superseded' };
       const currentMarker = projectMarker(lifecycleRef.current);
       const changedDuringRead = markerKey(currentMarker) !== markerKey(capturedMarker);
+      if (match) {
+        if (match.id !== id || !verifyEmptyCardProject(match, remote, lists)) {
+          return { ok: false, reason: 'card-project-mismatch' };
+        }
+        const canApply = () => operation === openOperationRef.current && authenticatedSessionIsCurrent(authToken)
+          && markerKey(projectMarker(lifecycleRef.current)) === markerKey(capturedMarker)
+          && options.canApply?.() === true;
+        if (!canApply()) return { ok: false, reason: 'precondition-changed' };
+        const result = await associateOpenedProject(remote, { force: true, canApply });
+        if (result.ok) openOperationRef.current += 1;
+        return result;
+      }
       if (changedDuringRead && !options?.force) {
         const confirmed = await requestReplacementConfirmation({
           currentName: documentRef.current?.name,
@@ -2040,7 +2087,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       return { ok: false, reason: 'workspace-changed' };
     }
     clearTimeout(saveTimerRef.current);
-    if (acknowledgedMarkerRef.current && markerKey(acknowledgedMarkerRef.current) === markerKey(marker)) {
+    if (acknowledgedMarkerRef.current && markerKey(acknowledgedMarkerRef.current) === markerKey(marker) && !hasPendingBinding()) {
       setSyncStatus('saved');
       return { ok: true, project: remote, unchanged: true };
     }
@@ -2053,7 +2100,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       document: structuredClone(documentRef.current),
       requestId: mutationRequestId(),
     });
-  }, [captureAuthenticatedSession, performSave]);
+  }, [captureAuthenticatedSession, hasPendingBinding, performSave]);
 
   // Make the online library hold exactly what is open, then say which revision
   // that is. `marker` is the project marker the caller read when the card
@@ -2632,6 +2679,9 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const artworkState = useArtworks({ client, session, run: accountAction });
   const listAccounts = useCallback(() => accountAction(() => client.listAccounts()), [accountAction, client]);
   const listAccessRequests = useCallback(() => accountAction(() => client.listAccessRequests()), [accountAction, client]);
+  const listAccessLinks = useCallback(() => accountAction(() => client.listAccessLinks()), [accountAction, client]);
+  const createAccessLink = useCallback(() => accountAction(() => client.createAccessLink()), [accountAction, client]);
+  const cancelAccessLink = useCallback(id => accountAction(() => client.cancelAccessLink(id)), [accountAction, client]);
   const decideAccessRequest = useCallback((id, decision) => accountAction(() => client.decideAccessRequest(id, decision)), [accountAction, client]);
   const createAccount = useCallback(input => accountAction(() => client.createAccount(input)), [accountAction, client]);
   const resetAccountPassword = useCallback((id, password) => accountAction(() => client.resetAccountPassword(id, password)), [accountAction, client]);
@@ -2757,6 +2807,9 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     changePassword,
     listAccounts,
     listAccessRequests,
+    listAccessLinks,
+    createAccessLink,
+    cancelAccessLink,
     decideAccessRequest,
     createAccount,
     resetAccountPassword,
@@ -2799,6 +2852,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
     exportMaster, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
+    listAccessLinks, createAccessLink, cancelAccessLink,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
     differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,

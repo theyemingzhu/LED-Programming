@@ -2,6 +2,7 @@ import { isLibraryBackup } from './libraryBackup.js';
 import { migrateProject } from './projectModel.js';
 import { prepareOnlineProjectMedia, restoreOnlineProjectMedia } from './onlineProjectMedia.js';
 import { validWorkerAccessEmail, validWorkerAccessId } from './studioPasswordlessClient.js';
+import { validStudioAccessToken } from './studioAccessLink.js';
 
 const ERROR_STATES = new Map([
   [401, 'sign-in'],
@@ -128,6 +129,14 @@ function isAccount(value) {
 function isAccessRequest(value) {
   return isRecord(value) && validWorkerAccessId(value.id) && validWorkerAccessEmail(value.email)
     && typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt));
+}
+
+function isAccessLink(value) {
+  return isRecord(value) && validWorkerAccessId(value.id)
+    && typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt))
+    && typeof value.expiresAt === 'string' && Date.parse(value.expiresAt) > Date.parse(value.createdAt)
+    && (value.claimedAt == null || (typeof value.claimedAt === 'string'
+      && Number.isFinite(Date.parse(value.claimedAt)) && validWorkerAccessEmail(value.email)));
 }
 
 function isDraftMetadata(value) {
@@ -371,10 +380,11 @@ export function createCloudLibraryClient({
     // A timed-out change is uncertain. Its caller verifies who is active or
     // asks for a fresh directory read before another change, without retries.
     const accountRead = method === 'GET' && (accountRequest || path === 'session'
-      || path === 'accounts' || path.startsWith('accounts/') || path === 'access-requests');
+      || path === 'accounts' || path.startsWith('accounts/') || path === 'access-requests' || path === 'access-links');
     const accountChange = method === 'POST' && (accountRequest
-      ? ['remember', 'forget', 'switch', 'logout'].includes(path)
-      : path === 'accounts' || /^accounts\/[^/]+\/(role|status)$/.test(path) || path.startsWith('access-requests/'));
+      ? ['remember', 'forget', 'switch', 'logout', 'access-link', 'access-link/accept'].includes(path)
+      : path === 'accounts' || /^accounts\/[^/]+\/(role|status)$/.test(path) || path.startsWith('access-requests/')
+        || path === 'access-links' || path.startsWith('access-links/'));
     // These reads are awaited during sign-in. Keep project transfers and
     // saves independent of the deadline for listing what is available.
     const startupRead = method === 'GET' && (path === 'projects' || path.startsWith('assets/'));
@@ -463,6 +473,30 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'session', isNativeSession, result.status);
     },
 
+    async inspectAccessLink(token) {
+      if (!validStudioAccessToken(token)) throw new TypeError('Invalid link.');
+      const { payload, status } = await send('access-link', {
+        method: 'POST', requestBaseUrl: '/api/account', body: { token },
+      });
+      if (payload?.available !== true) throw invalidResponse(status);
+      if (payload.recipient === null && ['verify_google', 'account_changed', 'not_eligible'].includes(payload.reason)) {
+        return { reason: payload.reason };
+      }
+      const { email, offerId } = payload.recipient || {};
+      if (!validWorkerAccessEmail(email) || !validWorkerAccessId(offerId)) throw invalidResponse(status);
+      return { email, offerId };
+    },
+
+    async acceptAccessLink(token, offerId) {
+      if (!validStudioAccessToken(token) || !validWorkerAccessId(offerId)) throw new TypeError('Invalid link.');
+      const { payload, status } = await send('access-link/accept', {
+        method: 'POST', requestBaseUrl: '/api/account', body: { token, offerId },
+      });
+      if (payload?.accepted !== true) throw invalidResponse(status);
+      return resultField(payload, 'session', value => value === null || (isNativeSession(value)
+        && value.role === 'worker' && value.studioAdmin === true && !value.mustChangePassword), status);
+    },
+
     async changePassword(password) {
       const result = await send('password', {
         method: 'POST',
@@ -531,6 +565,25 @@ export function createCloudLibraryClient({
       const { payload, status } = await send('access-requests');
       return resultField(payload, 'requests', value => Array.isArray(value) && value.every(isAccessRequest)
         && new Set(value.map(item => item.id)).size === value.length, status);
+    },
+
+    async listAccessLinks() {
+      const { payload, status } = await send('access-links');
+      return resultField(payload, 'links', value => Array.isArray(value) && value.every(isAccessLink)
+        && new Set(value.map(item => item.id)).size === value.length, status);
+    },
+
+    async createAccessLink() {
+      const { payload, status } = await send('access-links', { method: 'POST', body: {} });
+      const link = resultField(payload, 'link', value => isAccessLink(value) && !value.claimedAt, status);
+      const token = resultField(payload, 'token', validStudioAccessToken, status);
+      return { link, token };
+    },
+
+    async cancelAccessLink(id) {
+      if (!validWorkerAccessId(id)) throw new TypeError('Invalid link.');
+      const { payload, status } = await send(`access-links/${id}/cancel`, { method: 'POST', body: {} });
+      return resultField(payload, 'cancelled', value => value === true, status);
     },
 
     async decideAccessRequest(id, decision) {

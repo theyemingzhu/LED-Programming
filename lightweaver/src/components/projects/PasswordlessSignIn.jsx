@@ -11,7 +11,7 @@ const GOOGLE_NOTICES = {
   'not-approved': 'That Google account isn’t set up for this Studio. If you’ve requested access, wait for Owner approval or choose another Google account.',
 };
 
-function GoogleMark() {
+export function GoogleMark() {
   return (
     <svg className="studio-sign-in-google-mark" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" focusable="false">
       <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z" />
@@ -26,6 +26,7 @@ function GoogleMark() {
 // and shows the email box beside Google instead of behind a link.
 export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeSignIn, expectedAccount = '-', onPending, saveProjectId, variant = 'inline', origin = 'projects' }) {
   const inDialog = variant === 'dialog';
+  const invitingAdmin = variant === 'give-access';
   const welcome = variant === 'welcome';
   const simplified = welcome || variant === 'saved' || variant === 'inline' || variant === 'another';
   const { saveBeforeStudioReload } = useProject();
@@ -41,6 +42,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   const [notice, setNotice] = useState(() => GOOGLE_NOTICES[googleOutcome] || '');
   // A Google outcome is the first thing the owner needs to read on return.
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
+  const workerRequest = variant === 'inline' && origin === 'projects' && !saveProjectId
+    && (Boolean(googleNotice && offer) || requestResult?.ok);
   const codeField = useRef(null);
   const emailField = useRef(null);
   const active = useRef(false);
@@ -62,13 +65,13 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   }, [recipient]);
 
   useEffect(() => {
-    if (!googleNotice || googleOutcome !== 'not-approved' || !methods.google) return;
+    if (invitingAdmin || !googleNotice || googleOutcome !== 'not-approved' || !methods.google) return;
     let current = true;
     readWorkerAccessOffer().then(value => {
       if (current) setOffer(value);
     }).catch(() => {}); // Keep the existing sign-in help if no offer can be verified.
     return () => { current = false; };
-  }, [googleNotice, googleOutcome, methods.google]);
+  }, [googleNotice, googleOutcome, methods.google, invitingAdmin]);
 
   useEffect(() => {
     const message = requestMessage.current;
@@ -184,10 +187,12 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   return (
     <section className={inDialog ? 'studio-sign-in studio-sign-in-dialog' : 'cloud-library-guidance studio-sign-in'}
       aria-label={inDialog ? 'Sign-in options' : undefined} aria-labelledby={inDialog ? undefined : `${baseId}-title`}>
-      {!inDialog && <strong id={`${baseId}-title`}>{variant === 'another' ? 'Sign in to another account'
+      {!inDialog && <strong id={`${baseId}-title`}>{workerRequest ? 'Worker access'
+        : invitingAdmin ? 'Sign in as the Owner to create a Studio Admin link'
+        : variant === 'another' ? 'Sign in to another account'
         : saveProjectId ? 'Sign in to save online' : 'Sign in to open your projects on any computer'}</strong>}
       {variant === 'another' && <p>Only on a trusted browser. Anyone using this browser profile can switch between your accounts and see local drafts.</p>}
-      {googleNotice && offer ? (
+      {googleNotice && !invitingAdmin && offer ? (
         <>
           <p id={`${baseId}-offer`} role="status"><b>{offer.email}</b> isn’t set up for this Studio. Ask an Owner for permission to edit shared projects.</p>
           <button type="button" className="btn primary" aria-describedby={`${baseId}-offer`} aria-live="polite" disabled={busy} onClick={askForAccess}>
@@ -196,19 +201,25 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
         </>
       ) : googleNotice && (
         <>
-          <p className="cloud-account-error" role="alert">{notice}</p>
-          {!welcome && googleOutcome === 'not-approved' && <OwnerHelpLine />}
+          <p className="cloud-account-error" role="alert">{invitingAdmin && googleOutcome === 'not-approved'
+            ? 'This Google account isn’t a Studio Owner. Choose your Owner account to create a link.'
+            : notice}</p>
+          {!invitingAdmin && !welcome && googleOutcome === 'not-approved' && <OwnerHelpLine />}
         </>
       )}
       {requestResult && (requestResult.ok
-        ? <p ref={requestMessage} role="status">{requestResult.pending ? 'Waiting for Owner approval.' : 'Request sent.'} Once the Owner approves, sign in with Google again.</p>
+        ? <p ref={requestMessage} role="status">
+            {requestResult.pending ? 'Waiting for Owner approval.' : 'Request sent.'}
+            {workerRequest && ' You can draw and save in this browser while you wait.'}
+            {' '}Once the Owner approves, sign in with Google again.
+          </p>
         : <p ref={requestMessage} className="cloud-account-error" role="alert">{requestResult.reason === 'expired'
           ? 'Continue with Google to verify your email again.'
           : requestResult.reason === 'rate-limited' ? 'Too many requests. Try again later or check with the Studio owner.'
             : 'Couldn’t confirm your request. Check with the Studio owner before trying again.'}</p>
       )}
       {methods.google && !recipient && (
-        <button type="button" className={welcome ? 'btn studio-sign-in-google' : 'btn primary studio-sign-in-google'} disabled={busy} onClick={startGoogle}>
+        <button type="button" className={welcome || workerRequest ? 'btn studio-sign-in-google' : 'btn primary studio-sign-in-google'} disabled={busy} onClick={startGoogle}>
           <GoogleMark />Continue with Google
         </button>
       )}
@@ -235,7 +246,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
             </>
           ) : (
             <>
-              {simplified ? <p id={`${baseId}-help`}>Use your approved staff or artwork email.</p>
+              {invitingAdmin ? <p>Or use your Owner email for a sign-in code.</p>
+                : simplified ? <p id={`${baseId}-help`}>Use your approved staff or artwork email.</p>
                 : <p>Only approved email addresses can receive codes. Use the address on the staff list or your artwork account, or ask the Studio owner to add you.</p>}
               <label htmlFor={`${baseId}-email`}>Email address</label>
               <div className="studio-sign-in-row">
@@ -249,7 +261,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
         </form>
       )}
       {notice && !googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
-      {variant === 'inline' && !recipient && <p>This computer stays signed in while you use it.</p>}
+      {variant === 'inline' && !recipient && !workerRequest && <p>This computer stays signed in while you use it.</p>}
     </section>
   );
 }

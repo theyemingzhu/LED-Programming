@@ -10,6 +10,7 @@ import {
 import { projectCopyKind } from '../../lib/projectCopyLabel.js';
 import { fileAccessSupported } from '../../lib/projectFileHandles.js';
 import { filterHomeItems, sortHomeItems } from '../../lib/homeItems.js';
+import { isStudioInvitationRoute } from '../../lib/homeRoute.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
 import { ArtworksList } from '../projects/ArtworksList.jsx';
@@ -371,9 +372,11 @@ export function HomeScreen({
     ref: rootRef, role: 'dialog', 'aria-modal': true, 'aria-label': 'Projects',
     'data-testid': 'projects-panel', 'data-page': page, style: top === null ? undefined : { top }, onKeyDown,
   };
+  const workerLayout = page === 'online' && backLabel === 'Layout'
+    && (googleOutcome === 'not-approved' || googleOutcome === 'worker-pending');
   const back = (
-    <button ref={backRef} type="button" className="home-back" aria-label="Close Projects" onClick={onClose}>
-      <span aria-hidden="true">‹</span> Back to {backLabel}
+    <button ref={backRef} type="button" className="home-back" aria-label={workerLayout ? 'Work in Layout' : 'Close Projects'} onClick={onClose}>
+      <span aria-hidden="true">‹</span> {workerLayout ? 'Work in Layout' : `Back to ${backLabel}`}
     </button>
   );
   const openFile = (
@@ -458,10 +461,11 @@ export function HomeScreen({
       />
     );
   } else if (page === 'account') {
+    const invitingAdmin = isStudioInvitationRoute(window.location.hash);
     body = (
       <section className="home-page home-account" data-testid="home-account-page">
         <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
-          retryMethods={retryMethods} part="account" />
+          retryMethods={retryMethods} part="account" invitingAdmin={invitingAdmin} />
         {signedIn && !library.session.projectListUnavailable && library.session.role !== 'customer' && !library.activeRemoteProject
           && (library.differentDraftAccount || (editedDraft && onSave)) && (
           <div className="home-card-row">
@@ -478,9 +482,11 @@ export function HomeScreen({
             {sharedItem && openErrors[sharedItem.key] && <p role="alert">{openErrors[sharedItem.key]}</p>}
           </div>
         )}
-        {!signedIn && library.session.status === 'unauthenticated' && !library.session.error?.reason && (
+        {!signedIn && !invitingAdmin && library.session.status === 'unauthenticated' && !library.session.error?.reason && (
           <div className="home-section">
-            <p>Your draft stays in this browser.</p>
+            <p>{editedDraft && projectName
+              ? `To open “${projectName}” on another computer, sign in and save it online.`
+              : 'You can work here and save projects in this browser.'}</p>
             <div><button type="button" className="btn" onClick={onClose}>Continue without signing in</button></div>
           </div>
         )}
@@ -537,7 +543,7 @@ export function HomeScreen({
               {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
             </div>
             <span className="home-open-now-association" data-testid="projects-association">
-              {library.differentDraftAccount ? 'This draft stays in this browser. Automatic online saving is off.' : describeAssociation({
+              {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,

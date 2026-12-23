@@ -25,6 +25,7 @@ import { readHelpHash } from '../lib/darkPiece.js';
 import { frontDoorSeen, markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
+import { readStudioAccessVisit } from '../lib/studioAccessLink.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
@@ -267,7 +268,10 @@ function readCommissioningProtection() {
   return PROTECTED_COMMISSIONING_STAGES.has(inspectCardCommissioning().flow?.stage);
 }
 
-bootstrapCardHostFromLocation();
+const accessVisit = typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+  ? readStudioAccessVisit() : null;
+export const openingStudioInvitation = Boolean(accessVisit);
+if (!accessVisit) bootstrapCardHostFromLocation();
 
 function readScreenRecoveryAttempt() {
   try {
@@ -476,11 +480,12 @@ function restoreBareOnlineHandoffRoute() {
   } catch { /* Studio still has its ordinary entry route. */ }
 }
 
-if (typeof window !== 'undefined') restoreBareOnlineHandoffRoute();
+let StudioAccessLanding = null;
+if (typeof window !== 'undefined' && !accessVisit) restoreBareOnlineHandoffRoute();
 const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.location.hash;
 // Decide once, before project restore can populate local storage. A first
 // visit must keep the bare URL until the visitor actually enters Studio.
-const firstVisit = typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+const firstVisit = !accessVisit && typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
   && wantsFrontDoor({ entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window });
 // Only a first visit needs the welcome page, so only a first visit downloads it.
 let FrontDoor = null;
@@ -492,15 +497,23 @@ const enteredFromWelcome = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
 // only the canvas leaves a blank editor active during project restore.
 // A new visitor has no project to restore. Let the editor load on demand.
 export async function prepareInitialScreen() {
+  if (__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && accessVisit) {
+    StudioAccessLanding = (await import('../components/projects/StudioAccessLanding.jsx')).StudioAccessLanding;
+    return;
+  }
   const hash = originalStudioEntryHash;
   if (__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && firstVisit) {
     FrontDoor = (await import('../components/pieces/FrontDoor.jsx')).default;
     return;
   }
-  const directInstall = studioViewFromHash(hash, { screenKeys: SCREEN_KEYS }) === 'card'
-    && cardRouteFromHash(hash).section === 'install';
-  if (!directInstall) SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
   bootstrapFirstRunSetupRoute();
+  // Resolve a returning worker's bare link before choosing what to load.
+  // Card can reconnect without downloading the drawing editor. Entering
+  // Layout directly still mounts its canvas and menus with the saved work.
+  const entry = hash || window.location.hash;
+  if (studioViewFromHash(entry, { screenKeys: SCREEN_KEYS }) !== 'card') {
+    SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
+  }
 }
 
 /* ---------- tiny icon set (stroked, 1.6) ---------- */
@@ -524,7 +537,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false, loadingLayout = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -589,7 +602,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
       )}
       {/* One Menu button on every page. Layout fills the slot with its full menus (a portal);
           the other pages carry the app menus (File, View, Help) from here. */}
-      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
+      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar pending={loadingLayout} menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
       {/* Card, Layout, Patterns: always right after the Menu button, so the pages sit in
           the same place whatever the page puts in the bar after them. */}
       {roomSwitch}
@@ -1080,8 +1093,15 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
 
 // The Lightweaver mark, its two strokes lighting in turn. Same drawing as the
 // page's own startup loader in index.html, so opening reads as one moment.
-function PendingScreen({ onReload }) {
+function PendingScreen({ onReload, onLayoutLoading }) {
   const [message, setMessage] = useState('');
+  // Keep the menu in place while the editor loads. Opening the shorter
+  // Card menu in this gap loses the user's selection when Layout mounts.
+  useLayoutEffect(() => {
+    if (!onLayoutLoading) return undefined;
+    onLayoutLoading(true);
+    return () => onLayoutLoading(false);
+  }, [onLayoutLoading]);
   useEffect(() => {
     const timer = setTimeout(() => setMessage('This screen is taking longer to open. You can wait or reload.'), 12_000);
     return () => clearTimeout(timer);
@@ -1305,11 +1325,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // there; one begun from the top bar just lands back on the same screen.
   const [googleFrom] = useState(() => googleOutcome ? studioGoogleSignInFrom() : 'studio');
   const googleFromAccount = googleFrom === 'account' || googleFrom === 'personal';
+  const workerInLibrary = googleFrom === 'projects' && (googleOutcome === 'not-approved' || googleOutcome === 'worker-pending');
   const googleReturnsHere = Boolean(googleOutcome && !googleSaveProjectId && !readPendingShareToken());
-  // A visitor returning from Google with a share link is taken to their copy, not the Projects panel.
-  // The centred sign-in window. A Google return that did not sign in reopens
-  // it with the reason, so the next try is one press away.
-  const [signIn, setSignIn] = useState(() => googleReturnsHere && !googleFromAccount && googleOutcome !== 'success'
+  // Projects already has the sign-in form. A second form in a dialog kept
+  // offering the same worker request underneath its own confirmation.
+  const [signIn, setSignIn] = useState(() => googleReturnsHere && !googleFromAccount && !workerInLibrary && googleOutcome !== 'success'
     ? { from: googleFrom, outcome: googleOutcome } : null);
   useEffect(() => {
     if (!googleOutcome || !studioGoogleSignInOutcome()) return;
@@ -3254,12 +3274,13 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const requestedHomePage = homePageFromHash(routeHash);
   const homePage = customerHome && requestedHomePage !== 'account' ? '' : requestedHomePage;
   const personalAccount = customerHome && homePage === 'account' && !signIn;
-  const shownAccountOutcome = useRef(false);
+  const shownHomeOutcome = useRef(false);
   useEffect(() => {
-    if (!googleOutcome || !googleFromAccount || googleOutcome === 'success') return;
-    if (homePage === 'account' && cloudLibrary.session.status !== 'loading') shownAccountOutcome.current = true;
-    else if (shownAccountOutcome.current) setGoogleOutcome(null);
-  }, [cloudLibrary.session.status, googleFromAccount, googleOutcome, homePage]);
+    if (!googleOutcome || googleOutcome === 'success' || (!googleFromAccount && !workerInLibrary)) return;
+    const destination = googleFromAccount ? 'account' : 'online';
+    if (homePage === destination && cloudLibrary.session.status !== 'loading') shownHomeOutcome.current = true;
+    else if (shownHomeOutcome.current) setGoogleOutcome(null);
+  }, [cloudLibrary.session.status, googleFromAccount, googleOutcome, homePage, workerInLibrary]);
   const homePushedRef = useRef(false);
   const [openingSavedWork, setOpeningSavedWork] = useState(false);
   useEffect(() => {
@@ -3505,21 +3526,26 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       : 'The project could not be opened.'),
     { kind: 'error', persistent: true, review: true },
   ), [showWorkspaceEvent]);
-  const onOnlineProjectOpened = useCallback(result => {
-    // Opening an assigned draft is an editing action. Do not drop the buyer
-    // into first-time hardware setup or interrupt an explicit card task.
+  const onOnlineProjectOpened = useCallback((result, { sharedCopy = false } = {}) => {
+    // A fresh share URL has no Home overlay. Open the redeemed copy in Layout
+    // just like an assigned draft, without interrupting an explicit card task.
     const current = routeStore.read();
     const params = new URLSearchParams(current.slice(1));
-    const editDraft = result?.project?.draftOfProjectId && cloudLibraryRef.current?.session?.role === 'customer'
-      && view === 'card' && ['overview', 'setup'].includes(cardRouteFromHash(current).section)
-      && homePageFromHash(current) && !params.has('task') && !params.has('next') && !params.has('intent');
-    if (editDraft) routeStore.replace('#screen=layout');
-    else closeHomeInPlace();
+    const editDraft = (sharedCopy || (result?.project?.draftOfProjectId && homePageFromHash(current)))
+      && cloudLibraryRef.current?.session?.role === 'customer'
+      && params.get('screen') === 'card' && ['overview', 'setup'].includes(cardRouteFromHash(current).section)
+      && !params.has('task') && !params.has('next') && !params.has('intent') && !params.has('installer');
+    if (editDraft) {
+      resumeUserNavigated.current = true;
+      routeStore.replace('#screen=layout');
+    } else if (!sharedCopy) closeHomeInPlace();
     setGoogleOutcome(null);
     if (result?.project?.missingRecordingNotice) {
       showWorkspaceEvent(result.project.missingRecordingNotice, { kind: 'info', persistent: true });
+    } else if (sharedCopy) {
+      showWorkspaceEvent('Your copy is ready');
     }
-  }, [closeHomeInPlace, routeStore, showWorkspaceEvent, view]);
+  }, [closeHomeInPlace, routeStore, showWorkspaceEvent]);
   // One way to open any project Home lists, wherever it lives.
   const openHomeItem = useCallback(async (item, { inline = false } = {}) => {
     try {
@@ -3548,6 +3574,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
 
   const cardSetupOpen = view === 'discovery' || cardSetupPersistent;
   const isPhone = useIsPhone();
+  const [loadingLayout, setLoadingLayout] = useState(false);
   const underlyingView = view === 'discovery'
     ? studioViewFromHash(cardSetupReturnHashRef.current, viewOpts())
     : view;
@@ -3836,6 +3863,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     >
     <div className="app" data-no-rail={!customerHome && !inviteGate && !isPhone ? '' : undefined} data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
+        loadingLayout={loadingLayout}
         roomSwitch={!customerHome && !inviteGate && !isPhone ? <RoomSwitch view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} /> : null}
         projectName={projectName || 'Untitled'}
         projectNameInputRef={projectNameInputRef}
@@ -3867,7 +3895,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
             const PaneScreen = SCREEN_BY_ID[paneView];
             return (
               <ScreenErrorBoundary key={paneView} active={active} onBeforeReload={saveBeforeStudioReload} onRecover={() => navigateStudio('layout')}>
-                <Suspense fallback={active && <PendingScreen key={routeHash} onReload={reloadPendingScreen} />}>
+                <Suspense fallback={active && <PendingScreen key={routeHash} onReload={reloadPendingScreen} onLayoutLoading={paneView === 'layout' ? setLoadingLayout : null} />}>
                   {PaneScreen ? <>
                     <PaneScreen
                       {...screenProps}
@@ -4093,7 +4121,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           }}
         />
       )}
-      <ShareLanding onOpened={() => showWorkspaceEvent('Your copy is ready')} />
+      <ShareLanding onOpened={result => onOnlineProjectOpened(result, { sharedCopy: true })} />
       <SignInDialog open={personalAccount || Boolean(signIn)} from={personalAccount ? 'personal' : signIn?.from}
         googleOutcome={personalAccount && googleFromAccount ? googleOutcome : signIn?.outcome || null}
         onClose={personalAccount ? closeHome : closeSignIn}
@@ -4159,6 +4187,7 @@ function App({ projectRepository = null, initialProjectEnvelope = null, offlineU
   // Importing main.jsx alone doesn't mean the initial screen loaded. Clear
   // the one-retry limit only when React has replaced the startup page.
   useEffect(() => { window.studioRuntimeLoaded?.(); }, []);
+  if (accessVisit && StudioAccessLanding) return <StudioAccessLanding visit={accessVisit} />;
   return (
     <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope} cardDraft={cardDraft} autosaveEnabled={entered} restoreOnlineCardHandoff={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'}>
       <CloudLibraryProvider>

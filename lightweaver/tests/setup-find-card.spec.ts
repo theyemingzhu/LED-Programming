@@ -26,7 +26,7 @@ function realCard(state: 'playing' | 'factory-blank', cardId = MATRIX_CARD_ID) {
   });
 }
 
-async function startStudio(page: Page, baseURL: string, paired: boolean, address = '', beforeNavigate?: () => Promise<void>) {
+async function startStudio(page: Page, baseURL: string, paired: boolean, address = '', beforeNavigate?: () => Promise<void>, entry = setup) {
   await installHttpsStudio(page, baseURL);
   await page.addInitScript(({ paired, id, firmwareVersion, buildId, host, address }) => {
     if (paired) {
@@ -43,7 +43,7 @@ async function startStudio(page: Page, baseURL: string, paired: boolean, address
     }, true);
   }, { paired, id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID, host: MATRIX_HOST, address });
   await beforeNavigate?.();
-  await page.goto(setup, { waitUntil: 'domcontentloaded' });
+  await page.goto(entry, { waitUntil: 'domcontentloaded' });
 }
 
 function evidence(page: Page) {
@@ -187,23 +187,44 @@ test('a single lost Studio runtime download recovers on the same setup page with
   await page.unrouteAll({ behavior: 'wait' });
 });
 
+test('a returning worker reaches Card without the layout editor, then opens Layout on demand', async ({ page, baseURL }) => {
+  await blockUnmodelledLan(page);
+  let attempts = 0;
+  await startStudio(page, baseURL!, true, '', async () => {
+    await page.route('**/src/v3/lw-layout.jsx*', route => {
+      attempts++;
+      return route.fallback();
+    });
+  }, STUDIO_ORIGIN + '/');
+  await expect(page.getByTestId('card-workspace-heading')).toBeVisible();
+  await expect(page).toHaveURL(/#screen=card/);
+  expect(attempts).toBe(0);
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await expect(page.getByTestId('project-name-edit')).toBeVisible();
+  await expect(page.getByTestId('layout-specs-trigger')).toBeVisible();
+  await expect.poll(() => attempts).toBe(1);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 for (const module of ['main.jsx', 'v3/lw-layout.jsx']) {
   test('a failed Studio runtime load offers a working reload for ' + module, async ({ page, baseURL }) => {
     let failLoad = true;
     let attempts = 0;
+    const layout = module === 'v3/lw-layout.jsx';
     await blockUnmodelledLan(page);
     await startStudio(page, baseURL!, false, '', async () => {
       await page.route('**/src/' + module + '*', route => {
         attempts++;
         return failLoad && attempts <= 3 ? route.abort('failed') : route.fallback();
       });
-    });
+    }, layout ? STUDIO_ORIGIN + '/#screen=layout' : setup);
     await expect(page.getByRole('alert')).toHaveText(/Studio could not open/, { timeout: 12000 });
     expect(attempts).toBe(2);
     failLoad = false;
     await page.getByRole('button', { name: 'Reload Studio' }).click();
     await expect(page.getByTestId('card-link-status')).toBeVisible();
-    await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
+    if (layout) await expect(page.getByTestId('project-name-edit')).toBeVisible();
+    else await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
     expect(attempts).toBe(3);
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('lw_startup_retry_v1'))).toBeNull();
     await page.unrouteAll({ behavior: 'wait' });

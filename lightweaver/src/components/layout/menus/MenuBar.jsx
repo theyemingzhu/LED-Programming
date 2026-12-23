@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 import { handleMenuKey } from '../../../lib/menuNav.js';
 import { searchMenus } from '../../../lib/menuSearch.js';
@@ -18,7 +18,7 @@ export function keysFor(item) {
   return combo ? formatCombo(combo) : '';
 }
 
-export function MenuBar({ menus }) {
+export function MenuBar({ menus, pending = false }) {
   const [open, setOpen] = useState(false);
   const [subId, setSubId] = useState(null);
   const barRef = useRef(null);
@@ -87,6 +87,7 @@ export function MenuBar({ menus }) {
     // After the menu has gone, so the command sees the canvas, not the menu, as the place it came from.
     requestAnimationFrame(() => item.run?.());
   };
+  useLayoutEffect(() => { if (pending) close(); }, [pending, close]);
   const sub = menus.find(menu => menu.id === subId);
   // A command that asks for attention (Installation info with a wiring fault) marks the way to it.
   const attention = menus.flatMap(menu => menu.items).find(item => item.attention);
@@ -94,8 +95,9 @@ export function MenuBar({ menus }) {
   return (
     <div ref={barRef} className="lw-menubar" data-testid="menu-bar">
       <button type="button" className={`lw-menubar-button${open ? ' is-open' : ''}`} data-testid="menu-button"
+              disabled={pending}
               title={attention ? `Menu: ${attention.label} needs attention` : 'Menu'} aria-label="Menu" aria-description={attention ? `${attention.label} needs attention` : undefined} aria-haspopup="menu" aria-expanded={open}
-              onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); if (open) close(); else { setOpen(true); setSubId(null); } }}
+              onPointerDown={event => { if (pending || event.button !== 0) return; event.preventDefault(); if (open) close(); else { setOpen(true); setSubId(null); } }}
               onClick={event => { if (event.detail === 0) { if (open) close(); else openRoot(); } }}
               onKeyDown={onButtonKey}>
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3 4.5h10M3 8h10M3 11.5h10"/></svg>

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { adoptedProjectName, controlPinsFromCardReport, guardedResolutionRun, LOOKS_UNREADABLE_MESSAGE, reconstructInstalledCardState, resolvedMatchKey } from './cardProjectAdoption.js';
+import { adoptedProjectName, controlPinsFromCardReport, guardedResolutionRun, LOOKS_UNREADABLE_MESSAGE, projectSwitchSaveFailureMessage, reconstructInstalledCardState, resolvedMatchKey } from './cardProjectAdoption.js';
 import { CARD_READ_RETRY, CardPushError } from './cardPushClient.js';
 import { readCardPatternsFromCard, MAX_CARD_PATTERNS_RESPONSE_BYTES } from './cardLiveControl.js';
 
@@ -184,17 +184,47 @@ function makeDeps({
   return { deps, reports, calls, flight, context, latest };
 }
 
+test('a failed switch names the unsaved copy and tells the worker where to continue', () => {
+  assert.equal(projectSwitchSaveFailureMessage('browser-recovery-failed'),
+    'Studio couldn’t back up your open project in this browser. Free up browser storage and try again.');
+  assert.equal(projectSwitchSaveFailureMessage('browser-library-failed'),
+    'Studio couldn’t save the open project in this browser. Check browser storage and try again.');
+  assert.equal(projectSwitchSaveFailureMessage('browser-library-mismatch'),
+    'Studio couldn’t confirm which project was saved in this browser. Your project is still open. Check Projects before switching.');
+  assert.equal(projectSwitchSaveFailureMessage('offline'),
+    'You’re offline. Your project is still open in Studio. Reconnect to the internet and save it online before switching.');
+  assert.equal(projectSwitchSaveFailureMessage('conflict'),
+    'Your edits differ from the online version. In Projects, open Online library to choose which copy to keep.');
+  assert.equal(projectSwitchSaveFailureMessage('association-handoff-failed'),
+    'Saving is paused because Studio couldn’t confirm where to save this project. Check browser storage and try again, or open another project.');
+  assert.equal(projectSwitchSaveFailureMessage('unknown'),
+    'Studio couldn’t confirm the save. Your project is still open. Save it before switching.');
+});
+
 test('probe strategy publishes an exact-match offer and replaces nothing', async () => {
   const { deps, reports, calls } = makeDeps();
   await guardedResolutionRun(deps, { strategy: 'probe' });
   const last = reports.at(-1);
   assert.equal(last.status, 'offer');
   assert.equal(last.selectionKey, 'browser:rec-1');
-  assert.match(last.message, /^Exact match found:/);
+  assert.equal(last.message, 'This copy matches the card. Studio saves your open project before opening this copy in Patterns.');
+  assert.equal(last.matchLabel, 'Installed piece · saved in this browser · ID rec-1');
   assert.equal(calls.save, 0);
   assert.equal(calls.replace, 0);
   assert.equal(calls.openPatterns, 0);
   assert.equal(calls.issued.length, 0);
+});
+
+test('a match with the open project does not promise a save or a switch', async () => {
+  const { deps, reports, calls } = makeDeps({ currentProject: installedProject });
+  await guardedResolutionRun(deps, { strategy: 'probe' });
+  const last = reports.at(-1);
+  assert.equal(last.status, 'offer');
+  assert.equal(last.matchLabel, 'Installed piece · open in Studio');
+  assert.equal(last.message, 'The open project matches this card. Open Patterns to work on it.');
+  assert.equal(calls.save, 0);
+  assert.equal(calls.replace, 0);
+  assert.equal(calls.openPatterns, 0);
 });
 
 test('resolved strategy runs save barrier, replacement, association, verification, and opens Patterns', async () => {
@@ -213,6 +243,7 @@ test('loading the selected browser copy still works when cloud metadata resolves
   deps.io.readCloudProject = async () => ({ document: installedProject, revision: 3 });
   await guardedResolutionRun(deps, { strategy: 'probe' });
   assert.equal(reports.at(-1).selectionKey, 'cloud:remote:3');
+  assert.equal(reports.at(-1).matchLabel, 'Installed piece · saved online · version 3 · ID remote');
   await guardedResolutionRun(deps, { strategy: 'resolved', selectionKey: 'browser:rec-1' });
   assert.equal(calls.replace, 1, reports.at(-1).message);
   assert.equal(calls.save, 1);
@@ -260,7 +291,7 @@ test('a status envelope without an installed project id refuses authorization by
   await guardedResolutionRun(deps, { strategy: 'resolved' });
   const last = reports.at(-1);
   assert.equal(last.status, 'error');
-  assert.match(last.message, /does not report which project is installed/);
+  assert.match(last.message, /does not identify the installed project/);
   assert.equal(calls.openPatterns, 0);
   assert.equal(calls.issued.length, 0);
 });
@@ -296,7 +327,7 @@ for (const [name, mutate] of Object.entries({
     await guardedResolutionRun(deps, { strategy: 'resolved' });
     const last = reports.at(-1);
     assert.equal(last.status, 'error');
-    assert.equal(last.message, 'The card or open Studio project changed while resolving. Nothing was replaced.');
+    assert.equal(last.message, 'The card connection or the open project changed during the check. Studio kept your open project.');
     assert.equal(calls.replace, 0);
     assert.equal(calls.openPatterns, 0);
   });
@@ -314,7 +345,7 @@ test('installed-project evidence drift between snapshots refuses and replaces no
   await guardedResolutionRun(deps, { strategy: 'resolved' });
   const last = reports.at(-1);
   assert.equal(last.status, 'error');
-  assert.equal(last.message, 'The project installed on the card changed while Studio was resolving it. Nothing was replaced.');
+  assert.equal(last.message, 'The project on the card changed during the check. Studio kept your open project.');
   assert.equal(calls.replace, 0);
 });
 
@@ -324,7 +355,7 @@ test('a shared card link that lost its connection refuses the run', async () => 
   deps.isCardLinkConnected = link => link.state === 'connected-direct';
   await guardedResolutionRun(deps, { strategy: 'resolved' });
   assert.equal(reports.at(-1).status, 'error');
-  assert.equal(reports.at(-1).message, 'The card or open Studio project changed while resolving. Nothing was replaced.');
+  assert.equal(reports.at(-1).message, 'The card connection or the open project changed during the check. Studio kept your open project.');
   assert.equal(calls.replace, 0);
 });
 

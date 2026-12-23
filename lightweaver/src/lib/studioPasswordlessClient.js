@@ -8,6 +8,14 @@ const PREVIEW_WITHOUT_LIBRARY = Object.freeze({ enabled: false, google: false, e
 const GOOGLE_RETURN_KEY = 'lw_studio_google_return_v1';
 let methodsInFlight = null;
 let recentMethods = null;
+const readyListeners = new Set();
+
+// A signed-out session check can recover after the visible sign-in form got
+// an unavailable result. Share only the public flags, never session state.
+export function onStudioSignInMethodsReady(listener) {
+  readyListeners.add(listener);
+  return () => readyListeners.delete(listener);
+}
 
 async function accountRequest(path, body, expectedAccount, offerId) {
   const response = await fetch(`/api/account/${path}`, {
@@ -71,7 +79,10 @@ export function readStudioPasswordlessMethods() {
     }
     if (!methods.enabled) return LEGACY_SIGN_IN;
     const value = { enabled: true, google: methods.google, email: methods.email };
-    if (value.google || value.email) recentMethods = { value: Object.freeze(value), until: Date.now() + 12_000 };
+    if (value.google || value.email) {
+      recentMethods = { value: Object.freeze(value), until: Date.now() + 12_000 };
+      for (const notify of readyListeners) notify(value);
+    }
     return value;
   }).finally(() => { methodsInFlight = null; });
   return methodsInFlight;
