@@ -8,6 +8,9 @@ function json(route: Route, body: unknown, status = 200) {
 }
 
 async function installSignInFixture(page: Page, options: { cancelGoogle?: boolean; owner?: boolean; wrongAccount?: boolean; staffAccount?: boolean } = {}) {
+  // The sign-in redirect, directory and account actions all stay in the fixture.
+  await page.context().route(url => url.hostname !== 'localhost', route => route.abort('connectionrefused'));
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { value: undefined, configurable: true }));
   let signedIn = options.owner === true;
   const activeSession = options.owner ? { ...session, role: 'owner' } : session;
   const accounts: Array<{ id: string; role: string; [key: string]: unknown }> = options.staffAccount ? [{
@@ -43,17 +46,20 @@ async function installSignInFixture(page: Page, options: { cancelGoogle?: boolea
       return route.fulfill({ status: 302, headers: { location: `/?lwSignIn=${outcome}` } });
     }
     if (path === '/api/library/projects') return json(route, { projects: [] });
+    if (path === '/api/library/access-requests') return json(route, { requests: [] });
     if (path === '/api/library/accounts') {
       if (request.method() !== 'POST') return json(route, { accounts });
       const account = { ...request.postDataJSON(), id: 'account-new', username: 'added-member', status: 'active',
         mustChangePassword: false, createdAt: '2026-11-17T00:00:00Z', updatedAt: '2026-11-17T00:00:00Z' };
+      if (account.role === 'admin') Object.assign(account, { role: 'worker', studioAdmin: true });
       accounts.push(account);
       return json(route, { account }, 201);
     }
     if (path.endsWith('/role') && request.method() === 'POST') {
       const account = accounts.find(item => item.id === path.split('/').at(-2));
       if (!account) return json(route, { error: { code: 'not_found' } }, 404);
-      account.role = request.postDataJSON().role;
+      account.studioAdmin = request.postDataJSON().role === 'admin';
+      account.role = account.studioAdmin ? 'worker' : request.postDataJSON().role;
       return json(route, { account });
     }
     if (path.endsWith('/assignments')) return json(route, { assignments: [] });
@@ -407,4 +413,412 @@ test('Account opens directly and explains why a new worker may receive no code',
   await expect(account).toContainText('No code?');
   await expect(account).toContainText(/owner/i);
   await expect(account.getByText('Manage accounts')).toHaveCount(0);
+});
+
+test.describe('worker access', () => {
+  test.beforeEach(async ({ page }) => {
+    // Restore the visible welcome page which the Vite test harness skips by default.
+    await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  });
+  const pending = { id: 'aaaaaaaa-0011-4222-b333-000000000001', email: 'helper@example.test', createdAt: '2026-12-01T10:00:00Z' };
+  const offer = { canRequest: true, offerId: 'bbbbbbbb-0011-4222-b333-000000000002', email: pending.email };
+  const account = { ...session, id: 'helper', username: 'helper', displayName: 'Helper', email: pending.email,
+    status: 'active', createdAt: pending.createdAt, updatedAt: pending.createdAt };
+
+  async function manage(page: Page) {
+    await page.goto('/');
+    await page.getByTestId('topbar-account').click();
+    const panel = page.getByTestId('home-account-page');
+    await panel.getByText('Manage accounts', { exact: true }).click();
+    return panel;
+  }
+
+  test('a Google return offers a deliberate request, never an automatic application', async ({ page }) => {
+    await installSignInFixture(page, { wrongAccount: true });
+    const posts: unknown[] = [];
+    let reads = 0;
+    let acknowledge!: () => void;
+    const waiting = new Promise<void>(resolve => { acknowledge = resolve; });
+    await page.route('**/api/account/request-access', async route => {
+      if (route.request().method() === 'GET') { reads++; return json(route, offer); }
+      posts.push([route.request().postDataJSON(), route.request().headers()['x-lightweaver-offer']]);
+      await waiting;
+      return json(route, { requested: true });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const google = page.getByRole('button', { name: 'Continue with Google' });
+    await expect(google).toBeEnabled();
+    expect(reads).toBe(0);
+    const request = page.getByRole('button', { name: 'Request worker access' });
+    await expect(request).toHaveCount(0);
+    await google.click();
+    await expect(request).toBeVisible({ timeout: 5500 });
+    await expect(page.getByText(offer.email, { exact: true })).toBeVisible();
+    await expect(request).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath('worker-request-phone.png') });
+    expect(posts).toEqual([]);
+    await request.press('Enter');
+    try {
+      await expect(page.getByRole('button', { name: /Sending request/ })).toBeDisabled({ timeout: 2000 });
+      await expect(page.getByText(offer.email, { exact: true })).toBeVisible();
+      await expect(google).toBeDisabled();
+    } finally {
+      acknowledge();
+    }
+    const confirmation = page.getByRole('status').filter({ hasText: 'Request sent' });
+    await expect(confirmation).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('worker-sent-phone.png') });
+    await page.setViewportSize({ width: 320, height: 650 });
+    await page.screenshot({ path: test.info().outputPath('worker-resized-320.png') });
+    await expect(confirmation).toBeInViewport({ ratio: 1, timeout: 2400 });
+    await expect(request).toHaveCount(0);
+    await expect(google).toBeEnabled();
+    expect(posts).toEqual([[{}, offer.offerId]]);
+  });
+
+  test('a small phone keeps the confirmation visible after a click', async ({ page }) => {
+    await installSignInFixture(page, { wrongAccount: true });
+    await page.setViewportSize({ width: 320, height: 650 });
+    await page.route('**/api/account/request-access', route => json(route,
+      route.request().method() === 'GET' ? offer : { requested: true }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    const request = page.getByRole('button', { name: 'Request worker access' });
+    await expect(request).toBeInViewport({ ratio: 1, timeout: 5500 });
+    await request.click();
+    const confirmation = page.getByRole('status').filter({ hasText: 'Request sent' });
+    await expect(confirmation).toBeInViewport({ ratio: 1, timeout: 2400 });
+    await page.screenshot({ path: test.info().outputPath('worker-sent-320.png') });
+  });
+
+  test('an unverified offer keeps normal sign-in and cannot send an application', async ({ page }) => {
+    await installSignInFixture(page, { wrongAccount: true });
+    const methods: string[] = [];
+    await page.route('**/api/account/request-access', route => {
+      methods.push(route.request().method());
+      return json(route, { canRequest: false });
+    });
+    await page.goto('/');
+    const google = page.getByRole('button', { name: 'Continue with Google' });
+    await google.click();
+    await expect.poll(() => methods).toContain('GET');
+    await expect(page.getByRole('alert').filter({ hasText: 'isn’t set up' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Request worker access' })).toHaveCount(0);
+    await expect(google).toBeEnabled();
+    expect(methods).not.toContain('POST');
+  });
+
+  test('a lost request reply leaves an uncertain result and never retries', async ({ page }) => {
+    await installSignInFixture(page, { wrongAccount: true });
+    let writes = 0;
+    await page.route('**/api/account/request-access', route => {
+      if (route.request().method() === 'GET') return json(route, offer);
+      writes++;
+      return route.abort();
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    const request = page.getByRole('button', { name: 'Request worker access' });
+    await request.click({ timeout: 5500 });
+    await expect(page.getByText(/couldn.t confirm your request/i)).toBeVisible();
+    await expect(request).toHaveCount(0);
+    expect(writes).toBe(1);
+  });
+
+  test('a stale offer cannot silently request access for a replacement Google sign-in', async ({ page }) => {
+    await installSignInFixture(page, { wrongAccount: true });
+    const offers: string[] = [];
+    await page.route('**/api/account/request-access', route => {
+      if (route.request().method() === 'GET') return json(route, offer);
+      offers.push(route.request().headers()['x-lightweaver-offer']);
+      return json(route, { error: { code: 'access_request_unavailable' } }, 409);
+    });
+    await page.goto('/');
+    const google = page.getByRole('button', { name: 'Continue with Google' });
+    await google.click();
+    const request = page.getByRole('button', { name: 'Request worker access' });
+    await request.click({ timeout: 5500 });
+    await expect(page.getByText(/verify your email again/i)).toBeVisible();
+    await expect(request).toHaveCount(0);
+    await expect(google).toBeEnabled();
+    expect(offers).toEqual([offer.offerId]);
+  });
+
+  test('only a confirmed Studio Admin grant can create or promote and ordinary Worker removes it', async ({ page }) => {
+    const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+    const panel = await manage(page);
+    const role = panel.getByLabel('New account role');
+    await expect(role.getByRole('option', { name: 'Studio Admin' })).toHaveCount(1, { timeout: 3000 });
+    await expect(role).toHaveValue('worker');
+    await role.selectOption('admin');
+    await expect(panel).toContainText(/all Studio projects/i);
+    await expect(panel).toContainText('Only Owners can manage accounts');
+    await page.screenshot({ path: test.info().outputPath('admin-desktop.png') });
+    await panel.getByLabel('New account email').fill('tech@example.test');
+    await panel.getByLabel('New account display name').fill('Tech');
+    const prompts: string[] = [];
+    page.on('dialog', async dialog => {
+      prompts.push(dialog.message());
+      if (prompts.length % 2) await dialog.dismiss();
+      else await dialog.accept();
+    });
+    const add = panel.getByRole('button', { name: 'Add account' });
+    await add.click();
+    expect(prompts[0]).toContain('tech@example.test');
+    expect(prompts[0]).toContain('Studio Admin');
+    expect(calls.filter(call => call.body)).toHaveLength(0);
+    await add.click();
+    await expect(panel).toContainText('tech@example.test · Studio Admin · active');
+    await expect(role).toHaveValue('worker');
+    const existing = panel.getByLabel('Role for hand-made');
+    await existing.selectOption('admin');
+    expect(prompts[2]).toContain('hand@example.test');
+    await expect(existing).toHaveValue('worker');
+    await existing.selectOption('admin');
+    await expect(existing).toHaveValue('admin');
+    await expect(panel).toContainText('hand@example.test · Studio Admin · active');
+    await existing.selectOption('worker');
+    await expect(panel).toContainText('hand@example.test · Worker · active');
+    expect(calls.filter(call => call.body).map(call => call.body)).toEqual([
+      { email: 'tech@example.test', displayName: 'Tech', role: 'admin' }, { role: 'admin' }, { role: 'worker' },
+    ]);
+  });
+
+  for (const [role, identity] of [
+    ['Studio Admin', { ...session, studioAdmin: true }], ['Worker', session], ['Art Owner', { ...session, role: 'customer' }],
+  ] as const) {
+    test(role + ' is named and cannot open Manage accounts', async ({ page }) => {
+      const calls = await installSignInFixture(page, { owner: true });
+      await page.route('**/api/account/session', route => json(route, { session: identity }));
+      await page.goto('/');
+      await page.getByTestId('topbar-account').click();
+      await expect(page.getByTestId('cloud-account-session')).toContainText(role, { timeout: 3000 });
+      // The playback-only Art Owner home omits the maker's status area.
+      if (role !== 'Art Owner') await expect(page.getByTestId('home-status')).toContainText(' · ' + role);
+      await expect(page.getByText('Manage accounts', { exact: true })).toHaveCount(0);
+      expect(calls.filter(call => /library\/(accounts|access-requests)/.test(call.path))).toEqual([]);
+    });
+  }
+
+  test('an ordinary Worker readback does not confirm a Studio Admin grant', async ({ page }) => {
+    const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+    const panel = await manage(page);
+    const role = panel.getByLabel('Role for hand-made');
+    await expect(role.getByRole('option', { name: 'Studio Admin' })).toHaveCount(1, { timeout: 3000 });
+    await page.route('**/api/library/accounts', route => json(route, {
+      accounts: [{ ...account, id: 'account-hand', username: 'hand-made', email: 'hand@example.test' }],
+    }));
+    page.once('dialog', dialog => dialog.accept());
+    await role.selectOption('admin');
+    await expect(panel).toContainText('could not verify');
+    await expect(role).toHaveValue('worker');
+    await expect(role).toBeDisabled();
+    expect(calls.filter(call => call.body)).toHaveLength(1);
+  });
+
+  async function rejectSavedSwitch(page: Page) {
+    const saved = { ...session, username: 'other', displayName: 'Other worker' };
+    await page.route('**/api/account/saved', route => json(route, { accounts: [saved], limit: 3 }));
+    await page.route('**/api/account/switch', route => json(route,
+      { error: { code: 'account_unavailable', message: 'Sign in again to use that account.' } }, 401));
+  }
+
+  test('a rejected saved switch during a role grant cannot invite a repeat write', async ({ page }) => {
+    await installSignInFixture(page, { owner: true });
+    await rejectSavedSwitch(page);
+    let writes = 0;
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const admin = { ...account, studioAdmin: true };
+    await page.route('**/api/library/accounts', route => json(route, { accounts: [writes ? admin : account] }));
+    await page.route('**/api/library/accounts/helper/role', async route => {
+      writes++;
+      await waiting;
+      return json(route, { account: admin });
+    });
+    const panel = await manage(page);
+    const role = panel.getByLabel('Role for helper');
+    page.once('dialog', dialog => dialog.accept());
+    await role.selectOption('admin');
+    try {
+      await expect.poll(() => writes).toBe(1);
+      await panel.getByRole('button', { name: 'Switch to Other worker' }).click();
+      await expect(panel).toContainText('That sign-in expired');
+    } finally {
+      release();
+    }
+    await expect(panel).toContainText('could not confirm', { timeout: 2500 });
+    await expect(role).toBeDisabled();
+    await panel.getByRole('button', { name: /Refresh accounts/ }).click();
+    await expect(role).toHaveValue('admin');
+    await expect(role).toBeEnabled();
+    expect(writes).toBe(1);
+  });
+
+  for (const decision of ['approve', 'decline'] as const) {
+    test('a rejected saved switch during ' + decision + ' offers a read-only refresh to the same Owner', async ({ page }) => {
+      await installSignInFixture(page, { owner: true });
+      await rejectSavedSwitch(page);
+      const writes: string[] = [];
+      let release!: () => void;
+      const waiting = new Promise<void>(resolve => { release = resolve; });
+      await page.route('**/api/library/accounts', route => json(route, {
+        accounts: writes.length && decision === 'approve' ? [account] : [],
+      }));
+      await page.route(url => url.pathname.startsWith('/api/library/access-requests'), async route => {
+        const req = route.request();
+        if (req.method() === 'GET') return json(route, { requests: writes.length ? [] : [pending] });
+        writes.push(req.headers()['x-lightweaver-account']);
+        await waiting;
+        return json(route, decision === 'approve' ? { approved: true } : { declined: true });
+      });
+      const panel = await manage(page);
+      const button = panel.getByRole('button', { name: decision === 'approve' ? 'Approve as Worker' : 'Decline' });
+      await button.click();
+      try {
+        await expect.poll(() => writes).toEqual([session.username]);
+        await panel.getByRole('button', { name: 'Switch to Other worker' }).click({ timeout: 2500 });
+        await expect(panel).toContainText('That sign-in expired', { timeout: 2500 });
+        await expect(panel.getByTestId('cloud-account-session')).toContainText('Owner');
+      } finally {
+        release();
+      }
+      await expect(panel).toContainText('could not confirm', { timeout: 2500 });
+      await expect(button).toBeDisabled();
+      const add = panel.getByRole('button', { name: 'Add account' });
+      await expect(add).toBeDisabled();
+      await panel.getByRole('button', { name: /Refresh accounts/ }).click();
+      await expect(button).toHaveCount(0);
+      await expect(add).toBeEnabled();
+      await expect(panel.getByTestId('account-row')).toHaveCount(decision === 'approve' ? 1 : 0);
+      expect(writes).toEqual([session.username]);
+    });
+  }
+
+  test('an uncertain approval requires a read-only refresh before any second decision', async ({ page }) => {
+    await installSignInFixture(page, { owner: true });
+    let writes = 0;
+    let failed = false;
+    await page.route('**/api/library/accounts', route => {
+      if (writes && !failed) { failed = true; return route.abort(); }
+      return json(route, { accounts: writes ? [account] : [] });
+    });
+    await page.route(url => url.pathname.startsWith('/api/library/access-requests'), route => {
+      if (route.request().method() === 'GET') return json(route, { requests: writes ? [] : [pending] });
+      writes++;
+      return route.abort();
+    });
+    const panel = await manage(page);
+    await panel.getByRole('button', { name: 'Approve as Worker' }).click({ timeout: 3300 });
+    await expect(panel).toContainText('could not confirm');
+    await expect(panel.getByRole('button', { name: 'Add account' })).toBeDisabled();
+    await panel.getByRole('button', { name: 'Refresh accounts' }).click();
+    await expect(panel.getByLabel('Role for helper')).toHaveValue('worker');
+    await expect(panel.getByRole('button', { name: 'Add account' })).toBeEnabled();
+    expect(writes).toBe(1);
+  });
+
+  test('reopening Manage accounts finds new requests without a page reload', async ({ page }) => {
+    await installSignInFixture(page, { owner: true });
+    let arrived = false;
+    await page.route('**/api/library/access-requests', route => json(route, { requests: arrived ? [pending] : [] }));
+    const panel = await manage(page);
+    await expect(panel.getByRole('button', { name: 'Add account' })).toBeEnabled();
+    const summary = panel.getByText('Manage accounts', { exact: true });
+    await summary.click();
+    await expect(panel.getByRole('button', { name: 'Add account' })).toBeHidden();
+    arrived = true;
+    await summary.click();
+    await expect(panel.getByRole('group', { name: pending.email })).toBeVisible({ timeout: 3000 });
+  });
+
+  test('the open account panel can refresh a late request and a new account together', async ({ page }) => {
+    await installSignInFixture(page, { owner: true });
+    let arrived = false;
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/library/accounts', route => json(route, { accounts: arrived ? [account] : [] }));
+    await page.route('**/api/library/access-requests', async route => {
+      const current = arrived;
+      if (current) await waiting;
+      return json(route, { requests: current ? [{ ...pending, email: 'another@example.test' }] : [] });
+    });
+    const panel = await manage(page);
+    const refresh = panel.getByRole('button', { name: /refresh accounts/i });
+    await expect(refresh).toBeVisible({ timeout: 2500 });
+    arrived = true;
+    await refresh.click();
+    await expect(panel.getByLabel('Role for helper')).toHaveValue('worker');
+    await expect(refresh).toBeHidden();
+    release();
+    await expect(panel.getByRole('group', { name: 'another@example.test' })).toBeVisible();
+    await expect(refresh).toBeVisible();
+  });
+
+  test('approval cannot be verified by an Admin or a matching display name', async ({ page }) => {
+    await installSignInFixture(page, { owner: true });
+    let writes = 0;
+    await page.route('**/api/library/accounts', route => json(route, { accounts: writes ? [
+      { ...account, studioAdmin: true },
+      { ...account, id: 'other', username: 'other', email: 'someone@example.test', displayName: pending.email },
+    ] : [] }));
+    await page.route(url => url.pathname.startsWith('/api/library/access-requests'), route => {
+      if (route.request().method() === 'GET') return json(route, { requests: writes ? [] : [pending] });
+      writes++;
+      return json(route, { approved: true });
+    });
+    const panel = await manage(page);
+    await panel.getByRole('button', { name: 'Approve as Worker' }).click();
+    await expect(panel).toContainText('could not confirm');
+    await expect(panel).not.toContainText(pending.email + ' · Worker · active');
+    await panel.getByRole('button', { name: 'Refresh accounts' }).click();
+    await expect(panel.getByLabel('Role for helper')).toHaveValue('admin');
+    await expect(panel.getByRole('button', { name: 'Add account' })).toBeEnabled();
+    expect(writes).toBe(1);
+  });
+
+  for (const action of ['approve', 'decline'] as const) {
+    test('an Owner can ' + action + ' the exact request and checks both lists', async ({ page }) => {
+      await installSignInFixture(page, { owner: true });
+      const writes: unknown[] = [];
+      let requestsRead = 0;
+      let accountsRead = 0;
+      await page.route('**/api/library/accounts', route => {
+        accountsRead++;
+        return json(route, { accounts: writes.length && action === 'approve' ? [account] : [] });
+      });
+      await page.route(url => url.pathname.startsWith('/api/library/access-requests'), route => {
+        const req = route.request();
+        if (req.method() === 'GET') {
+          requestsRead++;
+          return json(route, { requests: writes.length ? [] : [pending] });
+        }
+        writes.push([new URL(req.url()).pathname, req.postDataJSON(), req.headers()['x-lightweaver-account']]);
+        return json(route, action === 'approve' ? { approved: true } : { declined: true });
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      const panel = await manage(page);
+      const row = panel.getByRole('group', { name: pending.email });
+      await expect(row).toBeVisible({ timeout: 3000 });
+      if (action === 'approve') {
+        await row.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: test.info().outputPath('pending-phone.png') });
+      }
+      expect(writes).toHaveLength(0);
+      await row.getByRole('button', { name: action === 'approve' ? 'Approve as Worker' : 'Decline' }).click();
+      await expect(row).toHaveCount(0);
+      if (action === 'approve') {
+        await expect(panel.getByTestId('account-row')).toContainText(pending.email);
+        await expect(panel.getByLabel('Role for helper')).toHaveValue('worker');
+        await page.screenshot({ path: test.info().outputPath('approved-phone.png') });
+      } else {
+        await expect(panel.getByText(/Declined.*helper@example.test/)).toBeVisible();
+        await expect(panel.getByTestId('account-row')).toHaveCount(0);
+      }
+      expect(writes).toEqual([['/api/library/access-requests/' + pending.id + '/' + action, {}, session.username]]);
+      expect(requestsRead).toBeGreaterThanOrEqual(2);
+      expect(accountsRead).toBeGreaterThanOrEqual(2);
+    });
+  }
 });

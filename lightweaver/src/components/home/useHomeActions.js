@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { canManageStudio } from '../../lib/studioAccess.js';
 import { isLibraryBackup } from '../../lib/libraryBackup.js';
 import {
   PROJECT_LIBRARY_LIMIT,
@@ -45,7 +46,7 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
   const [shareLink, setShareLink] = useState(null);
   const session = library.session;
   const sessionBoundary = `${session.status}:${session.username || session.email || ''}:${session.role || ''}:${session.mustChangePassword ? 'forced' : 'ready'}`;
-  const nativeOwner = session.status === 'authenticated' && session.role === 'owner' && Boolean(session.username);
+  const canManageProjects = session.status === 'authenticated' && canManageStudio(session) && Boolean(session.username);
   const isCustomer = session.role === 'customer';
   const atCapacity = records.length >= PROJECT_LIBRARY_LIMIT;
 
@@ -315,15 +316,15 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
         : { id: 'archive', label: 'Archive', onSelect: () => void run(`archive-${project.id}`, () => library.archiveProject(project)) },
     ];
     if (!item.archived) entries.push({ id: 'share', label: 'Share a copy', disabled: busy === `share-${project.id}`, onSelect: () => void shareCopy(project) });
-    if (nativeOwner && !item.archived) entries.push({ id: 'drafts', label: 'Review drafts', disabled: busy === `drafts-${project.id}`, onSelect: () => void reviewDrafts(project) });
-    if (nativeOwner && item.archived) {
+    if (canManageProjects && !item.archived) entries.push({ id: 'drafts', label: 'Review drafts', disabled: busy === `drafts-${project.id}`, onSelect: () => void reviewDrafts(project) });
+    if (canManageProjects && item.archived) {
       entries.push({ id: 'delete', label: 'Delete permanently', danger: true, onSelect: () => { setDeleteTarget(project); setDeleteConfirmation(''); } });
     }
     return entries;
   };
 
   return {
-    busy, notice, setNotice, run, nativeOwner, isCustomer,
+    busy, notice, setNotice, run, canManageProjects, isCustomer,
     renaming, setRenaming, startRename, saveRename,
     menuFor,
     history, historyProject, historyLoading, setHistoryProject, restoreRevision,

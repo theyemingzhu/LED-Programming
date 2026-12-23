@@ -1,3 +1,4 @@
+import { canManageStudio } from '../lib/studioAccess.js';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import {
@@ -98,6 +99,7 @@ export function useArtworkSend() {
       openRemoteProjectId: lib.activeRemoteProject?.id || '',
       writtenCardId: cardId,
       role: lib.session.role,
+      canManage: canManageStudio(lib.session),
       readOnly: readOnlyArtworkFrom(openOrigin, lib.session.role),
     });
     if (plan.kind === 'none') return;

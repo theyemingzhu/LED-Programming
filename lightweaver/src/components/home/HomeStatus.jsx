@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { projectAccountLabel } from '../../lib/projectAccountLabel.js';
+import { studioRoleLabel } from '../../lib/studioAccess.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { requestSignIn } from '../projects/SignInDialog.jsx';
 
@@ -35,7 +36,7 @@ export function HomeStatus({ onOpenCards, showSignIn = true, compactName = false
   const card = connectedCardOf(cardLink);
   const { session } = library;
   const signedIn = session.status === 'authenticated';
-  const role = session.role ? `${session.role[0].toUpperCase()}${session.role.slice(1)}` : '';
+  const role = studioRoleLabel(session);
   const libraryUnavailable = signedIn && session.projectListUnavailable;
   const syncLabel = signedIn && !libraryUnavailable && library.activeRemoteProject ? library.syncState?.label : '';
   const networkLabel = signedIn
