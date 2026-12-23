@@ -349,19 +349,27 @@ test('replacement generation rejects missing and stale async install acknowledge
     ...exactInstallation(0),
     generation: undefined,
   });
-  assert.deepEqual(missingGeneration, replaced);
+  assert.equal(missingGeneration, replaced);
 
   const staleGeneration = markInstalled(replaced, {
     ...exactInstallation(0),
     generation: original.generation,
   });
-  assert.deepEqual(staleGeneration, replaced);
+  assert.equal(staleGeneration, replaced);
 
   const currentGeneration = markInstalled(replaced, {
     ...exactInstallation(0),
     generation: replaced.generation,
   });
   assert.equal(lifecycleLabel(currentGeneration), 'Installed on card');
+  // A previously verified installation can already exist on the new
+  // project. A stale acknowledgement must leave that exact state intact.
+  assert.equal(markInstalled(currentGeneration, {
+    ...exactInstallation(0), generation: original.generation, cardId: 'previous-card',
+  }), currentGeneration);
+  const changed = markEdited(currentGeneration);
+  const late = markInstalled(changed, { ...exactInstallation(0), generation: changed.generation });
+  assert.equal(currentInstallation(late), null);
 });
 
 test('dirty installed lifecycle records retain unverified install history and the recovery guard', () => {

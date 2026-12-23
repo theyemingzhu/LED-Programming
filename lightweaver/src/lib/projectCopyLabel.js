@@ -79,7 +79,7 @@ export function cardCopyOrigin({ sourceProjectId = '', cardId = '', partial = fa
 // only). `layout.svgText` is the one field every real Import-SVG path writes
 // and a card readback never touches, so its presence is what actually
 // completes a reconstruction — not a save, not a rename.
-function hasRealArtwork(project) {
+export function hasRealArtwork(project) {
   return typeof project?.layout?.svgText === 'string' && project.layout.svgText.trim().length > 0;
 }
 

@@ -12,6 +12,7 @@ import { ARTWORK_READONLY_KIND, readOnlyArtworkOrigin } from '../lib/artworkSend
 import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
 import { beginStudioGoogleSignIn, readStudioPasswordlessMethods } from '../lib/studioPasswordlessClient.js';
 import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectResolver.js';
+import { needsCardBindingSave, verifyEmptyCardProject } from '../lib/emptyCardProject.js';
 import {
   PROJECT_LIBRARY_BACKUP_STORAGE_KEY,
   PROJECT_LIBRARY_CHANGED_EVENT,
@@ -596,6 +597,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const inFlightRef = useRef(false);
   const queuedRef = useRef(false);
   const acknowledgedMarkerRef = useRef(null);
+  const acknowledgedBindingRef = useRef(null);
   const retryRef = useRef(null);
   const mountedRef = useRef(true);
   const openOperationRef = useRef(0);
@@ -624,6 +626,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   lifecycleRef.current = projectLifecycle;
   documentRef.current = serializeProject();
+  const bindingPending = needsCardBindingSave(activeRemoteProject, documentRef.current, projectLifecycle, session, acknowledgedBindingRef.current);
+  const hasPendingBinding = useCallback(() => needsCardBindingSave(
+    activeRemoteRef.current, documentRef.current, lifecycleRef.current, sessionRef.current, acknowledgedBindingRef.current,
+  ), []);
   activeRemoteRef.current = activeRemoteProject;
   sessionRef.current = session;
   conflictRef.current = conflict;
@@ -698,6 +704,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     setActiveRemoteProject(project);
     if (!keepStored) writeActiveRemoteAssociation(project, syncedDocument, sessionRef.current);
     acknowledgedMarkerRef.current = acknowledgedMarker;
+    acknowledgedBindingRef.current = syncedDocument?.cardBinding || null;
     if (pendingWasSuperseded) resumeAfterSupersededSave(acknowledgedMarker);
   }, [resumeAfterSupersededSave]);
 
@@ -1150,7 +1157,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         setActiveRemoteProject(associated);
       } else if (!conflictRef.current && associated.revision > (activeRemoteRef.current?.revision || 0)
         && !pendingSaveOperationRef.current && !inFlightRef.current && !queuedRef.current
-        && acknowledgedMarkerRef.current
+        && acknowledgedMarkerRef.current && !hasPendingBinding()
         && markerKey(acknowledgedMarkerRef.current) === markerKey(projectMarker(lifecycleRef.current))) {
         // This tab has nothing unsaved: take the newer revision another
         // browser saved, rather than calling it a conflict.
@@ -1168,7 +1175,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       setActiveRemote(null);
     }
     return { active, archived };
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, setActiveRemote, setCurrentConflict]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, hasPendingBinding, setActiveRemote, setCurrentConflict]);
 
   const loadSession = useCallback(async ({ expectedUsername, startup = false } = {}) => {
     if (sessionRef.current?.error?.code === 'account_changed') protectLocalDraft();
@@ -1581,13 +1588,14 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       setActiveRemoteProject(acknowledged);
       writeActiveRemoteAssociation(acknowledged, operation.document, sessionRef.current);
       acknowledgedMarkerRef.current = operation.marker;
+      acknowledgedBindingRef.current = operation.document.cardBinding || null;
       setProjectsByState(current => ({
         active: current.active.map(item => item.id === acknowledged.id ? acknowledged : item),
         archived: current.archived.map(item => item.id === acknowledged.id ? acknowledged : item),
       }));
       const currentMarker = projectMarker(lifecycleRef.current);
       markProjectPersisted('cloud', operation.marker);
-      if (markerKey(currentMarker) === capturedKey) {
+      if (markerKey(currentMarker) === capturedKey && !hasPendingBinding()) {
         setSyncStatus('saved');
       } else {
         queuedRef.current = true;
@@ -1659,7 +1667,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         setRefreshTick(value => value + 1);
       }
     }
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, markProjectPersisted, resumeAfterSupersededSave, setCurrentConflict]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, hasPendingBinding, markProjectPersisted, resumeAfterSupersededSave, setCurrentConflict]);
   performSaveRef.current = performSave;
 
   useEffect(() => {
@@ -1669,12 +1677,12 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const currentMarker = projectMarker(projectLifecycle);
     const pendingOperation = pendingSaveOperationRef.current;
     if (pendingOperation) {
-      if (markerKey(pendingOperation.marker) !== markerKey(currentMarker)) queuedRef.current = true;
+      if (markerKey(pendingOperation.marker) !== markerKey(currentMarker) || bindingPending) queuedRef.current = true;
       if (!inFlightRef.current) setSyncStatus('waiting');
       return undefined;
     }
     const acknowledgedMarker = acknowledgedMarkerRef.current;
-    if (acknowledgedMarker && markerKey(acknowledgedMarker) === markerKey(currentMarker)) {
+    if (acknowledgedMarker && markerKey(acknowledgedMarker) === markerKey(currentMarker) && !bindingPending) {
       if (!inFlightRef.current) setSyncStatus('saved');
       return undefined;
     }
@@ -1693,7 +1701,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       if (mountedRef.current) void performSaveRef.current?.(operation);
     }, CLOUD_SAVE_DEBOUNCE_MS);
     return () => clearTimeout(saveTimerRef.current);
-  }, [activeRemoteProject, conflict, online, projectLifecycle.editedRevision, projectLifecycle.generation, refreshTick, session.status]);
+  }, [activeRemoteProject, bindingPending, conflict, online, projectLifecycle.editedRevision, projectLifecycle.generation, refreshTick, session.status]);
 
   // A name being edited lives in its form, outside the project document.
   // Give that form and any explicit Open (including confirmation) priority.
@@ -1932,10 +1940,23 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const resumeAutoCreate = pauseAutoCreate();
     const capturedMarker = projectMarker(lifecycleRef.current);
     try {
-      const remote = await client.readProject(id);
+      const match = options?.emptyCardProject;
+      const [remote, lists] = await Promise.all([client.readProject(id), match ? readProjectLists(client) : null]);
       if (!authenticatedSessionIsCurrent(authToken) || operation !== openOperationRef.current) return { ok: false, reason: 'superseded' };
       const currentMarker = projectMarker(lifecycleRef.current);
       const changedDuringRead = markerKey(currentMarker) !== markerKey(capturedMarker);
+      if (match) {
+        if (match.id !== id || !verifyEmptyCardProject(match, remote, lists)) {
+          return { ok: false, reason: 'card-project-mismatch' };
+        }
+        const canApply = () => operation === openOperationRef.current && authenticatedSessionIsCurrent(authToken)
+          && markerKey(projectMarker(lifecycleRef.current)) === markerKey(capturedMarker)
+          && options.canApply?.() === true;
+        if (!canApply()) return { ok: false, reason: 'precondition-changed' };
+        const result = await associateOpenedProject(remote, { force: true, canApply });
+        if (result.ok) openOperationRef.current += 1;
+        return result;
+      }
       if (changedDuringRead && !options?.force) {
         const confirmed = await requestReplacementConfirmation({
           currentName: documentRef.current?.name,
@@ -2040,7 +2061,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       return { ok: false, reason: 'workspace-changed' };
     }
     clearTimeout(saveTimerRef.current);
-    if (acknowledgedMarkerRef.current && markerKey(acknowledgedMarkerRef.current) === markerKey(marker)) {
+    if (acknowledgedMarkerRef.current && markerKey(acknowledgedMarkerRef.current) === markerKey(marker) && !hasPendingBinding()) {
       setSyncStatus('saved');
       return { ok: true, project: remote, unchanged: true };
     }
@@ -2053,7 +2074,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       document: structuredClone(documentRef.current),
       requestId: mutationRequestId(),
     });
-  }, [captureAuthenticatedSession, performSave]);
+  }, [captureAuthenticatedSession, hasPendingBinding, performSave]);
 
   // Make the online library hold exactly what is open, then say which revision
   // that is. `marker` is the project marker the caller read when the card

@@ -82,12 +82,11 @@ test('the strip-finding setup with nothing open makes a project from the strips'
   assert.equal(link.secondary, null);
 });
 
-test('an empty card that Studio remembers offers restore and a fresh start', () => {
+test('a browser note cannot authorize a restore or prove what an empty card played', () => {
   const link = deriveCardProjectLink({ card: { blank: true }, memory: { projectId: 'lotus', name: 'Gallery Lotus' } });
-  assert.equal(link.state, 'wiped-remembered');
-  assert.equal(link.line, 'This card is empty. It last played Gallery Lotus');
-  assert.deepEqual(link.primary, { id: 'restore-remembered', label: 'Restore Gallery Lotus to this card' });
-  assert.deepEqual(link.secondary, { id: 'start-fresh', label: 'Start fresh' });
+  assert.equal(link.state, 'blank');
+  assert.equal(link.primary, null);
+  assert.equal(deriveCardProjectLink({ card: {}, memory: { projectId: 'lotus' } }), null);
 });
 
 test('an empty card with nothing remembered leaves the blank flow alone', () => {

@@ -108,7 +108,7 @@ test('an owner saves to the artwork card and the row reads the version that is n
   await page.keyboard.type('Matrix piece, edited');
   await page.keyboard.press('Enter');
 
-  await page.getByRole('button', { name: 'Review and save draft' }).click();
+  await page.getByRole('button', { name: 'Review before saving to card' }).click();
   await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: 60000 });
   await page.getByTestId('layout-send-to-card').click();
   await confirmLightsIfAsked(page);
@@ -159,7 +159,7 @@ test('a card reconnect during a slow artwork selection leaves the explicit proje
 
 test('when the version cannot be recorded online the card save still reads as saved, with one quiet line and a retry', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
-  const { artwork, second } = seedLibrary(fixture, { cardId: CARD_ID });
+  const { project, artwork, second } = seedLibrary(fixture, { cardId: CARD_ID });
   const card = practiceCardFor(second);
   await fixture.install(page);
   await card.install(page);
@@ -174,7 +174,7 @@ test('when the version cannot be recorded online the card save still reads as sa
   await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
   await expect(dialog).toBeHidden({ timeout: 15000 });
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Review and save draft' }).click();
+  await page.getByRole('button', { name: 'Review before saving to card' }).click();
   await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: 60000 });
   await page.getByTestId('layout-send-to-card').click();
   await confirmLightsIfAsked(page);
@@ -185,9 +185,19 @@ test('when the version cannot be recorded online the card save still reads as sa
   await expect(page.locator('.la-card-push-banner.is-err')).toHaveCount(0);
   expect(fixture.artworks.get(artwork.id)!.publishedRevision).toBeNull();
 
+  // First install links the drawing to this exact card once. The failed
+  // publication leaves that saved revision intact for the retry.
+  expect(project.revision).toBe(3);
+  expect((project.document as any).cardBinding.cardId).toBe(CARD_ID);
+  expect((project.document as any).layout.strips[0].name).toBe('Second version strip');
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability').map(r => r.path);
+  const beforeRetry = writes();
+  expect(beforeRetry.filter(path => path === '/api/wiring/confirm')).toHaveLength(1);
   await notice.getByRole('button', { name: 'Try again' }).click();
-  await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 30000 }).toBe(2);
-  expect(fixture.artworks.get(artwork.id)!.publishedRevision).toBe(2);
+  await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 30000 }).toBe(3);
+  expect(fixture.artworks.get(artwork.id)!.publishedRevision).toBe(3);
+  expect(project.revision).toBe(3);
+  expect(writes()).toEqual(beforeRetry);
   await expect(notice).toHaveCount(0);
 });
 

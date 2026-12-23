@@ -3,6 +3,7 @@
 // owner and hand Studio a stored project without a second copy of this class.
 import { type Page, type Route } from '@playwright/test';
 import { handleLibraryRequest } from '../../functions/api/library/_shared/router.js';
+import { boundCardIdOf, boundCardRevisionOf } from '../../functions/api/library/_shared/validation.js';
 import { createDefaultProject } from '../../src/lib/projectModel.js';
 import { projectSummary } from '../../src/lib/projectSummary.js';
 import { ownerGuideSeenKey } from '../../src/lib/ownerGuide.js';
@@ -68,6 +69,8 @@ function metadata(project: StoredProject) {
   return {
     id: project.id,
     embeddedProjectId: project.document.id,
+    boundCardId: boundCardIdOf(project.document),
+    boundCardRevision: boundCardRevisionOf(project.document),
     // The server keeps a small summary with every revision; Home draws its picture from it.
     summary: projectSummary(project.document),
     title: project.title,
