@@ -1040,7 +1040,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // An edit to the project already on the card saves right here; a first install,
   // or a change that needs the light test, goes through the Card page.
   const saveToCard = () => {
-    if (onSaveInPlace) onSaveInPlace();
+    // New wiring is tried on the lights first, and that test lives on Card.
+    if (onSaveInPlace && layoutChangeKind !== 'hardware') onSaveInPlace();
     else openCardFlow('install-project', { startProjectInstall: true, installerSetup });
   };
   const onCard = installedOnCard;

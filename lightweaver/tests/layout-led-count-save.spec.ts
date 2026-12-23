@@ -105,11 +105,14 @@ async function dispatchCardLink(page: any, events: Record<string, unknown>[]) {
 
 async function mockCard(page: any, card: { pixels: number; maxPixels?: number; configPosts: any[]; wiringPosts: any[]; projectRevision?: number; projectFingerprint?: string }) {
   await page.unroute('http://lightweaver.local/**').catch(() => {});
+  // A restart gives the card a new boot id, as on real firmware.
+  let restarts = 0;
   await page.route('http://lightweaver.local/**', async route => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     const posted = card.configPosts.at(-1);
     const status = readyStatus(card.pixels, {
+      ...(restarts ? { bootId: `boot-led-count-${restarts}` } : {}),
       ...(card.maxPixels ? { limits: { pixels: card.maxPixels } } : {}),
       projectRevision: posted?.projectRevision ?? card.projectRevision ?? 0,
       projectFingerprint: posted?.projectFingerprint ?? card.projectFingerprint ?? FINGERPRINT,
@@ -132,6 +135,7 @@ async function mockCard(page: any, card: { pixels: number; maxPixels?: number; c
       return;
     }
     if (pathname === '/api/reboot') {
+      restarts += 1;
       await route.fulfill({ json: { ok: true } });
       return;
     }

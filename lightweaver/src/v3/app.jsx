@@ -77,6 +77,8 @@ import {
   isCardTransportConnected,
   noteCardCheckHold,
   noteCardCheckRelease,
+  noteCardRestartPlanned,
+  noteCardRestartSettled,
   reportCardStatusEnvelope,
   reportDirectCardStatus,
   resumeCardLink,
@@ -177,7 +179,7 @@ import { applyTypedLedCountToCard } from '../lib/applyLedCountToCard.js';
 import { cardSaveProjectFromSnapshot } from '../lib/cardSaveProject.js';
 import { cardSaveOutcome } from '../lib/cardSaveOutcome.js';
 import { resolveShapeMapForProject } from '../lib/shapePatternNative.js';
-import { prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
+import { CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
 import { syncRuntimePackageToCard } from '../lib/cardSectionSync.js';
 import { CARD_READ_RETRY, readCardProjectEvidence, withCardReadRetry } from '../lib/cardPushClient.js';
@@ -2183,6 +2185,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       await withStudioHardwareOperation('save-led-count', async () => {
         const snapshot = serializeProject();
         const studioFingerprint = studioFingerprintForCard(snapshot, cardLink);
+        const bootBeforeSave = getCardLinkState()?.validatedBootId || '';
         const result = await applyTypedLedCountToCard({
           host,
           transport: cardLink.transport,
@@ -2213,10 +2216,27 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         }
         if (!result.applied) return;
         const config = result.runtimePackage?.config || {};
+        const cardId = cardLink.card?.id || cardLink.readiness?.cardId;
+        // The card says yes, then restarts (about 14 s on the real card). The
+        // save is done when it is back and holds this project, not before. A
+        // lost reply was already read back through the restart.
+        if (!result.result?.replyLost && (result.result?.requiresReboot || result.result?.rebooting)) {
+          noteCardRestartPlanned({ waitMs: CARD_RESTART_WAIT_MS });
+          try {
+            await waitForCardDeploymentVerification({ cardId, config }, {
+              readEvidence: () => readCardProjectEvidence({ host, transport: cardLink.transport }),
+              restartWaitMs: CARD_RESTART_WAIT_MS,
+              restartFromBootId: bootBeforeSave,
+              intervalMs: 800,
+            });
+          } finally {
+            noteCardRestartSettled();
+          }
+        }
         markProjectInstalled({
           generation: projectLifecycle.generation,
           revision: projectLifecycle.editedRevision,
-          cardId: cardLink.card?.id || cardLink.readiness?.cardId,
+          cardId,
           projectRevision: config.projectRevision,
           projectFingerprint: config.projectFingerprint,
           studioFingerprint,
