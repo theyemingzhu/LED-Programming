@@ -284,7 +284,12 @@ jobs:
     needs: classify
     if: needs.classify.outputs.cloud == 'true'
     runs-on: ubuntu-24.04
+    # Five test-level shards, one worker each: in one job this lane took 25 of its 30 minutes.
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -305,7 +310,7 @@ jobs:
           sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
           npx playwright install --with-deps chromium
         working-directory: lightweaver
-      - run: npm run ci:cloud
+      - run: npm run ci:cloud -- --fully-parallel --shard ${{ matrix.shard }}/5
         working-directory: lightweaver
 
   production:

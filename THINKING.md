@@ -1202,6 +1202,12 @@ Contract: `docs/owner-looks.md`.
 - **These screens on the card's own page first.** It needs a card update, and an
   owner's changes would live only on the card.
 
+**Later the same day, two screens for one playlist:** Adrian wants the website and
+the card's own page to feel like one. The card's list is the shared one; the
+website remembers what it sent and takes over a change made at the card. Rejected:
+the last writer wins (an edit made at the wall would vanish on the next visit) and
+storing every website playlist on the card (it holds one).
+
 **Open:** not run on a real card. An iPhone cannot use these screens yet, only the
 card's page. A maker's save from Studio replaces the owner's looks on the card
 until the owner presses once to put them back.

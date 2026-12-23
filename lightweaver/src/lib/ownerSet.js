@@ -195,6 +195,41 @@ export function cardPlaylist(playlist) {
   return { enabled: playlist.entries.length > 0, fadeMs: playlist.fadeMs, entries: playlist.entries.map(entry => ({ patternId: entry.lookId, dwellSeconds: entry.seconds })) };
 }
 
+/** Remember what was put on the piece. `sent` is { id, revision } from ownerPiece.js. */
+export function noteSent(set, sent) {
+  const playlist = sent && set.playlists.find(item => item.id === sent.id);
+  return playlist ? normalizeOwnerSet({ ...set, sent: { ...sent, fadeMs: playlist.fadeMs, entries: playlist.entries } }) : set;
+}
+
+const sameList = (a, b) => JSON.stringify([a.fadeMs, a.entries.map(entry => [entry.lookId, entry.seconds])]) === JSON.stringify([b.fadeMs, b.entries.map(entry => [entry.lookId, entry.seconds])]);
+
+/**
+ * Take over a playlist that was changed at the piece, from what the card says it
+ * holds ({ revision, generation, fadeMs, entries }). The one it came from is
+ * changed, unless it was changed here as well: then the piece's is added beside
+ * it, so neither is lost. `generation` counts the times a person saved the list
+ * since the last project; a card that does not say it has nothing to take over.
+ */
+export function adoptCardPlaylist(set, held) {
+  if (!Number.isInteger(held?.generation) || held.generation < 1 || typeof held.revision !== 'string' || held.revision === set.sent?.revision) return set;
+  const [found] = normalizeOwnerSet({ playlists: [{ id: 'held', name: 'held', fadeMs: held.fadeMs, entries: list(held.entries).map(entry => ({ lookId: entry?.patternId, seconds: entry?.dwellSeconds })) }] }).playlists;
+  if (!found.entries.length) return set;
+  const origin = set.sent && set.playlists.find(item => item.id === set.sent.id);
+  const same = set.playlists.find(item => sameList(item, found));
+  let next = set;
+  let id = same?.id;
+  if (!same && origin && sameList(origin, set.sent)) {
+    id = origin.id;
+    next = changePlaylist(set, id, { fadeMs: found.fadeMs, entries: found.entries });
+  } else if (!same) {
+    if (set.playlists.length >= OWNER_LIMITS.playlists) return set;
+    const added = newPlaylist(set, { name: 'From the piece' });
+    id = added.id;
+    next = changePlaylist(added.set, id, { fadeMs: found.fadeMs, entries: found.entries });
+  }
+  return noteSent({ ...next, playing: id }, { id, revision: held.revision });
+}
+
 // ---- the piece
 
 /**

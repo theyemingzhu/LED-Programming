@@ -149,6 +149,8 @@ assert.match(pkg.scripts['ci:browser-regression'], /npm run test:screen-recovery
 assert.match(exhaustiveWorkflow, /npm run launch:check/);
 assert.match(pkg.scripts['launch:source'], /npm run test:release-ui/);
 assert.match(testWorkflow, /npm run ci:cloud/);
+// Flags reach Playwright only through this extra --; without it every shard runs the whole lane.
+assert.match(pkg.scripts['ci:cloud'], / --$/);
 assert.match(testWorkflow, /npm run ci:production/);
 assert.match(testWorkflow, /npm run ci:firmware-sensitive/);
 assert.match(testWorkflow, /npm run ci:artifact/);

@@ -1,6 +1,6 @@
 /* An owner's screens: Looks, Make, Playlists. The light is the picture, so it
    always stands on a dark well, in either theme. Tokens only. */
-.piece-remote { --row-art: calc(var(--control-h-touch) + var(--space-3)); --glow-art: calc(var(--space-12) * 2); }
+.piece-remote { --glow-line: calc(var(--space-12) * 10); --row-art: calc(var(--control-h-touch) + var(--space-3)); --glow-art: calc(var(--space-12) * 2); }
 .glow-tile { display: block; width: 100%; height: var(--glow-art); background: var(--light-well); border-radius: var(--r-md); }
 .piece-remote-stage { background: var(--light-well); padding: 0; }
 .piece-stage-glow { position: absolute; inset: 0; height: auto; block-size: 100%; border-radius: 0; }
@@ -36,8 +36,13 @@
 .owner-chip { flex: 0 0 auto; min-height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-mid); font-size: var(--text-small); cursor: pointer; }
 .owner-chip[aria-pressed='true'] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); font-weight: 600; }
 
-.piece-look-grid > .owner-pick { flex-direction: column; gap: var(--space-1); }
-.owner-pick .btn[aria-pressed='true'] { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
+/* One card: the light, then its name and Add on one line. */
+.piece-look-grid > .owner-pick { position: relative; }
+.owner-pick .piece-look { width: 100%; }
+.owner-pick .piece-look-name { display: flex; align-items: center; min-height: var(--control-h); padding-right: calc(var(--space-12) + var(--space-6)); text-align: left; }
+.owner-pick > .btn, .owner-pick-on { position: absolute; right: var(--space-2); bottom: var(--space-2); }
+.owner-pick > .btn { padding-inline: var(--space-2); gap: var(--space-1); }
+.owner-pick .btn[aria-pressed='true'] { background: none; border-color: transparent; color: var(--control-selected-ink); }
 .owner-pick-on { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--control-h); color: var(--text-lo); font-size: var(--text-caption); }
 
 .owner-box { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
@@ -59,6 +64,35 @@
 .owner-grip { display: grid; place-items: center; width: var(--lw-tap); height: var(--control-h-touch); padding: 0; border: 0; background: none; color: var(--text-lo); cursor: grab; touch-action: none; }
 .owner-grip:active { cursor: grabbing; }
 
+/* One sheet with hairlines between its lines, for a list that is one thing. */
+.owner-sheet { border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); overflow: hidden; }
+.owner-sheet .owner-rows, .owner-rows.owner-sheet { gap: 0; }
+.owner-rows.owner-sheet > .owner-row:first-child { border-top: 0; }
+.owner-sheet .owner-row { border: 0; border-top: 1px solid var(--border-hair); border-radius: 0; background: none; padding: var(--space-1) var(--space-2); }
+.owner-sheet .owner-row[data-held] { background: var(--control-selected); }
+.owner-sheet .owner-row-actions { gap: 0; }
+.owner-sheet .owner-row-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: normal; }
+.owner-ribbon { display: flex; padding-inline: var(--space-1); background: var(--light-well); }
+/* Looks melt into each other at the edges, as they do on the piece. */
+.owner-ribbon > span { flex: 1 1 var(--space-8); min-width: 0; margin-inline: calc(-1 * var(--space-1)); mask-image: linear-gradient(to right, transparent, var(--text-hi) var(--space-3), var(--text-hi) calc(100% - var(--space-3)), transparent); }
+.owner-ribbon .glow-tile { height: calc(var(--space-12) + var(--space-2)); border-radius: 0; }
+.owner-line { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-touch); padding: 0 var(--space-2) 0 var(--space-3); }
+.owner-rows + .owner-add-row, .owner-add-row ~ .owner-line { border-top: 1px solid var(--border-hair); }
+.owner-line-word { flex: 1 1 auto; min-width: 0; color: var(--text-mid); font-size: var(--text-small); }
+.owner-line-end { justify-content: flex-end; padding: 0; }
+.owner-quiet { text-decoration: none; }
+.owner-quiet, .owner-add-row { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--control-h-touch); padding: 0 var(--space-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text-mid); font: inherit; font-size: var(--text-small); cursor: pointer; }
+.owner-quiet:hover, .owner-add-row:hover { color: var(--text-hi); }
+.owner-quiet:disabled, .owner-add-row:disabled { opacity: 0.45; cursor: default; }
+.owner-add-row { width: 100%; border-radius: 0; color: var(--text-hi); font-size: var(--text-body); font-weight: 500; }
+.owner-time { padding: 0 var(--space-2); }
+.piece-remote .owner-picker { padding: 0 var(--space-2) var(--space-3); }
+.owner-picker .piece-look { position: relative; }
+.owner-pick-count { position: absolute; top: var(--space-2); right: var(--space-2); display: grid; place-items: center; min-width: var(--space-6); height: var(--space-6); border-radius: var(--r-md); background: var(--control-selected); color: var(--control-selected-ink); font-size: var(--text-caption); font-weight: 600; }
+.owner-line .owner-slider { flex: 0 1 var(--glow-line); width: 100%; grid-template-columns: auto minmax(0, 1fr) 3.5em; align-items: center; gap: var(--space-3); }
+.owner-line .owner-slider input { grid-column: 2; grid-row: 1; }
+.owner-line .owner-slider output { grid-column: 3; text-align: right; }
+
 .owner-make-grid { display: grid; gap: var(--space-3); }
 .owner-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-12) + var(--space-6)), 1fr)); gap: var(--space-3) var(--space-2); }
 .owner-palette { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: 0; border: 0; background: none; color: var(--text-mid); font-size: var(--text-caption); cursor: pointer; }
@@ -79,13 +113,13 @@
 .owner-mine-item[aria-current] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
 
 .owner-lists { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.owner-list { position: relative; padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
+.owner-list { position: relative; overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
 .owner-list[data-playing] { border-color: var(--live-line); }
-.owner-list-open { display: grid; gap: var(--space-1); color: var(--text-mid); font-size: var(--text-small); text-decoration: none; }
+.owner-list-open { display: grid; gap: 0; color: var(--text-mid); font-size: var(--text-small); text-decoration: none; }
 .owner-list-open strong { color: var(--text-hi); font-size: var(--text-section); font-weight: 600; }
-.owner-list-art { display: flex; gap: var(--space-1); margin-bottom: var(--space-1); }
-.owner-list-art .glow-tile { flex: 1 1 0; min-width: 0; height: calc(var(--space-12) + var(--space-4)); }
-.owner-list-open > strong, .owner-list-open > strong + span { padding-right: calc(var(--space-12) * 2); }
+.owner-list .owner-ribbon .glow-tile { height: calc(var(--space-12) + var(--space-6)); }
+.owner-list-open > strong { padding: var(--space-3) calc(var(--space-12) * 2) 0 var(--space-3); }
+.owner-list-open > strong + span { padding: 0 calc(var(--space-12) * 2) var(--space-3) var(--space-3); }
 .owner-list > .btn, .owner-list > .owner-live { position: absolute; right: var(--space-3); bottom: var(--space-3); min-height: var(--control-h); }
 
 .owner-foot { position: sticky; bottom: 0; z-index: 2; flex: 0 0 auto; margin-top: auto; background: var(--bg-panel); }
@@ -105,6 +139,9 @@
 }
 @media (min-width: 641px) {
   .piece-remote { --glow-art: calc(var(--space-12) * 3); --stage-hi: 420px; }
+  .owner-ribbon .glow-tile { height: calc(var(--space-12) * 2); }
+  /* A list needs the room more than the picture does. */
+  .piece-remote:has(.owner-ribbon, .owner-sheet) { --stage-hi: 240px; }
   .piece-remote-stage { height: clamp(var(--stage-lo), 42dvh, var(--stage-hi)); }
   .piece-look-grid { --tile-lo: 0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-3); }
   .piece-remote > .owner-head, .owner-body, .owner-tabs { width: 100%; max-width: var(--owner-w); margin-inline: auto; box-sizing: border-box; }
