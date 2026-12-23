@@ -3,7 +3,7 @@ import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { normalizePatchBoard } from '../src/lib/patchBoard.js';
 import { cardState } from './harness/cardStates';
-import type { CardSimulator } from './harness/cardSimulator';
+import { beforeCardIsPresent, type CardSimulator } from './harness/cardSimulator';
 import { createPracticeCard } from './harness/practiceTiming';
 import { projectAction } from './harness/projectActions';
 
@@ -54,7 +54,11 @@ const artwork = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
 
 const readDraft = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
 
-async function makeDraft(page: Page, name: string, save: boolean) {
+function makeDraft(page: Page, name: string, save: boolean) {
+  return beforeCardIsPresent(page, () => drawInLayout(page, name, save));
+}
+
+async function drawInLayout(page: Page, name: string, save: boolean) {
   await page.goto('/#screen=layout');
   await page.setInputFiles('input[accept^=".svg"]', { name: 'return.svg', mimeType: 'image/svg+xml', buffer: artwork });
   await page.getByTestId('layout-tab-details').click();
