@@ -3553,6 +3553,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // Patterns can wait for the same verified return on a tab left open.
     // Keep the link's own status polling active during address recovery.
     restoringCardConnection: restoringCardConnection || checkingMovedCard,
+    // Only the bare opening can resume somewhere else after the saved card answers.
+    restoringCardHome: restoringCardConnection && !originalStudioEntryHash
+      && !resumeUserNavigated.current && routeHash === resumeEntryHash.current,
     cardHost: cardLink.host || cardStatus.host,
     cardLink: cardLink,
     cardLifecycle: cardLifecycle,

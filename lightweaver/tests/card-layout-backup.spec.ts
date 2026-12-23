@@ -2,7 +2,7 @@
 // artwork) in its existing project store. Save to card writes it as a quiet
 // second stage, and readCardLayoutBackup brings it back for an install with no
 // internet or sign-in. No firmware change: this is the /api/projects/* store.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { readyInstallProject } from './harness/cardSimulator';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
@@ -11,8 +11,21 @@ import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectR
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { cardState, LAYOUT_BACKUP_CARD_STATE, MATRIX_PROJECT_ID, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION } from './harness/cardStates';
 
-async function openStudioOn(page: any, card: ReturnType<typeof createCardSimulator>) {
+async function openStudioOn(page: Page, card: ReturnType<typeof createCardSimulator>, readback?: Promise<void>) {
+  // Only the local Studio and the simulator's intercepted routes may respond.
+  await page.context().route(url => url.hostname !== 'localhost', route => route.abort('connectionrefused'));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: async () => [], requestPort: async () => { throw new Error('No physical ports in this fixture'); },
+    } });
+  });
   await card.install(page);
+  if (readback) {
+    await page.route('**/api/{status,firmware-info}', async route => {
+      await readback;
+      await route.fallback();
+    });
+  }
   await page.addInitScript(({ id, firmwareVersion, buildId }: Record<string, string>) => {
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));
     localStorage.setItem('lw_card_host', 'lightweaver.local');
@@ -56,18 +69,99 @@ test('Card Home opens the stored layout once before reconstructing straight stri
 
 test('Card Home shows one opening message while reading the project without a sign-in step', async ({ page }) => {
   const { card, backup } = curvedLayout();
+  const pins = [15, 17, 18, 21];
+  card.state.explicitOutputs = pins.map((pin, index) => ({
+    id: 'out' + index, pin, pixels: index === 0 ? card.state.pixels - 30 : 10, segments: [],
+  }));
+  card.state.pin = pins[0];
   const release = card.holdNextReply('/api/projects/read');
   try {
     await openStudioOn(page, card);
     await expect.poll(() => card.requests.some(r => r.path === '/api/projects/read')).toBe(true);
     await expect(page.getByTestId('installed-project-opening')).toHaveText('Opening the project on this card…', { timeout: 1800 });
-    for (const id of ['first-run-guide', 'card-project-link-primary', 'installed-project-open', 'board-setup-connect']) {
-      await expect(page.getByTestId(id)).toHaveCount(0);
+    const lights = page.getByTestId('setup-identity-lights');
+    await expect(lights).toContainText(String(card.state.pixels));
+    for (const pin of pins) await expect(lights).toContainText('GPIO ' + pin);
+    for (const id of ['first-run-guide', 'card-project-link-primary', 'installed-project-open', 'board-setup-connect', 'fact-lights', 'fact-outputs']) {
+      await expect(page.getByTestId(id)).toHaveCount(0, { timeout: 500 });
     }
   } finally { release(); }
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name), { timeout: 12000 }).toBe(backup.name);
   await expect(page.getByTestId('installed-project-opening')).toHaveCount(0);
   expect(card.requests.filter(r => r.path === '/api/projects/read')).toHaveLength(1);
+});
+
+async function whileCheckingSavedCard(page: Page, card: ReturnType<typeof createCardSimulator>, check?: () => Promise<void>) {
+  const backup = createDefaultProject();
+  backup.layout.starterPending = false;
+  backup.id = card.state.projectId;
+  backup.name = 'Saved curves';
+  await page.addInitScript(({ project, id, revision, fingerprint }) => {
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({
+      version: 2, dirty: false, installation: {
+        cardId: id, projectRevision: revision, projectFingerprint: fingerprint, studioFingerprint: fingerprint,
+      },
+    }));
+    localStorage.setItem('lw_card_resume_place_v1:' + id, '#screen=layout');
+  }, { project: backup, id: MATRIX_CARD_ID, revision: card.state.projectRevision, fingerprint: card.state.projectFingerprint });
+  let release!: () => void;
+  const readback = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await openStudioOn(page, card, readback);
+    await expect(page.getByTestId('card-workspace-heading')).toBeVisible();
+    await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connecting|Checking card/i);
+    await expect(page).toHaveURL(/#screen=card&section=overview$/);
+    await expect(page.getByTestId('card-resuming')).toBeVisible();
+    await check?.();
+  } finally { release(); }
+}
+
+test('bare return to Layout keeps USB available without flashing setup or reset during verification', async ({ page }) => {
+  const card = createCardSimulator(cardState('installed-match'));
+  // The final URL alone missed the one-frame reset invitation during resume.
+  await page.addInitScript(() => {
+    const watch = () => {
+      const transient = document.querySelectorAll('[data-testid="card-page-canvas"], [data-testid="fact-health-offline"], .card-reset-review');
+      if (Array.from(transient).some(el => el.getClientRects().length)) (window as any).__resumeFlash = true;
+      if (!location.hash.startsWith('#screen=layout')) requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  });
+  await whileCheckingSavedCard(page, card, async () => {
+    await expect(page.getByRole('heading', { name: 'Choose a project' })).toHaveCount(0, { timeout: 500 });
+    await expect(page.getByRole('button', { name: 'Flash card and start fresh' })).toHaveCount(0);
+    await expect(page.getByText('Not connected', { exact: true })).not.toBeVisible();
+    await page.getByRole('button', { name: 'USB or another card' }).click({ timeout: 1200 });
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Find this card over USB' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+  });
+  await expect(page).toHaveURL(/#screen=layout$/);
+  await expect(page.getByTestId('project-name-edit')).toContainText('Saved curves');
+  expect(await page.evaluate(() => Boolean((window as any).__resumeFlash))).toBe(false);
+  expect(card.requests.filter(r => !['GET', 'OPTIONS'].includes(r.method))).toEqual([]);
+});
+
+test('bare return to Layout clears progress and keeps the project when the saved card is offline', async ({ page }) => {
+  const card = createCardSimulator(cardState('installed-match'));
+  card.goOffline();
+  await whileCheckingSavedCard(page, card);
+  await expect(page.getByTestId('card-resuming')).toHaveCount(0);
+  await expect(page.getByTestId('setup-identity-connection')).toContainText(/Disconnected|Not connected|Not reachable|Offline/i);
+  await expect(page.getByRole('button', { name: 'Continue Saved curves' })).toBeEnabled();
+  await expect(page.getByTestId('installed-control-open')).toHaveCount(0);
+  expect(card.requests.filter(r => !['GET', 'OPTIONS'].includes(r.method))).toEqual([]);
+});
+
+test('bare return to Layout never resumes or issues commands for a different card', async ({ page }) => {
+  const card = createCardSimulator(cardState('installed-match'), { cardId: 'lw-other-matrix-card' });
+  await whileCheckingSavedCard(page, card);
+  await expect(page.getByTestId('card-resuming')).toHaveCount(0);
+  await expect(page.getByTestId('setup-identity-connection')).toBeEnabled();
+  await expect(page).toHaveURL(/#screen=card&section=overview$/);
+  await expect(page.getByTestId('installed-control-open')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1')!).id)).toBe(MATRIX_CARD_ID);
+  expect(card.requests.filter(r => !['GET', 'OPTIONS'].includes(r.method))).toEqual([]);
 });
 
 test('Patterns keeps the saved layout when the first backup read is lost during opening', async ({ page }) => {

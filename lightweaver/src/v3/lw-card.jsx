@@ -177,6 +177,7 @@ function CardHomePanels({
   onMatchedProjectVerified,
   onStartNewProject,
   suppressMatchingProject = false,
+  openingInstalled = false,
   yieldPrimary = false,
   wiringTestActive = false,
   blackedOut = false,
@@ -808,7 +809,9 @@ function CardHomePanels({
       {/* Health stays available for a card that answers but is unwell. A blank
           factory card continues setup here; configured cards keep the
           hardware checks and recovery actions. */}
-      <CardFacts
+      {/* The starter's GPIO and light count are not the project being opened.
+          Keep matching, recovery and any pending operation mounted. */}
+      {(!openingInstalled || hardwareActionState.status !== 'idle') && <CardFacts
         currentProject={currentProject}
         cardLink={cardLink}
         cardHost={cardHost}
@@ -853,7 +856,7 @@ function CardHomePanels({
           messageRole: hardwareActionState.status === 'error' ? 'alert' : 'status',
           last: lastHealth,
         } : null}
-      />
+      />}
     </div>
   );
 }
@@ -1066,7 +1069,7 @@ function CardResetReview({ cardId, onOpenInstaller }) {
   );
 }
 
-function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
+function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
   const [installTitle, setInstallTitle] = useState('');
   const homeName = useCardHomeName(cardLink);
@@ -1458,33 +1461,36 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
         onCountEditor={setCountEditor}
         installAction={installAction}
         chipHost={chipSlot}
-      />
-      <CardHomePanels
-        {...cardProps}
-        firmwareStatus={firmwareStatus}
-        arrival={arrival}
-        pendingInstallationVerification={pendingInstallationVerification}
-        countEditor={countEditor}
-        suppressMatchingProject={setupLoadOffer}
-        yieldPrimary={homeOwnsPrimary}
-        wiringTestActive={wiringTestActive}
-        blackedOut={cardBlackedOut}
-        onOpenConnectionCenter={onOpenConnectionCenter}
-        onOpenSection={onOpenSection}
-        replaceProject={replaceProject}
-        currentProject={currentProject}
-        projectGeneration={projectGeneration}
-        activeCloudProjects={activeCloudProjects}
-        browserProjects={browserProjects}
-        readBrowserProjects={readBrowserProjects}
-        readCloudProject={readCloudProject}
-        openMatchingCardProject={openMatchingCardProject}
-        confirmProjectReplacement={confirmProjectReplacement}
-        saveBeforeCardProjectSwitch={saveBeforeCardProjectSwitch}
-        isProjectSwitchSnapshotCurrent={isProjectSwitchSnapshotCurrent}
-        onMatchedProjectLoaded={onMatchedProjectLoaded}
-        onMatchedProjectVerified={onMatchedProjectVerified}
-        onStartNewProject={onStartNewProject}
+        renderHomePanels={openingInstalled => (
+          <CardHomePanels
+            {...cardProps}
+            openingInstalled={openingInstalled}
+            firmwareStatus={firmwareStatus}
+            arrival={arrival}
+            pendingInstallationVerification={pendingInstallationVerification}
+            countEditor={countEditor}
+            suppressMatchingProject={setupLoadOffer}
+            yieldPrimary={homeOwnsPrimary}
+            wiringTestActive={wiringTestActive}
+            blackedOut={cardBlackedOut}
+            onOpenConnectionCenter={onOpenConnectionCenter}
+            onOpenSection={onOpenSection}
+            replaceProject={replaceProject}
+            currentProject={currentProject}
+            projectGeneration={projectGeneration}
+            activeCloudProjects={activeCloudProjects}
+            browserProjects={browserProjects}
+            readBrowserProjects={readBrowserProjects}
+            readCloudProject={readCloudProject}
+            openMatchingCardProject={openMatchingCardProject}
+            confirmProjectReplacement={confirmProjectReplacement}
+            saveBeforeCardProjectSwitch={saveBeforeCardProjectSwitch}
+            isProjectSwitchSnapshotCurrent={isProjectSwitchSnapshotCurrent}
+            onMatchedProjectLoaded={onMatchedProjectLoaded}
+            onMatchedProjectVerified={onMatchedProjectVerified}
+            onStartNewProject={onStartNewProject}
+          />
+        )}
       />
     </>
   );
@@ -1528,6 +1534,10 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
   else content = <SettingsScreen embedded mode="preferences" {...cardProps} />;
 
   const workshop = route.section === 'workshop';
+  const checkingSavedCard = restoringCardHome && route.section === 'overview'
+    && !pendingInstallationVerification && !onVerifyFirmware && !hasResumableCommissioning(commissioningFlow)
+    && !installIntentOpen && !cardRoute.has('task') && !cardRoute.has('intent') && !wiringTestActive && !cardBlackedOut
+    && ['disconnected', 'connecting', 'verifying', 'reconnecting', 'confirming'].includes(cardLifecycle?.state);
   // The title is the card's name (its own, else a label, else "Card 1b44"),
   // never the project's: every project is "Untitled Project" until renamed.
   const cardName = homeName.title || cardLink?.card?.name || cardLink?.readiness?.cardId || cardLink?.host || cardHost || '';
@@ -1626,7 +1636,16 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
               </div>
             </section>
           )}
-          {showProjectStart && (
+          {checkingSavedCard ? (
+            <section className="card-page-canvas" data-testid="card-resuming">
+              <div className="card-project-start">
+                <p role="status">Checking your card…</p>
+                <button type="button" className="btn" onClick={onOpenConnectionCenter}>
+                  {currentPlatformCapabilities().canWebSerialInstall ? 'USB or another card' : 'Connection options'}
+                </button>
+              </div>
+            </section>
+          ) : showProjectStart && (
             <section className="card-page-canvas" data-testid="card-page-canvas" aria-label="Choose a project">
               <div className="card-project-start">
                 <h2 tabIndex={-1} ref={projectHeading}>Choose a project</h2>
@@ -1652,7 +1671,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
               </div>
             </section>
           )}
-          {home ? (
+          {home ? !checkingSavedCard && (
             <div id="card-settings" className="card-settings" hidden={showPlayback}>
               {playbackHome && !showPlayback && (
                 <div className="card-settings-heading">

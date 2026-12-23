@@ -163,6 +163,7 @@ export function SetupScreen({
   startOwnsPrimary = false,
   startActions = null,
   firstRunGuide = null,
+  renderHomePanels = null,
   // The header's connection chip slot (lw-card.jsx). Null until it mounts.
   chipHost = null,
 }) {
@@ -1683,5 +1684,5 @@ export function SetupScreen({
       <input ref={importRef} className="lw-setup-import" type="file" accept={PROJECT_IMPORT_ACCEPT} hidden data-testid="setup-import-input" onChange={onImportFile} />
     </div>
   );
-  return <>{!openingInstalled && firstRunGuide}{panel}</>;
+  return <>{!openingInstalled && firstRunGuide}{panel}{renderHomePanels?.(openingInstalled)}</>;
 }
