@@ -1,5 +1,8 @@
 import { buildCardRuntimePackageFromProject } from './cardRuntimeProject.js';
-import { BENCH_DEFAULT_PORT_PIXELS, BENCH_MAX_MILLIAMPS, BENCH_PROJECT_ID, BENCH_PROJECT_REVISION, buildBenchConfig } from './benchConfig.js';
+import {
+  BENCH_DEFAULT_PORT_PIXELS, BENCH_MAX_MILLIAMPS, BENCH_PROJECT_ID, BENCH_PROJECT_REVISION,
+  buildBenchConfig, isBenchProjectEvidence, isUncountedDiscoveryHeadroom,
+} from './benchConfig.js';
 import { projectSkeletonFromCardStatus } from './discoveryCommit.js';
 import {
   pushConfigToCard,
@@ -213,11 +216,60 @@ export function projectFromCountedCardStatus(status = {}, options = {}) {
   };
 }
 
+// The address may answer for a different card by the time the reads finish.
+// Keep the temporary setup that the worker actually selected as the target.
+function sameSetup(expected, actual) {
+  return Boolean(expected?.cardId && expected.bootId && isBenchProjectEvidence(actual)
+    && actual.cardId === expected.cardId && actual.bootId === expected.bootId
+    && (!expected.projectId || (actual.projectId || actual.piece?.id) === expected.projectId)
+    && (!expected.projectFingerprint || actual.projectFingerprint === expected.projectFingerprint)
+    && (expected.projectRevision == null || actual.projectRevision === expected.projectRevision));
+}
+
+// Only a positive project replacement followed by a positive card receipt
+// allows Setup to turn the strip on and clear the worker's input.
+export async function applySetupLedCount({
+  host, pixels, pin, status, expectedSetup, stillCounting, applyCardParts, writeCount = applyLedCountOnCard,
+}) {
+  if (!host || !stillCounting() || !sameSetup(expectedSetup, status || expectedSetup)) {
+    return { applied: false, message: 'Reconnect this card before setting the count.' };
+  }
+  const nextStatus = cardStatusWithPixelCount(status || expectedSetup, { pixels, pin });
+  if (isUncountedDiscoveryHeadroom(nextStatus)) {
+    return { applied: false, message: `For exactly ${pixels} lights, set the strip’s LED count in Layout. Setup uses that number for testing.` };
+  }
+  const edit = await applyCardParts(projectSkeletonFromCardStatus(nextStatus), nextStatus, { canApply: stillCounting });
+  if (edit?.ok !== true) {
+    return { applied: false, message: 'Studio couldn’t set the count. Nothing was sent to the card. Check the strip in Layout.' };
+  }
+  const written = stillCounting()
+    ? await writeCount({ host, pixels, pin, expectedSetup, stillCounting })
+    : null;
+  if (written?.applied === true || written?.reason === 'already-set') return { ...written, confirmed: true };
+  const checkWiring = ['not-a-length-change', 'wiring-candidate-active', 'requires-light-test', 'staged-candidate'].includes(written?.reason);
+  const next = checkWiring ? 'Check the wiring and test the lights.' : 'Reconnect this card and check the count.';
+  return { applied: false, message: `The project shows ${pixels} lights in Studio. The card hasn’t confirmed that count. ${next}` };
+}
+
+function matchesCount(status, runtimePackage) {
+  const config = runtimePackage?.config;
+  return Boolean(status.outputReady !== false && status.outputInitialization?.ok !== false
+    && config?.led?.outputs?.length && sameOutputEvidence(status.outputs, config.led.outputs)
+    && (!config.projectFingerprint || status.projectFingerprint === config.projectFingerprint));
+}
+
+export function setupCountMatchesRestart(status, expectedSetup, runtimePackage) {
+  return Boolean(expectedSetup?.cardId && status?.cardId === expectedSetup.cardId
+    && status.bootId && status.bootId !== expectedSetup.bootId && matchesCount(status, runtimePackage));
+}
+
 export async function applyTypedLedCountToCard({
   host,
   project,
   runtimePackage: suppliedRuntimePackage,
   expectedEvidence,
+  expectedSetup,
+  stillCounting,
   pushConfig = pushConfigToCard,
   readEvidence = readCardStatusEnvelope,
   retry = {},
@@ -231,12 +283,20 @@ export async function applyTypedLedCountToCard({
   } catch {
     return { applied: false, reason: 'unreachable' };
   }
+  if (expectedSetup && (!sameSetup(expectedSetup, evidence) || (stillCounting && !stillCounting()))) {
+    return { applied: false, reason: 'status-changed' };
+  }
   if (expectedEvidence && (evidence.cardId !== expectedEvidence.cardId
     || evidence.bootId !== expectedEvidence.bootId
     || evidence.buildNumber !== expectedEvidence.buildNumber
     || evidence.projectFingerprint !== expectedEvidence.projectFingerprint
     || !sameOutputEvidence(evidence.outputs, expectedEvidence.outputs))) {
     return { applied: false, reason: 'status-changed' };
+  }
+  // Re-entering a verified count can still light the strip without a write.
+  // A generic refusal to resize is not proof that the count already matches.
+  if (expectedSetup && expectedEvidence && evidence.outputReady === true && matchesCount(evidence, runtimePackage)) {
+    return { applied: false, reason: 'already-set', runtimePackage };
   }
   if (!shouldDirectApplyLedCountChange(evidence, runtimePackage)
     || !isOnlyLedLengthChange(evidence, runtimePackage)) {
@@ -253,6 +313,7 @@ export async function applyTypedLedCountToCard({
     result = await pushConfig(runtimePackage, {
       host,
       transport,
+      ...(expectedSetup ? { expectedCardId: expectedSetup.cardId } : {}),
       reboot: 'if-needed',
       autoDiscover: false,
     });
@@ -267,6 +328,20 @@ export async function applyTypedLedCountToCard({
   }
   if (result?.state === 'staged' || result?.requiresConfirmation === true) {
     return { applied: false, reason: 'staged-candidate', result, runtimePackage };
+  }
+  if (expectedSetup && !uncertainReply) {
+    if (result?.ok !== true || result.saved === false || result.accepted === false) {
+      return { applied: false, reason: 'count-unconfirmed' };
+    }
+    // The HTTP client also returns a bare OK for an unreadable reply. Check
+    // the actual output once, without another write. Restart has its own check.
+    if (result.saved !== true && !result.rebooting && !result.requiresReboot) {
+      const after = await readEvidence({ host, transport }).catch(() => null);
+      if (after?.cardId !== expectedSetup.cardId || after.bootId !== expectedSetup.bootId
+        || after.outputReady !== true || !matchesCount(after, runtimePackage)) {
+        return { applied: false, reason: 'count-unconfirmed' };
+      }
+    }
   }
   const expectOutputProof = evidence.pixelCapacity?.candidateRollback === true;
   if (uncertainReply || (expectOutputProof && (result?.requiresReboot || result?.rebooting))) {
@@ -331,6 +406,9 @@ export async function applyLedCountOnCard({
   }
   if (wiring.cardId && status.cardId && wiring.cardId !== status.cardId) {
     return { applied: false, reason: 'wrong-card' };
+  }
+  if (rest.expectedSetup && !sameSetup(rest.expectedSetup, status)) {
+    return { applied: false, reason: 'status-changed' };
   }
   if ((status.projectId || status.piece?.id) === BENCH_PROJECT_ID
     && (status.provisionalSetup === true || isLiveBenchHeadroom(status))) {

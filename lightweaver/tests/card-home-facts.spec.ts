@@ -491,8 +491,8 @@ test('a bench card takes the count typed in the row and lights the strip to it',
   // The count lands in the project either way; the row says whether the card
   // took it. (The simulator does not serve the typed-count card write the way
   // a real card does — setup-led-count.spec.ts mocks that by hand — so here
-  // the honest outcome is "saved here, the card did not take it yet".)
-  await expect(page.getByTestId('fact-lights')).toContainText(/60 lights are set|Count saved here|Could not reach/, { timeout: 15000 });
+  // the row distinguishes the Studio count from an unconfirmed card count.)
+  await expect(page.getByTestId('fact-lights')).toContainText(/60 lights are set|60 lights in Studio\. The card hasn’t confirmed that count\.|Could not reach/, { timeout: 15000 });
   await expect.poll(async () => {
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
     return (stored.portRoles || []).find((role: { role: string }) => role.role === 'strip')?.pixelCount;

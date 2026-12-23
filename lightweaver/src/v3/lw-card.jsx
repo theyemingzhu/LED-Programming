@@ -743,17 +743,9 @@ function CardHomePanels({
           for a card this browser has never held. Keep the idle Load only when
           the card names a production job — that click is the digest check. */}
       {ready && !suppressMatchingProject && !benchProject && !cardHoldsOpenProject && matchingProjectOffer && (
-        <section className="card-support-panel" aria-label="Matching card project">
-          <h2>Matching card project</h2>
-          {/* Two sentences here restated what the identity row above already
-              says about this card and its project. Say only what pressing the
-              button does — and when the card is already holding the project
-              open in Studio, that is a re-check, not an open. */}
-          <p>
-            {cardHoldsOpenProject
-              ? 'Re-read the project installed on this card and confirm it still matches the one open here.'
-              : 'Open the project installed on this card, so its LED count, wiring, protocol, and power limit stay aligned.'}
-          </p>
+        <section className="card-support-panel" aria-label="Open a project that matches this card">
+          <h2>Open a project that matches this card</h2>
+          <p>Opening a copy in Studio leaves the project on the card unchanged.</p>
           {matchingProjectState.status !== 'ambiguous' && (
             <button
               type="button"
@@ -765,16 +757,16 @@ function CardHomePanels({
               onClick={() => void loadMatchingCardProject({ selectionKey: matchingProjectState.selectionKey || '' })}
             >
               {matchingProjectState.status === 'saving'
-                ? 'Saving current project…'
+                ? 'Saving…'
                 : matchingProjectState.status === 'loading'
-                ? 'Verifying project…'
+                ? 'Checking…'
                 : matchingProjectState.matchLabel
-                  ? `Load ${matchingProjectState.matchLabel}`
-                  : 'Load matching card project'}
+                  ? `Open ${matchingProjectState.matchLabel}`
+                  : 'Open matching project'}
             </button>
           )}
           {matchingProjectState.status === 'ambiguous' && (
-            <div className="card-overview-actions" aria-label="Exact matching projects">
+            <div className="card-overview-actions" aria-label="Copies that match this card">
               {matchingProjectState.matches.map(match => (
                 <button
                   key={resolvedMatchKey(match)}
@@ -782,7 +774,7 @@ function CardHomePanels({
                   className="btn"
                   onClick={() => void loadMatchingCardProject({ selectionKey: resolvedMatchKey(match) })}
                 >
-                  Load {describeResolvedCardProject(match)}
+                  Open {describeResolvedCardProject(match)}
                 </button>
               ))}
             </div>

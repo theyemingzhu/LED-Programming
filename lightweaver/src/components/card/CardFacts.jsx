@@ -528,8 +528,10 @@ export function CardFacts({
           </Row>
           <Row label="Artwork" hint={resumeLayout ? (arrival.tasks.lights === 'verified' ? 'Lights verified' : 'Artwork in progress') : 'Optional'} testId="fact-artwork" last>
             <a className={`lw-rv lw-rv-link${drawn ? '' : ' is-dim'}`} href={artworkHref} title={artworkAction} onClick={linkTo(artworkHref)}>
-              {drawn ? (strips.length === 1 ? '1 strip' : `${strips.length} strips`) : 'Not drawn'}
-              <span className="lw-sr-only"> {artworkAction}</span>
+              {resumeLayout && !drawn ? artworkAction : <>
+                {drawn ? (strips.length === 1 ? '1 strip' : `${strips.length} strips`) : 'Not drawn'}
+                <span className="lw-sr-only"> {artworkAction}</span>
+              </>}
               <Icon.Go />
             </a>
           </Row>
@@ -557,9 +559,10 @@ export function CardFacts({
             ) : (
               <a className="lw-rv-link" href={releaseHref} data-testid="fact-release-open" title="Card software" onClick={linkTo(releaseHref)}>
                 <Readout dim={installedBuildLabel === null}>
-                  {firmwareStatus?.state === 'current' && installedBuildLabel ? 'View updates' : installedBuildLabel ?? 'Unknown'}
+                  {updateRequired && !installedBuildLabel ? 'Check for update'
+                    : firmwareStatus?.state === 'current' && installedBuildLabel ? 'View updates' : installedBuildLabel ?? 'Unknown'}
                 </Readout>
-                <span className="lw-sr-only"> Card software</span>
+                {(!updateRequired || installedBuildLabel) && <span className="lw-sr-only"> Card software</span>}
                 <Icon.Go />
               </a>
             )}

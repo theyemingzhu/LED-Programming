@@ -102,13 +102,13 @@ export function describeResolvedCardProject(match) {
     || match?.project?.id
     || 'Matching project',
   );
-  if (match?.source === 'current') return `${name} — current Studio project`;
+  if (match?.source === 'current') return `${name} · open in Studio`;
   if (match?.source === 'cloud') {
-    return `${name} — online revision ${match.candidate?.revision ?? 'unknown'}, remote ${match.remoteId || 'unknown'}`;
+    return `${name} · saved online · version ${match.candidate?.revision ?? 'unknown'} · ID ${match.remoteId || 'unknown'}`;
   }
-  if (match?.source === 'browser') return `${name} — browser project ${match.recordId || 'unknown'}`;
+  if (match?.source === 'browser') return `${name} · saved in this browser · ID ${match.recordId || 'unknown'}`;
   if (match?.source === 'production') {
-    return `${name} — production job ${match.candidate?.jobId || 'unknown'}, project revision ${match.candidate?.project?.revision ?? 'unknown'}`;
+    return `${name} · Workshop job ${match.candidate?.jobId || 'unknown'} · version ${match.candidate?.project?.revision ?? 'unknown'}`;
   }
   return name;
 }

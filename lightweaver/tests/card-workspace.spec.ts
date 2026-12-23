@@ -242,13 +242,13 @@ async function renderProjectSwitchCardHarness(page, mode: 'offline' | 'duplicate
     };
   }, mode);
 
-  const region = page.locator(`[data-testid="project-switch-${mode}"]`).getByRole('region', { name: 'Matching card project' });
+  const region = page.locator(`[data-testid="project-switch-${mode}"]`).getByRole('region', { name: 'Open a project that matches this card' });
   if (mode === 'cloud-late') {
     await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.initialEvidenceHeld())).toBe(true);
     await page.evaluate(() => (window as any).__projectSwitchHarness.releaseCloudCandidates());
     await page.evaluate(() => (window as any).__projectSwitchHarness.releaseInitialEvidence());
   }
-  await expect(region.getByRole('button', { name: /^Load / })).toBeVisible();
+  await expect(region.getByRole('button', { name: /^Open / })).toBeVisible();
   return region;
 }
 
@@ -1527,8 +1527,8 @@ test('Hardware loads the verified production project that matches the paired car
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
   await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-lifecycle-state', 'project-mismatch');
 
-  await page.getByRole('region', { name: 'Matching card project' })
-    .getByRole('button', { name: /Load .*production job bench-fixture-44, project revision/ }).click();
+  await page.getByRole('region', { name: 'Open a project that matches this card' })
+    .getByRole('button', { name: /Open .*Workshop job bench-fixture-44 · version/ }).click();
 
   await expect(page.getByRole('dialog', { name: 'Replace current project?' })).toHaveCount(0);
   await expect(page).toHaveURL(/#screen=pattern$/);
@@ -1567,10 +1567,10 @@ test('Hardware loads the verified production project that matches the paired car
 
 test('Card project switch save failure keeps the current project open with actionable offline guidance', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'offline');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
   await expect(region.getByRole('alert')).toHaveText(
-    'The current online project has not been saved because Studio is offline. Reconnect, then retry.',
+    'You’re offline. Your project is still open in Studio. Reconnect to the internet and save it online before switching.',
   );
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 0,
@@ -1580,10 +1580,10 @@ test('Card project switch save failure keeps the current project open with actio
 
 test('Card project switch blocks when the saved workspace changes before replacement', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'changed');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
   await expect(region.getByRole('alert')).toHaveText(
-    'The current project changed while Studio was saving it. Your edits are still open; retry to save the newest version.',
+    'The open project changed during the save. Your edits are still in Studio. Save them before switching.',
   );
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 0,
@@ -1593,9 +1593,9 @@ test('Card project switch blocks when the saved workspace changes before replace
 
 test('Card project switch rereads the browser library and blocks a deleted match', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'browser-deleted');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
-  await expect(region.getByRole('alert')).toContainText('selected project changed');
+  await expect(region.getByRole('alert')).toHaveText('The selected project changed during the save. Studio kept your open project. Choose a copy again.');
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 0,
   });
@@ -1604,17 +1604,17 @@ test('Card project switch rereads the browser library and blocks a deleted match
 
 test('Card project discovery reads a browser match created outside the rendered snapshot', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'browser-fresh');
-  await expect(region).toContainText('Browser installed project');
+  await expect(region.getByRole('button', { name: /^Open Browser installed project · saved in this browser · ID / })).toBeVisible();
 });
 
 test('Card project discovery retries when a matching cloud candidate arrives late', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'cloud-late');
-  await expect(region).toContainText('Cloud installed project');
+  await expect(region.getByRole('button', { name: /^Open Cloud installed project · saved online · version 23 · ID / })).toBeVisible();
 });
 
 test('Card project switch hands off persistence association before post-replacement card read', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'association');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 1, association: 1, associationMarker: { generation: 8, revision: 0 },
@@ -1626,10 +1626,10 @@ test('Card project switch hands off persistence association before post-replacem
 
 test('Card project switch reports and blocks an unsafe persistence association handoff', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'association-failure');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
   await expect(region.getByRole('alert')).toHaveText(
-    'The matching project was loaded and your previous project was saved, but Studio could not establish a safe save destination for the loaded project. Saving is blocked; open another project or retry after browser storage is available.',
+    'Your previous project was saved. The matching copy opened, but saving is paused because Studio couldn’t confirm where to save it. Check browser storage and try again, or open another project.',
   );
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 1, association: 1,
@@ -1639,10 +1639,10 @@ test('Card project switch reports and blocks an unsafe persistence association h
 
 test('Card project switch reports final card-check failure after replacement truthfully', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'post-read-failure');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
   await expect(region.getByRole('alert')).toHaveText(
-    'The matching project was loaded and your previous project was saved, but Studio could not complete the final card check. Reconnect the card before changing patterns.',
+    'Your previous project was saved. The matching copy opened, but Studio couldn’t verify it on this card. Reconnect the card before changing patterns.',
   );
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 1, association: 1,
@@ -1652,13 +1652,13 @@ test('Card project switch reports final card-check failure after replacement tru
 
 test('duplicate project switch activation runs one save and one replacement', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'duplicate');
-  const load = region.getByRole('button', { name: /^Load / });
+  const load = region.getByRole('button', { name: /^Open / });
   await load.evaluate((button: HTMLButtonElement) => {
     button.click();
     button.click();
   });
 
-  await expect(region.getByRole('status')).toHaveText('Saving current project…');
+  await expect(region.getByRole('status')).toHaveText('Saving the open project…');
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 0,
   });
@@ -1672,7 +1672,7 @@ test('duplicate project switch activation runs one save and one replacement', as
 
 test('cloud exact match opens with saved-current proof and fresh card verification callback', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'cloud');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1,
@@ -1688,10 +1688,10 @@ test('cloud exact match opens with saved-current proof and fresh card verificati
 
 test('cloud exact match reports a committed replacement when the session changes mid-open', async ({ page }) => {
   const region = await renderProjectSwitchCardHarness(page, 'cloud-stale');
-  await region.getByRole('button', { name: /^Load / }).click();
+  await region.getByRole('button', { name: /^Open / }).click();
 
   await expect(region.getByRole('alert')).toHaveText(
-    'The matching online project was loaded and your previous project was saved, but your session changed before Studio could associate the loaded project. Sign in again before saving online.',
+    'Your previous project was saved. The online copy opened, but your sign-in changed. Sign in to the correct account before saving online.',
   );
   await expect.poll(() => page.evaluate(() => (window as any).__projectSwitchHarness.calls)).toMatchObject({
     save: 1, replace: 1, open: 1, association: 1,
@@ -1718,8 +1718,8 @@ test('Hardware refuses a published job when the card digest does not match its v
     version: 1, id: 'lw-bench-fixture-mismatch', firmwareVersion: '1.0.0', buildId: 'a'.repeat(40),
   })));
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: 'Load matching card project' })).toBeVisible();
-  await page.getByRole('button', { name: 'Load matching card project' }).click();
+  await expect(page.getByRole('button', { name: 'Open matching project' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open matching project' }).click();
   await expect(page.getByRole('alert')).toContainText(/exact|match|digest/i);
   await expect(page).toHaveURL(/#screen=card&section=overview$/);
 });
@@ -1763,7 +1763,7 @@ test('Hardware offers an exact current project without intent and auto-opens onl
     readiness: cardStatus,
   }]);
   await expect(page.getByRole('heading', { name: 'Ordinary gallery piece is connected' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Matching card project' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Open a project that matches this card' })).toHaveCount(0);
   await expect(page).toHaveURL(/#screen=card&section=overview$/);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(project.id);
 
@@ -1826,7 +1826,7 @@ test('a saved match on a connected card offers exactly one Open installed projec
   const openInstalled = page.getByTestId('installed-project-open');
   await expect(openInstalled).toBeVisible({ timeout: 15_000 });
   await expect(openInstalled).toHaveText('Open installed project');
-  await expect(page.getByRole('region', { name: 'Matching card project' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Open a project that matches this card' })).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('button', { name: 'Open installed project', exact: true })).toHaveCount(1);
 });
 

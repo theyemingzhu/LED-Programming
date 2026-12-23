@@ -3,6 +3,7 @@
 // failed adoption must remain visible without replacing the current draft.
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { createDefaultProject } from '../src/lib/projectModel.js';
 
 // The real signed release this Studio ships — read, not hardcoded, so the
 // assertion below stays true across releases without editing this file.
@@ -39,6 +40,7 @@ async function dispatchCardLink(page, events) {
 
 test.beforeEach(async ({ page }) => {
   const status = legacyStatus();
+  await page.route('http://192.168.4.1/**', route => route.abort('connectionrefused'));
   await page.route('http://lightweaver.local/**', route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/status' || url.pathname === '/api/firmware-info') {
@@ -88,6 +90,36 @@ async function expectInstalledHome(page) {
   await expect(page.getByTestId('setup-adoption-error')).toHaveCount(0);
 }
 
+async function expectPlaybackHome(page) {
+  const home = page.getByTestId('card-playback-home');
+  await expect(home.getByRole('heading', { name: 'Legacy piece is connected' })).toBeVisible();
+  await expect(home.getByRole('button', { name: 'Play patterns' })).toBeEnabled();
+  await expect(home.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
+  await expect(page.getByTestId('setup-adoption-error')).toHaveCount(0);
+  await expect(page.getByTestId('installed-project-open')).toBeHidden();
+}
+
+// Put this drawing in place before Studio starts. Seeding a live blank
+// editor and immediately reloading it can race its first autosave.
+async function openDifferentProject(page, id) {
+  const project = createDefaultProject();
+  project.id = id;
+  project.name = 'My other piece';
+  project.layout.starterPending = false;
+  project.layout.svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0 L100 100" /></svg>';
+  project.portRoles = [{ pin: 5, role: 'strip', pixelCount: 30, controlKind: '' }];
+  await page.addInitScript(drawing => {
+    if (window !== window.top || localStorage.getItem('lw_autosave_v3')) return;
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(drawing));
+    localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({ version: 2, dirty: true, installation: null }));
+  }, project);
+  await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
+  await connectLegacyCard(page);
+  const diff = page.getByTestId('card-draft-difference');
+  await expect(diff).toContainText('My other piece');
+  await expect(diff).toContainText('The project in Studio differs from the one on the card.');
+}
+
 test('a fresh Studio offers the legacy installed project without implicit adoption, including after reload', async ({ page }) => {
   await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
   await connectLegacyCard(page);
@@ -106,7 +138,8 @@ test('a fresh Studio offers the legacy installed project without implicit adopti
   })).toEqual({ id: PROJECT_ID, labels: ['Installed Aurora', 'Installed Plasma'] });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await connectLegacyCard(page);
-  await expectInstalledHome(page);
+  await expectPlaybackHome(page);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(PROJECT_ID);
 });
 
 test('unreadable legacy looks block explicit adoption and preserve the open draft', async ({ page }) => {
@@ -162,26 +195,7 @@ test('an older card revision cannot automatically replace a saved same-ID Studio
 });
 
 test('"Open installed project" explicitly opens the card copy when another project is open', async ({ page }) => {
-  await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
-  // Open a different project with its own described wiring, so nothing
-  // auto-adopts and the unresolved-project task must offer the choice.
-  await page.evaluate(async () => {
-    const { createDefaultProject } = await import('/src/lib/projectModel.js');
-    const project = createDefaultProject();
-    project.id = 'my-other-piece';
-    project.name = 'My other piece';
-    project.layout.starterPending = false;
-    project.layout.svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0 L100 100" /></svg>';
-    project.portRoles = [{ pin: 5, role: 'strip', pixelCount: 30, controlKind: '' }];
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-    localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({ version: 2, dirty: true, installation: null }));
-  });
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await connectLegacyCard(page);
-
-  // The installed home distinguishes the draft and offers explicit adoption.
-  await expect(page.getByTestId('card-draft-difference'))
-    .toContainText(/different project|draft/i, { timeout: 10000 });
+  await openDifferentProject(page, 'my-other-piece');
   // The card's status popover opens over the left column of the Card page; close it first.
   await page.keyboard.press('Escape');
   await page.getByTestId('installed-project-open').click();
@@ -193,7 +207,7 @@ test('"Open installed project" explicitly opens the card copy when another proje
     origin: { kind: 'card-partial', cardId: CARD_ID },
     layout: { svgText: null },
   });
-  await expectInstalledHome(page);
+  await expectPlaybackHome(page);
   await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-association')).toContainText('Card copy (partial');
   await page.getByRole('button', { name: 'Open My other piece', exact: true }).click();
@@ -262,20 +276,7 @@ test('the ready banner treats a compatible-but-older release as optional, not re
 // journey still offers the task but the card link itself is not connected —
 // the "likely real trigger" the investigator named.
 test('a card project adoption failure the owner triggers is always visible, never silent', async ({ page }) => {
-  await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(async () => {
-    const { createDefaultProject } = await import('/src/lib/projectModel.js');
-    const project = createDefaultProject();
-    project.id = 'my-other-piece-f27a';
-    project.name = 'My other piece';
-    project.layout.starterPending = false;
-    project.portRoles = [{ pin: 5, role: 'strip', pixelCount: 30, controlKind: '' }];
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  });
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await connectLegacyCard(page);
-  await expect(page.getByTestId('card-draft-difference'))
-    .toContainText(/different project|draft/i, { timeout: 10000 });
+  await openDifferentProject(page, 'my-other-piece-f27a');
 
   // The click re-reads /api/status live rather than trusting the connect-time
   // snapshot. Answer that live read as if the connection dropped mid-read —
@@ -360,7 +361,7 @@ test('Card Home offers Resume Layout after light discovery and leaves installed 
   await expectInstalledHome(page);
 
   const artwork = page.getByTestId('fact-artwork');
-  const resume = artwork.getByRole('button', { name: 'Resume Layout' });
+  const resume = artwork.getByRole('link', { name: 'Resume Layout', exact: true });
   await expect(artwork).toContainText('Lights verified');
   await expect(resume).toBeVisible();
   const releaseRow = page.getByTestId('fact-release');
@@ -389,5 +390,8 @@ test('Card Home labels an explicit firmware blocker as required', async ({ page 
     type: 'direct-status', connected: false, host: 'lightweaver.local', reason: 'firmware-too-old',
   }]);
   await expect(releaseRow).toContainText('An update is required for this card to work with Studio.');
-  await expect(releaseRow.getByTestId('setup-update-card-required')).toBeVisible();
+  const check = releaseRow.getByRole('link', { name: 'Check for update', exact: true });
+  await expect(check).toBeVisible();
+  await expect(check).toHaveAttribute('href', '#screen=card&section=install');
+  await expect(releaseRow.getByRole('button', { name: 'Update card' })).toHaveCount(0);
 });

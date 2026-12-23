@@ -199,7 +199,7 @@ test('returning with an edit to the installed project controls the saved looks w
   await returned.getByRole('button', { name: 'Card settings', exact: true }).click();
   const difference = returned.getByTestId('card-draft-difference');
   await expect(difference).toBeVisible();
-  await expect(returned.getByRole('button', { name: 'Open saved copy', exact: true })).toBeVisible();
+  await expect(returned.getByRole('button', { name: 'Open copy from this browser', exact: true })).toBeVisible();
   await expect(returned.getByRole('button', { name: 'Keep editing in Studio', exact: true })).toHaveCount(0);
   await returned.screenshot({ path: test.info().outputPath('different-counts.png') });
   await expect(returned.getByTestId('setup-identity-row')).toContainText(draft.name);

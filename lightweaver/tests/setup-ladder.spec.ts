@@ -109,6 +109,20 @@ test('bottom-left attention opens the exact Setup task instead of a competing co
   await expect(page).toHaveURL(/#screen=card&section=setup&task=recover-operation$/);
   await expect(page.getByTestId('setup-phase-connect')).toHaveAttribute('aria-current', 'step');
   await expect(page.getByTestId('setup-active-task')).toBeVisible();
+  await expect(page.getByTestId('setup-recover-reason')).toHaveText(
+    'Studio couldn’t confirm the last change. Read this card again before sending anything else.',
+  );
+  // The first read belonged to the blank card above. Follow the recovery
+  // instruction to read what the commissioned card actually holds.
+  await page.getByRole('button', { name: 'Read this card again', exact: true }).click();
+  const question = 'Which project do you want to use?';
+  const choice = page.getByRole('region', { name: question, exact: true });
+  await expect(choice.getByRole('heading', { name: question, exact: true })).toBeVisible();
+  await expect(choice).toContainText('The copy from the card may be missing the original artwork.');
+  await expect(choice).toContainText(/Saving “[^”]+” to this card replaces the project on it\./);
+  await expect(choice.getByTestId('setup-import-project')).toHaveAccessibleName('Open project file…');
+  await expect(choice.getByTestId('setup-start-from-card')).toHaveAccessibleName('Open copy from card');
+  await expect(choice.getByTestId('setup-overwrite-card')).toHaveAccessibleName('Save open project to card');
 });
 
 test('blank card enters shared light discovery before Layout', async ({ page }) => {

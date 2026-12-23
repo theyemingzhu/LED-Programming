@@ -24,7 +24,7 @@ import { hasResumableCommissioning, hasResumablePreservingUsbUpdate, openCardFlo
 import { readFirmwareUpdateSession } from '../lib/cardFirmwareUpdater.js';
 import { openLocalCardPage } from '../lib/cardBridge.js';
 import { readCardFirmwareInfoEnvelope, readCardProjectEvidence, readCardStatusEnvelope } from '../lib/cardPushClient.js';
-import { applyLedCountOnCard, cardStatusWithPixelCount } from '../lib/applyLedCountToCard.js';
+import { applySetupLedCount, setupCountMatchesRestart } from '../lib/applyLedCountToCard.js';
 import { recoverCardLights } from '../lib/cardLiveControl.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
 import { getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
@@ -33,7 +33,7 @@ import { resolveCardProject } from '../lib/cardProjectResolver.js';
 import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { readCardCommissioningVerification } from '../lib/cardInstallGate.js';
-import { isUncountedHeadroomCount, projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
+import { isUncountedHeadroomCount } from '../lib/discoveryCommit.js';
 import { readCardPatternsFromCard, readCardZonesFromCard } from '../lib/cardLiveControl.js';
 import { deriveCardSessionView } from '../lib/cardSessionView.js';
 import { deriveCardLifecycle, cardReportedLedCount, studioTypedLedCount } from '../lib/cardLifecycle.js';
@@ -87,8 +87,10 @@ function installRelationship(session, resolution, installationMatch, openProject
   // in this row while the footer said "Needs attention" about the same card.
   // The honest answer for ids-only is the one two lines down: same project,
   // save to card to verify.
-  if (installationMatch || (resolution.kind === 'matches-current' && exactProject)) return 'Installed project matches';
-  if (resolution.kind === 'saved-match') return 'Matching saved project found';
+  if (installationMatch || (resolution.kind === 'matches-current' && exactProject)) return 'The open project matches the card.';
+  if (resolution.kind === 'saved-match') return resolution.resolved?.source === 'cloud'
+    ? 'The online copy matches the card.'
+    : 'A copy saved in this browser matches the card.';
   // The card told us what it holds. Reporting "Project not installed" over the
   // top of that is simply false, and it was the line that made a healthy,
   // correctly installed card look broken.
@@ -102,7 +104,7 @@ function installRelationship(session, resolution, installationMatch, openProject
   // the button that performs it. An owner does not know their project by its
   // internal id, so the id is never the answer either.
   if (installed && installed === String(openProjectId || '').trim()) {
-    return 'Same project, not yet verified';
+    return 'Same project, but the copies may differ.';
   }
   if (installed) return 'This card has a different project.';
   return 'The card hasn’t confirmed its project yet.';
@@ -113,19 +115,19 @@ function installRelationship(session, resolution, installationMatch, openProject
 // straight back to Setup; naming the actual blocker is the part that lets the
 // owner do something about it.
 const RECOVERY_EXPLANATIONS = Object.freeze({
-  'operation-uncertain': 'The last card operation never reported a result, so Studio cannot say whether it landed. Read this card again before sending anything else.',
-  'wrong-card': 'A different card answered at this address. Connect the exact card this project belongs to.',
-  'target-mismatch': 'This card is running a different firmware build than the one the update was prepared against. Update the firmware, then retry.',
-  'project-changed': 'The open project changed after the update was prepared, so the prepared candidate no longer matches it. Prepare it again.',
-  'popup-blocked': 'The browser blocked the card window, so Studio never saw the result. Allow pop-ups for Studio, then read this card again.',
-  'firmware-too-old': 'This card firmware predates the installed-project contract Studio needs. Update the firmware first.',
-  'identity-missing': 'This card answered without a complete identity, so Studio cannot bind commands to it. Read it again, and update its firmware if this repeats.',
-  'rolled-back': 'The last firmware update rolled back, so the card is on its previous build. Nothing was lost — read the card again to confirm what it is running.',
+  'operation-uncertain': 'The card didn’t confirm the last change. Read this card again before sending anything else.',
+  'wrong-card': 'A different card answered at this address. Open Card connection options and connect the card for this project.',
+  'target-mismatch': 'This update was prepared for a different firmware version. Check the card and update its firmware before trying again.',
+  'project-changed': 'The open project changed. Prepare the update again for the project you want on this card.',
+  'popup-blocked': 'The browser blocked the card window. Allow pop-ups for Studio, then read this card again to check the result.',
+  'firmware-too-old': 'Studio needs newer firmware to check the project on this card. Update the card’s firmware first.',
+  'identity-missing': 'Studio couldn’t identify this card, so it can’t send commands. Read this card again. If the problem continues, update its firmware.',
+  'rolled-back': 'The card went back to its previous firmware version. Read this card again to check which version is running.',
 });
 
 export function recoveryExplanation(reason) {
   return RECOVERY_EXPLANATIONS[String(reason || '').trim()]
-    || 'Studio could not confirm the result of the last card operation. Read this card again before sending anything else.';
+    || 'Studio couldn’t confirm the last change. Read this card again before sending anything else.';
 }
 
 function discoveryEvidence(project) {
@@ -284,10 +286,10 @@ export function SetupScreen({
     });
   };
 
-  const applyCardParts = async (parts, status = null) => {
+  const applyCardParts = async (parts, status, { canApply }) => {
     const nextOutputs = Array.isArray(parts?.outputs) ? parts.outputs : null;
     if (replaceProject && Array.isArray(parts?.strips) && parts.strips.length) {
-      const replacement = await replaceProject(projectFromCardParts(currentProject, parts, status), { confirmDiscard: () => true });
+      const replacement = await replaceProject(projectFromCardParts(currentProject, parts, status), { confirmDiscard: () => true, canApply });
       // An installation record must never outlive the replacement that earned
       // it. Recording unconditionally marked the card's project as installed
       // against a project that was never adopted — a lie that then failed
@@ -554,9 +556,9 @@ export function SetupScreen({
   };
 
   const ADOPTION_FAILURES = Object.freeze({
-    cancelled: 'Studio kept the open project, so nothing was adopted from the card.',
-    invalid: 'The card described a project Studio could not read. Read this card again.',
-    'no-geometry': 'This card did not report any light outputs, so there is no wiring to start from. Read this card again.',
+    cancelled: 'Studio kept your open project. The copy from the card didn’t open.',
+    invalid: 'Studio couldn’t open the project on this card. Check the connection and try again.',
+    'no-geometry': 'This card did not report any light outputs. Studio needs the strip wiring to open a copy. Check the connection and try again.',
     'looks-unreadable': LOOKS_UNREADABLE_MESSAGE,
   });
   // Adoption now runs BY ITSELF when nothing can be lost, and an automatic
@@ -598,7 +600,7 @@ export function SetupScreen({
     if (association && !association.ok) return {
       ok: false,
       reason: association.reason,
-      message: 'The card copy opened, but Studio could not establish a safe save destination. Your previous project was kept.',
+      message: 'The card copy opened, but saving is paused. Studio couldn’t confirm where to save it. Check browser storage and try again.',
     };
     recordCardInstallation(status, replacement.marker, replacement.project);
     return { ok: true };
@@ -779,78 +781,64 @@ export function SetupScreen({
     }
     // The row can outlive a reboot or a connection change. Check again
     // before copying the bench setup or sending a length to the card.
+    const expectedSetup = {
+      ...cardLink?.readiness,
+      cardId: cardLink?.card?.id,
+      bootId: cardLink?.validatedBootId || cardLink?.readiness?.bootId,
+    };
+    const sameConnection = live => live.card?.id === expectedSetup.cardId
+      && live.host === cardLink?.host && live.disconnectGeneration === cardLink?.disconnectGeneration;
     const stillCounting = () => {
       const live = getCardLinkState();
-      return isCardLinkConnected(live) && isBenchProjectEvidence(live.readiness)
-        && live.card?.id === cardLink?.card?.id && live.readiness?.bootId === cardLink?.readiness?.bootId
-        && live.host === cardLink?.host && live.disconnectGeneration === cardLink?.disconnectGeneration;
+      return isCardLinkConnected(live) && sameConnection(live) && isBenchProjectEvidence(live.readiness)
+        && live.readiness?.bootId === expectedSetup.bootId;
     };
-    if (!stillCounting()) {
-      setLedCountState({ busy: false, message: 'The card changed. Check the connection before setting the count.' });
-      return;
-    }
     setLedCountState({ busy: true, message: '' });
     const host = cardLink?.host || cardHost || '';
     try {
-      // Inside the try: cardStatusWithPixelCount refuses a count for an output
-      // split into more than one run (a wiring change, not a length). Thrown
-      // outside it, that refusal escaped and left the row on "Saving…" for
-      // good (real card, 2026-11-22; tests/count-row-release.spec.ts).
-      const nextStatus = cardState.status
-        ? cardStatusWithPixelCount(cardState.status, { pixels, pin })
-        : { outputs: [{ pin, pixels, gpio: pin, count: pixels }], led: { pixels } };
-      await applyCardParts(projectSkeletonFromCardStatus(nextStatus), nextStatus);
-      if (!stillCounting()) {
-        setLedCountState({ busy: false, message: 'Count saved in Studio. Reconnect to check the card.' });
+      const written = await applySetupLedCount({
+        host, pixels, pin, status: cardState.status, expectedSetup, stillCounting, applyCardParts,
+      });
+      if (!written.confirmed) {
+        setLedCountState({ busy: false, message: written.message });
+        setRecheckTick(tick => tick + 1);
         return;
       }
-      if (host) {
-        const written = await applyLedCountOnCard({ host, pixels, pin });
-        if (!written.applied && written.reason !== 'not-a-length-change' && written.reason !== 'disconnected' && written.reason !== 'unreachable') {
-          setLedCountState({
-            busy: false,
-            message: 'Count saved here. The card could not take that length change.',
-          });
-          setRecheckTick(tick => tick + 1);
-          return;
-        }
-        if (written.reason === 'disconnected' || written.reason === 'unreachable') {
-          setLedCountState({
-            busy: false,
-            message: 'Count saved here. The card did not take it yet.',
-          });
-          setRecheckTick(tick => tick + 1);
-          return;
-        }
-        // The length save restarts the card (about 14 s). Lighting it before it
-        // is back failed every time and said "Recover lights if the strip
-        // stays dark" about a count that had landed.
-        if (written.result?.rebooting) {
-          setLedCountState({ busy: true, message: 'Restarting the card…' });
-          noteCardRestartPlanned();
-          try {
-            await waitForCardRestart({
-              readStatus: () => readCardStatusEnvelope({ host, transport: cardLink?.transport }),
-              fromBootId: cardLink?.validatedBootId || cardLink?.readiness?.bootId || '',
-            });
-          } catch (restartError) {
-            setLedCountState({ busy: false, message: `${pixels} lights are saved on the card. ${restartError.message}` });
-            setRecheckTick(tick => tick + 1);
-            return;
-          } finally {
-            noteCardRestartSettled();
-          }
-        }
+      // A length save can restart the card. Check the returning card and
+      // outputs before sending a separate command to turn the strip on.
+      if (written.result?.rebooting || written.result?.requiresReboot) {
+        setLedCountState({ busy: true, message: 'Restarting the card…' });
+        noteCardRestartPlanned();
         try {
-          await recoverCardLights({ patternId: 'warm-white', brightness: 0.55 }, cardConnectionOptionsFor(cardLink, host));
-        } catch {
-          setLedCountState({
-            busy: false,
-            message: `${pixels} lights are set. Recover lights if the strip stays dark.`,
+          const restarted = await waitForCardRestart({
+            readStatus: () => readCardStatusEnvelope({ host, transport: cardLink?.transport }),
+            fromBootId: expectedSetup.bootId,
           });
+          if (!setupCountMatchesRestart(restarted, expectedSetup, written.runtimePackage)) {
+            throw new Error('Check the card and count before turning on the lights.');
+          }
+        } catch (restartError) {
+          setLedCountState({ busy: false, message: `Studio couldn’t confirm the count after restart. ${restartError.message}` });
           setRecheckTick(tick => tick + 1);
           return;
+        } finally {
+          noteCardRestartSettled();
         }
+      }
+      if (!sameConnection(getCardLinkState())) {
+        setLedCountState({ busy: false, message: 'The card connection changed. Reconnect the original card and check the count.' });
+        setRecheckTick(tick => tick + 1);
+        return;
+      }
+      try {
+        await recoverCardLights({ patternId: 'warm-white', brightness: 0.55 }, cardConnectionOptionsFor(cardLink, host));
+      } catch {
+        setLedCountState({
+          busy: false,
+          message: `${pixels} lights are set. Recover lights if the strip stays dark.`,
+        });
+        setRecheckTick(tick => tick + 1);
+        return;
       }
       setLedCountDraft('');
       setLedCountState({
@@ -972,7 +960,7 @@ export function SetupScreen({
         if (replacement?.ok && replacement.missingRecordingNotice) {
           setAdoptionNotice(replacement.missingRecordingNotice);
         } else if (replacement?.reason === 'invalid') {
-          reportAdoptionFailure('invalid', null, 'Could not open this project file. Choose a compatible Lightweaver project backup.');
+          reportAdoptionFailure('invalid', null, 'Studio couldn’t open this file. Choose a Lightweaver project backup.');
         } else if (!replacement?.ok && replacement?.reason !== 'cancelled') {
           reportAdoptionFailure(replacement?.reason);
         }
@@ -1000,11 +988,11 @@ export function SetupScreen({
     && ['ready', 'content-mismatch'].includes(identityLifecycle.state) && session.capabilities.installedControl;
   const saveReviewedSceneDraft = async () => {
     if (draftSave.pending) return;
-    setDraftSave({ pending: true, message: 'Saving scene source and playback…' });
+    setDraftSave({ pending: true, message: 'Saving the edited scene and its playback to the card…' });
     try {
       const result = await cardActions?.saveSceneDraft?.();
-      setDraftSave({ pending: false, message: result?.message || 'Result not confirmed. Read the card before trying again.' });
-    } catch (error) { setDraftSave({ pending: false, message: error?.message || 'Result not confirmed. Read the card before trying again.' }); }
+      setDraftSave({ pending: false, message: result?.message || 'Studio couldn’t confirm the save. Read this card again before retrying.' });
+    } catch (error) { setDraftSave({ pending: false, message: error?.message || 'Studio couldn’t confirm the save. Read this card again before retrying.' }); }
   };
   const installedProjectId = String(cardLink?.readiness?.projectId || cardState.status?.projectId || '').trim();
   const installedProjectOpen = Boolean(installedProjectId) && installedProjectId === String(currentProject?.id || '').trim();
@@ -1025,6 +1013,12 @@ export function SetupScreen({
   // is the proof that there is no owner work to replace.
   const untouchedStarter = currentProject?.layout?.starterPending === true
     && lifecycleLabel(readProjectLifecycle?.() || projectLifecycle || {}) === 'New project';
+  const openProjectName = untouchedStarter ? 'New project' : projectDisplayName;
+  const openCopyLabel = resolution.resolved?.source === 'cloud' ? 'Open online copy'
+    : resolution.resolved?.source === 'browser' ? 'Open copy from this browser'
+      : resolution.resolved?.source === 'current' ? 'Check open project' : 'Open saved copy';
+  const cardCopyWarning = 'The copy from the card may be missing the original artwork.';
+  const replaceWarning = `Saving “${openProjectName}” to this card replaces the project on it.`;
   const autoPickupKey = installedHome && untouchedStarter && !keepProjectForCardControls(cardLink) && session.capabilities.installedControl
     && session.draft.relationship === 'none'
     // Only a card that proves exactly what it holds: a legacy card (no
@@ -1060,13 +1054,13 @@ export function SetupScreen({
   });
   const renderActiveTask = phase => {
     if (phase.status === 'upcoming') {
-      return <p className="lw-setup-task" data-testid="setup-active-task">Finish the earlier setup phases before using this phase&rsquo;s controls.</p>;
+      return <p className="lw-setup-task" data-testid="setup-active-task">Finish the earlier steps first.</p>;
     }
     if (phase.id === 'connect') {
       if (journey.currentPhaseId !== 'connect') {
         return (
           <div className="lw-setup-task" data-testid="setup-active-task">
-            <p>{exactTransport ? 'This exact card is connected.' : 'Reconnect the exact card before continuing setup.'}</p>
+            <p>{exactTransport ? 'This card is connected.' : 'Reconnect the same card to continue setup.'}</p>
             <button type="button" className="btn" data-testid="setup-connect-manual" onClick={() => onOpenConnectionCenter?.()}>Card connection options</button>
           </div>
         );
@@ -1097,28 +1091,31 @@ export function SetupScreen({
       // what the card holds, or carry on setting up the open project.
       if (taskId === 'load-matching-project') {
         const installedId = cardState.status?.projectId || cardLink?.readiness?.projectId || '';
+        const hasMatch = resolution.resolved && cardActions?.adoptCardProject;
         return (
           <div className="lw-setup-task" data-testid="setup-active-task">
             <p role="status" data-testid="setup-card-project-note">
               {installedId && installedId === String(currentProject?.id || '').trim()
-                ? 'The same project is on this card, but Studio hasn’t verified the contents. Open the card copy or review the project in Studio before saving to the card.'
+                ? 'Studio couldn’t confirm that the open project matches the version on this card.'
                 : installedId
-                  ? 'This card holds a different project from the one open in Studio.'
-                  : 'Studio has not matched the project this card holds to the project open here.'}
+                  ? 'The project on this card differs from the one open in Studio.'
+                  : 'Studio couldn’t identify the project on this card.'}
+              {!hasMatch && ` ${cardCopyWarning}`}
+              {!installIntentOpen && ` ${replaceWarning}`}
             </p>
             <div className="lw-setup-banner-actions">
-              {resolution.resolved && cardActions?.adoptCardProject ? (
+              {hasMatch ? (
                 <button type="button" className="btn primary" data-testid="setup-load-matched" onClick={byOwner(loadResolvedProject)}>
-                  Use the card&rsquo;s copy
+                  {openCopyLabel}
                 </button>
               ) : (
                 <button type="button" className="btn primary" data-testid="setup-start-from-card" disabled={!exactTransport} onClick={byOwner(startFromCard)}>
-                  Use this card&rsquo;s project
+                  Open copy from card
                 </button>
               )}
               {!installIntentOpen && (
                 <button type="button" className="btn" data-testid="setup-overwrite-card" onClick={() => go('#screen=card&section=setup&task=install-project&next=patterns&replace=project')}>
-                  Save this project to the card
+                  Save open project to card
                 </button>
               )}
             </div>
@@ -1255,7 +1252,7 @@ export function SetupScreen({
     if (phase.id === 'layout') {
       return (
         <div className="lw-setup-task" data-testid="setup-active-task">
-          <p>Place the discovered outputs in the artwork. You can set each strip&rsquo;s direction there.</p>
+          <p>Place each strip on the artwork and set its direction in Layout.</p>
           {evidence.count > 0 && !evidence.outputs.every(output => isUncountedHeadroomCount(output.pixelCount)) && (
             <p data-testid="setup-counted-lights">
               {evidence.count} LED{evidence.count === 1 ? '' : 's'} counted
@@ -1285,7 +1282,7 @@ export function SetupScreen({
             developer vocabulary on the one screen where a visual artist most
             needs to know what is about to happen to their piece. */}
         {finishingTest ? null : journey.taskId === 'confirm-visible-lights' ? (
-          <p role="status">The card is running the final light test. Confirm or restore it with the controls below.</p>
+          <p role="status">Check the lights now. Keep the new setup if they look right, or restore the previous setup.</p>
         ) : !installIntentOpen && !journey.setupComplete ? (
           // Only while the project is NOT yet on the card. Once setup is
           // complete the ready banner above already carries "Open Patterns"
@@ -1306,7 +1303,7 @@ export function SetupScreen({
             )}
             find={(
               <>
-                <p>This sends your project to the card, reads it back to check it arrived exactly, then lights the strip so you can confirm with your own eyes before it becomes permanent.</p>
+                <p>Studio sends the open project to the card and checks that both copies match. Check the lights before confirming the new setup.</p>
                 <button type="button" className="btn primary" data-testid="setup-verify-action" disabled={!exactTransport}
                   onClick={() => go('#screen=card&section=setup&task=install-project&next=patterns')}>Save and open Patterns</button>
               </>
@@ -1534,7 +1531,7 @@ export function SetupScreen({
                     />
                   ) : (
                     <button type="button" className="lw-identity-name" data-testid="setup-project-name-edit" title="Rename project" onClick={startRename} disabled={!onRenameProject}>
-                      <strong>{untouchedStarter ? 'New project' : projectDisplayName}</strong><em>Rename</em>
+                      <strong>{openProjectName}</strong><em>Rename</em>
                     </button>
                   )}
                   {(installedHome || installedText) && <small className={installedHome ? 'lw-sr' : undefined} data-testid="setup-identity-installed">{installedHome ? 'Installed project' : installedText}</small>}
@@ -1590,7 +1587,7 @@ export function SetupScreen({
                 {!returnsToLayout && <button type="button" className="lw-icon-btn" data-testid="setup-open-layout" aria-label="Open Layout" title="Open Layout" onClick={() => go('#screen=layout&mode=draw')}><IconLayout /></button>}
                 </>)}
                 {!installedHome && (sceneDraftReview ? <div>
-                  <p data-testid="card-save-summary">Save the edited scene source and its playback together. Existing card checks run before saving; playback can change.</p>
+                  <p data-testid="card-save-summary">Studio checks this card before saving your scene and its playback together. This can change what the lights play.</p>
                   <button type="button" className="btn primary" disabled={draftSave.pending} onClick={saveReviewedSceneDraft}>Save to card</button>
                   {draftSave.message && <p role="status">{draftSave.message}</p>}
                 </div> : installDoor)}
@@ -1614,10 +1611,10 @@ export function SetupScreen({
                   {session.draft.relationship !== 'none' && <button type="button" className="lw-link" data-testid="installed-draft-review" onClick={() => go('#screen=card&section=setup&task=install-project')}>Review before saving to card</button>}
                   {savedCopyInReview ? (
                     <button type="button" className="lw-link" data-testid="setup-load-matched" disabled={!exactTransport} onClick={byOwner(loadSavedProject)}>
-                      Open saved copy
+                      {openCopyLabel}
                     </button>
                   ) : (
-                    <button type="button" className="lw-link" data-testid="installed-project-open" title="The recoverable card copy may not include original artwork or editor assets." disabled={!session.capabilities.installedControl} onClick={byOwner(openInstalledProject)}>Open installed project</button>
+                    <button type="button" className="lw-link" data-testid="installed-project-open" title={`Studio opens a matching saved copy if available. ${cardCopyWarning}`} disabled={!session.capabilities.installedControl} onClick={byOwner(openInstalledProject)}>Open installed project</button>
                   )}
                 </span>}
               </div>
@@ -1655,9 +1652,9 @@ export function SetupScreen({
             <CheckForNewVersion />
             {chooseSavedProject ? (
               <div className="lw-saved-choice">
-                <p>{resolution.resolved.source === 'cloud' ? 'Your online project' : 'A project saved in this browser'} matches this card. Load it to open Patterns and choose what plays. Loading leaves the lights unchanged.</p>
+                <p>{resolution.resolved.source === 'cloud' ? 'The online copy' : 'The copy saved in this browser'} matches this card. Studio saves your open project before opening the copy in Patterns. The lights stay as they are.</p>
                 <button type="button" className={journey.blackout ? 'btn' : 'btn primary'} data-testid="setup-load-matched" disabled={!exactTransport} onClick={byOwner(loadSavedProject)}>
-                  Load {resolution.resolved.project?.name || 'matching project'}
+                  Open {resolution.resolved.project?.name || 'matching project'}
                 </button>
                 <button type="button" className="lw-link" onClick={() => go('#screen=layout&mode=draw')}>Keep editing in Studio</button>
               </div>
@@ -1717,12 +1714,13 @@ export function SetupScreen({
             task IS the unresolved card project, so the banner stands down
             rather than showing a second copy of them. */}
         {!knownEdit && !installedHome && !sceneDraftReview && resolution.kind === 'none' && !installationMatch && cardState.read && cardState.status?.projectId && journey.taskId !== 'load-matching-project' && (
-          <section className="card-support-panel lw-setup-banner">
-            <h2>Resolve this card&rsquo;s project</h2>
+          <section className="card-support-panel lw-setup-banner" aria-labelledby="setup-project-choice">
+            <h2 id="setup-project-choice">Which project do you want to use?</h2>
+            <p>Open a file or a copy from the card in Studio. {cardCopyWarning} {replaceWarning}</p>
             <div className="lw-setup-banner-actions">
-              <button type="button" className="btn" data-testid="setup-import-project" onClick={() => importRef.current?.click()}>Import project file</button>
-              <button type="button" className="btn" data-testid="setup-start-from-card" disabled={!exactTransport} onClick={byOwner(startFromCard)}>Use this card&rsquo;s project</button>
-              <button type="button" className="btn" data-testid="setup-overwrite-card" onClick={() => go('#screen=card&section=setup&task=install-project&next=patterns&replace=project')}>Save this project to the card</button>
+              <button type="button" className="btn" data-testid="setup-import-project" onClick={() => importRef.current?.click()}>Open project file…</button>
+              <button type="button" className="btn" data-testid="setup-start-from-card" disabled={!exactTransport} onClick={byOwner(startFromCard)}>Open copy from card</button>
+              <button type="button" className="btn" data-testid="setup-overwrite-card" onClick={() => go('#screen=card&section=setup&task=install-project&next=patterns&replace=project')}>Save open project to card</button>
             </div>
           </section>
         )}

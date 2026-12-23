@@ -275,7 +275,7 @@ test('[U1d] unresolved same-id copies keep Setup resolution visible and the Inst
   await expect(page.getByTestId('installed-project-open')).toBeEnabled();
   await page.getByTestId('installed-draft-review').click({ timeout: 6000 });
   const installedValue = page.getByTestId('setup-identity-installed');
-  await expect(installedValue).toHaveText('Same project, not yet verified');
+  await expect(installedValue).toHaveText('Same project, but the copies may differ.');
   await expect(journeyLocator(page), 'same-id copies without a verified revision must remain unresolved').toHaveAttribute('data-journey-complete', 'false');
   await expect(page.getByTestId('setup-progress')).not.toHaveText('Setup complete');
   await expect(page.getByTestId('layout-send-to-card')).toBeEnabled();
@@ -285,7 +285,7 @@ test('[U1d] unresolved same-id copies keep Setup resolution visible and the Inst
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(150);
 
-  await expect(installedValue).toHaveText('Same project, not yet verified');
+  await expect(installedValue).toHaveText('Same project, but the copies may differ.');
   await expect(page.getByTestId('setup-progress')).not.toHaveText('Setup complete');
   const box = await installedValue.evaluate(node => ({
     scrollWidth: node.scrollWidth,

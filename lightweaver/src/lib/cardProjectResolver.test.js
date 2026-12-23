@@ -315,7 +315,7 @@ test('matching actions identify their project source and immutable revision or r
   const installed = project('labeled-piece', 'Gallery Bloom');
   const evidence = evidenceFor(installed);
   const current = resolveCardProject({ evidence, currentProject: installed });
-  assert.equal(describeResolvedCardProject(current), 'Gallery Bloom — current Studio project');
+  assert.equal(describeResolvedCardProject(current), 'Gallery Bloom · open in Studio');
 
   const production = resolveCardProject({
     evidence: { ...evidence, productionJobId: 'job-7', productionJobDigest: 'b'.repeat(64) },
@@ -324,19 +324,19 @@ test('matching actions identify their project source and immutable revision or r
       project: { id: installed.id, revision: 7, fingerprint: evidence.projectFingerprint, restoreSnapshot: installed },
     }],
   });
-  assert.equal(describeResolvedCardProject(production), 'Gallery Bloom — production job job-7, project revision 7');
+  assert.equal(describeResolvedCardProject(production), 'Gallery Bloom · Workshop job job-7 · version 7');
 
   const cloud = resolveCardProject({
     evidence,
     cloudProjects: [{ id: 'cloud-1', revision: 12, embeddedProjectId: installed.id, document: installed }],
   });
-  assert.equal(describeResolvedCardProject(cloud), 'Gallery Bloom — online revision 12, remote cloud-1');
+  assert.equal(describeResolvedCardProject(cloud), 'Gallery Bloom · saved online · version 12 · ID cloud-1');
 
   const browser = resolveCardProject({
     evidence,
     browserProjects: [{ id: 'browser-1', updatedAt: 123, project: installed }],
   });
-  assert.equal(describeResolvedCardProject(browser), 'Gallery Bloom — browser project browser-1');
+  assert.equal(describeResolvedCardProject(browser), 'Gallery Bloom · saved in this browser · ID browser-1');
 });
 
 test('duplicate cloud names and revisions still produce distinct action labels', () => {
@@ -351,7 +351,7 @@ test('duplicate cloud names and revisions still produce distinct action labels',
   });
   assert.equal(result.status, 'ambiguous');
   assert.deepEqual(result.matches.map(describeResolvedCardProject), [
-    'Same cloud title — online revision 4, remote cloud-a',
-    'Same cloud title — online revision 4, remote cloud-b',
+    'Same cloud title · saved online · version 4 · ID cloud-a',
+    'Same cloud title · saved online · version 4 · ID cloud-b',
   ]);
 });
