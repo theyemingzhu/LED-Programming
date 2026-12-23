@@ -1,0 +1,17 @@
+{
+  "step": "fa-wifi-saved",
+  "heading": "Lightweaver card · matrix",
+  "firstHeading": "Matrix piece is connected",
+  "firstButton": "Play patterns",
+  "firstPrimary": "Play patterns",
+  "primaryCount": 1,
+  "primaryLabels": [
+    "Play patterns"
+  ],
+  "journeyTask": "open-patterns",
+  "journeyComplete": "true",
+  "project": "",
+  "installed": "",
+  "lightsPhaseOpen": false,
+  "reviewLightsVisible": false
+}

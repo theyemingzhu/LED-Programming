@@ -9,7 +9,7 @@ const legacy = (version: 1 | 2) => fixture(`project-compatibility/v${version}-7d
 const archived = fixture('real-card-bench-2026-11-21/nov19-restore.lw.json');
 
 async function importFile(page: Page, file: Parameters<FileChooser['setFiles']>[0]) {
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Open file…' }).click();
   await (await chooser).setFiles(file);
@@ -62,7 +62,7 @@ for (const [path, version] of [[legacy(1), 1], [legacy(2), 2], [archived, 3]] as
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name)).toBe(autosavedName);
     await page.reload();
     await expect(page.getByTestId('project-name-edit')).toHaveText(autosavedName);
-    await page.getByTestId('topbar-projects').click();
+    await page.getByTestId('topbar-brand').click();
     await page.getByRole('button', { name: `Open Historical project v${version}` }).click();
     await page.getByRole('button', { name: 'Replace project' }).click();
     await expect(page.getByTestId('project-name-edit')).toHaveText(`Historical project v${version}`);
@@ -120,7 +120,7 @@ test('rejects corrupt and future files without touching the current draft or its
   const snapshot = () => page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), keys);
   const before = await snapshot();
   expect(before.lw_project_active_record_v1).toBeTruthy();
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const open = page.getByRole('button', { name: 'Open file…' });
   for (const [name, raw, message] of [
     ['future.lw.json', '{"version":99,"layout":{"strips":[]}}', 'newer Lightweaver Studio'],

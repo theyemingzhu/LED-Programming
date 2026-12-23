@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { cardState } from './harness/cardStates';
 import { createPracticeCard } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
+import { toggleSpecs } from './harness/canvasView';
 
 // Live in Layout: the practice card receives live frames while the
 // switch is on, and gets its own look back when it goes off. Nothing is saved.
@@ -108,9 +109,9 @@ test('Wiring: Check wiring lights every strip blue to red on the card, follows a
   const count = (name: string) => last().filter(value => value === name).length;
   const rows = page.locator('[data-wire-row]');
   // The card's project arrives verified and locked; editing needs it unlocked (in Specs).
-  await page.getByRole('button', { name: 'Specs', exact: true }).click();
+  await toggleSpecs(page);
   await page.getByTestId('unlock-wiring').click();
-  await page.getByRole('button', { name: 'Specs', exact: true }).click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('wiring-panel')).toBeVisible();
 
   await check.click();
@@ -169,9 +170,9 @@ test('Wiring: when the card still holds earlier wiring, Check wiring holds the l
   const { card } = await openLayoutWithCard(page);
   await page.getByTestId('mode-wiring').click();
   await expect(page.getByTestId('wire-live')).toBeEnabled({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Specs', exact: true }).click();
+  await toggleSpecs(page);
   await page.getByTestId('unlock-wiring').click();
-  await page.getByRole('button', { name: 'Specs', exact: true }).click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('wiring-panel')).toBeVisible();
   // Matching wiring shows no warning.
   await expect(page.getByTestId('wiring-card-differs')).toHaveCount(0);

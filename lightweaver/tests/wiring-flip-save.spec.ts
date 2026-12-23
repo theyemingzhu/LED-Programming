@@ -3,6 +3,7 @@ import { cardState } from './harness/cardStates';
 import { createPracticeCard } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 import { useOwnerLayout } from './harness/ownerLayout';
+import { toggleSpecs } from './harness/canvasView';
 
 // A flip in Wiring, saved to the card. A card on firmware 1.3.3 or later
 // (capability directionSavesDirectly) saves it straight away and plays it
@@ -21,9 +22,9 @@ async function flipAndSave(page: Page, directionSavesDirectly: boolean) {
   const outputs = async () => ((await card.handleBridge('status', {})).response as { outputs: Array<{ segments: Array<{ direction: string }> }> }).outputs;
   expect((await outputs())[0].segments[0].direction).toBe('forward');
   await page.getByTestId('mode-wiring').click();
-  await page.getByRole('button', { name: 'Specs', exact: true }).click();
+  await toggleSpecs(page);
   await page.getByTestId('unlock-wiring').click();
-  await page.getByRole('button', { name: 'Specs', exact: true }).click();
+  await toggleSpecs(page);
   const flip = page.locator('[data-wire-row]').first().locator('[data-testid^="wire-flip-"]');
   await flip.click();
   await expect(flip).toHaveAttribute('aria-pressed', 'true');

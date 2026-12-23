@@ -262,7 +262,7 @@ test('Card leads with playback and keeps the current draft available in Edit lay
   await page.setViewportSize({ width: 1440, height: 844 });
   await settings.click();
   await expect(facts).toBeInViewport();
-  await expect(page.getByTestId('topbar-projects')).toBeInViewport();
+  await expect(page.getByTestId('topbar-brand')).toBeInViewport();
   if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/settings.png' });
   await page.getByRole('button', { name: 'Back to playback', exact: true }).click();
   await expect(resume).toBeInViewport({ ratio: 1 });

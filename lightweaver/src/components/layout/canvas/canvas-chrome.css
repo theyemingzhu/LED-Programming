@@ -150,6 +150,5 @@
    and an edge only on the one that is switched on. Sizes and places stay as they were. */
 header.topbar :is(.tb-btn, .btn.la-icon-btn):not([aria-pressed="true"], .on, .is-on, [aria-expanded="true"]) { border-color: transparent; }
 header.topbar :is(.tb-btn, .btn.la-icon-btn, .top-action):is(:hover, :focus-visible):not(:disabled) { background: color-mix(in oklch, var(--text-hi) 9%, transparent); color: var(--text-hi); }
-header.topbar .room-switch { border-color: transparent; }
 header.topbar .la-zoom, header.topbar .la-zoom :is(button, .lw-zoom-readout) { background: transparent; border-color: transparent; }
 header.topbar .la-zoom button:hover:not(:disabled) { background: color-mix(in oklch, var(--text-hi) 9%, transparent); }

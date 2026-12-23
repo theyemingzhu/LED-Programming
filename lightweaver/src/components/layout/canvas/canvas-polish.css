@@ -46,6 +46,9 @@
 .lw-zoom-menu-list [role^="menuitem"]:disabled { color: var(--text-faint); cursor: default; }
 .lw-zoom-menu-list [role^="menuitem"]:not(:disabled):hover,
 .lw-zoom-menu-list [role^="menuitem"]:focus-visible { background: var(--control-hover); color: var(--text-hi); outline: none; }
+.lw-zoom-menu-heading { padding: var(--space-1) var(--space-2); color: var(--text-lo); font-size: var(--text-caption); }
+/* The full View list, compact: a short window scrolls it instead of cutting it off. */
+.lw-zoom-menu-list { max-block-size: calc(100dvh - var(--space-12) * 3); overflow-y: auto; }
 .lw-zoom-menu-sep { margin: var(--space-1) var(--space-2); border-top: 1px solid var(--border); }
 .lw-zoom-check { text-align: right; color: var(--accent); }
 .la-show-panels {

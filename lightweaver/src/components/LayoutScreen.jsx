@@ -4,6 +4,7 @@ import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, r
 import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { SaveToCardButton } from './topbar/SaveToCardButton.jsx';
 import './layout/layout-workspace.css';
 import { TbIcon } from './layout/shared/InspectorPrimitives.jsx';
 import { svgPt, sampleStripPixels, clampLedCount } from '../lib/layoutGeometry.js';
@@ -74,7 +75,7 @@ import './layout/canvas/tools-place.css';
 import { MenuBar } from './layout/menus/MenuBar.jsx';
 import { setLayoutMenusActive } from './layout/menus/appMenus.js';
 import { LW } from './icons/lwIcons.jsx';
-import { layoutMenus } from './layout/menus/layoutMenus.js';
+import { layoutMenus, viewMenuItems } from './layout/menus/layoutMenus.js';
 import { requestProjectsPanel } from './home/homeEvents.js';
 import { OPEN_SHORTCUT_SHEET_EVENT } from './shortcuts/ShortcutSheet.jsx';
 import { readLayoutMode, writeLayoutMode } from '../lib/layoutMode.js';
@@ -252,11 +253,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     move(event);
   };
   const [headerSlot, setHeaderSlot] = useState(null);
+  const [saveSlot, setSaveSlot] = useState(null);
   // The header has room for them only on a wide window; a narrower desktop keeps
   // the strip and a slim row for the rest.
   const roomyHeader = useMediaMatch(HEADER_ROOM_QUERY);
   useLayoutEffect(() => {
     setHeaderSlot(toolStrip && roomyHeader ? document.querySelector('[data-topbar-tools]') : null);
+    // Save to card has one place on every page: right after the card's name in the header.
+    setSaveSlot(toolStrip && roomyHeader ? document.querySelector('[data-room-slot="save"]') : null);
   }, [toolStrip, roomyHeader]);
   const showInstallerSheet = installerSetup && setupRoute.get('sheet') === '1';
   // Card Home's Lights row hands a new total here (lib/ledCountHandoff.js):
@@ -354,8 +358,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, [specsDeepLink]);
   const closeSpecs = () => {
     setSpecsOpen(false);
-    requestAnimationFrame(() => specsButtonRef.current?.focus());
+    // On a desk Specs opens from the Menu button, so focus goes back there.
+    requestAnimationFrame(() => (specsButtonRef.current || document.querySelector('[data-testid="menu-button"]'))?.focus());
   };
+  const toggleSpecs = () => { setShapesOpen(false); setSpecsOpen(open => !open); };
   const closeShapes = () => {
     setShapesOpen(false);
     shapesTrigger.current?.focus({ preventScroll: true });
@@ -462,7 +468,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     chopStripAtEvent,
     // canvas + preview
     showLight, toggleShowLight, previewPlaying, togglePreviewPlaying, showLeds, setShowLeds,
-    showHeat, setShowHeat, directedGlow, setDirectedGlow,
     effectiveShowLight, glowStdDev,
     drawMode, setDrawMode, waypoints, ghostPt, setGhostPt,
     ghostD,
@@ -890,7 +895,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, [canvasChrome]);
   const { fromBehind } = useWirePrefs();
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
-  const menus = menuSlot ? layoutMenus({
+  const menuContext = {
     ...viewOptions,
     wireNumbers: wireNumbersShown, onToggleWireNumbers: layersMode === 'wiring' ? () => setWireNumbersShown(writeWireNumbersShown(!wireNumbersShown)) : null,
     fromBehind, onToggleFromBehind: wiringTools ? () => setWirePref('fromBehind', !fromBehind) : null,
@@ -900,7 +905,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     openHome: page => requestProjectsPanel({ page }),
     importArtwork: () => fileRef.current?.click(),
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
-    canInfo: Boolean(document.querySelector('[data-testid="layout-specs-trigger"]')), info: clickTestId('layout-specs-trigger'),
+    canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
     canDelete: mode === 'draw',
     transformSelection: state.transformSelection,
@@ -914,7 +919,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     showShortcuts: () => window.dispatchEvent(new Event(OPEN_SHORTCUT_SHEET_EVENT)),
     // Batch production lives on the Card page; the app shell opens it.
     openWorkshop: () => window.dispatchEvent(new Event('lw:open-workshop')),
-  }) : null;
+    openPreferences: () => window.dispatchEvent(new Event('lw:open-preferences')),
+  };
+  const viewItems = viewMenuItems(menuContext);
+  const menus = menuSlot ? layoutMenus(menuContext) : null;
   const canvasProps = {
     chrome: canvasChrome ? {
       controlBar: showLayers && !specsOpen, onControlSlot: setControlSlot,
@@ -930,10 +938,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     viewBox, computedViewBox, vbScale, svgText, artworkHTML, totalLeds: starterStripsSuppressed ? 0 : totalLeds,
     selection: { selStripId, selectedStripIds, selLayer, pathSel, selectedPathDecorations, existingStrip },
     lightPreview: {
-      effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6, directedGlow,
-      // Coverage: each LED lights a pool about 30 mm across on the artwork, so
-      // overlaps glow hotter and gaps stay dark at the piece's real scale.
-      showHeat, heatRadius: Number(state.pxPerMm) > 0 ? Number(state.pxPerMm) * 30 : 0, showLeds, layoutPatternFrame: timelineFrame || layoutPatternFrame,
+      effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6,
+      showLeds, layoutPatternFrame: timelineFrame || layoutPatternFrame,
       layoutPreviewError: timelineView.engaged ? timelineView.error : layoutPreviewError,
       retryLayoutPreview: timelineView.engaged ? timelineView.retry : retryLayoutPreview,
       stripSamples, stripArrows,
@@ -1011,10 +1017,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
       togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
       onFitBoard: resetView,
-      onFitGlide: fitAllGlide,
-      onZoomActual: zoomActual,
-      onZoomSelection: zoomToSelection,
-      viewOptions,
+      viewOptions, viewItems,
       onNoteUndo: () => { doUndo(); dismissNote(); },
     },
   };
@@ -1035,6 +1038,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.')
     : '';
   const saveTip = changeSentence ? `${SAVE_TIP}. ${changeSentence}` : SAVE_TIP;
+  const saveToCard = () => openCardFlow('install-project', { startProjectInstall: true, installerSetup });
+  const onCard = installedOnCard;
   const renderSideActions = iconOnly => (
     <>
         <button
@@ -1048,7 +1053,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           title={iconOnly
             ? (specsAttention ? `${SPECS_TIP}. A spec needs attention.` : SPECS_TIP)
             : (specsAttention ? 'Open wiring, hardware, and build specs. A spec needs attention.' : 'Open wiring, hardware, and build specs.')}
-          onClick={() => { setShapesOpen(false); setSpecsOpen(open => !open); }}
+          onClick={toggleSpecs}
         >
           {iconOnly ? Icon.specs : 'Specs'}
           {specsAttention && <span className="la-specs-attention" aria-hidden="true"/>}
@@ -1062,7 +1067,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           title={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
           data-tooltip={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
           data-change-kind={layoutChangeKind || undefined}
-          onClick={() => openCardFlow('install-project', { startProjectInstall: true, installerSetup })}
+          onClick={saveToCard}
         >
           {iconOnly ? Icon.save : 'Save to card'}
         </button>
@@ -1273,14 +1278,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const zoomGroup = (
     <div className="la-zoom" role="group" aria-label="View">
       <button type="button" onClick={() => zoomByFactor(1 / 1.25)} aria-label="Zoom out" title={tip('zoom-out', 'Zoom out')}>−</button>
-      <ZoomMenu zoom={zoom} className="zv" testId="layout-zoom-percentage"
-                onFit={fitAllGlide} onActual={zoomActual} onSelection={zoomToSelection} view={viewOptions}/>
+      <ZoomMenu zoom={zoom} className="zv" testId="layout-zoom-percentage" items={viewItems}/>
       <button type="button" onClick={() => zoomByFactor(1.25)} aria-label="Zoom in" title={tip('zoom-in', 'Zoom in')}>+</button>
       <button type="button" className="la-toolbar-fit" onClick={resetView} aria-label="Fit all" title={tip('zoom-fit', 'Fit all')}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
       </button>
     </div>
   );
+  const liveSwitchSlot = <span className="la-live-slot" data-live-slot ref={setLiveSlot}/>;
   const previewTools = (
     <div className={`la-preview-tools${previewToolsOpen ? ' is-open' : ''}`} id="layout-preview-tools"
          role="group" aria-label="Preview controls">
@@ -1310,21 +1315,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           ))}
         </span>
       </button>
-      <button className={`tb-btn icon${directedGlow ? ' active' : ''}`} data-testid="layout-preview-facing"
-              aria-pressed={directedGlow} aria-label="Facing" onClick={() => {
-                // Facing shapes the light preview, so turning it on shows the light.
-                if (!directedGlow && !showLight) toggleShowLight();
-                setDirectedGlow(v => !v);
-              }}
-              title="Facing: light each strip the way it faces (set in Advanced). Off: an even glow around every LED">
-        {TbIcon.facing}
-      </button>
-      <button className={`tb-btn icon${showHeat ? ' active' : ''}`} data-testid="layout-preview-coverage"
-              aria-pressed={showHeat} aria-label="Coverage" onClick={() => setShowHeat(v => !v)}
-              title="Coverage: how evenly the LEDs light the artwork, dark gaps and hot spots">
-        {TbIcon.heat}
-      </button>
-      <span className="la-live-slot" data-live-slot ref={setLiveSlot}/>
+      {!headerSlot && liveSwitchSlot}
     </div>
   );
   const saveGroup = saveInToolbar && (
@@ -1332,7 +1323,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {legacyDefault && <button type="button" className="btn la-icon-btn" data-testid="layout-tab-details" aria-pressed={detailsPressed}
               aria-label="Advanced" title="Advanced: drawing settings, artwork layers, divide, first light, reflection points, symmetry and placed looks"
               onClick={openDetails}>{Icon.details}</button>}
-      {renderSideActions(true)}
+      {toolStrip ? <SaveToCardButton
+        data-testid="layout-check-and-install" data-change-kind={layoutChangeKind || undefined}
+        aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
+        title={saveTip} connected={connected} onCard={onCard} onClick={saveToCard}/> : renderSideActions(true)}
     </WireHoverDescription>
   );
 
@@ -1386,14 +1380,16 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         {toolStrip && headerSlot && createPortal(
           <div className={`la la--header toolbar la-workspace-toolbar${lightsDown.dim ? ' la--lights-down' : ''}`}>
             {saveInToolbar && refreshWarning}
-            {zoomGroup}
             {previewTools}
-            {saveGroup}
           </div>, headerSlot)}
+        {toolStrip && headerSlot && saveSlot && createPortal(
+          <div className={`la la--header toolbar la-workspace-toolbar${lightsDown.dim ? ' la--lights-down' : ''}`}>
+            {liveSwitchSlot}
+            {saveGroup}
+          </div>, saveSlot)}
         {toolStrip && !headerSlot && (
           <div className="toolbar la-workspace-toolbar la-workspace-toolbar--slim">
             {saveInToolbar && refreshWarning}
-            {zoomGroup}
             {previewTools}
             {saveGroup}
           </div>

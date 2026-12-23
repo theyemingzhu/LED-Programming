@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { toggleSpecs } from './harness/canvasView';
 
 async function openOneStrip(page: any) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
@@ -39,7 +40,7 @@ test('compact inspector keeps units inline and moves selected-strip facts to Spe
   await expect(inspector.getByText('Chipset · data pin', { exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('spinbutton', { name: 'Line LED count', exact: true })).toBeVisible();
   await expect(inspector.getByLabel('Strip length in metres')).toBeVisible();
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   const specs = page.getByTestId('layout-specs-panel');
   // Pitch and emission are drawing details an owner never needs here.
   await expect(specs.getByTestId(/strip-pitch-/)).toHaveCount(0);

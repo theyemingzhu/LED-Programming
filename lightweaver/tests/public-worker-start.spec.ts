@@ -153,7 +153,7 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Saved in browser');
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await projects.getByRole('button', { name: 'Open Worker sample' }).click();
   await expect(projects).not.toBeVisible();

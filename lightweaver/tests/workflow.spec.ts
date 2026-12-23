@@ -192,7 +192,7 @@ test('imports SVG, creates strips, saves, reloads, and previews on the Show scre
   await page.getByTestId('layout-tab-details').click();
   await expect(page.locator('.la-strip-row')).toHaveCount(3);
 
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projectFile = page.getByRole('dialog', { name: 'Projects' }).getByRole('region', { name: 'Project file' });
   const downloadBackup = projectFile.getByRole('button', { name: 'Save a copy to computer…', exact: true });
   await expect(downloadBackup).toBeVisible();
@@ -221,7 +221,7 @@ test('imports SVG, creates strips, saves, reloads, and previews on the Show scre
   await expect(page.getByTestId('layout-primitive-picker')).toBeVisible();
   await expect(page.locator('.savechip')).toHaveCount(0);
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const fileChooser = page.waitForEvent('filechooser');
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open file…', exact: true }).click();
   await (await fileChooser).setFiles(projectPath);

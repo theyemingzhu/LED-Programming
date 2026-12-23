@@ -179,10 +179,10 @@ test('Wiring and Arrange can be switched from the rail, and Wiring is one icon',
 
 test('the View menu collapses the panels too', async ({ page }) => {
   await openFence(page);
-  await page.getByTestId('layout-zoom-percentage').click();
-  await expect(page.getByTestId('view-menu-rail')).toHaveAttribute('aria-checked', 'false');
-  await page.getByTestId('view-menu-rail').click();
+  await page.getByTestId('layout-canvas-zoom').click();
+  await expect(page.getByTestId('zoom-menu-view-rail')).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('zoom-menu-view-rail').click();
   await expect(page.getByTestId('side-rail')).toBeVisible();
-  await page.getByTestId('layout-zoom-percentage').click();
-  await expect(page.getByTestId('view-menu-rail')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('layout-canvas-zoom').click();
+  await expect(page.getByTestId('zoom-menu-view-rail')).toHaveAttribute('aria-checked', 'true');
 });

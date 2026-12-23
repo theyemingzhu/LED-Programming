@@ -103,7 +103,7 @@ test('a connected card with a different project offers recovery and a separate d
 
   await installed.getByRole('button', { name: 'Open installed project', exact: true }).click();
   await waitForCardProject(page, card.state.projectId);
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('button', { name: `Open ${draft.name}`, exact: true }).click();
   await waitForCardProject(page, draft.id);
   expect(card.requests.filter(request => !['GET', 'HEAD', 'OPTIONS'].includes(request.method))).toEqual([]);

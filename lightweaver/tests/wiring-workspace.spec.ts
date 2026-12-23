@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { compileWiring } from '../src/lib/wiringCompiler.js';
 import { projectAction } from './harness/projectActions';
+import { toggleSpecs } from './harness/canvasView';
 
 const TEST_CARD_ID = 'lw-wiring-tests';
 
@@ -69,7 +70,7 @@ async function openAdvanced(page: any) {
     await gotoLayoutTools(page);
   }
   if (!await page.getByTestId('advanced-installation-tools').isVisible()) {
-    await page.getByTestId('layout-specs-trigger').click();
+    await toggleSpecs(page);
   }
   const tools = page.getByTestId('advanced-installation-tools');
   await expect(tools).toBeVisible();
@@ -736,7 +737,7 @@ test('hardware and power keeps power collapsed, persists its inputs, and recomme
   // Both inputs persist through the project autosave.
   await page.waitForTimeout(600);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('layout-wire-tools')).toBeVisible();
   await openAdvanced(page);
   await power.locator('summary').click();

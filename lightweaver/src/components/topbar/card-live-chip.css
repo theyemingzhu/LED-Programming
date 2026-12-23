@@ -1,7 +1,7 @@
 /* The card chip in the top bar (CardLiveChip.jsx). */
 .lw-card-chip {
   display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
-  box-sizing: border-box; block-size: var(--control-h-sm); max-inline-size: calc(var(--space-1) * 44);
+  box-sizing: border-box; block-size: var(--control-h-sm); max-inline-size: calc(var(--space-1) * 36);
   padding-inline: var(--space-2) var(--space-3);
   border: var(--hair) solid var(--border-soft); border-radius: var(--r-lg);
   background: transparent; color: var(--text-mid); font: inherit; font-size: var(--text-small); cursor: pointer;
@@ -14,11 +14,11 @@
 .lw-card-chip.is-live .lw-card-chip-dot { background: var(--live); box-shadow: 0 0 var(--space-2) color-mix(in oklab, var(--live) 60%, transparent); animation: lw-card-chip-breathe 2.4s ease-in-out infinite; }
 @keyframes lw-card-chip-breathe { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .lw-card-chip.is-live .lw-card-chip-dot { animation: none; } }
-/* Compact, never crowded: on a narrower window the chip keeps its place as a
+/* Compact, never crowded: on a narrow window the chip keeps its place as a
    card icon with its dot (the name is in the tooltip) instead of squeezing the bar. */
 .lw-card-chip-ico { display: none; }
 .lw-card-chip-ico svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; inline-size: calc(var(--space-1) * 4); block-size: calc(var(--space-1) * 4); }
-@media (max-width: 1599px) {
+@media (max-width: 1239px) {
   .lw-card-chip { position: relative; padding-inline: var(--space-2); }
   .lw-card-chip-name { display: none; }
   .lw-card-chip-ico { display: inline-flex; }

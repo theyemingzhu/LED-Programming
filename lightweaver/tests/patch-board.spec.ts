@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { projectAction } from './harness/projectActions';
+import { toggleSpecs } from './harness/canvasView';
 
 // Wire panel presentation: ordering, direction, and GPIO assignment all live
 // in Draw's GPIO-grouped strip list now; Wire is a single-flow page (one LED
@@ -27,14 +28,14 @@ async function importLine(page: any) {
 }
 
 async function enterWire(page: any) {
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('layout-wire-tools')).toBeVisible();
 }
 
 async function gotoDefaultWire(page: any) {
   await page.addInitScript(() => localStorage.clear());
   await page.goto('/#screen=layout&mode=draw', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('layout-wire-tools')).toBeVisible();
 }
 
@@ -94,7 +95,7 @@ async function openAdvanced(page: any) {
     await expect(page.getByTestId('layout-check-and-install')).toBeVisible();
   }
   if (!await page.getByTestId('layout-wire-tools').isVisible()) {
-    await page.getByTestId('layout-specs-trigger').click();
+    await toggleSpecs(page);
   }
   const tools = page.getByTestId('advanced-installation-tools');
   await expect(tools).toBeVisible();

@@ -22,7 +22,7 @@ const home = (page: Page) => page.getByRole('dialog', { name: 'Projects' });
 
 test('Home opens from the Projects button and from the logo, and closes back to the same screen', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(home(page)).toBeVisible();
   await expect(page).toHaveURL(/#.*home=recent/);
   await expect(home(page).getByRole('button', { name: 'Close Projects' })).toContainText('Back to Layout');
@@ -39,7 +39,7 @@ test('Home opens from the Projects button and from the logo, and closes back to 
 
 test('the browser Back button closes Home', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(home(page)).toBeVisible();
   await page.goBack();
   await expect(home(page)).toHaveCount(0);
@@ -48,7 +48,7 @@ test('the browser Back button closes Home', async ({ page }) => {
 
 test('a screen that assigns the hash closes Home by itself', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(home(page)).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#screen=card&section=overview'; });
   await expect(home(page)).toHaveCount(0);
@@ -56,7 +56,7 @@ test('a screen that assigns the hash closes Home by itself', async ({ page }) =>
 
 test('the left column switches pages and each page names itself in the URL', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const nav = home(page).getByRole('navigation', { name: 'Project libraries' });
   await expect(nav.getByRole('button', { name: 'Recent' })).toHaveAttribute('aria-pressed', 'true');
   for (const [name, param] of [
@@ -76,7 +76,7 @@ test('the left column switches pages and each page names itself in the URL', asy
 test('search, filter, sort and the grid or list view work, and the view survives a reload', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await seedBrowserProjects(page, ['Amber Canopy', 'Blue Current', 'Zebra Wall']);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const cards = home(page).getByTestId('browser-project-row');
   await expect(cards).toHaveCount(3);
   await expect(cards.first()).toContainText('Amber Canopy');
@@ -101,7 +101,7 @@ test('search, filter, sort and the grid or list view work, and the view survives
   await expect(home(page).locator('.home-gallery')).toHaveAttribute('data-view', 'list');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(home(page).getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
   await expect(home(page).locator('.home-gallery')).toHaveAttribute('data-view', 'list');
 });
@@ -109,7 +109,7 @@ test('search, filter, sort and the grid or list view work, and the view survives
 test('opening a project from its card closes Home and leaves the owner on the same screen', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await seedBrowserProjects(page, ['Amber Canopy', 'Blue Current']);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await home(page).getByRole('button', { name: 'Open Blue Current' }).click();
   await expect(home(page)).toHaveCount(0);
   await expect(page.locator('.crumb .proj')).toHaveText('Blue Current');
@@ -119,7 +119,7 @@ test('opening a project from its card closes Home and leaves the owner on the sa
 test('the more menu renames and duplicates a browser project, and Escape closes only the menu', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await seedBrowserProjects(page, ['Amber Canopy']);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const card = home(page).getByTestId('browser-project-row');
   await card.getByRole('button', { name: 'More for Amber Canopy' }).click();
   const menu = home(page).getByRole('menu');
@@ -144,7 +144,7 @@ test('a pending browser duplicate preserves every project when another write fil
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const names = Array.from({ length: 23 }, (_, index) => `Project ${index + 1}`);
   await seedBrowserProjects(page, names);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projects = home(page);
   await projects.getByRole('button', { name: 'More for Project 1', exact: true }).click();
 
@@ -185,7 +185,7 @@ test('a pending browser duplicate preserves every project when another write fil
 test('a click outside closes the more menu', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await seedBrowserProjects(page, ['Amber Canopy']);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await home(page).getByRole('button', { name: 'More for Amber Canopy' }).click();
   await expect(home(page).getByRole('menu')).toBeVisible();
   await home(page).getByRole('heading', { level: 2 }).click();
@@ -239,7 +239,7 @@ test('Account shows management for an owner only', async ({ page, browser }) => 
   const owner = new LibraryFixture('owner');
   await owner.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const nav = home(page).getByRole('navigation', { name: 'Project libraries' });
   await nav.getByRole('button', { name: 'Account', exact: true }).click();
   await expect(home(page).getByRole('heading', { level: 2, name: 'Account' })).toBeVisible();
@@ -261,7 +261,7 @@ test('Account shows management for an owner only', async ({ page, browser }) => 
 test('the status block names the account, the network and the card', async ({ page }) => {
   await new LibraryFixture('owner').install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const status = home(page).getByTestId('home-status');
   await expect(status).toContainText('Owner');
   await expect(status).toContainText('Online');
@@ -296,13 +296,13 @@ async function readOpfs(page: Page, name: string) {
 test('Save a copy to computer remembers the file, and Save to the file writes back to it', async ({ page }) => {
   await stubFilePickers(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projectFile = home(page).getByRole('region', { name: 'Project file' });
   await expect(projectFile.getByRole('button', { name: /^Save to / })).toHaveCount(0);
   await projectFile.getByRole('button', { name: 'Save a copy to computer…' }).click();
   // Like Save project, a written copy closes Home; open it again to see the file.
   await expect(home(page)).toHaveCount(0);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
 
   const saveToFile = projectFile.getByRole('button', { name: /^Save to .*\.lw\.json$/ });
   await expect(saveToFile).toBeVisible();
@@ -321,7 +321,7 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
   await page.getByTestId('project-name-edit').click();
   await page.getByTestId('project-name-input').fill('Renamed Piece');
   await page.keyboard.press('Enter');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await home(page).getByRole('region', { name: 'Project file' }).getByRole('button', { name: `Save to ${fileName}` }).click();
   await expect.poll(async () => JSON.parse(await readOpfs(page, fileName)).name).toBe('Renamed Piece');
 });
@@ -329,16 +329,16 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
 test('a remembered file can be removed from the list and opened again', async ({ page }) => {
   await stubFilePickers(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await home(page).getByRole('button', { name: 'Save a copy to computer…' }).click();
   await expect(home(page)).toHaveCount(0);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await home(page).getByRole('navigation', { name: 'Project libraries' }).getByRole('button', { name: 'Files on this computer' }).click();
   const row = home(page).getByTestId('file-project-row');
   await expect(row).toHaveCount(1);
   await row.getByRole('button', { name: 'Open Untitled Project' }).click();
   await expect(home(page)).toHaveCount(0);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await home(page).getByRole('navigation', { name: 'Project libraries' }).getByRole('button', { name: 'Files on this computer' }).click();
   await row.getByRole('button', { name: 'More for Untitled Project' }).click();
   await home(page).getByRole('menuitem', { name: 'Remove from this list' }).click();

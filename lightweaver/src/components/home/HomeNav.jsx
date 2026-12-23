@@ -25,9 +25,14 @@ export function HomeNav({ page, onChange, showArchived, guest }) {
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
           <path d="m4 6 4 4 4-4" />
         </svg>
-        <select aria-label="More project pages" value={secondary(page) ? page : ''} onChange={event => onChange(event.target.value)}>
+        <select aria-label="More project pages" value={secondary(page) ? page : ''} onChange={event => {
+          if (event.target.value === 'preferences') window.dispatchEvent(new Event('lw:open-preferences'));
+          else onChange(event.target.value);
+        }}>
           <option value="" disabled>More project pages</option>
           {entries.filter(([id]) => secondary(id)).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {/* A phone has no Menu button, so Preferences is reached from here. */}
+          <option value="preferences">Preferences</option>
         </select>
       </label>
     </nav>
