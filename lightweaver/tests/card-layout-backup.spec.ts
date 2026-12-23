@@ -302,10 +302,10 @@ for (const editWhileSaving of [false, true]) test(editWhileSaving
     if (editWhileSaving) await page.getByTestId('pattern-tile-ocean').click({ timeout: 2000 });
   } finally { release(); }
   await expect(save).toBeEnabled();
-  await expect(save).toHaveText(editWhileSaving ? 'Save project to card' : 'Saved to card', { timeout: 2000 });
+  await expect(save).toHaveText(editWhileSaving ? 'Save to card' : 'Saved to card', { timeout: 2000 });
   if (!editWhileSaving) {
     await page.getByTestId('pattern-tile-ocean').click();
-    await expect(save).toHaveText('Save project to card', { timeout: 2000 });
+    await expect(save).toHaveText('Save to card', { timeout: 2000 });
   }
   const updated = await readBackup(page);
   expect(updated.projectId).toBe(MATRIX_PROJECT_ID);

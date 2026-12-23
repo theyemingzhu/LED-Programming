@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './studioTest';
 import { projectAction } from './harness/projectActions';
+import { openAccount } from './harness/canvasView';
 
 // Deliberately synthetic. No external request, card, personal browser,
 // credentials, mail, Google or real account is involved in these tests.
@@ -96,7 +97,7 @@ async function launch(page: Page, account: Account | null = first) {
 }
 
 async function openAccounts(page: Page) {
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   const panel = page.getByTestId('home-account-page');
   await expect(panel).toBeVisible();
   return panel;
@@ -698,7 +699,7 @@ test('a narrow Your pieces shows the account and opens the full Owner view after
   const who = page.getByTestId('your-pieces').getByText(customer.displayName, { exact: true });
   await expect(who).toBeInViewport({ ratio: 1 });
   expect(await who.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   await expect(identity(page)).toContainText('Art Owner');
   await named(page, 'Switch to Paper Moon').click();
   await expect(page.getByText('Manage accounts', { exact: true })).toBeVisible();
@@ -717,7 +718,7 @@ test('an art owner who cancels another sign-in sees the reason in their own dial
   state.google = 'error';
   await page.goto('/#screen=pieces');
   await expect(page.getByTestId('your-pieces')).toBeVisible();
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   await named(page, 'Use another account').click();
   await named(page, 'Continue with Google').click();
   const dialog = page.getByTestId('sign-in-dialog');
@@ -726,7 +727,7 @@ test('an art owner who cancels another sign-in sees the reason in their own dial
   await expect(page.getByTestId('home-account-page')).toHaveCount(0);
   await named(page, 'Done').click();
   await expect(dialog).toHaveCount(0);
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   await expect(dialog).toContainText('Use another account');
   await expect(dialog).not.toContainText('Google sign-in didn’t complete');
   expect(writes(state)).toEqual(['/api/account/remember']);

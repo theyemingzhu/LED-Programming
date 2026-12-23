@@ -30,8 +30,6 @@ export const LW = {
   pause: <><rect x="3.8" y="2.8" width="2.8" height="10.4" rx="0.7" fill="currentColor" stroke="none"/><rect x="9.4" y="2.8" width="2.8" height="10.4" rx="0.7" fill="currentColor" stroke="none"/></>,
   bulb: <><path d="M6.1 12.3h3.8M6.7 14.3h2.6"/><path d="M8 1.9a4.2 4.2 0 0 0-2.7 7.4c.6.6 1 1.3 1 2h3.4c0-.7.4-1.4 1-2A4.2 4.2 0 0 0 8 1.9z"/>{dot(8, 6.2, 1)}</>,
   leds: <>{[3.4, 8, 12.6].flatMap(y => [3.4, 8, 12.6].map(x => dot(x, y, 1.25)))}</>,
-  facing: <><path d="M8 13.6V4M4.7 7.3 8 4l3.3 3.3"/>{dot(8, 14, 1)}</>,
-  heat: <><path d="M8 1.8c-1.4 2.2-3 3.1-3 5.4a3 3 0 0 0 6 0c0-2.3-1.6-3.2-3-5.4z"/><path d="M3 13.6h10" strokeDasharray="0.1 2.4"/></>,
   // Comps bar, Timeline
   boards: <><rect x="2" y="2.4" width="5.2" height="5" rx="1"/><rect x="8.8" y="2.4" width="5.2" height="5" rx="1"/><rect x="2" y="8.8" width="5.2" height="5" rx="1"/><rect x="8.8" y="8.8" width="5.2" height="5" rx="1"/></>,
   film: <><rect x="2" y="3" width="12" height="10" rx="1.4"/><path d="M5 3v10M11 3v10M2 6.4h3M2 9.6h3M11 6.4h3M11 9.6h3"/></>,

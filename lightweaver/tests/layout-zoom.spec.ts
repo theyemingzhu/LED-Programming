@@ -3,6 +3,7 @@ import { useOwnerLayout } from './harness/ownerLayout';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fitAll, zoomIn, zoomOut } from './harness/canvasView';
 
 const SVG_UNITS_PER_MM = 3.7795;
 const FIVE_METRES_MM = 5000;
@@ -56,8 +57,7 @@ test('toolbar zoom travels below the former 15% limit', async ({ page }) => {
   await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
-  for (let index = 0; index < 12; index += 1) await zoomOut.click();
+  for (let index = 0; index < 12; index += 1) await zoomOut(page);
 
   const visibleWidth = Number((await page.locator('.lw-viewport svg').getAttribute('viewBox'))?.split(/\s+/)[2]);
   expect(visibleWidth).toBeGreaterThan(640 / 0.1);
@@ -68,14 +68,14 @@ test('toolbar shows an accessible non-live zoom percentage', async ({ page }) =>
   await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  const percentage = page.getByTestId('layout-zoom-percentage');
+  const percentage = page.getByTestId('layout-canvas-zoom');
   await expect(percentage).toHaveText(/^\d+%$/);
   await expect(percentage).not.toHaveAttribute('role', 'status');
   await expect(percentage).not.toHaveAttribute('aria-live');
   await expect(percentage).toHaveAttribute('aria-label', /^Zoom \d+%$/);
   const before = Number((await percentage.textContent())?.replace('%', ''));
 
-  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await zoomOut(page);
   await expect.poll(async () => Number((await percentage.textContent())?.replace('%', ''))).toBeLessThan(before);
 });
 
@@ -90,9 +90,9 @@ test('a subtle canvas control fits the complete board', async ({ page }) => {
   await expect(fitBoard).toHaveAttribute('title', /^Fit board \(.*(Ctrl|⌘).*F.*\)$/);
   await expect(fitBoard).toHaveCSS('opacity', '1');
 
-  await page.getByRole('button', { name: 'Fit all' }).click();
+  await fitAll(page);
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await zoomIn(page);
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await fitBoard.click();
@@ -106,9 +106,9 @@ test('the canvas Fit board control remains keyboard-operable', async ({ page }) 
 
   const svg = page.locator('.lw-viewport svg');
   const fitBoard = page.locator('.body').getByRole('button', { name: 'Fit board' });
-  await page.getByRole('button', { name: 'Fit all' }).click();
+  await fitAll(page);
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await zoomIn(page);
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await fitBoard.focus();
@@ -148,7 +148,7 @@ test('Fit all frames artwork geometry outside the imported viewBox', async ({ pa
   await expect.poll(() => page.locator('.lw-viewport svg').getAttribute('viewBox'))
     .not.toBe(preImportViewBox);
 
-  await page.getByRole('button', { name: 'Fit all' }).click();
+  await fitAll(page);
   const canvasBox = await page.locator('.lw-viewport svg').boundingBox();
   const artworkBox = await page.locator('[data-artwork-path-id="long-strip-p0"]').boundingBox();
   if (!canvasBox || !artworkBox) throw new Error('layout fit geometry unavailable');
@@ -190,9 +190,9 @@ test('Cmd/Ctrl+0 prevents browser zoom and fits all content', async ({ page }) =
     .not.toBe(preImportViewBox);
 
   const svg = page.locator('.lw-viewport svg');
-  await page.getByRole('button', { name: 'Fit all' }).click();
+  await fitAll(page);
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await zoomIn(page);
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await page.evaluate(() => {
@@ -220,9 +220,9 @@ test('F remains a Fit all shortcut', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   const svg = page.locator('.lw-viewport svg');
-  await page.getByRole('button', { name: 'Fit all' }).click();
+  await fitAll(page);
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await zoomIn(page);
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await page.keyboard.press('f');

@@ -250,8 +250,8 @@ test('View menu: Show bounding box hides the handles, keeps the outline, and is 
   await selectTwo(page);
   await expect(page.getByTestId('selection-handle-nw')).toBeVisible();
   const toggle = async () => {
-    await page.getByTestId('layout-zoom-percentage').click();
-    await page.getByTestId('view-menu-bounding-box').click();
+    await page.getByTestId('layout-canvas-zoom').click();
+    await page.getByTestId('zoom-menu-view-bounding-box').click();
   };
   await toggle();
   await expect(page.getByTestId('selection-handle-nw')).toHaveCount(0);

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { toggleSpecs } from './harness/canvasView';
 
 async function threeSections(page: any) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
@@ -102,7 +103,7 @@ test('a physical cut run can be routed to another GPIO in Advanced mapping', asy
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   const advanced = page.getByTestId('advanced-installation-tools');
   await advanced.locator(':scope > summary').click();
   await advanced.locator('.lww-custom-mapping > summary').click();

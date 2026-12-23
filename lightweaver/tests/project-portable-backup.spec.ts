@@ -22,7 +22,7 @@ test('downloads an editable project backup and opens it in a fresh browser', asy
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save in browser' }).click();
   await expect(page.getByTestId('workspace-notice')).toContainText('Bench Mandala saved in browser library');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await expect(projects.getByRole('button', { name: 'Open Bench Mandala' })).toBeVisible();
   const backup = projects.getByRole('region', { name: 'Project file' });
@@ -44,7 +44,7 @@ test('downloads an editable project backup and opens it in a fresh browser', asy
     const reopened = await fresh.newPage();
     await stubSaveFilePicker(reopened);
     await reopened.goto(page.url());
-    await reopened.getByTestId('topbar-projects').click();
+    await reopened.getByTestId('topbar-brand').click();
     const freshProjects = reopened.getByRole('dialog', { name: 'Projects' });
     await expect(freshProjects.getByText('No projects saved in this browser yet.')).toBeVisible();
     const openFile = freshProjects.getByRole('button', { name: 'Open file…' });
@@ -100,7 +100,7 @@ test('calls out a missing artwork backup when exporting a partial card copy', as
     name: 'card-reconstruction.lw.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)),
   });
   await expect(page.getByTestId('project-name-edit')).toHaveText(project.name);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await expect(projects.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
   const downloadPromise = page.waitForEvent('download');

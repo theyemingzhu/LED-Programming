@@ -132,6 +132,6 @@ for (const [action, title] of [
   expect(configWrites(card)).toHaveLength(1);
   expect(holds(card).projectFingerprint).toBe(held.projectFingerprint);
   // The save finished, but it did not include the new selection.
-  await expect(button).toHaveText('Save project to card');
+  await expect(button).toHaveText('Save to card');
   await expect(page.getByText('Unsaved changes', { exact: true }).first()).toBeVisible();
 });
