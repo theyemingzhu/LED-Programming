@@ -428,7 +428,7 @@ test.describe('worker access', () => {
 
   async function manage(page: Page) {
     await page.goto('/');
-    await page.getByTestId('topbar-account').click();
+    await openAccount(page);
     const panel = page.getByTestId('home-account-page');
     await panel.getByText('Manage accounts', { exact: true }).click();
     return panel;
@@ -593,7 +593,7 @@ test.describe('worker access', () => {
       const calls = await installSignInFixture(page, { owner: true });
       await page.route('**/api/account/session', route => json(route, { session: identity }));
       await page.goto('/');
-      await page.getByTestId('topbar-account').click();
+      await openAccount(page);
       await expect(page.getByTestId('cloud-account-session')).toContainText(role, { timeout: 3000 });
       // The playback-only Art Owner home omits the maker's status area.
       if (role !== 'Art Owner') await expect(page.getByTestId('home-status')).toContainText(' · ' + role);
