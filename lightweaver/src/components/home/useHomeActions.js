@@ -232,9 +232,10 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
 
   const claimBrowserProjects = async () => {
     const result = await run('claim', library.claimBrowserProjects);
-    if (!result) return;
+    if (!result || result.ok === false) return;
+    const skipped = result.skipped ? ` · ${plural(result.skipped, 'repeat')} skipped` : '';
     const rejected = result.rejected ? ` · ${plural(result.rejected, 'project')} could not be imported` : '';
-    setNotice(`${plural(result.imported, 'browser project')} brought online${rejected}`);
+    setNotice(`${plural(result.imported, 'browser project')} brought online${skipped}${rejected}`);
   };
 
   const importIndividual = async event => {
@@ -245,12 +246,7 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
       setNotice('Project files must be 2 MB or smaller.');
       return;
     }
-    try {
-      const candidate = await readJsonFile(file);
-      await run('import-project', () => library.importProject(candidate), result => `Imported ${result.project.title}.`);
-    } catch {
-      setNotice('That project file could not be read.');
-    }
+    await run('import-project', () => library.importProject(() => readJsonFile(file)), result => `Imported ${result.project.title}.`);
   };
 
   const restoreMaster = async event => {

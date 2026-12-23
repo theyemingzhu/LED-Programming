@@ -224,7 +224,7 @@ export function FindCards({
           )}
           <select className="pm-input" aria-label="Project for the pieces" value={chosenProject} onChange={event => setProjectId(event.target.value)}>
             <option value="">Choose a project</option>
-            {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+            {projects.map(project => <option key={project.id} value={project.id}>{project.label || project.title}</option>)}
           </select>
           {!projects.length && <p className="artworks-hint" role="status">Save a project to the online library first. Each piece plays a project.</p>}
           {plan.problem && <p className="artworks-hint" role="status">{plan.problem}</p>}
@@ -281,7 +281,7 @@ export function AddCardForm({ request, places, artworks, projects, defaultProjec
       <input className="pm-input" aria-label="Piece name" placeholder="Piece name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
       <select className="pm-input" aria-label="Project for this piece" value={chosenProject} onChange={event => setProjectId(event.target.value)}>
         <option value="">Choose a project</option>
-        {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+        {projects.map(project => <option key={project.id} value={project.id}>{project.label || project.title}</option>)}
       </select>
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !ready}>Add</button>

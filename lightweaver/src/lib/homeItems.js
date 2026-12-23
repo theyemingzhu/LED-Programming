@@ -1,6 +1,7 @@
 // One list shape for the Home screen: online projects, projects saved in this
 // browser, and remembered files on this computer all become the same item.
 import { projectSummary, readProjectSummary } from './projectSummary.js';
+import { onlineProjectLabels } from './onlineProjectLabels.js';
 
 function toMs(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
@@ -12,13 +13,14 @@ function hasSvg(project) {
   return typeof project?.layout?.svgText === 'string' && project.layout.svgText.trim().length > 0;
 }
 
-function onlineItem(project, archived) {
+function onlineItem(project, archived, labels) {
   const summary = readProjectSummary(project.summary);
   return {
     key: `online:${project.id}`,
     source: 'online',
     id: String(project.id),
     title: String(project.title || project.name || 'Untitled Project'),
+    label: labels.get(project.id),
     summary,
     updatedAt: toMs(project.updatedAt),
     archived: archived || project.archived === true,
@@ -62,9 +64,10 @@ function fileItem(entry) {
 }
 
 export function buildHomeItems({ onlineProjects = [], archivedProjects = [], browserRecords = [], fileEntries = [] } = {}) {
+  const labels = onlineProjectLabels([...onlineProjects, ...archivedProjects]);
   return [
-    ...onlineProjects.filter(Boolean).map(project => onlineItem(project, false)),
-    ...archivedProjects.filter(Boolean).map(project => onlineItem(project, true)),
+    ...onlineProjects.filter(Boolean).map(project => onlineItem(project, false, labels)),
+    ...archivedProjects.filter(Boolean).map(project => onlineItem(project, true, labels)),
     ...browserRecords.filter(Boolean).map(deviceItem),
     ...fileEntries.filter(Boolean).map(fileItem),
   ];
@@ -84,7 +87,7 @@ export function filterHomeItems(items, {
   return items.filter(item => {
     if (page === 'archived' ? !item.archived : item.archived) return false;
     if (source && item.source !== source) return false;
-    if (needle && !item.title.toLowerCase().includes(needle)) return false;
+    if (needle && !(item.label || item.title).toLowerCase().includes(needle)) return false;
     if (hasArtwork && !item.hasArtwork) return false;
     if (onCard && !(card && String(item.boundCardId || '').toLowerCase() === card)) return false;
     return true;
