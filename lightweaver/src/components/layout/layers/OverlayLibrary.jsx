@@ -84,13 +84,12 @@ export function OverlayLibrary({ placed, suppressClickRef }) {
       <Section title="Your videos" note={clipState.message && (
         <p className="ovm-note" role={clipState.error ? 'alert' : 'status'} data-testid="overlay-clip-message">{clipState.message}</p>
       )}>
-        <div className="ptn-swatches ovm-captioned" role="group" aria-label="Your videos" data-testid="overlay-clips">
-          <span className="ovm-tile">
-            <button type="button" className="ovm-add" data-testid="overlay-clip-add" disabled={clipState.busy}
-                    title="Choose a video or GIF, or drop one here or on the artwork. Its first 20 seconds play."
-                    aria-label="Add a video or GIF" onClick={() => input.current?.click()}>{Icon.add}</button>
-            <span className="ovm-name" aria-hidden="true">{clipState.busy ? 'Reading...' : 'Add video'}</span>
-          </span>
+        <div className={`ptn-swatches ${clips.length ? 'ovm-captioned' : 'ovm-no-clips'}`} role="group" aria-label="Your videos" data-testid="overlay-clips">
+          <button type="button" className="ovm-add" data-testid="overlay-clip-add" disabled={clipState.busy}
+                  title="Choose a video or GIF, or drop one here or on the artwork. Its first 20 seconds play."
+                  aria-label="Add a video or GIF" onClick={() => input.current?.click()}>
+            {Icon.add}<span className="ovm-name">{clipState.busy ? 'Reading...' : clips.length ? 'Add video' : 'Add a video or GIF'}</span>
+          </button>
           {clips.map(swatch => tile(swatch, true))}
         </div>
         <input ref={input} type="file" hidden multiple accept={OVERLAY_MEDIA_ACCEPT} data-testid="overlay-clip-file" aria-label="Videos or GIFs to add"

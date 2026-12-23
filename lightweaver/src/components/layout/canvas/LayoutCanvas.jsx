@@ -35,7 +35,7 @@ import { stripsBoundsCentre } from '../../../lib/mirrorPartners.js';
 import { symmetryEchoes } from '../../../lib/symmetryTurns.js';
 import { requestSymmetryReveal, setSymmetryFocus, useMirrorEchoFocus, usePlacedLookPreview, useSymmetryFocus } from './mirrorEcho.js';
 import { placedLookFrame } from '../../../lib/placedLook.js';
-import { OverlayPickArea, PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
+import { OverlayPickArea, OverlayPictures, PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
 import { createOverlayTrails, mixOverlays, normalizeOverlay } from '../../../lib/overlays.js';
 import { useOverlayCanvas } from './useOverlayCanvas.js';
 import { LIVE_TAKE_ID, ledBounds, takePicture } from '../../../lib/paintTake.js';
@@ -913,9 +913,7 @@ export function LayoutCanvas({
 
             {/* ── Placed look: the picture the lights are looking at, faint ── */}
             {placedActive && <PlacedLookPicture look={placedLook} time={placedTime}/>}
-            {overlayActive && !wallView && overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take').map(overlay => (
-              <PlacedLookPicture key={overlay.id} look={overlay.picture} time={placedTime * (overlay.effects?.slow ?? 1)} effects={overlay.effects || null}/>
-            ))}
+            {overlayActive && !wallView && <OverlayPictures overlays={overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take')} time={placedTime}/>}
             {overlayActive && !wallView && !isEditingGesture && [...overlayCanvas.showing].reverse()
               .filter(overlay => overlay.picture.mode !== 'take' && !overlay.locked)
               .map(overlay => (

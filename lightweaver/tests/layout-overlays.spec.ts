@@ -277,6 +277,7 @@ const fillsOf = (page: any, stripIds: string[]) => page.locator(stripIds.map(id 
   .evaluateAll((nodes: Element[]) => nodes.map(node => node.getAttribute('fill')));
 
 async function dragTo(page: any, from: any, to: any, { alt = false } = {}) {
+  await from.scrollIntoViewIfNeeded(); // the Overlays panel scrolls
   const a = await from.boundingBox();
   const b = await to.boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);

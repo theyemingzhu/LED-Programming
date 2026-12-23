@@ -39,26 +39,43 @@ const turned = look => `translate(${look.frame.x} ${look.frame.y}) rotate(${look
 // are looking at". One repeat as a gradient that repeats: across the frame
 // for a sweep, out from its centre for rings. A loop, a video or a shared tab
 // is drawn as itself. `effects` (an overlay's) recolour it as they do the lights.
-export function PlacedLookPicture({ look, time, effects = null }) {
+const PICTURE_OPACITY = 0.3;
+export function PlacedLookPicture({ look, time, effects = null, strength = 1 }) {
   return isSampledPicture(look)
-    ? <SampledPicture look={look} time={time} effects={effects}/>
-    : <GradientPicture look={look} time={time} effects={effects}/>;
+    ? <SampledPicture look={look} time={time} effects={effects} strength={strength}/>
+    : <GradientPicture look={look} time={time} effects={effects} strength={strength}/>;
+}
+
+// A comp's overlays, drawn together the way they mix on the lights: the top of
+// the list covers the ones under it, by its Amount and blend. The stack is made
+// at full strength and only then drawn faint, so what is hidden never tints it.
+const STACK_BLEND = { add: 'screen', shape: 'multiply' };
+export function OverlayPictures({ overlays, time }) {
+  return (
+    <g opacity={PICTURE_OPACITY} pointerEvents="none" style={{ isolation: 'isolate' }}>
+      {[...overlays].reverse().map(overlay => (
+        <g key={overlay.id} opacity={overlay.amount} style={STACK_BLEND[overlay.blend] ? { mixBlendMode: STACK_BLEND[overlay.blend] } : undefined}>
+          <PlacedLookPicture look={overlay.picture} time={time * (overlay.effects?.slow ?? 1)} effects={overlay.effects || null} strength={1 / PICTURE_OPACITY}/>
+        </g>
+      ))}
+    </g>
+  );
 }
 
 // Ten pictures a second is enough behind the lights, and light on the browser.
 const SAMPLED_FPS = 10;
-function SampledPicture({ look, time, effects }) {
+function SampledPicture({ look, time, effects, strength }) {
   const { halfWidth, halfHeight } = look.frame;
   const at = Math.floor(time * SAMPLED_FPS) / SAMPLED_FPS;
   const href = useMemo(() => overlayPictureUrl(look, { t: at, effects }), [look, at, effects]);
   return (
     <g data-testid="placed-look-picture" data-mode={look.mode} transform={turned(look)} pointerEvents="none">
-      <image href={href} x={-halfWidth} y={-halfHeight} width={halfWidth * 2} height={halfHeight * 2} preserveAspectRatio="none" opacity={0.3}/>
+      <image href={href} x={-halfWidth} y={-halfHeight} width={halfWidth * 2} height={halfHeight * 2} preserveAspectRatio="none" opacity={PICTURE_OPACITY * strength}/>
     </g>
   );
 }
 
-function GradientPicture({ look, time, effects }) {
+function GradientPicture({ look, time, effects, strength }) {
   const id = `lw-placed-look-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const { halfWidth, halfHeight } = look.frame;
   const recolour = colourEffects(effects);
@@ -70,7 +87,7 @@ function GradientPicture({ look, time, effects }) {
     const was = Math.max(...stop.rgb);
     const rgb = lit ? lit.rgb.map(channel => Math.round(peak ? channel * was / peak : 0)) : stop.rgb;
     const level = lit ? (was ? Math.min(1, peak / was) : 0) : stop.level;
-    return <stop key={stop.offset} offset={stop.offset} stopColor={`rgb(${rgb.join(' ')})`} stopOpacity={0.24 * level}/>;
+    return <stop key={stop.offset} offset={stop.offset} stopColor={`rgb(${rgb.join(' ')})`} stopOpacity={0.24 * strength * level}/>;
   });
   return (
     <g data-testid="placed-look-picture" data-mode={look.mode} transform={turned(look)} pointerEvents="none">

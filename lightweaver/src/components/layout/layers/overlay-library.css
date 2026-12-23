@@ -5,7 +5,7 @@
 .dock-panel[data-sized]:not([data-floating]) .ptn[data-tabbed] .ptn-tabpanel > .ovm { flex: 1 1 auto; height: auto; }
 .ovm[data-drop] { outline: 2px dashed var(--accent-hi); outline-offset: -2px; }
 .ovm-head { margin: 0; color: var(--text-lo); font-size: var(--text-caption); font-weight: 600; }
-.ovm-section > .ovm-head { padding: var(--space-2) var(--space-2) var(--space-1); }
+.ovm-section > .ovm-head { padding: var(--space-1) var(--space-2); }
 /* One scrolling list, so a grid inside it is as tall as its tiles. */
 .ptn[data-tabbed] .ovm .ptn-swatches,
 .dock-panel[data-sized]:not([data-floating]) .ovm .ptn-swatches { flex: none; height: auto; min-height: 0; max-height: none; padding-bottom: 0; overflow: visible; border-bottom: 0; }
@@ -15,7 +15,11 @@
 .ptn-swatches.ovm-captioned { --ptn-chip-h: calc(var(--space-1) * 9); grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-1) * 17), 1fr)); row-gap: var(--space-2); }
 .ovm-tile { display: grid; gap: calc(var(--space-1) / 2); min-width: 0; }
 .ovm-name { overflow: hidden; color: var(--text-mid); font-size: var(--text-caption); white-space: nowrap; text-overflow: ellipsis; }
-.ovm-add { display: grid; place-items: center; width: 100%; height: var(--ptn-chip-h); padding: 0; border: 1px dashed var(--border); border-radius: var(--r-sm); background: var(--control-fill); color: var(--text-mid); cursor: pointer; }
+.ovm-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-width: 0; height: var(--ptn-chip-h); padding: 0 var(--space-1); border: 1px dashed var(--border); border-radius: var(--r-sm); background: var(--control-fill); color: var(--text-mid); cursor: pointer; }
+.ovm-add .ovm-name { max-width: 100%; color: inherit; }
+/* No videos yet: one slim line, so the pictures under it have the room. */
+.ptn-swatches.ovm-no-clips { grid-template-columns: 1fr; }
+.ovm-no-clips .ovm-add { flex-direction: row; }
 .ovm-add:hover { background: var(--control-hover); color: var(--text-hi); }
 .ovm-add:focus-visible, .ovm-slot-pick:focus-visible, .ovm-slot-eye:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ovm-add svg, .ovm-slot-eye svg { width: calc(var(--space-1) * 3.5); height: calc(var(--space-1) * 3.5); fill: none; stroke: currentColor; stroke-width: 1.3; }
