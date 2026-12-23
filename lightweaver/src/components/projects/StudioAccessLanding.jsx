@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createCloudLibraryClient } from '../../lib/cloudLibraryClient.js';
-import { startStudioAccessSignIn } from '../../lib/studioAccessLink.js';
+import { readStudioAccessVisit, startStudioAccessSignIn } from '../../lib/studioAccessLink.js';
 import { announceAccountChange } from '../../lib/studioAccountEvents.js';
 import { readStudioPasswordlessMethods } from '../../lib/studioPasswordlessClient.js';
 import { GoogleMark } from './PasswordlessSignIn.jsx';
@@ -50,6 +50,26 @@ async function checkLink(visit) {
 }
 
 export function StudioAccessLanding({ visit }) {
+  const [arrival, setArrival] = useState({ visit, index: 0 });
+  const currentVisit = useRef(visit);
+  useEffect(() => {
+    // Pasting a complete link into an open invitation can change just the
+    // fragment. Scrub it again and discard the previous offer and account.
+    const followLink = () => {
+      if (!window.location.hash) return;
+      const next = readStudioAccessVisit();
+      if (!next) return;
+      currentVisit.current = next;
+      setArrival(previous => ({ visit: next, index: previous.index + 1 }));
+    };
+    window.addEventListener('hashchange', followLink);
+    followLink();
+    return () => window.removeEventListener('hashchange', followLink);
+  }, []);
+  return <Invitation key={arrival.index} visit={arrival.visit} currentVisit={currentVisit} />;
+}
+
+function Invitation({ visit, currentVisit }) {
   const [state, setState] = useState({ step: 'checking' });
   const [check, setCheck] = useState(0);
   const submitted = useRef(false);
@@ -65,7 +85,7 @@ export function StudioAccessLanding({ visit }) {
   }, [visit, check]);
 
   const accept = async () => {
-    if (submitted.current || state.step !== 'confirm') return;
+    if (currentVisit.current !== visit || submitted.current || state.step !== 'confirm') return;
     submitted.current = true;
     setState({ step: 'accepting' });
     try {
@@ -74,6 +94,7 @@ export function StudioAccessLanding({ visit }) {
       // A new selection in another tab can win while acceptance is in flight.
       // Do not open the library until this browser has the granted role.
       const active = session && await state.client.getAccountSession().catch(() => null);
+      if (currentVisit.current !== visit) return;
       if (active?.username && active.username === session.username && active.role === 'worker'
         && active.studioAdmin === true && !active.mustChangePassword) openStudio();
       else setState({ step: 'accepted', email: state.email });
@@ -102,7 +123,7 @@ export function StudioAccessLanding({ visit }) {
             {state.again && <p role="alert">Google couldn’t confirm your account. Try signing in again.</p>}
             {state.storage && <p role="alert">Open this link in a browser that allows site data so you can return from Google.</p>}
             <button type="button" className="btn studio-sign-in-google" onClick={() => {
-              if (!startStudioAccessSignIn(visit.token)) setState({ ...state, storage: true });
+              if (currentVisit.current === visit && !startStudioAccessSignIn(visit.token)) setState({ ...state, storage: true });
             }}><GoogleMark />Continue with Google</button>
           </>
         )}

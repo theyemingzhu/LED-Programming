@@ -192,9 +192,14 @@ test('one-use Studio Admin link grants only the confirmed recipient access and t
       });
     }
     await page.screenshot({ path: info.outputPath('admin-created.png') });
-    const workerEvents = await serve(worker, route);
+    // A message preview can lose the fragment. Opening the complete link
+    // in the same tab must check it and remove the key from the address.
+    const workerEvents = await serve(worker, link.search);
+    await expect(worker.getByRole('alert')).toContainText('whole link');
+    expect(workerEvents.some(e => e.includes('/access-link/'))).toBe(false);
+    await worker.goto(new URL(worker.url()).origin + '/' + route);
     await expect(button(worker, 'Continue with Google')).toBeInViewport();
-    expect(new URL(worker.url()).hash).toBe('');
+    expect(new URL(worker.url()).hash === '').toBe(true);
     expect(workerEvents.filter(e => /library|\/accept /.test(e))).toEqual([]);
     await worker.screenshot({ path: info.outputPath('admin-invite.png') });
     await google(worker, applicant);
@@ -242,11 +247,18 @@ test('one-use Studio Admin link grants only the confirmed recipient access and t
     const unused = new URL(await page.evaluate(() => (window as any).__copied));
     expect(unused.hash === link.hash).toBe(false);
     await page.screenshot({ path: info.outputPath('admin-manage-phone.png') });
+    // The previous refusal and a cancelled invitation have the same text.
+    // Prove this tab actually checked the replacement before turning it off.
+    await other.goto(new URL(other.url()).origin + '/' + unused.search + unused.hash);
+    await expect(button(other, 'Continue with Google')).toBeVisible();
+    expect(new URL(other.url()).hash === '').toBe(true);
     await button(page, 'Turn off link').click();
     await expect(panel.getByText('Link turned off.')).toBeVisible();
-    await other.goto(new URL(other.url()).origin + '/' + unused.search + unused.hash);
+    await google(other, buyer);
     await expect(other.getByRole('alert')).toContainText('turned off');
     await expect(button(other, 'Continue with Google')).toHaveCount(0);
+    await expect(second).toHaveCount(0);
+    expect(otherEvents.filter(e => e.includes('/accept '))).toHaveLength(1);
     expect(events.filter(e => e === 'POST /api/library/access-links 201')).toHaveLength(2);
     expect([...events, ...workerEvents, ...otherEvents].filter(e => / 5\d\d$/.test(e))).toEqual([]);
   } finally {
