@@ -113,19 +113,21 @@ function paintLeds(ctx, spots, frame, unit, ring, off) {
   for (const { x, y, stripId, index, covered } of spots) {
     const colour = frame?.get(stripId)?.leds?.[index];
     const circle = radius => { ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); };
-    if (covered || !colour || ledIntensity(colour) <= DARK) {
-      ctx.strokeStyle = off;
-      ctx.lineWidth = unit;
-      circle(LED_PX * 0.9 * unit);
-      ctx.stroke();
-      continue;
-    }
+    ctx.strokeStyle = off;
+    ctx.lineWidth = unit;
+    circle(LED_PX * 0.9 * unit);
+    ctx.stroke();
+    const level = covered || !colour ? 0 : ledIntensity(colour);
+    if (!level) continue;
+    // The point fades in over the ring, so an LED passing through dark never pops.
+    ctx.globalAlpha = Math.sqrt(level);
     const { r, g, b } = ledRgb(colour);
-    const hot = channel => Math.round(channel + (255 - channel) * 0.6);
+    const hot = channel => Math.round(channel + (255 - channel) * 0.6 * level);
     const dot = (radius, fill) => { ctx.fillStyle = fill; circle(radius); ctx.fill(); };
     dot(LED_PX * 1.35 * unit, ring);
     dot(LED_PX * unit, `rgb(${r} ${g} ${b})`);
     dot(LED_PX * 0.55 * unit, `rgb(${hot(r)} ${hot(g)} ${hot(b)})`);
+    ctx.globalAlpha = 1;
   }
 }
 

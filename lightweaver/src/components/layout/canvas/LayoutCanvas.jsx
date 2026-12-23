@@ -7,7 +7,6 @@ import { isTwin, physicalStrips, withTwinFrames } from '../../../lib/stripTwins.
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
 import { DOT_REACH, stripDotAt, stripOuterEnd } from '../../../lib/stripDots.js';
 import {
-  rgbCss,
   pointsAttr,
   parsedVb,
   svgPt,
@@ -16,6 +15,7 @@ import { reflectionEditorPoints } from '../../../lib/reflectionEdit.js';
 import {
   activeLedCoreAlpha,
   ledCssColor,
+  ledLight,
   restingLedAlpha,
 } from '../../../lib/previewVisuals.js';
 import { LightCone, OmniHalo } from '../shared/InspectorPrimitives.jsx';
@@ -48,7 +48,7 @@ import { useCompsView } from '../comps/compsGridStore.js';
 import { pieceShape } from '../../../lib/pieceShape.js';
 import { FlowOverlay, useFlowCanvas } from './FlowOverlay.jsx';
 import { SvgJumperLines, SvgWirePorts } from './SvgLayerWiringOverlay.jsx';
-import { LedStyleStrip, readLedStyle } from './LedStyles.jsx';
+import { LedStyleStrip, piecePitch, readLedStyle } from './LedStyles.jsx';
 import { AddStripReadout } from './AddStripTray.jsx';
 import './symmetry-offer.css';
 import './canvas-polish.css';
@@ -74,6 +74,8 @@ function ledPickRadius(pixels, i, reach, floor) {
   return Math.min(reach, Math.max(floor, gap / 2));
 }
 
+// The line of a strip whose lights are all dark.
+const DARK_LINE = 'var(--border)';
 const PLACED_DARK_LED = 'oklch(46% 0.008 75)';
 
 // How long the run along a strip stays mounted after a pattern lands on it.
@@ -300,6 +302,7 @@ export function LayoutCanvas({
   } = wire;
   // A trial switch between three ways of drawing the pixels (LedStyles.jsx).
   const [ledStyle] = useState(readLedStyle);
+  const ledSpacing = useMemo(() => piecePitch(strips.filter(strip => !hidden[strip.id])), [strips, hidden]);
   function restingColor(stripId, ledIndex) {
     if (stripTints instanceof Map && stripTints.has(stripId)) return stripTints.get(stripId);
     const routes = gpioColors.stripColors.get(stripId);
@@ -935,7 +938,8 @@ export function LayoutCanvas({
               <g filter="url(#lw-light-wash)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-wash">
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
-                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} opacity={Math.min(1, 0.11 * ledGlow)}/>;
+                  const light = ledLight(stripFrame?.leds?.[i] || stripFrame) || { color: s.color, level: 1 };
+                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={light.color} opacity={Math.min(1, 0.11 * ledGlow) * light.level}/>;
                 }))}
               </g>
             )}
@@ -943,9 +947,10 @@ export function LayoutCanvas({
               <g filter={directedGlow ? undefined : 'url(#lw-light-glow)'} style={{ mixBlendMode: 'screen', pointerEvents: 'none' }}>
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
-                  const lightColor = rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color);
+                  // A dark LED throws no light; it never falls back to the strip's own colour.
+                  const { color: lightColor, level } = ledLight(stripFrame?.leds?.[i] || stripFrame) || { color: s.color, level: 1 };
                   const reach = lightPx * (effectiveGlowMode === 'inward' ? 24 : effectiveGlowMode === 'outward' ? 50 : 38);
-                  const intensity = Math.min(1, (s.id === selStripId ? 0.42 : 0.28) * ledGlow);
+                  const intensity = Math.min(1, (s.id === selStripId ? 0.42 : 0.28) * ledGlow) * level;
                   if (directedGlow) {
                     const isOmni = s.emit === 'omni';
                     const tangentAngle = Math.atan2(pt.ty || 0, pt.tx || 1) * 180 / Math.PI + 90;
@@ -959,7 +964,7 @@ export function LayoutCanvas({
                             cx={pt.x} cy={pt.y}
                             r={lightPx * 13}
                             fill={lightColor}
-                            opacity={Math.min(1, 0.2 * ledGlow)}/>
+                            opacity={Math.min(1, 0.2 * ledGlow) * level}/>
                   );
                 }))}
               </g>
@@ -993,7 +998,10 @@ export function LayoutCanvas({
               const isHid = !!hidden[s.id];
               const isMoving = movingStripIds.includes(s.id);
               const stripFrame = layoutPatternFrame.get(s.id);
-              const stripColor = effectiveShowLight ? rgbCss(stripFrame, s.color) : schematicColors.get(s.id);
+              // Lit, the line follows its strip's light down to a dark line, never back to the strip's own colour.
+              const stripLight = effectiveShowLight ? ledLight(stripFrame) : null;
+              const stripColor = stripLight ? `color-mix(in srgb, ${stripLight.color} ${Math.round(stripLight.level * 100)}%, ${DARK_LINE})`
+                : effectiveShowLight ? s.color : schematicColors.get(s.id);
               // Identity colors keep adjacent physical sections distinguishable
               // even when their LED dots are too small to resolve.
               // The symmetry view uses the side tint for its flow labels and rails.
@@ -1334,14 +1342,10 @@ export function LayoutCanvas({
             ))}
 
             {ledStyle && showLedDots && !wallView && strips.filter(s => !hidden[s.id]).map(s => (
-              <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} scale={annotationScale}
+              <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} piece={ledSpacing} scale={annotationScale}
                              tint={restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
                              stripId={s.id} marker={wiringMarker?.get(s.id) || null} numbers={wireMarks}
-                             colours={s.pixels.map((_, i) => {
-                               if (!effectiveShowLight) return null;
-                               const css = ledCssColor(layoutPatternFrame.get(s.id)?.leds?.[i], '');
-                               return css || null;
-                             })}/>
+                             lights={s.pixels.map((_, i) => (effectiveShowLight ? ledLight(layoutPatternFrame.get(s.id)?.leds?.[i]) : null))}/>
             ))}
 
             {kaleidoscopeEditor && !isEditingGesture && (() => {

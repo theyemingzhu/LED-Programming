@@ -342,3 +342,41 @@ test('Wall view is a switch in View: it keeps the strips selectable and turning 
   await expect(page.getByTestId('layout-wall-view')).toHaveCount(0);
   await expect(page.locator('[data-strip-chips]').first()).toBeAttached();
 });
+
+test('every LED is one size whatever its strip or brightness, and a fading LED never gains or loses parts', async ({ page }) => {
+  await openFence(page);
+  // One strip of eight has half the LEDs, so they sit twice as far apart; Ripple fades every LED through dark.
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    const strip = project.layout.strips[0];
+    strip.pixelCount = 10;
+    strip.pixels = strip.pixels.filter((_: any, i: number) => i % 2 === 0);
+    project.layout.wiring.runs[0].source.to = 9;
+    project.layout.groupings.groupings[0].layers.forEach((layer: any) => { layer.look = { swatchId: 'ripple' }; });
+    const text = JSON.stringify(project);
+    localStorage.setItem('lw_autosave_v3', text);
+    localStorage.setItem('lw_autosave_v3_backup', text);
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.locator('[data-strip-chips="strip-1"] > g')).toHaveCount(10);
+  await page.getByTestId('layout-light').click();
+  await expect(page.locator('[data-strip-chips="strip-1"] > g > g[opacity]')).toHaveCount(10);
+
+  const seen = await page.evaluate(async () => {
+    const sizes = new Set<string>(); const parts = new Set<number>(); const strengths = new Set<string>();
+    for (let frame = 0; frame < 60; frame += 1) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      document.querySelectorAll('[data-strip-chips] > g').forEach(led => {
+        parts.add(led.querySelectorAll('*').length);
+        strengths.add(led.querySelector(':scope > g')?.getAttribute('opacity') || '');
+        led.querySelectorAll('rect').forEach(rect => sizes.add(Number(rect.getAttribute('width')).toFixed(3)));
+      });
+    }
+    return { sizes: [...sizes], parts: [...parts], strengths: strengths.size };
+  });
+  expect(seen.strengths).toBeGreaterThan(5);
+  expect(seen.sizes).toHaveLength(1);
+  expect(seen.parts).toHaveLength(1);
+});
