@@ -7,6 +7,7 @@ import { type Page } from '@playwright/test';
 import { LibraryFixture } from './harness/libraryFixture';
 import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
+import { openAccount } from './harness/canvasView';
 
 const PLATE = 'AR-ABCD2345';
 
@@ -70,7 +71,7 @@ test('a new visitor can edit and open Account on HTTPS without looking for a loc
   await page.getByTestId('front-door-studio').click();
   await page.getByRole('button', { name: 'Start a layout' }).click();
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   await expect(page.getByTestId('home-account-page')).toBeVisible();
   // Let a disconnected status poll and a visibility change both run.
   await page.clock.fastForward(5000);
@@ -143,7 +144,7 @@ for (const from of ['welcome', 'editor']) {
     const editor = from === 'editor';
     await strangerAt(page, editor ? '#screen=layout' : '');
     if (editor) {
-      await page.getByTestId('topbar-account').click();
+      await openAccount(page);
       await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_autosave_v3'))).toBeTruthy();
     }
     const signIn = page.getByTestId(editor ? 'home-account-page' : 'front-door');
@@ -436,7 +437,7 @@ test('opening saved work respects Google-only access and stays separate from the
   await expect(projects.getByRole('textbox', { name: 'Email address' })).toHaveCount(0);
   await projects.getByRole('button', { name: 'Close Projects' }).click();
   await expect(projects).toBeHidden();
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   await expect(projects.getByRole('heading', { name: 'Recent', exact: true })).toBeVisible();
   await expect(projects.getByTestId('projects-current')).toBeVisible();
   await expect(projects.getByRole('button', { name: 'Close Projects' })).toBeFocused();
@@ -458,7 +459,7 @@ for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 650 });
     const fixture = await strangerAt(page, '', { email: true });
     await page.getByTestId('front-door-studio').click();
-    await page.getByTestId('topbar-projects').click();
+    await page.getByTestId('topbar-brand').click();
     const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
     await expect(projects.getByRole('search')).toHaveCount(0);
     await expect(projects.getByRole('button', { name: 'Close Projects' })).toBeFocused();
@@ -492,7 +493,7 @@ test('guest project pages fit without sideways scrolling and remain reachable af
   await page.setViewportSize({ width: 320, height: 650 });
   const fixture = await strangerAt(page, '', { email: true });
   await page.getByTestId('front-door-studio').click();
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
   const nav = projects.getByRole('navigation', { name: 'Project libraries' });
   const more = nav.getByRole('combobox', { name: 'More project pages' });
@@ -530,7 +531,7 @@ test('guest project stays usable when sign-in options are offline, then offers t
   await page.route('**/api/account/methods', route => offline ? route.abort('internetdisconnected') : route.fallback());
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('front-door-studio').click();
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
   await expect(projects.getByRole('button', { name: 'Close Projects' })).toBeFocused();
   await expect(projects.getByRole('search')).toHaveCount(0);
@@ -550,7 +551,7 @@ test('guest project stays usable when sign-in options are offline, then offers t
 test('guest project filters return with the first browser save and survive an empty result', async ({ page }) => {
   const fixture = await strangerAt(page, '', { email: true });
   await page.getByTestId('front-door-studio').click();
-  const menu = page.getByTestId('topbar-projects');
+  const menu = page.getByTestId('topbar-brand');
   await menu.click();
   const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
   await expect(projects.getByRole('search')).toHaveCount(0);

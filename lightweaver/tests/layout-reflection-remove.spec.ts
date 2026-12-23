@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { zoomIn } from './harness/canvasView';
 
 const savedPoints = (page: any) => page.evaluate(() => {
   const strip = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.layout?.strips?.[0];
@@ -69,7 +70,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await page.screenshot({ path: testInfo.outputPath('one-point-after-reload.png') });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     // At phone fit-to-piece zoom the neighboring LED hit areas overlap. Zoom in to pick one light.
-    if (viewport.width < 600) for (let step = 0; step < 8; step++) await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    if (viewport.width < 600) for (let step = 0; step < 8; step++) await zoomIn(page);
     await page.getByRole('button', { name: 'Pick starting reflection point on canvas', exact: true }).click();
     await page.getByTestId('strip-led-strip-1-22').click();
     await expect.poll(() => savedPoints(page)).toEqual([22]);

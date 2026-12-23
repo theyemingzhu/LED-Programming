@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { toggleSpecs } from './harness/canvasView';
 // The LED map export that used to live only in the Mapper: Layout's Specs
 // panel downloads it for WLED, coordinate mappers, FastLED and spreadsheets.
 test('Layout Specs downloads the LED map in all four formats', async ({ page }) => {
   await page.goto('/#screen=layout');
   await page.getByRole('button', { name: 'Create Line' }).click();
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   const panel = page.getByTestId('led-map-export');
   await panel.locator('summary').click();
   await expect(page.getByTestId('led-map-order')).toContainText('LEDs');
@@ -46,13 +47,3 @@ test('Layout Import opens a Mapper save file as artwork and strips', async ({ pa
   })).toEqual([6, true]);
 });
 
-test('Preview offers Facing and Coverage', async ({ page }) => {
-  await page.goto('/#screen=layout');
-  await page.getByRole('button', { name: 'Create Line' }).click();
-  const coverage = page.getByTestId('layout-preview-coverage');
-  if (!(await coverage.isVisible())) await page.locator('.la-preview-trigger').click();
-  await coverage.click();
-  await expect(coverage).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('layout-preview-facing').click();
-  await expect(page.getByTestId('layout-preview-facing')).toHaveAttribute('aria-pressed', 'true');
-});

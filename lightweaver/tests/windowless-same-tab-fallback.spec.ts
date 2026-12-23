@@ -229,10 +229,10 @@ test('the exact card is verified before consent and its installed project is sep
 
   await open.click();
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
   simulated.allowConsent();
   await open.click();
-  await expect(page.getByTestId('topbar-projects')).toBeVisible();
+  await expect(page.getByTestId('topbar-brand')).toBeVisible();
   expect(simulated.writes()).toHaveLength(2);
   expect(simulated.writes().at(-1)).toMatchObject({
     path: '/api/exact/v1/owner/capability', cardId, bootId, observedHead: envelope.contentHash,
@@ -270,7 +270,7 @@ test('a restart during the project read keeps editing closed and preserves the o
     gate.release();
   }
   await expect(page.getByRole('button', { name: 'Recheck card' })).toBeVisible();
-  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
   expect(simulated.writes().map(request => request.path)).toEqual(['/api/exact/v1/owner/capability']);
   await page.getByRole('link', { name: 'Return to online Studio' }).click();
   await expect(page.getByTestId('project-name-edit')).toHaveText(draft);
@@ -347,10 +347,10 @@ for (const contradictory of [false, true]) {
     await open.click();
     if (contradictory) {
       await expect(page.getByRole('alert')).toBeVisible();
-      await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+      await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
       await page.getByRole('link', { name: 'Return to online Studio' }).click();
     } else {
-      await expect(page.getByTestId('topbar-projects')).toBeVisible();
+      await expect(page.getByTestId('topbar-brand')).toBeVisible();
       await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
       await expect(page.getByTestId('project-name-edit')).toHaveText('Untitled Project');
       await page.getByRole('button', { name: 'Return to online Studio' }).click();
@@ -366,7 +366,7 @@ test('a refused card save keeps the card draft and the online draft separately r
   simulated.allowConsent();
   await (await requestFallback(page)).click();
   await page.getByRole('button', { name: 'Open card project' }).click();
-  await expect(page.getByTestId('topbar-projects')).toBeVisible();
+  await expect(page.getByTestId('topbar-brand')).toBeVisible();
   await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
   await rename(page, 'Unsaved edit on the card');
   await page.getByRole('button', { name: 'Return to online Studio' }).click();

@@ -194,7 +194,7 @@ test('"Open installed project" explicitly opens the card copy when another proje
     layout: { svgText: null },
   });
   await expectInstalledHome(page);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-association')).toContainText('Card copy (partial');
   await page.getByRole('button', { name: 'Open My other piece', exact: true }).click();
   await expect.poll(async () => (await draft()).id).toBe('my-other-piece');

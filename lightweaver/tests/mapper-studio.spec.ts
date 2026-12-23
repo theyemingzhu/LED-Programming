@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 // The Mapper screen was retired on 15 Dec 2026. Its useful parts live in
-// Layout (LED map export, Faces, Facing and Coverage, opening Mapper saves:
+// Layout (LED map export, Faces, Facing, opening Mapper saves:
 // tests/layout-mapper-tools.spec.ts). An old link still lands somewhere useful.
 test('the old Mapper address opens Layout without contacting a card', async ({ page }) => {
   const writes: string[] = [];

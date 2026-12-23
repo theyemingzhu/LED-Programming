@@ -1,5 +1,6 @@
 import { test, expect } from './studioTest';
 import { createDefaultProject } from '../src/lib/projectModel.js';
+import { toggleSpecs } from './harness/canvasView';
 
 test('the 9/27 control, Layout identity, and narrow Projects refinements stay usable', async ({ page }) => {
   const longProjectName = 'Moonlit mandala installation with the northern canopy and outer ring';
@@ -23,7 +24,7 @@ test('the 9/27 control, Layout identity, and narrow Projects refinements stay us
   }, project);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   const projectRow = dialog.getByTestId('browser-project-row');
   const projectName = projectRow.locator('.proj-card-name');
@@ -54,7 +55,7 @@ test('the 9/27 control, Layout identity, and narrow Projects refinements stay us
   await expect(page.getByTestId('projects-panel')).toHaveCount(0);
 
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   const tools = page.getByTestId('advanced-installation-tools');
   if (!await tools.evaluate((element: HTMLDetailsElement) => element.open)) {
     await tools.locator(':scope > summary').click();

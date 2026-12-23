@@ -146,7 +146,8 @@ async function google(page: Page, email: string) {
 }
 async function account(page: Page, name: string) {
   await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Account: ' + name);
-  await page.getByTestId('topbar-account').click();
+  // Signing in lands on Home, over the top bar, so the account page is one press away in its list.
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Account', exact: true }).click();
   const panel = page.getByTestId('home-account-page');
   await expect(panel).toBeVisible();
   return panel;
@@ -231,7 +232,7 @@ test('a worker applies in a second browser, the Owner approves, and switching ac
     await expect(customer.getByTestId('your-pieces-row')).toHaveCount(1);
     await expect(customer.getByTestId('your-pieces-row')).toContainText('Garden');
     await expect(customer.getByTestId('your-pieces-row')).toContainText('Version 1');
-    await expect(customer.getByTestId('topbar-projects')).toHaveCount(0);
+    await expect(customer.getByTestId('menu-button')).toHaveCount(0);
     await customer.screenshot({ path: info.outputPath('04-buyer.png') });
     await customerRow.getByLabel(/^Project for /).selectOption({ label: 'Garden' });
     await customerRow.getByRole('button', { name: 'Assign', exact: true }).click();

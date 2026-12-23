@@ -101,10 +101,9 @@ test('two sides in one click from the offer, drawn and listed by side, and Undo 
   await expect(offer).toContainText('This piece has two matching sides.');
   await expect(offer).toContainText('the right side plays whatever the left side plays');
   await expect(offer).toContainText('Centre ring keeps its own pattern.');
-  // Mirroring stays secondary so Save to card remains the sole filled primary.
+  // Mirroring stays secondary: only Save to card may be filled, and with no card it is quiet too.
   await expect(offer.getByTestId('symmetry-offer-mirror')).not.toHaveClass(/primary/);
   const install = page.getByTestId('layout-check-and-install');
-  await expect(install).toHaveClass(/primary/);
   await expect(install).toBeVisible();
   await page.getByTestId('symmetry-offer-mirror').focus();
   await page.keyboard.press('Enter');
@@ -301,7 +300,8 @@ test('the sides fit a 300px desktop inspector and a 390px phone', async ({ page 
       { name: 'Left bottom outer wing', d: 'M 270 230 L 150 320' },
     ]);
     await expect(page.getByTestId('symmetry-offer-mirror')).not.toHaveClass(/primary/);
-    await expect(page.getByTestId('layout-check-and-install')).toHaveClass(/primary/);
+    // With no card there is nothing to send, so Save to card is quiet on a desktop too.
+    await expect(page.getByTestId('layout-check-and-install')).toBeVisible();
     const mirrorHeight = await page.getByTestId('symmetry-offer-mirror').evaluate(el => el.getBoundingClientRect().height);
     if (label === 'phone') expect(mirrorHeight).toBeGreaterThanOrEqual(MIN_TAP);
     await page.screenshot({ path: `test-results/layout-symmetry-offer-${label}.png` });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { insertStripAfter } from '../../../lib/groupings.js';
 import { rangeFillProps } from '../../../lib/rangeFill.js';
 import { LED_COUNT_MAX } from '../../../lib/controlScale.js';
+import { stripFacingAngle } from '../../../lib/stripFacing.js';
 import { EmptyHint } from './EmptyHint.jsx';
 import { DensitySelect } from './LayerOptions.jsx';
 import './strip-advanced.css';
@@ -36,8 +37,8 @@ export const Icon = {
 };
 
 // Which way a strip's light points, in degrees clockwise from up (0 = up,
-// 90 = right), or all around. The light preview draws a cone that way when
-// Facing is on in Preview, and the Build summary lists the angle for mounting.
+// 90 = right), or all around. Aimed here once it stays aimed: the light preview
+// draws it that way and the Build summary lists the angle for mounting.
 export function normalizeFacingAngle(value) {
   const number = Math.round(Number(value));
   if (!Number.isFinite(number)) return null;
@@ -262,7 +263,7 @@ export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0,
         {(divideInfo.reason || divideAtReason) && <p className="sadv-note" data-testid="sadv-divide-reason">{divideInfo.reason || divideAtReason}</p>}
 
         {actions.setFacing && (() => {
-          const omni = strip.emit === 'omni';
+          const omni = stripFacingAngle(strip) === null;
           const angle = Number.isFinite(Number(strip.angle)) ? Number(strip.angle) : 0;
           return (
             <div className="sadv-row" data-testid="sadv-facing">
@@ -271,13 +272,13 @@ export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0,
                 <button type="button" className="lyr-icon sadv-icon" data-testid="sadv-facing-omni" aria-pressed={omni}
                         aria-label={omni ? 'Light shines all around. Click to point it one way.' : 'Light points one way. Click to make it shine all around.'}
                         title={omni ? 'Shines all around' : 'Points one way'}
-                        onClick={() => run(actions.setFacing(strip.id, { emit: omni ? 'dir' : 'omni' }))}>
+                        onClick={() => run(actions.setFacing(strip.id, omni ? { emit: 'dir', angle, facingSet: true } : { emit: 'omni' }))}>
                   {omni ? Icon.omni : <span className="sadv-facing-arrow" style={{ transform: `rotate(${angle}deg)` }}>{Icon.facing}</span>}
                 </button>
                 <NumberField value={angle} step="1" min="-180" max="180" id="sadv-facing-input" testId="sadv-facing-angle" label="Direction in degrees, 0 is up, 90 is right"
-                             disabled={omni} onCommit={degrees => {
+                             onCommit={degrees => {
                                const next = normalizeFacingAngle(degrees);
-                               if (next !== null) run(actions.setFacing(strip.id, { angle: next }));
+                               if (next !== null) run(actions.setFacing(strip.id, { emit: 'dir', angle: next, facingSet: true }));
                              }}/>
                 <span className="sadv-unit">°</span>
               </span>
