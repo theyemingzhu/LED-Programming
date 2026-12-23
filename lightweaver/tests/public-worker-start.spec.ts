@@ -79,7 +79,15 @@ for (const viewport of [
       await press('Start a layout');
       await expect(page).toHaveURL(/#screen=layout/);
       const layoutStart = page.getByTestId('layout-primitive-picker');
-      await expect(layoutStart.getByRole('button', { name: 'Import SVG' })).toBeVisible();
+      const importButton = page.getByRole('button', { name: 'Import SVG', exact: true });
+      if (phone) {
+        await expect(importButton).toHaveCount(1);
+        await expect(importButton).toBeInViewport();
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), importButton.tap()]);
+        await chooser.setFiles([]);
+      } else {
+        await expect(layoutStart.getByRole('button', { name: 'Import SVG' })).toBeVisible();
+      }
       await expect(layoutStart).toContainText('Enter the real LED count');
 
       await page.getByRole('button', { name: 'Card', exact: true }).click();

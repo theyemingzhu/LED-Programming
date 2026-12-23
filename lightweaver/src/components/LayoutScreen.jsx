@@ -1499,6 +1499,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           <div className={`la-inspector-main${shapesOpen && !state.starterLayoutActive ? ' is-choosing-shape' : ''}`} hidden={specsOpen || showLayers}>
             <DrawModePanel state={state}
                          installerSetup={installerSetup}
+                         showStarterImport={toolStrip || installerSetup}
                          legacyInspector={legacyDefault}
                          selectionInPanel={selectionInPanel}
                          addChooserOpen={shapesOpen}
