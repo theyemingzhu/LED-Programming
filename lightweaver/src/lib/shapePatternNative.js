@@ -120,7 +120,7 @@ export function normalizeShapeNativeRecipe(value) {
   }
   const palette = Array.isArray(value.palette) ? value.palette : [];
   if (palette.length < SHAPE_RECIPE_MIN_PALETTE || palette.length > SHAPE_RECIPE_MAX_PALETTE
-    || !palette.every(color => /^#[0-9a-fA-F]{6}$/.test(String(color)))) fail('needs 2 to 8 #rrggbb colours.');
+    || !palette.every(color => /^#[0-9a-fA-F]{6}$/.test(String(color)))) fail('needs 2 to 8 #rrggbb colors.');
   return {
     version: SHAPE_RECIPE_VERSION, kind: 'shape', id, shape: shape.name,
     ...(value.params !== undefined ? { params } : {}),

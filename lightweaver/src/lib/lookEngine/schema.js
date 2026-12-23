@@ -40,7 +40,7 @@ export function normalizeSource(raw, warnings = [], where = 'area', hasPattern =
   const input = isObject(raw) ? raw : {};
   if (input.kind === 'pattern' && typeof input.id === 'string' && input.id) {
     if (!hasPattern || hasPattern(input.id)) return { ...input, kind: 'pattern', id: input.id };
-    warnings.push(`${where}: unknown pattern "${input.id}", using the look's colours instead.`);
+    warnings.push(`${where}: unknown pattern "${input.id}", using the look's colors instead.`);
     return { kind: 'journey', wantedPattern: input.id };
   }
   const { id, ...rest } = input;

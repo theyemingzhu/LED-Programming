@@ -87,7 +87,7 @@ test('static colour within a tolerance', () => {
   const px = new Uint8Array(TOTAL * 3);
   for (let i = 10; i < 12; i += 1) px.set([100, 100, 100], i * 3);
   assert.equal(checkStaticColours(px, config.zones, { rest: [110, 95, 100] }).ok, true);
-  assert.match(checkStaticColours(px, config.zones, { rest: [200, 100, 100] }).problem, /Rest shows the wrong colour/);
+  assert.match(checkStaticColours(px, config.zones, { rest: [200, 100, 100] }).problem, /Rest shows the wrong color/);
 });
 
 test('the wall check says one sentence, and what is wrong when it is', async () => {

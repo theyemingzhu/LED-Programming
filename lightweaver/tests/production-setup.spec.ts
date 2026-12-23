@@ -815,10 +815,10 @@ test('HTTPS ProductionScreen commissions a blank card through bridge, human ligh
   await expect(page.getByRole('button', { name: /Needs project/ })).not.toHaveClass(/connected/);
   await page.getByRole('button', { name: 'Load verified artwork' }).click();
   await page.getByRole('button', { name: 'Verify card read-back' }).click();
-  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs — this is not a pass.')).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs. This is not a pass.')).toBeVisible({ timeout: 12_000 });
   await page.getByRole('button', { name: 'Yes, this boundary is correct' }).click();
   await page.getByRole('tab', { name: /Inner ring/ }).click();
-  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs — this is not a pass.')).toBeVisible();
+  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs. This is not a pass.')).toBeVisible();
   await page.getByRole('button', { name: 'Yes, this boundary is correct' }).click();
   await page.getByRole('button', { name: 'Continue to pass record' }).click();
   await page.getByLabel('Worker initials or ID').fill('AR');
@@ -1467,7 +1467,7 @@ test('reload during a temporary correction waits through rollback reboot before 
   await page.evaluate(() => localStorage.removeItem('lw_test_physical_frame'));
 
   await page.reload();
-  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs — this is not a pass.')).toBeVisible();
+  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs. This is not a pass.')).toBeVisible();
   expect(await page.evaluate(() => ({ rollback: localStorage.getItem('lw_test_rollback_count'), candidate: localStorage.getItem('lw_test_candidate') }))).toEqual({ rollback: '1', candidate: null });
   const frame = JSON.parse(await page.evaluate(() => localStorage.getItem('lw_test_physical_frame') || '[]'));
   expect(frame).toHaveLength(8);

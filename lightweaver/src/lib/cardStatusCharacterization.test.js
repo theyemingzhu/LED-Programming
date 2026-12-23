@@ -50,7 +50,7 @@ const ROWS = [
   ['bridge reconnecting', { link: { state: 'reconnecting-bridge' } },
     { state: 'reconnecting', label: 'Card stopped responding', setupTaskId: 'reconnect-card' }],
   ['revalidating after card restart', { link: { state: 'revalidating', reason: 'card-restarted' } },
-    { state: 'verifying', label: 'Card restarted — verifying', setupTaskId: 'reconnect-card' }],
+    { state: 'verifying', label: 'Card restarted, verifying', setupTaskId: 'reconnect-card' }],
   // Re-checking a card that did not restart must not say it restarted.
   ['revalidating for stability', { link: { state: 'revalidating' } },
     { state: 'verifying', label: 'Checking card', setupTaskId: 'reconnect-card' }],

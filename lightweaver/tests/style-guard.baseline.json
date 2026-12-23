@@ -1,9 +1,9 @@
 {
   "master": "src/v3/v3-styles.css",
   "totals": {
-    "colors": 826,
-    "sizes": 1285,
-    "fonts": 150
+    "colors": 780,
+    "sizes": 1164,
+    "fonts": 123
   },
   "files": {
     "card.html": {
@@ -17,9 +17,9 @@
       "fonts": 2
     },
     "src/client/client.css": {
-      "colors": 75,
+      "colors": 72,
       "sizes": 34,
-      "fonts": 28
+      "fonts": 25
     },
     "src/components/RecordedSequenceChoice.css": {
       "colors": 0,
@@ -47,7 +47,7 @@
       "fonts": 11
     },
     "src/components/layout/canvas/LayoutCanvas.jsx": {
-      "colors": 28,
+      "colors": 22,
       "sizes": 2,
       "fonts": 0
     },
@@ -73,7 +73,7 @@
     },
     "src/components/layout/divide-strip.css": {
       "colors": 6,
-      "sizes": 43,
+      "sizes": 42,
       "fonts": 0
     },
     "src/components/layout/layers/SymmetryOptions.jsx": {
@@ -104,7 +104,7 @@
     "src/components/layout/modes/DrawModePanel.jsx": {
       "colors": 0,
       "sizes": 8,
-      "fonts": 12
+      "fonts": 10
     },
     "src/components/layout/placed-look.css": {
       "colors": 0,
@@ -186,6 +186,11 @@
       "sizes": 0,
       "fonts": 0
     },
+    "src/lib/patternBuilder.js": {
+      "colors": 43,
+      "sizes": 0,
+      "fonts": 0
+    },
     "src/lib/patternLabRecipe.js": {
       "colors": 4,
       "sizes": 0,
@@ -216,11 +221,6 @@
       "sizes": 0,
       "fonts": 0
     },
-    "src/pattern-lab/PatternLabPreview.jsx": {
-      "colors": 2,
-      "sizes": 2,
-      "fonts": 1
-    },
     "src/pattern-lab/PatternLabScreen.jsx": {
       "colors": 8,
       "sizes": 0,
@@ -237,8 +237,8 @@
       "fonts": 0
     },
     "src/pattern-lab/pattern-lab.css": {
-      "colors": 12,
-      "sizes": 113,
+      "colors": 10,
+      "sizes": 110,
       "fonts": 2
     },
     "src/scene-expression/scene-expression.css": {
@@ -321,29 +321,24 @@
       "sizes": 11,
       "fonts": 0
     },
-    "src/styles/project-stacks-playlist.css": {
-      "colors": 2,
-      "sizes": 16,
-      "fonts": 1
-    },
     "src/styles/project-stacks.css": {
       "colors": 2,
       "sizes": 3,
       "fonts": 0
     },
     "src/styles/v3-card-console.css": {
-      "colors": 16,
-      "sizes": 37,
-      "fonts": 6
+      "colors": 8,
+      "sizes": 31,
+      "fonts": 1
     },
     "src/styles/v3-console-shared.css": {
-      "colors": 16,
+      "colors": 10,
       "sizes": 0,
       "fonts": 0
     },
     "src/styles/v3-layout-console.css": {
       "colors": 1,
-      "sizes": 23,
+      "sizes": 22,
       "fonts": 13
     },
     "src/styles/v3-layout-extra.css": {
@@ -358,7 +353,7 @@
     },
     "src/styles/v3-patterns-console.css": {
       "colors": 2,
-      "sizes": 17,
+      "sizes": 13,
       "fonts": 0
     },
     "src/styles/v3-patterns-extra.css": {
@@ -366,24 +361,14 @@
       "sizes": 9,
       "fonts": 0
     },
-    "src/styles/v3-playlist-console.css": {
-      "colors": 1,
-      "sizes": 22,
-      "fonts": 1
-    },
-    "src/styles/v3-playlist-extra.css": {
-      "colors": 1,
-      "sizes": 8,
-      "fonts": 0
-    },
     "src/styles/v3-pm-console.css": {
-      "colors": 4,
-      "sizes": 6,
+      "colors": 3,
+      "sizes": 3,
       "fonts": 0
     },
     "src/styles/v3-settings-console.css": {
-      "colors": 19,
-      "sizes": 26,
+      "colors": 14,
+      "sizes": 22,
       "fonts": 0
     },
     "src/styles/v3-settings-extra.css": {
@@ -392,8 +377,8 @@
       "fonts": 0
     },
     "src/styles/v3-show-console.css": {
-      "colors": 2,
-      "sizes": 7,
+      "colors": 1,
+      "sizes": 3,
       "fonts": 0
     },
     "src/v3/PatternPreview.jsx": {
@@ -403,8 +388,8 @@
     },
     "src/v3/ShowVoices.jsx": {
       "colors": 1,
-      "sizes": 10,
-      "fonts": 12
+      "sizes": 6,
+      "fonts": 10
     },
     "src/v3/lw-flash.jsx": {
       "colors": 0,
@@ -415,11 +400,6 @@
       "colors": 7,
       "sizes": 2,
       "fonts": 1
-    },
-    "src/v3/lw-playlist.jsx": {
-      "colors": 1,
-      "sizes": 0,
-      "fonts": 0
     },
     "src/v3/lw-setup.css": {
       "colors": 0,
@@ -434,7 +414,7 @@
     "src/v3/lw-show.jsx": {
       "colors": 11,
       "sizes": 5,
-      "fonts": 21
+      "fonts": 9
     },
     "src/v3/patterns-studio.css": {
       "colors": 12,
@@ -443,12 +423,7 @@
     },
     "src/v3/patterns-workspace.css": {
       "colors": 0,
-      "sizes": 34,
-      "fonts": 0
-    },
-    "src/v3/show-scene-library.css": {
-      "colors": 0,
-      "sizes": 2,
+      "sizes": 32,
       "fonts": 0
     },
     "src/v3/v3-data.js": {
@@ -457,14 +432,9 @@
       "fonts": 0
     },
     "src/v3/v3-screens.css": {
-      "colors": 51,
-      "sizes": 233,
+      "colors": 45,
+      "sizes": 208,
       "fonts": 16
-    },
-    "src/lib/patternBuilder.js": {
-      "colors": 43,
-      "sizes": 0,
-      "fonts": 0
     }
   }
 }

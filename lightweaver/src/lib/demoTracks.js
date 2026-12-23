@@ -500,7 +500,7 @@ export const DEMO_TRACKS = [
   {
     id: 'ember',
     name: 'Slow Ember',
-    description: 'Deep, sustained, no beat — shows whether the piece breathes with the music.',
+    description: 'Deep, sustained, no beat: shows whether the piece breathes with the music.',
     bpm: 0,
     loopSeconds: emberSpec.loopSeconds,
     build: (ctx) => buildTrack(ctx, emberSpec, emberChain, renderEmber),
@@ -508,7 +508,7 @@ export const DEMO_TRACKS = [
   {
     id: 'heart',
     name: 'Steady Heart',
-    description: `A firm pulse at ${HEART_BPM} BPM — shows the onsets, and that nothing speeds up.`,
+    description: `A firm pulse at ${HEART_BPM} BPM: shows the onsets, and that nothing speeds up.`,
     bpm: HEART_BPM,
     loopSeconds: heartSpec.loopSeconds,
     build: (ctx) => buildTrack(ctx, heartSpec, heartChain, renderHeart),
@@ -516,7 +516,7 @@ export const DEMO_TRACKS = [
   {
     id: 'rain',
     name: 'Bright Rain',
-    description: 'Bells and air, almost no bass — shows that each area hears its own band.',
+    description: 'Bells and air, almost no bass: shows that each area hears its own band.',
     bpm: RAIN_BPM,
     loopSeconds: rainSpec.loopSeconds,
     build: (ctx) => buildTrack(ctx, rainSpec, rainChain, renderRain),

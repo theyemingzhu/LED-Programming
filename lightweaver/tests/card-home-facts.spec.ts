@@ -530,7 +530,7 @@ test('the Strip colour row switches an older project to screen colour and tries 
   const row = page.getByTestId('fact-strip-colour');
   const keys = row.getByTestId('fact-gamma-keys');
   await expect(keys.getByRole('button', { name: 'Raw', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(row).toContainText('pale colours look white');
+  await expect(row).toContainText('pale colors look white');
   await keys.getByRole('button', { name: 'Screen', exact: true }).click();
   await expect(keys.getByRole('button', { name: 'Screen', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(row).toContainText('Like the screen');

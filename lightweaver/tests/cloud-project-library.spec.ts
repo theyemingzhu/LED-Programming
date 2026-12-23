@@ -916,7 +916,7 @@ test('associated Save reports a queued transient failure until its automatic ret
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save online', exact: true }).click();
   const notice = page.getByTestId('workspace-notice');
-  await expect(notice).toContainText('Save queued — waiting to retry online.');
+  await expect(notice).toContainText('Save queued, waiting to retry online.');
   await expect(notice.getByRole('button', { name: 'Review' })).toBeVisible();
   await expect.poll(() => fixture.updateCount, { timeout: 6000 }).toBe(2);
   await expect.poll(() => fixture.projects.get(remote.id)?.revision).toBe(2);

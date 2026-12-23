@@ -133,7 +133,7 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
           <SwatchWhereLine groupings={groupings} playlist={playlist} stripNames={stripNames} swatchId={swatch.id} tail=" A change here changes all of them."/>
           <div className="lopt-buttons">
             <button type="button" className="btn primary" data-testid="swatch-build" onClick={build}
-                    title="Make a pattern of layers you can change, from these colours">Build from this</button>
+                    title="Make a pattern of layers you can change, from these colors">Build from this</button>
             {onExploreFrom && <button type="button" className="btn" data-testid="swatch-explore" onClick={exploreFromThis}
                     title="See patterns like this one on a wall of tries">Explore from this</button>}
             <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Make a copy</button>

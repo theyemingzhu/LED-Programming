@@ -33,7 +33,7 @@ return {
   },
   {
     id: 'plasma', name: 'Plasma Wave',
-    desc: 'Overlapping colour waves based on LED position',
+    desc: 'Overlapping color waves based on LED position',
     preview: 'linear-gradient(135deg,#7400b8,#5390d9,#06d6a0,#9bf6ff,#7400b8)',
     code:
 `// Overlapping sine waves on x/y position
@@ -82,7 +82,7 @@ return { r: v*255, g: v*255, b: v*255 };`,
   },
   {
     id: 'breathe', name: 'Breathe',
-    desc: 'Slow pulsing glow — great for ambient scenes',
+    desc: 'Slow pulsing glow, great for ambient scenes',
     preview: 'radial-gradient(ellipse,#06d6a0 0%,#036644 50%,#010e09 100%)',
     code:
 `// @param hue float 0.45 0.0 1.0
@@ -94,7 +94,7 @@ return hsv(params.hue, 0.9, v);`,
   },
   {
     id: 'gradient', name: 'Gradient',
-    desc: 'Static colour gradient from palette start to end',
+    desc: 'Static color gradient from palette start to end',
     preview: 'linear-gradient(90deg,#ef476f,#ffd166,#06d6a0,#118ab2)',
     code:
 `// Static gradient using the palette
@@ -291,7 +291,7 @@ return hsv(0.65, 0.5, v);`,
   },
   {
     id: 'glitch', name: 'Glitch',
-    desc: 'Digital corruption — random color jumps and block freezes',
+    desc: 'Digital corruption, random color jumps and block freezes',
     preview: 'linear-gradient(90deg,#00ffff 0% 15%,#ff00ff 15% 30%,#000000 30% 45%,#ffff00 45% 60%,#ff0000 60% 75%,#00ffff 75% 100%)',
     code:
 `// @param chaos float 0.4 0.05 1.0
@@ -328,7 +328,7 @@ return hsv(h, 0.95, v * 0.9);`,
   },
   {
     id: 'strobe', name: 'Strobe Beat',
-    desc: 'Sharp flash on every beat — tunable hue and duty cycle',
+    desc: 'Sharp flash on every beat, tunable hue and duty cycle',
     preview: 'linear-gradient(90deg,#050505,#ffffff,#050505)',
     code:
 `// @param duty float 0.08 0.01 0.4
@@ -758,7 +758,7 @@ return hsv(h, 0.9, clamp(total + core, 0, 1));`,
   },
   {
     id: 'tide', name: 'Tide',
-    desc: 'Gentle ocean tide — waves lapping and receding',
+    desc: 'Gentle ocean tide, waves lapping and receding',
     preview: 'linear-gradient(180deg,#001133 0%,#003366 30%,#0066aa 60%,#88ccff 100%)',
     code:
 `// @param swell float 0.4 0.05 1.0
@@ -775,7 +775,7 @@ return hsv(h, s, v);`,
   },
   {
     id: 'hyperspace', name: 'Hyperspace',
-    desc: 'Warp speed jump — stars stretching into light streaks',
+    desc: 'Warp speed jump, stars stretching into light streaks',
     preview: 'radial-gradient(circle at center,#ffffff 0%,#8888ff 15%,#000011 60%,#000000 100%)',
     code:
 `// @param warp  float 1.0 0.3 3.0
@@ -806,7 +806,7 @@ return hsv(0.6 + v * 0.1, 0.7 - v * 0.4, min(v * 1.5, 1));`,
   },
   {
     id: 'zen', name: 'Zen',
-    desc: 'Slow meditative breathing — minimal geometric mandala',
+    desc: 'Slow meditative breathing, minimal geometric mandala',
     preview: 'radial-gradient(circle,#334455 0%,#111122 50%,#050510 100%)',
     code:
 `// @param speed float 0.15 0.05 0.5
@@ -887,7 +887,7 @@ return { r: r*255, g: g*255, b: b*255 };`,
   // ── BPM-synced patterns ─────────────────────────────────────────────────────
   {
     id: 'strobe-bpm', name: 'Strobe BPM',
-    desc: 'Hard strobe synced to BPM — use at low brightness',
+    desc: 'Hard strobe synced to BPM: use at low brightness',
     preview: 'linear-gradient(90deg,#ffffff,#000000)',
     code:
 `// @param duty  float 0.15 0.05 0.5

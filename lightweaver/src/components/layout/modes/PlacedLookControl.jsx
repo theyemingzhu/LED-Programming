@@ -194,7 +194,7 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
                 onClick={() => { if (!look) setPlacedLookPreview(normalizePlacedLook({}, { strips: shown })); }}>On the artwork</button>
       </div>}
       {!look && <p className="la-symmetry-note">
-        A frame you drag over the strips. A sweep or rings move inside it, and each light takes the colour under it.
+        A frame you drag over the strips. A sweep or rings move inside it, and each light takes the color under it.
       </p>}
       {look && (
         <div className="la-placed-body">
@@ -214,7 +214,7 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
             </div>
           </div>
           <div className="la-placed-field">
-            <span className="la-symmetry-k" id={`${uid}-colours-label`}>Colours</span>
+            <span className="la-symmetry-k" id={`${uid}-colours-label`}>Colors</span>
             <div className="la-symmetry-seg is-three" role="group" aria-labelledby={`${uid}-colours-label`}>
               {Object.entries(PLACED_LOOK_PALETTES).map(([key, colours]) => (
                 <button key={key} type="button" className="btn" aria-pressed={sameColours(look.colours, colours)}

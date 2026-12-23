@@ -277,8 +277,8 @@ export function CardFacts({
       led: { ...((prev || {}).led || {}), outputGammaEnabled: on },
     }));
     setToneStatus({ kind: '', text: on
-      ? 'Colours match the screen. Save to card to keep it.'
-      : 'Raw colours: pale colours look white on the strip. Save to card to keep it.' });
+      ? 'Colors match the screen. Save to card to keep it.'
+      : 'Raw colors: pale colors look white on the strip. Save to card to keep it.' });
   };
   const tryBalance = next => {
     const directPush = cardLoadMethodForProtocol(typeof window !== 'undefined' ? window.location.protocol : 'https:').directPush;
@@ -468,8 +468,8 @@ export function CardFacts({
             </div>
           </Row>
           <Row
-            label="Strip colour"
-            hint={gammaOn ? (balanceNeutral ? 'Like the screen' : 'Like the screen, white balanced') : 'Raw: pale colours look white'}
+            label="Strip color"
+            hint={gammaOn ? (balanceNeutral ? 'Like the screen' : 'Like the screen, white balanced') : 'Raw: pale colors look white'}
             hintTone={gammaOn ? '' : 'warn'}
             testId="fact-strip-colour"
             action={<button type="button" className="lw-ibtn" aria-label="White balance" title="White balance" aria-expanded={balanceOpen} data-testid="fact-white-balance-toggle" onClick={() => setBalanceOpen(open => !open)}><Icon.Chevron /></button>}
@@ -477,7 +477,7 @@ export function CardFacts({
               <>
                 {balanceOpen && (
                   <div className="lw-balance" role="group" aria-label="White balance" data-testid="fact-white-balance">
-                    <p className="hh lw-fact-note">If white on the strip leans green or blue, lower that colour until it looks white.</p>
+                    <p className="hh lw-fact-note">If white on the strip leans green or blue, lower that color until it looks white.</p>
                     {[['red', 'Red'], ['green', 'Green'], ['blue', 'Blue']].map(([key, label]) => (
                       <label key={key} className="lw-balance-row">
                         <span className="lw-balance-name">{label}</span>
@@ -502,9 +502,9 @@ export function CardFacts({
               </>
             )}
           >
-            <div className="lw-keys" role="group" aria-label="Strip colour" data-testid="fact-gamma-keys">
-              <button type="button" className={`lw-key${gammaOn ? ' on' : ''}`} aria-pressed={gammaOn} title="The strip shows the colours you see on screen" onClick={() => setGamma(true)}>Screen</button>
-              <button type="button" className={`lw-key${gammaOn ? '' : ' on'}`} aria-pressed={!gammaOn} title="Colours go to the strip unchanged; pale colours look white" onClick={() => setGamma(false)}>Raw</button>
+            <div className="lw-keys" role="group" aria-label="Strip color" data-testid="fact-gamma-keys">
+              <button type="button" className={`lw-key${gammaOn ? ' on' : ''}`} aria-pressed={gammaOn} title="The strip shows the colors you see on screen" onClick={() => setGamma(true)}>Screen</button>
+              <button type="button" className={`lw-key${gammaOn ? '' : ' on'}`} aria-pressed={!gammaOn} title="Colors go to the strip unchanged; pale colors look white" onClick={() => setGamma(false)}>Raw</button>
             </div>
           </Row>
           <Row label="Outputs" testId="fact-outputs" block>

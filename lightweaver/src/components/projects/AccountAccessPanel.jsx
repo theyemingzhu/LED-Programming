@@ -416,19 +416,31 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
         ? 'Use their exact sign-in email. They can edit every shared project as soon as they sign in.'
         : ROLE_HELP[form.role] + (passwordless && expanded ? ' Use the exact email they’ll sign in with.' : '')}</p>
       <form className={`cloud-account-create${passwordless ? ' is-passwordless' : ''}`} onSubmit={create}>
-        {passwordless
-          ? <input className="pm-input" aria-label="New account email" placeholder="Email address" type="email" disabled={busy === 'create'} required maxLength={254}
+        <div className="cloud-field">
+          <span aria-hidden="true">{passwordless ? 'Email address' : 'Username'}</span>
+          {passwordless
+          ? <input className="pm-input" aria-label="New account email" type="email" disabled={busy === 'create'} required maxLength={254}
             value={form.email} onChange={event => setForm(current => ({ ...current, email: event.target.value }))} />
-          : <input className="pm-input" aria-label="New account username" placeholder="Username" required minLength={3} maxLength={64}
+          : <input className="pm-input" aria-label="New account username" required minLength={3} maxLength={64}
             value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} />}
-        <input className="pm-input" aria-label="New account display name" placeholder={addingWorker ? 'Name (optional)' : 'Display name'} disabled={busy === 'create'} required={!addingWorker} maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
-        <select className="pm-input" aria-label="New account role" aria-describedby={roleHelpId} disabled={busy === 'create'} value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
-          <option value="worker">Worker</option>
-          <option value="customer">Art Owner</option>
-          <option value="admin">Studio Admin</option>
-          {passwordless && <option value="owner">Owner</option>}
-        </select>
-        {!passwordless && <input className="pm-input" aria-label="Temporary password" type="password" autoComplete="new-password" placeholder="Temporary password" required minLength={12} maxLength={256} value={form.temporaryPassword} onChange={event => setForm(current => ({ ...current, temporaryPassword: event.target.value }))} />}
+        </div>
+        <div className="cloud-field">
+          <span aria-hidden="true">{addingWorker ? 'Name (optional)' : 'Display name'}</span>
+          <input className="pm-input" aria-label="New account display name" disabled={busy === 'create'} required={!addingWorker} maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
+        </div>
+        <div className="cloud-field">
+          <span aria-hidden="true">Role</span>
+          <select className="pm-input" aria-label="New account role" aria-describedby={roleHelpId} disabled={busy === 'create'} value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
+            <option value="worker">Worker</option>
+            <option value="customer">Art Owner</option>
+            <option value="admin">Studio Admin</option>
+            {passwordless && <option value="owner">Owner</option>}
+          </select>
+        </div>
+        {!passwordless && <div className="cloud-field">
+          <span aria-hidden="true">Temporary password</span>
+          <input className="pm-input" aria-label="Temporary password" type="password" autoComplete="new-password" required minLength={12} maxLength={256} value={form.temporaryPassword} onChange={event => setForm(current => ({ ...current, temporaryPassword: event.target.value }))} />
+        </div>}
         <button type="submit" className="btn primary" disabled={locked}>{passwordless ? 'Add account' : 'Create account'}</button>
       </form>
       {feedback}

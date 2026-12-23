@@ -94,7 +94,7 @@ test('the card gets a palette table only when it reports lookPalette', () => {
   assert.equal(plan.looks[0].zones[0].palette, 1);
 
   const many = Array.from({ length: 9 }, (_, i) => ({ id: `z${i}`, patternId: 'jellyfish', palette: [`#00000${i}`, '#ffffff'] }));
-  assert.throws(() => planCardPalettes({ zones: many, looks: [], capabilities: { lookPalette: 1 } }), /8 colour sets/);
+  assert.throws(() => planCardPalettes({ zones: many, looks: [], capabilities: { lookPalette: 1 } }), /8 color sets/);
 });
 
 test('the card config keeps the table and drops an index that names nothing', () => {

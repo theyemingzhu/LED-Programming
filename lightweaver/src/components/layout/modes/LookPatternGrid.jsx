@@ -25,7 +25,7 @@ export function LookPatternGrid({ value, onPick }) {
     <div className="ld-grid" data-testid="look-designer-grid">
       <div className="ld-grid-head">
         <span className="la-symmetry-k" id="ld-pattern-label">Pattern</span>
-        <span className="ld-chosen" data-testid="look-designer-pattern-name">{chosen ? chosen.label : 'The colours of the look'}</span>
+        <span className="ld-chosen" data-testid="look-designer-pattern-name">{chosen ? chosen.label : 'The colors of the look'}</span>
       </div>
       <div className="ld-chips" role="group" aria-label="Mood">
         {MOODS.map(entry => (
@@ -34,10 +34,10 @@ export function LookPatternGrid({ value, onPick }) {
         ))}
       </div>
       <div className="ld-tiles-grid" role="group" aria-labelledby="ld-pattern-label">
-        <button type="button" className="ld-ptile ld-ptile-plain" aria-pressed={!chosen} aria-label="The colours of the look"
+        <button type="button" className="ld-ptile ld-ptile-plain" aria-pressed={!chosen} aria-label="The colors of the look"
                 data-testid="look-designer-pattern-none" onClick={() => onPick('')}>
           <span className="ld-swatch ld-swatch-plain"/>
-          <span className="ld-pname">The look's colours</span>
+          <span className="ld-pname">The look's colors</span>
         </button>
         {shown.map(pattern => (
           <button key={pattern.id} type="button" className="ld-ptile" aria-pressed={pattern.id === value} aria-label={pattern.label}

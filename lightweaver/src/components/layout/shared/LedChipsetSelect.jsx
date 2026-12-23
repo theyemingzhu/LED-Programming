@@ -60,7 +60,7 @@ export function LedChipsetSelect({ value, onChange, fallback, groupLabel = 'LED 
                 }}>
           {CARD_LED_TYPES.map(type => (
             <option key={type} value={type} data-testid={`led-chipset-${type}`}>
-              {type} — {CARD_LED_TYPE_HINTS[type]}
+              {type}. {CARD_LED_TYPE_HINTS[type]}
             </option>
           ))}
         </select>

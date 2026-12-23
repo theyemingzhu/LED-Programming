@@ -195,14 +195,14 @@ async function exerciseInstalledProjectReconstruction(page: Page, looksReadable:
   });
   await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-panel')).toBeVisible();
-  await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
+  await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial, no artwork)');
 
   cardOnline = false;
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('project-name-edit')).toHaveText('Reconstructed piece');
   await page.getByTestId('topbar-brand').click();
-  await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
+  await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial, no artwork)');
   expect(cardRequests.every(method => method === 'GET')).toBe(true);
 }
 
@@ -325,5 +325,5 @@ test('an autosaved project carrying a card-partial origin still shows the partia
 
   await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-panel')).toBeVisible();
-  await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
+  await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial, no artwork)');
 });

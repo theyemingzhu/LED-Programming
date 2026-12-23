@@ -79,33 +79,17 @@
   background: var(--bg-elev);
   border-bottom: 1px solid var(--border-soft);
 }
-.set .card.set-card > .sec-h::before {
-  content: "";
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--idle);
-}
 .set .card.set-card > .sec-h .t {
   font-size: var(--text-caption);
   font-weight: 700;
-  letter-spacing: 0.14em;
   color: var(--text-hi);
 }
 .set .card.set-card > .sec-h .m {
   margin-left: auto;
   font-size: var(--text-caption);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-lo);
 }
 
-/* the two modules that describe live hardware get a lit LED */
-.set .set-card.is-live > .sec-h::before {
-  background: var(--lw-live-ink);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--lw-live-ink) 80%, transparent);
-}
 
 /* ── rows ────────────────────────────────────────────────── */
 
@@ -162,7 +146,7 @@
   letter-spacing: 0.02em;
   color: var(--text-mid);
   background: var(--bg-elev-2);
-  box-shadow: var(--lw-raise);
+  box-shadow: none;
 }
 .set .mini-seg button:hover { color: var(--text-hi); background: var(--bg-sel); }
 .set .mini-seg button.on {
@@ -174,33 +158,7 @@
 /* ── faders ──────────────────────────────────────────────── */
 
 .set .set-range { gap: var(--space-4); width: 100%; min-width: 0; flex-wrap: wrap; }
-.set .set-range input[type=range].lw {
-  flex: 1;
-  width: auto;
-  min-width: 90px;
-  height: 8px;
-  border-radius: var(--r-md);
-  background:
-    linear-gradient(90deg, var(--accent), var(--lw-live-ink)) left / var(--lw-fill, 0%) 100% no-repeat,
-    var(--lw-well);
-  box-shadow: var(--lw-inset);
-}
-.set .set-range input[type=range].lw::-webkit-slider-thumb {
-  width: 16px;
-  height: 28px;
-  border-radius: var(--r-md);
-  background: var(--bg-elev-2);
-  border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 3px 8px oklch(0.03 0 0 / 0.5);
-}
-.set .set-range input[type=range].lw::-moz-range-thumb {
-  width: 16px;
-  height: 28px;
-  border-radius: var(--r-md);
-  background: var(--bg-elev-2);
-  border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 3px 8px oklch(0.03 0 0 / 0.5);
-}
+.set .set-range input[type=range].lw { flex: 1; width: auto; min-width: 90px; }
 
 /* readout chip — the lit number beside every fader */
 .set .set-rv {
@@ -216,7 +174,7 @@
   font-size: var(--text-section);
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--lw-live-ink);
+  color: var(--text-hi);
 }
 
 /* ── switch ──────────────────────────────────────────────── */
@@ -274,14 +232,14 @@
   font-weight: 600;
   background: var(--bg-elev-2);
   border-color: var(--border);
-  box-shadow: var(--lw-raise), var(--lw-lift);
+  box-shadow: none;
 }
 .set .btn:hover { background: var(--bg-sel); border-color: var(--accent-line); }
 .set .btn.primary {
   color: var(--action-ink);
   background: var(--action-fill);
   border-color: var(--action-edge);
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.25), 0 4px 14px color-mix(in srgb, var(--accent) 38%, transparent);
+  box-shadow: none;
 }
 /* Secondary buttons ("Hide JSON", "Reset") kept a transparent border and read
    as plain text on the module surface. A hairline is enough to say pressable
@@ -374,8 +332,6 @@
   font-family: var(--font-mono);
   font-style: normal;
   font-size: var(--text-micro);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--text-lo);
 }
 /* the unavailable-wiring fallback keeps the plain sentence */
@@ -398,7 +354,7 @@
   box-shadow: var(--lw-inset);
 }
 .set .set-output-row .set-outfield { justify-content: flex-end; gap: var(--space-2); }
-.set .set-output-row .set-outfield span { font-size: var(--text-micro); letter-spacing: 0.12em; text-transform: uppercase; }
+.set .set-output-row .set-outfield span { font-size: var(--text-micro); }
 .set .set-output-row .set-output-ro.pm-input {
   height: auto;
   padding: 0;
@@ -429,7 +385,7 @@
 }
 .set .lw-color-order-check .lwb-quiz-head-text strong { font-size: var(--text-body); font-weight: 600; }
 .set .lw-color-order-check .lwb-quiz-head-text .lwb-detail { font-size: var(--text-small); color: var(--text-lo); }
-.set .lw-color-order-check .btn { box-shadow: var(--lw-raise), var(--lw-lift); }
+.set .lw-color-order-check .btn { box-shadow: none; }
 
 /* ── visual setup: the ring becomes the hero ─────────────── */
 
@@ -444,7 +400,7 @@
   background: var(--bg-elev);
   border-bottom: 1px solid var(--border-soft);
 }
-.set .set-ring > .sec-h .t { font-size: var(--text-caption); font-weight: 700; letter-spacing: 0.14em; color: var(--text-hi); }
+.set .set-ring > .sec-h .t { font-size: var(--text-caption); font-weight: 700; color: var(--text-hi); }
 .set .set-ring > .sec-h .m { margin-left: auto; }
 
 .set .set-ring-stage {
@@ -533,8 +489,6 @@
    meaning. */
 .set .set-u {
   font-size: var(--text-caption);
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
   color: var(--text-lo);
 }
 .set .set-v-inline { gap: var(--space-3); }

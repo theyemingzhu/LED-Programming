@@ -43,7 +43,7 @@ const CARD_ACTION_FAILURES = Object.freeze({
   // this had a name the refusal fell through to the timeout copy and told the
   // owner their healthy, reachable card had not answered.
   'card-restarted': Object.freeze({
-    message: 'The card restarted. Studio is reconnecting to it — try the command again.',
+    message: 'The card restarted. Studio is reconnecting to it. Try the command again.',
     actionId: 'retry',
     actionLabel: 'Try again',
   }),
@@ -63,7 +63,7 @@ const CARD_ACTION_FAILURES = Object.freeze({
     actionLabel: 'Recover lights',
   }),
   'not-ready': Object.freeze({
-    message: 'The card is starting up and is not taking light commands yet. This usually clears itself in a few seconds — try again.',
+    message: 'The card is starting up and is not taking light commands yet. This usually clears itself in a few seconds. Try again.',
     actionId: 'retry',
     actionLabel: 'Try again',
   }),

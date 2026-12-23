@@ -304,7 +304,7 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
                   onChange={value => edit(applyBend(look, 'spread', value))}/>
             <Dial id="look-designer-glow" label="Dark to glowing" low="Dark" high="Glowing" min={0} max={100} value={bend.glow}
                   onChange={value => edit(applyBend(look, 'glow', value))}/>
-            <div className="ld-journeys" role="group" aria-label="Colour journey">
+            <div className="ld-journeys" role="group" aria-label="Color journey">
               {JOURNEYS.map(journey => (
                 <button key={journey.id} type="button" aria-pressed={look.journey === journey.id} aria-label={journey.label} title={journey.label}
                         data-testid={`look-designer-journey-${journey.id}`} disabled={!journeyUsed}
@@ -314,7 +314,7 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
             </div>
             {!journeyUsed && (
               <p className="la-symmetry-note" data-testid="look-designer-journey-note">
-                These colours apply to shapes set to "The look's colours". Every shape plays a pattern now.
+                These colors apply to shapes set to "The look's colors". Every shape plays a pattern now.
               </p>
             )}
           </div>
@@ -332,7 +332,7 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
               {pinned && rec && (
                 <LookPin look={look} model={model} areaIndex={ids.indexOf(sel)} areaName={selName}
                          copies={model.derived.areas[ids.indexOf(sel)].copies.length}
-                         patternName={rec.source.kind === 'pattern' ? (GRID_PATTERNS.find(p => p.id === rec.source.id)?.label || rec.source.id) : 'The colours of the look'}
+                         patternName={rec.source.kind === 'pattern' ? (GRID_PATTERNS.find(p => p.id === rec.source.id)?.label || rec.source.id) : 'The colors of the look'}
                          onJump={jumpToChips}/>
               )}
             </div>

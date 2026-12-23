@@ -44,7 +44,7 @@ const ACTION_COPY = Object.freeze({
   }),
   'card-needs-project': Object.freeze({
     legacyId: 'connected',
-    title: 'Blank — load a project',
+    title: 'Blank. Load a project',
     explanation: 'Install your project so the card plays your design instead of its factory defaults.',
     primaryLabel: 'Install your project',
   }),
@@ -360,7 +360,7 @@ export function nextCardConnectionAction(input = {}) {
         });
       }
       return action('needs-card-update', {
-        explanation: 'This is the card Studio remembers, but its firmware changed — usually because it '
+        explanation: 'This is the card Studio remembers, but its firmware changed, usually because it '
           + 'was just updated or reflashed. Updating from here would overwrite that firmware. '
           + 'If the new firmware is intentional, keep it and re-pair instead.',
         secondaryAction: { id: 'trust-updated-card', label: 'Keep the new firmware on this card' },

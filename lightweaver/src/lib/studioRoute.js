@@ -77,6 +77,22 @@ function routeParams(hash) {
   return new URLSearchParams(body.includes('=') ? body : '');
 }
 
+// What the browser tab says: the page first, because a tab shows only its start.
+const PAGE_NAMES = Object.freeze({
+  layout: 'Layout', pattern: 'Patterns', 'look-design': 'Design', 'pattern-lab': 'Lab', show: 'Sound',
+  pieces: 'Your pieces', piece: 'Your piece',
+});
+const CARD_PAGE_NAMES = Object.freeze({
+  install: 'Install or update', settings: 'Hardware settings', workshop: 'Workshop',
+  support: 'Support', preferences: 'Preferences', boards: 'Board Manager',
+});
+const HOME_PAGE_NAMES = Object.freeze({ account: 'Account', artworks: 'Artworks and places', cards: 'Cards', people: 'People' });
+export function studioPageTitle({ view, section = '', home = '' } = {}) {
+  const page = home ? (HOME_PAGE_NAMES[home] || 'Projects')
+    : view === 'card' ? (CARD_PAGE_NAMES[section] || 'Card') : PAGE_NAMES[view];
+  return page ? `${page} · Lightweaver` : 'Lightweaver';
+}
+
 export function isCardSection(section) {
   return CARD_SECTION_KEYS.has(section);
 }

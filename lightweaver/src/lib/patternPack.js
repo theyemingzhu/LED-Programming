@@ -232,7 +232,7 @@ return hsv(0.01 + 0.1 * pow(v, 1.5), 1 - 0.3 * pow(v, 3), pow(v, 1.1));`,
   }),
   entry({
     id: 'shape-kaleido-flow', name: 'Kaleido Flow',
-    desc: 'Slow colour flows through mirrored wedges, so every wedge matches its neighbour',
+    desc: 'Slow color flows through mirrored wedges, so every wedge matches its neighbour',
     preview: 'conic-gradient(from 0deg,#7a3a9a,#e87aa0,#f0c070,#e87aa0,#7a3a9a,#e87aa0,#f0c070,#e87aa0,#7a3a9a)',
     pack: PATTERN_PACK_ID, listens: 'mids',
     code:

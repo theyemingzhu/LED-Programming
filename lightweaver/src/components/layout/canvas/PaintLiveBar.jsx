@@ -94,8 +94,8 @@ export function PaintLiveBar({ strips }) {
           ))}
         </span>
       </span>
-      <span className="cb-field" role="group" aria-label="Colour">
-        <span className="cb-label">Colour</span>
+      <span className="cb-field" role="group" aria-label="Color">
+        <span className="cb-label">Color</span>
         <span className="pl-dots">
           {TAKE_COLOURS.map(colour => (
             <button key={colour.id} type="button" className="pl-dot" aria-pressed={paint.colourId === colour.id} disabled={locked}

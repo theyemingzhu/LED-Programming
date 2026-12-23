@@ -144,7 +144,7 @@ function CompPlayers({ groupings, groupingId, update, stripName }) {
               {customs.map(custom => <option key={custom.id} value={custom.id}>{custom.name}</option>)}
             </select>
             <details className="comp-tune">
-              <summary aria-label={`Tune ${row.name}`} title="Speed, brightness and colour. A pattern's settings are shared by everything that plays it.">Tune</summary>
+              <summary aria-label={`Tune ${row.name}`} title="Speed, brightness and color. A pattern's settings are shared by everything that plays it.">Tune</summary>
               <LookSliders prefix="comp" look={row.look} testIds={false}
                            onChange={patch => update(current => updateSwatch(current, row.look.swatchId, patch))}/>
             </details>

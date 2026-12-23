@@ -55,7 +55,7 @@ const PHASE_COPY = Object.freeze({
   },
   lights: {
     title: 'Find and verify the lights',
-    detail: 'Find which port each strip is on, get its colours right, and count where it ends.',
+    detail: 'Find which port each strip is on, get its colors right, and count where it ends.',
   },
   layout: {
     title: 'Place lights in the artwork',

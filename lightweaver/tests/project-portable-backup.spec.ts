@@ -102,7 +102,7 @@ test('calls out a missing artwork backup when exporting a partial card copy', as
   await expect(page.getByTestId('project-name-edit')).toHaveText(project.name);
   await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
-  await expect(projects.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
+  await expect(projects.getByTestId('projects-association')).toHaveText('Card copy (partial, no artwork)');
   const downloadPromise = page.waitForEvent('download');
   await projects.getByRole('button', { name: 'Save card copy to computer…' }).click({ timeout: 5000 });
   expect((await downloadPromise).suggestedFilename()).toBe('card-reconstruction.lw.json');

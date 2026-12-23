@@ -9,9 +9,9 @@ export const REACTIONS = Object.freeze([
   Object.freeze({ id: 'pulse', name: 'Pulse', description: 'Brightness follows the bass.' }),
   Object.freeze({ id: 'kick', name: 'Kick', description: 'The light jumps on each beat, then falls away.' }),
   Object.freeze({ id: 'swell', name: 'Swell', description: 'Brightness rises slowly with the room.' }),
-  Object.freeze({ id: 'bloom', name: 'Bloom', description: 'Voices and melody turn the colours.' }),
+  Object.freeze({ id: 'bloom', name: 'Bloom', description: 'Voices and melody turn the colors.' }),
   Object.freeze({ id: 'sparkle', name: 'Sparkle', description: 'High sounds glint toward white.' }),
-  Object.freeze({ id: 'full', name: 'Full', description: 'Bass glows, mids turn colour, highs glint.' }),
+  Object.freeze({ id: 'full', name: 'Full', description: 'Bass glows, mids turn color, highs glint.' }),
 ]);
 
 export const DEFAULT_REACTION = 'off';

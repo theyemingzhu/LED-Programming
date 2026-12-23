@@ -177,7 +177,7 @@ test('a counted bench reconstruction retains the card-owned output identity', ()
 // the skeleton itself, the automatic path never marks the project as a card
 // reconstruction — projectCopyLabel.js's projectCopyKind only recognizes
 // project.origin.kind, so ProjectsPanel silently claimed "Not saved yet"
-// instead of "Card copy (partial — no artwork)".
+// instead of "Card copy (partial, no artwork)".
 test('projectSkeletonFromCardStatus marks the skeleton as a card-partial reconstruction when the status carries outputs', () => {
   const skeleton = projectSkeletonFromCardStatus({
     cardId: 'lw-b0fe81f61b44',

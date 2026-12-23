@@ -107,7 +107,7 @@ export function WireDiscovery({ outputs = [], controls, cardHost, cardId, output
           availablePins={outputCapabilities?.outputPins}
           controls={controls}
           outputs={outputs}
-          title={assignments.length ? 'Each colour, on the card' : 'Your LED wire, on the card'}
+          title={assignments.length ? 'Each color, on the card' : 'Your LED wire, on the card'}
           lit={assignments.length ? assignments.map(assignment => ({ pin: assignment.pin, color: assignment.color })) : [{ pin: confirmedPin }]}
         />
       )}

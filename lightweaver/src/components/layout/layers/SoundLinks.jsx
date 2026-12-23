@@ -11,7 +11,7 @@ const svg = path => <svg viewBox="0 0 16 16" aria-hidden="true">{path}</svg>;
 const TO_CHOICES = [
   { id: 'none', name: 'Nothing', icon: svg(<path d="M3 8h10"/>) },
   { id: 'glow', name: 'Glow', icon: svg(<><circle cx="8" cy="8" r="2.500"/><path d="M8 1.800v1.700M8 12.500v1.700M1.800 8h1.700M12.500 8h1.700"/></>) },
-  { id: 'colour', name: 'Colour', icon: svg(<path d="M2.500 11A5.500 5.500 0 0 1 13.500 11M5 11a3 3 0 0 1 6 0"/>) },
+  { id: 'colour', name: 'Color', icon: svg(<path d="M2.500 11A5.500 5.500 0 0 1 13.500 11M5 11a3 3 0 0 1 6 0"/>) },
   { id: 'white', name: 'White', icon: svg(<circle cx="8" cy="8" r="4.500"/>) },
 ];
 const BANDS = [

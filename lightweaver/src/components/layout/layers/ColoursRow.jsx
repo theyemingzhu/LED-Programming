@@ -38,16 +38,16 @@ export function ColoursRow({ swatch, groupings, ownColours, update }) {
   const waits = Boolean(swatch.palette && bank && isCardLinkConnected(cardLink) && cardLink?.readiness)
     && !(cardPlaysLookPalettes(capabilities) && cardPatternBankLevel(capabilities) >= bank);
   const chip = (id, name, stops, pressed, onClick) => (
-    <button key={id} type="button" className="ptn-colours-chip" title={name} aria-label={`${name} colours`}
+    <button key={id} type="button" className="ptn-colours-chip" title={name} aria-label={`${name} colors`}
             aria-pressed={pressed} data-testid={`colours-${id}`} style={{ background: gradient(stops) }} onClick={onClick}/>
   );
   return (
     <div className="ptn-colours" data-testid="colours-row">
       <div className="ptn-colours-head">
-        <span className="ptn-colours-label">Colours</span>
+        <span className="ptn-colours-label">Colors</span>
         <span className="ptn-colours-now">{swatch.palette ? chosen?.name || 'Custom' : 'Original'}</span>
       </div>
-      <div className="ptn-colours-chips" role="group" aria-label="Colours">
+      <div className="ptn-colours-chips" role="group" aria-label="Colors">
         {chip('original', 'Original', ownColours, !swatch.palette, () => pick(null))}
         {choices.map(choice => chip(choice.id, choice.name, choice.stops, chosen?.id === choice.id,
           () => pick({ id: choice.id, stops: choice.stops })))}

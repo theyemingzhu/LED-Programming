@@ -306,14 +306,14 @@ const DENSITY_MIN = 24;
 // Mode metadata for pickers (order = the sim's slow → lively library order).
 export const MODE_LIBRARY = [
   { key: 'meridian', name: 'Meridian', tier: 'slow', desc: "A single crisp ring, chosen by the sound's brightness, with light arcs travelling around it that pulse with its band. Minimal, for solo listening.", tech: 'centroid → ring · live band brightness · arcs' },
-  { key: 'hearth', name: 'Hearth', tier: 'slow', desc: 'A fireplace: a slow warm bed that visibly swells with the bass — you feel the beat lift the whole fire, then settle.', tech: '20s mood + live bass swell · Hearth' },
-  { key: 'embers', name: 'Embers', tier: 'slow', desc: 'True darkness with sparks that ignite and die. Louder music makes more sparks AND brighter ones — quiet passages nearly go dark.', tech: 'high+bass → births · level → brightness · on black' },
-  { key: 'strata', name: 'Strata', tier: 'slow', desc: 'The spectrum in the rings — bass at the heart, treble at the rim. Quiet bands go dark, loud bands blaze, so you read the music directly.', tech: 'per-band · live 100ms/0.8s · dark-to-bright' },
+  { key: 'hearth', name: 'Hearth', tier: 'slow', desc: 'A fireplace: a slow warm bed that visibly swells with the bass. You feel the beat lift the whole fire, then settle.', tech: '20s mood + live bass swell · Hearth' },
+  { key: 'embers', name: 'Embers', tier: 'slow', desc: 'True darkness with sparks that ignite and die. Louder music makes more sparks AND brighter ones. Quiet passages nearly go dark.', tech: 'high+bass → births · level → brightness · on black' },
+  { key: 'strata', name: 'Strata', tier: 'slow', desc: 'The spectrum in the rings: bass at the heart, treble at the rim. Quiet bands go dark, loud bands blaze, so you read the music directly.', tech: 'per-band · live 100ms/0.8s · dark-to-bright' },
   { key: 'tide', name: 'Tide', tier: 'slow', desc: 'A swell of light rising from center to rim on the bass, in two broad lobes, dark between swells. A breath you can see arrive.', tech: 'live bass · 1.2s travel · 2 lobes · Hearth→Candle' },
-  { key: 'lattice', name: 'Lattice', tier: 'lively', desc: 'A six-fold standing star that breathes between soft glow and defined star over seconds, slowly turning. The sacred-geometry mode — no snapping.', tech: '6-fold · eased contrast · 25s precession' },
+  { key: 'lattice', name: 'Lattice', tier: 'lively', desc: 'A six-fold standing star that breathes between soft glow and defined star over seconds, slowly turning. The sacred-geometry mode. No snapping.', tech: '6-fold · eased contrast · 25s precession' },
   { key: 'procession', name: 'Procession', tier: 'lively', desc: 'Broad brass arms turning like sun across a wall, one slow revolution a minute or so. Inevitable, like clockwork.', tech: '2 arms · 75s/rev · audio-free rotation · Patina' },
-  { key: 'bloom', name: 'Bloom', tier: 'lively', desc: 'An eight-petalled flower opening and drawing back with the bass — the livelier, more articulate cousin of Tide.', tech: 'bass → radius · 3-6s cycle · 8 petals · Hearth' },
-  { key: 'spiral', name: 'Spiral', tier: 'lively', desc: 'Arms turning at a watchable middle speed — clearly in motion, slow enough to follow a single arm around. The most active mode.', tech: '3 arms · 15s/rev · mids → brightness · Hearth/Patina' },
+  { key: 'bloom', name: 'Bloom', tier: 'lively', desc: 'An eight-petalled flower opening and drawing back with the bass: the livelier, more articulate cousin of Tide.', tech: 'bass → radius · 3-6s cycle · 8 petals · Hearth' },
+  { key: 'spiral', name: 'Spiral', tier: 'lively', desc: 'Arms turning at a watchable middle speed, clearly in motion, slow enough to follow a single arm around. The most active mode.', tech: '3 arms · 15s/rev · mids → brightness · Hearth/Patina' },
 ];
 export const MODE_KEYS = MODE_LIBRARY.map(m => m.key);
 

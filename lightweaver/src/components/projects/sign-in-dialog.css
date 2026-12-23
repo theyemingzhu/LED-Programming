@@ -84,7 +84,7 @@
 .studio-sign-in-dialog .studio-sign-in-row .btn { width: 100%; min-height: var(--control-h-touch); border-radius: 8px; }
 .studio-sign-in-or {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-3);
-  color: var(--text-lo); font-size: var(--text-caption); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-lo); font-size: var(--text-caption);
 }
 .studio-sign-in-or::before, .studio-sign-in-or::after { content: ''; border-top: 1px solid var(--border-soft); }
 .sign-in-body .cloud-account-session { padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg-elev); }

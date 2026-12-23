@@ -34,7 +34,7 @@ const Icon = {
 };
 
 const LOCKS = [
-  { id: 'colour', label: 'Colour', title: 'Keep the colours of the pattern you are making relatives of' },
+  { id: 'colour', label: 'Color', title: 'Keep the colors of the pattern you are making relatives of' },
   { id: 'motion', label: 'Motion', title: 'Keep the speed and direction of the pattern you are making relatives of' },
   { id: 'shape', label: 'Shape', title: 'Keep the layers, size and spacing of the pattern you are making relatives of' },
 ];

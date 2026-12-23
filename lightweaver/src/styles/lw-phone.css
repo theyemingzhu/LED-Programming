@@ -50,7 +50,7 @@
     grid-area: rail;
     flex-direction: row;
     align-items: stretch;
-    justify-content: space-around;
+    justify-content: flex-start;
     gap: 0;
     min-height: var(--lw-tabbar-h);
     padding: 0 4px env(safe-area-inset-bottom);
@@ -65,7 +65,8 @@
   .rail-item {
     flex: 1 1 0;
     width: auto;
-    max-width: 76px;
+    /* Equal thirds, so a tab is in the same place on every page. */
+    max-width: none;
     height: 54px;
     min-height: var(--lw-tap);
     border-radius: var(--r-sm);

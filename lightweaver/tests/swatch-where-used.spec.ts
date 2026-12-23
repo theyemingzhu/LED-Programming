@@ -124,7 +124,7 @@ test('Layer options shows the swatch chip and Flow, and says Colour', async ({ p
   await row.locator('.lyr-tab').dblclick();
   const dialog = page.getByTestId('layer-options-dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('Colour (GPIO)')).toBeVisible();
+  await expect(dialog.getByText('Color (GPIO)')).toBeVisible();
   await expect(dialog.getByTestId('lopt-swatch-chip')).toBeVisible();
   await expect(dialog.getByTestId('flow-row')).toBeVisible();
   await dialog.getByTestId('lopt-swatch-chip').dblclick();

@@ -85,7 +85,7 @@ function AuditionChips({ label, value, options, onAudition, onCommit, testId }) 
   return (
     <div style={{ marginTop: 8 }}>
       {label && (
-        <div className="mono" style={{ fontSize: 9.5, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 5 }}>{label}</div>
+        <div className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)', marginBottom: 5 }}>{label}</div>
       )}
       <div
         ref={rowRef}
@@ -145,22 +145,18 @@ function FatSlider({ label, readout, value, min = 0, max = 1, step = 0.01, onCha
         <span style={{ color: 'var(--text-mid)' }}>{label}</span>
         <span className="mono" style={{ color: 'var(--text-hi)' }}>{readout}</span>
       </div>
-      <div style={{ position: 'relative', height: 30, display: 'flex', alignItems: 'center' }}>
-        <span style={{ position: 'absolute', left: 0, right: 0, height: 10, borderRadius: 99, background: 'var(--bg-elev-2)', pointerEvents: 'none' }} />
-        <span style={{ position: 'absolute', left: 0, width: `${Math.round(frac * 100)}%`, height: 10, borderRadius: 99, background: 'var(--accent)', pointerEvents: 'none' }} />
-        <input
-          className="lw"
-          type="range"
-          data-testid={testId}
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          aria-label={label}
-          onChange={(e) => onChange(parseFloat(e.target.value))}
-          style={{ position: 'relative', width: '100%', height: 30, background: 'transparent' }}
-        />
-      </div>
+      <input
+        className="lw"
+        type="range"
+        data-testid={testId}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        onChange={(e) => onChange(parseFloat(e.target.value))}
+        style={{ width: '100%', '--fill': `${Math.round(frac * 100)}%` }}
+      />
     </div>
   );
 }
@@ -202,7 +198,7 @@ function VoiceCard({ voice, levels, expanded, soloed, dimmed, onExpand, onSolo, 
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-hi)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{voice.name}</span>
             {voice.fold > 1 && (
-              <span className="mono" style={{ fontSize: 9.5, padding: '1px 5px', borderRadius: 99, border: '1px solid var(--border-soft)', color: 'var(--text-faint)' }}>×{voice.fold}</span>
+              <span className="mono" style={{ fontSize: 'var(--text-micro)', padding: '1px 5px', borderRadius: 99, border: '1px solid var(--border-soft)', color: 'var(--text-faint)' }}>×{voice.fold}</span>
             )}
           </span>
           <span style={{ fontSize: 11.5, lineHeight: 1.45, color: 'var(--text-lo)' }}>{summary}</span>
@@ -212,7 +208,7 @@ function VoiceCard({ voice, levels, expanded, soloed, dimmed, onExpand, onSolo, 
           data-testid={`show-voice-solo-${voice.id}`}
           onClick={() => onSolo(soloed ? null : voice.id)}
           aria-pressed={soloed}
-          title="Hear this motif against the rest of the piece, dimmed — never alone."
+          title="Hear this motif against the rest of the piece, dimmed, never alone."
           style={{ ...chipStyle(soloed), fontSize: 11, padding: '5px 10px' }}
         >
           Solo

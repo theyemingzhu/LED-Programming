@@ -22,7 +22,7 @@
   --lw-inset: inset 0 1px 3px oklch(0.03 0 0 / 0.55);
   --lw-raise: inset 0 1px 0 oklch(1 0 0 / 0.07);
   --lw-lift: 0 3px 8px oklch(0.05 0.005 60 / 0.38);
-  --lw-mod: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 12px 26px oklch(0.05 0.005 60 / 0.32);
+  --lw-mod: none;
 }
 
 :root[data-theme="daylight"] .card-workspace-screen {
@@ -30,14 +30,13 @@
   --lw-inset: inset 0 1px 3px oklch(0.30 0.010 75 / 0.20);
   --lw-raise: inset 0 1px 0 oklch(1 0 0 / 0.55);
   --lw-lift: 0 2px 5px oklch(0.40 0.010 75 / 0.14);
-  --lw-mod: inset 0 1px 0 oklch(1 0 0 / 0.6), 0 8px 20px oklch(0.40 0.010 75 / 0.10);
+  --lw-mod: none;
 }
 
 /* ── page masthead ───────────────────────────────────────── */
 
 .card-workspace-screen .card-workspace-kicker {
   font-size: var(--text-caption);
-  letter-spacing: 0.16em;
   color: var(--text-lo);
 }
 .card-workspace-screen .card-workspace-header h1 {
@@ -58,7 +57,6 @@
 .card-workspace-screen .lw-setup-identity > div { padding: var(--space-4) var(--space-4); border-right-color: var(--border-soft); }
 .card-workspace-screen .lw-setup-identity span {
   font-size: var(--text-micro);
-  letter-spacing: 0.14em;
   color: var(--text-lo);
 }
 .card-workspace-screen .lw-setup-identity strong {
@@ -71,7 +69,6 @@
 
 .card-workspace-screen .lw-setup-progress {
   font-size: var(--text-caption);
-  letter-spacing: 0.16em;
   color: var(--text-lo);
 }
 .card-workspace-screen .lw-setup-phase {
@@ -89,16 +86,15 @@
   border-radius: 50%;
   background: var(--bg-elev-2);
   border: 1px solid var(--border-soft);
-  box-shadow: var(--lw-raise);
+  box-shadow: none;
   color: var(--text-mid);
   font-family: var(--font-mono);
   font-weight: 600;
 }
 .card-workspace-screen .lw-setup-phase.is-current .lw-setup-phase-marker {
-  background: var(--lw-live);
-  border-color: transparent;
-  color: var(--lw-on-live);
-  box-shadow: 0 0 16px color-mix(in srgb, var(--lw-live) 34%, transparent), inset 0 1px 0 oklch(1 0 0 / 0.3);
+  background: var(--action-fill);
+  border-color: var(--action-edge);
+  color: var(--action-ink);
 }
 .card-workspace-screen .lw-setup-phase.is-done .lw-setup-phase-marker {
   background: var(--bg-elev-2);
@@ -132,16 +128,6 @@
   border-bottom: 1px solid var(--border-soft);
   font-size: var(--text-caption);
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.card-workspace-screen .lww-flow > .lww-flow-heading::before {
-  content: "";
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--idle);
 }
 .card-workspace-screen .lww-flow-message { font-size: var(--text-small); color: var(--text-lo); }
 
@@ -174,7 +160,7 @@
   font-weight: 600;
   background: var(--bg-elev-2);
   border-color: var(--border);
-  box-shadow: var(--lw-raise), var(--lw-lift);
+  box-shadow: none;
 }
 .card-workspace-screen .btn:hover { background: var(--bg-sel); border-color: var(--accent-line); }
 .card-workspace-screen .btn.primary,
@@ -182,14 +168,14 @@
   color: var(--action-ink);
   background: var(--action-fill);
   border: 1px solid var(--accent-hi);
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.25), 0 4px 14px color-mix(in srgb, var(--accent) 38%, transparent);
+  box-shadow: none;
 }
 .card-workspace-screen .btn-lg { min-height: var(--lw-tap, 44px); height: auto; border-radius: var(--r-lg); }
 .card-workspace-screen .btn-lg.ghost {
   color: var(--text-hi);
   background: var(--bg-elev-2);
   border-color: var(--border);
-  box-shadow: var(--lw-raise), var(--lw-lift);
+  box-shadow: none;
 }
 .card-workspace-screen .btn.ghost-sm {
   min-height: var(--control-h);
@@ -202,7 +188,7 @@
 
 /* The Settings panel already carries this language and defines its own
    tokens; it must not inherit the page's button sizing on top of its own. */
-.card-workspace-screen .set .btn { box-shadow: var(--lw-raise), var(--lw-lift); }
+.card-workspace-screen .set .btn { box-shadow: none; }
 
 /* ── Card Home as modules: status, still to do, facts ────────
    The same vocabulary as Hardware settings (set-card):
@@ -233,16 +219,12 @@
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--text-hi);
 }
 .card-workspace-screen .lw-mod-head .m {
   margin-left: auto;
   font-family: var(--font-mono);
   font-size: var(--text-caption);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-lo);
 }
 .card-workspace-screen .lw-status-update {
@@ -467,8 +449,6 @@
   font-family: var(--font-mono);
   font-size: var(--text-micro);
   font-weight: 600;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
 }
 .card-workspace-screen .lw-worker-start-path strong {
   color: var(--text-hi);
@@ -504,25 +484,9 @@
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--text-hi);
 }
 .card-workspace-screen .card-checks-panel[open] > summary { border-bottom-color: var(--border-soft); }
-.card-workspace-screen .card-checks-panel > summary::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--idle);
-  font-size: 0;
-}
-.card-workspace-screen .card-checks-panel[open] > summary::before {
-  content: "";
-  background: var(--lw-live-ink);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--lw-live-ink) 80%, transparent);
-}
 .card-workspace-screen .card-checks-panel > summary:hover { background: var(--bg-elev-2); }
 .card-workspace-screen .card-checks-panel > summary:focus-visible { outline-offset: -2px; border-radius: 0; }
 .card-workspace-screen .card-checks-panel > :not(summary) { margin-left: var(--space-4); margin-right: var(--space-4); }
@@ -536,6 +500,12 @@
 /* ── Card Home on one screen (2026-09-11): status row with the doors,
    one facts module in two columns, two folds side by side ─────── */
 
+/* A customer's card page has no tabs beside the name, so the name is a plain title. */
+.card-workspace-screen .card-workspace-body.lw-setup-body > .card-workspace-header.is-home.is-customer { flex-wrap: wrap; padding: 0; border: 0; background: none; width: min(640px, 100%); margin-inline: auto; justify-self: center; }
+.card-workspace-screen .card-workspace-header.is-home.is-customer h1 { max-width: 100%; padding: 0; background: none; border: 0; font-size: var(--text-page-title); font-weight: 600; }
+.card-workspace-screen .customer-piece-card { width: min(640px, 100%); }
+.card-workspace-screen .customer-piece-card .lw-status-body { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-4); }
+.card-workspace-screen .customer-piece-card .lw-status-body p { margin: 0; color: var(--text-mid); line-height: 1.5; }
 .card-workspace-screen .lw-status-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -580,8 +550,6 @@
   font-family: var(--font-mono);
   font-style: normal;
   font-size: var(--text-micro);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-lo);
 }
 .card-workspace-screen .lw-identity-name:hover strong { border-bottom-color: var(--accent); }
@@ -630,8 +598,6 @@
   margin-left: var(--space-2);
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-lo);
   font-weight: 500;
 }
@@ -737,7 +703,7 @@
 .card-workspace-screen .lw-stepper-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .card-workspace-screen .lw-stepper-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .card-workspace-screen .lw-inline-field { display: inline-flex; align-items: center; gap: var(--space-2); }
-.card-workspace-screen .lw-unit { font-family: var(--font-mono); font-size: var(--text-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-lo); }
+.card-workspace-screen .lw-unit { font-family: var(--font-mono); font-size: var(--text-caption); color: var(--text-lo); }
 .card-workspace-screen .lw-keys {
   display: inline-flex;
   gap: 4px;
@@ -757,7 +723,7 @@
   letter-spacing: 0.02em;
   color: var(--text-mid);
   background: var(--bg-elev-2);
-  box-shadow: var(--lw-raise);
+  box-shadow: none;
   cursor: pointer;
 }
 .card-workspace-screen .lw-key:hover { color: var(--text-hi); background: var(--bg-sel); }
@@ -1077,8 +1043,6 @@
   text-align: right;
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   white-space: nowrap;
   color: var(--text-lo);
 }
@@ -1197,11 +1161,6 @@
 .card-workspace-screen .card-workspace-header.is-sub h1 {
   margin: 0; font-size: var(--text-page-title); font-weight: 650; letter-spacing: -0.015em;
 }
-.card-workspace-screen .card-workspace-back {
-  min-height: var(--control-h-sm); padding: 0 var(--space-2) 0 var(--space-1); gap: var(--space-1);
-  background: transparent; border-color: transparent; color: var(--text-mid);
-}
-.card-workspace-screen .card-workspace-back:hover { background: var(--bg-elev); color: var(--text-hi); }
 .card-workspace-screen .card-workspace-mode {
   padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-sm);
   color: var(--text-lo); font-size: var(--text-caption); font-weight: 600;

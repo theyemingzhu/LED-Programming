@@ -504,7 +504,7 @@ test('a blank connected card renders one route-out line to Card Home, not a stri
   });
 
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'card-needs-project');
-  await expect(actionRegion(page)).toContainText('Connected — this card has no project. Set one up from Card Home.');
+  await expect(actionRegion(page)).toContainText('Connected. This card has no project. Set one up from Card Home.');
   // The strip-discovery and layout remedies live on Card Home now.
   await expect(page.getByTestId('connection-find-strips')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Start layout' })).toHaveCount(0);

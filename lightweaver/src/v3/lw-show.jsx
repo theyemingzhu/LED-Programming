@@ -178,29 +178,16 @@ const PAINT_GAP_MS = 1000 / 48 - 4;
 // sound source, template, bench strip, engine mode, the demo tracks — so it
 // is the only place the screen's selected-state vocabulary is decided.
 //
-// It used to fill the chosen chip with clay. Clay means one thing across the
-// Studio now: THIS CONTROL WRITES TO THE CARD. None of these do; they choose
-// what the piece listens to and how it answers. So a chosen chip is named in
-// amber, the colour reserved for what is happening right now, and the clay
-// fill is left to "Play on the lights" alone.
-//
-// --lw-live-ink, not --layer-1: amber as TEXT is unreadable on the Daylight
-// panel, and the token drops to a bronze of the same hue there. The fallback
-// keeps the chip legible if this ever renders outside a console scope.
+// A chosen chip wears the shared selected green. Amber is kept for what is playing now.
 const chipStyle = (on) => ({
-  // 10px, not 12: mono is wider than the UI face at the same size, and at
-  // 12px of side padding the three Sound chips needed 262.8px inside a 257px
-  // column — six pixels over, so "Quiet" wrapped to its own line where it
-  // never had before. Measured, not guessed.
   padding: '7px 10px',
   borderRadius: 2,
-  fontFamily: 'var(--font-mono)',
-  fontSize: 12,
+  fontSize: 'var(--text-small)',
   fontWeight: on ? 500 : 400,
   cursor: 'pointer',
-  border: `1px solid ${on ? 'var(--lw-live-ink, var(--accent))' : 'var(--border-hair)'}`,
-  background: on ? 'color-mix(in srgb, var(--lw-live-ink, var(--accent)) 8%, transparent)' : 'var(--bg-elev)',
-  color: on ? 'var(--lw-live-ink, var(--accent))' : 'var(--text-mid)',
+  border: `1px solid ${on ? 'var(--control-selected-edge)' : 'var(--border-hair)'}`,
+  background: on ? 'var(--control-selected)' : 'var(--bg-elev)',
+  color: on ? 'var(--control-selected-ink)' : 'var(--text-mid)',
 });
 
 // Why the lights were let go (the reason strings suspendLights is called with), in plain words.
@@ -219,11 +206,13 @@ function ChipRow({ children }) {
   return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{children}</div>;
 }
 
+const rangeFill = (value, min, max) => `${Math.round(((value - min) / ((max - min) || 1)) * 100)}%`;
+
 function Slider({ k, v, value, min, max, step, onChange }) {
   return (
     <div className="slider-row">
       <div className="lab"><span className="k">{k}</span><span className="v">{v}</span></div>
-      <input className="lw" type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
+      <input className="lw" type="range" aria-label={k} aria-valuetext={typeof v === 'string' ? v : undefined} style={{ '--fill': rangeFill(value, min, max) }} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
     </div>
   );
 }
@@ -231,7 +220,7 @@ function Slider({ k, v, value, min, max, step, onChange }) {
 function BandMeter({ label, value }) {
   return (
     <div style={{ flex: 1 }}>
-      <div className="mono" style={{ fontSize: 9, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-faint)', textAlign: 'center', marginBottom: 3 }}>{label}</div>
+      <div className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)', textAlign: 'center', marginBottom: 3 }}>{label}</div>
       <div style={{ height: 6, borderRadius: 3, background: 'var(--bg-elev)', overflow: 'hidden' }}>
         <div style={{ height: '100%', width: `${Math.round(Math.min(1, value) * 100)}%`, background: 'var(--accent)' }} />
       </div>
@@ -426,7 +415,7 @@ function ShowScreen({
     link.download = 'lightweaver-mode-defaults.json';
     link.click();
     URL.revokeObjectURL(url);
-    setTuneStatus('Exported — keep this file to carry your settings anywhere.');
+    setTuneStatus('Exported. Keep this file to carry your settings anywhere.');
   }, []);
 
   useEffect(() => {
@@ -1066,7 +1055,7 @@ function ShowScreen({
           if (!pinged && gap.reported === 0) {
             // The card never replied, so we don't actually know its firmware
             // is old — don't send anyone to reflash over a connection hiccup.
-            setNotice({ kind: 'err', text: "Couldn't check your card — make sure the card page is open, then try again." });
+            setNotice({ kind: 'err', text: "Couldn't check your card. Make sure the card page is open, then try again." });
           } else {
             // The card really reported a version below what streaming needs.
             setNotice({ kind: 'err', text: gap.message, action: 'flash' });
@@ -1104,9 +1093,9 @@ function ShowScreen({
     ? 'the room'
     : (source === 'demo' ? (demoTrack?.name || 'a demo track') : (fileName || 'your song'));
 
-  const soundStatus = songPaused ? `paused · ${hearing}`
-    : listening ? `hearing ${hearing} · ${engineMode === 'voices' ? `${voiceCards.length} voices` : modeInfo.name.toLowerCase()}`
-      : 'quiet · choose a sound source';
+  const soundStatus = songPaused ? `Paused · ${hearing}`
+    : listening ? `Hearing ${hearing} · ${engineMode === 'voices' ? `${voiceCards.length} voices` : modeInfo.name.toLowerCase()}`
+      : 'Quiet · choose a sound source';
 
 
   return (
@@ -1117,7 +1106,7 @@ function ShowScreen({
         <div className="transport">
           <div className="show-transport-source">
             <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-hi)' }}>Live sound</span>
-            <span className="mono" style={{ fontSize: 10, color: 'var(--text-faint)' }}>
+            <span className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>
               {soundStatus}
             </span>
           </div>
@@ -1210,7 +1199,7 @@ function ShowScreen({
               <i style={{ height: `${Math.round(Math.min(1, levels.high) * 100)}%` }} />
               <i style={{ height: `${Math.round(Math.min(1, levels.energy) * 100)}%` }} />
             </div>
-            <div className="mono" style={{ fontSize: 10.5, letterSpacing: '0.06em', color: 'var(--text-lo)', textAlign: 'center' }}>
+            <div className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-lo)', textAlign: 'center' }}>
               {engineMode === 'voices'
                 ? `${soloVoiceId ? `${voiceCards.find((v) => v.id === soloVoiceId)?.name || 'one voice'} in front` : 'Voices'} · ${preset === 'Calm' ? 'calm' : 'listening closely'}`
                 : `${modeInfo.name} · ${preset === 'Calm' ? 'calm' : 'listening closely'}`}
@@ -1232,7 +1221,7 @@ function ShowScreen({
                 data-testid="show-bench-strip"
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}
               >
-                <span className="mono" style={{ fontSize: 10, color: 'var(--text-faint)' }}>On the card:</span>
+                <span className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>On the card:</span>
                 <button
                   type="button"
                   data-testid="show-bench-whole"
@@ -1297,7 +1286,7 @@ function ShowScreen({
               <ChipRow>
                 <Chip on={source === 'mic'} onClick={startMic} title="Listen through your device's microphone">Microphone</Chip>
                 <Chip on={source === 'file'} onClick={pickFile} title="Play a song from a file">Song file</Chip>
-                <Chip on={source === 'quiet'} onClick={goQuiet} title="Stop listening — the piece settles to a dim glow">Quiet</Chip>
+                <Chip on={source === 'quiet'} onClick={goQuiet} title="Stop listening: the piece settles to a dim glow">Quiet</Chip>
               </ChipRow>
               {/*
                 Built-in music. No microphone, no hunting for a file: three
@@ -1308,7 +1297,7 @@ function ShowScreen({
                 the band it was told to hear.
               */}
               <div style={{ marginTop: 10 }} data-testid="show-demo-tracks">
-                <div className="mono" style={{ fontSize: 9, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 6 }}>
+                <div className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)', marginBottom: 6 }}>
                   Built-in music
                 </div>
                 <div role="group" aria-label="Built-in music" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1332,7 +1321,7 @@ function ShowScreen({
                         }}
                       >
                         <span style={{ fontWeight: 600 }}>{track.name}</span>
-                        <span style={{ fontSize: 10.5, fontWeight: 400, lineHeight: 1.4, opacity: on ? 0.85 : 0.75 }}>
+                        <span style={{ fontSize: 'var(--text-micro)', fontWeight: 400, lineHeight: 1.4, opacity: on ? 0.85 : 0.75 }}>
                           {track.description}
                         </span>
                       </button>
@@ -1345,16 +1334,16 @@ function ShowScreen({
                   <button type="button" className="btn" data-testid="show-pause" onClick={toggleSongPause}>
                     {songPaused ? 'Resume song' : 'Pause song'}
                   </button>
-                  <span className="mono" data-testid="show-transport-state" style={{ fontSize: 10, color: 'var(--text-faint)' }}>
-                    {songPaused ? 'paused' : 'playing'}
+                  <span className="mono" data-testid="show-transport-state" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)' }}>
+                    {songPaused ? 'Paused' : 'Playing'}
                   </span>
-                  <span className="mono" style={{ minWidth: 0, fontSize: 10, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fileName}</span>
+                  <span className="mono" style={{ minWidth: 0, fontSize: 'var(--text-micro)', color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fileName}</span>
                 </div>
               )}
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <BandMeter label="deep" value={levels.bass} />
-                <BandMeter label="middle" value={levels.mid} />
-                <BandMeter label="sparkle" value={levels.high} />
+                <BandMeter label="Deep" value={levels.bass} />
+                <BandMeter label="Middle" value={levels.mid} />
+                <BandMeter label="Sparkle" value={levels.high} />
               </div>
               <Slider k="Sensitivity" v={`${sensitivity.toFixed(1)}×`} value={sensitivity} min={0.3} max={3} step={0.05} onChange={changeSensitivity} />
               </section>
@@ -1430,13 +1419,13 @@ function ShowScreen({
               ) : (
               <section className="sh-mod" data-testid="show-section-mode">
               <div className="sec-h"><span className="t">Mode</span><span className="line" /></div>
-              <div className="mono" style={{ fontSize: 9.5, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-faint)', margin: '2px 0 6px' }}>Slow &amp; meditative</div>
+              <div className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)', margin: '2px 0 6px' }}>Slow &amp; meditative</div>
               <ChipRow>
                 {SLOW_MODES.map((m) => (
                   <Chip key={m.key} on={modeKey === m.key} onClick={() => chooseMode(m.key)} title={m.desc}>{m.name}</Chip>
                 ))}
               </ChipRow>
-              <div className="mono" style={{ fontSize: 9.5, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-faint)', margin: '10px 0 6px' }}>Livelier</div>
+              <div className="mono" style={{ fontSize: 'var(--text-micro)', color: 'var(--text-faint)', margin: '10px 0 6px' }}>Livelier</div>
               <ChipRow>
                 {LIVELY_MODES.map((m) => (
                   <Chip key={m.key} on={modeKey === m.key} onClick={() => chooseMode(m.key)} title={m.desc}>{m.name}</Chip>
@@ -1467,7 +1456,7 @@ function ShowScreen({
                       key={key}
                       k={label}
                       v={key === 'freq'
-                        ? (knobs[key] < -0.05 ? 'deep' : knobs[key] > 0.05 ? 'bright' : 'even')
+                        ? (knobs[key] < -0.05 ? 'Deep' : knobs[key] > 0.05 ? 'Bright' : 'Even')
                         : `${knobs[key].toFixed(2)}×`}
                       value={knobs[key]}
                       min={KNOB_RANGES[key].min}
@@ -1484,7 +1473,7 @@ function ShowScreen({
                       Export file
                     </button>
                   </div>
-                  <div className="mono" style={{ fontSize: 10, lineHeight: 1.5, color: 'var(--text-faint)', marginTop: 8, minHeight: '1.4em' }}>
+                  <div className="mono" style={{ fontSize: 'var(--text-micro)', lineHeight: 1.5, color: 'var(--text-faint)', marginTop: 8, minHeight: '1.4em' }}>
                     {tuneStatus || KNOB_META.find(({ key }) => Math.abs(knobs[key] - KNOB_DEFAULTS[key]) > 1e-6)?.hint || 'Move a slider to hear the piece change, then Save as default.'}
                   </div>
                 </div>
@@ -1495,12 +1484,12 @@ function ShowScreen({
               <section className="sh-mod" data-testid="show-section-feel">
               <div className="sec-h"><span className="t">Feel</span><span className="line" /></div>
               <ChipRow>
-                <Chip on={preset === 'Calm'} onClick={() => choosePreset('Calm')} title="The piece's true self — gentle, warm">Calm</Chip>
-                <Chip on={preset === 'Active'} onClick={() => choosePreset('Active')} title="Listens more closely — deeper swells, never faster">Active</Chip>
+                <Chip on={preset === 'Calm'} onClick={() => choosePreset('Calm')} title="The piece's true self, gentle, warm">Calm</Chip>
+                <Chip on={preset === 'Active'} onClick={() => choosePreset('Active')} title="Listens more closely, deeper swells, never faster">Active</Chip>
               </ChipRow>
               <Slider k="Brightness" v={master.toFixed(2)} value={master} min={0.2} max={0.85} step={0.01} onChange={changeMaster} />
               <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--text-faint)', marginTop: 8 }}>
-                Warm, never harsh. Nothing spins fast or snaps — mostly-dark is allowed, which makes the gold precious.
+                Warm, never harsh. Nothing spins fast or snaps. Mostly dark is allowed, which makes the gold precious.
               </div>
               </section>
             </div>

@@ -1,3 +1,4 @@
+import { BackChevron } from './ui/BackChevron.jsx';
 import { readWallView, writeWallView } from '../lib/wallView.js';
 import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
@@ -1093,7 +1094,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               <p className="la-change-kind" data-testid="layout-change-kind">
                 {layoutChangeKind === 'hardware'
                   ? 'The card keeps the previous setup while you test the lights.'
-                  : 'This is a length-only change — the card saves it and restarts on its own, no light test needed.'}
+                  : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.'}
               </p>
             </div>
           </details>
@@ -1556,10 +1557,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             <header className="la-specs-header">
               <button
                 type="button"
-                className="btn btn-ghost la-specs-back"
+                className="la-specs-back lw-back"
                 aria-label="Back to inspector"
                 onClick={closeSpecs}
-              >← Back</button>
+              ><BackChevron />Back</button>
               <strong>Specs</strong>
             </header>
             <div className="la-specs-body">

@@ -6,9 +6,9 @@ export const FEELS = Object.freeze([
   Object.freeze({ id: 'still', name: 'Still', description: 'Nothing added.' }),
   Object.freeze({ id: 'breathe', name: 'Breathe', description: 'Brightness rises and falls gently.' }),
   Object.freeze({ id: 'deep-breathe', name: 'Deep breathe', description: 'Slower and deeper.' }),
-  Object.freeze({ id: 'wander', name: 'Wander', description: 'Colours drift slowly round the wheel.' }),
-  Object.freeze({ id: 'breathe-wander', name: 'Breathe and wander', description: 'Gentle breath with drifting colours.' }),
-  Object.freeze({ id: 'evolve', name: 'Evolve', description: 'The pace and colours slowly change, so it never repeats.' }),
+  Object.freeze({ id: 'wander', name: 'Wander', description: 'Colors drift slowly round the wheel.' }),
+  Object.freeze({ id: 'breathe-wander', name: 'Breathe and wander', description: 'Gentle breath with drifting colors.' }),
+  Object.freeze({ id: 'evolve', name: 'Evolve', description: 'The pace and colors slowly change, so it never repeats.' }),
 ]);
 
 export const DEFAULT_FEEL = 'still';

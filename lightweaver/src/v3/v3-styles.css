@@ -117,7 +117,7 @@
   --dur-out: 200ms;
   --dur-quiet: 160ms;
   --lw-tap: var(--control-h);   /* every "tap-size" rule follows the control height: 32 desktop, 36 phone, 44 touch */
-  --text-page-title: 22px;
+  --text-page-title: var(--text-title);
   --text-title: 18px;
   --text-touch-input: 1rem;
   --leading-body: 1.5;
@@ -152,8 +152,17 @@
   --sign-in-min-h: 440px;
   --sign-in-band-h: 132px;
   --sign-in-leading: 1.45;
+  --brand-mark: oklch(0.790 0.110 72);  /* the logo only */
+  --range-h: 20px;
+  --range-track: 4px;
+  --range-thumb: 16px;
+  --range-well: var(--bg-elev-2);
+  --check-size: 16px;
   --font-ui: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+  /* One face for the whole interface. Numbers use the same face with tabular figures;
+     only code (JSON, scripts) is set in the fixed-width face. */
+  --font-mono: var(--font-ui);
+  --font-code: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
 
   --r-sm: 2px;
   --r-md: 3px;
@@ -275,7 +284,7 @@
 :root[data-text="larger"] { --text-scale: 1.1; }
 
 /* Touch screens get 44px controls; desktop stays slim (28/32). */
-@media (pointer: coarse) { :root { --control-h: var(--control-h-touch); } }
+@media (pointer: coarse) { :root { --control-h: var(--control-h-touch); --range-h: var(--lw-tap); --range-thumb: 22px; --check-size: 20px; } }
 @media (prefers-reduced-motion: reduce) { :root { --dur-in: 0ms; --dur-out: 0ms; --dur-quiet: 0ms; } }
 /* Phones: every control 36px (Adrian, 2026-11-23), matching --lw-tap in lw-phone.css,
    and the phone title step is 17px (the phone scale: title 17, section 15, body 13, labels 11). */
@@ -325,6 +334,7 @@
   --control-disabled-edge: oklch(0.800 0.005 80);
   --control-disabled-ink: oklch(0.490 0.010 75);
   --focus-ring: oklch(0.450 0.055 128);
+  --brand-mark: oklch(0.540 0.110 62);
   --live: oklch(0.580 0.120 65);
   --live-soft: oklch(0.580 0.120 65 / 0.16);
   --live-line: oklch(0.580 0.120 65 / 0.50);
@@ -350,7 +360,8 @@ body {
 #root { height: 100vh; }
 
 /* numerals: tabular everywhere so values don't jitter */
-input, .tnum, .mono, .status-bar, .inspector-value { font-variant-numeric: tabular-nums; }
+body { font-variant-numeric: tabular-nums; }
+code, pre, kbd, [data-code] { font-family: var(--font-code); }
 .mono { font-family: var(--font-mono); }
 
 button { font-family: inherit; font-size: var(--text-control); color: inherit; cursor: pointer; border: none; background: none; }
@@ -569,9 +580,8 @@ input[type=number]::-webkit-outer-spin-button {
 }
 .brand { min-width: 0; display: flex; align-items: center; gap: var(--space-2); flex: 0 0 auto; }
 .brand .glyph {
-  width: 17px; height: 17px; border-radius: 50%;
-  background: conic-gradient(from 220deg, var(--accent), oklch(0.30 0.01 75) 55%, var(--accent));
-  box-shadow: 0 0 10px var(--accent-soft);
+  width: 20px; height: 20px; flex: none;
+  fill: var(--brand-mark);
 }
 .brand .name {
   font-weight: 600; font-size: var(--text-section); letter-spacing: 0.01em; color: var(--text-hi);
@@ -820,7 +830,7 @@ input[type=number]::-webkit-outer-spin-button {
 
 /* segmented control */
 .seg { display: inline-flex; align-items: center; background: var(--bg-elev); border-radius: var(--r-sm); padding: 2px; gap: 2px; border: 1px solid var(--border-soft); }
-.seg-label { font-size: var(--text-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; padding-right: 2px; }
+.seg-label { font-size: var(--text-micro); color: var(--text-faint); font-weight: 600; padding-right: 2px; }
 .seg button {
   height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--r-md);
   font-size: var(--text-small); font-weight: 500; color: var(--text-lo);
@@ -898,7 +908,7 @@ input[type=number]::-webkit-outer-spin-button {
   position: sticky; top: 0; z-index: 2;
   background: var(--bg-panel);
 }
-.panel-head .ttl { font-size: var(--text-caption); letter-spacing: 0.09em; text-transform: uppercase; color: var(--text-lo); font-weight: 600; }
+.panel-head .ttl { font-size: var(--text-caption); color: var(--text-lo); font-weight: 600; }
 .panel-head .meta { font-size: var(--text-caption); color: var(--text-faint); font-family: var(--font-mono); }
 
 .layers { display: flex; flex-direction: column; padding: 0 var(--space-2) var(--space-2); gap: 2px; }
@@ -940,7 +950,7 @@ input[type=number]::-webkit-outer-spin-button {
 }
 .insp-head .sw { width: 9px; height: 9px; border-radius: var(--r-sm); }
 .insp-head .nm { font-size: var(--text-body); font-weight: 600; color: var(--text-hi); }
-.insp-head .tag { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-micro); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.insp-head .tag { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-micro); color: var(--text-faint); }
 
 .insp-body { padding: 0 var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: 2px; }
 .field {
@@ -1063,7 +1073,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .card-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card-summary .cs-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .card-summary .cs-card strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.card-summary .cs-id { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-lo); overflow-wrap: anywhere; }
+.card-summary .cs-id { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--text-lo); overflow-wrap: anywhere; }
 .card-summary .cs-row { display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 1px solid var(--border-hair); }
 .card-summary .cs-fw { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-mid); }
 .card-summary .cs-verdict { color: var(--text-hi); font-weight: 500; display: inline-flex; align-items: center; gap: 7px; }
@@ -1239,7 +1249,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .card-control-drawer { width: min(430px, 100vw); height: 100%; overflow: auto; overscroll-behavior: contain; padding: var(--space-6); background: var(--bg-panel); border-left: 1px solid var(--border); box-shadow: -16px 0 44px color-mix(in srgb, var(--bg-canvas) 72%, transparent); }
 .card-control-drawer:focus { outline: none; }
 .card-control-head { display: flex; justify-content: space-between; gap: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-hair); }
-.card-control-head p { margin: 0 0 4px; color: var(--text-lo); font-size: var(--text-micro); font-weight: 650; letter-spacing: .09em; text-transform: uppercase; }
+.card-control-head p { margin: 0 0 4px; color: var(--text-lo); font-size: var(--text-micro); font-weight: 650; }
 .card-control-head h2 { margin: 0; color: var(--text-hi); font-size: var(--text-title); line-height: 1.25; }
 .card-control-head span { display: block; margin-top: 4px; color: var(--ok); font-size: var(--text-small); }
 .card-control-body { display: grid; gap: var(--space-6); padding: var(--space-6) 0 4px; }
@@ -1269,7 +1279,6 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .card-connection-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
 .card-connection-kicker {
   margin: 0 0 4px; color: var(--text-mid); font-size: var(--text-micro); font-weight: 600;
-  letter-spacing: .09em; text-transform: uppercase;
 }
 .card-connection-head h2 { margin: 0; color: var(--text-hi); font-size: var(--text-title); line-height: 1.25; }
 .card-connection-close {
@@ -1558,7 +1567,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .prod-own-artwork { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
 .prod-own-artwork .btn { max-width: 100%; white-space: normal; }
 .prod-own-artwork small { color: var(--text-mid); font-size: var(--text-caption); }
-.prod-kicker { color: var(--prod-secondary); font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.prod-kicker { color: var(--prod-secondary); font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 600; }
 .prod-safety { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-sm); color: var(--text-mid); font-size: var(--text-caption); }
 .prod-safety span { color: var(--ok); font-size: var(--text-micro); }
 .prod-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0 0 var(--space-4); padding: 0; list-style: none; border: 1px solid var(--border-soft); border-radius: var(--r-md); overflow: hidden; }
@@ -1612,7 +1621,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .prod-job-selected p { color: var(--text-mid); }
 .prod-job-selected dl { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2) var(--space-4); }
 .prod-job-selected dl div { display: grid; gap: 1px; }
-.prod-job-selected dt { color: var(--prod-secondary); font-size: var(--text-micro); text-transform: uppercase; letter-spacing: .08em; }
+.prod-job-selected dt { color: var(--prod-secondary); font-size: var(--text-micro); }
 .prod-job-selected dd { color: var(--text-hi); font-family: var(--font-mono); font-size: var(--text-caption); }
 .prod-card-id { max-width: 50%; color: var(--ok); font-family: var(--font-mono); font-size: var(--text-caption); }
 .prod-status { margin-bottom: var(--space-3); color: var(--text-mid); line-height: 1.55; }
@@ -1749,3 +1758,81 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 /* A tight top bar drops the crumb's status words (the dot still says unsaved)
    rather than cutting them off mid-word. */
 @container (max-width: 420px) { .crumb .proj-status { display: none; } }
+
+/* ── One slider ──────────────────────────────────────────────────────────────
+   Every fader in Studio: a thin track with a round green handle. The paint is on
+   the track, not the element, so a touch screen can have a tall grab area without
+   the track growing into a slab. --fill (or --lw-fill) draws the part already set. */
+input[type=range] { accent-color: var(--accent); }
+input[type=range].lw {
+  -webkit-appearance: none; appearance: none; outline-offset: 2px;
+  height: var(--range-h); min-height: 0; margin: 0; padding: 0;
+  background: none; box-shadow: none; cursor: pointer;
+}
+input[type=range].lw::-webkit-slider-runnable-track {
+  height: var(--range-track); border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent) var(--fill, var(--lw-fill, 0%)), var(--range-well) var(--fill, var(--lw-fill, 0%)));
+}
+input[type=range].lw::-moz-range-track { height: var(--range-track); border-radius: 99px; background: var(--range-well); }
+input[type=range].lw::-moz-range-progress { height: var(--range-track); border-radius: 99px; background: var(--accent); }
+input[type=range].lw::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: var(--range-thumb); height: var(--range-thumb);
+  margin-top: calc((var(--range-track) - var(--range-thumb)) / 2);
+  border: 2px solid var(--bg-panel); border-radius: 50%; background: var(--accent-hi);
+}
+input[type=range].lw::-moz-range-thumb {
+  width: var(--range-thumb); height: var(--range-thumb); box-sizing: border-box;
+  border: 2px solid var(--bg-panel); border-radius: 50%; background: var(--accent-hi);
+}
+input[type=range].lw:disabled { cursor: default; }
+input[type=range].lw:disabled::-webkit-slider-thumb { background: var(--control-disabled-ink); }
+
+/* ── One menu arrow ──────────────────────────────────────────────────────────
+   A native select drew the browser's own white arrow beside our drawn ones. */
+select:not([multiple]):not([size]) {
+  -webkit-appearance: none; appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-lo) 50%), linear-gradient(-45deg, transparent 50%, var(--text-lo) 50%) !important;
+  background-size: 4px 4px, 4px 4px !important;
+  background-position: right 11px center, right 7px center !important;
+  background-repeat: no-repeat !important;
+  padding-right: 20px !important;
+}
+select::-ms-expand { display: none; }
+
+/* ── One checkbox ────────────────────────────────────────────────────────── */
+input:is([type=checkbox], [type=radio]):not(.sr-only) {
+  -webkit-appearance: none; appearance: none; flex: 0 0 auto;
+  display: inline-grid; place-items: center; vertical-align: middle;
+  width: var(--check-size); height: var(--check-size); min-width: 0; min-height: 0; margin: 0; padding: 0;
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-canvas); cursor: pointer;
+}
+input[type=radio]:not(.sr-only) { border-radius: 50%; }
+input:is([type=checkbox], [type=radio]):not(.sr-only):checked { border-color: var(--control-selected-edge); background: var(--control-selected); }
+input[type=checkbox]:not(.sr-only):checked::after {
+  content: ""; width: 35%; height: 65%; margin-top: -12%;
+  border: solid var(--control-selected-ink); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+input[type=radio]:not(.sr-only):checked::after { content: ""; width: 50%; height: 50%; border-radius: 50%; background: var(--control-selected-ink); }
+input:is([type=checkbox], [type=radio]):disabled { border-color: var(--control-disabled-edge); background: var(--control-disabled-fill); cursor: not-allowed; }
+
+/* ── One disabled button ─────────────────────────────────────────────────────
+   Quiet, still readable: its own ink, never a faded copy of the live one. */
+.app :is(.btn, .btn-lg, .tb-btn):disabled, [role="dialog"] :is(.btn, .btn-lg):disabled {
+  opacity: 1; box-shadow: none; cursor: not-allowed;
+  background: var(--control-disabled-fill); border-color: var(--control-disabled-edge); color: var(--control-disabled-ink);
+}
+
+/* A button is a shape, a link is a line. Never both. */
+a:is(.btn, .btn-lg, .tb-btn, .piece-cta) { text-decoration: none; }
+
+/* ── One way back ────────────────────────────────────────────────────────────
+   Every "Back to ..." control: a small arrow and the name of the place. */
+.app .lw-back, [role="dialog"] .lw-back, .lw-back {
+  display: inline-flex; align-items: center; justify-content: flex-start; gap: var(--space-1); flex: 0 0 auto;
+  min-height: var(--control-h); height: auto; padding: 0 var(--space-2) 0 var(--space-1); margin: 0;
+  border: 1px solid transparent; border-radius: var(--r-md); background: transparent; box-shadow: none;
+  color: var(--text-mid); font-size: var(--text-small); font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.app .lw-back:hover, [role="dialog"] .lw-back:hover, .lw-back:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+.lw-back svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

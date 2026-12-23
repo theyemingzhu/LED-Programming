@@ -28,7 +28,7 @@ const isFiles = event => [...(event.dataTransfer?.types || [])].includes('Files'
 export function ToneSliders({ effects, name, onChange }) {
   const values = overlayEffectValues(effects);
   return (
-    <div className="ovm-tones" role="group" aria-label={`Colour tones of ${name}`} data-testid="overlay-tones">
+    <div className="ovm-tones" role="group" aria-label={`Color tones of ${name}`} data-testid="overlay-tones">
       {OVERLAY_TONES.map(({ id, label, title }) => (
         <label key={id} className="ptn-slider" title={`${title}. Double-click to reset.`}>
           <span className="ptn-slider-label">{label}</span>

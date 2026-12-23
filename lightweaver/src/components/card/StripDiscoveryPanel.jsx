@@ -185,7 +185,7 @@ function benchSizeSentence(built, reportedMaxPixels) {
   return reportedMaxPixels
     ? `${asked}, and the card reports it can hold ${reportedMaxPixels}.`
     : `${asked}. This card did not report a pixel ceiling of its own, so Studio worked to its own `
-      + `${built.budget}-LED limit — an older card can hold far fewer. Try fewer ports.`;
+      + `${built.budget}-LED limit. An older card can hold far fewer. Try fewer ports.`;
 }
 
 function streamFailureText(reason) {
@@ -1155,7 +1155,7 @@ export function StripDiscoveryPanel({
       // answer and a button the owner presses forever.
       if (larger.totalPixels >= larger.budget) {
         setBenchNotice(`The card is now set up for ${larger.budget} LEDs, which is everything it can hold. `
-          + 'If the strip still runs past the lit part, it is longer than this card can drive by itself — '
+          + 'If the strip still runs past the lit part, it is longer than this card can drive by itself. '
           + 'record what you can see and split the run across ports or a second card.');
       }
       dispatch({ type: 'bench-resized', benchLayout: larger.layout });
@@ -1646,7 +1646,7 @@ export function StripDiscoveryPanel({
         key: 'discovery-stream-status',
         testId: 'discovery-stream-failing',
         tone: 'error',
-        body: `Studio is not lighting the strip right now — ${streamFailureText(streamHealth.reason)}`
+        body: `Studio is not lighting the strip right now: ${streamFailureText(streamHealth.reason)}`
           + `${streamHealth.failingForSeconds > 0 ? ` (${streamHealth.failingForSeconds}s)` : ''}. `
           + 'A dark strip does not mean anything until this clears, so do not answer yet.',
         source: 'strip-discovery',
@@ -1695,7 +1695,7 @@ export function StripDiscoveryPanel({
       testId: 'discovery-card-restarted',
       tone: 'error',
       body: 'The card restarted while you were looking, so what the strip showed may have changed. '
-        + 'The answer buttons are paused — light it again and take another look first.',
+        + 'The answer buttons are paused. Light it again and take another look first.',
       source: 'strip-discovery',
     });
   }, [cardRestartedDuringLook]);
@@ -1816,7 +1816,7 @@ export function StripDiscoveryPanel({
       testId: 'discovery-resume',
       tone: 'info',
       title: 'A Find-my-strips run was interrupted before it finished, and the card is still holding its temporary setup.',
-      body: 'You can pick up exactly where you left off — the answers already given are kept.',
+      body: 'You can pick up exactly where you left off: the answers already given are kept.',
       source: 'strip-discovery',
       actions: [
         { label: 'Pick up where I left off', onSelect: resumeRun, testId: 'discovery-resume-continue' },
@@ -2044,7 +2044,7 @@ export function StripDiscoveryPanel({
             <ul className="strip-discovery-skipped" data-testid="discovery-skipped">
               {otherSkips.map(entry => (
                 <li key={entry.pin} role="status" data-testid={`discovery-skipped-${entry.pin}`}>
-                  GPIO {entry.pin} will not be lit — {benchSkipReasonText(entry.reason, cardMaxOutputs)}.
+                  GPIO {entry.pin} will not be lit: {benchSkipReasonText(entry.reason, cardMaxOutputs)}.
                 </li>
               ))}
             </ul>
@@ -2093,7 +2093,7 @@ export function StripDiscoveryPanel({
           {notLitWait ? (
             <p className="strip-discovery-note" role="status" data-testid="discovery-not-lit-wait">Waiting for the card to take the counting setup off.</p>
           ) : (
-            <div role="group" aria-label="The colours of lights 1, 2 and 3" data-testid="discovery-color-proof" className="strip-discovery-colour-rows">
+            <div role="group" aria-label="The colors of lights 1, 2 and 3" data-testid="discovery-color-proof" className="strip-discovery-colour-rows">
               {COLOUR_ROWS.map(row => (
                 <button
                   key={row.join('-')}
@@ -2383,7 +2383,7 @@ export function StripDiscoveryPanel({
       {recorded && (
         <p className="strip-discovery-note" role="status">
           Recorded {totalDiscoveredPixels(session)} LEDs across {discoveryPortRoleUpdates(session).filter(entry => entry.pixelCount > 0).length} port(s).
-          {totalDiscoveredPixels(session) > DISCOVERY_FRAME_RATE_WARN_PIXELS ? ' Long runs refresh slower — they still work.' : ''}
+          {totalDiscoveredPixels(session) > DISCOVERY_FRAME_RATE_WARN_PIXELS ? ' Long runs refresh slower. They still work.' : ''}
         </p>
       )}
 

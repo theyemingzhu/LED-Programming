@@ -1275,7 +1275,7 @@ export function CardPushControl({
           {installerSetup && <InstallerSetupProgress step="test" />}
           <strong>{installerSetup
             ? (wiringTestState === 'testing' ? 'Are all the lights steady?' : 'Test the lights')
-            : (wiringTestState === 'testing' ? 'Last look — do the lights still look right?' : 'One last check on the card itself')}</strong>
+            : (wiringTestState === 'testing' ? 'Last look. Do the lights still look right?' : 'One last check on the card itself')}</strong>
           <p>{installerSetup
             ? (wiringTestState === 'testing'
               ? 'Look at each strip below. If one is dark or flickers, restore the previous setup.'

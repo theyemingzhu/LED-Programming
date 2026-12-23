@@ -26,19 +26,7 @@
   border-right: 1px solid var(--border-soft);
   overflow-y: auto;
 }
-.home-back {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--control-h);
-  padding: 0 var(--space-2);
-  margin-left: calc(var(--space-2) * -1);
-  border-radius: var(--r-md);
-  color: var(--text-lo);
-  font-size: var(--text-small);
-}
-.home-back:hover { color: var(--text-hi); background: var(--bg-elev); }
+.home-back { align-self: flex-start; }
 .home-side-actions { display: grid; gap: var(--space-2); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-soft); }
 .home-side-actions .btn { justify-content: center; height: var(--control-h); }
 .home-nav { display: grid; gap: var(--space-1); align-content: start; flex: 1 1 auto; }
@@ -116,7 +104,7 @@
   background: var(--bg-panel);
 }
 .home-open-now-info { display: grid; gap: var(--space-1); min-width: 0; }
-.home-kicker { color: var(--text-faint); font-size: var(--text-small); letter-spacing: 0.06em; text-transform: uppercase; }
+.home-kicker { color: var(--text-faint); font-size: var(--text-small); }
 .home-open-now-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .home-open-now-name strong { min-width: 0; overflow: hidden; color: var(--text-hi); font-size: var(--text-section); text-overflow: ellipsis; white-space: nowrap; }
 .home-open-now-association { color: var(--text-lo); font-size: var(--text-small); }
@@ -298,7 +286,8 @@
 .home-empty p { margin: 0; font-size: var(--text-body); }
 .home-hint { margin: 0; color: var(--text-lo); font-size: var(--text-small); }
 .home-online, .home-artworks { display: grid; gap: var(--space-4); max-width: 1100px; }
-.home-signed-out { min-width: 0; max-width: 520px; }
+/* A sentence and the box under it never touch. */
+.home-signed-out { display: grid; gap: var(--space-4); min-width: 0; max-width: 520px; }
 .home-body:first-of-type { padding-bottom: 0; }
 .home-open-now:last-child { margin-bottom: var(--space-6); }
 .home.home-first-open {
@@ -391,7 +380,7 @@
 /* The pages the account panel draws: roomy here, not squeezed for a popover. */
 .home-body > .home-page { max-width: 960px; }
 .home .cloud-account-admin { padding: var(--space-4); background: var(--bg-panel); }
-.home .cloud-account-create { grid-template-columns: repeat(4, minmax(120px, 1fr)) auto; gap: var(--space-2); align-items: center; }
+.home .cloud-account-create { grid-template-columns: repeat(4, minmax(120px, 1fr)) auto; gap: var(--space-2); align-items: end; }
 .home .cloud-account-create.is-passwordless { grid-template-columns: minmax(200px, 1.6fr) minmax(140px, 1fr) minmax(110px, 0.6fr) auto; }
 .home .cloud-account-table th, .home .cloud-account-table td { padding: var(--space-3); }
 .home .cloud-library > .cloud-account-session { max-width: 560px; }
