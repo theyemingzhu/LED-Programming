@@ -1,0 +1,289 @@
+// Exercise the real Studio screens and Pages handlers together. The only identity
+// provider here is a local test double. Both browser contexts and D1 are disposable.
+import { readFile, readdir } from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { Miniflare, Response as LocalResponse } from 'miniflare';
+import { handleAccountPagesRequest } from '../functions/api/account/[[path]].js';
+import { handleLibraryPagesRequest } from '../functions/api/library/[[path]].js';
+import { createD1AccountStore } from '../functions/api/library/_shared/accountStore.js';
+import { createD1R2LibraryStore } from '../functions/api/library/_shared/store.js';
+import { portable } from './harness/libraryFixture';
+import { openProjectsPanel, projectAction } from './harness/projectActions';
+
+test.use({ ignoreHTTPSErrors: true });
+const owner = 'founder@example.test';
+const technician = 'technician@example.test';
+const buyer = 'collector@example.test';
+const applicant = 'helper@example.test';
+
+async function studioFixture(mf: Miniflare, baseURL: string) {
+  const dev = new URL(baseURL);
+  expect(dev.hostname).toBe('localhost');
+  const db = await mf.getD1Database('PROJECTS_DB');
+  const files = new URL('../migrations/', import.meta.url);
+  for (const file of (await readdir(files)).filter(name => /^\d+_.*\.sql$/.test(name)).sort()) {
+    const sql = await readFile(new URL(file, files), 'utf8');
+    await db.batch(sql.split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
+  }
+  const env = {
+    PROJECTS_DB: db, PROJECT_BLOBS: await mf.getR2Bucket('PROJECT_BLOBS'),
+    STUDIO_PASSWORDLESS_AUTH_ENABLED: 'true',
+    STUDIO_GOOGLE_CLIENT_ID: 'studio-test.apps.googleusercontent.com',
+    STUDIO_GOOGLE_CLIENT_SECRET: crypto.randomUUID(),
+    STUDIO_AUTH_CODE_KEY: crypto.randomUUID(),
+  };
+  await createD1AccountStore(env).createPasswordlessAccount({ email: owner, displayName: 'Founder', role: 'owner' });
+  const store = createD1R2LibraryStore(env)!;
+  const actor = { email: owner, role: 'owner' };
+  const mutation = () => ({ actor, idempotencyKey: crypto.randomUUID() });
+  const place = await store.createPlace({ place: { name: 'Showroom' }, ...mutation() });
+  for (const title of ['Garden', 'Hall']) {
+    const project = await store.createProject({ title, project: portable(title), ...mutation() });
+    const piece = await store.createArtwork({
+      artwork: { name: title, projectId: project.id, placeId: place.id, cardId: null }, ...mutation(),
+    });
+    await store.publishArtwork({ id: piece.id, revision: 1, ...mutation() });
+  }
+  const keys = await generateKeyPair('RS256', { extractable: true });
+  const googleJwks = createLocalJWKSet({ keys: [{ ...await exportJWK(keys.publicKey), kid: 'fixture' }] });
+  const codes = new Map<string, { email: string, nonce: string }>();
+  const providerFetch = async (url: string, init: RequestInit) => {
+    expect(String(url)).toBe('https://oauth2.googleapis.com/token');
+    const code = new URLSearchParams(String(init.body)).get('code')!;
+    const identity = codes.get(code);
+    codes.delete(code);
+    if (!identity) return new Response(null, { status: 400 });
+    const id_token = await new SignJWT({ ...identity, email_verified: true, hd: 'example.test' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'fixture' }).setSubject('test-' + identity.email.split('@')[0])
+      .setIssuer('https://accounts.google.com').setAudience(env.STUDIO_GOOGLE_CLIENT_ID)
+      .setIssuedAt().setExpirationTime('2m').sign(keys.privateKey);
+    return Response.json({ id_token });
+  };
+  const assets = new Map<string, Promise<{ body: Buffer, contentType: string }>>();
+  async function asset(url: URL) {
+    const path = url.pathname + url.search;
+    if (!assets.has(path)) assets.set(path, (async () => {
+      const response = await fetch(dev.origin + path, { redirect: 'error' });
+      return { body: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get('content-type') || 'text/plain' };
+    })());
+    return assets.get(path)!;
+  }
+  // Use separate loopback hosts so Chromium applies real cross-site redirect and
+  // cookie rules. Vite serves only the Studio UI. No requests leave this test.
+  let studio: string, provider: string;
+  const web = new Miniflare({
+    host: '127.0.0.1', https: true, compatibilityDate: '2026-07-15', modules: true,
+    script: 'export default { fetch(request, env) { return env.LOCAL.fetch(request) } }',
+    serviceBindings: { LOCAL: async req => {
+      const url = new URL(req.url);
+      if (url.origin === provider && url.pathname === '/choose') {
+        const callback = new URL(url.searchParams.get('redirect_uri')!);
+        expect(callback.origin).toBe(studio);
+        callback.searchParams.set('state', url.searchParams.get('state')!);
+        const links = [owner, technician, buyer, applicant].map(email => {
+          const code = crypto.randomUUID();
+          codes.set(code, { email, nonce: url.searchParams.get('nonce')! });
+          callback.searchParams.set('code', code);
+          return `<p><a href="${callback.href}">${email}</a></p>`;
+        });
+        return new LocalResponse(links.join(''), { headers: { 'content-type': 'text/html' } });
+      }
+      if (url.origin !== studio) return new LocalResponse(null, { status: 403 });
+      if (url.pathname === '/') {
+        const html = await asset(url);
+        return new LocalResponse(html.body, { headers: { 'content-type': html.contentType } });
+      }
+      const handler = url.pathname.startsWith('/api/library/') ? handleLibraryPagesRequest
+        : url.pathname.startsWith('/api/account/') ? handleAccountPagesRequest : null;
+      if (!handler) return new LocalResponse('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+      const headers = new Headers([...req.headers]);
+      headers.set('cf-connecting-ip', '192.0.2.15');
+      const request = new Request(url, { method: req.method, headers, body: req.body ? await req.arrayBuffer() : null });
+      const tasks: Promise<unknown>[] = [];
+      const response = await handler({ request, env, waitUntil: (task: Promise<unknown>) => tasks.push(task) },
+        { googleJwks, providerFetch, staffList: async () => null });
+      await Promise.all(tasks);
+      const location = response.headers.get('location');
+      if (location?.startsWith('https://accounts.google.com/')) {
+        response.headers.set('location', provider + '/choose' + new URL(location).search);
+      }
+      return new LocalResponse(await response.arrayBuffer(), { status: response.status, headers: [...response.headers] });
+    } },
+  });
+  studio = (await web.ready).origin;
+  provider = studio.replace('127.0.0.1', 'localhost');
+  async function serve(page: Page) {
+    const events: string[] = [];
+    page.setDefaultTimeout(15_000);
+    page.on('response', r => {
+      const url = new URL(r.url());
+      if (/^\/api\/(library|account)\//.test(url.pathname)) events.push(`${r.request().method()} ${url.pathname} ${r.status()}`);
+    });
+    const context = page.context();
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'serial', { value: undefined, configurable: true });
+      (window as any).__lwFrontDoor = 'on';
+    });
+    await context.routeWebSocket('**/*', ws => ws.close());
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== studio && url.origin !== provider) return route.abort('connectionrefused');
+      if (url.origin === provider || url.pathname === '/' || url.pathname.startsWith('/api/')) return route.continue();
+      if (route.request().method() !== 'GET') return route.abort('blockedbyclient');
+      return route.fulfill(await asset(url));
+    });
+    await page.goto(studio);
+    return events;
+  }
+  return { serve, web };
+}
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+async function google(page: Page, email: string) {
+  await button(page, 'Continue with Google').click();
+  await page.getByRole('link', { name: email, exact: true }).click();
+}
+async function account(page: Page, name: string) {
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Account: ' + name);
+  await page.getByTestId('topbar-account').click();
+  const panel = page.getByTestId('home-account-page');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+test('a worker applies in a second browser, the Owner approves, and switching accounts respects each role', async ({ browser, page, baseURL }, info) => {
+  test.setTimeout(180_000);
+  const mf = new Miniflare({
+    compatibilityDate: '2026-07-15', modules: true,
+    script: 'export default { fetch() { return new Response("ok") } }',
+    d1Databases: ['PROJECTS_DB'], r2Buckets: ['PROJECT_BLOBS'],
+  });
+  const worker = await browser.newPage({ serviceWorkers: 'block', ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  const customer = await browser.newPage({ serviceWorkers: 'block', ignoreHTTPSErrors: true });
+  let server: Miniflare | undefined;
+  let ownerEvents: string[] = [], workerEvents: string[] = [], buyerEvents: string[] = [];
+  try {
+    const { serve, web } = await studioFixture(mf, baseURL!);
+    server = web;
+    ownerEvents = await serve(page);
+    await google(page, owner);
+    const panel = await account(page, 'Founder');
+    const manage = panel.getByText('Manage accounts', { exact: true });
+    await manage.click();
+    const rows = panel.getByTestId('account-row');
+    await expect(rows.filter({ hasText: owner })).toHaveCount(1);
+    workerEvents = await serve(worker);
+    await google(worker, applicant);
+    await expect(worker.getByText(applicant, { exact: true })).toBeVisible();
+    await worker.screenshot({ path: info.outputPath('01-request.png') });
+    await expect(rows.filter({ hasText: applicant })).toHaveCount(0);
+    await button(worker, 'Request worker access').click();
+    await expect(worker.getByRole('status').filter({ hasText: 'Request sent' })).toBeVisible();
+    expect(workerEvents.some(e => e === 'GET /api/account/session 200')).toBe(false);
+    await panel.getByRole('button', { name: /Refresh accounts/ }).click();
+    const entry = panel.getByRole('group', { name: applicant });
+    await expect(entry).toBeVisible();
+    await entry.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('02-review.png') });
+    await expect(rows.filter({ hasText: applicant })).toHaveCount(0);
+    await entry.getByRole('button', { name: 'Approve as Worker' }).click();
+    await expect(entry).toHaveCount(0);
+    await expect(rows.filter({ hasText: applicant }).getByRole('combobox')).toHaveValue('worker');
+    await expect(panel.getByText(applicant + ' · Worker · active', { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('03-approved.png') });
+    expect(ownerEvents.filter(e => /\/approve 200$/.test(e))).toHaveLength(1);
+    await google(worker, applicant);
+    const workerPanel = await account(worker, 'helper');
+    await expect(workerPanel.getByTestId('cloud-account-session')).toContainText('Worker');
+    await expect(workerPanel.getByText('Manage accounts', { exact: true })).toHaveCount(0);
+    expect(workerEvents.some(e => /library\/(accounts|access-requests)/.test(e))).toBe(false);
+    await rows.filter({ hasText: applicant }).getByRole('button', { name: 'Disable' }).click();
+    await expect(rows.filter({ hasText: applicant }).getByText('disabled', { exact: true })).toBeVisible();
+    await worker.reload();
+    await expect(button(worker, 'Continue with Google')).toBeVisible();
+
+    for (const [email, name, role, label] of [[technician, 'Technician', 'admin', 'Studio Admin'], [buyer, 'Collector', 'customer', 'Art Owner']]) {
+      await panel.getByLabel('New account email').fill(email);
+      await panel.getByLabel('New account display name').fill(name);
+      await panel.getByLabel('New account role').selectOption(role);
+      if (role === 'admin') page.once('dialog', async dialog => {
+        expect(dialog.message()).toContain(technician);
+        expect(dialog.message()).toContain('Studio Admin');
+        await dialog.accept();
+      });
+      await button(page, 'Add account').click();
+      await expect(rows.filter({ hasText: email }).getByLabel(/^Role for /)).toHaveValue(role);
+      await expect(panel).toContainText(email + ' · ' + label + ' · active');
+    }
+    const customerRow = rows.filter({ hasText: buyer });
+    await customerRow.getByLabel(/^Artwork access for /).selectOption({ label: 'Garden' });
+    await customerRow.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(customerRow.getByRole('button', { name: /^Remove access to Garden/ })).toBeVisible();
+    buyerEvents = await serve(customer);
+    await google(customer, buyer);
+    await expect(customer.getByTestId('your-pieces-row')).toHaveCount(1);
+    await expect(customer.getByTestId('your-pieces-row')).toContainText('Garden');
+    await expect(customer.getByTestId('your-pieces-row')).toContainText('Version 1');
+    await expect(customer.getByTestId('topbar-projects')).toHaveCount(0);
+    await customer.screenshot({ path: info.outputPath('04-buyer.png') });
+    await customerRow.getByLabel(/^Project for /).selectOption({ label: 'Garden' });
+    await customerRow.getByRole('button', { name: 'Assign', exact: true }).click();
+    await expect(customerRow.getByRole('button', { name: /^Unassign Garden/ })).toBeVisible();
+    await customer.reload();
+    const projects = await openProjectsPanel(customer);
+    await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+    await expect(projects.getByRole('button', { name: 'Open Garden', exact: true })).toBeVisible();
+    await expect(projects.getByTestId('home-status')).toContainText(' · Art Owner');
+    await expect(projects.getByRole('button', { name: 'Open Hall' })).toHaveCount(0);
+    await projects.getByRole('button', { name: 'Open Garden', exact: true }).click();
+    await expect(projects).toHaveCount(0);
+    await expect(customer.getByTestId('project-name-edit')).toHaveText('Garden');
+    await expect(customer).toHaveURL(/#screen=layout/);
+    await customer.screenshot({ path: info.outputPath('05-draft.png') });
+    await customer.getByTitle('Rename project', { exact: true }).click();
+    await customer.getByLabel('Project name', { exact: true }).fill('Customer edit');
+    await customer.getByLabel('Project name', { exact: true }).press('Enter');
+    await projectAction(customer, 'Save project');
+    await button(customer, 'Save online').click();
+    await expect.poll(() => buyerEvents.some(e => /^PUT \/api\/library\/projects\/[^/]+ 200$/.test(e))).toBe(true);
+    expect(buyerEvents.some(e => /library\/(accounts|access-requests)/.test(e))).toBe(false);
+
+    const identity = page.getByTestId('cloud-account-session');
+    await button(page, 'Use another account').click();
+    await google(page, technician);
+    await expect(identity).toContainText('Studio Admin');
+    await expect(manage).toHaveCount(0);
+    await button(page, 'Switch to Founder').click();
+    await expect(identity).toContainText('Founder');
+    await expect(manage).toBeVisible();
+    await page.reload();
+    await expect(button(page, 'Switch to Technician')).toBeVisible();
+    await button(page, 'Switch to Technician').click();
+    await expect(identity).toContainText('Studio Admin');
+    await expect(manage).toHaveCount(0);
+    const reviewStart = ownerEvents.length;
+    await button(page, 'Online library').click();
+    await button(page, 'More for Garden').click();
+    await page.getByRole('menuitem', { name: 'Review drafts' }).click();
+    const review = page.getByRole('region', { name: 'Draft review for Garden' });
+    await expect(review).toContainText('Collector · revision 2');
+    expect(ownerEvents.slice(reviewStart).some(e => /library\/(accounts|access-requests)/.test(e))).toBe(false);
+    await expect(review.getByRole('button', { name: 'Apply to main as new revision' })).toBeInViewport();
+    await page.screenshot({ path: info.outputPath('06-review-draft.png') });
+    expect([...ownerEvents, ...workerEvents, ...buyerEvents].filter(e => / 5\d\d$/.test(e))).toEqual([]);
+  } catch (error) {
+    await customer.screenshot({ path: info.outputPath('buyer-state.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await info.attach('account-flow.txt', {
+      body: 'Owner browser\n' + ownerEvents.join('\n') + '\nWorker browser\n' + workerEvents.join('\n')
+        + '\nBuyer browser\n' + buyerEvents.join('\n'),
+      contentType: 'text/plain',
+    });
+    await worker.close();
+    await customer.close();
+    await server?.dispose();
+    await mf.dispose();
+  }
+});
