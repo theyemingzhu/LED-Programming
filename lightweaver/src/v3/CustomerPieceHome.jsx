@@ -31,7 +31,7 @@ export function CustomerPieceHome({ onOpenCardControl = null }) {
     <div className="screen card-workspace-screen" data-testid="customer-piece-home">
       <div className="card-workspace">
         <main className="card-workspace-body lw-setup-body">
-          <header className="card-workspace-header is-home is-customer">
+          <header className="card-workspace-header is-customer">
             <h1 tabIndex={-1} data-testid="card-workspace-heading" data-home="true">{name}</h1>
             <a className="lw-back" data-testid="customer-back-to-pieces" href={yourPiecesHash({ artworkId: open?.artworkId })}><BackChevron />Back to Your pieces</a>
           </header>

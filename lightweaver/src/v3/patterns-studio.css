@@ -507,6 +507,10 @@
    they stay readable over any palette, from near-white to deep red. */
 .pm.pm-workspace.pm-studio .pm-section-entry.has-fill {
   --pm-plate: oklch(0.13 0.006 70 / 0.74);
+  --text-hi: var(--on-plate);
+  --text-mid: var(--on-plate);
+  --text-lo: var(--on-plate-soft);
+  --text-faint: var(--on-plate-soft);
   background: var(--pm-fill);
   border-color: oklch(0.13 0.006 70 / 0.5);
 }

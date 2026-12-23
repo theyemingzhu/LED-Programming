@@ -102,7 +102,7 @@ section.lw-facts.is-compact .lw-rv-link {
   text-decoration: none;
   cursor: pointer;
 }
-section.lw-facts.is-compact a.lw-rv-link.lw-rv { color: var(--layer-1); }
+section.lw-facts.is-compact a.lw-rv-link.lw-rv { color: var(--lw-live-ink); }
 section.lw-facts.is-compact a.lw-rv-link.lw-rv.is-dim { color: var(--text-lo); }
 section.lw-facts.is-compact .lw-rv-link:hover .lw-rv,
 section.lw-facts.is-compact a.lw-rv-link.lw-rv:hover { background: var(--bg-elev); }
@@ -198,7 +198,7 @@ section.lw-facts.is-compact .lw-outputs-pins {
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--text-body);
-  color: var(--layer-1);
+  color: var(--lw-live-ink);
   font-variant-numeric: tabular-nums;
 }
 section.lw-facts.is-compact .lw-outputs-sum .hh {

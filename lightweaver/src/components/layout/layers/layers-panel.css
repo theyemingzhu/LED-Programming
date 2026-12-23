@@ -493,6 +493,7 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .lyr-wire-group { display: block; }
 /* The GPIO row: a very dark shade of its pin colour, no number chip. */
 .lyr-wire-head { cursor: default; background: var(--pin-ground, var(--bg-elev)); color: var(--text-hi); }
+:root[data-theme="daylight"] .lyr-wire-head { background: oklch(from var(--pin-ground, var(--bg-elev)) 0.8 c h); }
 .lyr-wire-row.is-locked { cursor: default; }
 .lyr-wire-n { flex: none; min-width: 12px; color: var(--text-lo); font: var(--text-caption) var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 .lyr-wire-n + .lyr-name, .lyr-wire-n + .lyr-name-field { margin-left: var(--space-1); }

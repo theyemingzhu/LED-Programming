@@ -47,8 +47,8 @@
   .home-nav .home-nav-item { min-height: var(--control-h-touch); }
 }
 .home-nav-item[aria-pressed="true"] {
-  background: var(--bg-sel);
-  color: var(--text-hi);
+  background: var(--control-selected);
+  color: var(--control-selected-ink);
 }
 
 /* The quiet corner: account, network, card. */
