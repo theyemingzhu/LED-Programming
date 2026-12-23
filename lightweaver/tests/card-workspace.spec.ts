@@ -2406,8 +2406,9 @@ test('embedded install uses the Card heading as the only h1', async ({ page }) =
   await page.goto('/#screen=card&section=install', { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole('heading', { name: 'Install or update', level: 1 })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Install Lightweaver', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Install Lightweaver', level: 1 })).toBeVisible({ timeout: 3000 });
+  await expect(page.getByRole('heading', { name: 'Install or update' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toHaveCount(1);
 });
 
 test('embedded unsupported install uses the Card heading as the only h1', async ({ page }) => {

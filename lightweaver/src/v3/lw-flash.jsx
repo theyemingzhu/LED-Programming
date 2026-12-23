@@ -6,7 +6,7 @@ import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
 import { hasErasedBootArea } from '../lib/usbFirmwareIdentity.js';
-import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello, otherUsbCardChoice, switchToUsbCard, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
+import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, currentStartupUsbSearch, describeUsbHello, otherUsbCardChoice, startupUsbCardChoice, switchToUsbCard, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
   FLASH_COMPLETE_RELEASED_LOG,
   FLASH_COMPLETE_RELEASED_STATUS,
@@ -56,7 +56,7 @@ import { getCardBridgeState, openLocalCardPage } from '../lib/cardBridge.js';
 import { persistCardIdentity, readPersistedCardIdentity, setupNetworkLabelForCardId } from '../lib/cardIdentity.js';
 import { pairDiscoveredCard } from '../lib/cardPairing.js';
 import { classifyCardReadiness } from '../lib/cardReadiness.js';
-import { CARD_LINK_CONNECT_TIMEOUT_MS, getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../lib/cardLink.js';
+import { CARD_LINK_CONNECT_TIMEOUT_MS, getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope, subscribeCardLink } from '../lib/cardLink.js';
 import {
   canPushDirectlyToCard,
   candidateCardHosts,
@@ -1629,7 +1629,19 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     );
   }
 
-  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false }) {
+  // Card has a focusable page heading of its own. Use it for the current
+  // task, and restore the default when a different panel takes over.
+  function InstallTaskTitle({ onTitle, children, embedded }) {
+    React.useLayoutEffect(() => {
+      if (!onTitle) return;
+      onTitle(children);
+      return () => onTitle('');
+    }, [onTitle, children]);
+    const Heading = embedded ? 'h2' : 'h1';
+    return onTitle ? null : <Heading>{children}</Heading>;
+  }
+
+  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onTitle, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false }) {
     const { serializeProject, flushProjectAutosave, markProjectPersisted, projectLifecycle } = useProject();
     const capabilities = detectInstallerCapabilities();
     const preservingFixture = import.meta.env.DEV ? window.__LW_PRESERVING_UPDATE_FIXTURE__ || null : null;
@@ -1713,23 +1725,25 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // rail says so by sweeping rather than by claiming 0%.
     const [usbFirmwareRead, setUsbFirmwareRead] = useState({ state: 'idle', progress: 0, bytesRead: 0, totalBytes: 0 });
     const [usbInspectionReleasedForSetup, setUsbInspectionReleasedForSetup] = useState(false);
-    // What the card is running NOW, so the screen can say which direction this
-    // install moves it. A live link is the best account; a remembered identity
-    // is used only when it belongs to the card actually plugged in.
+    const bootAreaErased = cardState.state === 'ready' && cardState.bootAreaErased === true;
+    // History is useful before choosing a port. After inspection only the
+    // selected card's measured firmware or an exact live link can speak for it.
     const installedFirmware = useMemo(() => {
+      // The same board can come back with its boot regions erased. Its old
+      // version no longer describes it. A failed or partial read is distinct.
+      if (bootAreaErased) return null;
       const saved = readFirmwareUpdateSession();
       if (saved?.mode === 'usb' && ['sending', 'verification-unknown'].includes(saved.phase)) return null;
-      // A signed image found in app0 is not proof the card booted from app0.
-      // Do not turn that observation, or an old remembered label, into a
-      // current-firmware claim unless a fresh exact network link says so.
-      if (cardState.state === 'ready' && cardState.hardware?.source === 'usb-app0-image'
-        && !(isCardLinkConnected(cardLink) && cardLink?.card?.id === cardState.hardware.cardId)) return null;
+      const inspected = cardState.state === 'ready';
+      const live = isCardLinkConnected(cardLink)
+        && (!inspected || cardLink.card?.id === cardState.hardware?.cardId);
+      // A chip ID or an image stored in app0 cannot establish what booted.
       return resolveInstalledFirmware({
-        linkedCard: cardLink?.card,
-        rememberedCard: readPersistedCardIdentity(),
+        linkedCard: live ? cardLink.card : null,
+        rememberedCard: inspected ? null : readPersistedCardIdentity(),
         hardware: cardState.hardware,
       });
-    }, [cardLink, cardState.hardware, cardState.state]);
+    }, [bootAreaErased, cardLink, cardState.hardware, cardState.state]);
     const updatePlan = useMemo(() => describeFirmwareUpdate({
       installed: installedFirmware,
       available: releaseState.state === 'ready' ? releaseState.release.manifest : null,
@@ -1902,10 +1916,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // same connectedness the footer chip reads (`isCardLinkConnected`), not
     // a fresh guess, so this screen can never disagree with the identity row
     // sitting right above it.
-    const awaitingRememberedCardLink = !factoryReset && Boolean(rememberedCardIdentity) && rememberedCardHostKnown
-      && !preservingMode && !cardLinkIsConnected && !rememberedCardLinkTimedOut;
-    const rememberedCardLinkUnreachable = !factoryReset && Boolean(rememberedCardIdentity) && rememberedCardHostKnown
-      && !preservingMode && !cardLinkIsConnected && rememberedCardLinkTimedOut;
+    const checkingSavedAddress = !factoryReset && Boolean(rememberedCardIdentity) && rememberedCardHostKnown
+      && !preservingMode && !cardLinkIsConnected && cardState.state === 'idle' && !cardState.choosePort
+      && installState === 'idle' && !usbHelloCard && !usbHelloNote;
+    const awaitingRememberedCardLink = checkingSavedAddress && !rememberedCardLinkTimedOut;
+    const rememberedCardLinkUnreachable = checkingSavedAddress && rememberedCardLinkTimedOut;
+    const preparingCable = cardState.state === 'usb-selected';
     const loaderRef = useRef(null);
     const transportRef = useRef(null);
     const inspectionRef = useRef(null);
@@ -2324,7 +2340,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         && !live.handoffCorrelation && !readFirmwareUpdateSession() && !preservingMode
         && !factoryResetTarget && !uncertainUsbRecovery && !activeWifiUpdateCardId;
     };
-    const findCard = async ({ preservingTarget = '', suppliedPort = null, selection = captureUsbSelection(), setupChoice = null } = {}) => {
+    const canCheckStartupCable = choice => !choice.signal.aborted && !document.hidden
+      && currentStartupUsbSearch(choice) && canCheckOtherHardware(choice);
+    const findCard = async ({ preservingTarget = '', suppliedPort = null, selection = captureUsbSelection(), setupChoice = null, startupChoice = null } = {}) => {
       if (findingRef.current || installingRef.current) return;
       if (setupChoice && (cardState.otherHardware !== setupChoice || suppliedPort !== setupChoice.port || !canCheckOtherHardware(setupChoice))) {
         stopChangedSetup();
@@ -2342,6 +2360,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setUsbFirmwareRead({ state: 'idle', progress: 0, bytesRead: 0, totalBytes: 0 });
       setEraseConfirmed(false);
       let inspectingNewCard = false;
+      // The saved Wi-Fi route can come back while the first USB hello is
+      // waiting. In that case leave the running board out of the bootloader.
+      const superseded = () => startupChoice && !canCheckStartupCable(startupChoice);
+      const stopStartup = () => {
+        if (!mountedRef.current) return;
+        if (isCardLinkConnected(getCardLinkState())) setCardState({ state: 'idle', hardware: null, error: '' });
+        else stopChangedSetup();
+      };
       try {
         await stopFirmwareRead();
         if (inspectionReleaseRef.current) await inspectionReleaseRef.current;
@@ -2370,16 +2396,29 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort({ suppliedPort, signal });
           if (!mountedRef.current) return;
+          if (superseded()) { stopStartup(); return; }
           if (!selection.current()) throw new Error('The selected card changed while choosing USB. Check the connection again.');
           inspectingNewCard = true;
-          const hello = await helloUsbCard({ port: helloPort, requireOpen: true, signal });
+          // Stop resending the read-only hello as soon as Wi-Fi wins. The
+          // serial helper owns closing the port, including a late native open.
+          const search = startupChoice ? new AbortController() : null;
+          const unsubscribe = search && subscribeCardLink(() => {
+            if (superseded()) search.abort();
+          });
+          const hello = await helloUsbCard({
+            port: helloPort, requireOpen: true,
+            signal: search ? AbortSignal.any([signal, search.signal]) : signal,
+          }).finally(() => unsubscribe?.());
           if (!mountedRef.current) return;
+          if (search?.signal.aborted || superseded()) { stopStartup(); return; }
           if (!selection.current()) {
             throw new Error('The selected card changed while checking USB. Check the connection again.');
           }
           if (hello && pairedId && hello.cardId !== pairedId) {
-            const otherCard = otherUsbCardChoice({ selection, port: helloPort, hello });
-            setCardState({ state: 'other-card', hardware: null, error: '', choosePort: true, otherCard });
+            const observed = startupChoice && { ...startupChoice, hello };
+            const otherCard = (observed && startupUsbCardChoice(observed))
+              || otherUsbCardChoice({ selection, port: helloPort, hello });
+            setCardState({ state: 'other-card', hardware: null, error: '', choosePort: true, otherCard, observed });
             return;
           }
           if (hello) {
@@ -2412,7 +2451,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         }
         const inspectPort = (port, previous = null) => replaceInstallConnection({
           previous,
-          connect: () => openInspectionPort(port, signal),
+          connect: () => {
+            if (superseded()) throw new DOMException('The connection changed.', 'AbortError');
+            return openInspectionPort(port, signal);
+          },
           verify: async candidate => {
             const inspected = await inspectConnectedESP(candidate.loader, candidate.chip);
             return { ...inspected, ...validateInstallHardware(inspected) };
@@ -2438,7 +2480,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // A silent cable can bypass the running application's identity check.
         // ROM identifies the board, but never authorizes replacing a pairing.
         // Release USB during the decision, then check the same port AND ID again.
-        const choiceChanged = () => !expectedInspectionCard && (!selection.current() || (setupChoice
+        const choiceChanged = () => !expectedInspectionCard && (superseded() || !selection.current() || (setupChoice
           && (hardware.cardId !== setupChoice.id || connection.transport?.device !== setupChoice.port
             || !canCheckOtherHardware(setupChoice))));
         if (choiceChanged()) {
@@ -2599,7 +2641,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           cardId: hardware.cardId,
           release: () => releaseHeldInspection(),
         });
-        setCardState({ state: 'ready', hardware, error: '' });
+        setCardState({ state: 'ready', hardware, bootAreaErased: erased === true, error: '' });
         setSelectedStage(previous => previous === 'connect-card' ? 'install-safely' : previous);
         if (erased) setUsbFirmwareRead({ state: 'unavailable', progress: 0, bytesRead: 0, totalBytes: 0 });
         else startFirmwareRead(connection.loader, hardware);
@@ -2609,6 +2651,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         loaderRef.current = null;
         transportRef.current = null;
         if (signal.aborted) return;
+        if (error?.name === 'AbortError' && superseded()) { stopStartup(); return; }
         if (error?.name === 'NotFoundError') {
           // Reopening a port did not display a chooser. Losing that grant
           // must not let the next click inspect a different sole grant.
@@ -2631,6 +2674,25 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     inspectGranted.current = findCard;
 
+    // A worker may select the cable while Wi-Fi is still looking. Hold just
+    // that selection in this screen until the signed release is verified.
+    // A late Wi-Fi match, new target or navigation supersedes it.
+    useEffect(() => {
+      if (!preparingCable) return;
+      const choice = cardState.choice;
+      if (cardLinkIsConnected || preservingMode || releaseState.state === 'error') {
+        setCardState({ state: 'idle', hardware: null, error: '', choosePort: releaseState.state === 'error' });
+        return;
+      }
+      if (releaseState.state !== 'ready') return;
+      if (!canCheckStartupCable(choice)
+        || commissioning || installState !== 'idle' || !['connect-card', 'install-safely'].includes(selectedStage)) {
+        stopChangedSetup();
+        return;
+      }
+      void inspectGranted.current({ suppliedPort: choice.port, selection: choice.selection, startupChoice: choice });
+    }, [preparingCable, cardState.choice, cardLinkIsConnected, preservingMode, commissioning, releaseState.state, installState, selectedStage]);
+
     // A deliberate change of controls never enters firmware inspection,
     // project replacement or Wi-Fi provisioning for the card that answered.
     const switchUsbControls = async choice => {
@@ -2640,7 +2702,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       findingRef.current = true;
       setCardState({ state: 'finding', hardware: null, error: '' });
       try {
-        const joined = await switchToUsbCard(choice, { signal });
+        // A failed saved-address lookup can settle after the offer appears.
+        // Recheck its original click, then pin the new connection generation
+        // before the second USB hello and the Wi-Fi identity check.
+        const observed = cardState.observed;
+        if (observed && !canCheckStartupCable(observed)) { stopChangedSetup(); return; }
+        const selected = observed && !choice.current() ? startupUsbCardChoice(observed) : choice;
+        const joined = await switchToUsbCard(selected, { signal });
         if (signal.aborted) return;
         setCardState({ state: joined.ok ? 'idle' : 'unverified', hardware: null, error: '', choosePort: !joined.ok });
         setUsbHelloNote(joined.ok ? 'Connected to ' + choice.id + '.' : joined.message || 'Check the cable again.');
@@ -2659,6 +2727,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const chooseDifferentCard = async () => {
       if (findingRef.current || installingRef.current) return;
       const selection = captureUsbSelection();
+      const route = window.location.href;
       const signal = usbSelectionRef.current;
       findingRef.current = true;
       let port;
@@ -2671,6 +2740,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         findingRef.current = false;
       }
       if (!mountedRef.current || signal.aborted) return;
+      if (awaitingRememberedCardLink) {
+        if (route !== window.location.href || isCardLinkConnected(getCardLinkState())) return;
+        setCardState({ state: 'usb-selected', hardware: null, error: '', choice: { port, selection, route, signal } });
+        return;
+      }
       if (!selection.current()) {
         const message = 'The selected card changed while choosing USB. Check the connection again.';
         if (cardState.state === 'error') setCardState(previous => ({ ...previous, error: message }));
@@ -3338,6 +3412,16 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     const openStage = async (stage) => {
       if (findingRef.current || installingRef.current || installState === 'installing' || installState === 'observing' || installState === 'wifi-setup') return;
+      // Looking at the cable again is navigation. Leave the interrupted
+      // attempt intact until a new inspection or a verified resume finishes.
+      if (stage === 'connect-card' && interruptedInstallFlowId && interruptedInstallFlowId === commissioning?.flowId
+        && commissioning.stage === 'install-safely') {
+        setSelectedStage(stage);
+        return;
+      }
+      // Don't drop an open USB inspection or start a setup record based on
+      // old firmware when this card cannot boot a setup application.
+      if (bootAreaErased && (stage === 'set-up-card' || stage === 'check-lights')) return;
       let inspectedCardId = cardState.state === 'ready' ? cardState.hardware?.cardId : '';
       // USB inspection holds the ESP32-S3 in its ROM loader while reading the
       // installed firmware. The setup and light-check steps need the running
@@ -3360,9 +3444,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       }
       let flow = readCardCommissioning() || commissioning;
       const official = releaseState.state === 'ready' ? releaseState.release.manifest : null;
-      const priorFirmware = installedFirmware || cardLink?.card || readPersistedCardIdentity();
+      // Setup can use a same-ID record as the target for *revalidation*.
+      // Keep its version and revision together; publishing a newer build
+      // does not change the firmware that this older card has to prove.
+      const priorFirmware = bootAreaErased ? null : installedFirmware || cardLink?.card || readPersistedCardIdentity();
       const priorCardId = priorFirmware?.id || priorFirmware?.cardId || '';
       const remembered = !inspectedCardId || priorCardId === inspectedCardId ? priorFirmware : null;
+      const expectedVersion = updatePlan.state === 'same' && official?.firmwareVersion
+        ? official.firmwareVersion : remembered?.firmwareVersion;
       if (!flow && (stage === 'set-up-card' || stage === 'check-lights')) {
         const project = serializeProject();
         flow = beginCardCommissioning({
@@ -3378,7 +3467,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           installTarget: {
             // ROM proves the card ID. The running firmware still needs its own readback.
             id: inspectedCardId || priorCardId,
-            firmwareVersion: official?.firmwareVersion || remembered?.firmwareVersion || '',
+            firmwareVersion: expectedVersion || official?.firmwareVersion || '',
             buildId: remembered?.buildId || official?.buildId || '',
           },
         });
@@ -3386,9 +3475,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       if (flow) {
         const card = remembered && {
           ...remembered,
-          firmwareVersion: updatePlan.state === 'same' && official?.firmwareVersion
-            ? official.firmwareVersion
-            : remembered.firmwareVersion,
+          firmwareVersion: expectedVersion,
           buildId: remembered.buildId || official?.buildId,
         };
         try {
@@ -3413,7 +3500,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     const showCommissioningPanel = !wifiUpdateActive && !wifiReadbackPending && installState !== 'wifi-setup' && (selectedStage === 'set-up-card' || selectedStage === 'check-lights'
       || (selectedStage === 'install-safely' && commissioning?.flowId && (
-        (!factoryReset && interruptedInstallFlowId === commissioning.flowId)
+        (!factoryReset && !bootAreaErased && interruptedInstallFlowId === commissioning.flowId)
         || wifiInstallRef.current?.flow?.flowId === commissioning.flowId)));
     if (showCommissioningPanel) {
       const interruptedUsbFlow = selectedStage === 'install-safely' && commissioning?.source === 'web-serial'
@@ -3485,18 +3572,25 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       );
     }
 
-    if (awaitingRememberedCardLink) {
+    if (awaitingRememberedCardLink || preparingCable) {
+      const offerUsb = !preparingCable && capabilities.canWebSerialInstall && Boolean(navigator.serial?.requestPort)
+        && !commissioning && !recoverySession && !activeWifiUpdateCardId && !readFirmwareUpdateSession();
       return (
         <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
           <div className="install-task">
             <CardCommissioningSteps
               stage={selectedStage}
-              disabled={cardState.state === 'finding'}
+              disabled={preparingCable}
               onSelect={stage => { void openStage(stage); }}
             />
             <header className="card install-intro install-checking-card" role="status" data-testid="install-checking-card">
-              <InstallHeading>Checking card…</InstallHeading>
-              <p>Studio remembers a Lightweaver card and is checking whether it is still here before offering to erase anything.</p>
+              <InstallTaskTitle embedded={embedded} onTitle={onTitle}>{preparingCable ? 'Checking USB card…' : 'Checking card…'}</InstallTaskTitle>
+              <p>{preparingCable ? 'Verifying official firmware before opening the selected port…'
+                : `Looking for your saved card ${rememberedCardIdentity.id} on Wi-Fi…`}</p>
+              {offerUsb && <div className="install-check-usb">
+                <button className="btn" type="button" onClick={chooseDifferentCard}>Check via USB</button>
+                <p>{USB_SOCKET_HINT}</p>
+              </div>}
             </header>
           </div>
         </div>
@@ -3507,10 +3601,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       <div className={`install-flow${embedded ? ' embedded' : ''}`}><div className="install-task">
         <header className="install-intro">
           {!checkingWifiUsb && !usbSetupBlocked && <div className="eyebrow">{preservingUsbWifi ? 'Firmware updated' : 'Firmware installed'}</div>}
-          <InstallHeading>{pendingSetupSave ? 'Save card setup progress' : checkingWifiUsb ? 'Checking card Wi-Fi'
-            : needsCardSetupPage ? 'Firmware written. Finish Wi-Fi setup'
+          <InstallTaskTitle embedded={embedded} onTitle={onTitle}>{pendingSetupSave ? 'Save card setup progress' : checkingWifiUsb ? 'Checking card Wi-Fi'
+            : needsCardSetupPage ? 'Finish Wi-Fi setup'
               : usbSetupBlocked ? (wifiStatus.state === 'configured' ? 'Reconnect your card' : 'Could not verify the card over USB')
-                : 'Connect to Wi-Fi'}</InstallHeading>
+                : 'Connect to Wi-Fi'}</InstallTaskTitle>
         </header>
         {checkingWifiUsb ? <p role="status" data-testid="usb-wifi-status">{wifiStatus.message}</p> : usbSetupBlocked ? usbSetupRecovery : wifiForm}
       </div></div>
@@ -3583,6 +3677,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const resetOption = !preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
       <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
     );
+    const lastKnown = cardState.state !== 'ready' && Boolean(updatePlan.installedLabel);
+    const installHeadline = {
+      same: lastKnown ? 'Matches the last known build. Reinstalling still erases the card.'
+        : 'This build is already on the card. Reinstalling still erases it.',
+      downgrade: lastKnown ? 'This release is older than the last known build.'
+        : 'This release is older than the firmware on this card.',
+      sideways: 'These builds cannot be compared. Installing replaces the current firmware.',
+    }[updatePlan.state];
     // The recovery disclosure owns the inspection. Keep it mounted through
     // the chooser so progress, cancellation and the next action stay in place.
     const inspectionPanel = preservingMode !== 'wifi' && !retryOpenHere && !(preservingMode === 'usb'
@@ -3597,7 +3699,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </div>
         </div>}
         <div className="install-action-copy">
-          <h2>{cardState.state === 'ready' ? 'This card and its firmware' : 'Find your connected card'}</h2>
+          <h2>{cardState.state === 'ready' ? 'USB card confirmed' : 'Find your connected card'}</h2>
           {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT}{!cardState.fromFind && ' Select the card’s serial port to check its identity.'}</p>}
           {recoveryOptions && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
@@ -3627,7 +3729,6 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {!cardState.fromFind && resetOption}
         {cardState.state === 'ready' && (
           <div className="install-check-ok" data-testid="install-card-identity">
-            <strong>ESP32-S3 card confirmed</strong>
             <dl>
               <dt>Card</dt><dd>{cardState.hardware.cardId}</dd>
               <dt>Hardware</dt><dd>ESP32-S3 · 16 MB</dd>
@@ -3650,18 +3751,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {!preservingMode && releaseReady && (
           <div className={`install-update-plan is-${updatePlan.state}`} data-testid="install-update-plan" role="status">
             <div className="install-firmware-summary">
-              <span>{cardState.state !== 'ready' && updatePlan.installedLabel ? 'Last known firmware' : 'Current firmware'}</span>
-              <strong>{updatePlan.installedLabel || (cardState.state === 'ready' ? 'Unknown' : 'Not checked yet')}</strong>
+              <span>{lastKnown ? 'Last known firmware' : 'Current firmware'}</span>
+              <strong>{bootAreaErased ? 'No boot firmware detected'
+                : updatePlan.installedLabel || (cardState.state !== 'ready' ? 'Not checked yet'
+                  : usbFirmwareRead.state === 'reading' ? 'Checking…' : 'Unknown')}</strong>
               <span>Install</span>
               <strong>Official Lightweaver {releaseState.release.manifest.firmwareVersion} · {formatFirmwareBuildLabel(releaseState.release.manifest)} verified and ready</strong>
             </div>
-            {(cardState.state === 'ready' || updatePlan.state !== 'unknown') && <p className="install-update-headline">{{
-              unknown: 'USB confirmed the card, but its current firmware is still unknown.',
-              same: 'This build is already on the card. Reinstalling still erases it.',
-              update: 'This will update the card to the verified build.',
-              downgrade: 'Warning: the verified build is older than the firmware on this card.',
-              sideways: 'These builds cannot be compared. Installing replaces the current firmware.',
-            }[updatePlan.state]}</p>}
+            {installHeadline && <p className="install-update-headline">{installHeadline}</p>}
           </div>
         )}
       </section>
@@ -3672,6 +3769,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         <div className={reviewInstall ? 'install-task install-review' : 'install-task'}>
           {!configuredUpdate && <CardCommissioningSteps
             stage={stepperStage}
+            needsInstall={bootAreaErased}
             disabled={wifiUpdateActive || wifiReadbackPending || cardState.state === 'finding'
               || installState === 'installing' || installState === 'observing'}
             onSelect={stage => { void openStage(stage); }}
@@ -3694,7 +3792,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           )}
 
           {!(preservingMode && (recoveryOptions || hasPendingUsbFirmwareRecovery(preservingCard?.id))) && <header className="install-intro">
-            <InstallHeading>{factoryReset ? 'Factory reset and reinstall' : preservingMode ? 'Update Lightweaver' : 'Install Lightweaver'}</InstallHeading>
+            <InstallTaskTitle embedded={embedded} onTitle={onTitle}>{factoryReset ? 'Factory reset and reinstall' : preservingMode ? 'Update Lightweaver' : 'Install Lightweaver'}</InstallTaskTitle>
             {factoryReset && <p>Factory reset permanently removes Wi-Fi, projects, patterns, wiring, and settings from the card.
               {cardState.state !== 'ready' && ' Connect the card by USB to verify it before erasing.'}</p>}
             {!preservingMode && releaseState.state !== 'ready' && <div className={`install-release ${releaseState.state}`} role="status">
