@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import {
   ABOUT_HASH, FRONT_DOOR_SEEN_KEY, STUDIO_USE_KEYS, frontDoorSeen, hasUsedStudio, isBareEntry,
-  markFrontDoorSeen, namesAbout, wantsFrontDoor,
+  markFrontDoorSeen, namesAbout, namesWelcome, wantsFrontDoor,
 } from './frontDoor.js';
 
 function memory(entries = {}) {
@@ -61,4 +61,12 @@ test('isBareEntry and namesAbout read hashes plainly', () => {
   assert.equal(namesAbout(ABOUT_HASH), true);
   assert.equal(namesAbout('#screen=About&x=1'), true);
   for (const hash of ['', '#about', '#screen=pieces', '#screen=aboutus', undefined]) assert.equal(namesAbout(hash), false, String(hash));
+});
+
+test('the welcome page has its own address, for someone who already uses the Studio', () => {
+  assert.equal(namesWelcome('#screen=welcome'), true);
+  assert.equal(namesWelcome('#screen=about'), false);
+  assert.equal(namesWelcome('#screen=card'), false);
+  assert.equal(namesWelcome(''), false);
+  assert.equal(namesWelcome('welcome'), false);
 });
