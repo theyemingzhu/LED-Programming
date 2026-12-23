@@ -186,16 +186,7 @@ async function expectRecordingSaved(page: Page, card: Awaited<ReturnType<typeof 
   expect(card.unhandled, 'the journey asked the practice card nothing it does not model').toEqual([]);
 }
 
-test('the footer Save to card sends a comp with an overlay as a 20 second recording, and the playlist keeps the comp', async ({ page }) => {
-  const card = await installedWithComp(page);
-  const posted = configPosts(card).length;
-  const footer = page.getByTestId('card-link-status');
-  await expect(footer).toHaveAccessibleName('Save to card', { timeout: SETTLE_MS });
-  await footer.click();
-  await expectRecordingSaved(page, card, posted);
-});
-
-test('Layout\'s Save to card sends it the same way', async ({ page }) => {
+test('Layout\'s Save to card sends a comp with an overlay as a 20 second recording, and the playlist keeps the comp', async ({ page }) => {
   const card = await installedWithComp(page);
   const posted = configPosts(card).length;
   await page.getByTestId('layout-check-and-install').click();
