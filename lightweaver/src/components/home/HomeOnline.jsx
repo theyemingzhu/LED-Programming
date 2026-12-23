@@ -64,6 +64,7 @@ export function HomeOnlineFooter({ library, actions, sharedCopy = false }) {
   const projectImportRef = useRef(null);
   const masterRestoreRef = useRef(null);
   const { busy } = actions;
+  const importing = busy === 'claim' || busy === 'import-project';
   const maker = library.session.role !== 'customer';
   const naming = !library.activeRemoteProject && (focused || Boolean(newTitle));
   useLayoutEffect(() => naming ? library.pauseAutoCreate() : undefined, [naming, library.pauseAutoCreate]);
@@ -94,13 +95,13 @@ export function HomeOnlineFooter({ library, actions, sharedCopy = false }) {
         </div>
       )}
       {maker && library.browserProjects.length > 0 && (
-        <button type="button" className="btn cloud-claim-browser" disabled={busy === 'claim'} onClick={actions.claimBrowserProjects}>Bring browser projects online</button>
+        <button type="button" className="btn cloud-claim-browser" disabled={importing} onClick={actions.claimBrowserProjects}>Bring browser projects online</button>
       )}
       {maker && (
         <details className="cloud-library-fold" data-testid="cloud-library-backups">
           <summary>Backups and import</summary>
           <div className="cloud-library-tools">
-            <button type="button" className="btn ghost-sm" onClick={() => projectImportRef.current?.click()}>Import project</button>
+            <button type="button" className="btn ghost-sm" disabled={importing} onClick={() => projectImportRef.current?.click()}>Import project</button>
             <button type="button" className="btn ghost-sm" onClick={library.exportMaster}>Download master backup</button>
             <button type="button" className="btn ghost-sm" onClick={() => masterRestoreRef.current?.click()}>Restore master backup</button>
           </div>

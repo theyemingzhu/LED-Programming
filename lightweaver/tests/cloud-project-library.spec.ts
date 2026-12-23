@@ -2811,7 +2811,17 @@ test('browser import checks the whole batch and preserves existing online projec
     prompts.push(dialog.message());
     await dialog.dismiss();
   });
-  await page.getByRole('button', { name: 'Bring browser projects online' }).click();
+  await page.getByTestId('cloud-library-backups').locator('summary').click();
+  fixture.holdNextCreate();
+  const bringOnline = page.getByRole('button', { name: 'Bring browser projects online' });
+  try {
+    await bringOnline.click();
+    await fixture.delayedCreateStarted;
+    await expect(bringOnline).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Import project', exact: true })).toBeDisabled();
+  } finally {
+    fixture.releaseCreate();
+  }
   await expect(page.getByTestId('cloud-project-row').getByText('Local', { exact: true })).toBeVisible();
   expect(prompts).toHaveLength(1);
   expect([...fixture.projects.values()].map(p => p.document.id).sort()).toEqual([existing.document.id, incoming.id].sort());
