@@ -112,14 +112,19 @@ function assertHttps(url) {
 async function signInMethods(env) {
   const methods = configuredMethods(env);
   if (!methods.google && !methods.email) return methods;
-  try {
-    const owner = await env.PROJECTS_DB.prepare(`
-      SELECT 1 AS found FROM account_sign_in_emails AS e JOIN accounts AS a ON a.id = e.account_id
-      WHERE a.role = 'owner' AND a.status = 'active' LIMIT 1
-    `).first();
-    if (owner) return methods;
-  } catch {
-    // Staged deploys may serve the shell before the D1 migration is applied.
+  // A transient read error would otherwise hide every sign-in option on first
+  // load. Repeat only this read, never a login, code delivery or account write.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const owner = await env.PROJECTS_DB.prepare(`
+        SELECT 1 AS found FROM account_sign_in_emails AS e JOIN accounts AS a ON a.id = e.account_id
+        WHERE a.role = 'owner' AND a.status = 'active' LIMIT 1
+      `).first();
+      if (owner) return methods;
+      break;
+    } catch {
+      // A missing migration or repeated database failure must still fail closed.
+    }
   }
   return { enabled: methods.enabled, google: false, email: false };
 }

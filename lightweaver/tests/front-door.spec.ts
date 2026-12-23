@@ -172,6 +172,37 @@ for (const from of ['welcome', 'editor']) {
   });
 }
 
+test('the worker link adopts sign-in options recovered by the later session check', async ({ page }) => {
+  const fixture = new LibraryFixture(null);
+  fixture.googleSignInAs = 'client';
+  await fixture.install(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let checks = 0;
+  await page.route('**/api/account/session', async route => {
+    await wait;
+    await route.fallback();
+  });
+  await page.route('**/api/account/methods', async route => {
+    checks++;
+    if (checks === 1) return route.fulfill({ json: { enabled: true, google: false, email: false } });
+    await route.fallback();
+  });
+  const outage = page.getByText('The online library is unavailable', { exact: true });
+  try {
+    await page.goto('/#screen=layout&home=online', { waitUntil: 'domcontentloaded' });
+    await expect(outage).toBeVisible();
+    expect(checks).toBe(1);
+  } finally { release(); }
+  await expect.poll(() => checks).toBe(2);
+  await expect(page.getByRole('button', { name: 'Continue with Google', exact: true })).toBeEnabled();
+  await expect(outage).toHaveCount(0);
+  expect(fixture.googleStarts).toEqual([]);
+  expect(fixture.emailCodeRequests).toEqual([]);
+  expect(checks).toBe(2);
+});
+
 async function delayedEntry(page: Page, endpoint: 'session' | 'methods', customer = false) {
   const fixture = new LibraryFixture(customer ? 'customer' : null, 'guest@example.test');
   fixture.markFrontDoorSeen = false;

@@ -590,6 +590,37 @@ test('passwordless readiness fails closed until D1 migration and an approved own
   assert.deepEqual(await (await f.request('methods')).json(), { enabled: false, google: false, email: false });
 });
 
+test('a temporary owner lookup failure does not hide sign-in options or skip the active owner check', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  let reads = 0;
+  let outcome = 'recover';
+  f.env.PROJECTS_DB = {
+    prepare(sql) {
+      const query = f.db.prepare(sql);
+      if (!sql.includes('FROM account_sign_in_emails AS e JOIN accounts')) return query;
+      return { async first() {
+        reads++;
+        if (outcome === 'absent') return null;
+        if (outcome === 'down' || reads === 1) throw new Error('Temporary read failure');
+        return query.first();
+      } };
+    },
+  };
+  const methods = async () => (await f.request('methods')).json();
+  assert.deepEqual(await methods(), { enabled: true, google: true, email: true });
+  assert.equal(reads, 2);
+  outcome = 'down';
+  reads = 0;
+  assert.deepEqual(await methods(), { enabled: true, google: false, email: false });
+  assert.equal(reads, 2);
+  outcome = 'absent';
+  reads = 0;
+  assert.deepEqual(await methods(), { enabled: true, google: false, email: false });
+  assert.equal(reads, 1);
+  assert.equal(f.mail.length, 0);
+});
+
 test('only an owner can invite buyers by email, and a buyer can open only the artwork assigned to their account', async t => {
   const f = await fixture(t);
   await f.migrateAndLink();
