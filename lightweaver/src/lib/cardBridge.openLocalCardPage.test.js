@@ -393,6 +393,44 @@ test('bridge-only acquisition requests a readable card window', () => {
   assert.ok(url.searchParams.get('lwBridgeAttempt'), 'a per-attempt token is present');
 });
 
+test('a reload without a card tab does not ping the blank popup created by the name lookup', () => {
+  const tab = fakeCardTab();
+  const { win, opened } = stubWindow({ openResult: tab });
+  win.location.search = '?cardBridge=1&cardHost=192.168.50.51';
+  win.performance = { timeOrigin: 100, now: () => 20 };
+  tab.location.href = 'about:blank';
+  Object.assign(tab, {
+    opener: win, name: CARD_BRIDGE_WINDOW_NAME, performance: { timeOrigin: 122 }, history: { length: 0 },
+    document: { title: '', body: { childNodes: [] }, head: { childNodes: [] } },
+    close() { this.closed = true; },
+  });
+  assert.equal(bootstrapCardBridgeFromOpener(), false);
+  assert.equal(tab.closed, true);
+  assert.equal(bootstrapCardBridgeFromOpener(), false);
+  assert.equal(opened.length, 1);
+  assert.equal(tab.postMessageCalls, 0);
+});
+
+test('a name lookup leaves older pages and existing work alone', () => {
+  for (const existing of [
+    { performance: { timeOrigin: 50 } }, { opener: {} }, { history: { length: 2 } },
+    { document: { title: 'Work', body: { childNodes: [{}] }, head: { childNodes: [] } } },
+  ]) {
+    const tab = fakeCardTab();
+    const { win } = stubWindow({ openResult: tab });
+    win.location.search = '?cardBridge=1&cardHost=192.168.50.52';
+    win.performance = { timeOrigin: 100, now: () => 20 };
+    tab.location.href = 'about:blank';
+    Object.assign(tab, {
+      opener: win, name: CARD_BRIDGE_WINDOW_NAME, performance: { timeOrigin: 121 }, history: { length: 1 },
+      document: { title: '', body: { childNodes: [] }, head: { childNodes: [] } },
+      close() { this.closed = true; },
+    }, existing);
+    assert.equal(bootstrapCardBridgeFromOpener(), false);
+    assert.equal(tab.closed, false);
+  }
+});
+
 test('cardBridge reload re-adopts the named card tab when window.opener is absent', async () => {
   const tab = fakeCardTab();
   const messages = [];

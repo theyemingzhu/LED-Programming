@@ -495,10 +495,14 @@ export async function prepareInitialScreen() {
     FrontDoor = (await import('../components/pieces/FrontDoor.jsx')).default;
     return;
   }
-  const directInstall = studioViewFromHash(hash, { screenKeys: SCREEN_KEYS }) === 'card'
-    && cardRouteFromHash(hash).section === 'install';
-  if (!directInstall) SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
   bootstrapFirstRunSetupRoute();
+  // Resolve a returning worker's bare link before choosing what to load.
+  // Card can reconnect without downloading the drawing editor. Entering
+  // Layout directly still mounts its canvas and menus with the saved work.
+  const entry = hash || window.location.hash;
+  if (studioViewFromHash(entry, { screenKeys: SCREEN_KEYS }) !== 'card') {
+    SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
+  }
 }
 
 /* ---------- tiny icon set (stroked, 1.6) ---------- */

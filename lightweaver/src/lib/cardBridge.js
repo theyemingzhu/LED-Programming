@@ -1312,6 +1312,33 @@ function adoptNamedCardBridgeWindow() {
   }
 }
 
+// Asking for a named tab can *create* an empty popup. It cannot answer a
+// bridge ping. Repeat lookups in the same document would keep opening new
+// popups and delay a direct connection by two full ping timeouts.
+const missedNamedBridge = new WeakSet();
+
+function isBlankBootstrapTarget(source, win, started) {
+  try {
+    if (source.location?.href !== 'about:blank') return false;
+  } catch {
+    // An existing card page normally has a different origin. It still has
+    // to pass the usual identity and readiness checks.
+    return false;
+  }
+  // Leave existing, reserved or populated pages alone. Only dismiss an
+  // untouched window provably created by this synchronous lookup.
+  try {
+    if (source !== bridgeWindow && source !== bridgeReservedWindow && source !== bridgeSearchWindow
+      && source.opener === win && source.name === CARD_BRIDGE_WINDOW_NAME
+      && Number.isFinite(started) && source.performance?.timeOrigin >= started
+      && [0, 1].includes(source.history?.length) && source.document?.title === ''
+      && source.document.body?.childNodes.length === 0 && source.document.head?.childNodes.length === 0) {
+      source.close();
+    }
+  } catch { /* The page changed or the browser declined to close it. */ }
+  return true;
+}
+
 export function bootstrapCardBridgeFromOpener() {
   const win = browserWindow();
   attachCardBridgeListener();
@@ -1344,8 +1371,14 @@ export function bootstrapCardBridgeFromOpener() {
   // A card page opened from Studio lives in the one named bridge tab. When that
   // page navigates this Studio window back (lwOpenStudio → opener.location),
   // Studio reloads without window.opener — re-adopt the named tab by handle.
+  if (missedNamedBridge.has(win)) return Boolean(ownedCardBridgeWindow());
+  const started = win.performance?.timeOrigin + win.performance?.now?.();
   const namedWindow = adoptNamedCardBridgeWindow();
   if (!namedWindow) return false;
+  if (isBlankBootstrapTarget(namedWindow, win, started)) {
+    missedNamedBridge.add(win);
+    return false;
+  }
   setBridgeState({ source: namedWindow, origin, host, connected: true });
   return true;
 }
