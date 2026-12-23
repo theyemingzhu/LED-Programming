@@ -7,6 +7,7 @@ import { PlacePanel } from './PlacePanel.jsx';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
 import { canManageStudio } from '../../lib/studioAccess.js';
+import { onlineProjectLabels } from '../../lib/onlineProjectLabels.js';
 import { PLUG_NOTE_MAX } from '../../lib/darkPiece.js';
 import { attachOffer, normalizeCardId, parsePieceNames, seenWhere } from '../../lib/artworkSetup.js';
 import { clearAddCardRequest, getAddCardRequest, requestAddCard, subscribeAddCardRequest } from '../../lib/artworkAddRequest.js';
@@ -175,7 +176,7 @@ function ArtworkEditor({ onPrinted, search, canPlate, artwork, siblings, places,
       )}
       <select className="pm-input" aria-label="Project" value={projectId} onChange={event => setProjectId(event.target.value)}>
         {!projects.some(project => project.id === projectId) && <option value={projectId}>{artwork.projectTitle || projectId}</option>}
-        {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+        {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
       </select>
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
       {canPlate && <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />}
@@ -210,7 +211,7 @@ function AddArtwork({ search, canPlate = true, place, count, cards, projects, bu
       <input className="pm-input" aria-label="New artwork name" placeholder="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
       <select className="pm-input" aria-label="New artwork project" value={projectId} onChange={event => setProjectId(event.target.value)}>
         <option value="">Choose a project</option>
-        {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+        {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
       </select>
       <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
       {canPlate && <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />}
@@ -257,7 +258,7 @@ function NewPlaceForm({ projects, defaultProjectId, busy, onSubmit, onClose }) {
       {names.length > 0 && (
         <select className="pm-input" aria-label="Project for the pieces" value={chosen} onChange={event => setProjectId(event.target.value)}>
           <option value="">Choose a project</option>
-          {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+          {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
         </select>
       )}
       {problem && <p className="artworks-hint" role="status">{problem}</p>}
@@ -296,7 +297,11 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   const dark = useDarkReports(library, canAdd);
   const { places, artworks, currentArtwork } = library;
   const cards = library.cards || [];
-  const projects = library.activeProjects || [];
+  const projects = useMemo(() => {
+    const active = library.activeProjects || [];
+    const labels = onlineProjectLabels([...active, ...(library.archivedProjects || [])]);
+    return active.map(project => ({ ...project, label: labels.get(project.id) }));
+  }, [library.activeProjects, library.archivedProjects]);
 
   const grouped = useMemo(() => places.map(place => ({
     place,

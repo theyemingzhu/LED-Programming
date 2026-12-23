@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { accountRole, studioRoleLabel } from '../../lib/studioAccess.js';
+import { assignmentOptions, onlineProjectLabels } from '../../lib/onlineProjectLabels.js';
 import { withHomePage } from '../../lib/homeRoute.js';
 import { ONLINE_STUDIO_URL } from '../../lib/runtimeMode.js';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
@@ -188,6 +189,13 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   const [form, setForm] = useState(EMPTY_ACCOUNT);
   const [resetPasswords, setResetPasswords] = useState({});
   const [assignmentProjects, setAssignmentProjects] = useState({});
+  const projectLabels = useMemo(() => onlineProjectLabels([
+    ...library.activeProjects, ...(library.archivedProjects || []),
+    // An assignment names an official project. Its draft has a different ID and version.
+    ...Object.values(assignments).flatMap(rows => (rows || []).map(row => ({
+      id: row.projectId, title: row.project.officialTitle,
+    }))),
+  ]), [library.activeProjects, library.archivedProjects, assignments]);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('read');
   const [pendingCheck, setPendingCheck] = useState(null);
@@ -222,7 +230,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
       // Assignment details do not hold up confirmation of an account change.
       void Promise.all(result.value.map(async account => {
         const assigned = await library.listAssignments(account.id);
-        return [account.id, assigned.ok ? assigned.value : []];
+        return [account.id, assigned.ok ? assigned.value : null];
       })).then(entries => {
         if (read === readNumber.current) setAssignments(Object.fromEntries(entries));
       });
@@ -349,9 +357,12 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   };
 
   const assign = async account => {
-    const projectId = assignmentProjects[account.id];
-    if (!projectId) return;
-    await run(`assign-${account.id}`, () => library.assignProject(account.id, projectId), `Assigned a draft to @${account.username}.`);
+    if (locked || !assignments[account.id] || account.role !== 'customer' || account.status !== 'active') return;
+    const { selectedId } = assignmentOptions(library.activeProjects, assignments[account.id], assignmentProjects[account.id]);
+    if (!selectedId) return;
+    const succeeded = await run(`assign-${account.id}`, () => library.assignProject(account.id, selectedId),
+      `Assigned a draft of “${projectLabels.get(selectedId)}” to @${account.username}.`);
+    if (succeeded) setAssignmentProjects(current => ({ ...current, [account.id]: '' }));
   };
 
   const needsRefresh = Boolean(pendingCheck || readFailed || requestsFailed);
@@ -438,8 +449,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           <tbody>{accounts.filter(account => !filter || accountRole(account) === filter).map(account => {
             const isSelf = account.username === library.session.username;
             const accountAssignments = assignments[account.id] || [];
-            const assignedIds = new Set(accountAssignments.map(assignment => assignment.projectId));
-            const available = library.activeProjects.filter(project => !assignedIds.has(project.id));
+            const { available, selectedId } = assignmentOptions(library.activeProjects, accountAssignments, assignmentProjects[account.id]);
             return (
               <tr key={account.id} data-testid="account-row">
                 <td><strong>{account.displayName}</strong><span>{passwordless && account.email ? account.email : `@${account.username}`}</span>{account.fromStaffList && <span className="cloud-account-staff-note">From the staff list</span>}</td>
@@ -459,8 +469,25 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
                     {account.fromStaffList && <p className="cloud-account-staff-note" data-testid="staff-list-removal-note">To remove this person, take them off the staff list. Disabling here only pauses this sign-in.</p>}
                     {(account.role === 'customer' || accountAssignments.length > 0) && (
                       <div className="cloud-assignments">
-                        {accountAssignments.map(assignment => <span key={assignment.projectId}>{assignment.project.officialTitle}<button type="button" className="btn ghost-sm" aria-label={`Unassign ${assignment.project.officialTitle} from ${account.username}`} onClick={() => run(`unassign-${account.id}-${assignment.projectId}`, () => library.unassignProject(account.id, assignment.projectId), `Unassigned ${assignment.project.officialTitle}.`)}>Unassign</button></span>)}
-                        {account.role === 'customer' && account.status === 'active' && available.length > 0 && <div className="cloud-assignment-create"><select className="pm-input" aria-label={`Project for ${account.username}`} value={assignmentProjects[account.id] || ''} onChange={event => setAssignmentProjects(current => ({ ...current, [account.id]: event.target.value }))}><option value="">Assign project…</option>{available.map(project => <option value={project.id} key={project.id}>{project.title}</option>)}</select><button type="button" className="btn ghost-sm" disabled={!assignmentProjects[account.id]} onClick={() => assign(account)}>Assign</button></div>}
+                        {accountAssignments.map(({ projectId }) => {
+                          const label = projectLabels.get(projectId);
+                          return <span key={projectId}>{label}
+                            <button type="button" className="btn ghost-sm" disabled={locked}
+                              aria-label={`Unassign ${label} from ${account.username}`}
+                              onClick={() => run(`unassign-${account.id}-${projectId}`, () => library.unassignProject(account.id, projectId), `Unassigned ${label}.`)}>Unassign</button>
+                          </span>;
+                        })}
+                        {assignments[account.id] === null && <span role="status">Refresh accounts to check project assignments.</span>}
+                        {account.role === 'customer' && account.status === 'active' && assignments[account.id] && available.length > 0 && (
+                          <div className="cloud-assignment-create">
+                            <select className="pm-input" aria-label={`Project for ${account.username}`} disabled={locked} value={selectedId}
+                              onChange={event => setAssignmentProjects(current => ({ ...current, [account.id]: event.target.value }))}>
+                              <option value="">Assign project…</option>
+                              {available.map(project => <option value={project.id} key={project.id}>{projectLabels.get(project.id)}</option>)}
+                            </select>
+                            <button type="button" className="btn ghost-sm" disabled={locked || !selectedId} onClick={() => assign(account)}>Assign</button>
+                          </div>
+                        )}
                       </div>
                     )}
                     {account.role === 'customer' && <ArtworkAccess library={library} account={account} />}

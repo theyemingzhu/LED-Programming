@@ -1679,6 +1679,44 @@ test('clears owner account and draft-review state across logout and same-page ro
   await expect(page.getByText('Customer drafts')).toHaveCount(0);
 });
 
+test('same-name projects stay distinguishable when assigning just one to a customer', async ({ page }) => {
+  const owner = new LibraryFixture('owner');
+  const buyer = owner.addAccount('client', 'customer', { mustChangePassword: false });
+  const first = owner.seed('Canopy');
+  const other = owner.seed('Canopy', { revisions: [portable('Canopy', 'lwproj-second')] });
+  owner.seed('Gallery');
+  await owner.install(page);
+  await openLibrary(page);
+  const rows = page.getByTestId('cloud-project-row').filter({ hasText: 'Canopy' });
+  await expect(rows).toHaveCount(2);
+  const names = await rows.allInnerTexts();
+  expect.soft(names[0]).not.toEqual(names[1]);
+  await openPeople(page);
+  const row = page.getByTestId('account-row').filter({ hasText: '@client' });
+  const picker = row.getByLabel('Project for client');
+  await expect(picker.locator('option')).toHaveCount(4);
+  const label = (id: string) => picker.locator('option[value="' + id + '"]').textContent();
+  expect(await label(first.id)).not.toEqual(await label(other.id));
+  const chosen = await label(other.id);
+  expect(names.some(text => text.includes(chosen!))).toBe(true);
+  await expect(picker.locator('option').filter({ hasText: 'Gallery' })).toHaveText('Gallery');
+  await picker.selectOption(other.id);
+  await row.getByRole('button', { name: 'Assign', exact: true }).click();
+  await expect(row.getByRole('button', { name: /Unassign/ })).toBeVisible();
+  expect([...(owner.assignments.get(buyer.id) || [])]).toEqual([other.id]);
+  await expect(picker.locator('option')).toHaveCount(3);
+  await expect(picker).toHaveValue('');
+  await expect(row.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
+  await expect(row.getByRole('button', { name: /Unassign/ })).toHaveAccessibleName('Unassign ' + chosen + ' from client');
+  expect(await label(first.id)).toContain('Canopy');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(picker).toBeVisible();
+  await picker.scrollIntoViewIfNeeded();
+  const bounds = await picker.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+});
+
 test('owner assigns and unassigns official projects while workers have no account or draft-review APIs', async ({ page }) => {
   const owner = new LibraryFixture('owner');
   owner.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
@@ -2753,6 +2791,63 @@ test('history and delete dialogs trap focus, close on Escape, isolate the backgr
   await expect(page.locator('body > [data-cloud-library-dialog-root]')).toHaveCount(0);
   expect(await studioRoot.evaluate(element => ({ aria: element.getAttribute('aria-hidden'), inert: element.inert })))
     .toEqual({ aria: 'false', inert: false });
+});
+
+test('browser import checks the whole batch and preserves existing online projects', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  const existing = fixture.seed('Existing');
+  const incoming = portable('Local', 'lwproj-local');
+  await page.addInitScript(projects => {
+    const records = projects.map((project, i) => ({
+      id: 'record-' + i, name: project.name, createdAt: 1, updatedAt: 2,
+      projectVersion: project.version, project,
+    }));
+    localStorage.setItem('lw_project_library_v1', JSON.stringify({ version: 1, records }));
+  }, [existing.document, incoming, incoming]);
+  await fixture.install(page);
+  await openLibrary(page);
+  const prompts: string[] = [];
+  page.on('dialog', async dialog => {
+    prompts.push(dialog.message());
+    await dialog.dismiss();
+  });
+  await page.getByRole('button', { name: 'Bring browser projects online' }).click();
+  await expect(page.getByTestId('cloud-project-row').getByText('Local', { exact: true })).toBeVisible();
+  expect(prompts).toHaveLength(1);
+  expect([...fixture.projects.values()].map(p => p.document.id).sort()).toEqual([existing.document.id, incoming.id].sort());
+  expect(existing.revision).toBe(1);
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'On this device' }).click();
+  await expect(page.getByTestId('browser-project-row')).toHaveCount(3);
+});
+
+test('repeat file import leaves the archived project alone unless a separate copy is requested', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  const original = fixture.seed('Winter', { archived: true });
+  const binding = { cardId: 'lw-000000000001', projectRevision: 2, at: 1 };
+  original.document.cardBinding = binding;
+  await fixture.install(page);
+  await openLibrary(page);
+  const file = { name: 'winter.lw.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original.document)) };
+  const picker = page.getByTestId('cloud-project-import');
+  const messages: string[] = [];
+  page.on('dialog', async dialog => {
+    messages.push(dialog.message());
+    if (messages.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await picker.setInputFiles(file);
+  await expect.poll(() => messages.length).toBe(1);
+  await expect(page.getByText(/Import skipped/)).toBeVisible();
+  expect(messages[0]).toMatch(/copy/i);
+  expect(fixture.projects.size).toBe(1);
+  await picker.setInputFiles(file);
+  await expect.poll(() => fixture.projects.size).toBe(2);
+  expect(messages).toHaveLength(2);
+  expect(fixture.projects.get(original.id)).toMatchObject({ archived: true, revision: 1 });
+  const copy = [...fixture.projects.values()].find(p => p.id !== original.id)!;
+  expect(copy.document.id).not.toBe(original.document.id);
+  expect(copy.document.cardBinding).toBeFalsy();
+  expect(original.document.cardBinding).toEqual(binding);
 });
 
 test('claims browser projects and supports individual and master import/export', async ({ page }) => {
