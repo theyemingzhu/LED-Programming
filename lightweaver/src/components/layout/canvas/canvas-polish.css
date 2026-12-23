@@ -147,6 +147,8 @@
 }
 @media (min-width: 901px) {
   .la { transition: grid-template-columns 160ms ease-out; }
+  /* A dragged edge follows the pointer: gliding toward each new width would trail behind it. */
+  body.is-side-resizing .la, body.is-dock-col-resizing .la { transition: none; }
   .la.la--side-hidden:not(.specs-open),
   .la.la--panels-hidden:not(.specs-open) { grid-template-columns: minmax(0, 1fr) 0; }
 }

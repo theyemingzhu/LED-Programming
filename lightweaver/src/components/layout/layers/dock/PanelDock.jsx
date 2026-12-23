@@ -7,6 +7,7 @@ import {
   clampDivider, clampFloating, closePanel, columnHosts, columnOf, dockedOrder, fillerHost, floatPanel, frameHeight, frameIds, groupOf, hasSecondColumn, hostOf, iconicTop, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, moveDocked,
   neighbourBelow, readDock, resetDock, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, writeDock } from './panelDock.js';
 import { ICONS } from './SideRail.jsx';
+import { quietMs } from '../../../../lib/quietMotion.js';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
 
 // An Illustrator-style dock for the Layout side panel. Panels reorder by their
@@ -32,7 +33,6 @@ const DOUBLE_CLICK_MS = 600;
 const DRAG_START_PX = 5;
 const KEY_STEP = 16;
 const GHOST_MAX_W = 280;
-const FOLD_MS = 160;
 const HOLD_PROPS = ['flex', 'min-height', 'max-height', 'overflow', 'height', 'transition'];
 const FLOAT_LAYERS_H = 420;
 
@@ -90,6 +90,29 @@ function createOverlayStore() {
 
 function viewport() { return { width: window.innerWidth, height: window.innerHeight }; }
 
+// Docked frames slide to their new places when one is dropped, closed, opened or put back to its usual height,
+// instead of jumping. Returns a function that notes where they are now; the next draw of `state` plays the move.
+const DOCKED_FRAMES = '[data-dock-panel]:not([data-floating]):not([data-stacked]):not([data-tab-hidden])';
+function useSlide(dockRef, state) {
+  const before = useRef(null);
+  useLayoutEffect(() => {
+    const from = before.current;
+    before.current = null;
+    if (!from) return;
+    const ms = quietMs();
+    if (!ms) return;
+    dockRef.current?.querySelectorAll(DOCKED_FRAMES).forEach(el => {
+      const top = from.get(el);
+      const by = top == null ? 0 : top - el.getBoundingClientRect().top;
+      if (Math.abs(by) < 2) return;
+      el.animate?.([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: ms, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    });
+  }, [dockRef, state]);
+  return useCallback(() => {
+    before.current = new Map([...(dockRef.current?.querySelectorAll(DOCKED_FRAMES) || [])].map(el => [el, el.getBoundingClientRect().top]));
+  }, [dockRef]);
+}
+
 export function PanelDock({ children }) {
   const dockRef = useRef(null);
   const [state, setState] = useState(() => clampFloating(readDock(), viewport()));
@@ -101,13 +124,16 @@ export function PanelDock({ children }) {
   const secondRef = useRef(null);
   const [flyout, setFlyout] = useState(null); // { id, host, left, top } while an icon strip's panel is pulled out
 
+  const slideFrom = useSlide(dockRef, state);
   const commit = useCallback(updater => {
     const next = tidy(typeof updater === 'function' ? updater(stateRef.current) : updater);
     if (next === stateRef.current) return;
+    // A fold glides by itself (DockPanel); anything else that moves a frame slides it.
+    if (next.folded === stateRef.current.folded) slideFrom();
     stateRef.current = next;
     setState(next);
     writeDock(next);
-  }, []);
+  }, [slideFrom]);
 
   useEffect(() => {
     const onResize = () => commit(current => clampFloating(current, viewport()));
@@ -215,7 +241,7 @@ function SecondColumn({ children }) {
     const next = { left: Math.round(main.left - width), top: Math.round(main.top), height: Math.round(main.height) };
     setBox(prev => (prev.left === next.left && prev.top === next.top && prev.height === next.height ? prev : next));
   }, [dockRef, width]);
-  useLayoutEffect(() => { measure(); });
+  useLayoutEffect(() => { measure(); }, [measure]);
   useEffect(() => {
     const watched = [dockRef.current, dockRef.current?.closest('.side'), dockRef.current?.closest('.la')].filter(Boolean);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
@@ -811,12 +837,18 @@ export function DockPanel({ id, title, resize = true, children }) {
     commit(current => setFolded(current, id, !was));
   };
 
-  // A panel that was left sized beyond what the dock can now hold gives way.
+  // A panel that was left sized beyond what the dock can now hold gives way. Checked when its own size or place changes and
+  // when the window does, not on every draw: Layout draws about 30 times a second while lights play, and this measures the page.
   useLayoutEffect(() => {
-    if (hidden || floating || isFiller || folded || height == null) return;
-    const { max } = resizeBounds();
-    if (height > max) commit(current => setHeight(current, id, max));
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+    if (hidden || floating || isFiller || folded || height == null) return undefined;
+    const check = () => {
+      const { max } = resizeBounds();
+      if (height > max) commit(current => setHeight(current, id, max));
+    };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, [hidden, floating, stacked, isFiller, folded, height, column]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Folding and unfolding glide in height. The panel's own content comes and goes with its fold, so when the fold
   // state changes in a render the height the frame had before is compared with the height it has now, and the frame
@@ -845,9 +877,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     g.epoch = epoch;
     g.seen = now;
     if (hidden || !changed || !before || !now || Math.abs(before - now) < 4) return;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const root = window.getComputedStyle(document.documentElement);
-    const ms = reduced ? 0 : (parseFloat(root.getPropertyValue('--dur-quiet')) || FOLD_MS);
+    const ms = quietMs();
     if (!ms) return;
     g.held = Object.fromEntries(HOLD_PROPS.map(prop => [prop, wrap.style.getPropertyValue(prop)]));
     const hold = (prop, value) => wrap.style.setProperty(prop, value, 'important');
@@ -858,7 +888,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     wrap.dataset.gliding = 'true';
     g.running = true;
     g.timer = window.setTimeout(() => clearGlide(wrap), ms + 60);
-  });
+  }, [state.folded, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => window.clearTimeout(glide.current.timer), []);
   // What the frame shows is what it was left at when the next render starts, so keep it current between renders.
   useEffect(() => {
