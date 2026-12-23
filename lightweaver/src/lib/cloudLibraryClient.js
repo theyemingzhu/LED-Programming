@@ -1,6 +1,7 @@
 import { isLibraryBackup } from './libraryBackup.js';
 import { migrateProject } from './projectModel.js';
 import { prepareOnlineProjectMedia, restoreOnlineProjectMedia } from './onlineProjectMedia.js';
+import { validWorkerAccessEmail, validWorkerAccessId } from './studioPasswordlessClient.js';
 
 const ERROR_STATES = new Map([
   [401, 'sign-in'],
@@ -84,8 +85,13 @@ function isProjectMetadata(value) {
     && value.revision >= 1;
 }
 
+function validAdminFlag(value) {
+  return value.studioAdmin === undefined || value.studioAdmin === false
+    || (value.studioAdmin === true && value.role === 'worker');
+}
+
 function isSession(value) {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value) || !validAdminFlag(value)) return false;
   if (typeof value.email === 'string' && Boolean(value.email)) {
     return value.role === 'owner' || value.role === 'worker';
   }
@@ -103,6 +109,7 @@ function isNativeSession(value) {
 
 function isAccount(value) {
   return isRecord(value)
+    && validAdminFlag(value)
     && typeof value.id === 'string'
     && Boolean(value.id)
     && typeof value.username === 'string'
@@ -118,8 +125,15 @@ function isAccount(value) {
     && Boolean(value.updatedAt);
 }
 
+function isAccessRequest(value) {
+  return isRecord(value) && validWorkerAccessId(value.id) && validWorkerAccessEmail(value.email)
+    && typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt));
+}
+
 function isDraftMetadata(value) {
   return isProjectMetadata(value)
+    && (value.customerDisplayName === undefined || (typeof value.customerDisplayName === 'string'
+      && value.customerDisplayName.trim().length > 0 && [...value.customerDisplayName].length <= 80))
     && typeof value.draftOfProjectId === 'string'
     && Boolean(value.draftOfProjectId)
     && typeof value.draftOwnerAccountId === 'string'
@@ -357,10 +371,10 @@ export function createCloudLibraryClient({
     // A timed-out change is uncertain. Its caller verifies who is active or
     // asks for a fresh directory read before another change, without retries.
     const accountRead = method === 'GET' && (accountRequest || path === 'session'
-      || path === 'accounts' || path.startsWith('accounts/'));
+      || path === 'accounts' || path.startsWith('accounts/') || path === 'access-requests');
     const accountChange = method === 'POST' && (accountRequest
       ? ['remember', 'forget', 'switch', 'logout'].includes(path)
-      : path === 'accounts' || /^accounts\/[^/]+\/(role|status)$/.test(path));
+      : path === 'accounts' || /^accounts\/[^/]+\/(role|status)$/.test(path) || path.startsWith('access-requests/'));
     // These reads are awaited during sign-in. Keep project transfers and
     // saves independent of the deadline for listing what is available.
     const startupRead = method === 'GET' && (path === 'projects' || path.startsWith('assets/'));
@@ -511,6 +525,18 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'accounts', value => (
         Array.isArray(value) && value.every(isAccount)
       ), result.status);
+    },
+
+    async listAccessRequests() {
+      const { payload, status } = await send('access-requests');
+      return resultField(payload, 'requests', value => Array.isArray(value) && value.every(isAccessRequest)
+        && new Set(value.map(item => item.id)).size === value.length, status);
+    },
+
+    async decideAccessRequest(id, decision) {
+      if (!validWorkerAccessId(id) || !['approve', 'decline'].includes(decision)) throw new TypeError('Invalid worker access decision.');
+      const { payload, status } = await send(`access-requests/${id}/${decision}`, { method: 'POST', body: {} });
+      return resultField(payload, decision === 'approve' ? 'approved' : 'declined', value => value === true, status);
     },
 
     async createAccount(input) {

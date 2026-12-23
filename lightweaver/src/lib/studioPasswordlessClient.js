@@ -9,7 +9,7 @@ const GOOGLE_RETURN_KEY = 'lw_studio_google_return_v1';
 let methodsInFlight = null;
 let recentMethods = null;
 
-async function accountRequest(path, body, expectedAccount) {
+async function accountRequest(path, body, expectedAccount, offerId) {
   const response = await fetch(`/api/account/${path}`, {
     credentials: 'same-origin',
     cache: 'no-store',
@@ -19,10 +19,38 @@ async function accountRequest(path, body, expectedAccount) {
       accept: 'application/json',
       ...(body ? { 'content-type': 'application/json' } : {}),
       ...(expectedAccount ? { 'x-lightweaver-account': expectedAccount } : {}),
+      ...(offerId ? { 'x-lightweaver-offer': offerId } : {}),
     },
     ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
   });
   return response;
+}
+
+export function validWorkerAccessId(value) {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+}
+
+export function validWorkerAccessEmail(value) {
+  return typeof value === 'string' && value.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(value);
+}
+
+// The Google return URL alone proves nothing. The server checks its short-lived
+// cookie and the offer this tab actually showed before it accepts a request.
+export async function readWorkerAccessOffer() {
+  const response = await accountRequest('request-access');
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('application/json')) return null;
+  const offer = await response.json();
+  if (offer?.canRequest !== true || !validWorkerAccessId(offer.offerId) || !validWorkerAccessEmail(offer.email)) return null;
+  return { offerId: offer.offerId, email: offer.email };
+}
+
+export async function requestWorkerAccess(offerId) {
+  if (!validWorkerAccessId(offerId)) return { ok: false, reason: 'expired' };
+  const response = await accountRequest('request-access', {}, null, offerId);
+  if (response.status === 409) return { ok: false, reason: 'expired' };
+  if (response.status === 429) return { ok: false, reason: 'rate-limited' };
+  return { ok: response.ok && response.headers.get('content-type')?.startsWith('application/json')
+    && (await response.json())?.requested === true };
 }
 
 export function readStudioPasswordlessMethods() {

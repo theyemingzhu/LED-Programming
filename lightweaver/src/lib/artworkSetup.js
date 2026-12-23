@@ -36,10 +36,10 @@ export function artworksWithoutCard(artworks, places) {
     .map(artwork => ({ id: artwork.id, label: names.get(artwork.placeId) ? `${names.get(artwork.placeId)}: ${artwork.name}` : artwork.name }));
 }
 
-// The attach line shows for an owner connected to a card that no artwork holds,
+// The attach line shows for a manager connected to a card that no artwork holds,
 // when at least one artwork still has no card.
-export function attachOffer({ role, connectedCardId, artworks, places }) {
-  if (role !== 'owner' || !connectedCardId) return null;
+export function attachOffer({ role, canManage = role === 'owner', connectedCardId, artworks, places }) {
+  if (!canManage || !connectedCardId) return null;
   const card = connectedCardId.toLowerCase();
   if (artworks.some(artwork => artwork.cardId === card)) return null;
   const options = artworksWithoutCard(artworks, places);

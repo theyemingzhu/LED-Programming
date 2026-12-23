@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
+import { canManageStudio } from '../../lib/studioAccess.js';
 import { writeLayoutMode } from '../../lib/layoutMode.js';
 import { advanceOvernight, overnightFacts, startOvernight } from '../../lib/overnightTest.js';
 import { nextCheck, nextSentence, pieceCheckGroups, printedDetail } from '../../lib/pieceChecks.js';
@@ -194,7 +195,7 @@ export function PiecePage({ artwork, release, onProjectOpened, onOpenPiece, onOp
     if (row.own) {
       return [
         row.done ? button('Undo', () => save(row.id, false)) : button('Mark as done', () => save(row.id, true)),
-        isOwner && button('Remove', () => removeCheck(row), { strong: '' }),
+        canManageStudio(library.session) && button('Remove', () => removeCheck(row), { strong: '' }),
       ];
     }
     switch (row.action) {

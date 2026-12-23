@@ -6,6 +6,7 @@ import { HandoffCard } from './HandoffCard.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
+import { canManageStudio } from '../../lib/studioAccess.js';
 import { PLUG_NOTE_MAX } from '../../lib/darkPiece.js';
 import { attachOffer, normalizeCardId, parsePieceNames, seenWhere } from '../../lib/artworkSetup.js';
 import { clearAddCardRequest, getAddCardRequest, requestAddCard, subscribeAddCardRequest } from '../../lib/artworkAddRequest.js';
@@ -147,7 +148,7 @@ function PlugField({ name, value, onChange }) {
   );
 }
 
-function ArtworkEditor({ onPrinted, search, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
+function ArtworkEditor({ onPrinted, search, canPlate, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
   const [name, setName] = useState(artwork.name);
   const [placeId, setPlaceId] = useState(artwork.placeId);
   const [index, setIndex] = useState(Math.max(0, siblings.findIndex(item => item.id === artwork.id)));
@@ -177,14 +178,14 @@ function ArtworkEditor({ onPrinted, search, artwork, siblings, places, cards, pr
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
-      <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />
-      <p className="artworks-hint">{PLATE_HELP}</p>
+      {canPlate && <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />}
+      {canPlate && <p className="artworks-hint">{PLATE_HELP}</p>}
       <PlugField name={artwork.name} value={plug} onChange={setPlug} />
       <PrivateLinkRow artwork={artwork} cards={cards} placeName={places.find(place => place.id === artwork.placeId)?.name || ''} onPrinted={onPrinted} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || cardBad}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn ghost-sm danger" disabled={busy} onClick={onRemove}>Remove</button>
+        {(canPlate || !artwork.registryCode) && <button type="button" className="btn ghost-sm danger" disabled={busy} onClick={onRemove}>Remove</button>}
       </div>
     </form>
   );
@@ -287,7 +288,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   const signedIn = library.session.status === 'authenticated' && !library.session.mustChangePassword;
   const role = library.session.role;
   const isOwner = signedIn && role === 'owner';
-  // A worker may add places and pieces; only an owner changes or removes them.
+  const canManage = signedIn && canManageStudio(library.session);
   const canAdd = signedIn && (role === 'owner' || role === 'worker');
   const isCustomer = role === 'customer';
   // Build, test and hand over: the maker's own view of each piece.
@@ -305,7 +306,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   })), [artworks, places]);
 
   if (!signedIn) return null;
-  const offer = attachOffer({ role, connectedCardId, artworks, places });
+  const offer = attachOffer({ canManage, connectedCardId, artworks, places });
   const connectedSeen = seenWhere({ host: cardLink?.host, hostname: cardLink?.card?.hostname, address: cardLink?.card?.address });
   const connectedUnattached = canAdd && Boolean(connectedCardId) && !artworks.some(artwork => artwork.cardId === connectedCardId.toLowerCase());
   const connectedName = String(cardLink?.readiness?.cardNameSupported === true ? cardLink.readiness.cardName || '' : '').trim();
@@ -460,7 +461,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   };
 
   const attachCard = async () => {
-    const offer = attachOffer({ role, connectedCardId, artworks, places });
+    const offer = attachOffer({ canManage, connectedCardId, artworks, places });
     if (!offer || !attachId) return;
     // Where the card is reached right now goes with it, so All together can find the piece from any browser.
     const result = await act('attach', () => library.updateArtwork(attachId, { cardId: offer.cardId, ...connectedSeen }), { closeForm: false });
@@ -490,15 +491,15 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
     <section className="artworks-list" data-testid="artworks-list" aria-label="Artworks">
       <div className="artworks-head">
         <h3>Artworks</h3>
-        {isOwner && hasAny && (
+        {canManage && hasAny && (
           <button type="button" className="btn ghost-sm" aria-pressed={editing} onClick={() => { setEditing(value => !value); setForm(null); }}>
             {editing ? 'Done' : 'Edit'}
           </button>
         )}
-        {canAdd && (!hasAny || editing || !isOwner) && form?.kind !== 'place' && (
+        {canAdd && (!hasAny || editing || !canManage) && form?.kind !== 'place' && (
           <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'place' })}>New place</button>
         )}
-        {canAdd && (!hasAny || editing || !isOwner) && form?.kind !== 'find' && (
+        {canAdd && (!hasAny || editing || !canManage) && form?.kind !== 'find' && (
           <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'find' })}>Find cards on this Wi-Fi</button>
         )}
       </div>
@@ -559,7 +560,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
                 title="Check for new versions" disabled={busy === 'check'} onClick={() => void checkForVersions()}>
                 <IconRefresh size={14} />
               </button>
-              {isOwner && editing && (
+              {canManage && editing && (
                 <span className="artworks-place-actions">
                   <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'add', id: place.id })}>Add artwork</button>
                   <button type="button" className="btn ghost-sm" aria-label={`Rename ${place.name}`} onClick={() => setForm({ kind: 'rename-place', id: place.id })}>Rename</button>
@@ -611,12 +612,12 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
                   <button type="button" className="btn ghost-sm" data-testid="artwork-send"
                     disabled={busy === `send-${artwork.id}`} onClick={() => void sendVersion(artwork, send.version)}>{send.label}</button>
                 )}
-                {isOwner && editing && !editingThis && (
+                {canManage && editing && !editingThis && (
                   <button type="button" className="btn ghost-sm" aria-label={`Edit ${artwork.name}`}
                     title={cardLabel(artwork.cardId, cards)} onClick={() => setForm({ kind: 'artwork', id: artwork.id })}>Edit</button>
                 )}
-                {editingThis && (
-                  <ArtworkEditor onPrinted={() => void record(artwork.id, 'card', true, printedDetail(artwork))} search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
+                {canManage && editingThis && (
+                  <ArtworkEditor canPlate={isOwner} onPrinted={() => void record(artwork.id, 'card', true, printedDetail(artwork))} search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
                     busy={busy === `edit-${artwork.id}`} onClose={() => setForm(null)}
                     onSave={edit => saveArtwork(artwork, inPlace, edit)} onRemove={() => removeArtwork(artwork)} />
                 )}

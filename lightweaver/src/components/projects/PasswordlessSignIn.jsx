@@ -3,12 +3,12 @@ import { useProject } from '../../state/ProjectContext.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { OwnerHelpLine } from '../pieces/OwnerHelpLine.jsx';
 import {
-  beginStudioGoogleSignIn, requestStudioEmailCode, verifyStudioEmailCode,
+  beginStudioGoogleSignIn, readWorkerAccessOffer, requestStudioEmailCode, requestWorkerAccess, verifyStudioEmailCode,
 } from '../../lib/studioPasswordlessClient.js';
 
 const GOOGLE_NOTICES = {
   error: 'Google sign-in didn’t complete. Try again or use an email code.',
-  'not-approved': 'That Google account isn’t set up for this Studio. Continue with Google again and choose the account you use for Lightweaver.',
+  'not-approved': 'That Google account isn’t set up for this Studio. If you’ve requested access, wait for Owner approval or choose another Google account.',
 };
 
 function GoogleMark() {
@@ -34,6 +34,9 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   const [recipient, setRecipient] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [offer, setOffer] = useState(null);
+  const [requestResult, setRequestResult] = useState(null);
+  const requestMessage = useRef(null);
   const [notice, setNotice] = useState(() => GOOGLE_NOTICES[googleOutcome] || '');
   // A Google outcome is the first thing the owner needs to read on return.
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
@@ -57,6 +60,43 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
     if (recipient) codeField.current?.focus();
   }, [recipient]);
 
+  useEffect(() => {
+    if (!googleNotice || googleOutcome !== 'not-approved' || !methods.google) return;
+    let current = true;
+    readWorkerAccessOffer().then(value => {
+      if (current) setOffer(value);
+    }).catch(() => {}); // Keep the existing sign-in help if no offer can be verified.
+    return () => { current = false; };
+  }, [googleNotice, googleOutcome, methods.google]);
+
+  useEffect(() => {
+    const message = requestMessage.current;
+    if (!welcome || !message) return;
+    // The welcome artwork above this form changes height with the viewport.
+    // Keep the outcome in view until the person moves on.
+    const reading = new AbortController();
+    const stop = () => reading.abort();
+    for (const event of ['pointerdown', 'wheel', 'keydown', 'focusin']) {
+      window.addEventListener(event, stop, { signal: reading.signal, passive: true });
+    }
+    window.addEventListener('resize', () => {
+      const bounds = message.getBoundingClientRect();
+      if (bounds.top < 0 || bounds.bottom > window.innerHeight) message.scrollIntoView({ block: 'center' });
+    }, { signal: reading.signal });
+    return stop;
+  }, [requestResult, welcome]);
+
+  async function askForAccess() {
+    if (busy || !offer) return;
+    setBusy(true);
+    const result = await requestWorkerAccess(offer.offerId).catch(() => ({ ok: false }));
+    if (!active.current) return;
+    setBusy(false);
+    setNotice('');
+    setOffer(null);
+    setRequestResult(result);
+  }
+
   // Keep the current session only after an explicit choice on a trusted
   // browser. Opening the form or requesting an email code changes nothing.
   async function prepare() {
@@ -72,6 +112,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   }
 
   async function startGoogle() {
+    setRequestResult(null);
+    setOffer(null);
     if (beforeSignIn) {
       setBusy(true);
       setNotice('');
@@ -85,6 +127,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   }
 
   async function sendCode(address) {
+    setRequestResult(null);
+    setOffer(null);
     setBusy(true);
     setNotice('');
     try {
@@ -142,8 +186,26 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
       {!inDialog && <strong id={`${baseId}-title`}>{variant === 'another' ? 'Sign in to another account'
         : saveProjectId ? 'Sign in to save online' : 'Sign in to open your projects on any computer'}</strong>}
       {variant === 'another' && <p>Only on a trusted browser. Anyone using this browser profile can switch between your accounts and see local drafts.</p>}
-      {googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
-      {!welcome && googleNotice && googleOutcome === 'not-approved' && <OwnerHelpLine />}
+      {googleNotice && offer ? (
+        <>
+          <p id={`${baseId}-offer`} role="status"><b>{offer.email}</b> isn’t set up for this Studio. Ask an Owner for permission to edit shared projects.</p>
+          <button type="button" className="btn primary" aria-describedby={`${baseId}-offer`} aria-live="polite" disabled={busy} onClick={askForAccess}>
+            {busy ? 'Sending request…' : 'Request worker access'}
+          </button>
+        </>
+      ) : googleNotice && (
+        <>
+          <p className="cloud-account-error" role="alert">{notice}</p>
+          {!welcome && googleOutcome === 'not-approved' && <OwnerHelpLine />}
+        </>
+      )}
+      {requestResult && (requestResult.ok
+        ? <p ref={requestMessage} role="status">Request sent. Once the Owner approves, sign in with Google again.</p>
+        : <p ref={requestMessage} className="cloud-account-error" role="alert">{requestResult.reason === 'expired'
+          ? 'Continue with Google to verify your email again.'
+          : requestResult.reason === 'rate-limited' ? 'Too many requests. Try again later or check with the Studio owner.'
+            : 'Couldn’t confirm your request. Check with the Studio owner before trying again.'}</p>
+      )}
       {methods.google && !recipient && (
         <button type="button" className={welcome ? 'btn studio-sign-in-google' : 'btn primary studio-sign-in-google'} disabled={busy} onClick={startGoogle}>
           <GoogleMark />Continue with Google

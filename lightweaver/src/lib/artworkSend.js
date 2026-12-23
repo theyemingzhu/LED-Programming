@@ -73,7 +73,7 @@ export function sendActionFor(artwork, { role, connectedCardId = '' } = {}) {
 //                                         send that version, then report it installed
 //   { kind: 'report', revision }          a customer loaded the version: report it installed
 // Nothing here can make the card save fail; the caller shows one quiet sentence.
-export function planArtworkSend({ artwork, openRemoteProjectId = '', writtenCardId = '', role = null, readOnly = null } = {}) {
+export function planArtworkSend({ artwork, openRemoteProjectId = '', writtenCardId = '', role = null, canManage = role === 'owner', readOnly = null } = {}) {
   if (!artwork || !text(writtenCardId)) return { kind: 'none' };
   if (readOnly) {
     const revision = revisionOf(readOnly.revision);
@@ -85,9 +85,8 @@ export function planArtworkSend({ artwork, openRemoteProjectId = '', writtenCard
   if (!isMaker(role)) return { kind: 'none' };
   if (!text(openRemoteProjectId) || text(openRemoteProjectId) !== text(artwork.projectId)) return { kind: 'none' };
   if (text(artwork.cardId) === text(writtenCardId)) return { kind: 'send', setCardId: false };
-  // An artwork with no card yet takes the card it was just saved to. Only the
-  // owner may change an artwork.
-  if (!text(artwork.cardId) && role === 'owner') return { kind: 'send', setCardId: true };
+  // A manager can attach an unassigned artwork to the card it was just saved to.
+  if (!text(artwork.cardId) && canManage) return { kind: 'send', setCardId: true };
   return { kind: 'none' };
 }
 

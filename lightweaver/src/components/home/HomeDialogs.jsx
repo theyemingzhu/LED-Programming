@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { CloudLibraryDialogPortal, ProjectHistoryDialog } from '../projects/ProjectHistoryDialog.jsx';
 
 // What a project action may open: the history window, the permanent-delete
@@ -6,7 +6,7 @@ import { CloudLibraryDialogPortal, ProjectHistoryDialog } from '../projects/Proj
 export function HomeDialogs({ actions, library }) {
   const deleteDialogRef = useRef(null);
   const deleteCancelRef = useRef(null);
-  const { deleteTarget, setDeleteTarget, deleteConfirmation, setDeleteConfirmation, confirmDelete, nativeOwner } = actions;
+  const { deleteTarget, setDeleteTarget, deleteConfirmation, setDeleteConfirmation, confirmDelete, canManageProjects } = actions;
   const closeDelete = () => { setDeleteTarget(null); setDeleteConfirmation(''); };
   return (
     <>
@@ -19,7 +19,7 @@ export function HomeDialogs({ actions, library }) {
           onRestore={library.session.role !== 'customer' || actions.historyProject.draftOfProjectId ? actions.restoreRevision : null}
         />
       )}
-      {nativeOwner && deleteTarget && (
+      {canManageProjects && deleteTarget && (
         <CloudLibraryDialogPortal dialogRef={deleteDialogRef} initialFocusRef={deleteCancelRef} onClose={closeDelete}>
           <div className="cloud-library-backdrop">
             <section ref={deleteDialogRef} className="cloud-library-dialog" role="dialog" aria-modal="true" aria-labelledby="cloud-delete-title">
@@ -59,17 +59,24 @@ export function HomeSharePanel({ actions }) {
 }
 
 export function HomeDraftReview({ actions, library }) {
-  const { draftReview, nativeOwner, busy, run } = actions;
-  if (!nativeOwner || !draftReview) return null;
+  const { draftReview, canManageProjects, busy, run } = actions;
+  const reviewRef = useRef(null);
+  useEffect(() => {
+    const panel = reviewRef.current;
+    if (!panel || !draftReview || !canManageProjects) return;
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'nearest' });
+  }, [canManageProjects, draftReview]);
+  if (!canManageProjects || !draftReview) return null;
   return (
-    <section className="home-panel cloud-draft-review" aria-label={`Draft review for ${draftReview.project.title}`}>
+    <section ref={reviewRef} tabIndex={-1} className="home-panel cloud-draft-review" aria-label={`Draft review for ${draftReview.project.title}`}>
       <div className="cloud-library-heading">
         <div><span className="cloud-kicker">Customer drafts</span><h4>{draftReview.project.title}</h4></div>
         <button type="button" className="btn ghost-sm" onClick={() => actions.setDraftReview(null)}>Close review</button>
       </div>
       {draftReview.drafts.length === 0 ? <p>No customer drafts for this project.</p> : draftReview.drafts.map(draft => (
         <div className="cloud-history-row" key={draft.id}>
-          <div><strong>{draft.customer?.displayName || 'Customer'} · revision {draft.revision}</strong><span>@{draft.customer?.username || 'customer'} · based on assigned project</span></div>
+          <div><strong>{draft.customer?.displayName || 'Art Owner'} · revision {draft.revision}</strong><span>{draft.customer?.username ? `@${draft.customer.username} · ` : ''}Based on assigned project</span></div>
           <div className="cloud-project-actions">
             <button type="button" className="btn ghost-sm" onClick={() => run(`open-draft-${draft.id}`, () => library.openProject(draft))}>Open draft</button>
             <button type="button" className="btn primary ghost-sm" disabled={busy === `promote-${draft.id}`} onClick={() => actions.promoteDraft(draft)}>Apply to main as new revision</button>
