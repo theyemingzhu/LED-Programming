@@ -452,6 +452,7 @@ async function localBindings() {
     '0018_studio_access_requests.sql',
     '0019_studio_admin.sql',
     '0020_studio_access_links.sql',
+    '0021_owner_sets.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
