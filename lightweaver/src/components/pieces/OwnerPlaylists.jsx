@@ -19,7 +19,24 @@ function mix(entries) {
   }
   return next;
 }
+const shortTime = seconds => {
+  if (seconds < 60) return `${seconds} sec`;
+  if (seconds < 3600) return seconds % 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60}` : `${seconds / 60} min`;
+  return durationWords(seconds);
+};
 const summary = list => (list.entries.length ? `${list.entries.length === 1 ? '1 look' : `${list.entries.length} looks`} · ${durationWords(playlistSeconds(list))}` : 'No looks yet');
+
+// The whole list as one strip of light: each look as wide as it is long.
+function Ribbon({ list, looks, drawOf, points }) {
+  return (
+    <span className="owner-ribbon" aria-hidden="true">
+      {list.entries.map((entry, index) => {
+        const look = looks.find(item => item.id === entry.lookId);
+        return look && <span key={`${entry.lookId}-${index}`} style={{ flexGrow: entry.seconds }}><GlowTile look={drawOf(look)} points={points} margin={0.02} /></span>;
+      })}
+    </span>
+  );
+}
 
 export default function OwnerPlaylists({ project, set, change, points, drawOf, itemId, playingId, pieceName, onPlay, busy }) {
   const looks = ownerLooks(project, set);
@@ -48,12 +65,7 @@ export default function OwnerPlaylists({ project, set, change, points, drawOf, i
         {set.playlists.map(list => (
           <li key={list.id} className="owner-list" data-playing={playingId === list.id ? 'yes' : undefined}>
             <a className="owner-list-open" href={ownerHash('playlists', list.id)} aria-label={`Open ${list.name}`}>
-              <span className="owner-list-art" aria-hidden="true">
-                {list.entries.slice(0, STARTER).map((entry, index) => {
-                  const look = looks.find(item => item.id === entry.lookId);
-                  return look && <GlowTile key={`${entry.lookId}-${index}`} look={drawOf(look)} points={points} />;
-                })}
-              </span>
+              <Ribbon {...{ list, looks, drawOf, points }} />
               <strong>{list.name}</strong>
               <span>{summary(list)}</span>
             </a>
@@ -79,62 +91,64 @@ function Playlist({ list, looks, change, points, drawOf, playing, pieceName, onP
       <div className="owner-head">
         <a className="piece-icon" href={ownerHash('playlists')} aria-label="Back to playlists" title="Playlists"><Back /></a>
         <NameField value={list.name} label="Name" testId="playlist-name" onSave={name => edit({ name })} />
+        <button type="button" className="btn primary" data-testid="playlist-play" disabled={busy || !list.entries.length} aria-label={playing ? `Play it again on ${pieceName}` : `Play on ${pieceName}`} onClick={() => onPlay(list)}>{playing ? 'Play again' : 'Play'}</button>
       </div>
-      <div className="owner-head">
-        <h2>{summary(list)}</h2>
-        <button type="button" className="btn" disabled={list.entries.length < 2} onClick={() => edit(current => ({ entries: mix(current.entries) }))}><Shuffle />Mix the order</button>
-      </div>
-      <ol className="owner-rows" ref={listRef}>
-        {shown.map(key => {
-          const index = Number(key);
-          const entry = list.entries[index];
-          const look = looks.find(item => item.id === entry?.lookId);
-          if (!entry) return null;
-          const name = look?.name || 'A look that is gone';
-          return (
-            <li key={key} className="owner-row" data-order-row={key} data-lines="2" data-held={heldId === key ? 'yes' : undefined} data-testid={`playlist-row-${index}`}>
-              <GripButton name={name} {...grip(key)} />
-              {look ? <GlowTile look={drawOf(look)} points={points} className="owner-row-art" /> : <span className="owner-row-art" />}
-              <span className="owner-row-name">{name}</span>
-              <span className="owner-row-actions">
-                <select className="owner-field" aria-label={`How long ${name} plays`} value={entry.seconds}
-                  onChange={event => edit(current => ({ entries: current.entries.map((item, at) => (at === index ? { ...item, seconds: Number(event.target.value) } : item)) }))}>
-                  {[...new Set([...TIMES, entry.seconds])].sort((a, b) => a - b).map(seconds => <option key={seconds} value={seconds}>{durationWords(seconds)}</option>)}
-                </select>
-                <button type="button" className="btn" aria-label={`Remove ${name}`} onClick={() => edit(current => ({ entries: current.entries.filter((_, at) => at !== index) }))}>Remove</button>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-      <section className="owner-box">
-        <button type="button" className="btn" aria-expanded={adding} disabled={full} data-testid="playlist-add" onClick={() => setAdding(!adding)}>{adding ? 'Done adding' : <><Plus />Add a look</>}</button>
-        {full && <p>A playlist holds {OWNER_LIMITS.entries} looks.</p>}
+      <section className="owner-sheet">
+        {list.entries.length > 0 && <Ribbon {...{ list, looks, drawOf, points }} />}
+        <div className="owner-line">
+          <span className="owner-line-word">{summary(list)}</span>
+          <button type="button" className="owner-quiet" disabled={list.entries.length < 2} onClick={() => edit(current => ({ entries: mix(current.entries) }))}><Shuffle />Mix</button>
+        </div>
+        <ol className="owner-rows" ref={listRef}>
+          {shown.map(key => {
+            const index = Number(key);
+            const entry = list.entries[index];
+            const look = looks.find(item => item.id === entry?.lookId);
+            if (!entry) return null;
+            const name = look?.name || 'A look that is gone';
+            return (
+              <li key={key} className="owner-row" data-order-row={key} data-held={heldId === key ? 'yes' : undefined} data-testid={`playlist-row-${index}`}>
+                <GripButton name={name} {...grip(key)} />
+                {look ? <GlowTile look={drawOf(look)} points={points} className="owner-row-art" /> : <span className="owner-row-art" />}
+                <span className="owner-row-name">{name}</span>
+                <span className="owner-row-actions">
+                  <select className="owner-field owner-time" aria-label={`How long ${name} plays`} value={entry.seconds}
+                    onChange={event => edit(current => ({ entries: current.entries.map((item, at) => (at === index ? { ...item, seconds: Number(event.target.value) } : item)) }))}>
+                    {[...new Set([...TIMES, entry.seconds])].sort((a, b) => a - b).map(seconds => <option key={seconds} value={seconds}>{shortTime(seconds)}</option>)}
+                  </select>
+                  <button type="button" className="owner-quiet" aria-label={`Remove ${name}`} onClick={() => edit(current => ({ entries: current.entries.filter((_, at) => at !== index) }))}>Remove</button>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+        <button type="button" className="owner-add-row" aria-expanded={adding} disabled={full} data-testid="playlist-add" onClick={() => setAdding(!adding)}>{adding ? <><Check />Done adding</> : <><Plus />{full ? `Full at ${OWNER_LIMITS.entries} looks` : 'Add a look'}</>}</button>
         {adding && (
           <ul className="piece-look-grid owner-picker">
-            {looks.map(look => (
-              <li key={look.id}>
-                <button type="button" className="piece-look" disabled={full} aria-label={`Add ${look.name}`} data-testid={`playlist-pick-${look.id}`}
-                  onClick={() => edit(current => ({ entries: [...current.entries, { lookId: look.id, seconds: DEFAULT_ENTRY_SECONDS }] }))}>
-                  <GlowTile look={drawOf(look)} points={points} />
-                  <span className="piece-look-name">{look.name}</span>
-                  {list.entries.some(entry => entry.lookId === look.id) && <span className="owner-pick-on"><Check />Added</span>}
-                </button>
-              </li>
-            ))}
+            {looks.map(look => {
+              const times = list.entries.filter(entry => entry.lookId === look.id).length;
+              return (
+                <li key={look.id}>
+                  <button type="button" className="piece-look" disabled={full} aria-label={`Add ${look.name}`} data-testid={`playlist-pick-${look.id}`}
+                    onClick={() => edit(current => ({ entries: [...current.entries, { lookId: look.id, seconds: DEFAULT_ENTRY_SECONDS }] }))}>
+                    <GlowTile look={drawOf(look)} points={points} />
+                    <span className="piece-look-name">{look.name}</span>
+                    {times > 0 && <span className="owner-pick-count" title="In this list">{times > 1 ? times : <Check />}</span>}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
+        <div className="owner-line">
+          <SliderField label="Crossfade" word={list.fadeMs ? shortTime(list.fadeMs / 1000) : 'None'} value={list.fadeMs / 1000} max={OWNER_LIMITS.fadeMs / 1000}
+            onChange={seconds => edit({ fadeMs: seconds * 1000 })} testId="playlist-fade" />
+        </div>
       </section>
-      <section className="owner-box">
-        <SliderField label="Blend between looks" word={list.fadeMs ? durationWords(list.fadeMs / 1000) : 'None'} value={list.fadeMs / 1000} max={OWNER_LIMITS.fadeMs / 1000}
-          onChange={seconds => edit({ fadeMs: seconds * 1000 })} testId="playlist-fade" />
-        <p>It starts again from the top when it ends.</p>
-      </section>
-      <div className="owner-actions">
-        <button type="button" className="btn primary" data-testid="playlist-play" disabled={busy || !list.entries.length} onClick={() => onPlay(list)}>{playing ? `Play it again on ${pieceName}` : `Play on ${pieceName}`}</button>
+      <div className="owner-line owner-line-end">
         {asking
-          ? <><button type="button" className="btn" data-testid="playlist-delete-yes" onClick={() => { window.location.hash = ownerHash('playlists'); change(current => removePlaylist(current, list.id)); }}>Yes, delete it</button><button type="button" className="btn" onClick={() => setAsking(false)}>Keep it</button></>
-          : <button type="button" className="btn" data-testid="playlist-delete" onClick={() => setAsking(true)}>Delete playlist</button>}
+          ? <><span className="owner-line-word">Delete {list.name}?</span><button type="button" className="btn" data-testid="playlist-delete-yes" onClick={() => { window.location.hash = ownerHash('playlists'); change(current => removePlaylist(current, list.id)); }}>Yes, delete it</button><button type="button" className="btn" onClick={() => setAsking(false)}>Keep it</button></>
+          : <button type="button" className="owner-quiet" data-testid="playlist-delete" onClick={() => setAsking(true)}>Delete playlist</button>}
       </div>
     </div>
   );

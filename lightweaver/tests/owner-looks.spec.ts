@@ -171,6 +171,7 @@ for (const [device, size] of [['phone', { width: 393, height: 852 }], ['desktop'
     await page.getByTestId('playlist-row-0').getByRole('combobox').selectOption('60');
     await page.getByTestId('playlist-add').click();
     await noSidewaysScroll(page);
+    await page.getByTestId('owner-playlist').evaluate(el => { const box = el.closest('[data-testid="piece-remote"]')!; box.scrollTop = 0; });
     await shot(page, `${device}-7-playlist`);
     await page.getByTestId('playlist-play').click();
     await settled(page);
