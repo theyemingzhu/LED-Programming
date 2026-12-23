@@ -27,7 +27,10 @@ export const OVERLAY_MEDIA_MAX_SIDE = 24;
 export const OVERLAY_MEDIA_MAX_FRAMES = 96;
 export const OVERLAY_MEDIA_MAX_BYTES = 160 * 1024; // raw RGB, all frames
 export const OVERLAY_MEDIA_MAX_SECONDS = 20; // the card's recording loop
-export const OVERLAY_MEDIA_MAX_FILE_BYTES = 25 * 1024 * 1024;
+// A video is read on this computer and only its small strip is kept, so a big file
+// is fine; a GIF is decoded whole, so it has a lower limit.
+export const OVERLAY_MEDIA_MAX_FILE_BYTES = 1024 * 1024 * 1024;
+export const OVERLAY_MEDIA_MAX_GIF_BYTES = 50 * 1024 * 1024;
 export const OVERLAY_MEDIA_GRID_FPS = 10;
 const MIN_DELAY_MS = 20;
 const DEFAULT_DELAY_MS = 100;
@@ -38,12 +41,14 @@ const base64Length = bytes => 4 * Math.ceil(bytes / 3);
 /** The sentences the owner sees when a file is refused. */
 export const OVERLAY_MEDIA_WORDS = Object.freeze({
   notSupported: 'Choose a GIF, or a video (MP4, WebM or MOV) this browser can play.',
-  tooBigFile: 'That file is over 25 MB. Choose a shorter or smaller one.',
+  tooBigFile: 'That video is over 1 GB. Choose a shorter or smaller one.',
+  tooBigGif: 'That GIF is over 50 MB. Choose a smaller one, or a video.',
   unreadable: 'This browser could not read that file.',
   empty: 'That file has no pictures in it.',
   noDecoder: 'This browser cannot read GIF files. Choose a video instead.',
 });
-export const overlayMediaTooLongSentence = seconds => `That clip is ${Math.round(seconds)} seconds long. An overlay plays up to ${OVERLAY_MEDIA_MAX_SECONDS} seconds, the length of the card's recording, so choose a shorter one.`;
+/** Said when a longer clip was loaded: it plays its beginning. */
+export const overlayMediaTrimmedSentence = seconds => `That clip is ${Math.round(seconds)} seconds long. Its first ${OVERLAY_MEDIA_MAX_SECONDS} seconds play, the length of the card's recording.`;
 
 /** The grid a clip is drawn on: its longer side is OVERLAY_MEDIA_MAX_SIDE. */
 export function overlayMediaGrid(sourceWidth, sourceHeight) {

@@ -34,6 +34,7 @@ import { PLACED_LOOK_MAX_BYTES, PLACED_LOOK_MAX_FPS } from './placedLook.js';
 import { canonicalProjectJson } from './projectRepository.js';
 import { createOverlayTrails, mixOverlays, preRollOverlayTrails, visibleOverlays } from './overlays.js';
 import { takeById } from './paintTake.js';
+import { overlayStripCurve, overlayStripGamma } from './overlayStripColour.js';
 import { groupingHasBuiltPatterns, groupingHasFlows, groupingHasKaleidoscopeFlow } from './groupings.js';
 
 export const COMP_OVERLAY_SIDECAR_FORMAT = 'lightweaver-comp-overlay-lwseq-sidecar';
@@ -140,8 +141,11 @@ function takesFingerprint(grouping) {
 }
 
 /** Everything the recording was made from, in a stable form. */
-export function compOverlaySource({ grouping, strips = [], compiledWiring = null, symmetry = null } = {}) {
+export function compOverlaySource({ grouping, strips = [], compiledWiring = null, symmetry = null, led = null } = {}) {
   return {
+    // Only on a strip that plays raw values, where the overlay's colours are
+    // converted in the recording itself; other recordings keep their hash.
+    ...(overlayStripGamma(led) !== null && visibleOverlays(grouping).length ? { overlayStripGamma: overlayStripGamma(led) } : {}),
     ...(hasPlaybackReversal(compiledWiring) ? { playbackOrder: OUTPUT_PLAYBACK_ORDER } : {}),
     grouping: groupingFingerprint(grouping),
     strips: (strips || []).map(strip => ({
@@ -166,11 +170,12 @@ export async function hashCompOverlaySource(input = {}) {
  * `trails` (createOverlayTrails) carries Trails from frame to frame, and
  * `loopSeconds` closes the loop of an overlay with effects.
  */
-export function compOverlayLogicalFrame(baseByStrip, { grouping, strips = [], symmetry = null, t = 0, trails = null, loopSeconds = 0 } = {}) {
-  const mixed = mixOverlays({ baseByStrip, overlays: visibleOverlays(grouping), strips, t, symmetry, grouping, trails, loopSeconds });
+export function compOverlayLogicalFrame(baseByStrip, { grouping, strips = [], symmetry = null, t = 0, trails = null, loopSeconds = 0, stripCurve = null } = {}) {
+  const mixed = mixOverlays({ baseByStrip, overlays: visibleOverlays(grouping), strips, t, symmetry, grouping, trails, loopSeconds, stripCurve });
   const out = [];
   for (const strip of strips || []) {
-    const leds = mixed.get(strip.id)?.leds;
+    const frame = mixed.get(strip.id);
+    const leds = frame?.stripLeds || frame?.leds;
     const count = strip.pixels?.length || 0;
     for (let index = 0; index < count; index += 1) {
       const led = Array.isArray(leds) ? leds[index] : null;
@@ -192,13 +197,14 @@ const abortError = () => Object.assign(new Error('The recording was stopped.'), 
 // Base frames asked for ahead of the one being written.
 const READ_AHEAD = 4;
 
-export async function bakeCompOverlay({ grouping, strips = [], compiledWiring = null, symmetry = null, renderBase, signal = null, ...options } = {}) {
+export async function bakeCompOverlay({ grouping, strips = [], compiledWiring = null, symmetry = null, led = null, renderBase, signal = null, ...options } = {}) {
   if (typeof renderBase !== 'function') throw new TypeError('A comp recording needs the pattern renderer.');
   const outputs = bakeOutputs(compiledWiring);
   const estimate = estimateCompOverlayBake(compiledWiring, options);
   if (!estimate.fits) throw new RangeError(`This recording would be ${estimate.totalBytes} bytes; a look can be up to ${estimate.maxBytes}.`);
   const { frameCount, fps, pixelCount } = estimate;
   const order = playbackSlotsInStripFrame(compiledWiring, strips || []);
+  const stripCurve = overlayStripCurve(led);
   const template = toLwseqBytes([Array.from({ length: pixelCount }, () => BLACK)], { fps, outputs });
   const bytes = new Uint8Array(estimate.totalBytes);
   bytes.set(template.subarray(0, LWSEQ_HEADER_BYTES));
@@ -223,7 +229,7 @@ export async function bakeCompOverlay({ grouping, strips = [], compiledWiring = 
     const t = frameIndex / fps;
     const base = await ahead.shift();
     if (frameIndex + READ_AHEAD < frameCount) ask(frameIndex + READ_AHEAD);
-    const logical = compOverlayLogicalFrame(base, { grouping, strips, symmetry, t, trails, loopSeconds });
+    const logical = compOverlayLogicalFrame(base, { grouping, strips, symmetry, t, trails, loopSeconds, stripCurve });
     for (const source of order) {
       const colour = source >= 0 ? logical[source] || BLACK : BLACK;
       bytes[cursor++] = colour.r;

@@ -47,6 +47,7 @@ import { OVERLAY_LOOP_SECONDS, overlayLoopById } from './overlayLoops.js';
 import { takeById, takePeriodSeconds } from './paintTake.js';
 import { mirrorSourceIndex, planSymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
+import { throughStripCurve } from './overlayStripColour.js';
 
 export const MAX_OVERLAYS = 4;
 export const OVERLAY_BLENDS = Object.freeze(['cover', 'add', 'shape']);
@@ -432,19 +433,26 @@ function mixOne(base, sample, overlay) {
  * `trails` (createOverlayTrails) is the memory Trails needs; without it an
  * overlay shows no trail (the still drawings in Patterns). `loopSeconds`, for
  * a recording, closes the loop of an overlay with effects.
+ * `stripCurve` (lib/overlayStripColour.js), for a strip that plays raw values,
+ * adds `stripLeds` beside `leds`: the same mix with each picture's colours
+ * converted for the LEDs. `leds` is always what the screen shows.
  */
 export function mixOverlays({
-  baseByStrip = null, overlays = [], strips = [], t = 0, symmetry = null, grouping = null, stripOf = null, trails = null, loopSeconds = 0,
+  baseByStrip = null, overlays = [], strips = [], t = 0, symmetry = null, grouping = null, stripOf = null, trails = null, loopSeconds = 0, stripCurve = null,
 } = {}) {
   const list = (strips || []).filter(Boolean);
   const read = baseByStrip && typeof baseByStrip.get === 'function' ? id => baseByStrip.get(id) : () => null;
   const flat = [];
+  const onStrip = stripCurve ? [] : null; // the same LEDs as the strip should get them
   const owner = []; // the strip id of each LED in `flat`
   for (const strip of list) {
-    const leds = read(strip.id)?.leds;
+    const under = read(strip.id);
+    const leds = under?.leds;
+    const underStrip = under?.stripLeds || leds;
     const count = strip.pixels?.length || 0;
     for (let index = 0; index < count; index += 1) {
       flat.push(Array.isArray(leds) ? leds[index] : undefined);
+      onStrip?.push(Array.isArray(underStrip) ? underStrip[index] : undefined);
       owner.push(stripOf ? stripOf(strip, index) : strip.id);
     }
   }
@@ -458,7 +466,9 @@ export function mixOverlays({
     const only = overlayStripIds(overlay, grouping);
     for (let index = 0; index < flat.length; index += 1) {
       if (only && !only.has(owner[index])) continue;
-      flat[index] = mixOne(flat[index], samples[index], overlay);
+      const sample = samples[index];
+      flat[index] = mixOne(flat[index], sample, overlay);
+      if (onStrip) onStrip[index] = mixOne(onStrip[index], sample && { rgb: throughStripCurve(sample.rgb, stripCurve), level: sample.level }, overlay);
     }
   }
   const out = new Map();
@@ -466,10 +476,12 @@ export function mixOverlays({
   for (const strip of list) {
     const count = strip.pixels?.length || 0;
     const leds = flat.slice(offset, offset + count);
+    const stripLeds = onStrip?.slice(offset, offset + count);
     offset += count;
+    const { stripLeds: _before, ...under } = read(strip.id) || {};
     const lit = leds.filter(Boolean);
     const avg = key => (lit.length ? Math.round(lit.reduce((sum, led) => sum + (Number(led[key]) || 0), 0) / lit.length) : 0);
-    out.set(strip.id, { ...(read(strip.id) || {}), id: strip.id, leds, avgR: avg('r'), avgG: avg('g'), avgB: avg('b') });
+    out.set(strip.id, { ...under, id: strip.id, leds, ...(stripLeds ? { stripLeds } : {}), avgR: avg('r'), avgG: avg('g'), avgB: avg('b') });
   }
   // Strips the base had but that are not showing keep their frame.
   if (baseByStrip && typeof baseByStrip.forEach === 'function') {

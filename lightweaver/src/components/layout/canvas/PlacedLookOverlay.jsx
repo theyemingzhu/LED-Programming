@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { normalizePlacedLook, placedLookStops } from '../../../lib/placedLook.js';
+import { colourEffects } from '../../../lib/overlayEffects.js';
+import { isSampledPicture, overlayPictureUrl } from '../../../lib/overlayPicture.js';
 import { setPlacedLookPreview } from './mirrorEcho.js';
 import '../placed-look.css';
 
@@ -35,13 +37,41 @@ const turned = look => `translate(${look.frame.x} ${look.frame.y}) rotate(${look
 
 // The picture itself, faint, so the frame reads as "this is what the lights
 // are looking at". One repeat as a gradient that repeats: across the frame
-// for a sweep, out from its centre for rings.
-export function PlacedLookPicture({ look, time }) {
+// for a sweep, out from its centre for rings. A loop, a video or a shared tab
+// is drawn as itself. `effects` (an overlay's) recolour it as they do the lights.
+export function PlacedLookPicture({ look, time, effects = null }) {
+  return isSampledPicture(look)
+    ? <SampledPicture look={look} time={time} effects={effects}/>
+    : <GradientPicture look={look} time={time} effects={effects}/>;
+}
+
+// Ten pictures a second is enough behind the lights, and light on the browser.
+const SAMPLED_FPS = 10;
+function SampledPicture({ look, time, effects }) {
+  const { halfWidth, halfHeight } = look.frame;
+  const at = Math.floor(time * SAMPLED_FPS) / SAMPLED_FPS;
+  const href = useMemo(() => overlayPictureUrl(look, { t: at, effects }), [look, at, effects]);
+  return (
+    <g data-testid="placed-look-picture" data-mode={look.mode} transform={turned(look)} pointerEvents="none">
+      <image href={href} x={-halfWidth} y={-halfHeight} width={halfWidth * 2} height={halfHeight * 2} preserveAspectRatio="none" opacity={0.3}/>
+    </g>
+  );
+}
+
+function GradientPicture({ look, time, effects }) {
   const id = `lw-placed-look-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const { halfWidth, halfHeight } = look.frame;
-  const stops = placedLookStops(look, time).map(stop => (
-    <stop key={stop.offset} offset={stop.offset} stopColor={`rgb(${stop.rgb.join(' ')})`} stopOpacity={0.24 * stop.level}/>
-  ));
+  const recolour = colourEffects(effects);
+  const stops = placedLookStops(look, time).map(stop => {
+    // Its light at this place, as the lights get it: recoloured, then split
+    // back into a full colour and a strength, which is how it is drawn.
+    const lit = recolour ? recolour({ rgb: stop.rgb.map(channel => channel * stop.level), level: stop.level }) : null;
+    const peak = lit ? Math.max(...lit.rgb) : 0;
+    const was = Math.max(...stop.rgb);
+    const rgb = lit ? lit.rgb.map(channel => Math.round(peak ? channel * was / peak : 0)) : stop.rgb;
+    const level = lit ? (was ? Math.min(1, peak / was) : 0) : stop.level;
+    return <stop key={stop.offset} offset={stop.offset} stopColor={`rgb(${rgb.join(' ')})`} stopOpacity={0.24 * level}/>;
+  });
   return (
     <g data-testid="placed-look-picture" data-mode={look.mode} transform={turned(look)} pointerEvents="none">
       <defs>

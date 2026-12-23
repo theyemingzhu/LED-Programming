@@ -53,10 +53,16 @@ export async function compOverlayRecordingCurrent({ bytes = null, sidecar } = {}
   const state = record ? normalizeGroupings(record, strips) : null;
   const found = state ? columnView(state, named.groupingId, named.columnId) : null;
   if (!found) return { ok: false, reason: 'comp-missing' };
-  return verifyCompOverlayRecording({ bytes, sidecar }, {
+  const input = {
     grouping: resolveGrouping(state, found),
     strips, compiledWiring: project?.compiledWiring || null, symmetry: symmetryOf(project),
-  });
+  };
+  // A recording is still its comp whether or not its overlays were converted
+  // for a raw strip (lib/overlayStripColour.js); the next save settles that.
+  const plain = await verifyCompOverlayRecording({ bytes, sidecar }, input);
+  if (plain.ok || plain.reason !== 'recording-stale') return plain;
+  const led = { outputGammaEnabled: false, outputGammaValue: project?.standaloneController?.led?.outputGammaValue };
+  return verifyCompOverlayRecording({ bytes, sidecar }, { ...input, led });
 }
 
 /**
@@ -200,7 +206,7 @@ export async function prepareCompOverlaysForCard({
     const estimate = estimateCompOverlayBake(compiledWiring, { seconds, maxBytes: room.perFile });
     if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes, reason));
     const existing = compRecordingAsset(controller, compRecordingKey(grouping));
-    const hash = await hashCompOverlaySource({ grouping, strips, compiledWiring, symmetry });
+    const hash = await hashCompOverlaySource({ grouping, strips, compiledWiring, symmetry, led: controller?.led });
     const reuse = Boolean(existing?.mediaRef && existing.mediaRef.sha256 === existing.manifest?.lwseqSha256
       && existing.manifest?.layoutPhysicalOrderSha256 === hash && existing.byteLength === estimate.totalBytes);
     plans.push({ entry, grouping, reason, estimate, existing, reuse });
@@ -226,7 +232,7 @@ export async function prepareCompOverlaysForCard({
     if (plan.reuse) { assetFor.set(plan.entry.id, plan.existing.id); continue; }
     if (typeof renderBaseFor !== 'function') throw new TypeError('Recording a comp needs the pattern renderer.');
     const bakeResult = await record({
-      grouping: plan.grouping, strips, compiledWiring, symmetry, seconds, maxBytes: room.perFile, signal,
+      grouping: plan.grouping, strips, compiledWiring, symmetry, led: controller?.led, seconds, maxBytes: room.perFile, signal,
       renderBase: await renderBaseFor(plan.grouping),
     });
     const result = await createRecordedSequenceAsset({

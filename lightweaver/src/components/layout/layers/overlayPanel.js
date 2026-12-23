@@ -24,6 +24,7 @@ const targetsOf = (state, groupingId, overlayId) => overlaysOf(state?.groupings?
  *   where that row is listed (the pinned group is everything; under a row it
  *   keeps its targets if it is already there, else that row, or one more with
  *   `add`).
+ * - On one of the Overlays panel's places: its order only.
  * - On the pinned group: everything.
  * - On a layer or strip row: that row instead of its targets, or one more with
  *   `add` (Alt or Option held).
@@ -33,6 +34,13 @@ export function overlayDropChange({ groupingId, overlayId, rowRef = null, elemen
   if (onRow && onRow.dataset.overlayId !== overlayId) {
     const otherId = onRow.dataset.overlayId;
     const on = onRow.dataset.on || null;
+    // The Overlays panel's own places say only what is on top, never what an overlay plays on.
+    if (onRow.dataset.overlaySlot !== undefined) {
+      return state => {
+        const index = overlaysOf(state?.groupings?.find(item => item.id === groupingId)).findIndex(item => item.id === otherId);
+        return index < 0 ? state : moveOverlay(state, groupingId, overlayId, index);
+      };
+    }
     return state => {
       const index = overlaysOf(state?.groupings?.find(item => item.id === groupingId)).findIndex(item => item.id === otherId);
       let next = index < 0 ? state : moveOverlay(state, groupingId, overlayId, index);

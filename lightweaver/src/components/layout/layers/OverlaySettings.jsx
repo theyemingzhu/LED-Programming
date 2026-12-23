@@ -6,7 +6,8 @@ import {
 import { flattenGrouping, layerRef, parseRef, stripRef, unsortedStripIds } from '../../../lib/groupings.js';
 import { overlayHistoryStep } from './overlayStore.js';
 import { TAKE_FOLDS } from '../../../lib/paintTake.js';
-import { overlayEffectsSummary } from '../../../lib/overlayEffects.js';
+import { OVERLAY_TONES, OVERLAY_TONES_OFF, overlayEffectsSummary } from '../../../lib/overlayEffects.js';
+import { ToneSliders } from './OverlayLibrary.jsx';
 
 // The selected overlay's quick settings, where the Pattern panel shows what
 // is selected: how it mixes, Amount, Options... and Remove. The On checklist
@@ -94,26 +95,26 @@ export function OverlayTargetsMenu({ overlay, grouping, update, choices }) {
 }
 
 /**
- * The quick controls, in two lines: how it mixes (and which effects are on),
- * then Amount, Options... and Remove. Everything else is in Overlay options
+ * The quick controls: how it mixes, Amount, its colour tones, then which
+ * effects are on, Options... and Remove. Everything else is in Overlay options
  * (OverlayOptions.jsx), which `onOpen` opens; `onRemove` removes the overlay.
  */
 export function OverlaySettings({ overlay, grouping, update, onOpen, onRemove }) {
   const amount = Math.round(overlay.amount * 100);
   const change = patch => current => updateOverlay(current, grouping.id, overlay.id, patch);
   const summary = overlayEffectsSummary(overlay.effects);
+  // Open on a computer; on a phone the sliders would cover the artwork, so they start folded.
+  const [tonesOpen, setTonesOpen] = useState(() => !window.matchMedia?.('(max-width: 600px)').matches);
   return (
     <div className="ovl-set" data-testid="placed-status" data-overlay={overlay.id} role="group" aria-label={`${overlay.name} settings`}>
       <div className="ovl-set-line">
+        <span className="ovl-set-name" title={overlay.name}>{overlay.name}</span>
         <span className="ptn-seg ovl-set-blend" role="group" aria-label={`How ${overlay.name} mixes`}>
           {OVERLAY_BLENDS.map(blend => (
             <button key={blend} type="button" aria-pressed={overlay.blend === blend} title={OVERLAY_BLEND_WORDS[blend].title}
                     data-testid={`overlay-blend-${blend}`}
                     onClick={() => update(change({ blend }))}>{OVERLAY_BLEND_WORDS[blend].label}</button>
           ))}
-        </span>
-        <span className="ovl-set-sum" data-testid="overlay-effects-summary" title={summary ? `Effects: ${summary}` : 'No effects. Options... sets them.'}>
-          {summary || 'No effects'}
         </span>
       </div>
       {overlay.picture.mode === 'take' && (
@@ -143,6 +144,22 @@ export function OverlaySettings({ overlay, grouping, update, onOpen, onRemove })
                  onChange={event => update(change({ amount: Number(event.target.value) / 100 }), { history: overlayHistoryStep(overlay.id) })}/>
           <span className="ptn-slider-value" data-testid="overlay-amount-value">{amount}%</span>
         </label>
+      </div>
+      <div className="ovl-set-line ovm-tones-head">
+        <button type="button" className="ovm-fold" data-testid="overlay-tones-fold" aria-expanded={tonesOpen} onClick={() => setTonesOpen(value => !value)}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.500 10.500 8 6 12.500"/></svg>Colour tones
+        </button>
+        {OVERLAY_TONES.some(({ id }) => overlay.effects?.[id]) && (
+          <button type="button" className="ovl-set-button" data-testid="overlay-tones-reset" title="Put all five back to 0"
+                  onClick={() => update(change({ effects: { ...(overlay.effects || {}), ...OVERLAY_TONES_OFF } }))}>Reset colour</button>
+        )}
+      </div>
+      {tonesOpen && <ToneSliders effects={overlay.effects} name={overlay.name}
+        onChange={(patch, drag) => update(change({ effects: { ...(overlay.effects || {}), ...patch } }), drag ? { history: overlayHistoryStep(overlay.id) } : undefined)}/>}
+      <div className="ovl-set-line">
+        <span className="ovl-set-sum" data-testid="overlay-effects-summary" title={summary ? `Effects: ${summary}` : 'No effects. Options... sets them.'}>
+          {summary || 'No effects'}
+        </span>
         <button type="button" className="ovl-set-button" data-testid="placed-edit" title="All of this overlay's options" onClick={onOpen}>Options...</button>
         <button type="button" className="ovl-set-button" data-testid="placed-off" title="Remove this overlay" onClick={onRemove}>Remove</button>
       </div>

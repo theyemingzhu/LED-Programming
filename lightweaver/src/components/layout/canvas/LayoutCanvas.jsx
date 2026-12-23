@@ -259,9 +259,10 @@ export function LayoutCanvas({
       ? mixOverlays({
         baseByStrip: patternFrame, overlays: overlayCanvas.showing, strips: hardware.filter(strip => !hidden[strip.id]),
         t: placedTime, symmetry, grouping: overlayCanvas.grouping, trails: overlayTrailsRef.current,
+        stripCurve: overlayCanvas.stripCurve,
       })
       : null),
-    [overlayActive, overlayCanvas.showing, overlayCanvas.grouping, patternFrame, hardware, hidden, placedTime, symmetry],
+    [overlayActive, overlayCanvas.showing, overlayCanvas.grouping, overlayCanvas.stripCurve, patternFrame, hardware, hidden, placedTime, symmetry],
   );
   // Paint live: the light drawn under the finger mixes over everything above,
   // as Add light, exactly as the take will play (lib/paintTake.js).
@@ -281,8 +282,8 @@ export function LayoutCanvas({
     if (!paintOn) return null;
     const live = paintLiveAt(paintNow);
     if (!live) return null;
-    return mixOverlays({ baseByStrip: overlayFrame || patternFrame, overlays: [paintOverlay], strips: paintStrips, t: live.seconds });
-  }, [paintOn, paintNow, paintOverlay, paintStrips, overlayFrame, patternFrame]);
+    return mixOverlays({ baseByStrip: overlayFrame || patternFrame, overlays: [paintOverlay], strips: paintStrips, t: live.seconds, stripCurve: overlayCanvas.stripCurve });
+  }, [paintOn, paintNow, paintOverlay, paintStrips, overlayFrame, patternFrame, overlayCanvas.stripCurve]);
   // Auditioning a comp (hover in the Comps strip) or fading from the one that was playing.
   const compStage = useCompStage({ strips: paintStrips, base: paintFrame || placedFrame || overlayFrame || patternFrame, enabled: draw.mode === 'draw' && !draw.drawMode && !paintOn });
   // (The look designer used to colour these dots too; it lives in Looks › Design now.)
@@ -913,7 +914,7 @@ export function LayoutCanvas({
             {/* ── Placed look: the picture the lights are looking at, faint ── */}
             {placedActive && <PlacedLookPicture look={placedLook} time={placedTime}/>}
             {overlayActive && !wallView && overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take').map(overlay => (
-              <PlacedLookPicture key={overlay.id} look={overlay.picture} time={placedTime * (overlay.effects?.slow ?? 1)}/>
+              <PlacedLookPicture key={overlay.id} look={overlay.picture} time={placedTime * (overlay.effects?.slow ?? 1)} effects={overlay.effects || null}/>
             ))}
             {overlayActive && !wallView && !isEditingGesture && [...overlayCanvas.showing].reverse()
               .filter(overlay => overlay.picture.mode !== 'take' && !overlay.locked)

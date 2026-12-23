@@ -6,7 +6,8 @@ import { photoRecipe } from '../../../lib/photoPalette.js';
 import { PhotoPalette } from './PhotoPalette.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { tintPaletteForLook } from '../../../lib/previewColorModifiers.js';
-import { PLACED_SWATCHES, isPlacedSwatchOn, placedLookGradient } from '../../../lib/placedSwatches.js';
+import { MAX_OVERLAYS } from '../../../lib/overlays.js';
+import { OverlayLibrary, OverlaySlots } from './OverlayLibrary.jsx';
 import {
   LOOK_SPEED_SLIDER_MAX, LOOK_SPEED_SLIDER_MIN, lookSpeedToSliderValue, sliderValueToLookSpeed,
 } from '../../../lib/controlScale.js';
@@ -653,36 +654,16 @@ export const targetCanPick = target => (target.kind === 'layer' ? !target.layer.
 // overlay beside the side panel, and New and Delete along its foot. It is a panel of its own, shown as a tab
 // of the Swatches frame at first. Selecting an overlay asks the dock to show it.
 //
-// placed is { look, onToggle(swatch), onEdit(swatch), onOpen(), onOff(), onNew(), handlers(swatch), draggingId, overlayId, settings, presets }.
+// placed is { look, onToggle(swatch), onEdit(swatch), onOpen(), onOff(), onNew(), handlers(swatch), draggingId, overlayId, settings, presets, takes, loops,
+// clips, clipState, onFiles(files), onClipMenu(event, swatch), slots }.
 export function OverlaysPanel({ target, placed, swatchDrag = null }) {
   const [collapsed, setCollapsed, barDouble] = useDockFold('lw_layout_overlays_panel_collapsed');
   const hidden = useDockHidden();
   const canPick = targetCanPick(target);
-  const swatchBoxRef = useRef(null);
-  const [swatchH] = useState(readSwatchH);
-  const [rowPitch, setRowPitch] = useState(SWATCH_ROW);
-
-  // Measures one real row of pictures, again whenever the box changes width.
-  useLayoutEffect(() => {
-    const box = swatchBoxRef.current;
-    if (!box) return undefined;
-    const measure = () => {
-      const first = box.querySelector(':scope > .ptn-swatch');
-      if (!first) return;
-      const gap = Number.parseFloat(window.getComputedStyle(box).rowGap) || 0;
-      const pitch = first.getBoundingClientRect().height + gap;
-      if (pitch > gap) setRowPitch(current => (Math.abs(current - pitch) < 0.05 ? current : pitch));
-    };
-    measure();
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [collapsed, hidden]);
-
   // A selected overlay's quick settings sit beside the side panel, over the
   // canvas edge, level with this bar: nothing in the panel moves or is covered.
   const floatAnchorRef = useRef(null);
+  const floatRef = useRef(null);
   const [floatAt, setFloatAt] = useState(null);
   const floatOpen = Boolean(placed.look && placed.settings && !collapsed && !hidden);
   useLayoutEffect(() => {
@@ -693,13 +674,16 @@ export function OverlaysPanel({ target, placed, swatchDrag = null }) {
       if (!box || !side) return;
       const width = 300;
       const left = Math.max(8, side.left - width - 8);
-      const top = Math.max(8, Math.min(box.top - 4, window.innerHeight - 140));
+      const top = Math.max(8, Math.min(box.top - 4, window.innerHeight - (floatRef.current?.offsetHeight || 140) - 8));
       setFloatAt(current => (current && current.left === left && current.top === top ? current : { position: 'fixed', left, top, width }));
     };
     place();
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
-    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+    // Its height changes with Colour tones, and it always stays whole on the screen.
+    const observer = typeof ResizeObserver === 'function' && floatRef.current ? new ResizeObserver(place) : null;
+    observer?.observe(floatRef.current);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [floatOpen]);
 
   // The one automatic switch: an overlay selected (none before, or a different one) asks the dock to show
@@ -715,18 +699,6 @@ export function OverlaysPanel({ target, placed, swatchDrag = null }) {
     if (overlayKey && overlayKey !== before) activateDockTab('overlays');
   }, [dragging, overlayKey]);
 
-  const rowHeight = `${(swatchH / SWATCH_ROW) * rowPitch}px`;
-  const boxStyle = { '--ptn-swatch-h': rowHeight };
-  const placedSwatch = swatch => (
-    <button key={swatch.id} type="button" className="ptn-swatch is-placed" aria-label={swatch.label} title={swatch.title}
-            aria-pressed={isPlacedSwatchOn(placed.look, swatch)} data-testid={`placed-swatch-${swatch.id}`}
-            data-dragging={placed.draggingId === swatch.dragId ? 'true' : undefined} draggable={false}
-            onClick={() => { if (swatchDrag?.suppressClickRef.current) return; placed.onToggle(swatch); }}
-            onDoubleClick={() => placed.onEdit(swatch)}
-            onContextMenu={event => { event.preventDefault(); placed.onEdit(swatch); }}
-            {...placed.handlers(swatch)} style={{ background: swatch.gradient }}/>
-  );
-
   return (
     <section className={`ptn${collapsed ? ' is-collapsed' : ''}`} data-testid="overlays-panel" aria-label="Overlays" data-tabbed="">
       <div className="pnl-bar" data-testid="overlays-titlebar" title="Double-click to fold or unfold" onDoubleClick={barDouble}>
@@ -741,48 +713,20 @@ export function OverlaysPanel({ target, placed, swatchDrag = null }) {
       {!collapsed && (
         <div className="ptn-body" id="ptn-overlays-body">
           <div className="ptn-tabpanel" id="ptn-panel-overlays">
-            {placed.takes?.length > 0 && (
-              <>
-                <div className="pl-yours-label" data-testid="takes-label">Yours</div>
-                <div className="ptn-swatches ptn-overlay-swatches pl-yours" data-testid="pattern-takes" role="group" aria-label="Your takes">
-                  {placed.takes.map(placedSwatch)}
-                </div>
-              </>
-            )}
-            {/* The same box as the pattern swatches, and as tall as Recent and the swatches together. */}
-            <div className="ptn-swatches ptn-overlay-swatches" data-testid="pattern-placed" role="group" aria-label="Overlays"
-                 ref={swatchBoxRef} data-rows={swatchH === 0 ? '0' : undefined} style={boxStyle}>
-              {[...PLACED_SWATCHES, ...(placed.presets || [])].map(placedSwatch)}
-            </div>
-            {/* A selected overlay's settings float over what is below, so nothing
-                under the panel moves. In the flow there is only the bar the preview always takes. */}
+            <OverlayLibrary placed={placed} suppressClickRef={swatchDrag?.suppressClickRef}/>
+            <OverlaySlots {...placed.slots} suppressClickRef={swatchDrag?.suppressClickRef}/>
+            {/* A selected overlay's settings float beside the panel, so nothing in it moves. */}
             {placed.look && placed.settings && (
               <div className="ptn-float-anchor" ref={floatAnchorRef}>
-                <div className="ptn-preview" aria-hidden="true">
-                  <div className="ptn-placed-fill" style={{ background: placedLookGradient(placed.look) }}/>
-                </div>
-                {floatOpen && <div className="ptn-float" data-testid="overlay-quick" style={floatAt || { visibility: 'hidden' }}>{placed.settings}</div>}
-              </div>
-            )}
-            {placed.look && !placed.settings && (
-              <div className="ptn-preview ptn-placed-status" data-testid="placed-status">
-                <div className="ptn-placed-fill" aria-hidden="true" style={{ background: placedLookGradient(placed.look) }}/>
-                <span className="ptn-name">Overlay selected</span>
-                <span className="ptn-placed-buttons">
-                  <button type="button" className="ptn-text-button" data-testid="placed-edit" onClick={placed.onOpen}>Edit</button>
-                  <button type="button" className="ptn-text-button" data-testid="placed-off" title="Remove this overlay" onClick={placed.onOff}>Remove</button>
-                </span>
-              </div>
-            )}
-            {!placed.look && canPick && (
-              <div className="ptn-preview ptn-overlay-hint" data-testid="placed-hint">
-                <span className="ptn-name">Click a picture or drag it onto a layer</span>
+                {floatOpen && <div className="ptn-float" ref={floatRef} data-testid="overlay-quick" style={floatAt || { visibility: 'hidden' }}>{placed.settings}</div>}
               </div>
             )}
           </div>
           {/* The same quiet bar as the foot of Layers: new on the left of the icons, delete the last. */}
           <div className="lyr-foot lyr-foot-arrange" role="toolbar" aria-label="Overlay tools" data-testid="overlays-foot">
-            <span className="lyr-foot-count"/>
+            {!placed.look && canPick
+              ? <span className="lyr-foot-count ovm-hint" data-testid="placed-hint">Click a picture or drag it onto a layer</span>
+              : <span className="lyr-foot-count ovm-hint" data-testid="overlays-playing">{placed.slots.overlays.length ? `${placed.slots.overlays.length} of ${MAX_OVERLAYS} playing${placed.slots.overlays.length > 1 ? ', first on top' : ''}` : 'Nothing playing'}</span>}
             <button type="button" className="lyr-icon" data-testid="overlay-new" aria-label="New overlay" title="New overlay: a picture over everything, or over what is selected"
                     onClick={placed.onNew}>{Icon.new}</button>
             <button type="button" className="lyr-icon" data-testid="overlay-delete" aria-label="Delete the selected overlay" disabled={!placed.overlayId}

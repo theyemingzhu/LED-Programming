@@ -19,7 +19,8 @@ export function loopShelf(picture) {
   return OVERLAY_LOOPS.map(loop => ({ id: loop.id, name: loop.name, note: loop.note, selected: loop.id === current }));
 }
 
-const madeByApp = name => /^(.* )?(rings|sweep)$/i.test(name) || name === 'Clip' || name === 'Loop'
+/** Whether a name is one the app gave an overlay ("Rings", "Fire"), not one the owner typed. */
+export const madeByApp = name => /^(.* )?(rings|sweep)$/i.test(name) || name === 'Clip' || name === 'Loop'
   || OVERLAY_LOOPS.some(loop => loop.name === name);
 
 /** The patch for `updateOverlay` that makes loop `id` this overlay's picture, or null for an unknown loop. */

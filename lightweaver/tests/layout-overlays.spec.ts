@@ -763,3 +763,33 @@ test('the tab changes only when clicked, except that selecting an overlay opens 
   await expect.poll(async () => (await overlaysSaved(page)).length).toBe(1);
   await expect(overlays).toHaveAttribute('aria-selected', 'true');
 });
+
+test('the Overlays panel shows what plays: select, hide and reorder there, and set colour tones as one Undo', async ({ page }) => {
+  await twoLayers(page);
+  await page.locator('[data-layer-tail]').click();
+  await page.getByTestId('dock-tab-overlays').click();
+  await expect(page.getByTestId('overlays-playing')).toHaveText('Nothing playing');
+  await page.getByTestId('placed-swatch-sweep-ember').click();
+  await page.locator('[data-layer-tail]').click();
+  await page.getByTestId('placed-swatch-loop-fire').click();
+  await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.id)).toEqual(['o2', 'o1']);
+  await expect(page.getByTestId('overlays-playing')).toHaveText('2 of 4 playing, first on top');
+
+  await dragTo(page, page.getByTestId('overlay-slot-o1'), page.getByTestId('overlay-slot-o2'));
+  await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.id)).toEqual(['o1', 'o2']);
+  await page.getByTestId('overlay-slot-eye-o1').click();
+  await expect.poll(async () => (await overlaysSaved(page))[0].hidden).toBe(true);
+  await page.getByTestId('overlay-slot-o2').click();
+  await expect(page.getByTestId('overlay-row-o2')).toHaveAttribute('aria-selected', 'true');
+
+  // The quick settings stay whole on the screen, sliders and all.
+  const quick = (await page.getByTestId('overlay-quick').boundingBox())!;
+  expect(quick.y + quick.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  const warmth = page.getByTestId('overlay-tone-warmth');
+  await warmth.fill('30');
+  await warmth.fill('60');
+  await expect(page.getByTestId('overlay-tone-warmth-value')).toHaveText('+60');
+  await expect.poll(async () => (await overlaysSaved(page))[1].effects).toEqual({ warmth: 0.6 });
+  await page.getByTestId('overlay-tones-reset').click();
+  await expect.poll(async () => (await overlaysSaved(page))[1].effects).toBeUndefined();
+});

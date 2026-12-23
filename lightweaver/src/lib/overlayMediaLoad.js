@@ -9,12 +9,16 @@
 // picture is drawn to a canvas. Nothing is played in real time.
 
 import {
-  OVERLAY_MEDIA_MAX_FILE_BYTES, OVERLAY_MEDIA_MAX_SECONDS, OVERLAY_MEDIA_WORDS, buildOverlayMedia, cleanDelayMs,
-  overlayMediaGrid, overlayMediaMaxFrames, overlayMediaTooLongSentence, planMediaFrames, planVideoTimes,
+  OVERLAY_MEDIA_MAX_FILE_BYTES, OVERLAY_MEDIA_MAX_GIF_BYTES, OVERLAY_MEDIA_MAX_SECONDS, OVERLAY_MEDIA_WORDS, buildOverlayMedia, cleanDelayMs,
+  overlayMediaGrid, overlayMediaMaxFrames, overlayMediaTrimmedSentence, planMediaFrames, planVideoTimes,
 } from './overlayMedia.js';
 
 const isGif = file => file.type === 'image/gif' || /\.gif$/i.test(file.name || '');
 const isVideo = file => /^video\//.test(file.type || '') || /\.(mp4|m4v|webm|mov)$/i.test(file.name || '');
+
+export const OVERLAY_MEDIA_ACCEPT = 'image/gif,video/mp4,video/webm,video/quicktime,.gif,.mp4,.m4v,.webm,.mov';
+/** Whether a file is one an overlay can play, by its type or name. */
+export const isOverlayMediaFile = file => Boolean(file) && (isGif(file) || isVideo(file));
 
 /** The delays (ms) of a GIF's frames, read from its bytes; [] when it is not a GIF. */
 export function gifFrameDelays(bytes) {
@@ -78,7 +82,8 @@ async function readGifWithDecoder(file) {
     const { image } = await decoder.decode({ frameIndex: index });
     const delay = cleanDelayMs((image.duration || 0) / 1000);
     total += delay;
-    if (total > OVERLAY_MEDIA_MAX_SECONDS * 1000) { image.close(); decoder.close(); throw new Error(overlayMediaTooLongSentence(total / 1000)); }
+    // Past the length an overlay plays, only the clip's own length still matters.
+    if (total > OVERLAY_MEDIA_MAX_SECONDS * 1000 && frames.length) { image.close(); continue; }
     grid = grid || { ...overlayMediaGrid(image.displayWidth, image.displayHeight) };
     grid.surface = grid.surface || gridCanvas(grid.width, grid.height);
     frames.push(readRgb(grid.surface.context, (context, w, h) => context.drawImage(image, 0, 0, w, h), grid.width, grid.height));
@@ -86,7 +91,7 @@ async function readGifWithDecoder(file) {
     image.close();
   }
   decoder.close();
-  return { grid, frames, delays };
+  return { grid, frames, delays, seconds: total / 1000 };
 }
 
 function loadImage(url) {
@@ -101,10 +106,11 @@ function loadImage(url) {
 // No ImageDecoder: read the delays from the file, then draw the animating
 // <img> at those times. It takes as long as the GIF does.
 async function readGifByImage(file) {
-  const delays = gifFrameDelays(new Uint8Array(await file.arrayBuffer())).map(cleanDelayMs);
-  const total = delays.reduce((sum, delay) => sum + delay, 0);
-  if (!delays.length) throw new Error(OVERLAY_MEDIA_WORDS.unreadable);
-  if (total > OVERLAY_MEDIA_MAX_SECONDS * 1000) throw new Error(overlayMediaTooLongSentence(total / 1000));
+  const all = gifFrameDelays(new Uint8Array(await file.arrayBuffer())).map(cleanDelayMs);
+  const total = all.reduce((sum, delay) => sum + delay, 0);
+  if (!all.length) throw new Error(OVERLAY_MEDIA_WORDS.unreadable);
+  let kept = 0;
+  const delays = all.filter((delay, index) => { kept += delay; return index === 0 || kept <= OVERLAY_MEDIA_MAX_SECONDS * 1000; });
   const url = URL.createObjectURL(file);
   try {
     const image = await loadImage(url);
@@ -122,7 +128,7 @@ async function readGifByImage(file) {
       edge += delay;
     }
     image.remove();
-    return { grid, frames, delays };
+    return { grid, frames, delays, seconds: total / 1000 };
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -145,11 +151,11 @@ async function readVideo(file) {
     const ready = once('loadeddata');
     video.src = url;
     await ready;
-    const length = video.duration;
-    if (Number.isFinite(length) && length > OVERLAY_MEDIA_MAX_SECONDS) throw new Error(overlayMediaTooLongSentence(length));
+    const whole = Number.isFinite(video.duration) ? video.duration : 0;
+    const length = Math.min(whole, OVERLAY_MEDIA_MAX_SECONDS);
     const grid = overlayMediaGrid(video.videoWidth, video.videoHeight);
     const surface = gridCanvas(grid.width, grid.height);
-    const plan = planVideoTimes(Number.isFinite(length) ? length : 0, overlayMediaMaxFrames(grid.width, grid.height));
+    const plan = planVideoTimes(length, overlayMediaMaxFrames(grid.width, grid.height));
     const frames = [];
     for (const time of plan.times) {
       const seeked = once('seeked');
@@ -157,23 +163,26 @@ async function readVideo(file) {
       await seeked;
       frames.push(readRgb(surface.context, (context, w, h) => context.drawImage(video, 0, 0, w, h), grid.width, grid.height));
     }
-    return { grid, frames, delays: frames.map(() => plan.delay) };
+    return { grid, frames, delays: frames.map(() => plan.delay), seconds: whole };
   } finally { video.remove(); URL.revokeObjectURL(url); }
 }
 
 /**
  * Read a file the owner chose into the stored strip (a `media` record).
- * Rejects with an Error whose message is the sentence to show.
+ * Rejects with an Error whose message is the sentence to show. `onNote` gets a
+ * sentence when the clip loaded but only its beginning plays.
  */
-export async function readOverlayMediaFile(file) {
+export async function readOverlayMediaFile(file, { onNote = null } = {}) {
   if (!file) throw new Error(OVERLAY_MEDIA_WORDS.notSupported);
   if (file.size > OVERLAY_MEDIA_MAX_FILE_BYTES) throw new Error(OVERLAY_MEDIA_WORDS.tooBigFile);
+  if (isGif(file) && file.size > OVERLAY_MEDIA_MAX_GIF_BYTES) throw new Error(OVERLAY_MEDIA_WORDS.tooBigGif);
   let read;
   if (isGif(file)) read = typeof ImageDecoder === 'function' ? await readGifWithDecoder(file) : await readGifByImage(file);
   else if (isVideo(file)) read = await readVideo(file);
   else throw new Error(OVERLAY_MEDIA_WORDS.notSupported);
   if (!read.frames.length) throw new Error(OVERLAY_MEDIA_WORDS.empty);
   const { grid } = read;
+  if (read.seconds > OVERLAY_MEDIA_MAX_SECONDS + 0.05) onNote?.(overlayMediaTrimmedSentence(read.seconds));
   // Keep every frame of a short GIF; thin a long one to the room the project has.
   const keep = planMediaFrames(read.delays, overlayMediaMaxFrames(grid.width, grid.height));
   return buildOverlayMedia({

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  TRAIL_STEP_SECONDS, colourEffects, createTrailStepper, effectsField, normalizeOverlayEffects, overlayEffectsSummary,
-  overlayLoopPlan, sampleWithEffects, softenOffsets, trailDecay,
+  OVERLAY_TONES, TRAIL_STEP_SECONDS, colourEffects, createTrailStepper, effectsField, normalizeOverlayEffects, overlayEffectsSummary,
+  overlayLoopPlan, sampleWithEffects, softenOffsets, toneCurve, trailDecay,
 } from './overlayEffects.js';
 import { createOverlayTrails, mixOverlays, normalizeOverlay, overlaySampler, updateOverlay } from './overlays.js';
 import { normalizeGroupings } from './groupings.js';
@@ -209,4 +209,32 @@ test('a 300 light, two overlay recording with Trails and Soften stays inside the
   assert.equal(bake.frameCount, 480);
   console.log(`# bake: 300 lights, 2 overlays with trails and soften, 480 frames: ${Math.round(ms)} ms`);
   assert.ok(ms < 5000, `${Math.round(ms)} ms`);
+});
+
+test('the colour tones: kept in range, left out at 0, and black stays black through all of them', () => {
+  assert.deepEqual(normalizeOverlayEffects({ bright: 5, contrast: 0, colour: -3, warmth: 0.126, lessWhite: -1 }), { bright: 1, colour: -1, warmth: 0.13 });
+  assert.equal(toneCurve({}), null);
+  for (const { id } of OVERLAY_TONES) for (const value of [-1, 1]) {
+    const tone = toneCurve({ [id]: value });
+    if (tone) assert.deepEqual(tone({ rgb: [0, 0, 0], level: 0 }).rgb, [0, 0, 0], id);
+  }
+});
+
+test('each tone does what its name says', () => {
+  const pale = { rgb: [255, 226, 180], level: 1 };
+  const brown = { rgb: [139, 90, 43], level: 0.5 };
+  const run = (effects, sample) => toneCurve(effects)(sample).rgb;
+  const whiteness = rgb => Math.min(...rgb) / Math.max(...rgb);
+  assert.ok(whiteness(run({ lessWhite: 0.7 }, pale)) < whiteness(pale.rgb) / 1.5);
+  assert.ok(Math.max(...run({ lessWhite: 1 }, { rgb: [255, 255, 255], level: 1 })) < 1);
+  assert.ok(whiteness(run({ colour: 0.6 }, brown)) < whiteness(brown.rgb));
+  assert.equal(new Set(run({ colour: -1 }, brown).map(Math.round)).size, 1);
+  assert.ok(run({ warmth: 0.5 }, pale)[2] < pale.rgb[2]);
+  assert.ok(run({ warmth: -0.5 }, pale)[0] < pale.rgb[0]);
+  // Brightness and Contrast keep the colour: brighter brown is not whiter.
+  const brighter = run({ bright: 0.6 }, brown);
+  assert.ok(brighter[0] > brown.rgb[0]);
+  assert.ok(Math.abs(whiteness(brighter) - whiteness(brown.rgb)) < 0.01);
+  const strong = toneCurve({ contrast: 1 });
+  assert.ok(strong({ rgb: [50, 0, 0], level: 0.2 }).rgb[0] < 50 && strong({ rgb: [200, 0, 0], level: 0.8 }).rgb[0] > 200);
 });
