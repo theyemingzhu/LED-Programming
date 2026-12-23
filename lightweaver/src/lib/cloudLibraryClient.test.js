@@ -45,6 +45,69 @@ function nativeSession(overrides = {}) {
   };
 }
 
+test('Studio Admin link management and acceptance send only the expected fields with the current identity', async () => {
+  const link = { id: crypto.randomUUID(), createdAt: '2026-11-23T01:10:00Z', expiresAt: '2026-11-24T01:10:00Z' };
+  const recipient = { offerId: crypto.randomUUID(), email: 'worker@example.test' };
+  const session = nativeSession({ username: 'helper', role: 'worker', studioAdmin: true });
+  const token = 'Y'.repeat(43);
+  let user = 'studio-owner';
+  const steps = [
+    ['access-links', 'GET', undefined, { links: [] }],
+    ['access-links', 'POST', {}, { link, token }],
+    ['access-links/' + link.id + '/cancel', 'POST', {}, { cancelled: true }],
+    ['access-link', 'POST', { token }, { available: true, recipient }],
+    ['access-link/accept', 'POST', { token, offerId: recipient.offerId }, { accepted: true, session }],
+    ['access-link/accept', 'POST', { token, offerId: recipient.offerId }, { accepted: true, session: null }],
+  ];
+  const client = createCloudLibraryClient({
+    currentUsername: () => user,
+    async fetchImpl(url, init) {
+      const [path, method, body, result] = steps.shift();
+      assert.equal(url, (path.startsWith('access-links') ? '/api/library/' : '/api/account/') + path);
+      assert.equal(init.method, method);
+      assert.equal(init.body, JSON.stringify(body));
+      assert.equal(init.headers['x-lightweaver-account'], user || '-');
+      assert.equal(init.cache, 'no-store');
+      assert.equal(init.redirect, 'manual');
+      assert.equal(init.credentials, 'same-origin');
+      assert.ok(init.signal);
+      return Response.json(result);
+    },
+  });
+  assert.deepEqual(await client.listAccessLinks(), []);
+  assert.deepEqual(await client.createAccessLink(), { link, token });
+  assert.equal(await client.cancelAccessLink(link.id), true);
+  user = '';
+  assert.deepEqual(await client.inspectAccessLink(token), recipient);
+  assert.deepEqual(await client.acceptAccessLink(token, recipient.offerId), session);
+  user = 'helper';
+  assert.equal(await client.acceptAccessLink(token, recipient.offerId), null);
+  assert.equal(steps.length, 0);
+});
+
+test('Studio Admin link never treats a different role or a malformed server reply as a grant and never replays a failed write', async () => {
+  const token = 'Z'.repeat(43);
+  const id = crypto.randomUUID();
+  const bad = { accepted: true, session: nativeSession() };
+  let calls = 0;
+  const client = createCloudLibraryClient({ fetchImpl: async () => { calls += 1; return Response.json(bad); } });
+  await assert.rejects(client.cancelAccessLink('bad'), TypeError);
+  await assert.rejects(client.inspectAccessLink('bad'), TypeError);
+  await assert.rejects(client.acceptAccessLink(token, 'bad'), TypeError);
+  assert.equal(calls, 0);
+  for (const action of [() => client.createAccessLink(), () => client.inspectAccessLink(token),
+    () => client.listAccessLinks(), () => client.acceptAccessLink(token, id)]) {
+    await assert.rejects(action(), error => error.code === 'invalid_response');
+  }
+  assert.equal(calls, 4);
+  const gateway = createCloudLibraryClient({ fetchImpl: async () => {
+    calls += 1;
+    return new Response(null, { status: 503 });
+  } });
+  await assert.rejects(gateway.acceptAccessLink(token, id), error => error.status === 503);
+  assert.equal(calls, 5);
+});
+
 test('only a startup session GET can repeat once on a temporary gateway failure with the original deadline', async () => {
   for (const status of [502, 503, 504]) {
     const reads = [];

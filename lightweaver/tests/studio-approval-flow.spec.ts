@@ -153,6 +153,177 @@ async function account(page: Page, name: string) {
   return panel;
 }
 
+test('one-use Studio Admin link grants only the confirmed recipient access and the Owner can turn off an unused link', async ({ browser, page, baseURL }, info) => {
+  test.setTimeout(180_000);
+  const mf = new Miniflare({
+    compatibilityDate: '2026-07-15', modules: true,
+    script: 'export default { fetch() { return new Response("ok") } }',
+    d1Databases: ['PROJECTS_DB'], r2Buckets: ['PROJECT_BLOBS'],
+  });
+  const worker = await browser.newPage({ serviceWorkers: 'block', ignoreHTTPSErrors: true, viewport: { width: 320, height: 640 } });
+  const other = await browser.newPage({ serviceWorkers: 'block', ignoreHTTPSErrors: true });
+  let server: Miniflare | undefined;
+  try {
+    const { serve, web } = await studioFixture(mf, baseURL!);
+    server = web;
+    const events = await serve(page);
+    await google(page, owner);
+    const panel = await account(page, 'Founder');
+    const give = button(page, 'Give access');
+    await expect(give).toBeVisible();
+    expect(events.some(e => e.includes('access-links'))).toBe(false);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { (window as any).__copied = text; } },
+    }));
+    await give.click();
+    const create = button(page, 'Create and copy admin link');
+    await expect(create).toBeEnabled();
+    await expect(panel.getByText(/unused link expires in 24 hours/)).toBeVisible();
+    await create.click();
+    await expect(panel.getByText(/Link copied/)).toBeVisible();
+    const link = new URL(await page.evaluate(() => (window as any).__copied));
+    expect(link.origin + link.pathname + link.search).toBe('https://led.mandalacodes.com/?studio-access=1');
+    expect(/^#key=[\w-]{43}$/.test(link.hash)).toBe(true);
+    const route = link.search + link.hash;
+    const exposed: string[] = [];
+    for (const visitor of [worker, other]) {
+      visitor.on('request', request => {
+        if (request.url().split('#')[0].includes(link.hash.slice(5))) exposed.push('request');
+      });
+    }
+    await page.screenshot({ path: info.outputPath('admin-created.png') });
+    const workerEvents = await serve(worker, route);
+    await expect(button(worker, 'Continue with Google')).toBeInViewport();
+    expect(new URL(worker.url()).hash).toBe('');
+    expect(workerEvents.filter(e => /library|\/accept /.test(e))).toEqual([]);
+    await worker.screenshot({ path: info.outputPath('admin-invite.png') });
+    await google(worker, applicant);
+    const accept = button(worker, 'Accept Studio Admin access');
+    await expect(accept).toBeInViewport();
+    await expect(worker.getByText(applicant, { exact: true })).toBeVisible();
+    expect(await worker.evaluate(() => !sessionStorage.getItem('lw_studio_admin_return_v1')
+      && !localStorage.getItem('lw_autosave_v3'))).toBe(true);
+    await worker.screenshot({ path: info.outputPath('admin-confirm.png') });
+    const otherEvents = await serve(other, route);
+    await google(other, buyer);
+    const second = button(other, 'Accept Studio Admin access');
+    await expect(second).toBeVisible();
+    await expect(other.getByText(buyer, { exact: true })).toBeVisible();
+    expect([...workerEvents, ...otherEvents].some(e => e.includes('/accept '))).toBe(false);
+    await accept.dblclick();
+    await expect(button(worker, 'Open Hall')).toBeVisible();
+    await expect(button(worker, 'Open Garden')).toBeVisible();
+    await second.click();
+    await expect(other.getByRole('alert')).toContainText('already used');
+    await expect(second).toHaveCount(0);
+    await expect(button(other, 'Open Hall')).toHaveCount(0);
+    expect(exposed).toEqual([]);
+    expect(workerEvents.filter(e => e.includes('/accept '))).toEqual(['POST /api/account/access-link/accept 200']);
+    expect(otherEvents.filter(e => e.includes('/accept '))).toEqual(['POST /api/account/access-link/accept 409']);
+    await worker.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Account', exact: true }).click();
+    await expect(worker.getByTestId('cloud-account-session')).toContainText('Studio Admin');
+    await expect(button(worker, 'Give access')).toHaveCount(0);
+    await expect(worker.getByText('Manage accounts', { exact: true })).toHaveCount(0);
+    await button(page, 'Refresh links').click();
+    await expect(panel.getByText(/Used by/)).toContainText(applicant);
+    await expect(button(page, 'Copy again')).toHaveCount(0);
+    await expect(button(page, 'Turn off link')).toHaveCount(0);
+    await panel.getByText('Manage accounts', { exact: true }).click();
+    await expect(panel.getByTestId('account-row').filter({ hasText: applicant }).getByRole('combobox')).toHaveValue('admin');
+    await expect(panel.getByTestId('account-row').filter({ hasText: buyer })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { (window as any).__copied = ''; });
+    await create.click();
+    await expect(panel.getByText(/Link copied/)).toBeVisible();
+    const unused = new URL(await page.evaluate(() => (window as any).__copied));
+    expect(unused.hash === link.hash).toBe(false);
+    await page.screenshot({ path: info.outputPath('admin-manage-phone.png') });
+    await button(page, 'Turn off link').click();
+    await expect(panel.getByText('Link turned off.')).toBeVisible();
+    await other.goto(new URL(other.url()).origin + '/' + unused.search + unused.hash);
+    await expect(other.getByRole('alert')).toContainText('turned off');
+    await expect(button(other, 'Continue with Google')).toHaveCount(0);
+    expect(events.filter(e => e === 'POST /api/library/access-links 201')).toHaveLength(2);
+    expect([...events, ...workerEvents, ...otherEvents].filter(e => / 5\d\d$/.test(e))).toEqual([]);
+  } finally {
+    await worker.close();
+    await other.close();
+    await server?.dispose();
+    await mf.dispose();
+  }
+});
+
+test('the Owner shortcut waits for a click, offers manual copy, and a later account switch cannot open the wrong library', async ({ browser, page, baseURL }, info) => {
+  test.setTimeout(150_000);
+  const mf = new Miniflare({
+    compatibilityDate: '2026-07-15', modules: true,
+    script: 'export default { fetch() { return new Response("ok") } }',
+    d1Databases: ['PROJECTS_DB'], r2Buckets: ['PROJECT_BLOBS'],
+  });
+  const worker = await browser.newPage({ serviceWorkers: 'block', ignoreHTTPSErrors: true });
+  let server: Miniflare | undefined;
+  try {
+    const { serve, web } = await studioFixture(mf, baseURL!);
+    server = web;
+    await page.setViewportSize({ width: 375, height: 740 });
+    const events = await serve(page, '#screen=layout&home=account&give=admin');
+    await google(page, owner);
+    const create = button(page, 'Create and copy admin link');
+    await expect(create).toBeEnabled();
+    expect(events.filter(e => e.includes('access-links'))).toEqual(['GET /api/library/access-links 200']);
+    await page.screenshot({ path: info.outputPath('admin-owner-shortcut.png') });
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async () => { throw new Error('Denied'); } },
+    }));
+    await create.click();
+    const field = page.getByRole('textbox', { name: 'Studio Admin link' });
+    await expect(field).toHaveAttribute('readonly', '');
+    const url = new URL(await field.inputValue());
+    await field.focus();
+    expect(await field.evaluate((input: HTMLInputElement) =>
+      input.selectionStart === 0 && input.selectionEnd === input.value.length)).toBe(true);
+    await button(page, 'Refresh links').click();
+    await expect(field).toBeHidden();
+    await page.reload();
+    await expect(button(page, 'Turn off link')).toBeEnabled();
+    await expect(button(page, 'Copy again')).toHaveCount(0);
+    expect(events.filter(e => e === 'POST /api/library/access-links 201')).toHaveLength(1);
+
+    // A recipient may have local work and a remembered card in this profile.
+    // Even a decorated URL must not select a new address or start an editor.
+    await worker.addInitScript(() => {
+      if (!location.search.includes('studio-access') || localStorage.getItem('lw_card_host')) return;
+      localStorage.setItem('lw_card_host', '192.168.4.1');
+      localStorage.setItem('lw_autosave_v3', 'original local drawing');
+    });
+    const receiving = await serve(worker, url.search + '&cardHost=lightweaver.local' + url.hash);
+    await google(worker, technician);
+    const accept = button(worker, 'Accept Studio Admin access');
+    await expect(accept).toBeVisible();
+    await expect(worker.getByText(technician, { exact: true })).toBeVisible();
+    // The server checks the real permissions. Only the follow-up session
+    // read models a different, later selected account in another tab.
+    await worker.route('**/api/account/session', route => route.fulfill({ json: { session: {
+      username: 'another', displayName: 'Someone else', role: 'worker', mustChangePassword: false, studioAdmin: true,
+    } } }));
+    await accept.click();
+    await expect(worker.getByRole('heading', { name: 'You’re a Studio Admin' })).toBeVisible();
+    await expect(worker.getByRole('status')).toContainText(technician);
+    await expect(accept).toHaveCount(0);
+    await expect(button(worker, 'Open Hall')).toHaveCount(0);
+    expect(receiving.filter(e => e.includes('/accept '))).toEqual(['POST /api/account/access-link/accept 200']);
+    expect(receiving.some(e => e.includes('/api/library/'))).toBe(false);
+    expect(await worker.evaluate(() => [localStorage.getItem('lw_card_host'), localStorage.getItem('lw_autosave_v3')]))
+      .toEqual(['192.168.4.1', 'original local drawing']);
+    await button(page, 'Refresh links').click();
+    await expect(page.getByText(/Used by/)).toContainText(technician);
+  } finally {
+    await worker.close();
+    await server?.dispose();
+    await mf.dispose();
+  }
+});
+
 test('a preapproved worker opens shared projects directly but forwarding the link gives no access', async ({ browser, page, baseURL }, info) => {
   test.setTimeout(150_000);
   const mf = new Miniflare({

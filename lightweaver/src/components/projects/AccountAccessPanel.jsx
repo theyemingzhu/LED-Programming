@@ -6,6 +6,7 @@ import { withHomePage } from '../../lib/homeRoute.js';
 import { ONLINE_STUDIO_URL } from '../../lib/runtimeMode.js';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
 import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
+import { StudioAccessLinks } from './StudioAccessLinks.jsx';
 
 function messageFor(error, fallback) {
   if (error?.code === 'last_owner_required') return 'At least one active owner is required.';
@@ -558,7 +559,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     return (
       <>
         {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
-        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
+        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'account' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
       </>
     );
   }
@@ -614,6 +615,9 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const admin = (
     <>
       {methods?.enabled === false && changingPassword && <PasswordChange key={`personal:${sessionBoundary}`} library={library} onCancel={() => setChangingPassword(false)} onDone={() => setChangingPassword(false)} />}
+      {nativeOwner && part === 'account' && methods?.enabled && methods.google && (
+        <StudioAccessLinks key={`links:${sessionBoundary}`} library={library} disabled={accountPending} />
+      )}
       {nativeOwner && methods && <OwnerAccounts expanded={part === 'account'} key={sessionBoundary} library={library} passwordless={methods.enabled} />}
     </>
   );

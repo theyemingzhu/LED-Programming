@@ -24,6 +24,7 @@ export function homePageFromHash(hash) {
 export function withHomePage(hash, page = 'recent') {
   const params = paramsOf(hash);
   params.delete('of');
+  if (page !== 'account') params.delete('give');
   params.set('home', HOME_PAGES.includes(page) ? page : 'recent');
   return hashOf(params);
 }
@@ -34,6 +35,7 @@ export function withoutHome(hash) {
   if (!params.has('home')) return body;
   params.delete('home');
   params.delete('of');
+  params.delete('give');
   return hashOf(params);
 }
 

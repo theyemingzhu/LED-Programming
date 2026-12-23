@@ -2653,6 +2653,9 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const artworkState = useArtworks({ client, session, run: accountAction });
   const listAccounts = useCallback(() => accountAction(() => client.listAccounts()), [accountAction, client]);
   const listAccessRequests = useCallback(() => accountAction(() => client.listAccessRequests()), [accountAction, client]);
+  const listAccessLinks = useCallback(() => accountAction(() => client.listAccessLinks()), [accountAction, client]);
+  const createAccessLink = useCallback(() => accountAction(() => client.createAccessLink()), [accountAction, client]);
+  const cancelAccessLink = useCallback(id => accountAction(() => client.cancelAccessLink(id)), [accountAction, client]);
   const decideAccessRequest = useCallback((id, decision) => accountAction(() => client.decideAccessRequest(id, decision)), [accountAction, client]);
   const createAccount = useCallback(input => accountAction(() => client.createAccount(input)), [accountAction, client]);
   const resetAccountPassword = useCallback((id, password) => accountAction(() => client.resetAccountPassword(id, password)), [accountAction, client]);
@@ -2778,6 +2781,9 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     changePassword,
     listAccounts,
     listAccessRequests,
+    listAccessLinks,
+    createAccessLink,
+    cancelAccessLink,
     decideAccessRequest,
     createAccount,
     resetAccountPassword,
@@ -2820,6 +2826,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
     exportMaster, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
+    listAccessLinks, createAccessLink, cancelAccessLink,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
     differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,

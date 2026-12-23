@@ -25,6 +25,7 @@ import { readHelpHash } from '../lib/darkPiece.js';
 import { frontDoorSeen, markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
+import { readStudioAccessVisit } from '../lib/studioAccessLink.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
@@ -265,7 +266,10 @@ function readCommissioningProtection() {
   return PROTECTED_COMMISSIONING_STAGES.has(inspectCardCommissioning().flow?.stage);
 }
 
-bootstrapCardHostFromLocation();
+const accessVisit = typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+  ? readStudioAccessVisit() : null;
+export const openingStudioInvitation = Boolean(accessVisit);
+if (!accessVisit) bootstrapCardHostFromLocation();
 
 function readScreenRecoveryAttempt() {
   try {
@@ -474,11 +478,12 @@ function restoreBareOnlineHandoffRoute() {
   } catch { /* Studio still has its ordinary entry route. */ }
 }
 
-if (typeof window !== 'undefined') restoreBareOnlineHandoffRoute();
+let StudioAccessLanding = null;
+if (typeof window !== 'undefined' && !accessVisit) restoreBareOnlineHandoffRoute();
 const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.location.hash;
 // Decide once, before project restore can populate local storage. A first
 // visit must keep the bare URL until the visitor actually enters Studio.
-const firstVisit = typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+const firstVisit = !accessVisit && typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
   && wantsFrontDoor({ entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window });
 // Only a first visit needs the welcome page, so only a first visit downloads it.
 let FrontDoor = null;
@@ -490,6 +495,10 @@ const enteredFromWelcome = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
 // only the canvas leaves a blank editor active during project restore.
 // A new visitor has no project to restore. Let the editor load on demand.
 export async function prepareInitialScreen() {
+  if (__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && accessVisit) {
+    StudioAccessLanding = (await import('../components/projects/StudioAccessLanding.jsx')).StudioAccessLanding;
+    return;
+  }
   const hash = originalStudioEntryHash;
   if (__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && firstVisit) {
     FrontDoor = (await import('../components/pieces/FrontDoor.jsx')).default;
@@ -4146,6 +4155,7 @@ function App({ projectRepository = null, initialProjectEnvelope = null, offlineU
   // Importing main.jsx alone doesn't mean the initial screen loaded. Clear
   // the one-retry limit only when React has replaced the startup page.
   useEffect(() => { window.studioRuntimeLoaded?.(); }, []);
+  if (accessVisit && StudioAccessLanding) return <StudioAccessLanding visit={accessVisit} />;
   return (
     <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope} cardDraft={cardDraft} autosaveEnabled={entered} restoreOnlineCardHandoff={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'}>
       <CloudLibraryProvider>

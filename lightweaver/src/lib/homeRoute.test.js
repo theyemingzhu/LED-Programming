@@ -6,6 +6,13 @@ test('Home includes Account and the legacy people route', () => {
   assert.deepEqual(HOME_PAGES, ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'account', 'people', 'archived']);
 });
 
+test('Give access stays open on the Owner return from sign-in and leaves no action on another page', () => {
+  const entry = '#screen=layout&home=account&give=admin';
+  assert.equal(withHomePage(entry, 'account'), entry);
+  assert.equal(withHomePage(entry, 'online'), '#screen=layout&home=online');
+  assert.equal(withoutHome(entry), '#screen=layout');
+});
+
 test('reads the page from the hash', () => {
   assert.equal(homePageFromHash('#screen=layout&home=online'), 'online');
   assert.equal(homePageFromHash('#home=files&screen=card'), 'files');

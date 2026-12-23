@@ -68,7 +68,7 @@ import './styles/lw-phone.css';
 import './styles/installed-app.css';
 // Fit and finish: one focus ring, eased hovers, field feel (steps, scrub, Enter and Escape).
 import './polish.js';
-import App, { prepareInitialScreen } from './v3/app.jsx';
+import App, { openingStudioInvitation, prepareInitialScreen } from './v3/app.jsx';
 import { createOfflineUpdateController } from './lib/offlineUpdate.js';
 import { startInstallApp } from './lib/installApp.js';
 import { detectRuntimeMode } from './lib/runtimeMode.js';
@@ -76,16 +76,16 @@ import { createIndexedDbProjectRepository, migrateLocalStorageProjects } from '.
 
 // Before anything waits: the browser's install offer and a project file opened
 // from Finder are each delivered once, early.
-startInstallApp();
+if (!openingStudioInvitation) startInstallApp();
 
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV && !openingStudioInvitation) {
   const { installDevCardPreview } = await import('./lib/devCardPreview.js');
   await installDevCardPreview();
 }
 // Preview seeds used to run after app.jsx had already adopted ?cardHost=
 // and then wipe that host. Re-read the URL after any seed so Connect still
 // targets the card on this machine.
-bootstrapCardHostFromLocation();
+if (!openingStudioInvitation) bootstrapCardHostFromLocation();
 
 const root = createRoot(document.getElementById('root'));
 
@@ -102,10 +102,12 @@ const offlineUpdate = createOfflineUpdateController({
 });
 void offlineUpdate.register();
 let projectRepository = null;
-try {
-  projectRepository = createIndexedDbProjectRepository();
-  void migrateLocalStorageProjects(projectRepository).catch(() => {});
-} catch { /* localStorage compatibility remains available */ }
+if (!openingStudioInvitation) {
+  try {
+    projectRepository = createIndexedDbProjectRepository();
+    void migrateLocalStorageProjects(projectRepository).catch(() => {});
+  } catch { /* localStorage compatibility remains available */ }
+}
 globalThis.__LW_RUNTIME_MODE__ = runtimeMode;
 globalThis.__LW_OFFLINE_UPDATE__ = offlineUpdate;
 
