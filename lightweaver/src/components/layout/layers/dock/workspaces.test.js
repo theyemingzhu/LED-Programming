@@ -84,3 +84,10 @@ test('storage round trips and distrusts what it reads', () => {
   assert.equal(messy.saved.Ok.dock.order.at(-1), 'advanced');
   assert.equal(messy.saved.Ok.sideW, 500);
 });
+
+test('a workspace remembers a full-width Timeline, and one without it says nothing', () => {
+  const wide = saveWorkspace(emptyWorkspaces(), 'Timing', defaultDock(), 0, true);
+  assert.equal(snapshotFor(wide, 'Timing').timeWide, true);
+  assert.equal(normaliseWorkspaces(JSON.parse(JSON.stringify(wide))).saved.Timing.timeWide, true);
+  assert.equal('timeWide' in snapshotFor(wide, ESSENTIALS), false);
+});
