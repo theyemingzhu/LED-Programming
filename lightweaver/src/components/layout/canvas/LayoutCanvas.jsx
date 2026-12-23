@@ -38,6 +38,7 @@ import { placedLookFrame } from '../../../lib/placedLook.js';
 import { OverlayPickArea, OverlayPictures, PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
 import { createOverlayTrails, mixOverlays, normalizeOverlay } from '../../../lib/overlays.js';
 import { useOverlayCanvas } from './useOverlayCanvas.js';
+import { OverlayBar } from './OverlayBar.jsx';
 import { LIVE_TAKE_ID, ledBounds, takePicture } from '../../../lib/paintTake.js';
 import { paintLiveAt, usePaintLive, usePaintLiveClock } from './paintLiveStore.js';
 import { PaintLiveTouch } from './PaintLiveTouch.jsx';
@@ -243,6 +244,7 @@ export function LayoutCanvas({
   // frame the picture mixes in, outside it the patterns keep playing.
   const overlayCanvas = useOverlayCanvas({ strips: hardware, enabled: !placedActive && draw.mode === 'draw' && !draw.drawMode });
   const overlayActive = overlayCanvas.active;
+  const overlaySnap = useMemo(() => ({ strips: hardware.filter(strip => !hidden[strip.id]), artboard: parsedVb(viewBox) }), [hardware, hidden, viewBox]);
   // The selected layer's flow: an arrow or a centre dot to drag.
   const flowCanvas = useFlowCanvas({ strips: hardware, enabled: draw.mode === 'draw' && !draw.drawMode });
   const placedTime = usePlacedLookClock(placedActive || overlayActive);
@@ -914,7 +916,7 @@ export function LayoutCanvas({
             {/* ── Placed look: the picture the lights are looking at, faint ── */}
             {placedActive && <PlacedLookPicture look={placedLook} time={placedTime}/>}
             {overlayActive && !wallView && <OverlayPictures overlays={overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take')} time={placedTime}/>}
-            {overlayActive && !wallView && !isEditingGesture && [...overlayCanvas.showing].reverse()
+            {overlayActive && !wallView && !isEditingGesture && [...overlayCanvas.placed].reverse()
               .filter(overlay => overlay.picture.mode !== 'take' && !overlay.locked)
               .map(overlay => (
                 <OverlayPickArea key={`pick-${overlay.id}`} overlay={overlay} svgRef={svgRef} spaceRef={spaceRef}
@@ -1448,7 +1450,7 @@ export function LayoutCanvas({
             )}
             {overlayActive && overlayCanvas.selected && overlayCanvas.selected.picture.mode !== 'take' && !isEditingGesture && (
               <PlacedLookFrame look={overlayCanvas.selected.picture} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}
-                               onChange={overlayCanvas.onFrameChange}
+                               onChange={overlayCanvas.onFrameChange} snapTo={overlaySnap}
                                locked={overlayCanvas.selected.locked === true} onLockChange={overlayCanvas.onLockChange}/>
             )}
             {paintOn && (
@@ -1792,6 +1794,9 @@ export function LayoutCanvas({
           )}
         </div>
         {addStrip?.open && addStrip.tray}
+        {overlayActive && overlayCanvas.selected && !wallView && !paintOn && !isEditingGesture && compsView !== 'all' && (
+          <OverlayBar canvas={overlayCanvas} strips={hardware} svgRef={svgRef} stageRef={stageRef}/>
+        )}
         {compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} viewBox={viewBox}/>}
         </div>{/* .stage */}
 

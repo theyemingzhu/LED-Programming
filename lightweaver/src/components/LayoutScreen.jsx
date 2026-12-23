@@ -299,6 +299,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const [exploreSlot, setExploreSlot] = useState(null);
   // Where the Layers panel draws the Control bar, across the top of the canvas.
   const [controlSlot, setControlSlot] = useState(null);
+  const [drawerSlot, setDrawerSlot] = useState(null); // the picture drawer, under the canvas
   // Rulers along the canvas edges (View menu). On unless turned off.
   const [rulers, setRulersState] = useState(() => { try { return window.localStorage.getItem(RULERS_KEY) !== '0'; } catch { return true; } });
   const [guideCount, setGuideCount] = useState(0);
@@ -1438,6 +1439,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         <LayoutCanvas {...canvasProps}/>
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
         <div className="la-bottom" data-testid="layout-bottom">
+          <div className="ovm-place" ref={setDrawerSlot}/>
           {layersMode === 'arrange' && <CompsGrid state={state}/>}
           <TimelineBar state={state}/>
         </div>
@@ -1495,7 +1497,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </WireHoverDescription>
         {phone && sideSwitch}
         <div className="la-mode-content is-draw" id="layout-inspector-content">
-          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
+          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
                                                  build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked}/> } : null}

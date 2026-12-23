@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { normalizePlacedLook, placedLookStops } from '../../../lib/placedLook.js';
 import { colourEffects } from '../../../lib/overlayEffects.js';
 import { isSampledPicture, overlayPictureUrl } from '../../../lib/overlayPicture.js';
+import { resizeFrame, snapGuides, snapMove, snapPoint, turnFrame } from '../../../lib/overlayFrame.js';
+import { ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import { setPlacedLookPreview } from './mirrorEcho.js';
 import '../placed-look.css';
 
@@ -103,23 +105,42 @@ function GradientPicture({ look, time, effects, strength }) {
 
 const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
 const CORNER_NAMES = ['top left', 'top right', 'bottom right', 'bottom left'];
+const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const SIDE_NAMES = ['top', 'right', 'bottom', 'left'];
+const SNAP_PX = 6;
+// The cursor for pulling along `degrees` (0 is across), as it stands on the screen.
+const PULL_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
+const pullCursor = degrees => PULL_CURSORS[((Math.round(degrees / 45) % 4) + 4) % 4];
 
 const LOCK_PATH = 'M-4.500 -1h9v6.500h-9zM-2.500 -1v-2a2.500 2.500 0 0 1 5 0v2';
 const OPEN_LOCK_PATH = 'M-4.500 -1h9v6.500h-9zM-2.500 -1v-2a2.500 2.500 0 0 1 5 0';
 
 // The frame: drag the move mark to move it, drag a corner to size it, arrow
-// keys nudge it. An overlay's frame (`onChange` given) also moves from a press
-// anywhere inside it, with its move mark in the middle; the placed look
-// try-out keeps its mark above the frame and lets presses inside reach the
-// strips. Everything is in
-// artwork units, so it stays put when the view zooms; only the line weights
-// and handle sizes follow the screen.
+// keys nudge it. An overlay's frame (`onChange` given) works like Illustrator's
+// box: a press anywhere inside moves it, its sides and corners pull while the
+// opposite one stays (Shift keeps the shape, Alt sizes from the middle), it
+// turns by the mark above it or just outside a corner (Shift: 15 degrees at a
+// time), and it snaps to the strips and the artboard (`snapTo`; Ctrl or Cmd
+// lets go). The placed look try-out keeps its mark above the frame, sizes from
+// its middle by the corners, and lets presses inside reach the strips.
+// Everything is in artwork units, so it stays put when the view zooms; only
+// the line weights and handle sizes follow the screen.
 // `onChange`, when given, receives each new look (an overlay's picture is
 // edited this way); without it the frame edits the placed look try-out.
 // `onLockChange`, when given, puts a lock beside the frame. A locked frame
 // shows only its outline and the lock: it does not move, size or nudge, and a
 // press inside it goes through to the strips underneath.
-export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null, locked = false, onLockChange = null }) {
+const GUIDE_REACH = 4000;
+function grabOffset(frame, [i, j], point) {
+  const angle = frame.turn * Math.PI / 180;
+  const dx = i * frame.halfWidth, dy = j * frame.halfHeight;
+  return {
+    x: point.x - (frame.x + dx * Math.cos(angle) - dy * Math.sin(angle)),
+    y: point.y - (frame.y + dx * Math.sin(angle) + dy * Math.cos(angle)),
+  };
+}
+export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null, locked = false, onLockChange = null, snapTo = null }) {
+  const [lines, setLines] = useState(null); // the guides the frame is on right now
   const dragRef = useRef(null);
   const { x, y, halfWidth, halfHeight, turn } = look.frame;
   const bodyMoves = Boolean(onChange) && !locked;
@@ -128,7 +149,7 @@ export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null
     return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix) : null;
   };
   const setFrame = frame => (onChange || setPlacedLookPreview)(normalizePlacedLook({ ...look, frame: { ...look.frame, ...frame } }));
-  const begin = kind => event => {
+  const begin = (kind, handle = null) => event => {
     // Space-drag still pans the view.
     if (locked || spaceRef?.current || event.button > 0) return;
     const point = pointAt(event);
@@ -136,13 +157,34 @@ export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null
     event.stopPropagation();
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    dragRef.current = { kind, dx: point.x - x, dy: point.y - y };
+    dragRef.current = {
+      kind, handle, dx: point.x - x, dy: point.y - y, from: point, start: look.frame,
+      // How far the press was from the corner or side itself, so nothing jumps.
+      off: handle ? grabOffset(look.frame, handle, point) : null,
+      guides: onChange && snapTo ? snapGuides(snapTo.strips, snapTo.artboard, scale * 2) : null,
+    };
+  };
+  // One step of an overlay's drag, from where the drag began.
+  const drawn = (drag, point, event) => {
+    const free = event.ctrlKey || event.metaKey;
+    const reach = free ? 0 : scale * SNAP_PX;
+    const guides = (!free && drag.guides) || { xs: [], ys: [] };
+    if (drag.kind === 'move') return snapMove({ ...drag.start, x: point.x - drag.dx, y: point.y - drag.dy }, guides, reach);
+    if (drag.kind === 'turn') return { frame: turnFrame(drag.start, drag.from, point, { steps: event.shiftKey, free }), lines: null };
+    const pulled = snapPoint({ x: point.x - drag.off.x, y: point.y - drag.off.y }, drag.handle, drag.start.turn, guides, event.shiftKey ? 0 : reach);
+    return { frame: resizeFrame(drag.start, drag.handle, pulled.point, { fromCentre: event.altKey, keepShape: event.shiftKey, least: scale * 14 }), lines: pulled.lines };
   };
   const move = event => {
     const drag = dragRef.current;
     if (!drag) return;
     const point = pointAt(event);
     if (!point) return;
+    if (onChange) {
+      const next = drawn(drag, point, event);
+      setLines(next.lines);
+      setFrame(next.frame);
+      return;
+    }
     if (drag.kind === 'move') {
       setFrame({ x: point.x - drag.dx, y: point.y - drag.dy });
       return;
@@ -157,16 +199,16 @@ export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null
       halfHeight: Math.max(least, Math.abs(dx * Math.sin(angle) + dy * Math.cos(angle))),
     });
   };
-  const end = () => { dragRef.current = null; };
+  const end = () => { dragRef.current = null; setLines(null); };
   const swallow = event => event.stopPropagation();
-  const dragHandlers = kind => ({
-    onPointerDown: begin(kind), onPointerMove: move, onPointerUp: end, onPointerCancel: end,
+  const dragHandlers = (kind, handle) => ({
+    onPointerDown: begin(kind, handle), onPointerMove: move, onPointerUp: end, onPointerCancel: end,
     onClick: swallow, onDoubleClick: swallow,
   });
   const lockButton = onLockChange && (
     <g className={`lw-placed-look-lock${locked ? ' is-locked' : ''}`} data-testid="placed-look-lock" role="button" tabIndex={0}
        aria-pressed={locked} aria-label={locked ? 'Unlock the frame' : 'Lock the frame where it is'}
-       transform={`translate(${halfWidth + scale * 16} ${-halfHeight}) rotate(${-turn}) scale(${scale})`}
+       transform={`translate(${halfWidth + scale * 30} ${-halfHeight}) rotate(${-turn}) scale(${scale})`}
        onPointerDown={event => { event.stopPropagation(); event.preventDefault(); }}
        onClick={event => { event.stopPropagation(); onLockChange(!locked); }}
        onDoubleClick={swallow}
@@ -182,11 +224,15 @@ export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null
             strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none"/>
     </g>
   );
-  return (
+  return (<>
+    {lines && <g data-testid="placed-look-guides" pointerEvents="none" stroke="var(--accent-hi)" strokeWidth={scale * 1.2}>
+      {lines.x !== null && <line x1={lines.x} x2={lines.x} y1={y - GUIDE_REACH * scale} y2={y + GUIDE_REACH * scale}/>}
+      {lines.y !== null && <line y1={lines.y} y2={lines.y} x1={x - GUIDE_REACH * scale} x2={x + GUIDE_REACH * scale}/>}
+    </g>}
     <g className={`lw-placed-look${locked ? ' is-locked' : ''}`} data-testid="placed-look-frame" data-locked={locked ? 'true' : undefined} tabIndex={0} role="group"
        aria-label={locked
          ? 'Placed look frame, locked. Unlock it to move or size it.'
-         : `Placed look frame. Drag ${onChange ? 'inside it' : 'the move handle'} or use arrow keys to move it. Drag a corner to resize it.`}
+         : `Placed look frame. Drag ${onChange ? 'inside it' : 'the move handle'} or use arrow keys to move it. Drag a corner${onChange ? ' or a side' : ''} to resize it.`}
        data-x={x.toFixed(2)} data-y={y.toFixed(2)}
        data-half-width={halfWidth.toFixed(2)} data-half-height={halfHeight.toFixed(2)}
        transform={turned(look)}
@@ -205,6 +251,31 @@ export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null
             strokeDasharray={`${scale * 7} ${scale * 6}`} pointerEvents={bodyMoves ? 'all' : 'none'}
             {...(bodyMoves ? dragHandlers('move') : {})}/>
       {!locked && <>
+        {onChange && <>
+          {CORNERS.map(([i, j], index) => (
+            <circle key={`turn-${index}`} data-testid={`placed-look-turn-${index}`} cx={i * (halfWidth + scale * 12)} cy={j * (halfHeight + scale * 12)} r={scale * 17}
+                    fill="transparent" style={{ cursor: ROTATE_CURSOR_VALUE, touchAction: 'none' }} {...dragHandlers('turn')}/>
+          ))}
+          <g className="lw-placed-look-turn" data-testid="placed-look-turn" aria-label="Turn the frame" style={{ cursor: ROTATE_CURSOR_VALUE, touchAction: 'none' }}
+             transform={`translate(0 ${-halfHeight - scale * 26}) scale(${scale})`} {...dragHandlers('turn')}>
+            <title>Drag to turn. Shift turns 15 degrees at a time.</title>
+            <circle r="16" fill="transparent"/>
+            <g pointerEvents="none" strokeWidth="1.5">
+              <path d="M0 9v17" stroke="var(--text-mid)" strokeOpacity="0.75"/>
+              <circle r="9" fill="var(--bg-canvas)" stroke="var(--text-hi)" strokeOpacity="0.9"/>
+              <path d="M3.500 -2.500A4.300 4.300 0 1 0 4.200 1M4 -5v2.800H1.200" fill="none" stroke="var(--text-hi)" strokeLinecap="round" strokeLinejoin="round"/>
+            </g>
+          </g>
+          {SIDES.map(([i, j], index) => (
+            <g key={`side-${index}`} className="lw-placed-look-side" data-testid={`placed-look-side-${SIDE_NAMES[index]}`} aria-label={`Size from the ${SIDE_NAMES[index]} side`}
+               style={{ cursor: pullCursor(turn + (i ? 0 : 90)), touchAction: 'none' }} {...dragHandlers('size', [i, j])}>
+              <rect x={i ? i * halfWidth - scale * 7 : -halfWidth} y={j ? j * halfHeight - scale * 7 : -halfHeight}
+                    width={i ? scale * 14 : halfWidth * 2} height={j ? scale * 14 : halfHeight * 2} fill="transparent"/>
+              <rect x={i * halfWidth - scale * 5} y={j * halfHeight - scale * 5} width={scale * 10} height={scale * 10} rx={scale * 2}
+                    fill="var(--bg-canvas)" stroke="var(--text-hi)" strokeOpacity="0.9" strokeWidth={scale * 1.5} pointerEvents="none"/>
+            </g>
+          ))}
+        </>}
         <g className="lw-placed-look-move" data-testid="placed-look-move"
            aria-label="Move placed look frame"
            transform={bodyMoves ? `rotate(${-turn}) scale(${scale})` : `translate(0 ${-halfHeight - scale * 22}) scale(${scale})`}
@@ -222,16 +293,16 @@ export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null
           <g key={index} className="lw-placed-look-corner" data-testid={`placed-look-corner-${index}`}
              aria-label={`Size from the ${CORNER_NAMES[index]} corner`}
              transform={`translate(${i * halfWidth} ${j * halfHeight})`}
-             style={{ cursor: (i * j > 0) === (Math.abs(((turn % 180) + 180) % 180 - 90) > 45) ? 'nwse-resize' : 'nesw-resize', touchAction: 'none' }}
-             {...dragHandlers('size')}>
-            <circle r={scale * 20} fill="transparent"/>
+             style={{ cursor: pullCursor(turn + (i * j > 0 ? 45 : -45)), touchAction: 'none' }}
+             {...dragHandlers('size', [i, j])}>
+            <circle r={scale * (onChange ? 13 : 20)} fill="transparent"/>
             <circle r={scale * 7} fill="var(--bg-canvas)" stroke="var(--text-hi)" strokeOpacity="0.9" strokeWidth={scale * 1.5} pointerEvents="none"/>
           </g>
         ))}
       </>}
       {lockButton}
     </g>
-  );
+  </>);
 }
 
 // An overlay that is not selected: its picture is also a press target, under

@@ -325,7 +325,11 @@ test('Overlays and Comps have the same quiet bottom bar as Layers, and the title
     await expect(overlaysFoot.getByTestId(id)).toHaveText('');
   }
   await expect(overlaysFoot.getByTestId('overlay-delete')).toBeDisabled();
+  // New opens the drawer of pictures; a click on one adds it.
+  await page.getByTestId('overlay-drawer-close').click();
+  await expect(page.getByTestId('overlay-library')).toHaveCount(0);
   await overlaysFoot.getByTestId('overlay-new').click();
+  await page.getByTestId('placed-swatch-sweep-ember').click();
   await expect(page.locator('[data-testid^="overlay-row-"]').first()).toBeVisible();
   await expect(overlaysFoot.getByTestId('overlay-delete')).toBeEnabled();
   await overlaysFoot.getByTestId('overlay-delete').click();

@@ -41,3 +41,46 @@ export function overlayHistoryStep(overlayId, now = Date.now()) {
   lastWrite.set(overlayId, now);
   return previous == null || now - previous > STEP_GAP_MS;
 }
+
+// ---- what the canvas shows for a moment, never saved and never in Undo
+
+// A picture being tried: the overlay a click would add, while the pointer or
+// keyboard focus rests on its tile in the picture drawer.
+let trial = null; // { groupingId, overlay } | null
+// "Hold to see before": this overlay plays in its own colours while held.
+let before = null; // overlayId | null
+const momentListeners = new Set();
+const emitMoment = () => momentListeners.forEach(listener => listener());
+const subscribeMoment = listener => { momentListeners.add(listener); return () => momentListeners.delete(listener); };
+
+export function setOverlayTrial(next) {
+  if (!next && !trial) return;
+  trial = next;
+  emitMoment();
+}
+export const useOverlayTrial = () => useSyncExternalStore(subscribeMoment, () => trial, () => null);
+
+export function setOverlayBefore(overlayId) {
+  if (before === (overlayId || null)) return;
+  before = overlayId || null;
+  emitMoment();
+}
+export const useOverlayBefore = () => useSyncExternalStore(subscribeMoment, () => before, () => null);
+
+// ---- the picture drawer under the artwork: open or put away, remembered
+
+const DRAWER_KEY = 'lw_overlay_drawer_v1';
+let drawerOpen = (() => { try { return window.localStorage.getItem(DRAWER_KEY) !== '0'; } catch { return true; } })();
+const drawerListeners = new Set();
+export function setOverlayDrawer(open) {
+  if (drawerOpen === Boolean(open)) return;
+  drawerOpen = Boolean(open);
+  try { window.localStorage.setItem(DRAWER_KEY, drawerOpen ? '1' : '0'); } catch { /* Kept for this visit. */ }
+  drawerListeners.forEach(listener => listener());
+}
+const subscribeDrawer = listener => { drawerListeners.add(listener); return () => drawerListeners.delete(listener); };
+export const useOverlayDrawer = () => useSyncExternalStore(subscribeDrawer, () => drawerOpen, () => true);
+
+/** The bar on the artwork asks the Layers panel for the overlay's full options. */
+export const OVERLAY_OPTIONS_EVENT = 'lw:overlay-options';
+export const askOverlayOptions = overlayId => window.dispatchEvent(new CustomEvent(OVERLAY_OPTIONS_EVENT, { detail: { overlayId } }));

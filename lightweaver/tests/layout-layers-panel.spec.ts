@@ -352,16 +352,14 @@ test('a new rings starter lands inside what the canvas shows, as three strips', 
 
 // The placed look is a movable frame over the artwork, turned on from its own
 // swatches in the Overlays tab of the Pattern panel.
-test('a placed swatch puts the frame on the artwork and the status line in the panel, and a second click takes both away', async ({ page }) => {
+test('a placed swatch puts the frame and its bar on the artwork; a second click adds another, and Remove takes one away', async ({ page }) => {
   await openArrange(page);
   await overlaysTab(page);
   const swatch = page.getByTestId('placed-swatch-sweep-ember');
-  await expect(swatch).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('placed-look-frame')).toHaveCount(0);
   await expect(page.getByTestId('placed-status')).toHaveCount(0);
 
   await swatch.click();
-  await expect(swatch).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('placed-look-frame')).toBeVisible();
   await expect(page.getByTestId('placed-status')).toBeVisible();
   // The new strip is selected, so the overlay plays on it: its row is listed under the strip.
@@ -369,34 +367,30 @@ test('a placed swatch puts the frame on the artwork and the status line in the p
   await expect(page.getByTestId('placed-look-picture')).toHaveAttribute('data-mode', 'sweep');
 
   await swatch.click();
-  await expect(swatch).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('placed-look-frame')).toHaveCount(0);
-  await expect(page.getByTestId('placed-status')).toHaveCount(0);
-
-  await swatch.click();
+  await expect(page.getByTestId('overlays-section')).toHaveAttribute('data-count', '2');
   await page.getByTestId('placed-off').click();
+  await expect(page.getByTestId('overlays-section')).toHaveAttribute('data-count', '1');
   await expect(page.getByTestId('placed-look-frame')).toHaveCount(0);
 });
 
-test('with a placed look on, another swatch changes only its mode and colours and keeps the frame', async ({ page }) => {
+test('a picture dropped on a card in the stack changes only the picture and keeps the frame', async ({ page }) => {
   await openArrange(page);
   await overlaysTab(page);
   await page.getByTestId('placed-swatch-sweep-ember').click();
   const frame = page.getByTestId('placed-look-frame');
   await expect(frame).toBeVisible();
-  const before = await frame.evaluate((element: Element) => ({
-    x: element.getAttribute('data-x'), y: element.getAttribute('data-y'),
-    halfWidth: element.getAttribute('data-half-width'), halfHeight: element.getAttribute('data-half-height'),
-  }));
-
-  await page.getByTestId('placed-swatch-rings-tide').click();
+  const place = () => frame.evaluate((element: Element) => ['data-x', 'data-y', 'data-half-width', 'data-half-height'].map(name => element.getAttribute(name)));
+  const before = await place();
+  const tile = (await page.getByTestId('placed-swatch-rings-tide').boundingBox())!;
+  const card = (await page.getByTestId('overlay-slot-o1').boundingBox())!;
+  await page.mouse.move(tile.x + 20, tile.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(tile.x + 34, tile.y + 6, { steps: 3 });
+  await page.mouse.move(card.x + 60, card.y + card.height / 2, { steps: 6 });
+  await page.mouse.up();
   await expect(page.getByTestId('placed-look-picture')).toHaveAttribute('data-mode', 'rings');
-  await expect(page.getByTestId('placed-swatch-rings-tide')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('placed-swatch-sweep-ember')).toHaveAttribute('aria-pressed', 'false');
-  await expect(frame).toHaveAttribute('data-x', before.x!);
-  await expect(frame).toHaveAttribute('data-y', before.y!);
-  await expect(frame).toHaveAttribute('data-half-width', before.halfWidth!);
-  await expect(frame).toHaveAttribute('data-half-height', before.halfHeight!);
+  await expect(page.getByTestId('overlays-section')).toHaveAttribute('data-count', '1');
+  expect(await place()).toEqual(before);
 });
 
 test('Options... opens Overlay options over the side panel with the whole control, and Done closes it', async ({ page }) => {

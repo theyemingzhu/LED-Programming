@@ -92,10 +92,19 @@ test('Add video in the Overlays panel plays it at once and keeps it for next tim
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.name)).toEqual(['steady', 'blink', expect.stringMatching(/rings/i)]);
   await expect(page.getByTestId('overlay-clips').getByRole('button')).toHaveCount(3); // Add, and the two
 
-  // Clicking the other video changes only the picture: the colour tones stay.
+  // A video dropped on what plays takes its place: the colour tones stay.
+  await page.getByTestId('overlay-colour').click();
+  await page.getByTestId('overlay-all-sliders').click();
   await page.getByTestId('overlay-tone-warmth').fill('40');
-  await page.getByTestId('overlay-clips').getByRole('button', { name: 'blink' }).click();
-  await expect.poll(async () => { const [top] = await overlaysSaved(page); return [top.name, top.effects?.warmth]; }).toEqual(['blink', 0.4]);
+  await page.keyboard.press('Escape');
+  const tile = (await page.getByTestId('overlay-clips').getByRole('button', { name: 'blink' }).boundingBox())!;
+  const card = (await page.locator('[data-testid^="overlay-slot-o"]').first().boundingBox())!;
+  await page.mouse.move(tile.x + 20, tile.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(tile.x + 34, tile.y + 6, { steps: 3 });
+  await page.mouse.move(card.x + 60, card.y + card.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => { const all = await overlaysSaved(page); return [all.length, all[0].name, all[0].effects?.warmth]; }).toEqual([3, 'blink', 0.4]);
 
   // A fresh project still has both.
   await page.evaluate(() => localStorage.clear());

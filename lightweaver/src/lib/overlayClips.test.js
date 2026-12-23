@@ -5,7 +5,7 @@ import { MAX_STORED_CLIPS, clipId, clipLibrary, clipName, clipsInProject, create
 import { buildOverlayMedia } from './overlayMedia.js';
 import { overlayPicturePixels } from './overlayPicture.js';
 import { normalizePlacedLook } from './placedLook.js';
-import { clipTileSwatches, isPlacedSwatchOn, loopTileSwatches, placedLookFromSwatch } from './placedSwatches.js';
+import { clipTileSwatches, loopTileSwatches, placedLookFromSwatch } from './placedSwatches.js';
 
 const clip = (name, rgb) => buildOverlayMedia({ name, width: 2, height: 2, delays: [100], frames: [Uint8Array.from({ length: 12 }, (_, i) => rgb[i % 3])] });
 const brown = clip('wood.grain.mp4', [139, 90, 43]);
@@ -64,16 +64,14 @@ test('a clip the project uses is listed even when this browser never loaded it',
   assert.deepEqual(list.map(item => [clipName(item.media), item.used]), [['sea', false], ['wood.grain', true]]);
 });
 
-test('a video tile changes only the picture: the frame stays, and its tile reads as on', () => {
+test('a video tile changes only the picture: the frame stays', () => {
   const [tile] = clipTileSwatches([{ id: clipId(brown), media: brown }]);
   const frame = { x: 5, y: 6, halfWidth: 7, halfHeight: 8, turn: 9 };
   const now = placedLookFromSwatch(normalizePlacedLook({ mode: 'loop', loop: 'fire', frame }), tile);
   assert.equal(now.mode, 'media');
   assert.deepEqual(now.frame, frame);
-  assert.equal(isPlacedSwatchOn(now, tile), true);
   const fire = loopTileSwatches().find(item => item.id === 'loop-fire');
-  assert.equal(isPlacedSwatchOn(now, fire), false);
-  assert.equal(isPlacedSwatchOn(placedLookFromSwatch(now, fire), fire), true);
+  assert.deepEqual([placedLookFromSwatch(now, fire).mode, placedLookFromSwatch(now, fire).loop], ['loop', 'fire']);
 });
 
 test('the picture behind the strips is the video itself, with its colour tones', () => {

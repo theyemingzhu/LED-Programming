@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLACED_LOOK_PALETTES, normalizePlacedLook } from './placedLook.js';
 import {
-  PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, placedLookGradient,
+  PLACED_SWATCHES, placedFitStrips, placedLookFromSwatch, placedLookGradient,
 } from './placedSwatches.js';
 
 const strip = (id, x0, x1, y = 0) => ({ id, pixels: [{ x: x0, y }, { x: x1, y }] });
@@ -14,7 +14,7 @@ test('six swatches in the order sweep-ember, rings-ember, sweep-tide, rings-tide
   assert.equal(new Set(PLACED_SWATCHES.map(swatch => swatch.dragId)).size, 6);
   const first = PLACED_SWATCHES[0];
   assert.equal(first.label, 'Placed sweep, ember');
-  assert.equal(first.title, 'Sweep, ember. Click to place it on the artwork.');
+  assert.equal(first.title, 'Sweep, ember. Click to play it over the artwork, or drag it onto a layer.');
   assert.deepEqual(first.colours, PLACED_LOOK_PALETTES.ember);
 });
 
@@ -30,15 +30,6 @@ test('a sweep draws as a linear gradient and rings as a radial one, from the loo
   assert.equal(sweep.gradient, placedLookGradient(normalizePlacedLook({ mode: 'sweep', colours: PLACED_LOOK_PALETTES.tide })));
   assert.notEqual(sweep.gradient, rings.gradient);
   assert.notEqual(PLACED_SWATCHES[0].gradient, PLACED_SWATCHES[2].gradient);
-});
-
-test('a swatch is on only when both mode and colours match', () => {
-  const [sweepEmber, ringsEmber, sweepTide] = PLACED_SWATCHES;
-  const look = placedLookFromSwatch(null, sweepEmber, strips);
-  assert.equal(isPlacedSwatchOn(look, sweepEmber), true);
-  assert.equal(isPlacedSwatchOn(look, ringsEmber), false);
-  assert.equal(isPlacedSwatchOn(look, sweepTide), false);
-  assert.equal(isPlacedSwatchOn(null, sweepEmber), false);
 });
 
 test('fit strips: the named ones, else every visible strip', () => {

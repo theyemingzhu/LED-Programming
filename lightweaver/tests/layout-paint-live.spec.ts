@@ -72,8 +72,11 @@ test('Paint live records a drag as a take and adds it as an Add light overlay', 
   // A second take: a tap and a press and hold, kept beside the first.
   await page.getByTestId('layout-tool-paint').click();
   await page.getByTestId('paint-live-rec').click();
-  await page.mouse.click(cx + 60, cy + 40);
-  await page.mouse.move(cx - 80, cy - 40);
+  // The drawer of pictures is open now, so the canvas is a little shorter.
+  const now = (await page.getByTestId('layout-stage').boundingBox())!;
+  const [mx, my] = [now.x + now.width / 2, now.y + now.height / 2];
+  await page.mouse.click(mx + 60, my + 40);
+  await page.mouse.move(mx - 80, my - 40);
   await page.mouse.down();
   await page.waitForTimeout(700);
   await page.mouse.up();
