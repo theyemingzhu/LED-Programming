@@ -221,7 +221,7 @@ test('returning to a different installation keeps unsaved work until explicit re
   await returned.getByRole('button', { name: 'Open installed project', exact: true }).click();
   await expect.poll(async () => (await readDraft(returned))?.id).toBe(installedId);
   const recovered = await readDraft(returned);
-  await returned.getByTestId('topbar-projects').click();
+  await returned.getByTestId('topbar-brand').click();
   const association = await returned.getByTestId('projects-association').innerText();
   await returned.getByRole('button', { name: 'Open Unsaved gallery draft', exact: true }).click();
   await expect.poll(async () => (await readDraft(returned))?.id).toBe(draft.id);
@@ -248,7 +248,7 @@ test('returning with an exact browser-library copy protects another draft and re
   await returned.getByRole('button', { name: 'Open installed project', exact: true }).click();
   await expect.poll(async () => (await readDraft(returned))?.id).toBe(saved.id);
   expect((await readDraft(returned)).layout).toEqual(saved.layout);
-  await returned.getByTestId('topbar-projects').click();
+  await returned.getByTestId('topbar-brand').click();
   await returned.getByRole('button', { name: 'Open Outgoing artwork draft', exact: true }).click();
   await expect.poll(async () => (await readDraft(returned))?.id).toBe(outgoing.id);
   expect((await readDraft(returned)).layout).toEqual(outgoing.layout);
@@ -271,7 +271,7 @@ test('returning with only the remembered card recovers its project without writi
 
   const returned = await reopen(page, card);
   await expect.poll(async () => (await readDraft(returned))?.id).toBe(card.state.projectId);
-  await returned.getByTestId('topbar-projects').click();
+  await returned.getByTestId('topbar-brand').click();
   await expect(returned.getByTestId('projects-association')).toContainText('Card copy (partial');
   expect(await rememberedCardId(returned)).toBe(card.state.cardId);
   expect(cardWrites(card)).toEqual([]);

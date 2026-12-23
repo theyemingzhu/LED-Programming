@@ -88,15 +88,18 @@ export function MenuBar({ menus }) {
     requestAnimationFrame(() => item.run?.());
   };
   const sub = menus.find(menu => menu.id === subId);
+  // A command that asks for attention (Installation info with a wiring fault) marks the way to it.
+  const attention = menus.flatMap(menu => menu.items).find(item => item.attention);
 
   return (
     <div ref={barRef} className="lw-menubar" data-testid="menu-bar">
       <button type="button" className={`lw-menubar-button${open ? ' is-open' : ''}`} data-testid="menu-button"
-              title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={open}
+              title={attention ? `Menu: ${attention.label} needs attention` : 'Menu'} aria-label="Menu" aria-description={attention ? `${attention.label} needs attention` : undefined} aria-haspopup="menu" aria-expanded={open}
               onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); if (open) close(); else { setOpen(true); setSubId(null); } }}
               onClick={event => { if (event.detail === 0) { if (open) close(); else openRoot(); } }}
               onKeyDown={onButtonKey}>
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3 4.5h10M3 8h10M3 11.5h10"/></svg>
+        {attention && <span className="lw-menubar-attention" data-testid="menu-attention" aria-hidden="true"/>}
       </button>
       {open && (
         <div className="lw-menubar-drop">
@@ -142,7 +145,7 @@ export function MenuBar({ menus }) {
                           aria-checked={item.checked !== undefined ? Boolean(item.checked) : undefined}
                           title={item.title} onClick={() => choose(item)}>
                     <span className="lw-menubar-check" aria-hidden="true">{item.checked ? (item.radio ? '•' : '✓') : ''}</span>
-                    <span className="lw-menubar-label">{item.label}</span>
+                    <span className="lw-menubar-label">{item.label}{item.attention && <span className="lw-menubar-attention is-inline" aria-hidden="true"/>}</span>
                     <span className="lw-menubar-keys" aria-hidden="true">{keysFor(item)}</span>
                   </button>
                 );

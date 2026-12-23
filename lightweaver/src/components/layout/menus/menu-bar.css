@@ -55,3 +55,8 @@
 .lw-menubar-search-box::-webkit-search-cancel-button { appearance: none; }
 .lw-menubar-where { color: var(--text-lo); font-size: var(--text-micro); margin-inline-start: var(--space-1); }
 
+
+/* Something in the menu asks for attention (Installation info with a wiring fault). */
+.lw-menubar-button { position: relative; }
+.lw-menubar-attention { position: absolute; inset-block-start: var(--space-1); inset-inline-end: var(--space-1); inline-size: var(--space-2); block-size: var(--space-2); border-radius: 50%; background: var(--warn); }
+.lw-menubar-attention.is-inline { position: static; display: inline-block; margin-inline-start: var(--space-2); }

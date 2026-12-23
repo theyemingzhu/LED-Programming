@@ -7,7 +7,7 @@ export type ProjectAction = 'New project' | 'Save project' | 'Export project';
 
 export async function openProjectsPanel(page: Page) {
   const panel = page.getByRole('dialog', { name: 'Projects' });
-  if (!(await panel.isVisible())) await page.getByTestId('topbar-projects').click();
+  if (!(await panel.isVisible())) await page.getByTestId('topbar-brand').click();
   return panel;
 }
 

@@ -48,7 +48,7 @@ test('a customer sees Your pieces grouped by place, and none of the maker naviga
   const rail = page.locator('aside.rail');
   for (const name of ['Layout', 'Patterns', 'Play', 'Card']) await expect(rail.getByRole('button', { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Workshop/ })).toHaveCount(0);
-  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Preferences' })).toHaveCount(0);
   await expect(page.getByText('Manage accounts')).toHaveCount(0);
   for (const target of ['#screen=layout&mode=draw', '#screen=patterns', '#screen=play', '#screen=settings', '#screen=flash']) {
@@ -84,7 +84,7 @@ test('All together sits beside a place with two or more pieces that have a card,
   await expect(page.getByTestId('place-panel')).toContainText('Austin');
   // The list stays the only screen: no maker navigation appeared.
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=pieces/);
-  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
 });
 
 test('one piece still shows the list, and a place heading is left out when there is only one place', async ({ page }) => {
@@ -111,7 +111,7 @@ test('a customer opens a piece and comes back to Your pieces', async ({ page }) 
   await expect(page.getByTestId('your-pieces')).toHaveCount(0);
   const rail = page.locator('aside.rail');
   await expect(rail.getByRole('button', { name: 'Layout' })).toHaveCount(0);
-  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
 
   await rail.getByRole('button', { name: 'Your pieces' }).click();
   await expect(page.getByTestId('your-pieces')).toBeVisible();
@@ -141,7 +141,7 @@ test('an owner still sees the normal Studio, with no Your pieces', async ({ page
   fixture.seedArtwork({ name: 'Lotus', placeId: fixture.seedPlace('Austin').id, projectId: project.id, publishedRevision: 1 });
   await fixture.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('topbar-projects')).toBeVisible();
+  await expect(page.getByTestId('topbar-brand')).toBeVisible();
   // The owner's Studio switches its three pages from the top bar.
   const pages = page.getByTestId('room-switch');
   for (const name of ['Card', 'Layout', 'Patterns']) await expect(pages.getByRole('button', { name, exact: true })).toBeVisible();

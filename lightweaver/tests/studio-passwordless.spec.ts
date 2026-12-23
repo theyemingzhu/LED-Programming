@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { projectAction } from './harness/projectActions';
+import { openAccount } from './harness/canvasView';
 
 const session = { username: 'member', displayName: 'Studio member', role: 'worker', mustChangePassword: false };
 
@@ -86,7 +87,7 @@ test('local save is available before email verification opens the private librar
   await expect(saved).toContainText('Local canvas saved in browser library');
   await saved.getByRole('button', { name: 'Dismiss notice' }).click();
 
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await expect(projects.getByRole('button', { name: 'Open Local canvas' })).toBeVisible();
   const onlineShortcut = projects.getByRole('button', { name: 'Online library', exact: true });
@@ -115,7 +116,7 @@ test('local save is available before email verification opens the private librar
   // After sign-in the same library shows the project controls.
   await expect(signIn).toHaveCount(0);
   await expect(library.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  await expect(page.getByTestId('topbar-account')).toContainText('Account');
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', /^Account: /);
   await expect(page.getByTestId('project-name-edit')).toHaveText('Local canvas');
   expect(requests.map(entry => entry.path)).not.toContain('/api/library/session');
   expect(requests.filter(entry => entry.path === '/api/account/email/verify').map(entry => entry.body))
@@ -127,7 +128,7 @@ test('Google return reopens Projects and restores the edited draft and route', a
   const requests = await installSignInFixture(page);
   await page.goto('/#screen=layout');
   await renameDraft(page, 'Draft before Google');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
   // Begun from Projects, so Projects is where it lands.
@@ -145,7 +146,7 @@ test('a cancelled Google sign-in returns to the same draft with another sign-in 
   await installSignInFixture(page, { cancelGoogle: true });
   await page.goto('/#screen=layout');
   await renameDraft(page, 'Keep this draft');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
   const signIn = page.getByRole('dialog', { name: 'Sign in' });
@@ -158,7 +159,7 @@ test('a Google account that is not set up for Studio is named, and the draft sta
   await installSignInFixture(page, { wrongAccount: true });
   await page.goto('/#screen=layout');
   await renameDraft(page, 'Wrong account draft');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
   const signIn = page.getByRole('dialog', { name: 'Sign in' });
@@ -173,7 +174,7 @@ test('a signed-in owner opening Projects lands on the online library', async ({ 
   const sessionRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account/session');
   await page.goto('/#screen=layout');
   await sessionRead;
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await projects.getByRole('button', { name: 'Online library', exact: true }).click();
   await expect(projects.getByRole('button', { name: 'Sign out' })).toBeVisible();
@@ -185,7 +186,7 @@ test('a signed-in owner opening Projects lands on the online library', async ({ 
 test('owners add a buyer by email without a temporary password', async ({ page }) => {
   const requests = await installSignInFixture(page, { owner: true });
   await page.goto('/#screen=layout');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
   const library = page.getByTestId('home-account-page');
   await library.getByText('Manage accounts', { exact: true }).click();
@@ -205,7 +206,7 @@ test('owners add a buyer by email without a temporary password', async ({ page }
 
 async function ownerPage(page: Page) {
   await page.goto('/#screen=layout');
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   const panel = page.getByTestId('home-account-page');
   await expect(panel.getByRole('heading', { name: 'Manage accounts' })).toBeVisible();
   await panel.getByText('Manage accounts', { exact: true }).click();
@@ -243,8 +244,8 @@ test('owner creation checks the exact email, respects Google-only sign-in and re
   expect(calls.filter(item => item.body)).toEqual([{
     path: '/api/library/accounts', body: { email, displayName: 'First member', role: 'owner' },
   }]);
+  // Home stays open on the account page through a reload.
   await page.reload();
-  await page.getByTestId('topbar-account').click();
   await panel.getByText('Manage accounts', { exact: true }).click();
   await expect(row.getByRole('combobox')).toHaveValue('owner');
 });
@@ -361,7 +362,7 @@ test('a stalled account directory offers a read-only refresh before enabling cha
 test('an account that came from the staff list says so and points removal to the list', async ({ page }) => {
   await installSignInFixture(page, { owner: true, staffAccount: true });
   await page.goto('/#screen=layout');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
   const library = page.getByTestId('home-account-page');
   await library.getByText('Manage accounts', { exact: true }).click();
@@ -384,18 +385,18 @@ test('the top bar opens Account, and a Google return lands on the same screen', 
   await installSignInFixture(page);
   await page.goto('/#screen=layout');
   await renameDraft(page, 'Top bar draft');
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   const signIn = page.getByTestId('home-account-page');
   await signIn.getByRole('button', { name: 'Continue without signing in' }).click();
   await expect(signIn).toHaveCount(0);
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   await signIn.getByRole('button', { name: 'Continue with Google' }).click();
   await expect(page.getByTestId('workspace-notice')).toContainText('Signed in as Studio member');
   await expect(page.getByRole('dialog', { name: 'Projects' })).toHaveCount(0);
   await expect(page.getByTestId('project-name-edit')).toHaveText('Top bar draft');
   await expect(page).toHaveURL(/\/#screen=layout$/);
   // Signed in: the same control now names the account and can sign out.
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   const account = page.getByTestId('home-account-page');
   await expect(account.getByTestId('cloud-account-session')).toContainText('Studio member');
   await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible();
@@ -404,8 +405,8 @@ test('the top bar opens Account, and a Google return lands on the same screen', 
 test('Account opens directly and explains why a new worker may receive no code', async ({ page }) => {
   await installSignInFixture(page);
   await page.goto('/#screen=layout');
-  await expect(page.getByTestId('topbar-account')).toHaveText('Account', { timeout: 4000 });
-  await page.getByTestId('topbar-account').click();
+  await expect(page.getByTestId('topbar-account')).toHaveText('Sign in', { timeout: 4000 });
+  await openAccount(page);
   const account = page.getByTestId('home-account-page');
   await expect(account).toContainText('Only approved email addresses');
   await account.getByLabel('Email address').fill('new-worker@example.test');
@@ -427,7 +428,7 @@ test.describe('worker access', () => {
 
   async function manage(page: Page) {
     await page.goto('/');
-    await page.getByTestId('topbar-account').click();
+    await openAccount(page);
     const panel = page.getByTestId('home-account-page');
     await panel.getByText('Manage accounts', { exact: true }).click();
     return panel;
@@ -592,7 +593,7 @@ test.describe('worker access', () => {
       const calls = await installSignInFixture(page, { owner: true });
       await page.route('**/api/account/session', route => json(route, { session: identity }));
       await page.goto('/');
-      await page.getByTestId('topbar-account').click();
+      await openAccount(page);
       await expect(page.getByTestId('cloud-account-session')).toContainText(role, { timeout: 3000 });
       // The playback-only Art Owner home omits the maker's status area.
       if (role !== 'Art Owner') await expect(page.getByTestId('home-status')).toContainText(' · ' + role);

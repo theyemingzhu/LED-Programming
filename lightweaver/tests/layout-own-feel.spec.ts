@@ -76,8 +76,8 @@ test('lights down applies after idle while playing, clears on movement, and hono
   await page.mouse.move(640, 430);
   await expect(root).not.toHaveClass(/la--lights-down/);
   // Turn it off in the View menu.
-  await page.getByTestId('layout-zoom-percentage').click();
-  await page.getByTestId('view-menu-lights-down').click();
+  await page.getByTestId('layout-canvas-zoom').click();
+  await page.getByTestId('zoom-menu-view-lights-down').click();
   expect(await page.evaluate(() => localStorage.getItem('lw_layout_lights_down_v1'))).toBe('off');
   await page.mouse.move(600, 400);
   await page.waitForTimeout(3500);

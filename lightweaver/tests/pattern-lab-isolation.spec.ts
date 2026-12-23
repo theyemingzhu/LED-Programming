@@ -204,11 +204,6 @@ test('icon-only actions expose immediate styled tooltips on hover and keyboard f
     await expect(workflow.getByRole('button', { name })).toHaveAttribute('data-tooltip-align', 'end');
   }
 
-  const globalTooltips = ['Projects', 'Preferences'];
-  for (const copy of globalTooltips) {
-    await assertCustomTooltip(page.getByRole('button', { name: copy, exact: true }), copy);
-  }
-
   // The forced viewport above (1454x894) is desktop-sized, but Mobile
   // Chrome's project config also sets hasTouch: true — an honest emulation
   // of a real phone, which has no persistent hover. Pattern Lab's tooltip
@@ -256,11 +251,9 @@ test('compact project actions never overlap project identity at constrained widt
     await expect(projectName).toBeVisible();
     if (viewport.width > 360) await expect(page.locator('.brand .name')).toBeVisible();
 
-    for (const name of ['Projects', 'Preferences']) {
-      const action = page.getByRole('button', { name, exact: true });
+    for (const id of ['topbar-account']) {
+      const action = page.getByTestId(id);
       await expect(action).toBeVisible();
-      await expect(action.locator('svg')).toHaveCount(1);
-      await expect(action.locator('.top-action-label')).toBeHidden();
       expect((await action.boundingBox())!.height)
         .toBeGreaterThanOrEqual(viewport.width <= 640 ? MIN_TAP : viewport.width <= 720 ? 44 : DESKTOP_TAP);
     }

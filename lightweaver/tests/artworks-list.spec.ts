@@ -12,7 +12,7 @@ import { useOwnerLayout } from './harness/ownerLayout';
 if (process.env.LW_SHOT_FIND || process.env.LW_SHOT_HOME) test.use({ deviceScaleFactor: 2 });
 
 async function openProjects(page: Page) {
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await expect(dialog).toBeVisible();
   // Artworks and places is its own page on Home.

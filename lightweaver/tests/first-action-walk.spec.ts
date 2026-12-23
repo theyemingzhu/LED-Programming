@@ -320,7 +320,7 @@ test('[FA-wifi-saved] saved home Wi-Fi continues to the next unfinished step', a
   expect(report.firstHeading).not.toMatch(/join the|setup network/i);
   expectOneFirstAction(report, /^Play patterns/, 'Wi-Fi already saved');
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await projects.getByRole('button', { name: `Open ${card.state.projectName}`, exact: true }).click();
   await expect(projects).toBeHidden();

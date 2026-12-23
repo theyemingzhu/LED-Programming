@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { toggleSpecs } from './harness/canvasView';
 
 // Wire compares the saved count with the design independently of what the
 // card may report now. A bench count never reshapes a finished drawing.
@@ -50,7 +51,7 @@ async function openWire(page: any, fixture: object) {
     localStorage.setItem('lw_autosave_v3', JSON.stringify(data));
   }, fixture);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('layout-wire-tools')).toBeVisible();
 }
 

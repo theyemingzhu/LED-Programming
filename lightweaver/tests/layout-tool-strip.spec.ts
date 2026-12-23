@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { PATTERNS_FIXTURES } from './harness/patternsFixtures.mjs';
+import { zoomIn } from './harness/canvasView';
 
 // Layout on a desktop screen: the tools stand in a narrow strip down the left
 // edge of the canvas, the view, preview and save controls sit in the app header,
@@ -88,7 +89,7 @@ test.describe('desktop', () => {
     await expect.poll(() => stripCount(page)).toBe(before + 1);
   });
 
-  test('there is no toolbar row; zoom, play and save controls work from the header', async ({ page }) => {
+  test('there is no toolbar row; play and save sit in the header, zoom at the foot of the canvas', async ({ page }) => {
     await openOwnerLayout(page);
     await expect(page.locator('.la > .toolbar')).toHaveCount(0);
     // The canvas begins at the top of the Layout area: nothing sits above it.
@@ -97,10 +98,12 @@ test.describe('desktop', () => {
     expect(Math.abs(body.y - la.y)).toBeLessThanOrEqual(1);
 
     const header = page.locator('header.topbar');
-    const readout = header.getByTestId('layout-zoom-percentage');
+    await expect(header.getByRole('button', { name: /^Zoom/ })).toHaveCount(0);
+    await expect(header.getByTestId('layout-check-and-install')).toBeVisible();
+    const readout = page.getByTestId('layout-canvas-zoom');
     await expect(readout).toBeVisible();
     const before = await readout.textContent();
-    await header.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await zoomIn(page);
     await expect.poll(() => readout.textContent()).not.toBe(before);
 
     const play = header.getByTestId('layout-preview-play');
@@ -129,9 +132,9 @@ test.describe('narrow desktop', () => {
     await openOwnerLayout(page);
     await expect(page.getByTestId('layout-tool-strip')).toBeVisible();
     const slim = page.locator('.la > .toolbar.la-workspace-toolbar--slim');
-    await expect(slim.getByTestId('layout-zoom-percentage')).toBeVisible();
+    await expect(slim.getByTestId('layout-check-and-install')).toBeVisible();
     await expect(slim.getByTestId('layout-preview-play')).toBeVisible();
-    await expect(page.locator('header.topbar').getByTestId('layout-zoom-percentage')).toHaveCount(0);
+    await expect(page.locator('header.topbar').getByTestId('layout-canvas-zoom')).toHaveCount(0);
   });
 });
 
@@ -143,7 +146,7 @@ test.describe('phone width', () => {
     await expect(page.getByTestId('layout-tool-strip')).toHaveCount(0);
     await expect(page.locator('.la > .toolbar')).toHaveCount(1);
     await expect(page.locator('.la > .toolbar').getByTestId('layout-add-strip')).toBeVisible();
-    await expect(page.locator('header.topbar').getByTestId('layout-zoom-percentage')).toHaveCount(0);
+    await expect(page.locator('header.topbar').getByTestId('layout-canvas-zoom')).toHaveCount(0);
   });
 });
 
@@ -168,8 +171,8 @@ test('the strip closes from its own control and opens again from the Window menu
   await page.waitForTimeout(900);
   await page.reload();
   await expect(page.getByTestId('layout-tool-strip')).toHaveCount(0);
-  await page.getByTestId('layout-zoom-percentage').click();
-  await expect(page.getByTestId('view-menu-tools')).toHaveCount(0);
+  await page.getByTestId('layout-canvas-zoom').click();
+  await expect(page.getByTestId('zoom-menu-window-tools')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.getByTestId('dock-window-menu').click();
   await expect(page.getByTestId('dock-window-tools')).toHaveAttribute('aria-checked', 'false');
