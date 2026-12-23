@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pieceStateAt } from '../components/front/litPiece.js';
-import { WOOD, show } from '../components/front/litPieceShader.js';
+import { LIGHT_COUNT, pieceStateAt } from '../components/front/litPiece.js';
+import { HOLES } from '../components/front/litPieceLines.js';
 
 const VIEW = 1000;
 const SECTIONS = [
@@ -44,13 +44,11 @@ test('the state never jumps between neighbouring scroll positions', () => {
   }
 });
 
-// The first version worked the wood out again for every pixel of every frame and made the page lag.
-test('what runs for every pixel of every frame only looks things up', () => {
-  assert.match(WOOD, /noise\(/);
-  for (const drawing of [false, true]) {
-    const body = show(drawing);
-    assert.doesNotMatch(body, /noise\(|\bfor \(|\bpow\(/);
-    assert.ok(body.match(/texture\(/g).length <= 4);
+test('the laser reaches every hole once, tier by tier from the middle', () => {
+  assert.equal(HOLES.length, LIGHT_COUNT + 48); // the outermost row is small and holds no lights
+  assert.equal(HOLES.filter(hole => !hole.small).length, LIGHT_COUNT);
+  for (let i = 1; i < HOLES.length; i++) assert.ok(HOLES[i].order >= HOLES[i - 1].order);
+  for (const { spot: [x, y], at } of HOLES) {
+    assert.ok(Math.abs(Math.max(Math.abs(x), Math.abs(x) * 0.5 + Math.abs(y) * 0.8660254) - at) < 1e-9);
   }
-  assert.doesNotMatch(show(false), /atan\(/);
 });

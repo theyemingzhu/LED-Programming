@@ -57,20 +57,32 @@ test('each part of the piece keeps its own pattern', async ({ page }) => {
   await expect(pattern.locator('[aria-pressed="true"]')).toHaveCount(0);
 });
 
-test('a piece that holds still draws nothing until something changes', async ({ page }) => {
+// The page once worked every pixel out again on every frame, and lagged on a good computer.
+test('scrolling slides finished pictures and only the small patch of light is ever drawn', async ({ page }) => {
   await page.addInitScript(() => {
-    (window as any).__draws = 0;
-    const real = WebGL2RenderingContext.prototype.drawArrays;
-    WebGL2RenderingContext.prototype.drawArrays = function (...args) { (window as any).__draws += 1; return real.apply(this, args); };
+    const seen = { draws: 0, pixels: 0 };
+    (window as any).__drawn = seen;
+    let size = 0;
+    const { viewport, drawArrays } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.viewport = function (x, y, w, h) { size = w * h; return viewport.call(this, x, y, w, h); };
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) { seen.draws += 1; seen.pixels += size; return drawArrays.apply(this, args); };
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const draws = () => page.evaluate(() => (window as any).__draws as number);
-  await expect.poll(draws).toBeGreaterThan(2);
-  const inHalfASecond = async () => { const before = await draws(); await page.waitForTimeout(500); return await draws() - before; };
-  await expect.poll(inHalfASecond).toBe(0);
-  const rested = await draws();
+  const drawn = () => page.evaluate(() => ({ ...(window as any).__drawn }) as { draws: number; pixels: number });
+  await expect.poll(async () => (await drawn()).draws).toBeGreaterThan(2);
+  await expect.poll(async () => { const before = (await drawn()).draws; await page.waitForTimeout(400); return (await drawn()).draws - before; }).toBe(0);
+
+  const rested = await drawn();
+  await scrollToStage(page, 'draw', 0.5);
+  await scrollToStage(page, 'place', 1.1);
+  await expect(door(page).locator('.front-count')).toHaveText('156 of 156 lights placed');
+  expect((await drawn()).draws).toBe(rested.draws);
+
   await scrollToStage(page, 'color');
-  await expect.poll(draws).toBeGreaterThan(rested);
+  await door(page).getByRole('group', { name: 'Pattern' }).getByRole('button', { name: 'Ocean' }).click();
+  await expect.poll(async () => (await drawn()).draws).toBeGreaterThan(rested.draws);
+  const lit = await drawn();
+  expect((lit.pixels - rested.pixels) / ((lit.draws - rested.draws) / 2)).toBeLessThan(200_000);
 });
 
 test('a computer with no graphics chip gets the picture, so the page still answers at once', async ({ page }) => {

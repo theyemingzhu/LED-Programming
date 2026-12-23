@@ -258,6 +258,7 @@
   --front-focus: oklch(0.850 0.070 100);
   --front-gutter: clamp(20px, 6vw, 112px);
   --front-text-w: 480px;
+  --front-layer: 200px; /* litPiece.js scales from this size */
   --front-display-w: 580px;
   --front-display: clamp(40px, 5.2vw, 80px);
   --front-title: clamp(29px, 3.4vw, 50px);
