@@ -1,0 +1,11 @@
+/* Save to card in the top bar (SaveToCardButton.jsx): one width for every wording, so the bar never moves. */
+.btn.lw-save-card, .la.la--header.la-workspace-toolbar .la-toolbar-end > .btn.lw-save-card {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex: none; box-sizing: border-box;
+  inline-size: calc(var(--space-1) * 34); block-size: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0 var(--space-2);
+  border: var(--hair) solid var(--border-soft); border-radius: var(--r-md); background: transparent; box-shadow: none;
+  color: var(--text-mid); font-size: var(--text-small); font-weight: 500; white-space: nowrap;
+}
+.lw-save-card svg { inline-size: var(--space-4); block-size: var(--space-4); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.btn.lw-save-card:hover:not(:disabled), .la.la--header.la-workspace-toolbar .la-toolbar-end > .btn.lw-save-card:hover:not(:disabled) { background: var(--control-hover); border-color: var(--control-edge); color: var(--text-hi); }
+.btn.lw-save-card[data-save-state="differs"]:not(:disabled), .la.la--header.la-workspace-toolbar .la-toolbar-end > .btn.lw-save-card[data-save-state="differs"]:not(:disabled) { background: var(--action-fill); border-color: var(--action-edge); color: var(--action-ink); }
+.btn.lw-save-card:disabled { opacity: 0.6; }

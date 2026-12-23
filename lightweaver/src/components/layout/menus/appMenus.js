@@ -11,6 +11,8 @@ export function appMenus(c) {
       { id: 'file-open', label: 'Open…', run: () => c.openHome?.('files') },
       { sep: true },
       { id: 'file-workshop', label: 'Workshop…', run: () => window.dispatchEvent(new Event('lw:open-workshop')) },
+      { sep: true },
+      { id: 'file-preferences', label: 'Preferences…', run: () => window.dispatchEvent(new Event('lw:open-preferences')) },
     ] },
     { id: 'view', label: 'View', items: [
       // The same four brightness levels as Layout's View menu (layoutMenus.js).

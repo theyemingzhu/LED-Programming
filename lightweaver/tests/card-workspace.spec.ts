@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { testBaseURL } from './testPort.mjs';
 import { installHttpsStudio } from './harness/bridgeTransport';
 import { MIN_TAP } from './harness/tapSize';
+import { openPreferences } from './harness/canvasView';
 
 test.beforeEach(async ({ page }) => {
   await page.route('http://lightweaver.local/**', route => route.abort());
@@ -1544,7 +1545,7 @@ test('Hardware loads the verified production project that matches the paired car
     projectFingerprint: job.project.fingerprint,
   });
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
-  await expect(page.getByRole('button', { name: 'Save project to card', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('layout-check-and-install').or(page.getByTestId('pattern-install-on-card'))).toBeEnabled();
   const savedProjects = await page.evaluate(() => {
     const envelope = JSON.parse(localStorage.getItem('lw_project_library_v1') || '{}');
     return envelope.records?.map(record => record.project) || [];
@@ -2355,7 +2356,7 @@ for (const cardState of [
 
 test('top-bar Preferences opens the canonical Card preferences section', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await openPreferences(page);
 
   await expect(page).toHaveURL(/#screen=card&section=preferences$/);
   await expect(page.getByRole('heading', { name: 'Preferences', level: 1 })).toBeFocused();

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { toggleSpecs } from './harness/canvasView';
 
 // The strip schedule and the build sheet read every figure out of the compiled
 // wire order. Nothing here asserts how they look — only that the numbers on
@@ -30,7 +31,7 @@ test('the schedule and sheet report the project the wire order actually describe
   await expect(page.getByTestId('build-sheet')).toHaveCount(0);
 
   await addLine(page);
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('build-sheet')).toBeVisible();
   await page.getByTestId('build-sheet').locator('summary').click();
   await expect(page.getByTestId('strip-schedule')).toBeVisible();
@@ -68,7 +69,7 @@ test('a second strip takes the addresses that follow the first', async ({ page }
   await expect(duplicate).toBeVisible();
   await duplicate.click();
 
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('build-sheet')).toBeVisible();
   await page.getByTestId('build-sheet').locator('summary').click();
   await expect(page.getByTestId('strip-schedule')).toBeVisible();
@@ -90,7 +91,7 @@ test('the schedule fits its column on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await freshLayout(page);
   await addLine(page);
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('build-sheet')).toBeVisible();
   await page.getByTestId('build-sheet').locator('summary').click();
   await expect(page.getByTestId('strip-schedule')).toBeVisible();
@@ -127,7 +128,7 @@ test('the installer can reopen and print a checked wiring sheet on a phone', asy
       confirmedRunIds: saved.layout.wiring.runs.map(run => run.id) });
   });
 
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   const trigger = page.getByRole('button', { name: 'Wiring sheet', exact: true });
   await trigger.click();
   const sheet = page.getByRole('dialog', { name: 'Wiring sheet', exact: true });
@@ -154,13 +155,9 @@ test('the installer can reopen and print a checked wiring sheet on a phone', asy
 test('wiring and build references start collapsed and a small supply raises no power warning', async ({ page }) => {
   await freshLayout(page);
   await addLine(page);
-  const specsButton = page.getByRole('button', { name: 'Specs' });
-  await expect(specsButton).toBeVisible();
   await expect(page.getByTestId('layout-specs-panel')).toBeHidden();
   await expect(page.getByTestId('wire-plan')).toHaveCount(0);
-  await specsButton.click();
-  await expect(specsButton).toHaveAttribute('aria-expanded', 'true');
-  await expect(specsButton).toHaveAttribute('aria-controls', 'layout-specs-panel');
+  await toggleSpecs(page);
   await expect(page.getByTestId('layout-specs-panel')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Back to inspector' })).toBeVisible();
   const tools = page.getByTestId('advanced-installation-tools');

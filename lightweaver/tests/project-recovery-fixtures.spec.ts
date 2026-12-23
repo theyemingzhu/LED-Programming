@@ -221,7 +221,7 @@ test('a storage-quota write does not claim the edit as saved, offers export, and
   await expect(page.locator('.crumb .proj')).toHaveText(EDIT_SENTINEL);
 
   // …but Studio never claims it was saved, and offers an explicit way out.
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-panel')).toBeVisible();
   await expect(page.getByTestId('project-save-limited')).toBeVisible();
   await expect(page.getByTestId('project-save-limited')).toContainText('Save a copy to computer');
@@ -252,7 +252,7 @@ test('an unknown newer schema (version 99) is quarantined and Studio opens a def
   // data — never named after it, and warned that it could not be opened…
   await expect(page.locator('.crumb .proj')).toHaveText('Untitled Project');
   await expect(page.locator('.crumb .proj')).not.toHaveText(FUTURE_SENTINEL);
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('autosave-quarantine')).toBeVisible();
 
   // …and the 500 ms debounced flush did not destroy the quarantined bytes.

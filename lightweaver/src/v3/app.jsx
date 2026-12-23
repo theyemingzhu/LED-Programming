@@ -516,14 +516,13 @@ const I = {
   card: <svg viewBox="0 0 16 16">{LW.card}</svg>,
   newProject: <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>,
   importProject: <svg viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v10H4z"/><path d="M12 11v6M9 14l3 3 3-3"/></svg>,
-  preferences: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>,
   exportProject: <svg viewBox="0 0 24 24"><path d="M12 16V5M8 9l4-4 4 4"/><path d="M5 19h14"/></svg>,
   saveProject: <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 15h8v6H8z"/></svg>,
   installApp: <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 7.5v6M9.2 10.8 12 13.6l2.8-2.8M8 20h8"/></svg>,
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -589,6 +588,9 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
       {/* One Menu button on every page. Layout fills the slot with its full menus (a portal);
           the other pages carry the app menus (File, View, Help) from here. */}
       {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
+      {/* Card, Layout, Patterns: always right after the Menu button, so the pages sit in
+          the same place whatever the page puts in the bar after them. */}
+      {roomSwitch}
       {/* Card Home names and renames the project in its own status row, so
           the crumb would say it twice there; every other screen keeps it. */}
       <nav className="crumb">{showProject && !customerHome && <>
@@ -629,22 +631,18 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
-      {/* The Layout screen puts its view, preview and save controls here (a portal). */}
+      {/* The Layout screen puts its preview controls here (a portal). */}
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
-      {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
-        {installButton}
-        {/* The card as a live object: shown only while a card is connected. */}
+      {/* The card: its name, then Live and Save to card, which Layout and Patterns each put in the slot. */}
+      {!customerHome && <div className="top-card">
         <CardLiveChip link={cardLink} onOpen={onOpenCard} icon={I.card}/>
-        {/* One Projects button: new, open, save and export all live in its panel. */}
-        {action({ label: 'Projects', title: 'Projects, files and accounts', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
-        {onReturnOnline && action({ label: 'Return to online Studio', title: 'Return to online Studio', icon: I.importProject, onClick: onReturnOnline, disabled: returningOnline })}
-        {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
-        {/* Who is signed in sits just left of the page switch. */}
-        <AccountButton onOpen={onAccount} />
+        <div className="room-slot room-slot-save" data-room-slot="save" />
       </div>}
-      {/* Card, Layout, Patterns: always the last thing on the bar, so the switch sits in
-          the same place on every page whatever the page puts in the bar before it. */}
-      {roomSwitch}
+      <div className="top-right">
+        {installButton}
+        {!customerHome && onReturnOnline && action({ label: 'Return to online Studio', title: 'Return to online Studio', icon: I.importProject, onClick: onReturnOnline, disabled: returningOnline })}
+        <AccountButton onOpen={onAccount} onPreferences={customerHome ? null : onPreferences} />
+      </div>
     </header>
   );
 }
@@ -666,20 +664,20 @@ function useIsPhone() {
   return phone;
 }
 
-/* ---------- Page switch: the three pages as icons in the top bar ---------- */
+/* ---------- Page switch: the three pages as named tabs in the top bar ---------- */
 function RoomSwitch({ view, navigate, openCard, readOnly = false }) {
   const currentRoom = roomForView(view)?.id;
   return (
     <div className="room-switch" role="group" aria-label="Pages" data-testid="room-switch">
-      {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(({ id, label, home }, index, rooms) => {
+      {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(({ id, label, home }) => {
         const active = currentRoom === id;
         return (
-          <button key={id} type="button" aria-label={label} title={label} data-tooltip={label}
-            data-tooltip-align={index === rooms.length - 1 ? 'end' : undefined}
+          <button key={id} type="button" aria-label={label} title={label}
             aria-current={active ? 'page' : undefined}
             className={"room-switch-item" + (active ? " on" : "")}
             onClick={() => id === 'card' ? openCard(FIRST_RUN_CARD_SECTION) : navigate(home)}>
             <span className="ico" aria-hidden="true">{ROOM_ICONS[id]}</span>
+            <span className="room-switch-name" aria-hidden="true">{label}</span>
           </button>
         );
       })}
@@ -1558,11 +1556,13 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     else if (fromOtherScreen) routeStore.push(nextHash);
     else routeStore.replace(nextHash);
   }, [flushProjectAutosave, returnToOnlineStudio, routeStore]);
-  // File > Workshop… (the Layout menu bar) asks the shell to open Batch production.
+  // File > Workshop… and File > Preferences… ask the shell to open those Card pages.
   useEffect(() => {
     const open = () => openCardSection('workshop');
+    const preferences = () => openCardSection('preferences');
     window.addEventListener('lw:open-workshop', open);
-    return () => window.removeEventListener('lw:open-workshop', open);
+    window.addEventListener('lw:open-preferences', preferences);
+    return () => { window.removeEventListener('lw:open-workshop', open); window.removeEventListener('lw:open-preferences', preferences); };
   }, [openCardSection]);
   const returnFromCardTool = useCallback((fallbackSection) => {
     if (installActiveRef.current) return;
@@ -3814,7 +3814,6 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         onlineStatus={cloudLibrary.activeRemoteProject ? cloudLibrary.syncState : null}
         hasUnsavedChanges={projectHasUnsavedChanges}
         onRenameProject={setProjectName}
-        onLoad={onLoad}
         onOpenHome={openHome}
         onOpenSwitcherItem={openHomeItem}
         onOpenFile={onOpenFile}

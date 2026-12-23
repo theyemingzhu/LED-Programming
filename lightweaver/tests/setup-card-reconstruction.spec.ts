@@ -193,7 +193,7 @@ async function exerciseInstalledProjectReconstruction(page: Page, looksReadable:
     looks: ['Aurora', 'Fire'],
     previousDraftSaved: true,
   });
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-panel')).toBeVisible();
   await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
 
@@ -201,7 +201,7 @@ async function exerciseInstalledProjectReconstruction(page: Page, looksReadable:
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('project-name-edit')).toHaveText('Reconstructed piece');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
   expect(cardRequests.every(method => method === 'GET')).toBe(true);
 }
@@ -323,7 +323,7 @@ test('an autosaved project carrying a card-partial origin still shows the partia
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.crumb .proj')).toHaveText('Seeded partial copy');
 
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   await expect(page.getByTestId('projects-panel')).toBeVisible();
   await expect(page.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
 });

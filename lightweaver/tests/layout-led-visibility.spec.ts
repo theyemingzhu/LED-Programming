@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { fitAll, zoomOut } from './harness/canvasView';
 
 async function screenRadius(locator: any) {
   return locator.evaluate((node: SVGCircleElement) => {
@@ -19,7 +20,7 @@ test('resting divided strips keep legible LEDs and a subdued selection ribbon at
   await page.locator('[data-testid^="divide-toggle-"]').click();
   await page.locator('[data-testid^="divide-sections-"]').fill('4');
   await page.locator('[data-testid^="divide-commit-"]').click();
-  await page.getByRole('button', { name: 'Fit all', exact: true }).click();
+  await fitAll(page);
   await page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } }); // the selection shows in full while the pointer is over the canvas
 
   const rails = page.locator('[data-strip-identity]');
@@ -40,9 +41,9 @@ test('resting divided strips keep legible LEDs and a subdued selection ribbon at
   await expect(restingDot).not.toHaveAttribute('stroke', 'none');
   expect(await selectedDot.evaluate(node => getComputedStyle(node.parentElement!).filter)).toBe('none');
 
-  const zoom = page.getByTestId('layout-zoom-percentage');
+  const zoom = page.getByTestId('layout-canvas-zoom');
   for (let index = 0; index < 20 && Number((await zoom.textContent())?.replace('%', '')) > 17; index += 1) {
-    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await zoomOut(page);
   }
   expect(Number((await zoom.textContent())?.replace('%', ''))).toBeLessThanOrEqual(17);
   await expectLegibleDots();
@@ -66,10 +67,10 @@ test('an LED remains easy to select and drag beside its center at 17% zoom', asy
   await page.locator('[data-testid^="divide-commit-"]').click();
   const stripId = await page.locator('.la-strip-item').nth(1).getAttribute('data-strip-id');
   const secondPath = page.locator(`[data-strip-path="${stripId}"]`);
-  for (let index = 0; index < 30 && Number((await page.getByTestId('layout-zoom-percentage').textContent())?.replace('%', '')) > 17; index += 1) {
-    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  for (let index = 0; index < 30 && Number((await page.getByTestId('layout-canvas-zoom').textContent())?.replace('%', '')) > 17; index += 1) {
+    await zoomOut(page);
   }
-  expect(Number((await page.getByTestId('layout-zoom-percentage').textContent())?.replace('%', ''))).toBeLessThanOrEqual(17);
+  expect(Number((await page.getByTestId('layout-canvas-zoom').textContent())?.replace('%', ''))).toBeLessThanOrEqual(17);
   await page.screenshot({ path: '/tmp/lightweaver-led-targets-17-percent.png', fullPage: true });
   const dot = page.getByTestId(`strip-led-${stripId}-5`).locator('circle').first();
   const point = await dot.evaluate((circle: SVGCircleElement) => {

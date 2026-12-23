@@ -96,7 +96,13 @@
 
 /* The Wiring and Arrange switch: fixed on top, two equal halves. */
 .lyr-modes { flex: none; }
+/* Which tab is open changes its colours only, never its box: every tab carries the same edges. */
+.lyr-modes .arr-wire, .lyr-modes .lyr-mode-tab { box-sizing: border-box; border-top: 2px solid transparent; }
+.lyr-modes .arr-wire.is-open, .lyr-modes .lyr-mode-tab.is-open { border-top-color: var(--accent-hi); }
+.lyr-modes .lyr-mode-tab.is-open { flex: 1 1 0; }
 .lyr-modes .arr-wire, .lyr-modes .lyr-mode-tab { flex: 1 1 0; min-width: 0; max-width: none; justify-content: center; }
+/* Wiring carries an icon and a lock, so its share is larger. */
+.lyr-modes .arr-wire { flex: 1.5 1 0; }
 .lyr-modes .arr-wire-tab { flex: 1 1 auto; justify-content: center; }
 .lyr-modes .lyr-mode-tab { font-size: var(--text-small); }
 

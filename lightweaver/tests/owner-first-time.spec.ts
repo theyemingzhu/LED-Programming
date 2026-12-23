@@ -64,7 +64,7 @@ test('signed out, the plate link shows a drawn sign-in card, keeps the plate, an
   await expect(gate).toBeVisible();
   await expect(gate).toHaveAttribute('data-state', 'email');
   // Not the maker's Card screen, and nothing maker-facing around it.
-  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
   await expect(page.locator('aside.rail .rail-item')).toHaveCount(0);
   expect(await page.locator('body').innerText()).not.toMatch(WORDS_BANNED);
   await expect(gate.getByRole('heading', { name: 'This piece is yours.' })).toBeVisible();
@@ -112,7 +112,7 @@ test('signing in with Google brings the person back to the plate, and the piece 
 test('a link that opens while the session is still being read shows nothing maker-like', async ({ page }) => {
   await invited(page, { signedIn: false });
   await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'commit' });
-  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-brand')).toHaveCount(0);
   await expect(page.getByTestId('owner-sign-in')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.location.hash)).toContain(`plate=${PLATE}`);
 });

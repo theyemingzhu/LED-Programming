@@ -542,7 +542,7 @@ test('Arrange shows no Live key until a card is connected', async ({ page }) => 
   await expect(page.getByTestId('arrange-live')).toHaveCount(0);
 });
 
-test('the Arrange footer is a total and four icon buttons, and Live sits in the toolbar beside LEDs', async ({ page }) => {
+test('the Arrange footer is a total and four icon buttons, and Live sits in the top bar beside Save to card', async ({ page }) => {
   await arrangeFourLayers(page);
   // The Comps foot shares the class, so pick the one that holds the totals.
   const foot = page.locator('[data-testid="layers-panel"] .lyr-foot').filter({ has: page.getByTestId('layer-totals') });
@@ -561,10 +561,10 @@ test('the Arrange footer is a total and four icon buttons, and Live sits in the 
   await expect(page.getByTestId('layer-menu-new-layer')).toBeVisible();
   await expect(page.getByTestId('layer-menu-new-sublayer')).toBeVisible();
   await page.keyboard.press('Escape');
-  // Live's slot shares a toolbar element with the Light button; the key itself waits for a card.
-  const toolbar = page.locator('.toolbar').filter({ has: page.getByTestId('layout-light') }).first();
-  await expect(toolbar.locator('[data-live-slot]')).toHaveCount(1);
-  await expect(toolbar.getByTestId('arrange-live')).toHaveCount(0);
+  // Live's slot is in the top bar beside Save to card; the key itself waits for a card.
+  const cardGroup = page.locator('header.topbar .top-card').filter({ has: page.getByTestId('layout-check-and-install') });
+  await expect(cardGroup.locator('[data-live-slot]')).toHaveCount(1);
+  await expect(cardGroup.getByTestId('arrange-live')).toHaveCount(0);
 });
 
 // Symmetry lives in Arrange now: a button beside Mirror opens the same control

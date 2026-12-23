@@ -153,3 +153,16 @@
 }
 
 :root[data-theme="daylight"] .sign-in-backdrop { background: color-mix(in oklab, var(--sign-in-scrim-day) 40%, transparent); }
+
+/* The account button: an initial in a ring with a small menu, or the words Sign in. */
+.top-account-wrap { position: relative; display: inline-flex; }
+.topbar .top-account { inline-size: auto; min-inline-size: var(--control-h); padding-inline: var(--space-1); }
+.top-account-words { white-space: nowrap; padding-inline: var(--space-2); font-size: var(--text-small); }
+.top-account-menu {
+  position: absolute; inset-block-start: calc(100% + var(--space-1)); inset-inline-end: 0; z-index: 90;
+  display: grid; min-inline-size: calc(var(--space-1) * 44); padding: var(--space-1);
+  border: var(--hair) solid var(--border); border-radius: var(--r-md); background: var(--bg-elev-2); box-shadow: var(--lw-lift);
+}
+.top-account-name { overflow: hidden; max-inline-size: calc(var(--space-1) * 60); padding: var(--space-1) var(--space-2); color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
+.top-account-menu [role="menuitem"] { padding: var(--space-2); border-radius: var(--r-sm); color: var(--text-mid); font-size: var(--text-small); text-align: start; }
+.top-account-menu [role="menuitem"]:is(:hover, :focus-visible) { background: var(--control-hover); color: var(--text-hi); outline: none; }

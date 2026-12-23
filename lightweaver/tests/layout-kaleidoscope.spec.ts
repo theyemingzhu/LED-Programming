@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { zoomIn } from './harness/canvasView';
 
 async function createTwelveLedLine(page: any) {
   await page.addInitScript(() => {
@@ -200,7 +201,7 @@ test('marker drag snaps after zoom and pan, rejects collision without consuming 
   await page.getByRole('button', { name: 'Fine-tune LEDs' }).click();
   await page.getByRole('button', { name: 'Fine-tune reflection point 2' }).click();
 
-  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await zoomIn(page);
   const canvas = page.locator('.lw-viewport svg');
   const canvasBox = await canvas.boundingBox();
   if (!canvasBox) throw new Error('canvas unavailable');

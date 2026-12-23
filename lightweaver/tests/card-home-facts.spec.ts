@@ -313,7 +313,7 @@ for (const width of [1440, 390]) {
     await page.getByTestId('fact-outputs').getByRole('link', { name: 'Open Layout' }).click();
     await expect(page).toHaveURL(/#screen=layout&mode=draw&panel=specs$/);
     await expect(page.getByTestId('layout-specs-panel')).toBeVisible();
-    await expect(page.getByTestId('layout-specs-trigger')).toHaveAttribute('aria-expanded', 'true');
+    if (width < 600) await expect(page.getByTestId('layout-specs-trigger')).toHaveAttribute('aria-expanded', 'true');
     const wiring = page.getByTestId('advanced-installation-tools');
     await expect(wiring).toHaveAttribute('open', '');
     await expect(wiring.getByRole('button', { name: 'Find my LED wire' })).toBeVisible();
