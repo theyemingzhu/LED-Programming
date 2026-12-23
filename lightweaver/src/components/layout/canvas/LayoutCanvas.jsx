@@ -39,6 +39,7 @@ import { OverlayPickArea, OverlayPictures, PlacedLookFrame, PlacedLookPicture, u
 import { createOverlayTrails, mixOverlays, normalizeOverlay } from '../../../lib/overlays.js';
 import { useOverlayCanvas } from './useOverlayCanvas.js';
 import { OverlayBar } from './OverlayBar.jsx';
+import { selectOverlay } from '../layers/overlayStore.js';
 import { LIVE_TAKE_ID, ledBounds, takePicture } from '../../../lib/paintTake.js';
 import { paintLiveAt, usePaintLive, usePaintLiveClock } from './paintLiveStore.js';
 import { PaintLiveTouch } from './PaintLiveTouch.jsx';
@@ -745,6 +746,10 @@ export function LayoutCanvas({
               objectFit: 'contain',
               transform: wiringToolsOn && wirePrefs.fromBehind ? 'scaleX(-1)' : undefined,
               cursor: rotateDrag ? ROTATE_CURSOR_VALUE : firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : toolCursor || 'default',
+            }}
+            onPointerDownCapture={event => {
+              // A strip and an overlay are not worked on at once: Delete takes what is marked.
+              if (overlayCanvas.selected && event.button === 0 && !spaceRef?.current && event.target.closest?.('[data-strip-path]')) selectOverlay(null);
             }}
             onClick={handleSvgClick}
             onClickCapture={tool !== 'select' && tool !== 'direct' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}

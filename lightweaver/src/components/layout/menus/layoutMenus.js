@@ -73,7 +73,7 @@ export function layoutMenus(c) {
       { sep: true },
       { id: 'edit-copy', label: 'Copy', shortcut: 'copy', disabled: !some, run: () => press('c', mod()) },
       { id: 'edit-paste', label: 'Paste', shortcut: 'paste', run: () => press('v', mod()) },
-      { id: 'edit-delete', label: 'Delete', shortcut: 'delete', disabled: !some || !c.canDelete, run: () => press('Delete') },
+      { id: 'edit-delete', label: 'Delete', shortcut: 'delete', disabled: !(some || c.overlaySelected) || !c.canDelete, run: () => press('Delete') },
     ] },
     { id: 'object', label: 'Object', items: [
       { heading: 'Transform' },
