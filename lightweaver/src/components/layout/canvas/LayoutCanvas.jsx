@@ -747,10 +747,6 @@ export function LayoutCanvas({
               transform: wiringToolsOn && wirePrefs.fromBehind ? 'scaleX(-1)' : undefined,
               cursor: rotateDrag ? ROTATE_CURSOR_VALUE : firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : toolCursor || 'default',
             }}
-            onPointerDownCapture={event => {
-              // A strip and an overlay are not worked on at once: Delete takes what is marked.
-              if (overlayCanvas.selected && event.button === 0 && !spaceRef?.current && event.target.closest?.('[data-strip-path]')) selectOverlay(null);
-            }}
             onClick={handleSvgClick}
             onClickCapture={tool !== 'select' && tool !== 'direct' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}
             onDoubleClick={handleSvgDblClick}
@@ -759,9 +755,13 @@ export function LayoutCanvas({
             onPointerDownCapture={firstLedPicker ? handleCanvasPointerDown : addStrip?.pointerToolActive ? addStrip.onPointerDownCapture : placedActive || overlayCanvas.selected ? event => {
               // The placed look leaves strip paths exposed. Space-drag through
               // its frame still belongs to the camera, even over a strip.
-              if (!spaceRef.current) return;
-              event.stopPropagation();
-              handleSvgMouseDown(event);
+              if (spaceRef.current) {
+                event.stopPropagation();
+                handleSvgMouseDown(event);
+                return;
+              }
+              // A strip and an overlay are not worked on at once: Delete takes what is marked.
+              if (event.button === 0 && event.target.closest?.('[data-strip-path]')) selectOverlay(null);
             } : undefined}
             onPointerUp={handleSvgMouseUp}
             onPointerLeave={handleSvgMouseLeave}
