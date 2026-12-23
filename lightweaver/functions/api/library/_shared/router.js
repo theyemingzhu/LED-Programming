@@ -1,3 +1,4 @@
+import { canManageStudio } from '../../../../src/lib/studioAccess.js';
 import {
   DEFAULT_MAX_BACKUP_BYTES,
   LibraryValidationError,
@@ -24,6 +25,7 @@ import { hashLinkToken, makeLinkToken } from './artworkLinks.js';
 import { HELP_BODY_MAX, validateHelpBody } from './darkReports.js';
 import { AccountStoreError } from './accountStore.js';
 import { accountChanged, savedSessionTokens } from './accountAuth.js';
+import { accessRequestOrigin } from './accessRequests.js';
 import { isShareToken } from './projectShares.js';
 import { validateCheckId, validateCheckResult, validateOwnCheckBody, validateOwnCheckId } from './pieceChecks.js';
 import { heldPlateCodes, keptPlateCodes } from './registryKeepers.js';
@@ -41,6 +43,7 @@ const SAFE_STORE_ERRORS = {
   invalid_project: [400, 'The project is not a supported Lightweaver project.'],
   invalid_assignment: [400, 'Assignments require an active customer and official project.'],
   forbidden: [403, 'This library operation is not allowed.'],
+  owner_access_required: [403, 'This change would affect someone’s access. Ask an Owner to make it.'],
   not_found: [404, 'The requested library record was not found.'],
   share_limit: [409, 'This project already has 20 active share links. Turn one off first.'],
   share_unavailable: [404, 'This share link is not available.'],
@@ -189,6 +192,7 @@ function publicSession(identity) {
         username: identity.username,
         displayName: identity.displayName,
         role: identity.role,
+        ...(identity.role === 'worker' && identity.studioAdmin === true ? { studioAdmin: true } : {}),
         mustChangePassword: identity.mustChangePassword,
       }
     : { email: identity.email, role: identity.role };
@@ -204,6 +208,7 @@ export async function handleLibraryRequest({
   store,
   accountStore,
   passwordlessAccounts = false,
+  accessRequests = null,
   firmwareUpdateGrantIssuer,
   registryHeld,
   registryKeepers,
@@ -272,6 +277,27 @@ export async function handleLibraryRequest({
       return jsonResponse(await firmwareUpdateGrantIssuer(body.grantPayload, {
         studioOrigin: new URL(request.url).origin,
       }));
+    }
+
+    if (segments[0] === 'access-requests') {
+      if (!isNativeIdentity(identity) || identity.role !== 'owner') {
+        return errorResponse(403, 'forbidden', 'Only a Studio Owner can review requests.', requestId);
+      }
+      if (!accessRequestOrigin(request)) {
+        return errorResponse(403, 'invalid_origin', 'The request origin is not allowed.', requestId);
+      }
+      const list = segments.length === 1 && method === 'GET';
+      const decision = segments.length === 3 && method === 'POST' && ['approve', 'decline'].includes(segments[2]);
+      if (!list && !decision) {
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+      if (decision && Object.keys(await readJson(request, 1024)).length) {
+        throw new LibraryValidationError('invalid_request', 'No account details are accepted.');
+      }
+      if (!accessRequests) return errorResponse(503, 'account_unavailable', 'Account access is unavailable.', requestId);
+      const result = await accessRequests.review(request, identity, segments[1], segments[2]);
+      return result ? jsonResponse(result)
+        : errorResponse(409, 'access_request_unavailable', 'This request is no longer available.', requestId);
     }
 
     if (segments.length >= 1 && segments[0] === 'accounts') {
@@ -698,8 +724,8 @@ export async function handleLibraryRequest({
         return jsonResponse({ project: result });
       }
       if (method === 'DELETE') {
-        if (identity.role !== 'owner') {
-          return errorResponse(403, 'forbidden', 'Only the library owner may permanently delete projects.', requestId);
+        if (!canManageStudio(identity)) {
+          return errorResponse(403, 'forbidden', 'Only an Owner or Studio Admin may permanently delete projects.', requestId);
         }
         const body = await readJson(request, maxBytes);
         if (body.confirmation !== 'DELETE') {
@@ -793,16 +819,16 @@ export async function handleLibraryRequest({
 
     if (segments.length === 3 && segments[0] === 'projects' && segments[2] === 'drafts') {
       if (method !== 'GET') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
-      if (identity.role !== 'owner') {
-        return errorResponse(403, 'forbidden', 'Only owners may review customer drafts.', requestId);
+      if (!canManageStudio(identity)) {
+        return errorResponse(403, 'forbidden', 'Only an Owner or Studio Admin may review customer drafts.', requestId);
       }
       return jsonResponse({ drafts: await store.listProjectDrafts({ officialId: segments[1], identity }) });
     }
 
     if (segments.length === 3 && segments[0] === 'projects' && segments[2] === 'promote') {
       if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
-      if (identity.role !== 'owner') {
-        return errorResponse(403, 'forbidden', 'Only owners may promote customer drafts.', requestId);
+      if (!canManageStudio(identity)) {
+        return errorResponse(403, 'forbidden', 'Only an Owner or Studio Admin may promote customer drafts.', requestId);
       }
       const body = await readJson(request, maxBytes);
       const result = await store.promoteDraft({

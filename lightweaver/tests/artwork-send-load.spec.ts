@@ -98,6 +98,7 @@ test('an owner saves to the artwork card and the row reads the version that is n
   // Pick the artwork: its project opens from the library and it becomes the current one.
   let dialog = await openProjects(page);
   await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await expect(dialog).toBeHidden({ timeout: 15000 });
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByRole('button', { name: /Matrix piece\s*Rename/ })).toBeVisible({ timeout: 30000 });
 
@@ -129,6 +130,33 @@ test('an owner saves to the artwork card and the row reads the version that is n
   await expect(dialog.getByTestId('artwork-status').first()).toHaveText(new RegExp(`^version ${stored.publishedRevision}(,|$)`));
 });
 
+test('a card reconnect during a slow artwork selection leaves the explicit project in control', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { second } = seedLibrary(fixture, { cardId: CARD_ID });
+  const card = practiceCardFor(second);
+  const selected = fixture.seed('Selected drawing', { revisions: [{ ...second, id: 'lwproj-selected', name: 'Selected drawing' }] });
+  fixture.seedArtwork({ name: 'Selected artwork', placeId: [...fixture.places.keys()][0], projectId: selected.id });
+  card.goOffline();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  const dialog = await openProjects(page);
+  fixture.holdRead(selected.id);
+  await dialog.getByTestId('artwork-row').getByRole('button', { name: /Selected artwork/ }).click();
+  await fixture.delayedReadStarted;
+  try {
+    card.goOnline();
+    await expect(page.getByTestId('setup-identity-connection')).toContainText('Connected', { timeout: 28000 });
+    await expect(dialog).toBeVisible();
+  } finally {
+    fixture.releaseRead();
+  }
+  await expect(dialog).toBeHidden({ timeout: 8000 });
+  await expect(page.getByRole('button', { name: 'Continue Selected drawing' })).toBeVisible();
+  expect(fixture.updateCount).toBe(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toEqual([]);
+});
+
 test('when the version cannot be recorded online the card save still reads as saved, with one quiet line and a retry', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const { artwork, second } = seedLibrary(fixture, { cardId: CARD_ID });
@@ -144,6 +172,7 @@ test('when the version cannot be recorded online the card save still reads as sa
   await openCardHome(page, card);
   const dialog = await openProjects(page);
   await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await expect(dialog).toBeHidden({ timeout: 15000 });
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByRole('button', { name: 'Review and save draft' }).click();
   await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: 60000 });

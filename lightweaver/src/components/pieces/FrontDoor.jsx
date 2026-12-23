@@ -28,6 +28,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
   const sessionFailed = library.session.status === 'error' || library.session.error?.code === 'account_changed';
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);
   const ready = Boolean(methods?.enabled) && (methods.google || methods.email);
+  const requestingAccess = googleOutcome === 'not-approved' || googleOutcome === 'worker-pending';
 
   const page = useRef(null), canvas = useRef(null), piece = useRef(null), counter = useRef(null), signIn = useRef(null);
   const [drawn, setDrawn] = useState(true);
@@ -152,9 +153,11 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
 
       <div className="front-ways">
         <section ref={signIn} tabIndex={-1} className="open-lights-card" aria-labelledby="front-piece-title">
-          <h2 id="front-piece-title">You have a piece</h2>
-          <p>Turn its lights on, choose a look and set how bright it is.</p>
-          <p className="open-lights-account">Sign in to save online or control your artwork.</p>
+          <h2 id="front-piece-title">{requestingAccess ? 'Studio access' : 'You have a piece'}</h2>
+          {!requestingAccess && <>
+            <p>Turn its lights on, choose a look and set how bright it is.</p>
+            <p className="open-lights-account">Sign in to save online or control your artwork.</p>
+          </>}
           {checkingAccount ? (
             <p className="open-lights-loading" role="status">Checking sign-in…</p>
           ) : sessionFailed ? (

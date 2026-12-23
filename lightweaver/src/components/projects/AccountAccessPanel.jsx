@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import { accountRole, studioRoleLabel } from '../../lib/studioAccess.js';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
 import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
 
@@ -125,20 +126,30 @@ function ArtworkAccess({ library, account }) {
 
 const EMPTY_ACCOUNT = { username: '', email: '', displayName: '', role: 'worker', temporaryPassword: '' };
 
-const ROLE_NAME = { owner: 'Owner', worker: 'Worker', customer: 'Art Owner' };
+const ROLE_HELP = {
+  worker: 'Workers can edit shared library projects.',
+  customer: 'Art Owners see only their assigned projects and permitted artworks.',
+  admin: 'Studio Admin manages all Studio projects, draft reviews, artwork setup and operations. Only Owners can manage accounts, grant access or ownership, or change credentials.',
+  owner: 'Owners have full access to all Studio work, accounts and permissions.',
+};
 
 function accountName(account) {
   return account.email || `@${account.username}`;
 }
 
-function grantOwnerAccess(name) {
+function confirmAccess(name, role) {
+  if (role === 'admin') return window.confirm(`Give ${name} Studio Admin access?\n\n${ROLE_HELP.admin}`);
+  if (role !== 'owner') return true;
   return window.confirm(`Give ${name} full Owner access?\n\nOwners can manage all Studio accounts and projects. Check the address before continuing.`);
 }
 
 function OwnerAccounts({ library, passwordless = false, expanded = false }) {
-  const [visited, setVisited] = useState(!passwordless);
+  const roleHelpId = useId();
+  const [visit, setVisit] = useState(passwordless ? 0 : 1);
   const [filter, setFilter] = useState('');
   const [accounts, setAccounts] = useState([]);
+  const [requests, setRequests] = useState(null);
+  const [requestsFailed, setRequestsFailed] = useState(false);
   const [assignments, setAssignments] = useState({});
   const [form, setForm] = useState(EMPTY_ACCOUNT);
   const [resetPasswords, setResetPasswords] = useState({});
@@ -150,8 +161,24 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   const readNumber = useRef(0);
   const locked = Boolean(busy || pendingCheck || readFailed);
 
+  const unconfirmedDecision = (check, refreshed = false) => {
+    setPendingCheck(refreshed ? null : check);
+    setNotice(`Studio could not confirm the decision for ${check.email}. ${refreshed
+      ? 'Check the current accounts and requests before making another change.'
+      : 'Refresh accounts before trying again.'}`);
+  };
+
   const load = async (expected = null, success = '', rechecking = false) => {
     const read = ++readNumber.current;
+    // Ordinary account management can proceed even if requests are slow.
+    setRequests(null);
+    const pending = library.listAccessRequests().then(response => {
+      if (read === readNumber.current) {
+        setRequests(response.ok ? response.value : []);
+        setRequestsFailed(!response.ok);
+      }
+      return response;
+    });
     const result = await library.listAccounts();
     if (read !== readNumber.current) return;
     setReadFailed(!result.ok);
@@ -165,9 +192,23 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
         if (read === readNumber.current) setAssignments(Object.fromEntries(entries));
       });
     }
-    if (expected) {
+    if (expected?.decision) {
+      const list = await pending;
+      if (read !== readNumber.current) return;
+      const current = list.ok && result.ok;
+      const declined = expected.decision === 'decline';
+      const verified = expected.acknowledged && current && !list.value.some(item => item.id === expected.id)
+        && (declined || result.value.some(row => typeof row.email === 'string' && row.email.toLowerCase() === expected.email.toLowerCase()
+          && accountRole(row) === 'worker' && row.status === 'active'));
+      if (verified) {
+        setPendingCheck(null);
+        setNotice(declined ? `Declined ${expected.email}.` : `${expected.email} · Worker · active`);
+      } else {
+        unconfirmedDecision(expected, rechecking && current);
+      }
+    } else if (expected) {
       const row = result.ok && result.value.find(item => item.id === expected.id);
-      if (!row || row.role !== expected.role || row.status !== expected.status
+      if (!row || accountRole(row) !== expected.role || row.status !== expected.status
         || accountName(row).toLowerCase() !== accountName(expected).toLowerCase()) {
         const freshList = rechecking && result.ok;
         setPendingCheck(freshList ? null : expected);
@@ -176,7 +217,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           : 'Refresh accounts before trying again.'}`);
       } else {
         setPendingCheck(null);
-        setNotice(`${accountName(row)} · ${ROLE_NAME[row.role]} · ${row.status}`);
+        setNotice(`${accountName(row)} · ${studioRoleLabel(row)} · ${row.status}`);
       }
     } else {
       setNotice(result.ok ? success : messageFor(result.error, 'Accounts could not be loaded.'));
@@ -185,10 +226,28 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   };
 
   useEffect(() => {
-    if (!visited && passwordless) return;
+    if (!visit) return;
     void load();
     return () => { readNumber.current += 1; };
-  }, [visited, passwordless]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const decide = async (request, decision) => {
+    if (locked || requestsFailed) return;
+    const read = ++readNumber.current;
+    setBusy(decision);
+    setNotice('');
+    const result = await library.decideAccessRequest(request.id, decision);
+    if (read !== readNumber.current) return;
+    setFilter('');
+    const check = { ...request, decision, acknowledged: result.ok };
+    if (result.reason === 'stale-session') {
+      // A rejected switch can leave this Owner mounted with an obsolete reply.
+      unconfirmedDecision(check);
+      setBusy('');
+      return;
+    }
+    await load(check);
+  };
 
   const run = async (key, action, success, check) => {
     if (locked) return false;
@@ -199,7 +258,8 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
       if (result.error?.code === 'email_taken') {
         setFilter('');
         await load(null, 'That email already has an account. Check its role in All accounts.');
-      } else if (['network_error', 'invalid_response'].includes(result.error?.code) || result.error?.status >= 500) {
+      } else if (result.reason === 'stale-session' || ['network_error', 'invalid_response'].includes(result.error?.code)
+        || result.error?.status >= 500) {
         setReadFailed(true);
         setFilter('');
         setBusy('');
@@ -219,19 +279,18 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
     if (locked) return;
     const { username, displayName, role, temporaryPassword } = form;
     const email = form.email.trim();
-    if (role === 'owner' && !grantOwnerAccess(email || `@${username}`)) return;
+    if (!confirmAccess(email || `@${username}`, role)) return;
     const input = passwordless ? { email, displayName, role } : { username, displayName, role, temporaryPassword };
     const succeeded = await run('create', () => library.createAccount(input),
-      `Created @${username}.`, passwordless ? account => ({ id: account.id, email, role, status: 'active' }) : null);
+      `Created @${username}.`, passwordless || role === 'admin' ? account => ({ id: account.id, username, email, role, status: 'active' }) : null);
     if (succeeded) {
-      setForm({ ...EMPTY_ACCOUNT, role: role === 'owner' ? 'worker' : role });
+      setForm({ ...EMPTY_ACCOUNT, role: role === 'customer' ? role : 'worker' });
       if (filter && filter !== role) setFilter('');
     }
   };
 
   const changeRole = async (account, role) => {
-    if (locked || role === account.role) return;
-    if (role === 'owner' && !grantOwnerAccess(accountName(account))) return;
+    if (locked || role === accountRole(account) || !confirmAccess(accountName(account), role)) return;
     const succeeded = await run(`role-${account.id}`, () => library.setAccountRole(account.id, role),
       '', () => ({ ...account, role }));
     if (succeeded && filter && filter !== role) setFilter('');
@@ -239,9 +298,9 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
 
   const changeStatus = account => {
     const status = account.status === 'active' ? 'disabled' : 'active';
-    if (status === 'active' && account.role === 'owner' && !grantOwnerAccess(accountName(account))) return;
+    if (status === 'active' && !confirmAccess(accountName(account), accountRole(account))) return;
     void run(`status-${account.id}`, () => library.setAccountStatus(account.id, status),
-      '', () => ({ ...account, status }));
+      '', () => ({ ...account, role: accountRole(account), status }));
   };
 
   const reset = async account => {
@@ -256,13 +315,19 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
     await run(`assign-${account.id}`, () => library.assignProject(account.id, projectId), `Assigned a draft to @${account.username}.`);
   };
 
+  const needsRefresh = Boolean(pendingCheck || readFailed || requestsFailed);
+  const refresh = !busy && requests && (
+    <button type="button" className={needsRefresh ? 'btn' : 'btn ghost-sm studio-account-refresh'}
+      aria-label="Refresh accounts and worker requests"
+      onClick={() => { setBusy('read'); void load(pendingCheck, '', true); }}>
+      {needsRefresh ? 'Refresh accounts' : 'Refresh'}
+    </button>
+  );
   const feedback = (
     <>
       {notice && <p className="cloud-library-notice" role="status">{notice}</p>}
-      {(pendingCheck || readFailed) && (
-        <button type="button" className="btn" disabled={Boolean(busy)}
-          onClick={() => { setBusy('read'); void load(pendingCheck, '', true); }}>Refresh accounts</button>
-      )}
+      {requestsFailed && !pendingCheck && <p role="alert">Worker requests couldn’t be loaded.</p>}
+      {needsRefresh && refresh}
     </>
   );
 
@@ -270,11 +335,30 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
     // Managing who can sign in is occasional owner work, so it stays folded
     // under the library instead of filling the panel every time it opens.
     <details className="cloud-account-admin" open={!passwordless}
-      onToggle={event => { if (event.currentTarget.open) setVisited(true); }}>
+      onToggle={event => {
+        if (!event.currentTarget.open || (visit && locked)) return;
+        setBusy('read');
+        setVisit(current => current + 1);
+      }}>
       <summary>
         <h4 id="cloud-account-admin-title">Manage accounts</h4>
         <span className="cloud-account-admin-count">{accounts.length ? `${accounts.length} account${accounts.length === 1 ? '' : 's'}` : ''}</span>
       </summary>
+      {requests?.length > 0 && (
+        <div className="studio-worker-requests">
+          <strong>Worker requests</strong>
+          <p>Check the email before approving. Workers can edit every shared project.</p>
+          {requests.map(request => (
+            <div className="studio-worker-request" role="group" aria-label={request.email} key={request.id}>
+              <strong>{request.email}</strong>
+              <button type="button" className="btn" disabled={locked} onClick={() => decide(request, 'approve')}>Approve as Worker</button>
+              <button type="button" className="btn ghost-sm" disabled={locked} onClick={() => decide(request, 'decline')}>Decline</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {expanded && feedback}
+      {!expanded && !needsRefresh && refresh}
       {expanded && (
         <>
           <div className="home-account-filters" role="group" aria-label="Filter accounts">
@@ -285,12 +369,12 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
                   if (role) setForm(current => ({ ...current, role }));
                 }}>{label}</button>
             ))}
+            {!needsRefresh && refresh}
           </div>
-          <p>Owners manage Studio accounts and projects. Workers edit projects. Art Owners see only the work you assign.</p>
           <h3>Create account</h3>
-          {passwordless && <p>Use the exact email they’ll sign in with.</p>}
         </>
       )}
+      <p id={roleHelpId} aria-live="polite">{ROLE_HELP[form.role]}{passwordless && expanded && ' Use the exact email they’ll sign in with.'}</p>
       <form className={`cloud-account-create${passwordless ? ' is-passwordless' : ''}`} onSubmit={create}>
         {passwordless
           ? <input className="pm-input" aria-label="New account email" placeholder="Email address" type="email" disabled={busy === 'create'} required maxLength={254}
@@ -298,19 +382,19 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           : <input className="pm-input" aria-label="New account username" placeholder="Username" required minLength={3} maxLength={64}
             value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} />}
         <input className="pm-input" aria-label="New account display name" placeholder="Display name" disabled={busy === 'create'} required maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
-        <select className="pm-input" aria-label="New account role" disabled={busy === 'create'} value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
+        <select className="pm-input" aria-label="New account role" aria-describedby={roleHelpId} disabled={busy === 'create'} value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
           <option value="worker">Worker</option>
           <option value="customer">Art Owner</option>
+          <option value="admin">Studio Admin</option>
           {passwordless && <option value="owner">Owner</option>}
         </select>
         {!passwordless && <input className="pm-input" aria-label="Temporary password" type="password" autoComplete="new-password" placeholder="Temporary password" required minLength={12} maxLength={256} value={form.temporaryPassword} onChange={event => setForm(current => ({ ...current, temporaryPassword: event.target.value }))} />}
         <button type="submit" className="btn primary" disabled={locked}>{passwordless ? 'Add account' : 'Create account'}</button>
       </form>
-      {expanded && feedback}
       <div className="cloud-account-table-wrap">
         <table className="cloud-account-table">
           <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Access</th></tr></thead>
-          <tbody>{accounts.filter(account => !filter || account.role === filter).map(account => {
+          <tbody>{accounts.filter(account => !filter || accountRole(account) === filter).map(account => {
             const isSelf = account.username === library.session.username;
             const accountAssignments = assignments[account.id] || [];
             const assignedIds = new Set(accountAssignments.map(assignment => assignment.projectId));
@@ -319,8 +403,8 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
               <tr key={account.id} data-testid="account-row">
                 <td><strong>{account.displayName}</strong><span>{passwordless && account.email ? account.email : `@${account.username}`}</span>{account.fromStaffList && <span className="cloud-account-staff-note">From the staff list</span>}</td>
                 <td>
-                  <select className="pm-input" aria-label={`Role for ${account.username}`} disabled={isSelf || locked} value={account.role} onChange={event => changeRole(account, event.target.value)}>
-                    <option value="owner">Owner</option><option value="worker">Worker</option><option value="customer">Art Owner</option>
+                  <select className="pm-input" aria-label={`Role for ${account.username}`} disabled={isSelf || locked} value={accountRole(account)} onChange={event => changeRole(account, event.target.value)}>
+                    <option value="owner">Owner</option><option value="admin">Studio Admin</option><option value="worker">Worker</option><option value="customer">Art Owner</option>
                   </select>
                 </td>
                 <td><span className={`cloud-account-status is-${account.status}`}>{account.status}</span></td>
@@ -360,9 +444,9 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const [changingPassword, setChangingPassword] = useState(false);
   const [accountPending, setAccountPending] = useState(false);
   const authenticated = library.session.status === 'authenticated';
-  const sessionBoundary = `${library.session.status}:${library.session.username || library.session.email || ''}:${library.session.role || ''}:${library.session.mustChangePassword ? 'forced' : 'ready'}`;
-  const nativeOwner = authenticated && library.session.role === 'owner' && Boolean(library.session.username);
-  const roleLabel = useMemo(() => library.session.role === 'customer' ? 'Art Owner' : library.session.role ? `${library.session.role[0].toUpperCase()}${library.session.role.slice(1)}` : '', [library.session.role]);
+  const sessionBoundary = `${library.session.status}:${library.session.username || library.session.email || ''}:${accountRole(library.session) || ''}:${library.session.mustChangePassword ? 'forced' : 'ready'}`;
+  const nativeOwner = authenticated && library.session.role === 'owner' && Boolean(library.session.username) && !library.session.mustChangePassword;
+  const roleLabel = studioRoleLabel(library.session);
 
   useEffect(() => {
     setLogin({ username: '', password: '' });

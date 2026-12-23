@@ -641,6 +641,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     return {
       epoch: authEpochRef.current,
       principal: authenticatedPrincipal(current),
+      // A promotion changes live permissions, not ownership of saved drafts.
+      studioAdmin: current.studioAdmin === true,
     };
   }, []);
 
@@ -649,6 +651,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       && mountedRef.current
       && token.epoch === authEpochRef.current
       && sessionRef.current.status === 'authenticated'
+      && token.studioAdmin === (sessionRef.current.studioAdmin === true)
       && token.principal === authenticatedPrincipal(sessionRef.current),
   ), []);
 
@@ -1419,7 +1422,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       checking = true;
       try {
         const current = await client.getAccountSession();
-        if (!stopped && authenticatedSessionIsCurrent(auth) && authenticatedPrincipal(current) !== auth.principal) {
+        if (!stopped && authenticatedSessionIsCurrent(auth)
+          && (authenticatedPrincipal(current) !== auth.principal || (current.studioAdmin === true) !== auth.studioAdmin)) {
           pauseChangedAccount(session.username);
         }
       } catch (error) {
@@ -2627,6 +2631,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   const artworkState = useArtworks({ client, session, run: accountAction });
   const listAccounts = useCallback(() => accountAction(() => client.listAccounts()), [accountAction, client]);
+  const listAccessRequests = useCallback(() => accountAction(() => client.listAccessRequests()), [accountAction, client]);
+  const decideAccessRequest = useCallback((id, decision) => accountAction(() => client.decideAccessRequest(id, decision)), [accountAction, client]);
   const createAccount = useCallback(input => accountAction(() => client.createAccount(input)), [accountAction, client]);
   const resetAccountPassword = useCallback((id, password) => accountAction(() => client.resetAccountPassword(id, password)), [accountAction, client]);
   const setAccountStatus = useCallback((id, status) => accountAction(() => client.setAccountStatus(id, status)), [accountAction, client]);
@@ -2635,15 +2641,20 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const assignProject = useCallback((id, projectId) => accountAction(() => client.assignProject(id, projectId)), [accountAction, client]);
   const unassignProject = useCallback((id, projectId) => accountAction(() => client.unassignProject(id, projectId)), [accountAction, client]);
   const listProjectDrafts = useCallback(async project => {
-    const result = await accountAction(async () => {
-      const [drafts, accounts] = await Promise.all([
-        client.listProjectDrafts(project.id),
-        client.listAccounts(),
-      ]);
+    return accountAction(async () => {
+      const drafts = await client.listProjectDrafts(project.id);
+      // A Studio Admin can review projects without reading the account directory.
+      // Older deployments do not include reviewer labels with their drafts.
+      const missingNames = drafts.some(draft => !draft.customerDisplayName);
+      const accounts = missingNames && sessionRef.current.role === 'owner' ? await client.listAccounts() : [];
       const byId = new Map(accounts.map(account => [account.id, account]));
-      return drafts.map(draft => ({ ...draft, customer: byId.get(draft.draftOwnerAccountId) || null }));
+      return drafts.map(draft => ({
+        ...draft,
+        customer: draft.customerDisplayName
+          ? { displayName: draft.customerDisplayName }
+          : byId.get(draft.draftOwnerAccountId) || null,
+      }));
     });
-    return result;
   }, [accountAction, client]);
   const promoteDraft = useCallback(async (official, draft) => {
     const result = await accountAction(() => client.promoteDraft(draft.id, {
@@ -2745,6 +2756,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     bootstrapOwner,
     changePassword,
     listAccounts,
+    listAccessRequests,
+    decideAccessRequest,
     createAccount,
     resetAccountPassword,
     setAccountStatus,
@@ -2785,7 +2798,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   }), [
     accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
-    exportMaster, exportProject, importProject, listAccounts, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
+    exportMaster, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
     differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,

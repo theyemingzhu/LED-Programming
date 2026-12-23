@@ -1,3 +1,4 @@
+import { canManageStudio } from '../../../../src/lib/studioAccess.js';
 import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { projectSummary, readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createLibraryBackup } from './backup.js';
@@ -168,6 +169,18 @@ export function createMemoryLibraryStore(seed = {}) {
     }
   }
 
+  function requireStudioManager(identity) {
+    if (!canManageStudio(identity)) {
+      throw new LibraryStoreError('forbidden', 'Only an Owner or Studio Admin may perform this operation.', 403);
+    }
+  }
+
+  function protectAccess(actor, protectedRecord) {
+    if (actor.role !== 'owner' && protectedRecord) {
+      throw new LibraryStoreError('owner_access_required', 'Only an Owner may change access.', 403);
+    }
+  }
+
   function requireOwner(identity, { native = false } = {}) {
     if (role(identity) !== 'owner' || (native && typeof identity?.accountId !== 'string')) {
       throw new LibraryStoreError('forbidden', 'Only a native owner may perform this operation.', 403);
@@ -187,14 +200,14 @@ export function createMemoryLibraryStore(seed = {}) {
       if (role(identity) === 'owner' || role(identity) === 'worker') return record;
       throw new LibraryStoreError('not_found', 'The requested project was not found.', 404);
     }
-    if (role(identity) === 'owner' && (capability === 'read' || capability === 'history' || capability === 'delete')) {
+    if (canManageStudio(identity) && (capability === 'read' || capability === 'history' || capability === 'delete')) {
       return record;
     }
     if (customerCanRead(record, identity)
       && (capability === 'read' || capability === 'history' || capability === 'update')) {
       return record;
     }
-    if (role(identity) === 'owner' || customerCanRead(record, identity)) {
+    if (canManageStudio(identity) || customerCanRead(record, identity)) {
       throw new LibraryStoreError('forbidden', 'This project operation is not allowed.', 403);
     }
     throw new LibraryStoreError('not_found', 'The requested project was not found.', 404);
@@ -382,10 +395,13 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function deleteProject({ id, baseRevision, actor, idempotencyKey }) {
-    requireOwner(actor);
+    requireStudioManager(actor);
     requireUnusedKey(idempotencyKey);
     const record = requireVisibleProject(id, actor, 'delete');
     requireHead(record, baseRevision);
+    protectAccess(actor, record.draftOfProjectId
+      || [...projects.values()].some(draft => draft.draftOfProjectId === id)
+      || [...shares.values()].some(share => share.projectId === id && !share.revokedAt && share.expiresAt > timestamp()));
     if ([...artworks.values()].some(artwork => artwork.projectId === id)) {
       throw new LibraryStoreError('project_in_use', 'An artwork still uses this project.', 409);
     }
@@ -698,7 +714,7 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function listProjectDrafts({ officialId, identity }) {
-    requireOwner(identity);
+    requireStudioManager(identity);
     const official = requireProject(officialId);
     if (official.draftOfProjectId) {
       throw new LibraryStoreError('not_found', 'The requested project was not found.', 404);
@@ -719,7 +735,7 @@ export function createMemoryLibraryStore(seed = {}) {
     actor,
     idempotencyKey,
   }) {
-    requireOwner(actor);
+    requireStudioManager(actor);
     requireUnusedKey(idempotencyKey);
     const draft = requireProject(draftId);
     if (!draft.draftOfProjectId) {
@@ -1023,7 +1039,7 @@ export function createMemoryLibraryStore(seed = {}) {
 
   async function updatePlace({ id, place, actor, idempotencyKey }) {
     const record = visiblePlace(id, actor);
-    requireOwner(actor);
+    requireStudioManager(actor);
     requireUnusedKey(idempotencyKey);
     record.name = place.name;
     record.updatedAt = timestamp();
@@ -1033,11 +1049,12 @@ export function createMemoryLibraryStore(seed = {}) {
 
   async function deletePlace({ id, actor, idempotencyKey }) {
     visiblePlace(id, actor);
-    requireOwner(actor);
+    requireStudioManager(actor);
     requireUnusedKey(idempotencyKey);
     if ([...artworks.values()].some(artwork => artwork.placeId === id)) {
       throw storeError('place_not_empty', 'This place still holds artworks.', 409);
     }
+    protectAccess(actor, [...artworkGrants.values()].some(grant => grant.placeId === id));
     for (const [grantId, grant] of [...artworkGrants]) {
       if (grant.placeId === id) artworkGrants.delete(grantId);
     }
@@ -1091,7 +1108,7 @@ export function createMemoryLibraryStore(seed = {}) {
 
   async function updateArtwork({ id, changes, actor, idempotencyKey }) {
     const record = visibleArtwork(id, actor);
-    requireOwner(actor);
+    requireStudioManager(actor);
     requireUnusedKey(idempotencyKey);
     const next = {
       name: changes.name ?? record.name,
@@ -1102,6 +1119,9 @@ export function createMemoryLibraryStore(seed = {}) {
       registryCode: changes.registryCode === undefined ? record.registryCode ?? null : changes.registryCode,
       plugNote: changes.plugNote === undefined ? record.plugNote ?? null : changes.plugNote,
     };
+    protectAccess(actor, next.registryCode !== (record.registryCode ?? null)
+      || (next.placeId !== record.placeId && [...artworkGrants.values()].some(grant =>
+        grant.placeId === record.placeId || grant.placeId === next.placeId)));
     if (next.placeId !== record.placeId && !places.has(next.placeId)) throw notFound();
     if (next.projectId !== record.projectId) requireOfficialProject(next.projectId);
     if (next.cardId !== record.cardId) requireCardFree(next.cardId, id);
@@ -1126,9 +1146,11 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function deleteArtwork({ id, actor, idempotencyKey }) {
-    visibleArtwork(id, actor);
-    requireOwner(actor);
+    const artwork = visibleArtwork(id, actor);
+    requireStudioManager(actor);
     requireUnusedKey(idempotencyKey);
+    protectAccess(actor, artwork.registryCode || [...artworkGrants.values()].some(grant => grantCovers(grant, artwork))
+      || [...artworkLinks.values()].some(link => link.artworkId === id && !link.revokedAt));
     for (const [grantId, grant] of [...artworkGrants]) {
       if (grant.artworkId === id) artworkGrants.delete(grantId);
     }
@@ -1210,7 +1232,7 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function removeOwnCheck({ id, identity }) {
-    requireOwner(identity);
+    requireStudioManager(identity);
     ownChecks.delete(id);
     for (const results of artworkChecks.values()) results.delete(id);
     return { deleted: true };

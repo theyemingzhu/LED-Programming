@@ -12,6 +12,7 @@ import {
   sendableVersion,
 } from './artworkSend.js';
 import { migrateProject } from './projectModel.js';
+import { canManageStudio } from './studioAccess.js';
 
 const CARD = 'lw-b0fe81f61b44';
 const artwork = (extra = {}) => ({
@@ -47,10 +48,17 @@ test('nothing is sent when the open project or the card is not the artwork', () 
   assert.equal(planArtworkSend({ artwork: null, openRemoteProjectId: 'proj-1', writtenCardId: CARD, role: 'owner' }).kind, 'none');
 });
 
-test('an artwork with no card takes the saved card, for the owner only', () => {
+test('an artwork with no card can take the saved card for an Owner or Studio Admin', () => {
   const bare = artwork({ cardId: null });
   assert.deepEqual(planArtworkSend({ artwork: bare, openRemoteProjectId: 'proj-1', writtenCardId: CARD, role: 'owner' }), { kind: 'send', setCardId: true });
   assert.equal(planArtworkSend({ artwork: bare, openRemoteProjectId: 'proj-1', writtenCardId: CARD, role: 'worker' }).kind, 'none');
+  const staff = { username: 'manager', role: 'worker', studioAdmin: true };
+  assert.deepEqual(planArtworkSend({
+    artwork: bare, openRemoteProjectId: 'proj-1', writtenCardId: CARD, role: staff.role, canManage: canManageStudio(staff),
+  }), { kind: 'send', setCardId: true });
+  assert.equal(canManageStudio({ ...staff, username: null }), false);
+  assert.equal(canManageStudio({ ...staff, role: 'customer' }), false);
+  assert.equal(canManageStudio({ ...staff, studioAdmin: 1 }), false);
 });
 
 test('a customer loading a version only reports it installed', () => {

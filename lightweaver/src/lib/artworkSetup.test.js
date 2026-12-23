@@ -41,10 +41,12 @@ test('artworks with no card are listed by place and position, prefixed by place'
   assert.deepEqual(artworksWithoutCard(artworks, places).map(item => item.label), ['Austin: Lotus', 'Austin: Tree', 'Berlin: Moss']);
 });
 
-test('the attach offer is for an owner on a card no artwork holds, with a free artwork', () => {
+test('the attach offer is for managers on a card no artwork holds, with a free artwork', () => {
   const offer = attachOffer({ role: 'owner', connectedCardId: 'lw-b0fe81f61b44', artworks, places });
   assert.equal(offer.cardId, 'lw-b0fe81f61b44');
   assert.equal(offer.options.length, 3);
+  assert.deepEqual(attachOffer({ canManage: true, connectedCardId: offer.cardId, artworks, places }), offer);
+  assert.equal(attachOffer({ role: 'worker', connectedCardId: offer.cardId, artworks, places }), null);
   assert.equal(attachOffer({ role: 'customer', connectedCardId: 'lw-b0fe81f61b44', artworks, places }), null);
   assert.equal(attachOffer({ role: 'owner', connectedCardId: '', artworks, places }), null);
   assert.equal(attachOffer({ role: 'owner', connectedCardId: 'lw-0123456789ab', artworks, places }), null);

@@ -1450,7 +1450,7 @@ test('customers cannot discover official or other customer projects and cannot u
   }
 });
 
-test('only owners review customer drafts and promotion appends conflict-safe official history', async () => {
+test('owners review customer drafts and promotion appends conflict-safe official history', async () => {
   const store = createMemoryLibraryStore();
   const { accountStore, accounts, identities } = await createNativeLibraryFixture();
   const official = await call(store, {

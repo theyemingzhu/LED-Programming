@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import { studioRoleLabel } from '../../lib/studioAccess.js';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
 import './saved-studio-accounts.css';
-
-const roles = { owner: 'Owner', worker: 'Worker', customer: 'Art Owner' };
 
 function failure(error) {
   if (error?.code === 'unsafe_to_switch') return error.message;
@@ -90,7 +89,7 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
                   onClick={() => change(() => savedAccounts.activate(account.username))}>
                   <span className="saved-account-name">
                     <strong>{name}</strong>
-                    <span>{roles[account.role]}{ambiguous && ' · @' + account.username}</span>
+                    <span>{studioRoleLabel(account)}{ambiguous && ' · @' + account.username}</span>
                   </span>
                   <span className="saved-account-action" aria-hidden="true">Switch</span>
                 </button>

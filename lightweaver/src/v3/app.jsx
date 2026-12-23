@@ -3478,12 +3478,20 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     { kind: 'error', persistent: true, review: true },
   ), [showWorkspaceEvent]);
   const onOnlineProjectOpened = useCallback(result => {
-    closeHomeInPlace();
+    // Opening an assigned draft is an editing action. Do not drop the buyer
+    // into first-time hardware setup or interrupt an explicit card task.
+    const current = routeStore.read();
+    const params = new URLSearchParams(current.slice(1));
+    const editDraft = result?.project?.draftOfProjectId && cloudLibraryRef.current?.session?.role === 'customer'
+      && view === 'card' && ['overview', 'setup'].includes(cardRouteFromHash(current).section)
+      && homePageFromHash(current) && !params.has('task') && !params.has('next') && !params.has('intent');
+    if (editDraft) routeStore.replace('#screen=layout');
+    else closeHomeInPlace();
     setGoogleOutcome(null);
     if (result?.project?.missingRecordingNotice) {
       showWorkspaceEvent(result.project.missingRecordingNotice, { kind: 'info', persistent: true });
     }
-  }, [closeHomeInPlace, showWorkspaceEvent]);
+  }, [closeHomeInPlace, routeStore, showWorkspaceEvent, view]);
   // One way to open any project Home lists, wherever it lives.
   const openHomeItem = useCallback(async (item, { inline = false } = {}) => {
     try {

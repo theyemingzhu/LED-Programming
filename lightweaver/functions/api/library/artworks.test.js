@@ -107,7 +107,30 @@ async function withArtwork(ctx, { cardId = CARD_A, name = 'Hall' } = {}) {
   return { place, artwork };
 }
 
-test('places: owners and workers add; only owners rename and delete; a customer gets 403 and the list is sorted', async () => {
+test('Studio Admin manages unshared work and cannot change plate ownership or remove a grant indirectly', async () => {
+  const ctx = await setup();
+  const { owner, worker } = ctx.who;
+  const { artwork, place } = await withArtwork(ctx);
+  const admin = { ...worker, studioAdmin: true };
+  const path = '/artworks/' + artwork.id;
+  const { place: second } = (await ctx.call(owner, 'POST', '/places', { name: 'Private' })).body;
+  assert.equal((await ctx.call(admin, 'PUT', path, { name: 'Renamed' })).status, 200);
+  assert.equal((await ctx.call(admin, 'PUT', path, { registryCode: 'AR-ABCDEFGH' })).status, 403);
+  assert.equal((await ctx.call(owner, 'PUT', path, { registryCode: 'AR-ABCDEFGH' })).status, 200);
+  assert.equal((await ctx.call(admin, 'PUT', path, { registryCode: null })).status, 403);
+  assert.equal((await ctx.call(admin, 'DELETE', path)).status, 403);
+  assert.equal((await ctx.call(owner, 'PUT', path, { registryCode: null })).status, 200);
+  const grants = '/accounts/' + ctx.accounts.keeper.id + '/artwork-access';
+  const grant = (await ctx.call(owner, 'POST', grants, { placeId: second.id })).body.grant;
+  assert.equal((await ctx.call(admin, 'PUT', path, { placeId: second.id })).status, 403);
+  assert.equal((await ctx.call(admin, 'DELETE', '/places/' + second.id)).status, 403);
+  assert.equal((await ctx.call(owner, 'DELETE', grants + '/' + grant.id)).status, 200);
+  assert.equal((await ctx.call(admin, 'PUT', path, { placeId: second.id })).status, 200);
+  assert.equal((await ctx.call(admin, 'DELETE', '/places/' + place.id)).status, 200);
+  assert.equal((await ctx.call(admin, 'DELETE', path)).status, 200);
+});
+
+test('places: owners and workers add, ordinary workers cannot rename or delete, customers get 403 and the list is sorted', async () => {
   const ctx = await setup();
   for (const identity of [ctx.who.owner, ctx.who.accessOwner]) {
     const made = await ctx.call(identity, 'POST', '/places', { name: 'Zurich' });
