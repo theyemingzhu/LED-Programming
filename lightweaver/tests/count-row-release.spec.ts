@@ -1,25 +1,10 @@
-// Card Home's facts: always on screen, each with one door to its editor.
-// The power limit is the one fact whose row used to read a path nothing
-// writes (power.maxMilliamps) and whose only editor lived in Layout → Wire;
-// this proves the row reads led.maxMilliamps and that the Hardware fold now
-// carries the editor that writes it.
+// A failed count save must leave the installed project safe and the edit usable.
 import { test, expect, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION, type CardStateSpec } from './harness/cardStates';
-import { BENCH_PROJECT_ID } from '../src/lib/benchConfig.js';
-import { fileURLToPath } from 'node:url';
-import { createBenchDiscoveryCard } from './harness/benchDiscoveryCard';
-const PROJECT = fileURLToPath(new URL('./fixtures/real-card-bench-2026-11-21/nov19-restore.lw.json', import.meta.url));
-async function linkConnected(page: Page) {
-  return page.evaluate(async () => {
-    const { getSharedCardLink } = await import('/src/lib/cardLink.js');
-    return /^connected-/.test(String(getSharedCardLink().getState()?.state || ''));
-  });
-}
 
 const SECTIONS = [11, 5, 10, 10, 5];
 async function seedCardAndDraft(page: Page, spec: CardStateSpec, led: Record<string, unknown>, sections: number[] | null = null) {
-  let at = 0;
   const card = sections
     ? createCardSimulator(spec, { initialOutputs: [{ id: 'out1', pin: spec.pin, pixels: spec.pixels, segments: sections.map((count, i) => ({ id: `run-strip-${i + 1}`, count, direction: 'forward' })) }] })
     : createCardSimulator(spec);
@@ -79,32 +64,51 @@ test('a count the card refuses for room leaves the count row usable and names th
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
   await page.getByRole('button', { name: 'Open installed project' }).click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-lifecycle-state', 'ready');
   const before = card.state.pixels;
-  card.refuse('/api/wiring/candidate', { status: 400, body: REFUSAL, times: 20 });
-  await page.evaluate(() => { window.location.hash = '#screen=card&section=overview'; });
+  // Save to card now sends the complete project, including the new wiring,
+  // through config. Refuse both paths so neither can bypass the failed save.
+  for (const path of ['/api/config', '/api/wiring/candidate']) {
+    card.refuse(path, { status: 400, body: REFUSAL, times: 20 });
+  }
   const stepper = page.getByTestId('fact-lights-stepper');
   await expect(stepper).toBeVisible({ timeout: 30000 });
   await stepper.getByLabel('Light count').fill(String(before + 1));
+  await expect(stepper.getByTestId('fact-lights-set')).toHaveText('Save to card');
   await stepper.getByTestId('fact-lights-set').click();
   // The row answers: it is released and says why the count did not land.
   await expect(stepper.getByText(/Setting…|Saving…/), 'the row is released').toHaveCount(0, { timeout: 20000 });
-  await expect(page.getByText(/more than one run|wiring change|no room/i).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/no room/i).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Confirmed revision|candidate storage failed/i)).toHaveCount(0);
+  await expect(page.getByTestId('card-install-clear-temporary')).toHaveCount(0);
+  await expect(page.getByTestId('card-project-link-line')).toContainText('latest changes');
+  await expect(page.getByTestId('card-project-link-primary')).toHaveCount(0);
+  await expect(page.getByTestId('setup-overwrite-card')).toHaveCount(0);
+  await expect(page.getByTestId('setup-start-from-card')).toHaveCount(0);
+  await expect(page.getByTestId('setup-open-patterns')).toContainText('Back to Layout');
+  await expect(page.getByTestId('setup-open-layout')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('kept-count.png') });
+  const writes = () => card.requests.filter(r => r.method === 'POST').map(r => r.path);
+  expect(writes()).toEqual(['/api/config']);
   expect(card.state.pixels, 'the card kept its count').toBe(before);
 
-  // Back on Card Home the row is usable again and a second press is answered.
-  await page.evaluate(() => { window.location.hash = '#screen=card&section=overview'; });
+  // The refusal leaves Card settings open with the current Studio count.
   await expect(stepper).toBeVisible({ timeout: 20000 });
   const set = stepper.getByTestId('fact-lights-set');
   await expect(stepper.getByText(/Setting…|Saving…/), 'the row is released').toHaveCount(0, { timeout: 20000 });
   await expect(stepper.getByLabel('Light count')).toBeEnabled();
+  await expect(stepper.getByLabel('Light count')).toHaveValue(String(before + 1));
   await stepper.getByLabel('Light count').fill(String(before + 2));
-  if (await set.isEnabled()) {
-    await set.click();
-    await page.evaluate(() => { window.location.hash = '#screen=card&section=overview'; });
-    await expect(page.getByTestId('fact-lights-stepper').getByText(/Setting…|Saving…/)).toHaveCount(0, { timeout: 45000 });
-  }
+  await expect(set).toHaveText('Apply in Studio');
+  await set.click();
+  await expect(page.getByRole('spinbutton', { name: 'Total LEDs', exact: true })).toHaveValue(String(before + 2));
+  await page.getByRole('button', { name: 'Card', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Card settings', exact: true })).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('fact-lights-stepper').getByText(/Setting…|Saving…/)).toHaveCount(0, { timeout: 30000 });
   await expect(page.getByTestId('fact-lights-stepper').getByLabel('Light count')).toBeEnabled();
+  await expect(stepper.getByLabel('Light count')).toHaveValue(String(before + 2));
+  expect(card.state.pixels).toBe(before);
+  expect(writes()).toEqual(['/api/config']);
 });

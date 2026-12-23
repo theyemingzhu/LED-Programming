@@ -199,13 +199,20 @@ function bridgeRequest(type, payload, requestOptions, options = {}) {
   return requestImpl(type, payload, requestOptions);
 }
 
+function refusalReason(text) {
+  try { return String(JSON.parse(text)?.error || ''); } catch { return ''; }
+}
+
 // What an owner reads when the card answers a project save with a refusal.
 // The card's raw reply ("card returned 400: {"ok":false,"error":"nvs write
 // failed; …"}") was shown as-is; seen on a real card 2026-11-19. The raw text
 // stays on error.detail for the connection log.
 export function cardConfigRefusalMessage(status, text = '') {
-  let said = '';
-  try { said = String(JSON.parse(text)?.error || ''); } catch { said = ''; }
+  const said = refusalReason(text);
+  // A full project save can stage wiring inside /api/config, too.
+  if (/candidate storage failed/i.test(said || text)) {
+    return 'The card has no room for this wiring change. It kept the previous setup. Save your project in Studio before trying a smaller version.';
+  }
   if (/nvs write failed|too large for card storage|exceed storage limit/i.test(said || text)) {
     return 'The card has no room to store this project, so it kept the one it already had. Remove a look from the timeline, then save again.';
   }
@@ -345,7 +352,8 @@ async function postConfigToHostOnce(host, runtimePackage, options = {}) {
     if (!r.ok) {
       const text = await r.text().catch(() => '');
       const refused = r.status >= 400 && r.status < 500 && r.status !== 423;
-      const error = new CardPushError('http', refused ? cardConfigRefusalMessage(r.status, text) : cardConfigServerErrorMessage(r.status), null, r.status);
+      const reason = refused && /candidate storage failed/i.test(refusalReason(text) || text) ? 'card-storage-full' : 'http';
+      const error = new CardPushError(reason, refused ? cardConfigRefusalMessage(r.status, text) : cardConfigServerErrorMessage(r.status), null, r.status);
       error.detail = `card returned ${r.status}: ${text || 'no body'}`;
       // A received client-error response is a refusal, not a lost save reply.
       // Server errors stay ambiguous: persistence may already have occurred.

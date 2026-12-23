@@ -16,6 +16,15 @@ test('a full card is explained in words an owner can act on, with no raw reply',
   assert.match(cardConfigRefusalMessage(400, '{"ok":false,"error":"config too large for card storage (4100 bytes, max 3968)"}'), /no room to store/);
 });
 
+test('a wiring refusal during a full save explains what stayed on the card', () => {
+  for (const reply of ['candidate storage failed', '{"ok":false,"error":"candidate storage failed"}']) {
+    const message = cardConfigRefusalMessage(400, reply);
+    assert.match(message, /no room for this wiring change/);
+    assert.match(message, /kept the previous setup/);
+    assert.doesNotMatch(message, /candidate|\{|erase|clear/i);
+  }
+});
+
 test('any other refusal quotes what the card said, never the raw envelope', () => {
   assert.equal(
     cardConfigRefusalMessage(400, '{"ok":false,"error":"output pin 99 is not available"}'),

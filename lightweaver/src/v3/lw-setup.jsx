@@ -1337,6 +1337,10 @@ export function SetupScreen({
   const reviewingInstall = setupTask === 'install-project' && !installIntentOpen && installDoor
     && session.capabilities.installedControl && journey.currentPhaseId === 'verify'
     && !testing && !wiringTestActive && !hasResumableCommissioning(commissioningFlow);
+  // A known edit (for example a refused count save) already has a comparison.
+  // Do not also ask the worker to import or replace the same project.
+  const knownEdit = cardSavePending && installedProjectOpen && exactTransport && !provisionalSetup
+    && !openingInstalled && !offerSavedProject;
   const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview && !chooseSavedProject && !reviewingInstall;
   const setupPhases = testing
     ? journey.phases.filter(phase => phase.id === 'verify').map(phase => ({ ...phase, status: 'current' }))
@@ -1456,7 +1460,8 @@ export function SetupScreen({
           and the Review checks button said these things a second time. */}
       {(() => {
         const cardReady = matchesOpenProject && !provisionalSetup && exactTransport && !wiringTestActive && !installIntentOpen;
-        const installedText = installRelationship(session, resolution, installationMatch, currentProject?.id, provisionalSetup, identityLifecycle.exactProject);
+        const installedText = knownEdit ? '' : installRelationship(session, resolution, installationMatch, currentProject?.id, provisionalSetup, identityLifecycle.exactProject);
+        const returnsToLayout = journey.setupComplete && new URLSearchParams(returnDestination.hash.slice(1)).get('screen') === 'layout';
         const shownOutputs = offlineReview ? offlineOutputs : installedHome ? displaySession.installation.outputs || [] : null;
         const shownEvidence = shownOutputs ? {
           outputs: shownOutputs,
@@ -1574,7 +1579,7 @@ export function SetupScreen({
                     dark the lights-off notice's Recover lights owns the page. */}
                 <button
                   type="button"
-                  className={journey.setupComplete && !journey.blackout ? 'btn primary' : 'btn'}
+                  className={journey.setupComplete && !journey.blackout && !knownEdit ? 'btn primary' : 'btn'}
                   data-testid="setup-open-patterns"
                   disabled={!exactTransport}
                   onClick={openPatterns}
@@ -1582,7 +1587,7 @@ export function SetupScreen({
                   {journey.setupComplete ? returnDestination.label : 'Patterns'}
                   {!journey.setupComplete && <small className="lw-door-tag">preview</small>}
                 </button>
-                <button type="button" className="lw-icon-btn" data-testid="setup-open-layout" aria-label="Open Layout" title="Open Layout" onClick={() => go('#screen=layout&mode=draw')}><IconLayout /></button>
+                {!returnsToLayout && <button type="button" className="lw-icon-btn" data-testid="setup-open-layout" aria-label="Open Layout" title="Open Layout" onClick={() => go('#screen=layout&mode=draw')}><IconLayout /></button>}
                 </>)}
                 {!installedHome && (sceneDraftReview ? <div>
                   <p data-testid="card-save-summary">Save the edited scene source and its playback together. Existing card checks run before saving; playback can change.</p>
@@ -1646,7 +1651,7 @@ export function SetupScreen({
               </span>
             </div>
             {startActions}
-            {!openingInstalled && !offerSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
+            {!openingInstalled && !offerSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} reviewingSave={Boolean(installAction || reviewingInstall || sceneDraftReview)} />}
             <CheckForNewVersion />
             {chooseSavedProject ? (
               <div className="lw-saved-choice">
@@ -1711,7 +1716,7 @@ export function SetupScreen({
         {/* The connect phase renders these same two actions when its active
             task IS the unresolved card project, so the banner stands down
             rather than showing a second copy of them. */}
-        {!installedHome && !sceneDraftReview && resolution.kind === 'none' && !installationMatch && cardState.read && cardState.status?.projectId && journey.taskId !== 'load-matching-project' && (
+        {!knownEdit && !installedHome && !sceneDraftReview && resolution.kind === 'none' && !installationMatch && cardState.read && cardState.status?.projectId && journey.taskId !== 'load-matching-project' && (
           <section className="card-support-panel lw-setup-banner">
             <h2>Resolve this card&rsquo;s project</h2>
             <div className="lw-setup-banner-actions">

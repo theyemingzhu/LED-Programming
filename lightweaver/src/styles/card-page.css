@@ -182,7 +182,7 @@
   margin-block: 0 var(--space-1);
 }
 .card-workspace-screen .lw-mod-status .lw-project-status button {
-  min-height: 36px;
+  min-height: var(--control-h);
   max-width: 100%;
   cursor: pointer;
 }
@@ -209,7 +209,7 @@
 }
 @media (max-width: 640px), (pointer: coarse) {
   .card-workspace-screen .lw-mod-status .lw-project-status button,
-  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-task .btn { min-height: 44px; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-task .btn { min-height: var(--control-h-touch); }
 }
 
 @media (min-width: 901px) {
