@@ -139,6 +139,36 @@ test('cancelling Google before entering Studio leaves welcome and its retry with
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /^lw_(autosave_v3|project_lifecycle_v1)/.test(key)))).toEqual([]);
 });
 
+test('opening Give access during an edit keeps the other tab’s newer drawing on reload', async ({ page, context }) => {
+  await page.clock.install();
+  await strangerAt(page, '#screen=layout');
+  const name = page.getByTestId('project-name-edit');
+  await expect(name).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.pauseAt(new Date(Date.now() + 12_000));
+  const copies = () => page.evaluate(() => ['lw_autosave_v3', 'lw_autosave_v3_backup'].map(
+    key => JSON.parse(localStorage.getItem(key) || 'null')?.name,
+  ));
+  const title = 'New lantern in the editor';
+  await name.click();
+  await page.getByTestId('project-name-input').fill(title);
+  await page.getByTestId('project-name-input').press('Enter');
+  await expect(name).toHaveText(title);
+  await page.clock.runFor(220);
+  const account = await context.newPage();
+  await strangerAt(account, '#screen=layout&home=account&give=admin');
+  await expect(account.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  expect(await copies()).not.toContain(title);
+  await page.clock.runFor(350);
+  expect(await copies()).toEqual([title, title]);
+  // The unedited Account page started before the editor saved. Its own
+  // pending startup autosave must leave both newer recovery copies alone.
+  await page.clock.runFor(900);
+  expect(await copies()).toEqual([title, title]);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(name).toHaveText(title);
+});
+
 for (const from of ['welcome', 'editor']) {
   test('Google from an older ' + from + ' tab cannot overwrite another tab’s newer draft', async ({ page, context }) => {
     const editor = from === 'editor';

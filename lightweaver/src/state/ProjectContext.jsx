@@ -1314,7 +1314,11 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     // immediately erase the old primary and backup merely by being opened.
     if (deferAutosaveForSavedLibraryRestore(restoredFromLibraryRef.current, projectLifecycle)) return undefined;
     restoredFromLibraryRef.current = false;
-    saveTimerRef.current = setTimeout(flushProjectAutosave, 500);
+    // Opening Account or Card can race an edit in another tab. Until this
+    // tab actually edits or replaces the project, its delayed startup save
+    // may only refresh the two recovery copies it originally read.
+    const protectRecovery = projectLifecycle.generation === 0 && projectLifecycle.editedRevision === 0;
+    saveTimerRef.current = setTimeout(() => stageProjectAutosave({ protectRecovery }), 500);
     const savePendingRecovery = () => {
       const current = projectLifecycleRef.current;
       if (saveTimerRef.current === null || !hasUnsavedChanges(current)
@@ -1336,7 +1340,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     };
-  }, [autosaveEnabled, flushProjectAutosave, projectLifecycle, saveBrowserRecovery]);
+  }, [autosaveEnabled, stageProjectAutosave, projectLifecycle, saveBrowserRecovery]);
 
   const loadProject = useCallback((data) => {
     return applyProject(data);
