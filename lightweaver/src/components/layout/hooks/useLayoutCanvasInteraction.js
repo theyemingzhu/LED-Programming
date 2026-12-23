@@ -56,6 +56,7 @@ import { useIsolatedLayoutFrame } from './useIsolatedLayoutFrame.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { resolvedActiveGrouping } from '../../../lib/groupings.js';
 import { getSwatchTrial, subscribeSwatchTrial, withSwatchTrial } from '../../../lib/swatchTrial.js';
+import { PREVIEW_FRAME_MS } from '../../../lib/previewVisuals.js';
 import { layoutFrameInputs, layoutFrameStrips, layoutPerStripPalettes, layoutPreviewSegments, layoutRenderSegments } from '../../../lib/layoutFrameInputs.js';
 import { useGroupings } from './useGroupings.js';
 
@@ -195,7 +196,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     const tick = now => {
       // Resume where the pause left off rather than jumping ahead.
       if (origin === null) origin = now / 1000 - resumeAt;
-      if (now - previous >= 33) {
+      if (now - previous >= PREVIEW_FRAME_MS) {
         setPreviewTime(now / 1000 - origin);
         previous = now;
       }

@@ -1,3 +1,7 @@
+// About 30 pictures a second. Kept under two 60 Hz screen frames (33.3 ms), because their
+// spacing wobbles by a millisecond and a missed one makes the motion stutter.
+export const PREVIEW_FRAME_MS = 29;
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export function createProjectPreviewStrip({ compiledWiring = null, strips = [], hidden = {} } = {}) {
@@ -26,6 +30,18 @@ export function ledRgb(led = {}) {
 export function ledIntensity(led = {}) {
   const { r, g, b } = ledRgb(led);
   return clamp(Math.max(r, g, b) / 255, 0, 1);
+}
+
+// One LED's light as its own colour at full strength plus how strong it is (0..1).
+// Painted at that opacity it fades to nothing, so an LED passing through dark never
+// pops in, pops out or changes colour. `null` when the frame does not hold this LED.
+export function ledLight(led) {
+  if (!led) return null;
+  const { r, g, b } = ledRgb(led);
+  const peak = Math.max(r, g, b);
+  if (!peak) return { color: 'black', level: 0 };
+  const full = channel => Math.round(channel * 255 / peak);
+  return { color: `rgb(${full(r)} ${full(g)} ${full(b)})`, level: peak / 255 };
 }
 
 export function restingLedAlpha(led = {}, { selected = false } = {}) {
