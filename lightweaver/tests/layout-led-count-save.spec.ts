@@ -105,11 +105,14 @@ async function dispatchCardLink(page: any, events: Record<string, unknown>[]) {
 
 async function mockCard(page: any, card: { pixels: number; maxPixels?: number; configPosts: any[]; wiringPosts: any[]; projectRevision?: number; projectFingerprint?: string }) {
   await page.unroute('http://lightweaver.local/**').catch(() => {});
+  // A restart gives the card a new boot id, as on real firmware.
+  let restarts = 0;
   await page.route('http://lightweaver.local/**', async route => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     const posted = card.configPosts.at(-1);
     const status = readyStatus(card.pixels, {
+      ...(restarts ? { bootId: `boot-led-count-${restarts}` } : {}),
       ...(card.maxPixels ? { limits: { pixels: card.maxPixels } } : {}),
       projectRevision: posted?.projectRevision ?? card.projectRevision ?? 0,
       projectFingerprint: posted?.projectFingerprint ?? card.projectFingerprint ?? FINGERPRINT,
@@ -132,6 +135,7 @@ async function mockCard(page: any, card: { pixels: number; maxPixels?: number; c
       return;
     }
     if (pathname === '/api/reboot') {
+      restarts += 1;
       await route.fulfill({ json: { ok: true } });
       return;
     }
@@ -254,8 +258,11 @@ test('a typed count honors the card limit and saves a longer strip without rewir
   const footer = page.getByTestId('card-link-status');
   await count.fill(String(NEXT_COUNT + 1));
   await count.press('Enter');
-  await expect(footer).toHaveAccessibleName('Save to card');
-  await footer.click();
+  // Layout saves from the top bar, without leaving Layout; the chip says only the connection.
+  const save = page.getByTestId('layout-check-and-install');
+  await expect(save).toHaveText('Save to card');
+  await expect(footer).toHaveAccessibleName(/Connected/);
+  await save.click();
   await expect(page.getByTestId('led-count-save-error')).toContainText('The card supports up to 3500.');
   await expect(count).toHaveValue(String(NEXT_COUNT + 1));
   expect(card.configPosts).toHaveLength(0);
@@ -275,15 +282,14 @@ test('a typed count honors the card limit and saves a longer strip without rewir
   await page.waitForTimeout(1200);
   expect(card.configPosts).toHaveLength(0);
 
-  await expect(footer).toContainText('Save to card');
   await expect(footer).toHaveAttribute('data-lifecycle-state', 'length-mismatch');
-  await expect(footer).toHaveAttribute('data-needs-save', 'true');
-  await expect(footer).toHaveClass(/needs-save/);
-  await expect(footer).toHaveAccessibleName('Save to card');
+  await expect(footer).toHaveAttribute('data-needs-save', 'false');
+  await expect(save).toHaveAttribute('data-save-state', 'differs');
 
-  await footer.click();
+  await save.click();
   await expect.poll(() => card.configPosts.length).toBe(1);
-  await expect(footer).not.toBeDisabled();
+  await expect(save).not.toBeDisabled();
+  await expect(page).toHaveURL(/screen=layout/);
   const posted = card.configPosts[0];
   expect(posted.led?.pixels ?? posted.led?.outputs?.[0]?.pixels).toBe(NEXT_COUNT);
   expect(posted.led?.outputs?.[0]?.pin ?? posted.led?.outputs?.[0]?.gpio).toBe(16);
@@ -353,8 +359,7 @@ test('adding a Timeline Moment lights Save to card on the footer', async ({ page
   const footer = page.getByTestId('card-link-status');
   await expect(footer).toHaveAttribute('data-lifecycle-state', 'ready');
   await addMomentFromMenu(page, /^Plasma$/, { goto: false });
-  await expect(footer).toContainText('Save to card');
+  await expect(page.getByTestId('layout-check-and-install')).toHaveAttribute('data-save-state', 'differs');
   await expect(footer).toHaveAttribute('data-lifecycle-state', 'content-mismatch');
-  await expect(footer).toHaveAttribute('data-needs-save', 'true');
-  await expect(footer).toHaveClass(/needs-save/);
+  await expect(footer).toHaveAttribute('data-needs-save', 'false');
 });

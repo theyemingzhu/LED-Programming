@@ -1,6 +1,6 @@
 // Card Home and Layout saves against a card as slow as the real one: every
 // accepted save restarts it, and it is silent for about 14 s. Both end
-// "Installed on card", show they are working the whole time, and never say
+// with the piece on the card, show they are working the whole time, and never say
 // they failed. Plan: todo/plans/false-failures.md.
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -13,10 +13,10 @@ import {
 const REAL_RESTART_MS = 14000;
 // Success text counts: the owner is told how it ended, not left waiting.
 const WORKING = 'Restarting (the )?card|Checking card|Verifying|Sending|Saving|Loading';
-// The save's own success: its banner, or (Layout's install hands off) arriving
-// on Patterns with the card holding the project. Matched against
+// The save's own success: its banner, or Layout's Save saying "On the card".
+// Matched against
 // "<hash> <screen text>". Watching stops counting once either is shown.
-const DONE = 'Installed revision \\d+ on card|^#screen=pattern [\\s\\S]*Installed on card';
+const DONE = 'Installed revision \\d+ on card|^#screen=layout[\\s\\S]*On the card';
 const BUSY = '.la-card-push-banner.is-pending, [aria-busy="true"], .lw-notice-spinner';
 
 test.describe.configure({ timeout: 150000 });
@@ -54,7 +54,7 @@ async function bootRealCard(page: Page) {
   return { card, spec };
 }
 
-test('Layout: an LED-count save through a 14 s restart ends Installed on card, never failed', async ({ page }) => {
+test('Layout: an LED-count save through a 14 s restart ends On the card, never failed', async ({ page }) => {
   const { card, spec } = await bootRealCard(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const strip = page.locator('[data-strip-id]').first();
@@ -70,10 +70,11 @@ test('Layout: an LED-count save through a 14 s restart ends Installed on card, n
   await startFalseFailureWatch(page);
   await startWorkingWatch(page, BUSY, WORKING, DONE);
   const startedAt = Date.now();
-  await page.getByTestId('layout-check-and-install').click();
-  await expect(page.getByText(/Restarting (the )?card/).first()).toBeVisible({ timeout: 15000 });
-  await expect(page, 'verified install hands off to Patterns').toHaveURL(/#screen=pattern$/, { timeout: 60000 });
-  await expect(page.getByText('Installed on card', { exact: true })).toBeVisible({ timeout: 10000 });
+  const save = page.getByTestId('layout-check-and-install');
+  await save.click();
+  await expect(save).toHaveText('Saving…');
+  await expect(save, 'the save ends only once the card has been read back').toHaveText('On the card', { timeout: 60000 });
+  await expect(page, 'an edit saves without leaving Layout').toHaveURL(/#screen=layout$/);
   const tookMs = Date.now() - startedAt;
   const working = await stopWorkingWatch(page);
   expect(await falseFailures(page)).toEqual([]);

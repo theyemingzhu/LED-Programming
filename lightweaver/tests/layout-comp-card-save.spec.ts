@@ -319,7 +319,7 @@ test('taking the comp out in Layout, or deleting its arrangement, leaves no entr
   await expect.poll(async () => (await compEntries(page)).length).toBe(0);
 });
 
-test('adding a comp to an installed project turns the footer to Save to card at once', async ({ page }) => {
+test('adding a comp to an installed project turns Save to card green at once', async ({ page }) => {
   await blankCardAndWings(page);
   await openArrange(page);
   await page.getByTestId('layout-check-and-install').click();
@@ -333,5 +333,6 @@ test('adding a comp to an installed project turns the footer to Save to card at 
   await openArrange(page);
   await page.getByTestId('grouping-comp').click();
   await expect.poll(async () => (await compEntries(page)).length).toBe(1);
-  await expect(chip, 'the bench card once stayed on Connected for 25 s here').toHaveText('Save to card', { timeout: 3000 });
+  await expect(page.getByTestId('layout-check-and-install'), 'the bench card once stayed on Connected for 25 s here').toHaveAttribute('data-save-state', 'differs', { timeout: 3000 });
+  await expect(chip, 'the chip says only the connection on Layout').toContainText('Connected');
 });

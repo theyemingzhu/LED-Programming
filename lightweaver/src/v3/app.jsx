@@ -78,6 +78,8 @@ import {
   isCardTransportConnected,
   noteCardCheckHold,
   noteCardCheckRelease,
+  noteCardRestartPlanned,
+  noteCardRestartSettled,
   reportCardStatusEnvelope,
   reportDirectCardStatus,
   resumeCardLink,
@@ -178,7 +180,7 @@ import { applyTypedLedCountToCard } from '../lib/applyLedCountToCard.js';
 import { cardSaveProjectFromSnapshot } from '../lib/cardSaveProject.js';
 import { cardSaveOutcome } from '../lib/cardSaveOutcome.js';
 import { resolveShapeMapForProject } from '../lib/shapePatternNative.js';
-import { prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
+import { CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
 import { syncRuntimePackageToCard } from '../lib/cardSectionSync.js';
 import { CARD_READ_RETRY, readCardProjectEvidence, withCardReadRetry } from '../lib/cardPushClient.js';
@@ -956,7 +958,7 @@ function OfflineStatusControl({ state, onActivate }) {
   return <span className={`sb-firmware sb-offline is-${state.status}`} data-testid="offline-update-status" role="status">{label}</span>;
 }
 
-function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, connectionCenterOpen, cardControlOpen, onOpenCardControl, firmwareStatus, firmwareRelease, firmwareReleaseError, onOpenFirmwareUpdate, offlineUpdateState, onActivateOfflineUpdate, testStrip, onToggleTestStrip, onTestStripLengthChange, showTestStrip = true, runningStudioRelease, freshness, cardSavePending = false, cardBlackedOut = false, cardHost = '', ownEditPending = false, restoringCardConnection = false, cardSummary = {} }) {
+function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, connectionCenterOpen, cardControlOpen, onOpenCardControl, firmwareStatus, firmwareRelease, firmwareReleaseError, onOpenFirmwareUpdate, offlineUpdateState, onActivateOfflineUpdate, testStrip, onToggleTestStrip, onTestStripLengthChange, showTestStrip = true, runningStudioRelease, freshness, cardSavePending = false, connectionOnly = false, cardBlackedOut = false, cardHost = '', ownEditPending = false, restoringCardConnection = false, cardSummary = {} }) {
   // F32: the chip's own recovery — the same request Card Home's banner and
   // the Patterns toolbar button already send, reused through the shell's
   // CardActionsProvider (`recoverLights` wraps
@@ -1003,6 +1005,7 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
           surface={footerSurface}
           atFirmwareVerification={atFirmwareVerification}
           savePending={cardSavePending}
+          connectionOnly={connectionOnly}
           restoringConnection={restoringCardConnection}
           blackout={cardBlackedOut}
           onRecoverLights={recoverLights}
@@ -2202,6 +2205,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       await withStudioHardwareOperation('save-led-count', async () => {
         const snapshot = serializeProject();
         const studioFingerprint = studioFingerprintForCard(snapshot, cardLink);
+        const bootBeforeSave = getCardLinkState()?.validatedBootId || '';
         const result = await applyTypedLedCountToCard({
           host,
           transport: cardLink.transport,
@@ -2232,10 +2236,27 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         }
         if (!result.applied) return;
         const config = result.runtimePackage?.config || {};
+        const cardId = cardLink.card?.id || cardLink.readiness?.cardId;
+        // The card says yes, then restarts (about 14 s on the real card). The
+        // save is done when it is back and holds this project, not before. A
+        // lost reply was already read back through the restart.
+        if (!result.result?.replyLost && (result.result?.requiresReboot || result.result?.rebooting)) {
+          noteCardRestartPlanned({ waitMs: CARD_RESTART_WAIT_MS });
+          try {
+            await waitForCardDeploymentVerification({ cardId, config }, {
+              readEvidence: () => readCardProjectEvidence({ host, transport: cardLink.transport }),
+              restartWaitMs: CARD_RESTART_WAIT_MS,
+              restartFromBootId: bootBeforeSave,
+              intervalMs: 800,
+            });
+          } finally {
+            noteCardRestartSettled();
+          }
+        }
         markProjectInstalled({
           generation: projectLifecycle.generation,
           revision: projectLifecycle.editedRevision,
-          cardId: cardLink.card?.id || cardLink.readiness?.cardId,
+          cardId,
           projectRevision: config.projectRevision,
           projectFingerprint: config.projectFingerprint,
           studioFingerprint,
@@ -2451,8 +2472,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
 
   if (footerSurface === 'setup' && footerJourney.taskId === 'recover-operation' && cardLifecycle.state === 'attention-required') footerSurface = 'review-recovery';
 
-  const openCardControl = useCallback(() => {
-    const surface = footerSurface;
+  // Layout and Patterns carry Save to card in the top bar, so there the chip
+  // says only how the card is connected. Every other page has no Save of its
+  // own, and keeps it on the chip.
+  const saveSurface = footerSurface === 'length-save' || footerSurface === 'content-save' ? footerSurface : '';
+  const saveInTopBar = view === 'layout' || view === 'pattern';
+  const chipSurface = saveSurface && saveInTopBar
+    ? (cardLifecycle.installedControlsReady ? 'card-control' : 'connection-center') : footerSurface;
+  const openCardControl = useCallback((pressed = chipSurface) => {
+    const surface = typeof pressed === 'string' ? pressed : chipSurface;
     const route = new URLSearchParams(window.location.hash.slice(1));
     if ((surface === 'length-save' || surface === 'content-save')
         && route.get('screen') === 'layout' && route.get('installer') === '1') {
@@ -2493,7 +2521,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       setCardControlOpen(false);
       setConnectionCenterOpen(true);
     }
-  }, [footerSurface, cardLink, flushProjectAutosave, openInstalledCardControl, openSetupTask, saveLedCountToCard, saveProjectToCard, serializeProject]);
+  }, [chipSurface, cardLink, flushProjectAutosave, openInstalledCardControl, openSetupTask, saveLedCountToCard, saveProjectToCard, serializeProject]);
   const closeCardControl = useCallback(() => setCardControlOpen(false), []);
   const reconnectFromCardControl = useCallback(() => {
     setCardControlOpen(false);
@@ -3641,6 +3669,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     route: underlyingCardRoute,
     customerHome,
     onOpenCardControl: openCardControl,
+    // An edit to the project the card already holds saves where the owner is.
+    onSaveInPlace: saveSurface ? () => openCardControl(saveSurface) : null,
+    cardSavePending,
   };
   let persistentNotice = null;
   if (cloudLibrary.session.error?.code === 'account_changed') {
@@ -3943,7 +3974,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           },
           onManageCards: __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' ? manageCardsFromCardControl : undefined,
         }}
-        footerSurface={footerSurface}
+        footerSurface={chipSurface}
+        connectionOnly={saveInTopBar}
         atFirmwareVerification={atFirmwareVerification}
         restoringCardConnection={restoringCardConnection}
         ownEditPending={ownEditPending}
