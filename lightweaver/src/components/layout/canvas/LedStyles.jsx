@@ -6,7 +6,11 @@
 //         follow the strip, edged in the layer's colour
 //   bead  a ring in the layer's colour around a lit centre, on a thin wire
 //   tube  a diffuser: one lit capsule per LED with a dark gap between them
-// `colours[i]` is what the pattern shows on LED i, or null when it is dark.
+// `lights[i]` is what the pattern shows on LED i as { color, level } (ledLight in
+// lib/previewVisuals.js), or null with the light off. Every shape is always drawn and
+// only its strength follows the level, so a fading LED never jumps or changes size.
+
+import { useMemo } from 'react';
 
 export const LED_STYLES = ['chip', 'bead', 'tube'];
 const LED_STYLE_KEY = 'lw_layout_led_style';
@@ -79,26 +83,76 @@ function LedNumbers({ pixels, dirs, size, scale, pitch }) {
   );
 }
 
-function pitchOf(pixels) {
+export function pitchOf(pixels) {
   if (pixels.length < 2) return Infinity;
   let total = 0;
   for (let i = 1; i < pixels.length; i += 1) total += Math.hypot(pixels[i].x - pixels[i - 1].x, pixels[i].y - pixels[i - 1].y);
   return total / (pixels.length - 1);
 }
 
+// LEDs are one size in real life, so one size is drawn for the whole piece. `tight` is the
+// spacing nine in ten LEDs have room for (a stray short path does not shrink the rest) and
+// `middle` the usual spacing, which decides when the piece reads as lines.
+export function piecePitch(strips) {
+  const spaced = strips.map(strip => ({ pitch: pitchOf(strip.pixels || []), count: strip.pixels?.length || 0 }))
+    .filter(({ pitch }) => pitch > 0 && Number.isFinite(pitch))
+    .sort((a, b) => a.pitch - b.pitch);
+  const total = spaced.reduce((sum, { count }) => sum + count, 0);
+  const at = share => {
+    let seen = 0;
+    return spaced.find(({ count }) => (seen += count) > total * share)?.pitch ?? Infinity;
+  };
+  return { tight: at(0.1), middle: at(0.5) };
+}
+
+export function chipSize(piece, own, scale) {
+  const room = Math.max(piece.tight, scale * LED_DETAIL_LINE_PX);
+  // Only a strip too dense for the piece's size draws smaller, so its LEDs never overlap.
+  return Math.min(Math.max(scale * 9, room * 0.32), scale * 40, room * 0.72, own * 0.9);
+}
+
+// The hot centre is the LED's own colour run toward white, as the eye sees a real one; it
+// fades with the rest, so a dim LED has no white dot.
+function buildChipParts(size, tint, selected) {
+  const win = size * 0.8;
+  const square = { x: -size / 2, y: -size / 2, width: size, height: size, rx: size * 0.16 };
+  return {
+    body: <>
+      <rect {...square} fill={BODY} stroke={tint} strokeWidth={size * (selected ? 0.14 : 0.09)}/>
+      <circle r={win / 2} fill={DARK}/>
+    </>,
+    glow: <>
+      <rect {...square} fill="currentColor" opacity={0.38}/>
+      <circle r={size * 0.48} fill="currentColor"/>
+      <circle r={win * 0.3} fill="color-mix(in oklch, currentColor 38%, white)" opacity={0.95}/>
+      <circle cx={-win * 0.14} cy={-win * 0.14} r={win * 0.14} fill="white" opacity={0.45}/>
+    </>,
+  };
+}
+
 // `marker`: per pixel 'white' | 'blue' | 'red' | 'dim' (see lib/wiringMarker.js). White and
 // red replace the pattern colour whatever the Light toggle says; 'dim' leaves
 // the pixel at its usual resting look.
-export function LedStyleStrip({ style, pixels, colours: patternColours, tint, scale, selected = false, stripId, marker = null, numbers = true }) {
+export function LedStyleStrip({ style, pixels, lights: patternLights, piece = null, tint, scale, selected = false, stripId, marker = null, numbers = true }) {
+  const { pitch, dirs, wire } = useMemo(() => ({
+    pitch: pitchOf(pixels || []),
+    dirs: tangents(pixels || []),
+    wire: (pixels || []).map((px, i) => `${i ? 'L' : 'M'}${px.x} ${px.y}`).join(' '),
+  }), [pixels]);
+  const spacing = piece || { tight: pitch, middle: pitch };
+  const size = chipSize(spacing, pitch, scale);
+  const parts = useMemo(() => buildChipParts(size, tint, selected), [size, tint, selected]);
   if (!pixels?.length) return null;
   const marked = Boolean(marker?.some(mark => mark === 'white' || mark === 'blue' || mark === 'red'));
-  const colours = marked ? pixels.map((_, i) => MARKER_LIGHT[marker[i]] || patternColours[i] || null) : patternColours;
+  const lights = marked ? pixels.map((_, i) => (MARKER_LIGHT[marker[i]] ? { color: MARKER_LIGHT[marker[i]], level: 1 } : patternLights[i])) : patternLights;
+  const colorOf = i => lights[i]?.color || DARK;
+  // The eye sees half power as well over half as bright, so the drawn strength is lifted; it still starts at nothing.
+  const levelOf = i => (lights[i]?.level || 0) ** 0.55;
   const markOf = i => (marked && MARKER_LIGHT[marker[i]] ? marker[i] : undefined);
-  const pitch = pitchOf(pixels);
-  const dirs = tangents(pixels);
-  const wire = pixels.map((px, i) => `${i ? 'L' : 'M'}${px.x} ${px.y}`).join(' ');
+  // The whole piece turns into lines together; numbers need room on this strip.
+  const far = ledDetail(spacing.middle, scale) === 'line';
   // The wiring aid has to show every chip, however far out.
-  const detail = marked && ledDetail(pitch, scale) === 'line' ? 'chips' : ledDetail(pitch, scale);
+  const detail = far && !marked ? 'line' : !far && ledDetail(pitch, scale) === 'numbered' ? 'numbered' : 'chips';
 
   // Far out the LEDs are closer than a few screen pixels: the strip reads as one
   // continuous line of light, each stretch in its own LED's colour.
@@ -110,8 +164,11 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
         {pixels.map((px, i) => {
           const a = i ? mid(pixels[i - 1], px) : px;
           const b = i < pixels.length - 1 ? mid(px, pixels[i + 1]) : px;
-          return <path key={i} d={`M${a.x} ${a.y} L${px.x} ${px.y} L${b.x} ${b.y}`} fill="none"
-                       stroke={colours[i] || DARK} strokeWidth={scale * 2.6}/>;
+          const d = `M${a.x} ${a.y} L${px.x} ${px.y} L${b.x} ${b.y}`;
+          return <g key={i} fill="none" strokeWidth={scale * 2.6}>
+            <path d={d} stroke={DARK}/>
+            {lights[i] && <path d={d} stroke={colorOf(i)} opacity={levelOf(i)}/>}
+          </g>;
         })}
       </g>
     );
@@ -119,22 +176,17 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
 
   if (style === 'chip') {
     // Close in the chips grow with the zoom (up to 40 screen px) so each LED stays the thing you see.
-    const size = Math.min(Math.max(scale * 9, pitch * 0.32), scale * 40, pitch * 0.72);
-    const win = size * 0.8;
     // Lit, the wire steps back and the light fills its chip, so the LEDs are what you see.
-    const lit = colours.some(Boolean);
+    const lit = lights.some(Boolean);
+    // Shared by every LED of the strip, so a new frame only changes each LED's colour and strength.
+    const { body, glow } = parts;
     return (
       <g pointerEvents="none" data-strip-chips={stripId}>
         <path d={wire} fill="none" stroke={tint} strokeWidth={Math.min(scale * 0.8, size * 0.11)} opacity={lit ? 0.22 : 0.45}/>
         {pixels.map((px, i) => (
           <g key={i} data-marker={markOf(i)} transform={`translate(${px.x} ${px.y}) rotate(${dirs[i].deg})`}>
-            <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.16}
-                  fill={BODY} stroke={tint} strokeWidth={size * (selected ? 0.14 : 0.09)}/>
-            {colours[i] && <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.16} fill={colours[i]} opacity={0.38}/>}
-            <circle r={(colours[i] ? size * 0.96 : win) / 2} fill={colours[i] || DARK}/>
-            {/* The hot centre of a lit LED: its own colour run toward white, as the eye sees a real one. */}
-            {colours[i] && <circle r={win * 0.3} fill={`color-mix(in oklch, ${colours[i]} 38%, white)`} opacity={0.95}/>}
-            {colours[i] && <circle cx={-win * 0.14} cy={-win * 0.14} r={win * 0.14} fill="white" opacity={0.45}/>}
+            {body}
+            {lights[i] && <g color={colorOf(i)} opacity={levelOf(i)}>{glow}</g>}
             {/* An end pixel is the thing being looked for: a soft halo and a thin rounded frame in the chip's own shape make it findable under labels and selection marks without shouting. */}
             {END_MARK[markOf(i)] && <>
               <rect x={-size * 0.95} y={-size * 0.95} width={size * 1.9} height={size * 1.9} rx={size * 0.5} fill={END_MARK[markOf(i)]} opacity={0.2}/>
@@ -148,15 +200,16 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
   }
 
   if (style === 'bead') {
-    const r = Math.min(scale * 5, pitch * 0.4);
+    const r = Math.min(scale * 5, spacing.tight * 0.4, pitch * 0.45);
     return (
       <g pointerEvents="none" data-strip-chips={stripId}>
         <path d={wire} fill="none" stroke={tint} strokeWidth={Math.min(scale * 0.7, r * 0.2)} opacity={0.5}/>
         {pixels.map((px, i) => (
           <g key={i} data-marker={markOf(i)}>
-            {colours[i] && <circle cx={px.x} cy={px.y} r={r * 1.7} fill={colours[i]} opacity={0.22}/>}
+            {lights[i] && <circle cx={px.x} cy={px.y} r={r * 1.7} fill={colorOf(i)} opacity={0.22 * levelOf(i)}/>}
             <circle cx={px.x} cy={px.y} r={r} fill={BODY} stroke={tint} strokeWidth={r * (selected ? 0.34 : 0.24)}/>
-            <circle cx={px.x} cy={px.y} r={r * 0.5} fill={colours[i] || DARK}/>
+            <circle cx={px.x} cy={px.y} r={r * 0.5} fill={DARK}/>
+            {lights[i] && <circle cx={px.x} cy={px.y} r={r * 0.5} fill={colorOf(i)} opacity={levelOf(i)}/>}
           </g>
         ))}
       </g>
@@ -164,8 +217,8 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
   }
 
   // tube
-  const half = Math.min(scale * 7, pitch * 0.4);
-  const thick = Math.min(scale * 6, pitch * 0.6);
+  const half = Math.min(scale * 7, spacing.tight * 0.4, pitch * 0.45);
+  const thick = Math.min(scale * 6, spacing.tight * 0.6, pitch * 0.6);
   return (
     <g pointerEvents="none" strokeLinecap="butt" data-strip-chips={stripId}>
       {pixels.map((px, i) => {
@@ -176,7 +229,8 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
           <g key={i} data-marker={markOf(i)}>
             <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={tint} strokeWidth={thick + scale * (selected ? 2.6 : 1.8)}/>
             <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={BODY} strokeWidth={thick}/>
-            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={colours[i] || DARK} strokeWidth={thick * 0.62}/>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={DARK} strokeWidth={thick * 0.62}/>
+            {lights[i] && <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={colorOf(i)} strokeWidth={thick * 0.62} opacity={levelOf(i)}/>}
           </g>
         );
       })}

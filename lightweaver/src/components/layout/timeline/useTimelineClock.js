@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PREVIEW_FRAME_MS } from '../../../lib/previewVisuals.js';
 import { advanceTime } from '../../../lib/timelineClock.js';
 
 // The playhead: time in ms, play and pause, driven by requestAnimationFrame.
@@ -20,7 +21,7 @@ export function useTimelineClock({ totalMs, end, loop }) {
       if (previous !== null) {
         const step = advanceTime(timeRef.current, Math.min(250, now - previous), ctx.current);
         timeRef.current = step.tMs;
-        if (now - published >= 33 || step.ended) { published = now; setT(step.tMs); }
+        if (now - published >= PREVIEW_FRAME_MS || step.ended) { published = now; setT(step.tMs); }
         if (step.ended) { setPlaying(false); return; }
       }
       previous = now;
