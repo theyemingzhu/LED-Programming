@@ -15,7 +15,7 @@ export function HomeSignedOut({ googleOutcome, methods, methodsError, retryMetho
 // The sync line and the conflict box. A conflict shows on every page, since it
 // is about the project that is open, not about the page.
 export function HomeSyncNotices({ library, actions, showSync }) {
-  const { run } = actions;
+  const { run, busy, isCustomer } = actions;
   return (
     <>
       {showSync && library.firstSave?.message && library.firstSave.message !== actions.notice && (
@@ -35,10 +35,20 @@ export function HomeSyncNotices({ library, actions, showSync }) {
       )}
       {library.syncState.conflict && (
         <div className="cloud-conflict">
-          <div><strong>Both versions are safe.</strong><span>Open the online version or save your current edits as a separate project.</span></div>
+          <div>
+            <strong>Your edits differ from the online version.</strong>
+            <span>Open latest saves your edits in this browser first. In a private window, save a file before closing.</span>
+          </div>
           <div className="set-actions">
-            <button type="button" className="btn" onClick={() => run('open-latest', () => library.resolveConflict('open-latest'))}>Open latest</button>
-            <button type="button" className="btn primary" onClick={() => run('save-copy', () => library.resolveConflict('save-copy'))}>Save as copy</button>
+            <button type="button" className="btn" disabled={Boolean(busy)}
+              onClick={() => run('open-latest', () => library.resolveConflict('open-latest'), 'Opened the online version. Find your earlier edits under On this device.')}>
+              Open latest
+            </button>
+            <button type="button" className="btn primary" disabled={Boolean(busy)}
+              onClick={() => run('save-copy', () => library.resolveConflict('save-copy'),
+                isCustomer ? result => `Saved “${result.copyName}” under On this device. Your online draft is unchanged.` : undefined)}>
+              {isCustomer ? 'Save a browser copy' : 'Save as copy'}
+            </button>
           </div>
         </div>
       )}

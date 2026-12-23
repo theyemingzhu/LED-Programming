@@ -777,7 +777,7 @@ test('opening the USB installer leaves the Layout editor unloaded until it is ne
   const requested: string[] = [];
   page.on('request', request => requested.push(new URL(request.url()).pathname));
   await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: 'Install or update' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Install Lightweaver', level: 1 })).toBeVisible();
   expect(requested).toContain('/src/v3/lw-flash.jsx');
   expect(requested).not.toContain('/src/components/LayoutScreen.jsx');
   await openStudioPlace(page, 'Layout');

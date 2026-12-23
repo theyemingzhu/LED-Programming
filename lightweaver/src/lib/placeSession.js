@@ -44,18 +44,7 @@ export const PLACE_ASK_TIMEOUT_MS = 20000;
 export const BROWSER_ASK_SENTENCE = 'Your browser may ask whether this site can reach devices on your network. Choose Allow so your pieces can be found.';
 export const BROWSER_REFUSED_SENTENCE = 'This browser is set to keep this site from reaching devices on your network. Allow it in the site settings next to the address, then look again.';
 
-// 'granted', 'prompt', 'denied', or 'unknown' when the browser cannot say.
-// Reads a setting only; it never makes the browser ask.
-export async function localNetworkAnswer(permissions = globalThis.navigator?.permissions) {
-  if (!permissions?.query) return 'unknown';
-  for (const name of ['local-network-access', 'local-network']) {
-    try {
-      const state = (await permissions.query({ name }))?.state;
-      if (state === 'granted' || state === 'prompt' || state === 'denied') return state;
-    } catch { /* this browser does not know the name */ }
-  }
-  return 'unknown';
-}
+export { localNetworkAnswer } from './localNetworkPermission.js';
 
 const text = value => String(value ?? '').trim();
 const nameKey = value => text(value).toLowerCase();

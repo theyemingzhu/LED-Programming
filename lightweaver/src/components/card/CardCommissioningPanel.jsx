@@ -176,7 +176,7 @@ function commissioningMarkerFrame(snapshot = {}) {
   return frame;
 }
 
-export function CardCommissioningSteps({ stage = 'connect-card', onSelect, disabled = false }) {
+export function CardCommissioningSteps({ stage = 'connect-card', onSelect, disabled = false, needsInstall = false }) {
   const activeIndex = Math.max(0, CARD_COMMISSIONING_STAGES.indexOf(stage));
   return (
     <ol className="card-commissioning-steps" aria-label="Card setup progress">
@@ -186,7 +186,7 @@ export function CardCommissioningSteps({ stage = 'connect-card', onSelect, disab
             type="button"
             aria-label={STAGE_LABELS[id]}
             aria-current={index === activeIndex ? 'step' : undefined}
-            disabled={disabled}
+            disabled={disabled || (needsInstall && (id === 'set-up-card' || id === 'check-lights'))}
             onClick={() => onSelect?.(id)}
           >
             <span aria-hidden="true">{index < activeIndex ? '✓' : index + 1}</span>

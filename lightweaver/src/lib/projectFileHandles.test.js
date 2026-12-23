@@ -131,6 +131,8 @@ test('save picker writes and remembers; cancel and unsupported are reasons', asy
   });
   assert.equal(result.ok, true);
   assert.equal(handle.written, '{"ok":true}');
+  assert.equal(result.fileName, 'picked.lw.json');
+  assert.equal(result.fileName, result.entry.fileName);
   assert.equal(result.entry.projectName, 'Piece');
   assert.equal(options.suggestedName, 'piece.lw.json');
   assert.deepEqual(options.types[0].accept, { 'application/json': ['.lw.json'] });
@@ -143,6 +145,20 @@ test('save picker writes and remembers; cancel and unsupported are reasons', asy
   assert.equal((await pickAndWriteNewProjectFile({ text: 'x', win: {}, store })).reason, 'unsupported');
   const failing = { showSaveFilePicker: async () => ({ createWritable: async () => { throw new Error('disk'); } }) };
   assert.equal((await pickAndWriteNewProjectFile({ text: 'x', win: failing, store })).reason, 'error');
+});
+
+test('a save receipt uses the picked name even when remembering fails, or the suggestion if unnamed', async () => {
+  const save = (name, store) => pickAndWriteNewProjectFile({
+    suggestedName: 'suggestion.lw.json',
+    win: { showSaveFilePicker: async () => fakeHandle(name) },
+    store,
+  });
+  const picked = await save('Custom Copy (2).lw.json', { async put() { throw new Error('storage full'); } });
+  assert.equal(picked.entry, null);
+  assert.equal(picked.fileName, 'Custom Copy (2).lw.json');
+  const unnamed = await save('', createMemoryProjectFileStore());
+  assert.equal(unnamed.fileName, 'suggestion.lw.json');
+  assert.equal(unnamed.entry.fileName, unnamed.fileName);
 });
 
 test('open picker returns the file and handle', async () => {

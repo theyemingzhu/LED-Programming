@@ -2386,7 +2386,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const savedUpdate = readFirmwareUpdateSession();
   const rememberedCardId = cardLink.expectedCard?.id || readPersistedCardIdentity()?.id;
   const observedCardId = cardLink.readiness?.cardId || cardLink.card?.id;
-  const atFirmwareVerification = Boolean(verificationRegion) && view === 'card' && cardRoute.section === 'install';
+  const onInstallScreen = view === 'card' && cardRoute.section === 'install';
+  const atFirmwareVerification = Boolean(verificationRegion) && onInstallScreen;
   const recoveryAllowed = !installActive && !['wrong-card', 'target-mismatch', 'update-rolled-back'].includes(cardLifecycle.state)
     && cardLink.reason !== 'wrong-card';
   // An unreadable cross-window record has no session to subscribe to. Watch
@@ -2411,9 +2412,17 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           : 'Card firmware · Verification pending',
       // Offer a single way back to review. Keep the card control available
       // when the saved record cannot authorize a recovery.
-      actionable: !verifyFirmware && !atFirmwareVerification && !(view === 'card' && cardRoute.section === 'install'),
+      actionable: !verifyFirmware && !onInstallScreen,
     }
     : firmwareStatus;
+  // USB identification and the Wi-Fi control link are independent. Leave
+  // recovery, updates and confirmed versions alone. The installer itself
+  // reports what the USB inspection found, including an empty boot area.
+  const footerLifecycle = onInstallScreen && cardLifecycle.state === 'disconnected' && cardLifecycle.label === 'Not connected'
+    ? { ...cardLifecycle, label: 'No Wi-Fi link' } : cardLifecycle;
+  const footerFirmware = onInstallScreen && pendingFirmwareStatus.state === 'disconnected'
+    && !pendingFirmwareStatus.actionable && pendingFirmwareStatus.releaseBuildNumber
+    ? { ...pendingFirmwareStatus, label: `Latest firmware ${pendingFirmwareStatus.releaseBuildNumber}` } : pendingFirmwareStatus;
   let footerSurface = cardSurfaceForLifecycle(cardLifecycle);
   if (verifyFirmware) footerSurface = 'verify-firmware';
   else if (ownEditPending) footerSurface = cardLifecycle.state === 'length-mismatch' ? 'length-save' : 'content-save';
@@ -3141,6 +3150,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const project = copyOf || state.project;
     const marker = copyOf ? null : state.marker;
     const partialCardCopy = projectCopyKind(project) === 'card-partial';
+    let pickedFileName;
     const remember = async text => pickAndWriteNewProjectFile({
       suggestedName: canonicalProjectFileName(project.name),
       text,
@@ -3158,7 +3168,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         download: fileAccessSupported()
           ? async (filename, payload) => {
             const picked = await remember(JSON.stringify(payload, null, 2));
-            if (picked.ok) return true;
+            if (picked.ok) {
+              pickedFileName = picked.fileName;
+              return true;
+            }
             if (picked.reason === 'cancelled') return false;
             return downloadJsonFile(filename, payload);
           }
@@ -3169,7 +3182,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         return;
       }
       if (marker && isProjectLifecycleMarkerCurrent(marker)) markProjectPersisted('file', marker);
-      const filename = canonicalProjectFileName(project.name);
+      const filename = pickedFileName || canonicalProjectFileName(project.name);
       showWorkspaceEvent(partialCardCopy
         ? `Partial card copy saved: ${filename} (no artwork)`
         : `Backup ready: ${filename}`);
@@ -3540,6 +3553,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // Patterns can wait for the same verified return on a tab left open.
     // Keep the link's own status polling active during address recovery.
     restoringCardConnection: restoringCardConnection || checkingMovedCard,
+    // Only the bare opening can resume somewhere else after the saved card answers.
+    restoringCardHome: restoringCardConnection && !originalStudioEntryHash
+      && !resumeUserNavigated.current && routeHash === resumeEntryHash.current,
     cardHost: cardLink.host || cardStatus.host,
     cardLink: cardLink,
     cardLifecycle: cardLifecycle,
@@ -3897,11 +3913,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         restoringCardConnection={restoringCardConnection}
         ownEditPending={ownEditPending}
         link={cardLink}
-        lifecycle={cardLifecycle}
+        lifecycle={footerLifecycle}
         connectionCenterOpen={connectionCenterOpen}
         cardControlOpen={cardControlOpen}
         onOpenCardControl={openCardControl}
-        firmwareStatus={pendingFirmwareStatus}
+        firmwareStatus={footerFirmware}
         firmwareRelease={firmwareReleaseIdentity.manifest}
         firmwareReleaseError={firmwareReleaseIdentity.error}
         onOpenFirmwareUpdate={() => {

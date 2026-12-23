@@ -190,7 +190,9 @@ test('a silent CH340 after a verified factory write shows a single setup action 
   await openFreshInstaller(page, request, 'uart-silent');
   await fillWifi(page);
   await install(page);
-  await expect(page.getByRole('heading', { name: 'Firmware written. Finish Wi-Fi setup' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Finish Wi-Fi setup', level: 1 })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Install or update' })).toHaveCount(0);
+  await expect(page.getByTestId('usb-wifi-status')).toContainText('firmware write passed verification');
   await expect(page.getByTestId('usb-wifi-status')).toContainText('without erasing again');
   await expect(page.getByRole('button', { name: 'Open card setup' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry USB setup' })).toBeHidden();
@@ -470,6 +472,44 @@ test('configured card inspected before station reconnect does not claim its setu
   expect((await serialCommands(page)).map((command: any) => command.command)).toEqual(['hello']);
 });
 
+test('a new blank inspection supersedes interrupted USB setup without consuming its saved attempt', async ({ page, request }) => {
+  await openFreshInstaller(page, request, 'lost-response', { currentInstalled: true });
+  await fillWifi(page);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  await expect.poll(async () => (await serialCommands(page)).filter((c: any) => c.command === 'provision').length).toBe(1);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const recovery = page.getByTestId('interrupted-usb-recovery');
+  await expect(recovery.getByRole('button', { name: 'Resume with USB' })).toBeVisible();
+  const saved = await page.evaluate(async () => (await import('/src/lib/cardCommissioningFlow.js')).readCardCommissioning());
+  await page.getByRole('button', { name: 'Connect card', exact: true }).click();
+  await page.evaluate(() => {
+    const w = window as any;
+    const find = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+    w.__freshReads = [];
+    w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+      const found = await find();
+      found.connection.loader.readFlash = async (address: number, bytes: number) => {
+        w.__freshReads.push(address);
+        return new Uint8Array(bytes).fill(0xff);
+      };
+      return found;
+    };
+  });
+  await page.getByRole('button', { name: 'Find connected card', exact: true }).click({ timeout: 6000 });
+  await expect.poll(() => page.evaluate(() => (window as any).__freshReads), { timeout: 4000 }).toEqual([0, 0x8000, 0x10000]);
+  await expect(page.getByTestId('install-update-plan')).toContainText('No boot firmware detected', { timeout: 2000 });
+  await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
+  await expect(recovery).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Set up card', exact: true })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: /Erase card/ })).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture)).toMatchObject({
+    opens: 0, disconnects: 0, flashWrites: [], commands: [],
+  });
+  const retained = await page.evaluate(async () => (await import('/src/lib/cardCommissioningFlow.js')).readCardCommissioning());
+  expect(retained).toEqual(saved);
+});
+
 test('current-card USB setup resumes a saved attempt after reload without another Wi-Fi write', async ({ page, request }) => {
   await openFreshInstaller(page, request, 'lost-response', { currentInstalled: true });
   await fillWifi(page);
@@ -614,14 +654,28 @@ test('a new card keeps identification, optional Wi-Fi and the erase warning toge
   const erase = page.getByRole('button', { name: 'Erase card and install Lightweaver' });
   await expect(consent).not.toBeChecked();
   await expect(erase).toBeDisabled();
+  const steps = page.getByRole('list', { name: 'Card setup progress' });
+  const checkStepTargets = async () => {
+    const controls = steps.getByRole('button');
+    await expect(controls).toHaveCount(4);
+    // A two-line label needs to be clickable all the way down. A grid row
+    // tall enough for just the number left text hanging over the next panel.
+    const clipped = await controls.evaluateAll(items => items.filter(button =>
+      button.clientHeight < 44 || button.scrollHeight > button.clientHeight + 1
+      || button.scrollWidth > button.clientWidth + 1
+    ).map(button => button.getAttribute('aria-label')));
+    expect(clipped).toEqual([]);
+  };
   for (const width of [1024, 1280]) {
     await page.setViewportSize({ width, height: width === 1024 ? 720 : 800 });
+    await checkStepTargets();
     for (const part of [identity, ssid, page.getByRole('heading', { name: 'Confirm the reset' }), consent, erase]) {
       await expect(part).toBeInViewport({ ratio: 1 });
       expect(await part.evaluate(element => element.getBoundingClientRect().bottom < innerHeight - 28)).toBe(true);
     }
   }
   await page.setViewportSize({ width: 320, height: 650 });
+  await checkStepTargets();
   await expect(ssid).toHaveValue(SSID);
   await expect(erase).toBeDisabled();
   await expect(consent).not.toBeChecked();

@@ -26,16 +26,21 @@ export function captureUsbSelection() {
   };
 }
 
-// A failed initial Wi-Fi search retires one link generation. Wait for that
-// search to settle before offering the observation. Once shown, the new
-// choice stays pinned to its generation, including during both fresh reads.
-export function startupUsbCardChoice({ selection, port, hello, route }) {
+// The only generation change a startup USB choice can survive is the
+// original direct Wi-Fi lookup finishing without a connection.
+export function currentStartupUsbSearch({ selection, route }) {
   const now = getCardLinkState();
-  if (now.state !== 'disconnected' || now.card?.id || now.handoffCorrelation
-    || !selection.current() || globalThis.window?.location?.href !== route) return null;
-  const searchEnded = selection.state === 'connecting' && now.transport === 'direct'
+  const searching = now.state === 'connecting' && now.transport === 'direct';
+  if ((!searching && now.state !== 'disconnected') || now.card?.id || now.handoffCorrelation
+    || !selection.current() || globalThis.window?.location?.href !== route) return false;
+  const searchEnded = selection.state === 'connecting' && now.state === 'disconnected' && now.transport === 'direct'
     && now.operationGeneration === selection.operationGeneration + 1;
-  if (!searchEnded && now.operationGeneration !== selection.operationGeneration) return null;
+  return searchEnded || now.operationGeneration === selection.operationGeneration;
+}
+
+// A refreshed offer is pinned to this generation through both fresh reads.
+export function startupUsbCardChoice({ selection, port, hello, route }) {
+  if (getCardLinkState().state !== 'disconnected' || !currentStartupUsbSearch({ selection, route })) return null;
   const choice = otherUsbCardChoice({ selection: captureUsbSelection(), port, hello });
   return choice?.canSwitch ? choice : null;
 }
@@ -141,14 +146,14 @@ export function usbWifiSetupMessage(hello) {
 // Connect over Wi-Fi to the address the card reported over USB. The Wi-Fi
 // reply must carry the same card id: selectPickerCard probes the address with
 // the USB card id as the expected id and pairs nothing on a mismatch.
-export async function connectHelloCardOverWifi(hello, { select = selectPickerCard, explicitReconnect = false, controlsChoice, signal } = {}) {
+export async function connectHelloCardOverWifi(hello, { select = selectPickerCard, explicitReconnect = false, controlsChoice, signal, firstUse } = {}) {
   const host = usableCardStationIp(hello?.wifi?.stationIp);
   if (!host || !hello?.cardId) return { ok: false, reason: 'no-address', message: '' };
   if (typeof hello.bootId !== 'string' || !hello.bootId.trim()) {
     return { ok: false, reason: 'identity-missing', message: 'Studio could not verify this USB card. Check the cable again.' };
   }
   const result = await select({ id: hello.cardId, host }, {
-    connect: true, expectedBootId: hello.bootId, explicitReconnect, controlsChoice, signal,
+    connect: true, expectedBootId: hello.bootId, explicitReconnect, controlsChoice, signal, firstUse,
   });
   if (result?.ok && result.connected) return { ok: true, host, card: result.card, authority: result.authority };
   if (result?.reason === 'wrong-card' || result?.reason === 'identity-missing') {

@@ -1,4 +1,5 @@
-import { readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
+import { hasPendingUsbFirmwareRecovery, readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
+import { localNetworkPermission } from './localNetworkPermission.js';
 import { cardIdentityForgotAfter, readPersistedCardIdentity } from './cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected } from './cardLink.js';
 import { singleGrantedEspPort, usbPermissionDenied, USB_PERMISSION_MESSAGE } from './serialPortSelection.js';
@@ -8,6 +9,20 @@ import { connectHelloCardOverWifi, usbHelloNextStep } from './usbCardHelloFollow
 import { lanProbesHeld } from './usbInspection.js';
 import { holdUsbWifiChange } from './usbWifiChangeEntry.js';
 
+const NETWORK_BLOCKED = 'Allow local network access in site settings next to the address, then try again.';
+
+// A browser that cannot report permission must not hang Find or be treated
+// as a refusal. The actual GET can still prompt in that browser.
+async function firstNetworkPermission() {
+  let timer;
+  try {
+    return await Promise.race([
+      localNetworkPermission(),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 250); }),
+    ]) || { state: 'unknown' };
+  } finally { clearTimeout(timer); }
+}
+
 // Only the untouched starter has this shortcut. A read-only hello identifies
 // the cable. The picker then checks the LAN id and boot before it can pair.
 // A silent or unknown device never triggers a bootloader reset or an install.
@@ -15,13 +30,15 @@ export async function findFirstCardOverUsb({
   choose = false, chooseAnother = false, onProblem, onSelectedPort, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
   readPair = readPersistedCardIdentity, forgot = cardIdentityForgotAfter, held = lanProbesHeld,
   readUpdate = readFirmwareUpdateSession, hello = helloUsbCard,
-  connect = connectHelloCardOverWifi, handoff = holdUsbWifiChange,
+  connect = connectHelloCardOverWifi, handoff = holdUsbWifiChange, onNetworkQuestion,
 } = {}) {
   const started = Date.now();
+  const route = globalThis.window?.location?.href;
   const generation = state()?.disconnectGeneration;
   const eligible = () => {
     const link = state();
-    return !signal?.aborted && !held() && !readUpdate() && !readPair()?.id && !forgot(started)
+    return !signal?.aborted && globalThis.window?.location?.href === route
+      && !held() && !readUpdate() && !readPair()?.id && !forgot(started)
       && !link?.handoffCorrelation && !link?.expectedCard?.id && !link?.card?.id
       && !isCardLinkUserDisconnected(link) && link?.disconnectGeneration === generation;
   };
@@ -55,8 +72,18 @@ export async function findFirstCardOverUsb({
     }
     if (usbHelloNextStep(reply) === 'usb-wifi-setup' && handoff({ hello: reply, port })) return 'wifi';
     if (reply.wifi?.transition !== 'station') return 'options';
-    const result = await connect(reply, { signal });
+    const permission = await firstNetworkPermission();
+    const current = () => eligible() && permission.state !== 'denied' && !hasPendingUsbFirmwareRecovery(reply.cardId);
+    if (permission.state === 'denied') return explain(NETWORK_BLOCKED);
+    if (!current()) return 'cancelled';
+    if (permission.state !== 'granted') onNetworkQuestion?.();
+    const result = await connect(reply, { signal, firstUse: { current, permission } });
     if (result?.ok) return 'connected';
+    if (permission.state === 'denied') return explain(NETWORK_BLOCKED);
+    if (!current()) return 'cancelled';
+    if (result?.reason === 'network-prompt-timeout') {
+      return explain('Still waiting for local network access. Choose Allow in your browser, then try again.');
+    }
     if (result?.message) return explain(result.message, result.reason === 'wrong-card');
     return !eligible() || result?.reason === 'cancelled' ? 'cancelled' : 'options';
   } catch (error) {

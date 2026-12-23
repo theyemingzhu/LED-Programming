@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildHomeItems, filterHomeItems, recentHomeItems, relativeTime, sortHomeItems,
 } from './homeItems.js';
+import { projectSummary, projectSummaryLine } from './projectSummary.js';
 
 const summary = leds => ({ v: 1, leds, gpios: [18], strips: 1, preview: null });
 const record = (id, name, updatedAt, svg = '') => ({
@@ -33,6 +34,27 @@ test('builds one item shape from every source', () => {
   assert.equal(tree.summary.leds, 300);
   assert.equal(tree.hasArtwork, false);
   assert.equal(new Set(items.map(item => item.key)).size, 4);
+});
+
+test('Recent and Files exclude a spare GPIO row from the output count', () => {
+  const strips = Array.from({ length: 12 }, (_, i) => ({ id: 's' + i, pixelCount: 3 }));
+  const runs = strips.map(strip => ({ id: 'r' + strip.id, type: 'strip', source: { stripId: strip.id } }));
+  const outputs = [16, 17, 18, 21].map((pin, i) => ({
+    pin, runIds: runs.slice(i * 3, i * 3 + 3).map(run => run.id),
+  }));
+  outputs.push({ pin: 15, runIds: [] });
+  const summary = projectSummary({ layout: { strips, wiring: { runs, outputs } } });
+  const items = buildHomeItems({ fileEntries: [{ key: 'copy', summary }] });
+  for (const page of [recentHomeItems(items), filterHomeItems(items, { page: 'files' })]) {
+    assert.equal(projectSummaryLine(page[0].summary), '36 LEDs · 4 outputs');
+    assert.deepEqual(page[0].summary.gpios, [16, 17, 18, 21]);
+    assert.equal(page[0].summary.strips, 12);
+  }
+});
+
+test('missing run lists are not evidence that an older output is empty', () => {
+  const summary = projectSummary({ layout: { wiring: { outputs: [{ pin: 18 }] } } });
+  assert.deepEqual(summary.gpios, [18]);
 });
 
 test('a broken browser record does not throw', () => {
