@@ -184,9 +184,8 @@ for (const width of [320, 390, 1280]) test(`the installer chooses, corrects, tes
   await expect(page.getByLabel('GPIO output', { exact: true })).toBeVisible();
   await assignGpio(page, 'Ring 5', 21);
   if (width === 1280) {
-    const footer = page.getByTestId('card-link-status');
-    await expect(footer).toHaveAccessibleName('Save to card');
-    await footer.click();
+    await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
+    await save.click();
     await expect(page.getByTestId('wiring-test-confirm')).toBeVisible();
   } else await startLightTest(page);
   const lightTest = page.getByRole('region', { name: 'Wiring safety check' });
@@ -298,9 +297,8 @@ test('same-pin growth stages and restores when the test outputs fail to initiali
   const count = firstStrip.getByRole('spinbutton', { name: / LED count$/ });
   await count.fill('3500');
   await count.press('Enter');
-  const footer = page.getByTestId('card-link-status');
-  await expect(footer).toHaveAccessibleName('Save to card');
-  await footer.click();
+  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
+  await page.getByTestId('layout-check-and-install').click();
   await expect(page.getByTestId('wiring-test-restore')).toBeVisible();
   await expect(page.getByText(/test candidate outputs did not initialize/)).toBeVisible();
   await expect(page.getByTestId('wiring-test-confirm')).toHaveCount(0);

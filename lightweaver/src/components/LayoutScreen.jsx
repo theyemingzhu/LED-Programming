@@ -166,7 +166,7 @@ function SelectedStripSpecs({ strip, sectionFamilies, wiring, ledType }) {
 // The full useLayoutState() bundle is passed straight through to DrawModePanel
 // as a single `state` prop (that panel references nearly the entire bundle).
 
-export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnectionCenter }) {
+export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnectionCenter, onSaveInPlace = null, cardSavePending = false }) {
   useCardSoundPump(); // sound source to the card, and the microphone released when Layout closes
   const state = useLayoutState();
   const phone = usePhoneWidth();
@@ -1037,7 +1037,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.')
     : '';
   const saveTip = changeSentence ? `${SAVE_TIP}. ${changeSentence}` : SAVE_TIP;
-  const saveToCard = () => openCardFlow('install-project', { startProjectInstall: true, installerSetup });
+  // An edit to the project already on the card saves right here; a first install,
+  // or a change that needs the light test, goes through the Card page.
+  const saveToCard = () => {
+    // New wiring is tried on the lights first, and that test lives on Card.
+    if (onSaveInPlace && layoutChangeKind !== 'hardware') onSaveInPlace();
+    else openCardFlow('install-project', { startProjectInstall: true, installerSetup });
+  };
   const onCard = installedOnCard;
   const renderSideActions = iconOnly => (
     <>
@@ -1066,6 +1072,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           title={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
           data-tooltip={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
           data-change-kind={layoutChangeKind || undefined}
+          disabled={cardSavePending}
+          aria-busy={cardSavePending || undefined}
           onClick={saveToCard}
         >
           {iconOnly ? Icon.save : 'Save to card'}
@@ -1325,7 +1333,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {toolStrip ? <SaveToCardButton
         data-testid="layout-check-and-install" data-change-kind={layoutChangeKind || undefined}
         aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
-        title={saveTip} connected={connected} onCard={onCard} onClick={saveToCard}/> : renderSideActions(true)}
+        title={saveTip} connected={connected} onCard={onCard} onClick={saveToCard}
+        disabled={cardSavePending} aria-busy={cardSavePending || undefined}>{cardSavePending ? 'Saving…' : null}</SaveToCardButton> : renderSideActions(true)}
     </WireHoverDescription>
   );
 

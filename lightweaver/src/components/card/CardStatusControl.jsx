@@ -29,13 +29,16 @@ export function CardStatusControl({
   blackout = false,
   onRecoverLights,
   recoveryPending = false,
+  // The page has its own Save to card in the top bar: say only the connection here.
+  connectionOnly = false,
 }) {
-  const writesNow = !lifecycle?.installedControlsReady && (lifecycle?.state === 'length-mismatch' || lifecycle?.state === 'content-mismatch');
+  const writesNow = !connectionOnly && !lifecycle?.installedControlsReady && (lifecycle?.state === 'length-mismatch' || lifecycle?.state === 'content-mismatch');
   const checkingRememberedCard = restoringConnection && lifecycle.state === 'disconnected';
-  const status = savePending ? 'Saving to card' : checkingRememberedCard ? 'Connecting' : lifecycle.label;
+  const status = savePending && !connectionOnly ? 'Saving to card' : checkingRememberedCard ? 'Connecting'
+    : connectionOnly && cardFooterNeedsSave(lifecycle) ? 'Connected' : lifecycle.label;
   const connected = status === 'Connected';
   const checkingCard = !savePending && (checkingRememberedCard || ['connecting', 'confirming', 'verifying'].includes(lifecycle.state));
-  const saveToCard = cardFooterNeedsSave(lifecycle) || writesNow || savePending;
+  const saveToCard = !connectionOnly && (cardFooterNeedsSave(lifecycle) || writesNow || savePending);
   // Gated on `connected`: the shared journey only ever resolves a blackout
   // for the exact card Studio is paired with, and every other status (Save
   // to card, Needs attention, Connecting…) already says something more

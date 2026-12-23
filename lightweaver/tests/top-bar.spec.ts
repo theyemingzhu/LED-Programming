@@ -65,6 +65,30 @@ test('Save to card holds one place on Layout and Patterns, and goes green only w
   await expect(page.locator('header .lw-save-card')).toHaveCount(0);
 });
 
+test('the chip at the bottom says only the connection where the bar has Save to card, and an edit saves without leaving Layout', async ({ page }) => {
+  await open(page);
+  const chip = page.getByTestId('card-link-status');
+  const save = page.getByTestId('layout-check-and-install');
+  await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+  await page.getByTestId('project-name-edit').click();
+  await page.getByTestId('project-name-input').fill('Changed');
+  await page.getByTestId('project-name-input').press('Enter');
+  await expect(save).toHaveAttribute('data-save-state', 'differs');
+  await expect(chip).toHaveText('Connected');
+  await expect(page.getByText('Save to card', { exact: true })).toHaveCount(1);
+  await shot(page, 'one-save');
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
+  await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled();
+  await expect(chip).toHaveText('Connected');
+  // The Card page has no Save in the bar, so the chip still offers it there.
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Card' }).click();
+  await expect(chip).toHaveText('Save to card');
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Layout' }).click();
+  await save.click();
+  await expect(save).toHaveText('On the card', { timeout: 30_000 });
+  await expect(page).toHaveURL(/screen=layout/);
+});
+
 test('Wiring, Arrange and Build stay where they are whichever is open', async ({ page }) => {
   await open(page);
   const tabs = page.getByTestId('layers-modes').getByRole('tab');

@@ -7,7 +7,7 @@
 // `{ok:true, requiresReboot:true}` before the reboot, and the HTTP reply that
 // would tell Studio that is exactly what a real card loses mid-restart. This
 // spec drives that exact shape through the real UI: edit the LED count on
-// Layout, install through the card flow, and prove Studio recovers from the
+// Layout, save it from there, and prove Studio recovers from the
 // lost reply by reading the card back — never by resending the write, and
 // never by reporting "Push failed".
 //
@@ -73,7 +73,7 @@ function journeyLocator(page: Page) {
 // ---------------------------------------------------------------------------
 // [F14] — a length-only save on an already-installed card.
 // ---------------------------------------------------------------------------
-test('[F14] a length-only Layout save survives the card losing its own reboot reply, with no resend and no Push failed', async ({ page }, testInfo) => {
+test('[F14] a length-only Layout save survives the card losing its own reboot reply, with no resend and no Push failed', async ({ page }) => {
   const spec = cardState('installed-match'); // pin 18, 41 pixels — matches the project Studio adopts on first sight.
   const card = await boot(page, spec, '/', seedKnownCard);
   await waitConnectedUnaided(page, 'F14 connect');
@@ -109,7 +109,7 @@ test('[F14] a length-only Layout save survives the card losing its own reboot re
   await expect.poll(async () => page.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     return saved?.layout?.strips?.[0]?.pixelCount ?? null;
-  }), { message: 'the typed LED count must land in the autosaved project before install' }).toBe(NEXT_PIXELS);
+  }), { message: 'the typed LED count must land in the autosaved project before the save' }).toBe(NEXT_PIXELS);
 
   // This edit only changes the pixel count on the SAME pin (18) — F14's rule
   // says the card applies and reboots at once, no wiring candidate — so the
@@ -128,43 +128,20 @@ test('[F14] a length-only Layout save survives the card losing its own reboot re
   }
 
   await page.getByTestId('layout-check-and-install').click();
-  await expect(page).toHaveURL(/#screen=card&section=setup&task=install-project/);
 
-  // Layout opens the guarded install task with `next=patterns`; that task
-  // starts the send itself. Clicking its still-rendered button as well would
-  // create a second request, which is a test interaction rather than a card
-  // retry after the lost reply.
-  await expect(page).toHaveURL(/next=patterns/);
+  // The save runs where the owner is. The simulator knows it restarted, but
+  // Studio lost that acknowledgement: the button stays busy until the card has
+  // been read back, and only then says the piece is on the card.
+  const save = page.getByTestId('layout-check-and-install');
+  await expect(save, 'a lost reply must show pending until the exact project answers').toHaveAttribute('aria-busy', 'true');
+  await expect(save, 'verified readback ends the save').toHaveText('On the card', { timeout: CONNECT_BUDGET_MS });
+  await expect(page, 'an edit saves without leaving Layout').toHaveURL(/#screen=layout$/);
 
-  // The simulator knows it restarted, but Studio lost that acknowledgement.
-  // Show verification pending without claiming a restart or a successful save.
-  const verifying = page.getByText('Verifying the exact project on the card…', { exact: true });
-  await expect(
-    verifying,
-    'a lost reply must show pending readback until the exact installed project answers',
-  ).toBeVisible({ timeout: CONNECT_BUDGET_MS });
-  await expect(page.getByTestId('card-install-restarting')).toHaveCount(0);
-  await expect(page.locator('.la-card-push-banner.is-ok')).toHaveCount(0);
-  await expect(page).not.toHaveURL(/#screen=pattern$/);
-  await page.screenshot({ path: testInfo.outputPath('lost-reply-verification-pending.png'), fullPage: true });
-
-  // No alert, and never the generic failure copy — a lost reply after a real
-  // write is verification pending, never automatically "write failed".
+  // Never the generic failure copy: a lost reply after a real write is not a
+  // failed write.
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText('Push failed', { exact: false })).toHaveCount(0);
-
-  // The install task hands off to Patterns after verified readback, which
-  // unmounts its short-lived success banner. The card and screen must both
-  // show the new count when that handoff finishes.
-  await expect(page, 'verified install must hand off to Patterns').toHaveURL(/#screen=pattern$/, { timeout: CONNECT_BUDGET_MS });
-  await expect(page.getByText('Installed on card', { exact: true })).toBeVisible();
-  const allSections = page.getByTestId('section-target-all');
-  await expect(allSections).toBeVisible();
-  await expect(allSections.locator('.pm-section-identity')).toContainText('All sections');
-  await expect(allSections.locator('.pm-section-identity')).toContainText(`${NEXT_PIXELS} LEDs`);
-  await expect(page.getByTestId('card-install-restarting')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
-  await expect(page.getByText('Push failed', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('Could not save', { exact: false })).toHaveCount(0);
 
   // The card genuinely holds the new count now — not a UI guess.
   expect(card.state.pixels, 'the card must hold the exact new LED count').toBe(NEXT_PIXELS);
