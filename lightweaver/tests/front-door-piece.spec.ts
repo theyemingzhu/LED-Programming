@@ -57,6 +57,22 @@ test('each part of the piece keeps its own pattern', async ({ page }) => {
   await expect(pattern.locator('[aria-pressed="true"]')).toHaveCount(0);
 });
 
+test('a piece that holds still draws nothing until something changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).__draws = 0;
+    const real = WebGL2RenderingContext.prototype.drawArrays;
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) { (window as any).__draws += 1; return real.apply(this, args); };
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const draws = () => page.evaluate(() => (window as any).__draws as number);
+  await expect.poll(draws).toBeGreaterThan(2);
+  const inHalfASecond = async () => { const before = await draws(); await page.waitForTimeout(500); return await draws() - before; };
+  await expect.poll(inHalfASecond).toBe(0);
+  const rested = await draws();
+  await scrollToStage(page, 'color');
+  await expect.poll(draws).toBeGreaterThan(rested);
+});
+
 test('a computer with no graphics chip gets the picture, so the page still answers at once', async ({ page }) => {
   await page.addInitScript(() => { delete (window as any).__drawInSoftware; });
   await page.reload({ waitUntil: 'domcontentloaded' });

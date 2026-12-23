@@ -1,6 +1,6 @@
 // Runs the front door's piece on a canvas: where it sits for each part of the
 // page, how it answers the pointer, and how it stays light on a slow computer.
-import { FRAGMENT, VERTEX } from './litPieceShader.js';
+import { LIGHT, VERTEX, WOOD, show } from './litPieceShader.js';
 
 export const LIGHT_COUNT = 156; // 30 + 36 + 42 + 48 lights on the four rings
 export const RINGS = ['Centre', 'Inner', 'Middle', 'Outer'];
@@ -52,23 +52,62 @@ export function pieceStateAt(scroll, view, sections) {
   return state;
 }
 
-function build(gl) {
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-    const shader = gl.createShader(type);
+const MOST_PIXELS = 2.1e6;  // a large screen is drawn a little softer, not slower
+const BUSY_GAP = 15;        // ms between frames while something is being moved
+const CALM_GAP = 40;        // ms between frames while only the light drifts
+const LIGHT_SIZE = 192;     // the grid the moving light is worked out on
+
+// Compiling can take a while, so nothing here waits for it: ask `ready()` each frame.
+function build(gl, sources) {
+  const vertex = gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vertex, VERTEX);
+  gl.compileShader(vertex);
+  const made = sources.map(source => {
+    const program = gl.createProgram(), shader = gl.createShader(gl.FRAGMENT_SHADER), at = new Map();
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
+    gl.attachShader(program, vertex);
     gl.attachShader(program, shader);
-  }
-  gl.bindAttribLocation(program, 0, 'a');
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-  gl.useProgram(program);
+    gl.bindAttribLocation(program, 0, 'a');
+    gl.linkProgram(program);
+    return { program, u: name => { if (!at.has(name)) at.set(name, gl.getUniformLocation(program, name)); return at.get(name); } };
+  });
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  return program;
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  return {
+    made,
+    ready: () => !parallel || made.every(({ program }) => gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)),
+    linked: () => made.every(({ program }) => gl.getProgramParameter(program, gl.LINK_STATUS)),
+  };
+}
+
+// Pictures the other programs can read, one texture unit each. Returns how to draw into them.
+function pictures(gl, unit, size, formats, { smaller = false, wrap = gl.CLAMP_TO_EDGE } = {}) {
+  const target = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+  formats.forEach((format, i) => {
+    const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit + i);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, smaller ? Math.log2(size) + 1 : 1, format, size, size);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smaller ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0);
+  });
+  gl.drawBuffers(formats.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return () => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.viewport(0, 0, size, size);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (smaller) formats.forEach((_, i) => { gl.activeTexture(gl.TEXTURE0 + unit + i); gl.generateMipmap(gl.TEXTURE_2D); });
+  };
 }
 
 // With no graphics chip the drawing holds up the whole page, clicks included.
@@ -82,16 +121,16 @@ function drawsInSoftware(gl) {
  * keeps its still picture). `onPlaced(count)` hears how many lights are placed.
  */
 export function startLitPiece({ canvas, scroller, sections, still = false, onPlaced = () => {}, onFailed = () => {}, onTooSlow = () => {} }) {
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power' });
-  const program = gl && !drawsInSoftware(gl) && build(gl);
-  if (!program) return null;
-  const at = new Map();
-  const u = name => { if (!at.has(name)) at.set(name, gl.getUniformLocation(program, name)); return at.get(name); };
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, depth: false, powerPreference: 'low-power' });
+  if (!gl || drawsInSoftware(gl)) return null;
+  const programs = build(gl, [WOOD, LIGHT, show(false), show(true)]);
+  const [wood, light, plain, withLines] = programs.made;
+  let drawLight = null; // set once the programs are ready and the wood is drawn
 
-  let held = still, time = 20, on = still ? 1.3 : 0, last = 0, frame = 0, stopped = false;
-  let quality = Math.min(window.devicePixelRatio || 1, 1.75), slow = 0, seen = 0, dirty = true, shown = -1;
+  let held = still, time = 20, on = still ? 1.3 : 0, last = 0, drawnAt = 0, frame = 0, stopped = false;
+  let quality = Math.min(window.devicePixelRatio || 1, 1.5), slow = 0, seen = 0, dirty = true, shown = -1;
   let view = null, state = STAGES.hero, near = 0, nearGoal = 0, level = 1, levelGoal = 1, selected = -1, glow = 0;
-  let mouse = [0, 0], mouseGoal = [0, 0], tilt = [0, 0], tiltGoal = [0, 0];
+  let mouse = [0, 0], mouseGoal = [0, 0];
   let looks = [0, 0, 0, 0];
   const linear = look => PIECE_LOOKS[look].colors.flat().map(v => (v / 255) ** 2.2);
   let colors = looks.flatMap(linear);
@@ -118,10 +157,9 @@ export function startLitPiece({ canvas, scroller, sections, still = false, onPla
     const spot = place(event);
     if (!spot) return;
     mouseGoal = spot; nearGoal = 1;
-    if (!still) tiltGoal = [clamp(spot[0], -1.6, 1.6) * 0.42, clamp(spot[1], -1.6, 1.6) * 0.42];
     dirty = true;
   };
-  const leave = () => { nearGoal = 0; tiltGoal = [0, 0]; dirty = true; };
+  const leave = () => { nearGoal = 0; dirty = true; };
   const touch = () => { dirty = true; };
   scroller.addEventListener('pointermove', move);
   scroller.addEventListener('pointerleave', leave);
@@ -130,20 +168,43 @@ export function startLitPiece({ canvas, scroller, sections, still = false, onPla
   const lost = event => { event.preventDefault(); stop(); onFailed(); };
   canvas.addEventListener('webglcontextlost', lost);
 
+  // The wood never changes, so it is drawn once, about as fine as it will ever be shown.
+  function prepare(w, h) {
+    const size = Math.min(h, w) * quality > 800 ? 2048 : 1024;
+    gl.useProgram(wood.program);
+    gl.uniform1f(wood.u('size'), size);
+    pictures(gl, 0, size, [gl.RGBA8, gl.RGBA8], { smaller: true, wrap: gl.REPEAT })();
+    drawLight = pictures(gl, 2, LIGHT_SIZE, [gl.RGB10_A2]);
+    gl.useProgram(light.program);
+    gl.uniform1f(light.u('size'), LIGHT_SIZE);
+    for (const { program, u } of [plain, withLines]) {
+      gl.useProgram(program);
+      ['takes_', 'marks_', 'light_'].forEach((name, i) => gl.uniform1i(u(name), i));
+    }
+  }
+
   function draw(now) {
     if (stopped) return;
     frame = requestAnimationFrame(draw);
     const gap = now - last;
-    const dt = Math.min(0.05, gap / 1000 || 0);
     last = now;
     const w = canvas.clientWidth, h = canvas.clientHeight, scroll = scroller.scrollTop;
     if (!w || !h) return;
+    if (!drawLight) {
+      if (!programs.ready()) return;
+      if (!programs.linked()) { stop(); onFailed(); return; }
+      prepare(w, h);
+    }
     const end = layout.at(-1);
     if (end && scroll > end.top + end.height) return; // covered by the last part of the page
     const settling = Math.abs(nearGoal - near) + Math.abs(levelGoal - level) + glow > 0.004
-      || Math.hypot(tiltGoal[0] - tilt[0], tiltGoal[1] - tilt[1]) > 0.002 || on < 1.3
+      || on < 1.3
       || looks.flatMap(linear).some((v, i) => Math.abs(v - colors[i]) > 0.003);
-    if (held && !dirty && !settling) return;
+    // Answer a scroll or the pointer at once. Light that only drifts needs far fewer.
+    const moving = dirty || settling;
+    if (now - drawnAt < (moving ? BUSY_GAP : CALM_GAP) || (held && !moving)) return;
+    const dt = Math.min(0.05, (now - drawnAt) / 1000);
+    drawnAt = now;
     dirty = false;
 
     // Keep it smooth: fewer pixels first, then hold still.
@@ -155,8 +216,9 @@ export function startLitPiece({ canvas, scroller, sections, still = false, onPla
         else if (!held) { held = true; on = 1.3; onTooSlow(); }
       }
     }
-    const W = Math.round(w * quality), H = Math.round(h * quality);
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; gl.viewport(0, 0, W, H); }
+    const sharp = Math.min(quality, Math.sqrt(MOST_PIXELS / (w * h)));
+    const W = Math.round(w * sharp), H = Math.round(h * sharp);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
 
     if (!held) time += dt;
     on = Math.min(1.3, on + dt * 0.55);
@@ -167,22 +229,24 @@ export function startLitPiece({ canvas, scroller, sections, still = false, onPla
       : { x: w * state.x, y: h * state.y, scale: Math.min(Math.min(h, w * 0.62) * state.s, (w * state.x - state.right - 20) / 1.16) };
     const quick = still ? 1 : 1 - Math.exp(-dt * 7), calm = still ? 1 : 1 - Math.exp(-dt * 3);
     mouse = mouse.map((v, i) => v + (mouseGoal[i] - v) * quick);
-    // Without a pointer the piece sways a little, so the relief still shows.
-    const sway = held || nearGoal ? [0, 0] : [Math.sin(time * 0.31) * 0.2, Math.cos(time * 0.23) * 0.14];
-    tilt = tilt.map((v, i) => v + (tiltGoal[i] + sway[i] - v) * (still ? 1 : 1 - Math.exp(-dt * 4)));
     near += (nearGoal - near) * quick;
     level += (levelGoal - level) * quick;
     glow = Math.max(0, glow - dt * 0.8);
     const goal = looks.flatMap(linear);
     colors = colors.map((v, i) => v + (goal[i] - v) * calm);
 
-    gl.uniform2f(u('ctr'), view.x * quality, (h - view.y) * quality);
-    gl.uniform1f(u('scl'), view.scale * quality);
-    gl.uniform2f(u('mouse'), ...mouse);
-    gl.uniform2f(u('tilt'), ...tilt);
-    gl.uniform3fv(u('pal'), colors);
-    gl.uniform1fv(u('mode'), looks.map(look => PIECE_LOOKS[look].mode));
-    const values = { t: time, on, level, near: near * state.lit, sel: selected, selGlow: Math.min(1, glow) * state.lit, dim: 1 };
+    gl.useProgram(light.program);
+    gl.uniform2f(light.u('mouse'), ...mouse);
+    gl.uniform3fv(light.u('pal'), colors);
+    gl.uniform1fv(light.u('mode'), looks.map(look => PIECE_LOOKS[look].mode));
+    for (const [key, value] of Object.entries({ t: time, on, level, near: near * state.lit, dots: state.dots })) gl.uniform1f(light.u(key), value);
+    drawLight();
+
+    const { program, u } = state.line > 0 || state.dots > 0 ? withLines : plain;
+    gl.useProgram(program);
+    gl.viewport(0, 0, W, H);
+    gl.uniform2f(u('ctr'), view.x * sharp, (h - view.y) * sharp);
+    const values = { scl: view.scale * sharp, t: time, on, level, sel: selected, selGlow: Math.min(1, glow) * state.lit };
     for (const key of ['wood', 'lit', 'line', 'cut', 'dots', 'placed', 'wall']) values[key] = state[key];
     for (const [key, value] of Object.entries(values)) gl.uniform1f(u(key), value);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

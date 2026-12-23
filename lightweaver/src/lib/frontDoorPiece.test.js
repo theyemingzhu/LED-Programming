@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { pieceStateAt } from '../components/front/litPiece.js';
+import { WOOD, show } from '../components/front/litPieceShader.js';
 
 const VIEW = 1000;
 const SECTIONS = [
@@ -41,4 +42,15 @@ test('the state never jumps between neighbouring scroll positions', () => {
     }
     before = now;
   }
+});
+
+// The first version worked the wood out again for every pixel of every frame and made the page lag.
+test('what runs for every pixel of every frame only looks things up', () => {
+  assert.match(WOOD, /noise\(/);
+  for (const drawing of [false, true]) {
+    const body = show(drawing);
+    assert.doesNotMatch(body, /noise\(|\bfor \(|\bpow\(/);
+    assert.ok(body.match(/texture\(/g).length <= 4);
+  }
+  assert.doesNotMatch(show(false), /atan\(/);
 });
