@@ -281,7 +281,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
            className={`cg-chip-box${playing ? ' is-playing' : ''}${shown ? ' is-auditioning' : ''}${drag?.id === column.id ? ' is-dragging' : ''}${usedOnTimeline.has(column.id) ? ' is-used' : ''}`}
            data-testid={`comp-head-${column.id}`} data-column-id={column.id}
            data-playing={playing ? 'true' : undefined} data-used={usedOnTimeline.has(column.id) ? 'true' : undefined} tabIndex={0}
-           title={`${column.name}. Click to play it. Double-click to rename. Drag to move it, or onto the Timeline.`}
+           title={`${column.name}. Click to play it. Double-click to rename. Drag to move it, or onto the Timeline.${usedOnTimeline.has(column.id) ? ' It is on the Timeline.' : ''}`}
            onPointerDown={event => { setAudition(null); headerDown(event, column, index); }}
            onPointerEnter={() => { if (!playing && !drag && !performing) setAudition(column.id); }}
            onPointerLeave={() => setAudition(null)}
@@ -299,6 +299,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
         {renaming === column.id
           ? <NameField value={column.name} label={`New name for ${column.name}`} onCommit={name => renameComp(column.id, name)} onDone={() => setRenaming(null)}/>
           : <span className="cg-chip-name" data-testid={`comp-name-${column.id}`}>{column.name}</span>}
+        {usedOnTimeline.has(column.id) && <i className="cg-used" aria-hidden="true"><LwIcon name="clips" size={14}/></i>}
         {playing && <i className="cg-live-dot" data-testid={`comp-live-${column.id}`} title="Playing on the piece" aria-label="Playing on the piece"/>}
       </div>
     );
@@ -315,7 +316,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
             <span className="pnl-title cg-title">Comps</span>
           </div>
           {columns.map((column, index) => chip(column, index))}
-          <button type="button" className="cg-add" data-testid="comp-add" aria-label="Add a comp" title="Add a comp, a copy of the one playing" onClick={addCompColumn}>+</button>
+          <button type="button" className="cg-add" data-testid="comp-add" aria-label="Add a comp" title="Add a comp, a copy of the one playing" onClick={addCompColumn}><LwIcon name="plus" size={14}/></button>
 
           {open && overlayRows.map((row, index) => (
             <Fragment key={row.id}>

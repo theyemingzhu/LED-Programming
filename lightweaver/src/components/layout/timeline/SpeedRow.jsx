@@ -2,7 +2,10 @@ import { useRef, useState } from 'react';
 import { MAX_MOMENT_SPEED, MAX_MOMENT_SPEED_POINTS, MIN_MOMENT_SPEED } from '../../../lib/cardPlaylist.js';
 import { changeTenthsFromX, movePoint, timeToX, formatFade } from '../../../lib/timelineLayout.js';
 import { trackPointer } from './trackPointer.js';
+import { CurveShape, wholeLine } from './CurveShapes.jsx';
+import { LwIcon } from '../../icons/lwIcons.jsx';
 
+const REST = { rate: 100 };
 const MIN_Y = 8;
 const MAX_Y = 92;
 const SPAN = Math.log2(MAX_MOMENT_SPEED / MIN_MOMENT_SPEED); // 4 doublings, 100% in the middle
@@ -18,7 +21,7 @@ const rateAtY = (y, height) => {
 // points from 25 to 400 percent with 100 in the middle. Double-click the line
 // to add a point, drag a point, double-click it or press Delete to remove it,
 // drag it off the row to remove it.
-export function SpeedRow({ moment, rect, pxPerSecond, actions }) {
+function SpeedSpan({ moment, rect, pxPerSecond, actions }) {
   const spanRef = useRef(null);
   const [draft, setDraft] = useState(null); // { index, at, rate }
   const [selected, setSelected] = useState(null);
@@ -27,10 +30,7 @@ export function SpeedRow({ moment, rect, pxPerSecond, actions }) {
   const full = points.length >= MAX_MOMENT_SPEED_POINTS;
   const width = rect.w;
   const toX = tenths => timeToX(tenths * 100, pxPerSecond);
-  const sorted = [...shown].sort((a, b) => a.at - b.at);
-  const line = sorted.length
-    ? [{ at: 0, rate: sorted[0].rate }, ...sorted, { at: moment.seconds * 10, rate: sorted[sorted.length - 1].rate }]
-    : [{ at: 0, rate: 100 }, { at: moment.seconds * 10, rate: 100 }];
+  const line = wholeLine(shown, moment.seconds, REST);
 
   // The value sits beside its point, never on it: right of the point (left of
   // it near the end of the Moment), in the half of the row the point is not in.
@@ -75,36 +75,49 @@ export function SpeedRow({ moment, rect, pxPerSecond, actions }) {
   };
 
   return (
+    <div className="tl-span tl-speed-span" ref={spanRef} style={{ left: rect.x, width }} data-timeline-drop="speed"
+         onDoubleClick={addAt} title={full ? '16 points is the most' : 'Double-click to add a point'}
+         tabIndex={0} aria-label="Speed points, 25 to 400 percent. Delete removes the selected point."
+         onKeyDown={event => { if ((event.key === 'Delete' || event.key === 'Backspace') && selected !== null) { event.preventDefault(); remove(selected); } }}>
+      <CurveShape line={line} toX={toX} toY={point => yFor(point.rate)} width={width} rest={yFor(100)} floor={yFor(100)}/>
+      <svg className="tl-bright-svg" width={width} height="100%" role="img" aria-label="Speed over the Moment, 100 percent in the middle">
+        {shown.map((point, index) => (
+          <g key={index}>
+            <circle className="tl-bright-hit" cx={toX(point.at)} cy={`${yFor(point.rate)}%`} r="9" data-testid={`timeline-speed-point-${index}`}
+                    onPointerDown={event => startPoint(event, index)}
+                    onClick={event => event.stopPropagation()}
+                    onDoubleClick={event => { event.stopPropagation(); remove(index); }}/>
+            <circle className={`tl-speed-point${selected === index ? ' is-selected' : ''}`} cx={toX(point.at)} cy={`${yFor(point.rate)}%`} r="4" pointerEvents="none"/>
+          </g>
+        ))}
+      </svg>
+      {draft && <span className="tl-tip" role="status" style={tipStyle(draft)}>{`${formatFade(draft.at * 100)} s, ${draft.rate}%`}</span>}
+      {!draft && selected !== null && shown[selected] && <span className="tl-tip" role="status" style={tipStyle(shown[selected])}>{`${shown[selected].rate}%`}</span>}
+      {full && <span className="tl-note tl-note-corner" role="status">16 points is the most</span>}
+    </div>
+  );
+}
+
+// The Speed row runs the length of the show. The selected Moment's line is
+// edited here; the others are drawn quietly, and a click on one selects it.
+export function SpeedRow({ moments, moment, rect, pxPerSecond, actions, onSelect }) {
+  return (
     <div className="tl-row tl-speed-row" data-testid="timeline-speed">
       <div className="tl-gutter">
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M1.5 9.5a4.5 4.5 0 1 1 9 0M6 9.5 8.6 5.2" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>
+        <i className="tl-gutter-icon" aria-hidden="true"><LwIcon name="speed"/></i>
         <span className="tl-gutter-name">Speed</span>
       </div>
       <div className="tl-track">
-        <div className="tl-span tl-speed-span" ref={spanRef} style={{ left: rect.x, width }} data-timeline-drop="speed"
-             onDoubleClick={addAt} title={full ? '16 points is the most' : 'Double-click to add a point'}
-             tabIndex={0} aria-label="Speed points, 25 to 400 percent. Delete removes the selected point."
-             onKeyDown={event => { if ((event.key === 'Delete' || event.key === 'Backspace') && selected !== null) { event.preventDefault(); remove(selected); } }}>
-          <svg className="tl-bright-svg" width={width} height="100%" role="img" aria-label="Speed over the Moment, 100 percent in the middle">
-            <line className="tl-bright-top" x1="0" x2={width} y1={`${yFor(100)}%`} y2={`${yFor(100)}%`}/>
-            {line.slice(1).map((point, i) => {
-              const prev = line[i];
-              return <line key={i} className="tl-speed-line" x1={toX(prev.at)} y1={`${yFor(prev.rate)}%`} x2={toX(point.at)} y2={`${yFor(point.rate)}%`}/>;
-            })}
-            {shown.map((point, index) => (
-              <g key={index}>
-                <circle className="tl-bright-hit" cx={toX(point.at)} cy={`${yFor(point.rate)}%`} r="9" data-testid={`timeline-speed-point-${index}`}
-                        onPointerDown={event => startPoint(event, index)}
-                        onClick={event => event.stopPropagation()}
-                        onDoubleClick={event => { event.stopPropagation(); remove(index); }}/>
-                <circle className={`tl-speed-point${selected === index ? ' is-selected' : ''}`} cx={toX(point.at)} cy={`${yFor(point.rate)}%`} r="4" pointerEvents="none"/>
-              </g>
-            ))}
-          </svg>
-          {draft && <span className="tl-tip" role="status" style={tipStyle(draft)}>{`${formatFade(draft.at * 100)} s, ${draft.rate}%`}</span>}
-          {!draft && selected !== null && shown[selected] && <span className="tl-tip" role="status" style={tipStyle(shown[selected])}>{`${shown[selected].rate}%`}</span>}
-          {full && <span className="tl-note tl-note-corner" role="status">16 points is the most</span>}
-        </div>
+        {moments.filter(item => item.id !== moment?.id).map(item => {
+          const width = timeToX(item.lengthMs, pxPerSecond);
+          const line = wholeLine((item.speed || []).map(point => ({ at: point.atMs / 100, rate: point.rate })), item.seconds, REST);
+          return (
+            <span key={item.id} className="tl-curve-rest" aria-hidden="true" onClick={() => onSelect(item.id)} style={{ left: timeToX(item.startMs, pxPerSecond), width }}>
+              <CurveShape line={line} toX={tenths => timeToX(tenths * 100, pxPerSecond)} toY={point => yFor(point.rate)} width={width} rest={yFor(100)} floor={yFor(100)}/>
+            </span>
+          );
+        })}
+        {moment && rect && <SpeedSpan key={moment.id} moment={moment} rect={rect} pxPerSecond={pxPerSecond} actions={actions}/>}
       </div>
     </div>
   );

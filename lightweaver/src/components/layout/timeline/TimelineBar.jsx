@@ -19,10 +19,10 @@ import { timelineStateAt } from '../../../lib/timeline.js';
 import { timelinePreviewPlan } from '../../../lib/timelinePreview.js';
 import { displayTime, nextMomentTime, previousMomentTime } from '../../../lib/timelineClock.js';
 import {
-  GUTTER_PX, clampZoom, fitPxPerSecond, momentRects, timeToX, withLengthDraft, zoomAround,
+  GUTTER_PX, clampZoom, fitPxPerSecond, formatClock, momentRects, timeToX, withLengthDraft, zoomAround,
 } from '../../../lib/timelineLayout.js';
 import { TimelineHeader, nextEnd } from './TimelineHeader.jsx';
-import { TimelineRuler } from './TimelineRuler.jsx';
+import { FLAG_PX, TimelineRuler } from './TimelineRuler.jsx';
 import { MomentsRow } from './MomentsRow.jsx';
 import { LayerRows, NoLayersRow } from './LayerRows.jsx';
 import { BrightnessRow } from './BrightnessRow.jsx';
@@ -33,6 +33,7 @@ import { MakeTimeline } from './MakeTimeline.jsx';
 import { ScenesToRecordings } from './ScenesToRecordings.jsx';
 import { generatorInputs } from './generatorInputs.js';
 import { hueOfColours } from '../../../lib/timelineGenerator.js';
+import { LwIcon } from '../../icons/lwIcons.jsx';
 import { useTimelineStore } from './useTimelineStore.js';
 import { useTimelineClock } from './useTimelineClock.js';
 import { useTimelineFrame } from './useTimelineFrame.js';
@@ -52,7 +53,7 @@ import { isCompsGridOpen, setCompsGridOpen, useCompsGridOpen } from '../comps/co
 const OPEN_KEY = 'lw_timeline_open';
 const TALL_HEIGHT = 340;
 const SIZE_KEY_STEP = 16;
-const NARROW_PX = 720;
+const NARROW_PX = 600;
 
 // Only one of the Comps sheet and the Timeline's layer rows is open at a time; the sheet wins at start.
 const readOpen = () => { try { return window.localStorage.getItem(OPEN_KEY) === '1' && !isCompsGridOpen(); } catch { return false; } };
@@ -482,16 +483,18 @@ export function TimelineBar({ state }) {
               </EmptyHint>
             </div>
           )}
-          {hasMoments && narrow && <MomentList moments={moments} arrangements={arrangements} selectedId={selectedId} onSelect={select} actions={actions} onMenu={(id, x, y) => setMenu({ kind: 'moment', id, x, y })}/>}
+          {hasMoments && narrow && <MomentList moments={moments} arrangements={arrangements} selectedId={selectedId} onSelect={select} actions={actions} piece={piece} onMenu={(id, x, y) => setMenu({ kind: 'moment', id, x, y })}/>}
           {hasMoments && !narrow && (
             <div className="tl-grid" style={{ width: GUTTER_PX + totalPx }} onDoubleClick={drops.onDoubleClick}>
+              {/* The selected Moment is one lit column through every row. */}
+              {selectedRect && <span className="tl-focus" aria-hidden="true" style={{ left: GUTTER_PX + selectedRect.x, width: selectedRect.w }}/>}
               <div className="tl-row tl-ruler-row"><div className="tl-gutter"/><div className="tl-track">
-                <TimelineRuler totalMs={timeline.lengthMs} pxPerSecond={pxPerSecond} onScrub={scrub}/>
+                <TimelineRuler totalMs={timeline.lengthMs} pxPerSecond={pxPerSecond} onScrub={scrub} headMs={shownMs}/>
                 {takeSpan && <span className={`tl-take-line${recording ? ' is-recording' : ''}`} data-testid="timeline-take-line" aria-hidden="true"
                                    style={{ left: timeToX(takeSpan.startSec * 1000, pxPerSecond), width: Math.max(0, timeToX((recording ? Math.max(shownMs, takeSpan.startSec * 1000) : takeSpan.endSec * 1000) - takeSpan.startSec * 1000, pxPerSecond)) }}/>}
               </div></div>
               <div className="tl-row tl-moments-row">
-                <div className="tl-gutter"><span className="tl-gutter-name tl-strong">Moments</span></div>
+                <div className="tl-gutter"><i className="tl-gutter-icon" aria-hidden="true"><LwIcon name="clips"/></i><span className="tl-gutter-name tl-strong">Moments</span></div>
                 <div className="tl-track">
                   <MomentsRow moments={moments} display={display} pxPerSecond={pxPerSecond} selectedId={selectedId} arrangements={arrangements}
                               piece={piece} nowId={nowMoment?.id || null} nowSeconds={nowSeconds}
@@ -506,10 +509,11 @@ export function TimelineBar({ state }) {
                 <LayerRows moments={display} selectedId={selectedId} interactive={Boolean(selected) && !layersSentence} pxPerSecond={pxPerSecond} arrangements={arrangements} chips={chips}
                            selectedChangeId={selectedChangeId} onSelectChange={setSelectedChangeId} actions={layerActions}/>
               )}
-              {selected && selectedRect && <BrightnessRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
-              {selected && selectedRect && <SpeedRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
+              <BrightnessRow moments={display} moment={selectedRect ? display[selectedIndex] : null} rect={selectedRect} onSelect={select} pxPerSecond={pxPerSecond} actions={layerActions}/>
+              <SpeedRow moments={display} moment={selectedRect ? display[selectedIndex] : null} rect={selectedRect} onSelect={select} pxPerSecond={pxPerSecond} actions={layerActions}/>
               {recording && <span className="tl-ahead" data-testid="timeline-ahead" aria-hidden="true" style={{ left: GUTTER_PX + timeToX(shownMs, pxPerSecond) }}/>}
-              <span className="tl-playhead" data-testid="timeline-playhead" aria-hidden="true" style={{ left: GUTTER_PX + timeToX(shownMs, pxPerSecond) }}><i/></span>
+              <span className="tl-playhead" data-testid="timeline-playhead" aria-hidden="true" data-flip={totalPx - timeToX(shownMs, pxPerSecond) < FLAG_PX ? 'true' : undefined}
+                    style={{ left: GUTTER_PX + timeToX(shownMs, pxPerSecond) }}><i>{formatClock(shownMs)}</i></span>
             </div>
           )}
         </div>
