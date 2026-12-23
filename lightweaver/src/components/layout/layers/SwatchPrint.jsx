@@ -45,14 +45,14 @@ const reducedMotion = () => {
   try { return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch { return false; }
 };
 
-export function SwatchPrint({ patternId, palette, speed = 1, playing = false }) {
+export function SwatchPrint({ patternId, palette, look = null, speed = 1, playing = false }) {
   const canvasRef = useRef(null);
   const [print, setPrint] = useState(null);
-  const key = printKey({ patternId, palette, speed });
+  const key = printKey({ patternId, palette, speed, look });
 
   useEffect(() => {
     setPrint(null);
-    return requestPrint({ patternId, palette, speed }, setPrint);
+    return requestPrint({ patternId, palette, speed, look }, setPrint);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Still: the print. Playing: one line of lights across the tile, moving.
@@ -66,7 +66,7 @@ export function SwatchPrint({ patternId, palette, speed = 1, playing = false }) 
       context.putImageData(new ImageData(print.data, print.width, print.height), 0, 0);
     };
     if (!playing || reducedMotion()) { drawPrint(); return undefined; }
-    const play = motionPlayer({ patternId, palette, speed, gain: print.gain });
+    const play = motionPlayer({ patternId, palette, speed, look, gain: print.gain });
     if (!play) { drawPrint(); return undefined; }
     canvas.width = PRINT_LIGHTS;
     canvas.height = 1;
