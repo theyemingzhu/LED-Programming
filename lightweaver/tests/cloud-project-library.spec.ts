@@ -3096,13 +3096,17 @@ test('a share link asks for Google sign-in, then opens the visitor\'s own copy a
   fixture.shareTokens.set(token, official.id);
   await fixture.install(page);
 
-  await page.goto(`/?share=${token}#screen=layout`, { waitUntil: 'domcontentloaded' });
+  // Use the generated share URL with no preselected workspace. A new visitor
+  // must reach their editable copy even when the default screen is card setup.
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.goto(`/?share=${token}`, { waitUntil: 'domcontentloaded' });
   const landing = page.getByRole('dialog', { name: 'Open a shared Lightweaver project' });
   await expect(landing).toContainText('Sign in with Google to get your own copy');
   await expect(landing).toContainText('The original is never changed');
   expect(fixture.redeemRequests).toEqual([]);
   await landing.getByRole('button', { name: 'Continue with Google' }).click();
 
+  await expect(page).toHaveURL(/#screen=layout/);
   await expect(page.locator('.crumb .proj')).toHaveText('Shared Canopy');
   await expect(page.getByRole('dialog', { name: 'Open a shared Lightweaver project' })).toHaveCount(0);
   expect(fixture.googleStarts).toEqual([`?share=${token}`]);

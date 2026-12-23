@@ -3481,21 +3481,26 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       : 'The project could not be opened.'),
     { kind: 'error', persistent: true, review: true },
   ), [showWorkspaceEvent]);
-  const onOnlineProjectOpened = useCallback(result => {
-    // Opening an assigned draft is an editing action. Do not drop the buyer
-    // into first-time hardware setup or interrupt an explicit card task.
+  const onOnlineProjectOpened = useCallback((result, { sharedCopy = false } = {}) => {
+    // A fresh share URL has no Home overlay. Open the redeemed copy in Layout
+    // just like an assigned draft, without interrupting an explicit card task.
     const current = routeStore.read();
     const params = new URLSearchParams(current.slice(1));
-    const editDraft = result?.project?.draftOfProjectId && cloudLibraryRef.current?.session?.role === 'customer'
-      && view === 'card' && ['overview', 'setup'].includes(cardRouteFromHash(current).section)
-      && homePageFromHash(current) && !params.has('task') && !params.has('next') && !params.has('intent');
-    if (editDraft) routeStore.replace('#screen=layout');
-    else closeHomeInPlace();
+    const editDraft = (sharedCopy || (result?.project?.draftOfProjectId && homePageFromHash(current)))
+      && cloudLibraryRef.current?.session?.role === 'customer'
+      && params.get('screen') === 'card' && ['overview', 'setup'].includes(cardRouteFromHash(current).section)
+      && !params.has('task') && !params.has('next') && !params.has('intent') && !params.has('installer');
+    if (editDraft) {
+      resumeUserNavigated.current = true;
+      routeStore.replace('#screen=layout');
+    } else if (!sharedCopy) closeHomeInPlace();
     setGoogleOutcome(null);
     if (result?.project?.missingRecordingNotice) {
       showWorkspaceEvent(result.project.missingRecordingNotice, { kind: 'info', persistent: true });
+    } else if (sharedCopy) {
+      showWorkspaceEvent('Your copy is ready');
     }
-  }, [closeHomeInPlace, routeStore, showWorkspaceEvent, view]);
+  }, [closeHomeInPlace, routeStore, showWorkspaceEvent]);
   // One way to open any project Home lists, wherever it lives.
   const openHomeItem = useCallback(async (item, { inline = false } = {}) => {
     try {
@@ -4065,7 +4070,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           }}
         />
       )}
-      <ShareLanding onOpened={() => showWorkspaceEvent('Your copy is ready')} />
+      <ShareLanding onOpened={result => onOnlineProjectOpened(result, { sharedCopy: true })} />
       <SignInDialog open={personalAccount || Boolean(signIn)} from={personalAccount ? 'personal' : signIn?.from}
         googleOutcome={personalAccount && googleFromAccount ? googleOutcome : signIn?.outcome || null}
         onClose={personalAccount ? closeHome : closeSignIn}
