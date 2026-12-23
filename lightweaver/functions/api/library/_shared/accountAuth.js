@@ -232,6 +232,19 @@ export function hasSessionSelection(request) {
   return jar.has(CHOICE) || scopedNames(jar).length > 0;
 }
 
+// Reserve a non-authorizing slot for a signed-out invitation recipient. An
+// eventual accept writes only beneath this slot, never over a later login.
+export function guestSelectionCookie(choice) {
+  if (!activeName(choice)) throw new TypeError('Invalid invitation selection.');
+  return cookie(CHOICE, choice, GUARD_SECONDS);
+}
+
+export function guestSelection(request) {
+  const jar = cookies(request);
+  const choice = jar.get(CHOICE);
+  return activeName(choice) && !jar.has(ADDED + choice) && !readSessionCookie(request) ? choice : null;
+}
+
 export function obsoleteSessionCookies(request) {
   // A Google callback may receive no Strict cookies. The first same-origin
   // session check then retires the previous selection. Never reuse a name.

@@ -6,14 +6,14 @@ import {
 const COOKIE = '__Host-lightweaver_access_proof';
 const PROOF_SECONDS = 600;
 const PENDING_MS = 14 * 86400_000;
-const REQUEST_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const UNCLAIMED = `NOT EXISTS (
+export const REQUEST_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+export const UNCLAIMED = `NOT EXISTS (
   SELECT 1 FROM account_sign_in_emails AS e
   WHERE e.email = r.email OR e.google_subject = r.google_subject OR e.mandala_subject = r.mandala_subject
 )`;
 // The outer router checks the identity. Recheck the exact session and Owner in
 // the statement that decides the request, even after a concurrent revocation.
-const CURRENT_OWNER = `EXISTS (
+export const CURRENT_OWNER = `EXISTS (
   SELECT 1 FROM account_sessions s JOIN accounts a ON a.id = s.account_id
   WHERE s.token_hash = ? AND s.account_id = ? AND s.revoked_at IS NULL AND s.expires_at > ?
     AND s.account_generation = a.session_generation AND a.role = 'owner' AND a.status = 'active'

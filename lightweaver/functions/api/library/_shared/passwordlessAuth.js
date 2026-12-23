@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
+import { accountChanged, readSessionCookie } from './accountAuth.js';
+import { createAccessLinks } from './accessLinks.js';
 import { accessProof, accessProofCookie, accessRequestOrigin, clearAccessProof, createAccessRequests } from './accessRequests.js';
 import { emailSender } from './emailSender.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
@@ -85,6 +87,7 @@ function oauthBinding(request, state) {
   if (cookies.length !== 1) return null;
   const value = cookies[0].slice(key.length);
   if (value === state) return { value, selection: null };
+  if (value === `${state}.access`) return { value, access: true, selection: null };
   const [nonce, selection, extra] = value.split('.');
   return nonce === state && extra === undefined && /^[a-f0-9]{32}$/.test(selection)
     ? { value, selection } : null;
@@ -100,8 +103,8 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 302, headers });
 }
 
-function studioReturn(success, cookies = [], outcome = success ? 'success' : 'error') {
-  return redirect(`/?lwSignIn=${outcome}`,
+function studioReturn(success, cookies = [], outcome = success ? 'success' : 'error', access = false) {
+  return redirect(`/?lwSignIn=${outcome}${access ? '&studio-access=1' : ''}`,
     oauthCookie('', 0), ...cookies);
 }
 
@@ -556,7 +559,7 @@ function createPasswordlessAuth(env, options) {
       FROM account_sign_in_emails AS e JOIN accounts AS a ON a.id = e.account_id
       WHERE e.email = ? AND e.google_subject = ? AND a.status = 'active'
     `).bind(email, googleSubject).first();
-    return created ? { ...created, email } : null;
+    return created ? { ...created, email, googleSubject, mandalaSubject } : null;
   }
 
   // Issue the inert browser marker before leaving Studio. The callback can
@@ -566,11 +569,13 @@ function createPasswordlessAuth(env, options) {
 
   async function startGoogle(request, requestUrl, selection) {
     assertHttps(requestUrl);
-    if (!await limit(request, 'google', 20, 10 * 60_000)) return studioReturn(false);
+    const access = requestUrl.searchParams.get('access') === '1';
+    if ((access && (selection || requestUrl.searchParams.has('share')))
+      || !await limit(request, 'google', 20, 10 * 60_000)) return studioReturn(false, [], 'error', access);
     const state = randomToken();
     // Strict auth cookies may be absent on the callback. Bind the browser's
     // non-authorizing selection name to this challenge only, never its URL.
-    const binding = selection ? `${state}.${selection}` : state;
+    const binding = access ? `${state}.access` : selection ? `${state}.${selection}` : state;
     const useMandala = env.STUDIO_MANDALA_SIGN_IN_ENABLED === 'true';
     const nonce = useMandala ? MANDALA_FLOW : randomToken();
     const verifier = randomToken();
@@ -587,14 +592,16 @@ function createPasswordlessAuth(env, options) {
       `).bind(await sha256(binding), verifier, nonce, current + GOOGLE_TTL_MS),
     ]);
     await rememberShare(requestUrl, state, current);
-    const marker = accessProofCookie(await applicationMarker(binding));
+    const marker = await applicationMarker(binding);
+    const cookies = [oauthCookie(binding, GOOGLE_TTL_MS / 1000), accessProofCookie(marker)];
+    if (access) cookies.push(...await createAccessLinks(env, options).begin(request, marker));
     if (useMandala) {
       const authorize = new URL('authorize', MANDALA_PROVIDER);
       // prompt=select_account: mandalacodes.com remembers the last Google
       // account, so without it a second sign-in skips Google's chooser and a
       // wrong account can't be switched. Same choice as the direct path below.
       authorize.search = new URLSearchParams({ state, code_challenge: await sha256(verifier), prompt: 'select_account' });
-      return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000), marker);
+      return redirect(authorize.href, ...cookies);
     }
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authorize.search = new URLSearchParams({
@@ -608,7 +615,7 @@ function createPasswordlessAuth(env, options) {
       code_challenge: await sha256(verifier),
       prompt: 'select_account',
     });
-    return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000), marker);
+    return redirect(authorize.href, ...cookies);
   }
 
   // The direct Google twin of the mandala path: the registered keeper of a
@@ -655,7 +662,7 @@ function createPasswordlessAuth(env, options) {
     ]);
     // A verified identity with no approved Studio account is a wrong account,
     // not a failed sign-in, so the owner is told to pick another account.
-    if (linked.results.length && login.results.length) return { ...login.results[0], email };
+    if (linked.results.length && login.results.length) return { ...login.results[0], email, googleSubject, mandalaSubject: subject };
     // Only a Google-verified identity may start an account from a share link,
     // or because the art registry says they keep a plate an artwork here carries.
     return (shareHash && googleSubject
@@ -698,7 +705,7 @@ function createPasswordlessAuth(env, options) {
     ]);
     if (link.results.length && login.results.length) {
       await rememberPerson(email, subject);
-      return { ...login.results[0], email };
+      return { ...login.results[0], email, googleSubject: subject };
     }
     return (shareHash
       && await createShareCustomer(request, { email, googleSubject: subject, shareHash }))
@@ -712,7 +719,8 @@ function createPasswordlessAuth(env, options) {
       && await limitEmail('worker-request-address', email, [['day', 3, 24 * HOUR_MS]]);
   }
 
-  return { requestEmailCode, consumeEmailCode, startGoogle, finishGoogle, allowApplication, applicationMarker };
+  const allowClaim = request => limit(request, 'access-link-claim', 20, 10 * 60_000);
+  return { requestEmailCode, consumeEmailCode, startGoogle, finishGoogle, allowApplication, applicationMarker, allowClaim };
 }
 
 const PASSWORDLESS_PATHS = new Set(['methods', 'google/start', 'google/callback', 'mandala/callback', 'email/start', 'email/verify']);
@@ -744,9 +752,66 @@ async function requestAccess({ request, env }, options, readJson, jsonResponse, 
   return jsonResponse({ requested: true }, 200, [clearAccessProof()]);
 }
 
-export async function handleStudioPasswordless({ context, options, segments, readJson, jsonResponse, errorResponse, openSession, addSelection }) {
+async function accessLink({ context, options, readJson, jsonResponse, errorResponse, openSession, accountStore }, accept) {
+  const { request, env } = context;
+  if (request.method !== 'POST') return errorResponse(405, 'method_not_allowed', 'Use a same-origin POST.');
+  if (!accessRequestOrigin(request)) return errorResponse(403, 'invalid_origin', 'The request origin is not allowed.');
+  const body = await readJson(request);
+  if (Object.keys(body).length !== (accept ? 2 : 1) || typeof body.token !== 'string'
+    || !/^[A-Za-z0-9_-]{43}$/.test(body.token) || (accept && typeof body.offerId !== 'string')) {
+    return errorResponse(400, 'invalid_request', 'Check the invitation.');
+  }
+  const links = createAccessLinks(env, options);
+  if (!links || !accountStore) {
+    return errorResponse(503, 'sign_in_unavailable', 'Google sign-in is unavailable.');
+  }
+  const unavailable = () => errorResponse(409, 'access_link_unavailable', 'This link is no longer available.');
+  const changed = () => errorResponse(409, 'account_changed', 'Check the account and verify again.');
+  const candidate = await links.inspect(request, body.token);
+  if (!candidate) return unavailable();
+  if (!(await signInMethods(env)).google) return errorResponse(503, 'sign_in_unavailable', 'Google sign-in is unavailable.');
+  const token = readSessionCookie(request);
+  // authenticateSession re-reads the live staff registry for staff accounts.
+  const current = token && await accountStore.authenticateSession(token, { sessionDetails: true });
+  if ((token && !current) || accountChanged(request, current?.identity, true)) return changed();
+  if (current && (!current.passwordless || current.identity.role !== 'worker' || current.identity.studioAdmin)) {
+    candidate.reason = 'not_eligible';
+  }
+  if (!accept) {
+    return candidate.reason ? jsonResponse({ available: true, recipient: null, reason: candidate.reason })
+      : jsonResponse({ available: true, recipient: { email: candidate.proof.email, offerId: candidate.proof.id } });
+  }
+  if (candidate.reason === 'not_eligible') {
+    return errorResponse(403, 'ineligible_account', 'This account cannot accept a Studio Admin link.');
+  }
+  if (candidate.reason || candidate.proof.id !== body.offerId) return changed();
+  if (!await createPasswordlessAuth(env, options).allowClaim(request)) {
+    return errorResponse(429, 'rate_limited', 'Please try again later.');
+  }
+  const granted = await links.accept(candidate);
+  if (!granted) return unavailable();
+  // The permission is already durable. A session failure must never invite
+  // another submission or grant access without native session verification.
+  try {
+    const { cookies, session } = await openSession(granted, granted.email, candidate.choice, Boolean(token));
+    if (session.role === 'worker' && session.studioAdmin === true) {
+      return jsonResponse({ accepted: true, session }, 200, cookies);
+    }
+  } catch {
+    // The new Admin can sign in again through the usual provider.
+  }
+  return jsonResponse({ accepted: true, session: null }, 200, [clearAccessProof()]);
+}
+
+export async function handleStudioPasswordless(args) {
+  const { context, options, segments, readJson, jsonResponse, errorResponse, openSession, addSelection } = args;
   const path = segments.join('/');
   const { request, env } = context;
+  if (path === 'access-link' || path === 'access-link/accept') return accessLink(args, path === 'access-link/accept');
+  // Cross-site navigation can omit Strict session cookies. Only the Studio
+  // itself may initiate the access flow that reserves a signed-out selection.
+  if (path === 'google/start' && new URL(request.url).searchParams.get('access') === '1'
+    && !accessRequestOrigin(request)) return errorResponse(403, 'invalid_origin', 'Start from Studio.');
   if (path === 'request-access') return requestAccess(context, options, readJson, jsonResponse, errorResponse);
   // Strict cookies can be absent at a provider callback. Revoke at the start
   // too, including when the chooser is later dismissed or sign-in fails.
@@ -757,6 +822,7 @@ export async function handleStudioPasswordless({ context, options, segments, rea
       // Account changes clear/replace the cookie too. A staged migration must
       // never prevent a sign-out or a new provider selection.
       await createAccessRequests(env, options)?.revoke(token).catch(() => {});
+      if (!path.endsWith('/callback')) await createAccessLinks(env, options)?.revoke(token).catch(() => {});
     }
   }
   if (!PASSWORDLESS_PATHS.has(path)) return null;
@@ -769,28 +835,46 @@ export async function handleStudioPasswordless({ context, options, segments, rea
   if (path === 'methods') return jsonResponse(methods);
   const viaMandala = path === 'mandala/callback';
   if (viaMandala || path.startsWith('google/')) {
-    if (!methods.google || (viaMandala && env.STUDIO_MANDALA_SIGN_IN_ENABLED !== 'true')) return studioReturn(false);
+    const starting = path === 'google/start';
+    const binding = starting ? null : oauthBinding(request, requestUrl.searchParams.get('state'));
+    const access = starting ? requestUrl.searchParams.get('access') === '1' : binding?.access === true;
+    const finish = (success, cookies, outcome) => studioReturn(success, cookies, outcome, access);
+    if (!methods.google || (viaMandala && env.STUDIO_MANDALA_SIGN_IN_ENABLED !== 'true')) return finish(false);
     try {
       const auth = createPasswordlessAuth(env, options);
-      if (path === 'google/start') {
+      if (starting) {
         const adding = requestUrl.searchParams.get('add') === '1';
         const selection = adding && await addSelection();
-        if (adding && !selection) return studioReturn(false);
+        if (adding && !selection) return finish(false);
         return await auth.startGoogle(request, requestUrl, selection);
       }
-      const binding = oauthBinding(request, requestUrl.searchParams.get('state'));
+      const links = access && createAccessLinks(env, options);
+      const accessMarker = links && await auth.applicationMarker(binding.value);
+      const flow = links && await links.flow(accessMarker);
+      if (access && !flow) return finish(false);
       const result = await auth.finishGoogle(request, requestUrl, viaMandala, binding);
-      if (!result) return studioReturn(false);
+      if (!result) {
+        if (flow) await links.revoke(accessMarker);
+        return finish(false);
+      }
       if (result.notApproved) {
         // Do not make existing sign-in depend on a newly staged queue migration.
-        const marker = await auth.applicationMarker(binding.value);
+        const marker = accessMarker || await auth.applicationMarker(binding.value);
         const pending = await createAccessRequests(env, options).issue(result, marker).catch(() => false);
-        return studioReturn(false, [], pending ? 'worker-pending' : 'not-approved');
+        if (flow) await links.verify(flow, result);
+        return finish(false, [], pending ? 'worker-pending' : 'not-approved');
       }
-      const { cookies } = await openSession(result, result.email, binding.selection);
-      return studioReturn(true, cookies);
+      // A signed-in applicant is verifying the current account. Never choose
+      // a different account on their behalf, even if this callback is late.
+      if (flow?.session_hash) {
+        await links.verify(flow, result);
+        return finish(true);
+      }
+      const { cookies, token } = await openSession(result, result.email, flow?.guest_choice || binding.selection);
+      if (flow) await links.verify(flow, result, token);
+      return finish(true, cookies);
     } catch {
-      return studioReturn(false);
+      return finish(false);
     }
   }
   if (request.headers.get('origin') !== requestUrl.origin) {
