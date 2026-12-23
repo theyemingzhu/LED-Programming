@@ -16,7 +16,7 @@ import { bandOfReact } from '../../../lib/soundSpread.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { SwatchCard } from './SwatchCard.jsx';
 import { SwatchPrint } from './SwatchPrint.jsx';
-import { shownColours } from '../../../lib/swatchMotionPrint.js';
+import { shownColours, shownStops } from '../../../lib/swatchMotionPrint.js';
 import { groupByFamily } from '../../../lib/swatchFamilies.js';
 import { matchesFilters, swatchFacets } from '../../../lib/swatchFilter.js';
 import { SwatchFilter } from './SwatchFilter.jsx';
@@ -62,16 +62,24 @@ const SWATCH_H_DEFAULT = 4 * SWATCH_ROW;
 const clampSwatchH = value => Math.min(SWATCH_H_MAX, Math.max(SWATCH_H_MIN, Math.round(value)));
 
 // Built-in swatches sort into colour families by the colours their pattern really shows.
-const shownPaletteOf = entry => shownColours({ patternId: entry.pattern.id, palette: tintPaletteForLook(entry.pattern.pal, entry) });
+const shownPaletteOf = entry => shownColours({ patternId: entry.pattern.id, palette: entry.pattern.pal, look: entry });
 
 // What the filter chips read from a swatch.
 const facetsOfEntry = entry => swatchFacets({
-  patternId: entry.pattern.id, palette: tintPaletteForLook(entry.pattern.pal, entry), speed: entry.speed ?? 1, reacts: reactsToSound(entry),
+  patternId: entry.pattern.id, palette: entry.pattern.pal, look: entry, speed: entry.speed ?? 1, reacts: reactsToSound(entry),
 });
 
 export const DEFAULT_LOOK = { speed: 1, brightness: 1, hueShift: 0 };
 
-export const patternGradient = (pattern, look) => (pattern?.pal?.length ? `linear-gradient(90deg, ${tintPaletteForLook(pattern.pal, look).join(', ')})` : undefined);
+// A swatch's gradient is the colours its lights really show (lib/swatchMotionPrint.js
+// shownStops): the same render as the canvas, so a pattern that draws its own
+// colours, or a look in other colours, is never pictured in colours it does not play.
+export const patternGradient = (pattern, look) => {
+  if (!pattern?.pal?.length && !pattern?.id) return undefined;
+  const stops = shownStops({ patternId: pattern.id, palette: pattern.pal, look: look || null });
+  if (!stops.length) return undefined;
+  return stops.length > 1 ? `linear-gradient(90deg, ${stops.join(', ')})` : stops[0];
+};
 
 function readRecent() {
   try {
@@ -428,7 +436,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   else if (focused) nameLine = focused.label;
 
   const duration = Math.min(40, Math.max(0.6, 8 / Math.max(0.05, shown?.speed ?? 1)));
-  const degrees = ((shown?.hueShift ?? 0) / 255) * 360;
+  // The bar wears the colours the lights show, hue and saturation already in them.
+  const shownBar = shown ? shownStops({ patternId: shown.pattern.id, palette: shown.pattern.pal, look: shown }) : [];
   // A swatch is picked by a click and lifted by a drag. It stays a real target
   // for a drag when nothing is selected, so it is marked, not disabled.
   const swatchProps = entry => ({
@@ -454,7 +463,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   });
   // Each tile shows its motion print and plays while the pointer or keyboard focus is on it.
   const marks = entry => <>
-    <SwatchPrint patternId={entry.pattern.id} palette={tintPaletteForLook(entry.pattern.pal, entry)} speed={entry.speed ?? 1} playing={hoverId === entry.id}/>
+    <SwatchPrint patternId={entry.pattern.id} palette={entry.pattern.pal} look={entry} speed={entry.speed ?? 1} playing={hoverId === entry.id}/>
     {entry.custom && <i className="ptn-mark" aria-hidden="true"/>}
     {!entry.custom && entry.changed && <i className="ptn-dot" aria-hidden="true"/>}
     {reactsToSound(entry) && <SoundMark band={bandOfReact(entry.react)}/>}
@@ -559,9 +568,9 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
               {!shown && <span className="ptn-none" data-testid="pattern-preview-none">{canPick ? 'No pattern' : 'Click a swatch to preview it'}</span>}
               {shown && (
                 <div className="ptn-preview-fill" aria-hidden="true" style={{
-                  background: `linear-gradient(90deg, ${[...shown.pattern.pal, ...shown.pattern.pal].join(', ')})`,
+                  background: `linear-gradient(90deg, ${[...shownBar, ...shownBar].join(', ')})`,
                   animationDuration: `${duration}s`,
-                  filter: `brightness(${shown.brightness}) hue-rotate(${degrees}deg)`,
+                  filter: `brightness(${shown.brightness})`,
                 }}/>
               )}
               <span className="ptn-name" data-testid="pattern-name" aria-live="polite">{nameLine}</span>

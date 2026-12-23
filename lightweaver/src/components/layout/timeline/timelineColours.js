@@ -1,15 +1,21 @@
 import { swatchOf } from '../../../lib/groupings.js';
-import { tintPaletteForLook } from '../../../lib/previewColorModifiers.js';
+import { shownStops } from '../../../lib/swatchMotionPrint.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 
-// Colours for the Timeline's blocks, from the same palettes the Pattern panel's swatches use.
+// Colours for the Timeline's blocks and the comp pictures: the colours the lights really
+// show (shownStops renders the pattern the way the canvas does), as the swatches use.
 
 const gradient = colours => (colours.length > 1 ? `linear-gradient(90deg, ${colours.join(', ')})` : colours.length === 1 ? colours[0] : null);
 
 export function swatchColours(arrangements, swatchId) {
   const swatch = swatchOf(arrangements, swatchId);
   const pattern = swatch ? REAL_PATTERN_BY_ID.get(swatch.patternId) : null;
-  return pattern?.pal?.length ? tintPaletteForLook(pattern.pal, swatch) : [];
+  return pattern ? shownStops({ patternId: swatch.patternId, palette: pattern.pal, look: swatch }) : [];
+}
+/** What a built-in pattern shows in its own colours. */
+function patternColours(patternId) {
+  const pattern = patternId ? REAL_PATTERN_BY_ID.get(patternId) : null;
+  return pattern ? shownStops({ patternId, palette: pattern.pal }) : [];
 }
 export const swatchGradient = (arrangements, swatchId) => gradient(swatchColours(arrangements, swatchId));
 export const swatchLabel = (arrangements, swatchId) => {
@@ -33,7 +39,7 @@ export function momentTint(moment, arrangements) {
     const lead = moment.layers.find(layer => layer.swatchId);
     return (lead && swatchTint(arrangements, lead.swatchId)) || 'var(--bg-elev-2)';
   }
-  const colours = moment.colours?.length ? moment.colours : (moment.type === 'pattern' && REAL_PATTERN_BY_ID.get(moment.entry?.patternId)?.pal) || [];
+  const colours = moment.colours?.length ? moment.colours : (moment.type === 'pattern' && patternColours(moment.entry?.patternId)) || [];
   return colours.length ? calm(middle(colours)) : 'var(--bg-elev-2)';
 }
 
@@ -41,7 +47,7 @@ export function momentTint(moment, arrangements) {
 export function lookColours(look) {
   const ids = [...Object.values(look?.sectionLooks || {}), look?.defaultLook].map(value => value?.patternId).filter(Boolean);
   const unique = [...new Set(ids.length ? ids : [look?.patternId].filter(Boolean))];
-  return unique.flatMap(id => (REAL_PATTERN_BY_ID.get(id)?.pal || []).slice(0, unique.length > 1 ? 3 : 5));
+  return unique.flatMap(id => patternColours(id).slice(0, unique.length > 1 ? 3 : 5));
 }
 
 /** The fill of a Moment's block: its layers' swatches side by side, a pattern's palette, or a quiet neutral. */
@@ -52,8 +58,7 @@ export function momentGradient(moment, arrangements) {
   }
   if (moment.colours?.length) return gradient(moment.colours);
   if (moment.type === 'pattern') {
-    const pattern = REAL_PATTERN_BY_ID.get(moment.entry?.patternId);
-    const made = pattern?.pal?.length ? gradient(pattern.pal) : null;
+    const made = gradient(patternColours(moment.entry?.patternId));
     if (made) return made;
   }
   return 'linear-gradient(90deg, var(--bg-elev-2), var(--bg-elev))';
@@ -63,7 +68,7 @@ export function momentGradient(moment, arrangements) {
 export function momentColourStops(moment, arrangements) {
   if (moment.type === 'comp') return moment.layers.flatMap(layer => (layer.swatchId ? swatchColours(arrangements, layer.swatchId).slice(0, 3) : []));
   if (moment.colours?.length) return moment.colours.slice(0, 4);
-  if (moment.type === 'pattern') return (REAL_PATTERN_BY_ID.get(moment.entry?.patternId)?.pal || []).slice(0, 4);
+  if (moment.type === 'pattern') return patternColours(moment.entry?.patternId).slice(0, 4);
   return [];
 }
 
