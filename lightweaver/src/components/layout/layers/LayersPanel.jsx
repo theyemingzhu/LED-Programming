@@ -1,4 +1,5 @@
 import { publishLockedStripIds } from '../../../lib/layerLocks.js';
+import { releaseTimeline } from '../timeline/timelineEngagement.js';
 import { physicalStrips, twinsOfStrip } from '../../../lib/stripTwins.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import './layers-panel.css';
@@ -2220,7 +2221,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                              {...liftHandlers({ groupingId: item.id, label: item.name, placed: null })}
                              data-comp-tab={item.id} data-uses-swatch={compsUsingSwatch.has(item.id) ? 'true' : undefined}
                              data-has-uses={useCounts.get(item.id) ? 'true' : undefined}
-                             onClick={() => { if (swatchSuppressClick.current) return; if (mode !== 'arrange') tabFocusRef.current = item.id; openArrangement(item.id); }}
+                             onClick={() => { if (swatchSuppressClick.current) return; if (mode !== 'arrange') tabFocusRef.current = item.id; releaseTimeline(); openArrangement(item.id); }}
                              onDoubleClick={() => setRenaming({ kind: 'grouping', id: item.id })}
                              onContextMenu={event => compMenu(event, item)}
                              aria-keyshortcuts="F2"
@@ -2235,6 +2236,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                                if (!target) return;
                                event.preventDefault();
                                tabFocusRef.current = target.id;
+                               releaseTimeline();
                                openArrangement(target.id);
                              }}>
                 <span className="arr-tab-name">{item.name}</span>

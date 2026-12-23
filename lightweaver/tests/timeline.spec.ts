@@ -430,6 +430,104 @@ test('an outgoing pattern failure is visible only while its blend is on screen',
   await expect(status).toHaveCount(0);
 });
 
+// A saved look Moment is drawn with its own patterns. It used to be drawn as
+// the open comp under "Studio cannot draw this saved look here".
+test('scrubbing across saved look Moments shows each look, with no note over the comps', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const picker = page.getByTestId('layout-primitive-picker');
+  await picker.getByRole('button', { name: 'Rings', exact: true }).click();
+  await picker.getByRole('button', { name: /Create/ }).click();
+  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
+    const cut = { ms: 0, kind: 'cut' };
+    const controller = project.devices.standaloneController;
+    controller.looks = [
+      { id: 'warm', label: 'Warm', defaultLook: { patternId: 'fire' }, sectionLooks: {} },
+      { id: 'cool', label: 'Cool', defaultLook: { patternId: 'ocean' }, sectionLooks: {} },
+    ];
+    controller.playlist = [
+      { id: 'combo-warm', type: 'combo', lookId: 'warm', label: 'Warm', dwellSeconds: 10, enabled: true, fade: cut },
+      { id: 'combo-cool', type: 'combo', lookId: 'cool', label: 'Cool', dwellSeconds: 10, enabled: true, fade: cut },
+    ];
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+  });
+  await page.goto('/#screen=layout&time=open', { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('timeline-ruler')).toBeVisible();
+  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="strip-led-cores-"] circle')].reduce((sum, dot) => {
+    const [r, , b] = (dot.getAttribute('fill')?.match(/\d+/g) || ['0', '0', '0']).map(Number);
+    return sum + r - b;
+  }, 0));
+  const scrubTo = async (seconds: number, clock: string) => {
+    const ruler = (await page.getByTestId('timeline-ruler').boundingBox())!;
+    await page.mouse.click(ruler.x + ruler.width * (seconds / 20), ruler.y + ruler.height / 2);
+    await expect(page.getByTestId('timeline-time')).toHaveText(clock);
+  };
+  await scrubTo(4, '0:04 / 0:20');
+  await expect.poll(tint).toBeGreaterThan(0);
+  await scrubTo(15, '0:15 / 0:20');
+  await expect.poll(tint).toBeLessThan(0);
+  await scrubTo(5, '0:05 / 0:20');
+  await expect.poll(tint).toBeGreaterThan(0);
+  await expect(page.getByTestId('timeline-notice')).toHaveCount(0);
+  await expect(page.getByTestId('timeline-preview-note')).toHaveCount(0);
+});
+
+// The newest choice leads: scrubbing hands the canvas to the Timeline, and a
+// comp chip clicked by hand takes it back, so the canvas shows that comp.
+test('a comp chip clicked by hand takes the canvas back from the Timeline', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const picker = page.getByTestId('layout-primitive-picker');
+  await picker.getByRole('button', { name: 'Rings', exact: true }).click();
+  await picker.getByRole('button', { name: /Create/ }).click();
+  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
+    const ids: string[] = project.layout.strips.map((strip: any) => strip.id);
+    const looksOf = (swatchId: string) => ({ l1: { swatchId } });
+    project.layout.groupings = { version: 3, activeId: 'g1', swatches: {}, groupings: [
+      { id: 'g1', name: 'Piece', seeded: true, stripLooks: {}, overlayRows: [], columnId: 'c1',
+        layers: [{ id: 'l1', name: 'All', mirrorOf: null, look: { swatchId: 'fire' }, children: ids.map(stripId => ({ stripId })) }],
+        columns: [{ id: 'c1', name: 'Warm', looks: looksOf('fire'), stripLooks: {}, cells: {} }, { id: 'c2', name: 'Cool', looks: looksOf('ocean'), stripLooks: {}, cells: {} }] },
+    ] };
+    const cut = { ms: 0, kind: 'cut' };
+    project.devices.standaloneController = { ...(project.devices.standaloneController || {}), playlist: [
+      { id: 'comp-g1-c1', type: 'comp', groupingId: 'g1', columnId: 'c1', label: 'Warm', dwellSeconds: 10, enabled: true, fade: cut },
+      { id: 'comp-g1-c2', type: 'comp', groupingId: 'g1', columnId: 'c2', label: 'Cool', dwellSeconds: 10, enabled: true, fade: cut },
+    ] };
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+  });
+  await page.goto('/#screen=layout&time=open', { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('timeline-ruler')).toBeVisible();
+  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="strip-led-cores-"] circle')].reduce((sum, dot) => {
+    const [r, , b] = (dot.getAttribute('fill')?.match(/\d+/g) || ['0', '0', '0']).map(Number);
+    return sum + r - b;
+  }, 0));
+  // On Cool in the Timeline: the canvas is blue and the Timeline leads.
+  const ruler = (await page.getByTestId('timeline-ruler').boundingBox())!;
+  await page.mouse.click(ruler.x + ruler.width * 0.75, ruler.y + ruler.height / 2);
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-engaged', 'true');
+  await expect.poll(tint).toBeLessThan(0);
+  // Warm, clicked by hand: the Timeline lets go and the canvas plays Warm.
+  await page.getByTestId('comp-head-c1').click();
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-engaged', 'false');
+  await expect.poll(tint).toBeGreaterThan(0);
+  // A scrub takes it back.
+  const again = (await page.getByTestId('timeline-ruler').boundingBox())!;
+  await page.mouse.click(again.x + again.width * 0.75, again.y + again.height / 2);
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-engaged', 'true');
+  await expect.poll(tint).toBeLessThan(0);
+});
+
 test('a join is an object: new Moments arrive with a 6 s blend, its mark chooses the kind, its edge the length, and the loop seam edits the first Moment', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seed(page);
