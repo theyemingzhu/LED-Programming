@@ -7,7 +7,7 @@ import { normalizeBuiltPattern, renderBuiltPattern } from './builtPattern.js';
 import { ownerCollection, OWNER_FEELINGS } from './ownerCollection.js';
 import { OWNER_MOVEMENTS, OWNER_PALETTES, makeName, makeRecipe, normalizeMake, paletteFromPair, surpriseMake } from './ownerMake.js';
 import {
-  EMPTY_OWNER_SET, addCollectionLook, applyOwnerSet, differenceWords, durationWords, keepMadeLook, makerEntries, moveItem, newPlaylist,
+  EMPTY_OWNER_SET, adoptCardPlaylist, noteSent, addCollectionLook, applyOwnerSet, differenceWords, durationWords, keepMadeLook, makerEntries, moveItem, newPlaylist,
   normalizeOwnerSet, orderLooks, ownerLooks, pieceDifference, putBackLook, removeLook, removedMakerLooks, renameLook, resetLooks,
 } from './ownerSet.js';
 
@@ -83,7 +83,7 @@ test('a set from outside is cut down to what it may hold', () => {
     layout: { strips: [] }, wiring: {}, order: ['a', 'a', '<x>'], added: [{ id: 'x', name: 'X', make: { ...make, colors: ['red'] } }, { id: 'y', name: '' }, { id: 'z', name: 'Z', patternId: 'tide', brightness: 9 }],
     playlists: [{ id: 'p', name: 'P', fadeMs: 1e9, entries: Array.from({ length: 40 }, () => ({ lookId: 'z', seconds: 0 })) }], playing: 'nope',
   });
-  assert.deepEqual(Object.keys(set).sort(), ['added', 'names', 'order', 'playing', 'playlists', 'removed', 'version']);
+  assert.deepEqual(Object.keys(set).sort(), ['added', 'names', 'order', 'playing', 'playlists', 'removed', 'sent', 'version']);
   assert.deepEqual(set.order, ['a']);
   assert.deepEqual(set.added, [{ id: 'z', name: 'Z', patternId: 'tide' }]);
   assert.equal(set.playlists[0].entries.length, 16);
@@ -137,4 +137,30 @@ test('the collection offers only what this card plays as itself', () => {
   assert.equal(all.length, OWNER_FEELINGS.flatMap(feeling => feeling.looks).length);
   assert.equal(ownerCollection({ patternBank: 3 }).length, all.length);
   assert.ok(ownerCollection({}).length < all.length);
+});
+
+test('a playlist changed at the piece is taken over, and nothing changed here is lost', () => {
+  const held = (generation, revision, entries, fadeMs = 2000) => ({ generation, revision, fadeMs, entries: entries.map(([patternId, dwellSeconds]) => ({ patternId, dwellSeconds })) });
+  const start = newPlaylist(normalizeOwnerSet({}), { name: 'Slow', lookIds: ['fire', 'aurora'] });
+  const sent = noteSent({ ...start.set, playing: start.id }, { id: start.id, revision: 'r1' });
+  // What was put there, a card that does not count, and a list no person saved: nothing to take over.
+  assert.equal(adoptCardPlaylist(sent, held(1, 'r1', [['fire', 60]])), sent);
+  assert.equal(adoptCardPlaylist(sent, { revision: 'r2', fadeMs: 0, entries: [{ patternId: 'fire', dwellSeconds: 60 }] }), sent);
+  assert.equal(adoptCardPlaylist(sent, held(0, 'r2', [['fire', 60]])), sent);
+  assert.equal(adoptCardPlaylist(sent, null), sent);
+  // Changed there only: the same playlist changes, once.
+  const taken = adoptCardPlaylist(sent, held(2, 'r2', [['aurora', 60], ['fire', 120]]));
+  assert.deepEqual(taken.playlists, [{ id: start.id, name: 'Slow', fadeMs: 2000, entries: [{ lookId: 'aurora', seconds: 60 }, { lookId: 'fire', seconds: 120 }] }]);
+  assert.equal(adoptCardPlaylist(taken, held(2, 'r2', [['aurora', 60], ['fire', 120]])), taken);
+  assert.deepEqual(normalizeOwnerSet(taken), taken);
+  // Changed on both: both are kept.
+  const edited = { ...sent, playlists: [{ ...sent.playlists[0], fadeMs: 9000 }] };
+  const both = adoptCardPlaylist(edited, held(2, 'r2', [['aurora', 60]]));
+  assert.deepEqual(both.playlists.map(item => item.name), ['Slow', 'From the piece']);
+  assert.equal(both.playlists[0].fadeMs, 9000);
+  assert.equal(both.playing, both.playlists[1].id);
+  // Made at the piece: it is added. The same list twice is one playlist.
+  const first = adoptCardPlaylist(normalizeOwnerSet({}), held(1, 'r9', [['fire', 60]]));
+  assert.equal(first.playlists.length, 1);
+  assert.equal(adoptCardPlaylist({ ...first, sent: null }, held(1, 'r9', [['fire', 60]])).playlists.length, 1);
 });

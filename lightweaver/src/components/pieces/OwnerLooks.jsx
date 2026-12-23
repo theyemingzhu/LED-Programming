@@ -44,15 +44,15 @@ export function LooksEdit({ project, set, change, points, drawOf, onArrived, can
   const off = removedMakerLooks(project, set);
   return (
     <div className="owner-body">
-      <ul className="owner-rows" ref={listRef} aria-label="Looks on your piece">
+      <ul className="owner-rows owner-sheet" ref={listRef} aria-label="Looks on your piece">
         {shown.map(id => byId.get(id)).filter(Boolean).map(look => (
           <li key={look.id} className="owner-row" data-order-row={look.id} data-lines={look.make ? 2 : undefined} data-held={heldId === look.id ? 'yes' : undefined} data-testid={`owner-row-${look.id}`}>
             <GripButton name={look.name} {...grip(look.id)} />
             <GlowTile look={drawOf(look)} points={points} className="owner-row-art" />
             <NameField value={look.name} label={`Name of ${look.name}`} onSave={name => change(current => renameLook(current, look.id, name))} />
             <span className="owner-row-actions">
-              {look.make && <a className="btn" href={ownerHash('make', look.id)}>Change</a>}
-              <button type="button" className="btn" disabled={looks.length < 2} aria-label={`Remove ${look.name}`}
+              {look.make && <a className="owner-quiet" href={ownerHash('make', look.id)}>Change</a>}
+              <button type="button" className="owner-quiet" disabled={looks.length < 2} aria-label={`Remove ${look.name}`}
                 onClick={() => change(current => removeLook(current, look.id))}>Remove</button>
             </span>
           </li>
@@ -118,7 +118,7 @@ export function LooksAdd({ project, set, change, points, capabilities, onPreview
                 <span className="piece-look-name">{item.name}</span>
               </button>
               {held && !mine
-                ? <span className="owner-pick-on"><Check />Already there</span>
+                ? <span className="owner-pick-on"><Check />On it</span>
                 : <button type="button" className="btn" aria-pressed={mine} data-testid={`owner-add-${item.patternId}`} aria-label={mine ? `Take ${item.name} off` : `Add ${item.name}`}
                   onClick={() => { onPreview({ ...item, draw }); change(current => (mine ? removeLook(current, held.id) : addCollectionLook(project, current, item.patternId, item.name))); }}>
                   {mine ? <><Check />Added</> : <><Plus />Add</>}</button>}

@@ -1,0 +1,379 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+index ef7a3bb..64fcdc0 100644
+--- a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+@@ -644,6 +644,24 @@ bool isPatternBankPattern(const String& patternId) {
+   return bankPatternIndexOf(patternId) >= 0;
+ }
+ 
++uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity) {
++  uint8_t count = 0;
++  const int16_t bank = bankPatternIndexOf(patternId);
++  if (bank >= 0) {
++    const lightweaver::BankPattern& pattern = lightweaver::kBankPatterns[bank];
++    for (; count < pattern.paletteCount && count < capacity; ++count) memcpy(rgb[count], pattern.palette[count], 3);
++    return count;
++  }
++  const lightweaver::NativeRecipe* recipe = lightweaver::findNativeRecipe(patternId.c_str());
++  if (!recipe) return 0;
++  for (; count < recipe->paletteCount && count < capacity; ++count) {
++    rgb[count][0] = recipe->palette[count].red;
++    rgb[count][1] = recipe->palette[count].green;
++    rgb[count][2] = recipe->palette[count].blue;
++  }
++  return count;
++}
++
+ // One bank 2 pattern over a slice. Position comes through the same two
+ // helpers every pattern uses, so continuous zones, flows and folds work.
+ static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
+diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.h b/firmware/lightweaver-controller/src/LightweaverPatterns.h
+index 0c23b0c..686cb19 100644
+--- a/firmware/lightweaver-controller/src/LightweaverPatterns.h
++++ b/firmware/lightweaver-controller/src/LightweaverPatterns.h
+@@ -66,6 +66,8 @@ bool isSupportedCompiledPattern(const String& patternId);
+ bool isBuiltInPatternId(const String& patternId);
+ // A pattern of bank 2 (LightweaverPatternBank.h, capability patternBank).
+ bool isPatternBankPattern(const String& patternId);
++// The colours a bank pattern or a stored recipe is made of. 0 when it has none of its own.
++uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity);
+ bool renderNativeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* leds,
+                         uint16_t totalPixels, uint32_t now,
+                         const PatternModifiers& mods,
+diff --git a/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h b/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h
+new file mode 100644
+index 0000000..8b873d0
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h
+@@ -0,0 +1,131 @@
++#pragma once
++// The playlist on the card's own page (LightweaverWeb.cpp handleRoot): play,
++// pause and next, the order, how long each look stays, and the crossfade. It
++// works with no internet. It reads and writes the one playlist the card holds
++// (/api/client-playlist), the same one the website uses, so a change made here
++// shows there and the other way round. docs/owner-looks.md
++//
++// Three parts, each added once to that page: style, markup and script. The
++// script runs inside the page's own script and uses its helpers ($, get, post,
++// patterns, swatchHtml, sceneControl, showControlError, clearControlError).
++#include <Arduino.h>
++
++static const char LW_VISITOR_PLAYLIST_CSS[] PROGMEM = R"LWPL(
++html,body{background:#1a1814;color:#efe7d9}
++.wrap{gap:12px;padding-bottom:0;min-height:100vh;min-height:100dvh;box-sizing:border-box}
++.head{order:0}#handoff,.handoff{order:0}.card-origin{display:none}.stream-banner{order:1}.active-strip{order:2}.control-error{order:3}.tabs{order:4}
++.section-row{order:5}.color-panel{order:6}.grid{order:7}.pl{order:7}.bright{order:8}.foot{order:9}.drawer{order:10}
++#b-row{order:11;position:sticky;bottom:0;z-index:5;margin:auto -18px 0;border-width:1px 0 0;border-radius:0;padding:14px 18px calc(14px + env(safe-area-inset-bottom))}
++.head{align-items:baseline}.head .title,.foot .set-link,.foot .lights-name,.foot .switch-state,.bright .lbl{letter-spacing:0;text-transform:none;font-size:13px}.head .title{color:#a89c89}.head .piece{order:-1;color:#efe7d9;font-size:20px;font-weight:600}.foot{gap:12px}
++.active-strip,.tile,.bright,.drawer,.color-panel,.section-pill,.stream-banner{background:#25221d;border-color:#3a362f}
++.tile .tile-edit{display:none}
++.tile:active,.tile.active,.tile.switching{border-color:#94ad78;background:#29331f}
++.section-pill.on{background:#29331f;border-color:#94ad78;color:#efe7d9}
++.bright .val,.studio-link,.set-link:active{color:#a89c89}.bright .lbl,.set-link{color:#a89c89}
++.active-strip .studio-edit{background:#302c26;color:#efe7d9;border:1px solid #453f36;border-radius:8px;letter-spacing:0;text-transform:none;font-size:13px;font-weight:500}
++.active-strip .kicker{color:#a89c89;text-transform:none;letter-spacing:0;font-size:12px}.active-strip[data-live] .kicker{color:#e2a04f}
++input[type=range]{height:6px;background:#3a362f}
++input[type=range]::-webkit-slider-thumb{background:#a9c28d;box-shadow:none}input[type=range]::-moz-range-thumb{background:#a9c28d;box-shadow:none}
++.switch.on .switch-track{background:#94ad78;border-color:#94ad78}
++.tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #3a362f}
++.tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;color:#a89c89;font:600 15px/1 inherit;font-family:inherit;padding:15px 0;cursor:pointer}
++.tabs button[aria-selected=true]{color:#efe7d9;border-color:#94ad78}
++.pl{display:none;flex-direction:column;gap:8px}
++.pl-open .pl{display:flex}.pl-open .grid,.pl-open .section-row,.pl-open .color-panel,.pl-open #s-row,.pl-open #h-row{display:none}
++.pl button,.pl select{font-family:inherit;font-size:14px;font-weight:500;color:#efe7d9;background:#302c26;border:1px solid #453f36;border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
++.pl button.go{background:#3b5227;border-color:#94ad78;min-width:88px}
++.pl .quiet{background:none;border:0;color:#a89c89;padding:0 8px;font-size:13px}
++.pl-bar{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px}.pl-bar p{flex:1}
++.pl p{margin:0;color:#a89c89;font-size:13px;line-height:1.45}
++.pl-box,.pl-sheet{background:#25221d;border:1px solid #3a362f;border-radius:12px}
++.pl-box{padding:14px;display:flex;flex-direction:column;gap:12px}.pl-sheet{overflow:hidden}
++.pl-box h2{margin:0;font-size:16px;font-weight:600}
++.pl-band{display:flex;height:44px;background:#0c0a08}
++.pl-band span{flex:1 1 28px;margin:0 -5px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);opacity:.8}
++.pl-band .sw,.pl-band .combo-sw{height:44px;border-radius:0}.pl-band [data-now]{opacity:1}
++.pl-list{list-style:none;margin:0;padding:0}
++.pl-row{border-top:1px solid #302c26;padding:4px 4px 4px 0;display:grid;grid-template-columns:32px 48px minmax(0,1fr) auto auto;gap:0 6px;align-items:center;background:#25221d}
++.pl-row[data-held]{background:#29331f;position:relative;z-index:2}
++.pl .pl-grip{background:none;border:0;padding:0;width:32px;color:#a89c89;font-size:18px;line-height:1;touch-action:none;cursor:grab}
++.pl-row .sw,.pl-row .combo-sw{height:36px}
++.pl-name{font-size:14px;line-height:1.25;font-weight:500;min-width:0;max-height:36px;overflow:hidden;overflow-wrap:anywhere}
++.pl-name small{display:block;color:#e2a04f;font-size:12px;font-weight:500}
++.pl select{padding:0 6px 0 8px}
++.pl .pl-add{width:100%;background:none;border:0;border-top:1px solid #302c26;border-radius:0}
++.pl-fade{display:grid;grid-template-columns:auto 1fr 3.2em;gap:12px;align-items:center;min-height:48px;padding:0 14px;border-top:1px solid #302c26;font-size:14px}.pl-fade span{color:#a89c89;text-align:right}
++.pl-fade input[type=range]{width:100%;min-width:0}
++.pl-pick{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:0 8px 12px}
++.pl .pl-pick button{padding:6px;display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px}
++.pl-pick .sw,.pl-pick .combo-sw{width:100%;height:44px}
++.pl-pick span.n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;text-align:center}
++.foot .studio-link{display:none}
++#s-row{margin-bottom:-12px;border-radius:12px 12px 0 0}#h-row{border-radius:0 0 12px 12px;border-top-color:#302c26}
++:focus-visible{outline:2px solid #a9c28d;outline-offset:2px}
++)LWPL";
++
++static const char LW_VISITOR_PLAYLIST_HTML[] PROGMEM = R"LWPL(
++<div class='tabs' role='tablist'><button type='button' role='tab' id='tab-looks' aria-selected='true'>Looks</button><button type='button' role='tab' id='tab-pl' aria-selected='false'>Playlist</button></div>
++<section class='pl' id='pl' aria-label='Playlist'></section>
++)LWPL";
++
++static const char LW_VISITOR_PLAYLIST_JS[] PROGMEM = R"LWPL(
++const plMax=16,plTimes=[30,60,120,300,600,900,1800,3600];
++let plHeld=null,plDraft=null,plLive={},plBusy=false,plNote='',plPicking=false,plBoot='',plDrag=null;
++const plWords=s=>{const m=Math.floor(s/60),r=s%60,h=Math.floor(m/60),w=(n,u)=>n+' '+u+(n===1?'':'s');return h?w(h,'hour')+(m%60?' '+w(m%60,'minute'):''):[m?w(m,'minute'):'',r||!m?w(r,'second'):''].filter(Boolean).join(' ')};
++const plShort=s=>s<60?s+' sec':s<3600?Math.floor(s/60)+' min'+(s%60?' '+s%60:''):plWords(s);
++const plSame=(a,b)=>JSON.stringify([a.fadeMs,a.entries])===JSON.stringify([b.fadeMs,b.entries]);
++const plDirty=()=>!!(plHeld&&plDraft&&!plSame(plHeld,plDraft));
++const plLook=id=>patterns.find(p=>p.id===id);
++const plNode=(tag,props,...kids)=>{const n=document.createElement(tag);for(const k in props||{}){if(k==='html')n.innerHTML=props[k];else if(k in n&&k!=='list')n[k]=props[k];else n.setAttribute(k,props[k])}kids.forEach(k=>k!=null&&n.append(k));return n};
++const plLoad=async()=>{try{const j=await get('/api/client-playlist');plHeld={revision:j.revision,cardId:j.cardId,enabled:j.enabled===true,fadeMs:j.fadeMs,entries:j.entries.map(e=>({patternId:e.patternId,dwellSeconds:e.dwellSeconds}))};plDraft=JSON.parse(JSON.stringify(plHeld));plNote=''}catch(e){plNote='The playlist could not be read. Try again.'}plRender()};
++const plEdit=change=>{change(plDraft);plNote='';plRender()};
++const plAct=async work=>{if(plBusy)return;plBusy=true;plNote='';plRender();try{await work()}catch(e){plNote=(e&&e.plain)||'Your piece did not answer. Try again.'}plBusy=false;plRender()};
++const plSend=verb=>plAct(async()=>{const j=await controlPost({playlist:verb});if(j.playlist){plLive=j.playlist;plFollow()}});
++const plPlay=()=>plAct(async()=>{
++  if(plDirty()||!plHeld.enabled){
++    const now=await get('/api/client-playlist');
++    if(now.revision!==plHeld.revision){plHeld.revision=now.revision;const e=new Error();e.plain='This playlist was just changed somewhere else. Press Play again to use yours, or Undo to see the other one.';throw e}
++    const j=await post('/api/client-playlist',{expectedCardId:plHeld.cardId,expectedRevision:plHeld.revision,enabled:true,fadeMs:plDraft.fadeMs,entries:plDraft.entries});
++    if(j.ok!==true)throw new Error('refused');
++    plHeld={revision:j.revision,cardId:j.cardId,enabled:true,fadeMs:j.fadeMs,entries:j.entries};plDraft=JSON.parse(JSON.stringify(plHeld));
++  }
++  const j=await controlPost({playlist:'play'});if(j.playlist){plLive=j.playlist;plFollow()}
++});
++const plFollow=()=>{const id=plLive.playing&&plLive.patternId;const strip=document.querySelector('.active-strip');if(id)strip.setAttribute('data-live','');else strip.removeAttribute('data-live');strip.querySelector('.kicker').textContent=id?'Playlist playing':'On your piece';if(id&&id!==currentId&&!pendingSceneId&&!sectionTarget){currentId=id;sceneControl.setConfirmed(id)}};
++const plStatus=s=>{if(!s)return;if(plBoot&&s.bootId&&s.bootId!==plBoot&&!plDirty()){location.reload();return}plBoot=s.bootId||plBoot;const before=JSON.stringify([plLive.playing,plLive.entryIndex]);plLive=s.playlist||{};plFollow();if(before!==JSON.stringify([plLive.playing,plLive.entryIndex]))plRender()};
++const plTab=open=>{document.body.classList.toggle('pl-open',open);$('tab-pl').setAttribute('aria-selected',open);$('tab-looks').setAttribute('aria-selected',!open);if(open&&!plDirty())plLoad()};
++$('tab-looks').onclick=()=>plTab(false);$('tab-pl').onclick=()=>plTab(true);
++document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.body.classList.contains('pl-open')&&!plDirty())plLoad()});
++const plMove=(from,to)=>{if(to<0||to>=plDraft.entries.length||to===from)return false;const [e]=plDraft.entries.splice(from,1);plDraft.entries.splice(to,0,e);return true};
++const plGrip=(row,index)=>{const grip=plNode('button',{type:'button',className:'pl-grip','aria-label':'Move '+((plLook(plDraft.entries[index].patternId)||{}).label||'look')+'. Drag, or use the arrow keys.',html:'&#9776;',disabled:plBusy});
++  grip.onkeydown=e=>{const to=index+(e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0);if(to===index)return;e.preventDefault();if(plMove(index,to)){plRender();document.querySelectorAll('.pl-grip')[to].focus()}};
++  grip.onpointerdown=e=>{e.preventDefault();grip.setPointerCapture(e.pointerId);const rows=[...document.querySelectorAll('.pl-row')];const mids=rows.map(r=>{const b=r.getBoundingClientRect();return b.top+b.height/2+scrollY});const step=rows.length>1?mids[1]-mids[0]:0;plDrag={from:index,to:index,y:e.clientY+scrollY,py:e.clientY};row.setAttribute('data-held','');
++    const place=()=>{const dy=plDrag.py+scrollY-plDrag.y;row.style.transform='translateY('+dy+'px)';let to=0;rows.forEach((r,i)=>{if(i!==index&&mids[index]+dy>mids[i])to++});plDrag.to=to;rows.forEach((r,i)=>{if(i!==index)r.style.transform=i>index&&i<=to?'translateY(-'+step+'px)':i<index&&i>=to?'translateY('+step+'px)':''})};
++    const edge=setInterval(()=>{const d=plDrag.py<90?-9:plDrag.py>innerHeight-130?9:0;if(d){scrollBy(0,d);place()}},16);
++    grip.onpointermove=m=>{plDrag.py=m.clientY;place()};
++    const end=keep=>{clearInterval(edge);grip.onpointermove=grip.onpointerup=grip.onpointercancel=null;const to=plDrag.to;plDrag=null;if(keep)plMove(index,to);plRender()};
++    grip.onpointerup=()=>end(true);grip.onpointercancel=()=>end(false)};
++  return grip};
++const plRow=(entry,index)=>{const look=plLook(entry.patternId);const now=plLive.playing&&!plDirty()&&plLive.entryIndex===index;const row=plNode('li',{className:'pl-row'});if(now)row.setAttribute('data-now','');
++  const name=plNode('span',{className:'pl-name'},look?look.label:'A look that is gone');if(now)name.append(plNode('small',{},'Playing'));
++  const time=plNode('select',{'aria-label':'How long '+(look?look.label:'this look')+' plays',disabled:plBusy,onchange:e=>plEdit(d=>{d.entries[index].dwellSeconds=+e.target.value})});
++  [...new Set([...plTimes,entry.dwellSeconds])].sort((a,b)=>a-b).forEach(s=>time.append(plNode('option',{value:s,selected:s===entry.dwellSeconds},plShort(s))));
++  row.append(plGrip(row,index),plNode('span',{html:look?swatchHtml(look):''}),name,time,plNode('button',{type:'button',className:'quiet',disabled:plBusy,'aria-label':'Remove '+(look?look.label:'this look'),onclick:()=>plEdit(d=>{d.entries.splice(index,1)})},'Remove'));return row};
++const plRender=()=>{if(plDrag)return;const box=$('pl');const note=plNote?plNode('p',{role:'status'},plNote):null;
++  if(!plDraft){box.replaceChildren(plNode('div',{className:'pl-box'},plNode('p',{role:'status'},plNote||'Reading the playlist...'),plNote?plNode('button',{type:'button',onclick:plLoad},'Try again'):null));return}
++  const list=plDraft.entries,dirty=plDirty();
++  if(!list.length&&!plPicking&&!dirty){box.replaceChildren(plNode('div',{className:'pl-box'},plNode('h2',{},'Looks, one after another'),plNode('p',{},'Choose an order and how long each one stays. Your piece keeps playing it with no phone near.'),plNode('button',{type:'button',className:'go',id:'pl-make',disabled:!patterns.length,onclick:()=>plEdit(d=>{d.entries=patterns.slice(0,5).map(p=>({patternId:p.id,dwellSeconds:300}));d.fadeMs=4000})},'Make a playlist')));return}
++  const playing=plLive.playing&&!dirty,total=list.reduce((n,e)=>n+e.dwellSeconds,0);
++  const word=list.length?(list.length===1?'1 look':list.length+' looks')+' \u00b7 '+plWords(total):'No looks yet';
++  const bar=plNode('div',{className:'pl-bar'},plNode('p',{id:'pl-sum'},word),
++    dirty?plNode('button',{type:'button',className:'quiet',id:'pl-undo',disabled:plBusy,onclick:()=>{plPicking=false;plLoad()}},'Undo'):playing?plNode('button',{type:'button',className:'quiet',id:'pl-next',disabled:plBusy,onclick:()=>plSend('next')},'Next'):null,
++    plNode('button',{type:'button',className:'go',id:'pl-play',disabled:plBusy||!list.length,onclick:()=>playing?plSend('pause'):plPlay()},plBusy?'One moment...':playing?'Pause':dirty?'Save and play':'Play'));
++  const band=plNode('div',{className:'pl-band','aria-hidden':'true'});list.forEach((e,i)=>{const look=plLook(e.patternId);const part=plNode('span',{html:look?swatchHtml(look):'',style:'flex-grow:'+e.dwellSeconds});if(playing&&plLive.entryIndex===i)part.setAttribute('data-now','');band.append(part)});
++  const pick=plPicking?plNode('div',{className:'pl-pick'}):null;if(pick)patterns.forEach(p=>pick.append(plNode('button',{type:'button',disabled:plBusy||list.length>=plMax,'aria-label':'Add '+p.label,onclick:()=>plEdit(d=>{d.entries.push({patternId:p.id,dwellSeconds:300})})},plNode('span',{html:swatchHtml(p),style:'width:100%'}),plNode('span',{className:'n'},p.label))));
++  const fadeWord=plNode('span',{},plDraft.fadeMs?plShort(Math.round(plDraft.fadeMs/1000)):'None');
++  const fade=plNode('input',{type:'range',min:0,max:10,step:1,id:'pl-fade',disabled:plBusy,'aria-label':'Crossfade between looks'});fade.value=Math.round(plDraft.fadeMs/1000);fade.oninput=()=>{fadeWord.textContent=+fade.value?plShort(+fade.value):'None'};fade.onchange=()=>plEdit(d=>{d.fadeMs=fade.value*1000});
++  const rows=plNode('ol',{className:'pl-list'});list.forEach((e,i)=>rows.append(plRow(e,i)));
++  box.replaceChildren(...[note,plNode('div',{className:'pl-sheet'},list.length?band:null,bar,rows,
++    plNode('button',{type:'button',className:'pl-add',id:'pl-add','aria-expanded':String(plPicking),disabled:plBusy||(!plPicking&&list.length>=plMax),onclick:()=>{plPicking=!plPicking;plRender()}},plPicking?'Done adding':list.length>=plMax?'Full at 16 looks':'+ Add a look'),pick,
++    plNode('div',{className:'pl-fade'},'Crossfade',fade,fadeWord))].filter(Boolean))};
++)LWPL";
+diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+index a537db5..1a2b617 100644
+--- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+@@ -33,6 +33,8 @@
+ #include "LightweaverHttpBoundedWrite.h"
+ #include "LightweaverNativeArmPolicy.h"
+ #include "LightweaverClientPolicy.h"
++#include "LightweaverPatterns.h"
++#include "LightweaverVisitorPlaylist.h"
+ #include <WiFi.h>
+ #include <ESPmDNS.h>
+ #include <DNSServer.h>
+@@ -939,7 +941,9 @@ void handleRoot() {
+             // While streaming, pattern tiles look disabled — they're not
+             // controlling anything until the external source stops.
+             ".grid.streaming .tile{pointer-events:none;opacity:0.35;filter:grayscale(0.8)}"
+-            "</style></head><body><div class='wrap'>"
++            );
++  page += FPSTR(LW_VISITOR_PLAYLIST_CSS);
++  page += F("</style></head><body><div class='wrap'>"
+             "<div class='head'>"
+               "<span class='title'>Lightweaver</span>");
+   if (cfg.pieceName.length() > 0 && cfg.pieceName != "Lightweaver") {
+@@ -999,24 +1003,25 @@ void handleRoot() {
+                 "<button class='pill' data-lo='0' data-hi='255' id='pal-rainbow' style='background:linear-gradient(90deg,#e74c3c,#f39c12,#27ae60,#3498db,#9b59b6)'>Rainbow</button>"
+               "</div>"
+             "</div>"
+-            "<div class='bright'>"
++            "<div class='bright' id='b-row'>"
+               "<span class='lbl'>Brightness</span>"
+               "<input type='range' min='2' max='100' value='100' id='b-slider' disabled>"
+               "<span class='val' id='b-val'>100%</span>"
+             "</div>"
+-            "<div class='bright'>"
++            "<div class='bright' id='s-row'>"
+               "<span class='lbl'>Speed</span>"
+               "<input type='range' min='0' max='100' value='50' id='s-slider'>"
+               "<span class='val' id='s-val'>1.00\xC3\x97</span>"
+             "</div>"
+-            "<div class='bright'>"
++            "<div class='bright' id='h-row'>"
+               "<span class='lbl'>Hue shift</span>"
+               "<input type='range' min='-128' max='128' value='0' id='h-slider'>"
+               "<span class='val' id='h-val'>0</span>"
+             "</div>"
+             "<div class='section-row' id='section-row'></div>"
+-            "<div class='grid' id='grid'></div>"
+-            "<div class='foot'>"
++            "<div class='grid' id='grid'></div>");
++  page += FPSTR(LW_VISITOR_PLAYLIST_HTML);
++  page += F("<div class='foot'>"
+               "<div class='lights-row'>"
+                 "<span class='lights-name'>Lights</span>"
+                 "<button class='switch' id='off-btn' type='button' role='switch' aria-checked='true' disabled>"
+@@ -1130,7 +1135,8 @@ void handleRoot() {
+             // Hue helpers — FastLED hue 0..255 to CSS HSL deg 0..360
+             "const hueToHsl=(h,s)=>{return 'hsl('+(h/255*360)+','+(s/255*100)+'%,50%)'};"
+             "const patternIdsFor=p=>{const z=Array.isArray(p&&p.zones)?p.zones.filter(x=>x&&x.patternId):[];return z.length?z.map(x=>x.patternId):[(p&&p.runtimePatternId)||(p&&p.preset)||(p&&p.id)||'aurora']};"
+-            "const swatchHtml=p=>{const ids=patternIdsFor(p).slice(0,4);if(ids.length>1)return '<div class=\"combo-sw\">'+ids.map(id=>'<span class=\"sw '+swClass(id)+'\"></span>').join('')+'</div>';const id=ids[0]||'aurora';let h='<div class=\"sw '+swClass(id)+'\"';if(id==='custom-color')h+=' style=\"background:'+hueToHsl(customHue,customSat)+'\"';return h+'></div>'};"
++            "let palettes={};const swStyle=id=>{const c=(palettes[id]||[]).filter(x=>/^#[0-9a-f]{6}$/.test(x));return id==='custom-color'?' style=\"background:'+hueToHsl(customHue,customSat)+'\"':c.length>1?' style=\"background:linear-gradient(100deg,'+c.join(',')+')\"':''};"
++            "const swatchHtml=p=>{const ids=patternIdsFor(p).slice(0,4);if(ids.length>1)return '<div class=\"combo-sw\">'+ids.map(id=>'<span class=\"sw '+swClass(id)+'\"'+(id==='custom-color'?'':swStyle(id))+'></span>').join('')+'</div>';const id=ids[0]||'aurora';return '<div class=\"sw '+swClass(id)+'\"'+swStyle(id)+'></div>'};"
+             "const renderColorPanel=()=>{"
+               "$('color-swatch').style.background=hueToHsl(customHue,customSat);"
+               "$('hue-val').textContent=customHue;"
+@@ -1206,7 +1212,7 @@ void handleRoot() {
+             // snapshot (not just zones[0] any more — see currentZone()), so a
+             // Section row can be built from it and every control below can be
+             // re-derived per zone on demand, from applySectionState().
+-            "(async()=>{try{const e=await get('/api/zones');zones=e.zones||[];const p=await get('/api/patterns');patterns=p.patterns||[];sceneControl.setConfirmed(p.currentId||'');"
++            "(async()=>{try{const e=await get('/api/zones');zones=e.zones||[];const p=await get('/api/patterns');palettes=p.palettes||{};patterns=p.patterns||[];sceneControl.setConfirmed(p.currentId||'');"
+               "applySectionState=()=>{clearControlError('zone-pattern');const z=currentZone();zoneCurrentId=z.patternId||'';blackoutControl.setConfirmed(!!z.blackout);"
+                 "if(typeof z.customHue==='number'){customHue=z.customHue;customSat=z.customSaturation;customBreathe=!!z.customBreathe;customDrift=!!z.customDrift}"
+                 "if(typeof z.driftHueMin==='number')driftMin=z.driftHueMin;"
+@@ -1240,8 +1246,10 @@ void handleRoot() {
+             "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
+             // The same 1Hz status poll also clears the AP-fallback WiFi warning
+             // banner if the background rejoin succeeds while the page is open.
+-            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
+-            "pollStream();setInterval(pollStream,1000);"
++            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
++            );
++  page += FPSTR(LW_VISITOR_PLAYLIST_JS);
++  page += F("pollStream();setInterval(pollStream,1000);"
+             "</script></body></html>");
+ 
+   server.send(200, "text/html", page);
+@@ -3610,6 +3618,9 @@ void handleClientPlaylistGet() {
+   doc["ok"] = true;
+   doc["cardId"] = runtimeCardId();
+   doc["revision"] = clientPlaylistRevision(*runtimeConfigPtr);
++  // 0 until a person saved a playlist; a project write starts it at 0 again. It
++  // is how the website tells a change made here from the maker's own order.
++  doc["generation"] = currentClientPlaylistGeneration();
+   sendJsonDocument(200, doc);
+ }
+ void handleClientPlaylistPost() {
+@@ -3726,6 +3737,21 @@ void handleClientPatternPost() {
+   sendClientPattern(patternId);
+ }
+ 
++// The colours of a pattern, once each by pattern id, so a page can draw a look.
++// Only patterns that carry their own colours are listed.
++static void writePatternPalette(const String& patternId, JsonObject palettes) {
++  if (!patternId.length() || !palettes[patternId].isNull()) return;
++  uint8_t rgb[lightweaver::LW_RECIPE_MAX_PALETTE_COLORS][3];
++  const uint8_t count = patternPalette(patternId, rgb, lightweaver::LW_RECIPE_MAX_PALETTE_COLORS);
++  if (!count) return;
++  JsonArray colors = palettes[patternId].to<JsonArray>();
++  for (uint8_t i = 0; i < count; ++i) {
++    char hex[8];
++    snprintf(hex, sizeof(hex), "#%02x%02x%02x", rgb[i][0], rgb[i][1], rgb[i][2]);
++    colors.add(hex);
++  }
++}
++
+ void handlePatterns() {
+   sendCors();
+   RuntimeConfig& cfg = *runtimeConfigPtr;
+@@ -3750,6 +3776,7 @@ void handlePatterns() {
+     entry["patternId"] = cfg.playlist.entries[i].patternId;
+     entry["dwellSeconds"] = cfg.playlist.entries[i].dwellSeconds;
+   }
++  JsonObject palettes = doc["palettes"].to<JsonObject>();
+   JsonArray arr = doc["patterns"].to<JsonArray>();
+   for (uint8_t i = 0; i < cfg.lookCount; i++) {
+     JsonObject p = arr.add<JsonObject>();
+@@ -3759,6 +3786,7 @@ void handlePatterns() {
+     p["runtimePatternId"] = cfg.looks[i].preset.length() ? cfg.looks[i].preset : cfg.looks[i].id;
+     p["preset"] = cfg.looks[i].preset;
+     p["brightness"] = cfg.looks[i].brightness;
++    writePatternPalette(cfg.looks[i].preset.length() ? cfg.looks[i].preset : cfg.looks[i].id, palettes);
+     writeClientPatternOverrides(cfg, cfg.looks[i].id, p["savedControls"].to<JsonObject>());
+     p["savedControlsRevision"] = clientPatternRevision(cfg, cfg.looks[i].id);
+     p["fadeOutMs"] = cfg.looks[i].fadeOutMs;
+@@ -3797,6 +3825,7 @@ void handlePatterns() {
+       z["id"] = cfg.looks[i].zones[zoneIndex].id;
+       z["label"] = cfg.looks[i].zones[zoneIndex].label;
+       z["patternId"] = cfg.looks[i].zones[zoneIndex].patternId;
++      writePatternPalette(cfg.looks[i].zones[zoneIndex].patternId, palettes);
+       z["brightness"] = cfg.looks[i].zones[zoneIndex].brightness;
+       z["speed"] = cfg.looks[i].zones[zoneIndex].speed;
+       z["hueShift"] = cfg.looks[i].zones[zoneIndex].hueShift;
+diff --git a/firmware/lightweaver-controller/tests/host-stubs/FastLED.h b/firmware/lightweaver-controller/tests/host-stubs/FastLED.h
+index 684814a..81177a8 100644
+--- a/firmware/lightweaver-controller/tests/host-stubs/FastLED.h
++++ b/firmware/lightweaver-controller/tests/host-stubs/FastLED.h
+@@ -55,6 +55,11 @@ inline const CRGB CRGB::Green{0, 255, 0};
+ inline const CRGB CRGB::Blue{0, 0, 255};
+ inline const CRGB CRGB::White{255, 255, 255};
+ 
++// FastLED lib8tion: up to 254 and back in one turn of the phase.
++inline uint8_t triwave8(uint8_t in) {
++  if (in & 0x80) in = 255 - in;
++  return uint8_t(in << 1);
++}
+ inline uint8_t sin8(uint8_t phase) {
+   return static_cast<uint8_t>(std::lround((std::sin(double(phase) * 6.283185307179586 / 256.0) + 1.0) * 127.5));
+ }
+diff --git a/firmware/lightweaver-controller/tests/private-network-cors.mjs b/firmware/lightweaver-controller/tests/private-network-cors.mjs
+index 595fde6..c9d2af1 100644
+--- a/firmware/lightweaver-controller/tests/private-network-cors.mjs
++++ b/firmware/lightweaver-controller/tests/private-network-cors.mjs
+@@ -558,12 +558,15 @@ for (const swatchClass of ['sw-plasma', 'sw-fire', 'sw-ocean', 'sw-sparkle']) {
+ }
+ {
+   const rootStart = web.indexOf('void handleRoot()');
+-  const controlsIndex = web.indexOf("<div class='bright'>", rootStart);
++  const controlsIndex = web.indexOf("<div class='bright' id='b-row'>", rootStart);
+   const gridIndex = web.indexOf("<div class='grid' id='grid'></div>", rootStart);
+   assert.ok(
+     controlsIndex > -1 && gridIndex > -1 && controlsIndex < gridIndex,
+     'main local card page should keep brightness and speed controls above the long pattern grid',
+   );
++  // On screen the looks come first and brightness stays at the bottom edge, always in reach.
++  assert.match(readFileSync(new URL('../src/LightweaverVisitorPlaylist.h', import.meta.url), 'utf8'), /#b-row\{[^}]*position:sticky;bottom:0/,
++    'brightness should stay on screen while the looks scroll');
+ }
+ assert.doesNotMatch(
+   web,
+diff --git a/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs b/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs
+index b70d2da..cf41007 100644
+--- a/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs
++++ b/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs
+@@ -61,11 +61,14 @@ const embeddedJs = (region, name) => {
+ };
+ const configuredWarm = {id: 'bench-warm', label: 'Bench Warm', preset: 'warm-white', runtimePatternId: 'warm-white'};
+ const compound = {id: 'bench-combo', zones: [{patternId: 'warm-white'}, {patternId: 'aurora'}]};
+-const customerThumbnail = vm.runInNewContext(`(()=>{const swClass=id=>'sw-'+id.replace(/[^a-z0-9-]/g,'-');const hueToHsl=()=>'';${embeddedJs(rootRegion, 'const patternIdsFor')} ; ${embeddedJs(rootRegion, 'const swatchHtml')};return {patternIdsFor,swatchHtml}})()`);
++const customerThumbnail = vm.runInNewContext(`(()=>{const swClass=id=>'sw-'+id.replace(/[^a-z0-9-]/g,'-');const hueToHsl=()=>'';${embeddedJs(rootRegion, 'const patternIdsFor')} ; ${embeddedJs(rootRegion, 'let palettes')};${embeddedJs(rootRegion, 'const swatchHtml')};palettes={'warm-white':['#201008','#ffd9a0'],bad:['red;x','#ffffff']};return {patternIdsFor,swatchHtml}})()`);
+ assert.deepEqual(Array.from(customerThumbnail.patternIdsFor(configuredWarm)), ['warm-white'],
+   'customer thumbnail should use the configured runtime pattern');
+ assert.match(customerThumbnail.swatchHtml(configuredWarm), /class="sw sw-warm-white"/,
+   'customer Bench Warm thumbnail should render the warm-white swatch');
++assert.match(customerThumbnail.swatchHtml(configuredWarm), /linear-gradient\(100deg,#201008,#ffd9a0\)/,
++  'a look with its own colours should be drawn in them');
++assert.doesNotMatch(customerThumbnail.swatchHtml({id: 'bad'}), /style=/, 'only plain hex colours reach the page');
+ assert.deepEqual(Array.from(customerThumbnail.patternIdsFor(compound)), ['warm-white', 'aurora'],
+   'compound look thumbnails should keep their zone pattern classes');
+ 

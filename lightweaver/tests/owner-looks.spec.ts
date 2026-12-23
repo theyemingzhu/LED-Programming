@@ -171,6 +171,7 @@ for (const [device, size] of [['phone', { width: 393, height: 852 }], ['desktop'
     await page.getByTestId('playlist-row-0').getByRole('combobox').selectOption('60');
     await page.getByTestId('playlist-add').click();
     await noSidewaysScroll(page);
+    await page.getByTestId('owner-playlist').evaluate(el => { const box = el.closest('[data-testid="piece-remote"]')!; box.scrollTop = 0; });
     await shot(page, `${device}-7-playlist`);
     await page.getByTestId('playlist-play').click();
     await settled(page);
@@ -188,6 +189,33 @@ for (const [device, size] of [['phone', { width: 393, height: 852 }], ['desktop'
     expect(configs(card)).toHaveLength(writes);
   });
 }
+
+test('a playlist changed on the card\'s own page shows here, and a new save keeps it', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const { card, stored } = await piece(page, { hash: '#screen=piece&tab=playlists' });
+  await page.getByTestId('playlist-new').click();
+  await page.getByTestId('playlist-add').click();
+  await page.getByTestId(`playlist-pick-${MAKER[0].id}`).click();
+  await page.getByTestId('playlist-pick-' + MAKER[1].id).click();
+  await page.getByTestId('playlist-play').click();
+  await settled(page);
+  await expect.poll(() => stored()?.sent?.revision).toBeTruthy();
+  // The card's own page writes through the same route.
+  await page.evaluate(async ([host, look]) => {
+    const held = await (await fetch(`http://${host}/api/client-playlist`)).json();
+    await fetch(`http://${host}/api/client-playlist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedCardId: held.cardId, expectedRevision: held.revision, enabled: true, fadeMs: 7000, entries: [{ patternId: look, dwellSeconds: 120 }] }) });
+  }, [HOST, MAKER[1].id]);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => stored()?.playlists).toEqual([expect.objectContaining({ fadeMs: 7000, entries: [{ lookId: MAKER[1].id, seconds: 120 }] })]);
+  // Putting looks on the piece rewrites the card's project; the playlist is there again after it.
+  await page.evaluate(() => { window.location.hash = '#screen=piece&tab=add'; });
+  await page.getByTestId('owner-add-deep-sea').click();
+  await page.getByTestId('owner-put-button').click();
+  await settled(page);
+  expect(card.state.playlistEntries).toEqual([{ patternId: MAKER[1].id, dwellSeconds: 120 }]);
+  expect(card.state.playlistFadeMs).toBe(7000);
+  expect(stored().playlists).toHaveLength(1);
+});
 
 test('edits on two devices are both kept', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });

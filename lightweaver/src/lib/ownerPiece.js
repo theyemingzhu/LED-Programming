@@ -6,6 +6,8 @@
 //                 restarts (about 15 seconds).
 //   playPlaylist  the order and times, through the card's own playlist route. No
 //                 restart. The card keeps it and plays it with no phone near.
+//   heldPlaylist  the playlist the card holds now, so a change made on the card's
+//                 own page is seen here (adoptCardPlaylist in ownerSet.js).
 //   startTry      "See it on my piece": the made look is streamed. Nothing is
 //                 stored, and the card goes back to its look by itself.
 //
@@ -64,7 +66,7 @@ function assertFits(piece, looks) {
   if (!looks.length) throw new ClientLoadError('no-looks', 'Keep at least one look on your piece.');
 }
 
-/** Put these looks on the piece, then play again what was playing. False when only that last part failed. */
+/** Put these looks on the piece, then play again what was playing. `resumed` is false when only that last part failed. */
 export async function putLooks({ piece, project, set, onStep, connect = connectPiece, wait = {} }) {
   const looks = ownerLooks(project, set);
   assertFits(piece, looks);
@@ -75,22 +77,31 @@ export async function putLooks({ piece, project, set, onStep, connect = connectP
   try {
     const playlist = set.playlists.find(item => item.id === set.playing);
     const session = await openAgain(piece, connect, wait.sleep);
-    if (playlist && piece.playing) await sendPlaylist(session, playlist);
-    else if (looks.some(look => look.id === piece.currentLookId)) await session.write('/api/control', { patternId: piece.currentLookId, syncZones: true });
-    return true;
-  } catch { return false; }
+    const wasPlaying = Boolean(playlist && piece.playing);
+    // Kept on the card even when it is not playing: the card's own page shows it.
+    const sent = playlist && playlist.entries.length ? await sendPlaylist(session, playlist, { play: wasPlaying }).catch(cause => { if (wasPlaying) throw cause; return null; }) : null;
+    if (!wasPlaying && looks.some(look => look.id === piece.currentLookId)) await session.write('/api/control', { patternId: piece.currentLookId, syncZones: true });
+    return { resumed: true, sent };
+  } catch { return { resumed: false, sent: null }; }
 }
 
-async function sendPlaylist(session, playlist) {
+async function sendPlaylist(session, playlist, { play = true } = {}) {
   let held;
   try { held = await session.request('/api/client-playlist'); } catch { throw new ClientLoadError('needs-card-update', LIST_NEEDS_UPDATE); }
   if (typeof held?.revision !== 'string') throw new ClientLoadError('needs-card-update', LIST_NEEDS_UPDATE);
   await session.write('/api/client-playlist', { ...cardPlaylist(playlist), expectedCardId: session.identity.cardId, expectedRevision: held.revision });
-  await session.write('/api/control', { playlist: 'play' });
+  const kept = await session.request('/api/client-playlist');
+  if (play) await session.write('/api/control', { playlist: 'play' });
+  return { id: playlist.id, revision: kept.revision };
+}
+
+/** The playlist the card holds, or null when it cannot say. Reads only. */
+export async function heldPlaylist({ piece, connect = connectPiece }) {
+  try { return await (await open(piece, connect)).request('/api/client-playlist'); } catch { return null; }
 }
 
 export async function playPlaylist({ piece, playlist, connect = connectPiece }) {
-  await sendPlaylist(await open(piece, connect), playlist);
+  return sendPlaylist(await open(piece, connect), playlist);
 }
 
 /**
