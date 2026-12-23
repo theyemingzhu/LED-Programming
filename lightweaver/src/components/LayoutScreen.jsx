@@ -1154,12 +1154,20 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     event.preventDefault();
     event.stopPropagation();
     const handle = event.currentTarget;
-    const right = sideEl(handle).getBoundingClientRect().right;
+    const root = handle.closest('.la');
+    const start = sideEl(handle).getBoundingClientRect().width - secondExtra;
+    const startX = event.clientX;
     const limit = sideWidthLimit();
     handle.setPointerCapture?.(event.pointerId);
     let latest = 0;
-    const move = e => { latest = Math.round(Math.max(280, Math.min(limit, right - e.clientX))); setSideWidth(latest); };
+    // The live width goes straight to the grid, so a drag redraws the canvas and nothing else; the state takes it at the end.
+    document.body.classList.add('is-side-resizing');
+    const move = e => {
+      latest = Math.round(Math.max(280, Math.min(limit, start + startX - e.clientX)));
+      root.style.setProperty('--la-side-w', `${latest}px`);
+    };
     const up = () => {
+      document.body.classList.remove('is-side-resizing');
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);

@@ -920,6 +920,7 @@
 @media (max-width: 900px) { .la-side-resize { display: none; } }
 .la-side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: transparent; transition: background 0.12s; }
 .la-side-resize:hover::after, .la-side-resize:active::after, .la-side-resize:focus-visible::after { background: var(--accent-line); }
+body.is-side-resizing, body.is-side-resizing * { cursor: col-resize !important; user-select: none; }
 .la-side-resize:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { .la-side-resize::after { transition: none; } }
 

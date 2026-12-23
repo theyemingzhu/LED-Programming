@@ -20,9 +20,19 @@
   font-size: var(--text-small);
 }
 /* Open, the bar is as tall as its rows, up to the height the owner dragged it to. */
-.tl.is-open { max-height: var(--tl-h); }
-.tl-resize { position: absolute; z-index: 6; left: 0; right: 0; top: -3px; block-size: 6px; cursor: ns-resize; touch-action: none; }
-.tl-resize:hover { background: color-mix(in oklch, var(--accent-hi) 50%, transparent); }
+.tl.is-open { max-height: min(var(--tl-h), 70vh); }
+/* Once dragged it is exactly that tall, so the edge stays under the pointer. */
+.tl.is-open[data-sized] { height: var(--tl-h); }
+.tl.is-open[data-shut="true"] { height: var(--tl-bar-h); }
+/* While it glides open or shut its own scrollbars stay out of the way. */
+.tl[data-gliding] > .tl-body { overflow: hidden; }
+/* The same quiet edge as the side panel's: a wide target, a thin line on hover, drag or keyboard focus. */
+.tl-resize { position: absolute; z-index: 6; left: 0; right: 0; top: -5px; block-size: calc(var(--space-1) * 2); cursor: row-resize; touch-action: none; }
+.tl-resize::after { content: ''; position: absolute; left: 0; right: 0; top: calc(var(--space-1) * 1); block-size: calc(var(--space-1) * 0.5); background: transparent; transition: background 0.12s; }
+.tl-resize:hover::after, .tl-resize[data-active]::after, .tl-resize:focus-visible::after { background: var(--accent-line); }
+.tl-resize:focus-visible { outline: none; }
+body.is-tl-resizing, body.is-tl-resizing * { cursor: row-resize !important; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .tl-resize::after { transition: none; } }
 
 /* ---- title bar: the bright band the dock panels use ---- */
 .tl .tl-bar {

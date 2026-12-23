@@ -1,6 +1,7 @@
 import { playheadTarget } from './timelineKeys.js';
 import { EmptyHint } from '../layers/EmptyHint.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { heightForDrag, readTimelineSize, useGlideHeight, writeTimelineSize } from './timelineSize.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { lifecycleLabel } from '../../../lib/projectLifecycle.js';
@@ -49,14 +50,12 @@ import { nextTakeFadeMs, takeCountLabel, takeCounts } from '../../../lib/perform
 import { isCompsGridOpen, setCompsGridOpen, useCompsGridOpen } from '../comps/compsGridStore.js';
 
 const OPEN_KEY = 'lw_timeline_open';
-const HEIGHT_KEY = 'lw_timeline_height';
-const DEFAULT_HEIGHT = 280;
 const TALL_HEIGHT = 340;
+const SIZE_KEY_STEP = 16;
 const NARROW_PX = 720;
 
 // Only one of the Comps sheet and the Timeline's layer rows is open at a time; the sheet wins at start.
 const readOpen = () => { try { return window.localStorage.getItem(OPEN_KEY) === '1' && !isCompsGridOpen(); } catch { return false; } };
-const readHeight = () => { try { const n = Number(window.localStorage.getItem(HEIGHT_KEY)); return n >= 120 ? n : DEFAULT_HEIGHT; } catch { return DEFAULT_HEIGHT; } };
 const remember = (key, value) => { try { window.localStorage.setItem(key, String(value)); } catch { /* Kept for this visit only. */ } };
 const typing = element => Boolean(element?.closest?.('input, textarea, select, [contenteditable="true"]'));
 
@@ -92,7 +91,8 @@ export function TimelineBar({ state }) {
   const bodyRef = useRef(null);
   const momentsTrackRef = useRef(null);
   const [open, setOpen] = useState(readOpen);
-  const [height, setHeight] = useState(readHeight);
+  // `fitMax`: as tall as its rows, up to this. `height`: exactly what the owner dragged it to, or null.
+  const [{ fitMax, height }, setSize] = useState(readTimelineSize);
   const [width, setWidth] = useState(0);
   const [zoomStep, setZoomStep] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
@@ -110,7 +110,7 @@ export function TimelineBar({ state }) {
   // #screen=layout&time=open opens it tall.
   // The Play entry asks again with `lw:timeline-open` when the route already names it.
   useEffect(() => {
-    const openTall = () => { setOpen(true); setHeight(current => Math.max(current, TALL_HEIGHT)); };
+    const openTall = () => { setOpen(true); setSize(size => ({ fitMax: Math.max(size.fitMax, TALL_HEIGHT), height: size.height && Math.max(size.height, TALL_HEIGHT) })); };
     const onRoute = () => {
       const route = new URLSearchParams(window.location.hash.slice(1));
       // The retired Playlist, Play and Show › Scenes addresses are read before the route settles on Layout.
@@ -326,14 +326,53 @@ export function TimelineBar({ state }) {
   });
 
   // --- layout: resize, zoom --------------------------------------------------
+  const skipGlide = useGlideHeight(rootRef, open);
+  const keepHeight = value => setSize(size => { const next = { ...size, height: value }; writeTimelineSize(next); return next; });
+  // The top edge stays under the pointer. The live height goes straight to the element, so a drag redraws
+  // nothing but the canvas; the state takes it at the end. Dragged low enough the Timeline shuts, and a
+  // drag up from the closed bar opens it.
   const startResize = event => {
+    if (event.button !== 0) return;
     event.preventDefault();
-    const start = height;
+    const root = rootRef.current;
+    const handle = event.currentTarget;
+    const start = root.getBoundingClientRect().height;
+    const wasOpen = open;
+    let opened = wasOpen;
+    handle.dataset.active = 'true';
+    document.body.classList.add('is-tl-resizing');
+    const show = dy => {
+      const next = heightForDrag(start - dy, window.innerHeight);
+      root.dataset.sized = 'true';
+      root.dataset.shut = next ? 'false' : 'true';
+      if (next) root.style.setProperty('--tl-h', `${next}px`);
+      if (next && !opened) { opened = true; skipGlide(); setOpen(true); }
+      return next;
+    };
     trackPointer(event, {
-      threshold: 0,
-      onMove: (_dx, dy) => setHeight(Math.max(120, Math.min(Math.round(window.innerHeight * 0.7), start - dy))),
-      onEnd: ({ dy }) => remember(HEIGHT_KEY, Math.max(120, Math.min(Math.round(window.innerHeight * 0.7), start - dy))),
+      onMove: (_dx, dy) => show(dy),
+      onEnd: ({ dy, moved, cancelled }) => {
+        delete handle.dataset.active;
+        document.body.classList.remove('is-tl-resizing');
+        const next = moved && !cancelled ? heightForDrag(start - dy, window.innerHeight) : null;
+        delete root.dataset.shut;
+        if (next) { root.style.setProperty('--tl-h', `${next}px`); keepHeight(next); return; }
+        // Shut, or nothing changed: what React last drew comes back.
+        if (height == null) delete root.dataset.sized;
+        root.style.setProperty('--tl-h', `${height ?? fitMax}px`);
+        if (!moved || (cancelled && wasOpen) || !opened) return;
+        skipGlide();
+        if (wasOpen && !recording) disengage();
+        setOpen(false);
+      },
     });
+  };
+  const onResizeKey = event => {
+    if (!open || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    const now = rootRef.current.getBoundingClientRect().height;
+    const next = heightForDrag(now + (event.key === 'ArrowUp' ? SIZE_KEY_STEP : -SIZE_KEY_STEP), window.innerHeight);
+    if (next) keepHeight(next);
   };
   useEffect(() => {
     const node = bodyRef.current;
@@ -391,12 +430,14 @@ export function TimelineBar({ state }) {
   const nowMoment = moments.find(item => shownMs >= item.startMs && shownMs < item.startMs + item.lengthMs) || null;
   const nowSeconds = nowMoment ? Math.round((shownMs - nowMoment.startMs) / 125) / 8 : 0;
 
-  const bodyHeightVar = open ? { '--tl-h': `${height}px` } : undefined;
+  const bodyHeightVar = open ? { '--tl-h': `${height ?? fitMax}px` } : undefined;
   return (
     <section ref={rootRef} className={`tl${open ? ' is-open' : ''}${narrow ? ' is-narrow' : ''}`} style={bodyHeightVar} data-testid="timeline"
-             data-open={open ? 'true' : 'false'} data-engaged={engaged ? 'true' : 'false'} data-recording={recording ? 'true' : undefined} aria-label="Timeline"
+             data-sized={open && height != null ? 'true' : undefined} data-open={open ? 'true' : 'false'} data-engaged={engaged ? 'true' : 'false'} data-recording={recording ? 'true' : undefined} aria-label="Timeline"
              data-timeline-drop={open ? undefined : 'bar'}>
-      {open && <div className="tl-resize" role="separator" aria-orientation="horizontal" aria-label="Resize the Timeline" title="Drag to resize" data-testid="timeline-resize" onPointerDown={startResize}/>}
+      <div className="tl-resize" role="separator" aria-orientation="horizontal" aria-label="Resize the Timeline" tabIndex={0}
+           title={open ? 'Drag to resize, or down to close. Double-click to fit its rows.' : 'Drag up to open'} data-testid="timeline-resize"
+           onPointerDown={startResize} onKeyDown={onResizeKey} onDoubleClick={() => { if (open) keepHeight(null); }}/>
       <TimelineHeader
         open={open} onToggle={toggleOpen} engaged={engaged && hasMoments} onLeave={disengage}
         playing={clock.playing} onPlay={play}
