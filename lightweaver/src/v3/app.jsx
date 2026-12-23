@@ -40,7 +40,7 @@ import { ShareLanding } from '../components/projects/ShareLanding.jsx';
 import { HomeScreen } from '../components/home/HomeScreen.jsx';
 import { ProjectSwitcher } from '../components/home/ProjectSwitcher.jsx';
 import { OPEN_PROJECTS_PANEL_EVENT } from '../components/home/homeEvents.js';
-import { homePageFromHash, homePieceFromHash, withHomePage, withHomePiece, withoutHome } from '../lib/homeRoute.js';
+import { homePageFromHash, homePieceFromHash, isStudioInvitationRoute, withHomePage, withHomePiece, withoutHome } from '../lib/homeRoute.js';
 import {
   fileAccessSupported,
   pickAndWriteNewProjectFile,
@@ -1233,7 +1233,16 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const installRouteRef = useRef('#screen=card&section=install');
   const [connectionCenterOpen, setConnectionCenterOpen] = useState(false);
   const [updatePromptDismissed, setUpdatePromptDismissed] = useState({ cardId: '', build: null });
-  const [restoringCardConnection, setRestoringCardConnection] = useState(() => Boolean(readPersistedCardIdentity()?.id));
+  // A direct invitation needs only the account. Don't touch a remembered
+  // network or granted USB port while the Owner or recipient is signing in.
+  // Ordinary launches and an active update or bridge keep their recovery.
+  const [deferCardStartup, setDeferCardStartup] = useState(() =>
+    __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !bridgeBooting
+    && (isStudioInvitationRoute(routeHash)
+      || Boolean(studioGoogleSignInOutcome() && isStudioInvitationRoute(studioGoogleSignInReturnHash())))
+    && !readFirmwareUpdateSession());
+  const [restorePending, setRestoringCardConnection] = useState(() => Boolean(readPersistedCardIdentity()?.id));
+  const restoringCardConnection = restorePending && !deferCardStartup;
   const [boardSetupEntry, setBoardSetupEntry] = useState(null);
   const [cardSavePending, setCardSavePending] = useState(false);
   const cardSaveRef = useRef(false);
@@ -1747,14 +1756,19 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // real card status — every screen and the footer read the cardLink state
   // machine. A reload first restores an existing bridge, then safely retries
   // the exact persisted card over local HTTP when no bridge is available.
-  const directCardControl = typeof window === 'undefined' ? false : canPushDirectlyToCard(window.location.protocol);
+  // The Google return above restores its destination in the route store.
+  // Read that current location and release the initial hold only once.
+  useEffect(() => {
+    if (deferCardStartup && !isStudioInvitationRoute(routeStore.read())) setDeferCardStartup(false);
+  }, [deferCardStartup, routeHash, routeStore]);
+  const directCardControl = !deferCardStartup && typeof window !== 'undefined' && canPushDirectlyToCard(window.location.protocol);
   const cardStatus = useCardStatus({ enabled: directCardControl, restoring: restoringCardConnection });
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   // Without a provider, each editor panel starts its own discovery loop.
   // On the public site give an unpaired visitor the idle status instead.
   // Connect and startup restoration still own device selection. Once they
   // have a card identity, the public editor can use its usual status reads.
-  const shareCardStatus = directCardControl || !(cardLink.card?.id || cardLink.expectedCard?.id);
+  const shareCardStatus = deferCardStartup || directCardControl || !(cardLink.card?.id || cardLink.expectedCard?.id);
   const [firmwareRecoveryState, setFirmwareRecoveryState] = useState(() => firmwareRecoveryStateFromSession(readFirmwareUpdateSession()));
   useEffect(() => subscribeToUsbFirmwareRecovery(() => {
     const session = readFirmwareUpdateSession();
@@ -1956,6 +1970,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // ever call window.open(url, CARD_BRIDGE_WINDOW_NAME) and silently
     // navigate this very tab in place.
     releaseInheritedBridgeWindowName();
+    if (deferCardStartup) return undefined;
     let active = true;
     const finishRestoring = () => { if (active) setRestoringCardConnection(false); };
     // On a first visit the local status poll already checks the setup
@@ -1969,13 +1984,13 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       },
     }).then(finishRestoring, finishRestoring);
     return () => { active = false; };
-  }, []);
+  }, [deferCardStartup]);
   // Once per loss of an established direct connection. Another missed
   // ping at the same address must never keep reopening a USB port.
   const droppedHost = droppedCardHost(cardLink);
   const [checkingMovedCard, setCheckingMovedCard] = useState(false);
   useEffect(() => {
-    if (!droppedHost) {
+    if (deferCardStartup || !droppedHost) {
       setCheckingMovedCard(false);
       return undefined;
     }
@@ -1984,7 +1999,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const finish = () => { if (!controller.signal.aborted) setCheckingMovedCard(false); };
     void bootstrapStudioCardConnection({ reconnectSignal: controller.signal }).then(finish, finish);
     return () => controller.abort();
-  }, [droppedHost, cardLink.expectedCard?.id]);
+  }, [deferCardStartup, droppedHost, cardLink.expectedCard?.id]);
   useEffect(() => {
     if (!directCardControl) return;
     reportDirectCardStatus({

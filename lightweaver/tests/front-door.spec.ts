@@ -139,6 +139,55 @@ test('cancelling Google before entering Studio leaves welcome and its retry with
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /^lw_(autosave_v3|project_lifecycle_v1)/.test(key)))).toEqual([]);
 });
 
+for (const destination of ['account&give=admin', 'online&via=invitation']) {
+  test('a remembered card waits for the invitation to close on ' + destination, async ({ page }) => {
+    test.setTimeout(75_000);
+    await page.clock.install();
+    await page.context().route('**/*', route => route.abort('connectionrefused'));
+    await installHttpsStudio(page, testBaseURL);
+    const fixture = new LibraryFixture(null, 'guest@example.test');
+    fixture.addAccount('founder', 'owner', { displayName: 'Founder', mustChangePassword: false });
+    fixture.googleSignInAs = 'founder';
+    await fixture.install(page);
+    const attempts: string[] = [];
+    await page.exposeFunction('checkRememberedPorts', () => { attempts.push('USB'); return []; });
+    await page.addInitScript(() => {
+      const serial = Object.assign(new EventTarget(), { getPorts: () => (window as any).checkRememberedPorts() });
+      Object.defineProperty(navigator, 'serial', { value: serial, configurable: true });
+      const host = '192.0.2.40';
+      localStorage.setItem('lw_chip_card_host', host);
+      localStorage.setItem('lw_card_host', host);
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+        id: 'lw-abcdef012345', version: 1, hostname: host, exactWritesRequired: true,
+      }));
+    });
+    await page.route(url => url.protocol === 'http:', route => {
+      attempts.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+      return route.abort('connectionrefused');
+    });
+    await page.route('**/api/library/access-links', route => route.fulfill({ json: { links: [] } }));
+    await page.goto(STUDIO_ORIGIN + '/#screen=layout&home=' + destination, { waitUntil: 'domcontentloaded' });
+    const google = page.getByRole('button', { name: 'Continue with Google' });
+    await expect(google).toBeVisible();
+    await page.clock.fastForward(5500);
+    expect(attempts).toEqual([]);
+    if (destination.startsWith('account')) {
+      await google.click();
+      await expect(page.getByRole('button', { name: 'Create and copy admin link' })).toBeEnabled();
+      await page.clock.fastForward(5500);
+      expect(attempts).toEqual([]);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('projects-panel')).toBeHidden();
+    await expect.poll(() => attempts.includes('GET /api/status')).toBe(true);
+    await expect.poll(() => attempts.includes('USB')).toBe(true);
+    // Dismissing Projects starts the editor imports. Let the local HTTPS
+    // proxy finish them before removing its routes at teardown.
+    await page.waitForLoadState('networkidle');
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+}
+
 test('opening Give access during an edit keeps the other tab’s newer drawing on reload', async ({ page, context }) => {
   await page.clock.install();
   await strangerAt(page, '#screen=layout');
