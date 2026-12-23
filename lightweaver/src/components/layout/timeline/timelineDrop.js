@@ -21,9 +21,8 @@ export const blockZone = (x, width) => {
   return part > 0.25 && part < 0.75 ? 'middle' : 'outer';
 };
 
-/** The sentence for a saved look or a recording Moment, which Studio cannot draw; '' for any other. */
+/** The sentence for a recording Moment, which Studio cannot draw; '' for any other (a saved look is drawn). */
 export function previewNoteFor(moment) {
-  if (moment?.type === 'combo') return 'Studio cannot draw this saved look here. The card plays it.';
   if (moment?.type === 'sequence') return 'Studio cannot draw this recording here. The card plays it.';
   return '';
 }

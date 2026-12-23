@@ -34,7 +34,7 @@ test('which Moments play a swatch', () => {
 });
 
 test('the preview sentences', () => {
-  assert.match(previewNoteFor({ type: 'combo' }), /saved look/);
+  assert.equal(previewNoteFor({ type: 'combo' }), '');
   assert.match(previewNoteFor({ type: 'sequence' }), /recording/);
   assert.equal(previewNoteFor({ type: 'comp' }), '');
 });

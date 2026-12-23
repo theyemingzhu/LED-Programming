@@ -36,7 +36,7 @@ import { hueOfColours } from '../../../lib/timelineGenerator.js';
 import { useTimelineStore } from './useTimelineStore.js';
 import { useTimelineClock } from './useTimelineClock.js';
 import { useTimelineFrame } from './useTimelineFrame.js';
-import { publishTimelineFrame } from './timelineEngagement.js';
+import { TIMELINE_RELEASE_EVENT, publishTimelineFrame } from './timelineEngagement.js';
 import { pieceShape } from '../../../lib/pieceShape.js';
 import { momentName, momentColourStops } from './timelineColours.js';
 import { layerChips } from './layerChips.js';
@@ -190,7 +190,7 @@ export function TimelineBar({ state }) {
   const onRecord = () => { if (perform.phase === 'idle') armTake(); else if (perform.phase === 'armed') cancelTake(); else stopTake(); };
   const tlState = useMemo(() => (engaged && hasMoments ? timelineStateAt(moments, clock.tMs, { end: end === 'hold' ? 'hold' : 'repeat' }) : null), [engaged, hasMoments, moments, clock.tMs, end]);
   const plan = useMemo(() => timelinePreviewPlan(moments, tlState, clock.tMs), [moments, tlState, clock.tMs]);
-  const { frame, error, retry } = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder });
+  const { frame, error, retry } = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder, savedLooks: store.savedLooks });
   useEffect(() => { publishTimelineFrame({ engaged: engaged && hasMoments, frame, error, retry }); }, [engaged, hasMoments, frame, error, retry]);
   useEffect(() => () => publishTimelineFrame({ engaged: false, frame: null }), []);
   // The Layers panel follows the Moment under the playhead.
@@ -223,6 +223,15 @@ export function TimelineBar({ state }) {
     const index = moments.findIndex(moment => ms >= moment.startMs && ms < moment.startMs + moment.lengthMs);
     if (index >= 0 && moments[index].id !== selectedId) { setSelectedId(moments[index].id); setSelectedChangeId(null); }
   };
+
+  // A comp chosen by hand takes the canvas back from the Timeline (timelineEngagement.js).
+  const releaseRef = useRef(null);
+  releaseRef.current = () => { if (!recording && engaged) disengage(); };
+  useEffect(() => {
+    const release = () => releaseRef.current?.();
+    window.addEventListener(TIMELINE_RELEASE_EVENT, release);
+    return () => window.removeEventListener(TIMELINE_RELEASE_EVENT, release);
+  }, []);
 
   // Escape leaves; Space plays while the Timeline is in use.
   // The listener is attached once and reads the newest state through a ref.
@@ -457,9 +466,11 @@ export function TimelineBar({ state }) {
           countLabel: takeCountLabel(recording && perform.counts ? perform.counts : takeCounts(store.playlist)), full: Boolean(perform.sentence),
           canTidy: Boolean(perform.last?.takeIds?.length), onTidy: tidyLastTake, canUndo: perform.undo.length > 0, onUndo: undoTake,
         }}/>
-      {(perform.sentence || drops.notice || previewNote) && <p className="tl-drop-notice" role="status" data-testid="timeline-notice">{perform.sentence || drops.notice || previewNote}</p>}
+      {(perform.sentence || drops.notice) && <p className="tl-drop-notice" role="status" data-testid="timeline-notice">{perform.sentence || drops.notice}</p>}
       {open && (
         <div className="tl-body" id="timeline-body" ref={bodyRef} data-testid="timeline-body">
+          {/* Said inside the Timeline, so it never sits over the comps above it. */}
+          {previewNote && !perform.sentence && !drops.notice && <p className="tl-note tl-preview-note" role="status" data-testid="timeline-preview-note">{previewNote}</p>}
           <ScenesToRecordings onRecorded={store.addSceneRecordings}/>
           {!hasMoments && (
             <div className="tl-empty" data-testid="timeline-empty" data-timeline-drop="moments"
