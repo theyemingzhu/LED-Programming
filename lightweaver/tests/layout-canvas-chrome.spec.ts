@@ -199,6 +199,7 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     const bar = page.locator('.dock-panel[data-dock-panel="layers"] .pnl-bar').first();
     expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(23);
     await page.getByTestId('layer-new-overlay').click();
+    await page.getByTestId('placed-swatch-sweep-ember').click();
     await expect(section).toHaveAttribute('data-count', '1');
   });
 

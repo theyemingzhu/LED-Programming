@@ -23,18 +23,18 @@ import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
 import { exploreTargets } from '../../../lib/exploreSession.js';
 import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
-import { PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, loopTileSwatches, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
+import { placedFitStrips, placedLookFromSwatch, loopTileSwatches, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
-import { addOverlay, overlayDefaultName, overlaysOf, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
+import { MAX_OVERLAYS, addOverlay, normalizeOverlay, overlayDefaultName, overlaysOf, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
 import { normalizePlacedLook } from '../../../lib/placedLook.js';
 import { overlayPresetPatch, presetAsPatch, savedOverlayPresets } from '../../../lib/overlayPresets.js';
 import { normalizeOverlayEffects } from '../../../lib/overlayEffects.js';
 import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayPanel.js';
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
-import { OverlaySettings, overlayTargetChoices } from './OverlaySettings.jsx';
+import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
 import { addColumn } from '../../../lib/compColumns.js';
-import { overlayHistoryStep, selectOverlay, selectedOverlayIn, useSelectedOverlay } from './overlayStore.js';
+import { OVERLAY_OPTIONS_EVENT, selectOverlay, selectedOverlayIn, setOverlayDrawer, setOverlayTrial, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
 import { layerChipFor } from './layerChip.js';
@@ -147,7 +147,7 @@ export function nextCompNumber(groupings) {
   return String(n);
 }
 
-export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, build = null }) {
+export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, drawerSlot = null, build = null }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry, patchBoard, setPatchBoard, pushLayoutHistory } = useProject();
   const {
     strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
@@ -211,7 +211,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // A placed swatch adds an overlay to the open arrangement (lib/overlays.js);
   // the one selected is what the swatches, Edit and Off work on.
   const selectedOverlay = selectedOverlayIn(grouping, useSelectedOverlay());
-  const placedLook = selectedOverlay?.picture || null;
   const key = closedKey(projectId, grouping.id);
   const [closedStore, setClosedStore] = useState(() => ({ key, set: readClosed(key) }));
   const closed = closedStore.key === key ? closedStore.set : readClosed(key);
@@ -448,7 +447,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
   const focusAfterRef = useRef(null);
   const focusSwatchAfter = useRef(null);
-  const focusPlacedAfter = useRef(null); // a placed swatch id, or 'edit', to focus once Placed look options closes
+  const focusPlacedAfter = useRef(null); // 'edit' or 'row:<id>', to focus once Overlay options closes
   // A pattern swatch dragged from the Pattern panel onto a row, and the rows whose pattern just landed.
   const [recent, pushRecent] = useRecentPatterns();
   const [swatchDrag, setSwatchDrag] = useState(null); // { swatchId, label, gradient, placed, x, y, rowRef, effective, also }
@@ -609,16 +608,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     panelRef.current?.querySelector(`[data-swatch-id="${id}"]`)?.focus();
   });
 
-  // Escape or Done in Placed look options hands focus back to the swatch or the Edit button that opened it.
+  // Escape or Done in Placed look options hands focus back to the row or the button that opened it.
   useEffect(() => {
     const id = focusPlacedAfter.current;
     if (!id || editingPlaced) return;
     focusPlacedAfter.current = null;
     const panel = panelRef.current;
-    const target = id === 'edit' ? panel?.querySelector('[data-testid="placed-edit"]')
-      : id.startsWith('row:') ? panel?.querySelector(`[data-testid="overlay-row-${id.slice(4)}"]`)
-      : panel?.querySelector(`[data-testid="placed-swatch-${id}"]`);
-    (target || panel?.querySelector('[data-testid^="placed-swatch-"]'))?.focus();
+    const target = id === 'edit' ? document.querySelector('[data-testid="placed-edit"]')
+      : panel?.querySelector(`[data-testid="overlay-row-${id.slice(4)}"]`);
+    (target || panel?.querySelector('[data-testid^="overlay-slot-"]'))?.focus();
   });
 
   // Escape or Done in Symmetry options hands focus back to the arrangement menu button.
@@ -1069,7 +1067,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     { id: 'delete', label: 'Delete', run: () => { if (selectedOverlay?.id === overlay.id) selectOverlay(null); update(current => removeOverlay(current, grouping.id, overlay.id)); } },
   ]);
   const clipMenu = (event, swatch) => openMenuAt(event, [
-    { id: 'options', label: 'Options...', run: () => placedEdited(swatch) },
+    { id: 'add', label: 'Add to the artwork', run: () => placePlaced(swatch) },
     { id: 'delete', label: swatch.used ? 'Used in this project' : 'Remove from Your videos', disabled: swatch.used, run: () => removeClip(swatch.clipId) },
   ]);
   const compMenu = (event, item) => {
@@ -1398,8 +1396,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (liveLayerSel.length) return [...new Set(liveLayerSel.flatMap(id => stripIdsIn(findLayer(grouping, id))))];
     return [...selectedIds].filter(id => stripById.has(id));
   };
-  // With an overlay selected a swatch changes its picture; otherwise (and
-  // always for a drop, `fresh`) it adds a new overlay on top.
   const addPicture = (picture, palette = '', targets = [], extra = {}) => {
     let made = null;
     update(current => {
@@ -1411,51 +1407,62 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     else showLedError('A comp holds up to 4 overlays. Remove one first.');
     return made;
   };
-  // A new overlay plays on what it was dropped on, or on the selected rows
-  // (select two layers, click a swatch); with nothing selected, everywhere.
-  const placePlaced = (swatch, { ids = null, refit = false, fresh = false, targets = null } = {}) => {
+  // The overlay a picture makes: fitted to what it was dropped on, or to the
+  // selected rows (select two layers, click a picture), else to everything,
+  // and playing there. A saved preset or a take brings its own options.
+  const overlayOf = (swatch, { ids = null, targets = null } = {}) => {
     const fit = placedFitStrips({ strips, hidden, targetIds: ids ?? placedFitIds() });
+    const on = targets ?? topRefs(selectionRefs());
+    if (!swatch.preset) return { picture: placedLookFromSwatch(null, swatch, fit), palette: swatch.palette || '', targets: on, extra: {} };
+    const patch = presetAsPatch(swatch.preset);
+    return {
+      picture: normalizePlacedLook(patch.picture, { strips: fit }), palette: '', targets: on,
+      extra: { name: swatch.preset.name, amount: patch.amount, blend: patch.blend, effects: swatch.preset.effects ? normalizeOverlayEffects({ ...swatch.preset.effects, slow: 1 }) : undefined },
+    };
+  };
+  // A click or a drop always adds, on top. A click never changes an overlay that is already there.
+  const placePlaced = (swatch, where) => {
     // The look designer and a placed look both colour the LEDs: the later one wins.
     if (getLookDesigner().look) setLookDesigner(null);
-    const current = fresh ? null : selectedOverlay;
-    // A saved preset (lib/overlayPresets.js): a new overlay with its options,
-    // or, with one selected, those options on it (its frame stays).
-    if (swatch.preset) {
-      const patch = presetAsPatch(swatch.preset);
-      if (!current) {
-        const picture = normalizePlacedLook(patch.picture, { strips: fit });
-        addPicture(picture, '', targets ?? topRefs(selectionRefs()),
-          { name: swatch.preset.name, amount: patch.amount, blend: patch.blend, effects: swatch.preset.effects ? normalizeOverlayEffects({ ...swatch.preset.effects, slow: 1 }) : undefined });
-        return;
-      }
-      update(state => updateOverlay(state, grouping.id, current.id, overlayPresetPatch(current, patch)));
-      return;
-    }
-    const picture = placedLookFromSwatch(current?.picture || null, swatch, fit, { refit });
-    if (!current) return addPicture(picture, swatch.palette, targets ?? topRefs(selectionRefs()));
-    const named = current.name === overlayDefaultName(current.picture) || /^(Ember|Tide|Moss) (sweep|rings)$/.test(current.name);
-    update(state => updateOverlay(state, grouping.id, current.id, { picture, ...(named ? { name: overlayDefaultName(picture, swatch.palette) } : {}) }));
+    const { picture, palette, targets, extra } = overlayOf(swatch, where);
+    return addPicture(picture, palette, targets, extra);
+  };
+  // Resting on a picture plays it on the artwork, exactly as a click would add it. Says whether it does.
+  const tryPlaced = swatch => {
+    if (!swatch || overlaysOf(grouping).length >= MAX_OVERLAYS) { setOverlayTrial(null); return false; }
+    const { picture, targets, extra } = overlayOf(swatch);
+    setOverlayTrial({ groupingId: grouping.id, overlay: normalizeOverlay({ ...extra, id: 'trial', picture, targets }) });
+    return true;
+  };
+  // Dropped on an overlay, a picture takes the place of the one it plays; its frame, mix and colour stay.
+  const swapPicture = (overlayId, swatch) => {
+    selectOverlay(grouping.id, overlayId);
+    update(state => {
+      const current = overlaysOf(state.groupings.find(item => item.id === grouping.id)).find(item => item.id === overlayId);
+      if (!current) return state;
+      if (swatch.preset) return updateOverlay(state, grouping.id, overlayId, overlayPresetPatch(current, presetAsPatch(swatch.preset)));
+      const picture = placedLookFromSwatch(current.picture, swatch);
+      const named = current.name === overlayDefaultName(current.picture) || /^(Ember|Tide|Moss) (sweep|rings)$/.test(current.name);
+      return updateOverlay(state, grouping.id, overlayId, { picture, ...(named ? { name: overlayDefaultName(picture, swatch.palette) } : {}) });
+    });
   };
   const removeSelectedOverlay = () => {
     if (!selectedOverlay) return;
     selectOverlay(null);
     update(current => removeOverlay(current, grouping.id, selectedOverlay.id));
   };
-  // The Overlays panel's New: a fresh overlay with the first picture, on what is selected (or everywhere), never a change to the selected one.
-  const newOverlay = () => placePlaced(PLACED_SWATCHES[0], { fresh: true });
+  // New overlay, in the Layers foot: the pictures to choose from.
+  const newOverlay = () => { setOverlayDrawer(true); activateDockTab('overlays'); };
   const loopTiles = useMemo(loopTileSwatches, []);
+  const savedTiles = useMemo(() => presetSwatches(savedOverlayPresets(groupings)), [groupings]);
   // Your videos: a new one plays at once, over what is selected or everything.
   const { clips, clipState, onFiles, removeClip } = useOverlayClips({
     groupings,
-    place: swatch => placePlaced(swatch, { fresh: true }),
+    place: swatch => placePlaced(swatch),
     onLoad: () => { if (mode !== 'arrange') onMode?.('arrange'); activateDockTab('overlays'); },
   });
   // The takes Paint live made, shown as tiles like the pictures.
   const takeTiles = useMemo(() => takeTileSwatches(groupings), [groupings]);
-  const placedToggled = swatch => {
-    if (isPlacedSwatchOn(placedLook, swatch)) removeSelectedOverlay();
-    else placePlaced(swatch);
-  };
   // A placed look opened from somewhere else (a recording in Pattern Lab)
   // becomes an overlay of the open arrangement, so there is one way to place
   // a look. The older inspector (a build switch) keeps its own try-out.
@@ -1468,16 +1475,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     setPlacedLookPreview(null);
     if (addPicture(tryOut)) setPlacedLookSavedAs(savedAs);
   }, [tryOut]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A double-click is two clicks first, which leave it off: turn it on, then open its options.
-  const placedEdited = swatch => {
-    if (!isPlacedSwatchOn(placedLook, swatch)) placePlaced(swatch);
-    focusPlacedAfter.current = swatch.id;
-    setEditingPlaced(true);
-  };
   const openPlacedOptions = () => { focusPlacedAfter.current = 'edit'; setEditingPlaced(true); };
   // A double-click on an overlay row: Escape or Done hands focus back to that row.
   const openOverlayOptions = overlayId => { focusPlacedAfter.current = `row:${overlayId}`; setEditingPlaced(true); };
   const closePlacedOptions = () => setEditingPlaced(false);
+  // Options... in the bar on the artwork (canvas/OverlayBar.jsx).
+  useEffect(() => {
+    window.addEventListener(OVERLAY_OPTIONS_EVENT, openPlacedOptions);
+    return () => window.removeEventListener(OVERLAY_OPTIONS_EVENT, openPlacedOptions);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const openSymmetryOptions = () => { focusSymmetryAfter.current = true; setEditingSymmetry(true); };
   const closeSymmetryOptions = () => setEditingSymmetry(false);
   // "Choose sides myself" on the canvas asks for this box to open (a count, so each ask counts once).
@@ -1488,7 +1494,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     openSymmetryOptions();
   }); // eslint-disable-line react-hooks/exhaustive-deps
   const dropPlaced = (hit, swatch) => {
-    placePlaced(swatch, { ids: stripIdsOfRef(hit.rowRef), refit: true, fresh: true, targets: [hit.rowRef] });
+    placePlaced(swatch, { ids: stripIdsOfRef(hit.rowRef), targets: [hit.rowRef] });
     land(landingRefsOf(hit.effective), null, swatch.gradient);
     if (hit.effective.kind === 'layer') selectLayer(hit.effective.id, false); else selectStripRow(hit.effective.id, false);
   };
@@ -1603,6 +1609,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (current.tile) { dropTile(current.tile, event); return; }
     // A pattern swatch dropped on the Timeline is the Timeline's (a Moment, or a layer change).
     if (!current.placed && !current.overlayId && handOverToTimeline(event, current.swatchId)) return;
+    const onOverlay = current.placed && !current.overlayId && document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-overlay-id]');
+    if (onOverlay) { swapPicture(onOverlay.dataset.overlayId, current.placed); return; }
     const hit = resolveSwatchRow(event.clientX, event.clientY);
     // An overlay row dropped on a row plays there (Alt or Option adds it); on the pinned group, everywhere.
     if (current.overlayId) {
@@ -1612,7 +1620,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     }
     // A picture swatch dropped on the artwork away from any strip plays on everything.
     if (!hit && current.placed && !panelRef.current?.contains(document.elementFromPoint(event.clientX, event.clientY))
-      && document.elementFromPoint(event.clientX, event.clientY)?.closest('svg')) { placePlaced(current.placed, { fresh: true, targets: [] }); return; }
+      && document.elementFromPoint(event.clientX, event.clientY)?.closest('svg')) { placePlaced(current.placed, { ids: [], targets: [] }); return; }
     if (!hit) return;
     if (current.placed) dropPlaced(hit, current.placed);
     else dropPattern(hit.effective, current.swatchId);
@@ -1626,7 +1634,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     // An overlay row lifts like a placed swatch (item.overlayId names it).
     const lifted = (x, y) => {
       const element = document.elementFromPoint(x, y);
-      const hit = kind === 'comp' ? null : resolveSwatchRow(x, y);
+      const onOverlay = item.placed && !item.overlayId ? element?.closest?.('[data-overlay-id]')?.dataset.overlayId : null;
+      const hit = kind === 'comp' || onOverlay ? null : resolveSwatchRow(x, y);
       const overTimeline = Boolean(element?.closest?.('[data-timeline-drop]'));
       const compTab = kind === 'comp' ? null : element?.closest?.('[data-comp-tab]')?.dataset.compTab || null;
       const gridCell = kind === 'comp' ? null : element?.closest?.('[data-grid-cell]') || null;
@@ -1637,6 +1646,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       let target = '';
       if (blocked) target = 'Overlays play inside a comp';
       else if (overTimeline) target = detail.reply || 'Timeline';
+      else if (onOverlay) target = `${overlaysOf(grouping).find(overlay => overlay.id === onOverlay)?.name || 'it'}, in its place`;
       else if (gridCell) target = gridCell.dataset.cellLabel || '';
       else if (compTab) target = arrangements.find(entry => entry.id === compTab)?.name || '';
       else if (hit?.effective) target = (hit.effective.kind === 'layer' ? findLayer(grouping, hit.effective.id)?.name : stripById.get(hit.effective.id)?.name) || '';
@@ -2401,17 +2411,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       </DockPanel>
 
       <DockPanel id="overlays" title="Overlays">
-      <OverlaysPanel target={patternTarget}
+      <OverlaysPanel drawerSlot={drawerSlot} phone={livePhone}
                      swatchDrag={{ suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
-                     placed={{ look: placedLook, onToggle: placedToggled, onEdit: placedEdited, onOpen: openPlacedOptions, onOff: removeSelectedOverlay, onNew: newOverlay,
-                               settings: selectedOverlay && <OverlaySettings overlay={selectedOverlay} grouping={grouping} update={update}
-                                                                             onOpen={openPlacedOptions} onRemove={removeSelectedOverlay}/>,
-                               presets: presetSwatches(savedOverlayPresets(groupings)),
-                               takes: takeTiles, loops: loopTiles, clips, clipState, onFiles, onClipMenu: clipMenu,
-                               slots: { overlays: overlaysOf(grouping), selectedId: selectedOverlay?.id || null, handlers: overlayHandlers, onContext: overlayMenu,
+                     placed={{ onAdd: placePlaced, onTry: tryPlaced, onOpen: openPlacedOptions, onOff: removeSelectedOverlay, handlers: placedHandlers, draggingId: swatchDrag?.swatchId,
+                               overlays: overlaysOf(grouping), presets: savedTiles, takes: takeTiles, loops: loopTiles, clips, clipState, onFiles, onClipMenu: clipMenu,
+                               stack: { overlays: overlaysOf(grouping), selectedId: selectedOverlay?.id || null, handlers: overlayHandlers, onContext: overlayMenu,
+                                        whereOf: overlay => (overlay.targets?.length ? overlayTargetSummary(overlay, overlayChoices) : 'everything'),
                                         onSelect: overlay => { clearSelection(); selectOverlay(grouping.id, overlay.id); }, onOpen: overlay => openOverlayOptions(overlay.id),
-                                        onHide: overlay => update(current => setOverlayHidden(current, grouping.id, overlay.id, !overlay.hidden)) },
-                               handlers: placedHandlers, draggingId: swatchDrag?.swatchId, overlayId: selectedOverlay?.id || null }}/>
+                                        onHide: overlay => update(current => setOverlayHidden(current, grouping.id, overlay.id, !overlay.hidden)) } }}/>
       </DockPanel>
 
       <DockPanel id="motion" title="Motion">

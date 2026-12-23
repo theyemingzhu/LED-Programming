@@ -14,7 +14,6 @@ const MODES = ['sweep', 'rings'];
 const STOP_COUNT = 16;
 
 const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
-const sameColours = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Stills of loops and videos, drawn once each (a moment in, where most have opened up).
 const stills = new Map();
@@ -61,20 +60,10 @@ export const PLACED_SWATCHES = Object.freeze(Object.keys(PLACED_LOOK_PALETTES).f
     palette,
     colours,
     label: `Placed ${mode}, ${palette}`,
-    title: `${capital(mode)}, ${palette}. Click to place it on the artwork.`,
+    title: `${capital(mode)}, ${palette}. Click to play it over the artwork, or drag it onto a layer.`,
     gradient: placedLookGradient(normalizePlacedLook({ mode, colours })),
   });
 })));
-
-/** Whether this swatch is the placed look that is on now. */
-export function isPlacedSwatchOn(look, swatch) {
-  if (swatch?.content) return Boolean(look) && look.mode === swatch.content.mode && overlayPictureKey(pick(look)) === overlayPictureKey(pick(swatch.content));
-  // A saved preset is a starting point, never "on": a click adds or applies it.
-  if (swatch?.preset) return false;
-  return Boolean(look) && look.mode === swatch.mode && sameColours(look.colours, swatch.colours);
-}
-
-const pick = ({ mode, loop, media }) => ({ mode, loop: loop || null, media: media || null });
 
 /**
  * The strips a placed look is fitted to. `targetIds` names them (a layer's
@@ -116,7 +105,7 @@ export function presetSwatches(presets = []) {
       mode: look.mode,
       colours: look.colours,
       label: preset.name,
-      title: `${preset.name}. Click to place it on the artwork.`,
+      title: `${preset.name}. Click to play it over the artwork, or drag it onto a layer.`,
       gradient: placedLookGradient(look, preset.effects || null),
       preset,
     });
@@ -124,7 +113,7 @@ export function presetSwatches(presets = []) {
 }
 
 // A tile that is a whole picture (a loop or a video): `content` is what it puts
-// in the overlay. On a selected overlay only the picture changes; its frame,
+// in the overlay. Dropped on an overlay, only the picture changes; its frame,
 // blend, amount, colour tones and effects stay.
 const contentSwatch = (id, label, title, content, more = {}) => Object.freeze({
   id, dragId: `placed-${id}`, mode: content.mode, colours: [], label, title, content,

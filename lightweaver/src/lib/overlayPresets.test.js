@@ -8,7 +8,7 @@ import {
 import { addOverlay, normalizeOverlay, updateOverlay } from './overlays.js';
 import { addGrouping, groupingsAreEmpty, groupingsForProject, normalizeGroupings } from './groupings.js';
 import { normalizePlacedLook } from './placedLook.js';
-import { presetSwatches, isPlacedSwatchOn, placedLookGradient } from './placedSwatches.js';
+import { presetSwatches, placedLookGradient } from './placedSwatches.js';
 
 const STRIPS = [{ id: 'a', pixels: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }];
 const preset = id => BUILT_IN_OVERLAY_PRESETS.find(item => item.id === id);
@@ -111,7 +111,6 @@ test('a saved preset is a placed swatch that makes an overlay with its options',
   assert.equal(swatch.id, 'preset-p1');
   assert.equal(swatch.label, 'Blue drift');
   assert.equal(swatch.gradient, placedLookGradient(normalizePlacedLook(swatch.preset.picture), { hue: 90, trails: 1 }));
-  assert.equal(isPlacedSwatchOn(overlayOf(state).picture, swatch), false);
   const patch = presetAsPatch(swatch.preset);
   const fresh = normalizeOverlay({ id: 'o9', picture: normalizePlacedLook(patch.picture), amount: patch.amount, blend: patch.blend, effects: swatch.preset.effects });
   assert.deepEqual([fresh.amount, fresh.blend, fresh.effects], [0.5, 'add', { trails: 1, hue: 90 }]);

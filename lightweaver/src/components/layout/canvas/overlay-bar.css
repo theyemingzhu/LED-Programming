@@ -1,0 +1,46 @@
+/* The selected overlay's controls on the artwork (OverlayBar.jsx). Tokens only (v3-styles.css). */
+.ovb { position: absolute; top: 0; left: 0; z-index: 14; display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; max-width: calc(100% - 2 * var(--space-2)); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text-mid); font-size: var(--text-small); white-space: nowrap; box-shadow: 0 10px 24px color-mix(in srgb, var(--bg-canvas) 60%, transparent); }
+.ovb-picture { flex: none; width: calc(var(--space-1) * 9); height: calc(var(--space-1) * 6); border-radius: var(--r-sm); background-size: 100% 100%; }
+.ovb-name { flex: 0 1 auto; min-width: 0; max-width: calc(var(--space-1) * 28); overflow: hidden; color: var(--text-hi); font-weight: 600; text-overflow: ellipsis; }
+.ovb .ptn-seg button { min-height: var(--control-h-sm); }
+.ovb-amount { display: flex; align-items: center; gap: var(--space-2); }
+.ovb-amount input { width: calc(var(--space-1) * 22); min-width: 0; margin: 0; accent-color: var(--accent-hi); }
+.ovb-value { min-width: 4ch; color: var(--text-hi); font: var(--text-caption) var(--font-mono); font-variant-numeric: tabular-nums; }
+.ovb-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); flex: none; min-height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: transparent; color: var(--text-hi); font: inherit; cursor: pointer; }
+.ovb-btn:hover:not(:disabled) { background: var(--control-hover); }
+.ovb-btn[aria-expanded="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.ovb-btn:disabled { opacity: 0.4; cursor: default; }
+.ovb-btn:focus-visible, .ovb-look:focus-visible, .ovb-fit-item:focus-visible, .ovb-amount input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ovb-wheel { width: var(--space-3); height: var(--space-3); border-radius: 50%; background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red); }
+/* A narrow canvas: the words that repeat what is beside them go first. */
+.ovb[data-tight="true"] { flex-wrap: wrap; justify-content: center; }
+.ovb[data-tight="true"] .ovb-name, .ovb[data-tight="true"] .ovb-word, .ovb[data-tight="true"] .ovb-picture { display: none; }
+
+.ovb-box { position: fixed; z-index: 60; box-sizing: border-box; max-width: calc(100vw - 2 * var(--space-2)); overflow: auto; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: 0 10px 24px color-mix(in srgb, var(--bg-canvas) 60%, transparent); scrollbar-width: thin; }
+.ovb-colour { display: grid; gap: var(--space-2); width: calc(var(--space-1) * 80); padding: var(--space-3); }
+.ovb-pad { position: relative; height: calc(var(--space-1) * 30); border-radius: var(--r-md); cursor: crosshair; touch-action: none; }
+.ovb-pad canvas { display: block; width: 100%; block-size: 100%; border-radius: inherit; }
+.ovb-pad-knob { position: absolute; box-sizing: border-box; width: var(--space-4); height: var(--space-4); margin: calc(var(--space-4) / -2) 0 0 calc(var(--space-4) / -2); border: 2px solid white; border-radius: 50%; box-shadow: 0 0 0 1px black, inset 0 0 0 1px black; }
+.ovb-pad-knob:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ovb-pad-words { display: flex; justify-content: space-between; color: var(--text-lo); font-size: var(--text-caption); }
+.ovb-looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-1); }
+.ovb-look { display: grid; gap: calc(var(--space-1) / 2); min-width: 0; padding: 0; border: 0; background: none; color: var(--text-mid); font-size: var(--text-caption); text-align: center; cursor: pointer; }
+.ovb-look:hover, .ovb-look[aria-pressed="true"] { color: var(--text-hi); }
+.ovb-look-picture { height: calc(var(--space-1) * 8); border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+.ovb-look[aria-pressed="true"] .ovb-look-picture { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.ovb-colour-foot { display: flex; justify-content: space-between; gap: var(--space-2); }
+.ovb-fit { display: grid; min-width: calc(var(--space-1) * 48); padding: var(--space-1) 0; }
+.ovb-fit-item { min-height: var(--control-h-sm); padding: 0 var(--space-3) 0 calc(var(--space-3) + var(--depth, 0) * var(--space-3)); border: 0; background: none; color: var(--text-hi); font: inherit; text-align: left; cursor: pointer; }
+.ovb-fit-item:hover { background: var(--control-hover); }
+.ovb-fit-item.is-strip { color: var(--text-mid); }
+.ovb-fit-item[aria-current] { background: var(--accent-soft); color: var(--text-hi); }
+.ovb-fit-item:first-child { border-bottom: 1px solid var(--border-hair); }
+
+@media (pointer: coarse) {
+  .ovb-btn, .ovb .ptn-seg button, .ovb-fit-item { min-height: var(--control-h); }
+}
+/* A phone: along the bottom of the screen, over the tabs, so the small canvas stays whole. */
+@media (max-width: 600px) {
+  .ovb { position: fixed; top: auto !important; right: var(--space-2); bottom: calc(var(--lw-tabbar-h, 0px) + var(--space-2)); left: var(--space-2) !important; z-index: 60; max-width: none; }
+  .ovb-colour { width: calc(100vw - 2 * var(--space-2)); }
+}

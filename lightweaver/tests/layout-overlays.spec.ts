@@ -46,7 +46,7 @@ test('a placed swatch adds an overlay that is saved with the arrangement, and it
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => [overlay.id, overlay.blend, overlay.amount]))
     .toEqual([['o1', 'cover', 1]]);
 
-  // Its settings are in the Pattern panel while it is selected; the row only shows them.
+  // Its settings are on the artwork while it is selected; the row only shows them.
   await page.getByTestId('overlay-blend-shape').click();
   await page.getByTestId('overlay-amount').fill('50');
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => [overlay.blend, overlay.amount]))
@@ -60,16 +60,12 @@ test('a placed swatch adds an overlay that is saved with the arrangement, and it
   await expect(page.getByTestId('placed-look-picture')).toHaveCount(0);
   await expect.poll(() => ledFills(page)).not.toEqual(withOverlay);
 
-  // With it selected, another swatch changes its picture; with none selected a swatch adds one on top.
+  // A click always adds one on top, with the first still selected.
   await expect(page.getByTestId('overlay-row-o1')).toHaveAttribute('aria-selected', 'true');
   await page.getByTestId('placed-swatch-sweep-ember').click();
-  await expect(page.getByTestId('overlays-section')).toHaveAttribute('data-count', '1');
-  await expect(page.getByTestId('overlay-name-o1')).toHaveText('Ember sweep');
-  // A click on the empty list below the rows lets go of it, as it does for a layer.
-  await page.locator('[data-layer-tail]').click();
-  await expect(page.getByTestId('overlay-row-o1')).toHaveAttribute('aria-selected', 'false');
-  await page.getByTestId('placed-swatch-rings-moss').click();
   await expect(page.getByTestId('overlays-section')).toHaveAttribute('data-count', '2');
+  await expect(page.getByTestId('overlay-name-o1')).toHaveText('Tide rings');
+  await expect(page.getByTestId('overlay-name-o2')).toHaveText('Ember sweep');
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.id)).toEqual(['o2', 'o1']);
 });
 
@@ -475,7 +471,7 @@ test('a preset is one click: the LEDs and the summary change, the chip shows sel
   await overlaysTab(page);
   await page.getByTestId('placed-swatch-sweep-ember').click();
   await expect.poll(async () => (await overlaysSaved(page)).length).toBe(1);
-  await expect(page.getByTestId('overlay-effects-summary')).toHaveText('No effects');
+  await expect(page.getByTestId('placed-edit')).toHaveAttribute('data-effects', '');
   const before = await ledFills(page);
 
   await page.getByTestId('overlay-row-o1').dblclick();
@@ -488,7 +484,7 @@ test('a preset is one click: the LEDs and the summary change, the chip shows sel
     const [overlay] = await overlaysSaved(page);
     return [overlay?.picture?.mode, overlay?.picture?.repeat, overlay?.picture?.speed, overlay?.effects];
   }).toEqual(['rings', 3, 0.4, { trails: 1.2, soften: 0.15 }]);
-  await expect(page.getByTestId('overlay-effects-summary')).toHaveText('Trails 1.2 s, Soften 15%');
+  await expect(page.getByTestId('placed-edit')).toHaveAttribute('data-effects', 'Trails 1.2 s, Soften 15%');
   await expect(dialog.getByTestId('overlay-opt-speed-value')).toHaveText('40%');
   await expect(dialog.getByTestId('overlay-opt-rings')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => ledFills(page)).not.toEqual(before);
@@ -497,7 +493,7 @@ test('a preset is one click: the LEDs and the summary change, the chip shows sel
   await dialog.getByTestId('overlay-opt-trails').fill('150');
   await expect(dialog.getByTestId('overlay-opt-trails-value')).toHaveText('1.5 s');
   await expect(dialog.getByTestId('overlay-preset-ripple')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('overlay-effects-summary')).toHaveText('Trails 1.5 s, Soften 15%');
+  await expect(page.getByTestId('placed-edit')).toHaveAttribute('data-effects', 'Trails 1.5 s, Soften 15%');
   await dialog.getByTestId('overlay-opt-done').click();
 
   // Undo the trails nudge, then the preset: one step each.
@@ -508,7 +504,7 @@ test('a preset is one click: the LEDs and the summary change, the chip shows sel
     const [overlay] = await overlaysSaved(page);
     return [overlay?.picture?.mode, overlay?.effects ?? null];
   }).toEqual(['sweep', null]);
-  await expect(page.getByTestId('overlay-effects-summary')).toHaveText('No effects');
+  await expect(page.getByTestId('placed-edit')).toHaveAttribute('data-effects', '');
 });
 
 test('Save as preset makes a swatch in the Overlays tab; dropped on a layer it makes an overlay with those options, and it all survives a reload', async ({ page }) => {
@@ -572,20 +568,21 @@ test('Save as preset makes a swatch in the Overlays tab; dropped on a layer it m
   expect((await overlaysSaved(page))[0].effects).toEqual({ trails: 1.5, soften: 0.15 });
 });
 
-test('a selected overlay\'s quick settings float beside the panel and push nothing down; right-click and the bin delete overlays', async ({ page }) => {
+test('a selected overlay\'s controls sit on the artwork under its frame and push nothing down; right-click and the bin delete overlays', async ({ page }) => {
   await openArrange(page);
-  const compsTop = async () => (await page.getByTestId('comps-titlebar').boundingBox())!.y;
   await page.getByTestId('dock-tab-overlays').click();
-  await page.getByTestId('placed-swatch-sweep-ember').click();
-  await expect(page.getByTestId('overlay-quick')).toBeVisible();
+  const compsTop = async () => (await page.getByTestId('comps-titlebar').boundingBox())!.y;
   const before = await compsTop();
-  // Deselect and select again: the Comps bar does not move.
-  await page.getByTestId('overlay-row-o1').click();
-  await expect(page.getByTestId('overlay-quick')).toBeVisible();
+  await page.getByTestId('placed-swatch-sweep-ember').click();
+  const bar = page.getByTestId('placed-status');
+  await expect(bar).toBeVisible();
   expect(await compsTop()).toBe(before);
-  const quick = (await page.getByTestId('overlay-quick').boundingBox())!;
-  const side = (await page.getByTestId('layers-panel').boundingBox())!;
-  expect(quick.x + quick.width).toBeLessThanOrEqual(side.x);
+  const box = (await bar.boundingBox())!;
+  const stage = (await page.getByTestId('layout-stage').boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(stage.x);
+  expect(box.y).toBeGreaterThanOrEqual(stage.y);
+  expect(box.x + box.width).toBeLessThanOrEqual(stage.x + stage.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height);
 
   // Studio's own right-click menu, not the browser's.
   await page.getByTestId('overlay-row-o1').click({ button: 'right' });
@@ -621,7 +618,7 @@ test('a comp tab has its own right-click menu', async ({ page }) => {
 const frame = (page: any) => page.locator('[data-frame="swatches"]:not([data-tab-hidden])');
 const panelHeight = async (page: any) => Math.round((await frame(page).boundingBox())!.height * 10) / 10;
 
-test('Swatches and Overlays are two panels in one frame, each shows only its own swatches, the choice survives a reload, and the height never changes', async ({ page }) => {
+test('Swatches and Overlays are two panels in one frame, each shows only its own things, the choice survives a reload, and the height never changes', async ({ page }) => {
   await twoLayers(page);
   const tabs = page.getByTestId('dock-tabs-swatches');
   const swatches = tabs.getByTestId('dock-tab-swatches');
@@ -639,7 +636,7 @@ test('Swatches and Overlays are two panels in one frame, each shows only its own
   await expect(page.getByTestId('pattern-recent')).toBeVisible();
   await expect(page.getByTestId('pattern-placed')).toBeHidden();
 
-  // A layer selected: Swatches shows its preview strip, Overlays a hint in the same place.
+  // A layer selected: Swatches shows its preview strip, Overlays the stack and the drawer of pictures.
   await page.locator('[data-layer-ref="layer:l1"]').click();
   await expect(page.getByTestId('pattern-preview-strip')).toBeVisible();
   const withLayer = await panelHeight(page);
@@ -651,14 +648,11 @@ test('Swatches and Overlays are two panels in one frame, each shows only its own
   await expect(page.getByTestId('placed-swatch-sweep-ember')).toBeVisible();
   await expect(page.getByTestId('pattern-swatches')).toBeHidden();
   await expect(page.getByTestId('pattern-recent')).toBeHidden();
-  await expect(page.getByTestId('placed-hint')).toBeVisible();
+  await expect(page.getByTestId('overlay-add')).toBeVisible();
   expect(await panelHeight(page)).toBe(withLayer);
-  // The two boxes are one box: the same swatch size in both tabs.
-  const ember = (await page.getByTestId('placed-swatch-sweep-ember').boundingBox())!;
+  // The drawer goes with its tab.
   await swatches.click();
-  const ocean = (await page.getByTestId('pattern-swatch-ocean').boundingBox())!;
-  expect(Math.abs(ember.width - ocean.width)).toBeLessThan(0.5);
-  expect(Math.abs(ember.height - ocean.height)).toBeLessThan(0.5);
+  await expect(page.getByTestId('overlay-library')).toHaveCount(0);
 
   // Nothing selected: still one height for both tabs.
   await page.locator('[data-layer-tail]').click();
@@ -703,13 +697,13 @@ test('Swatches and Overlays are two panels in one frame, each shows only its own
   await expect(page.getByTestId('pattern-swatches')).toBeHidden();
 });
 
-test('the tab changes only when clicked, except that selecting an overlay opens Overlays; each tab shows only its own things', async ({ page }) => {
+test('the tab changes only when clicked, also when an overlay is selected; its controls stay on the artwork', async ({ page }) => {
   await twoLayers(page);
   const swatches = page.getByTestId('dock-tab-swatches');
   const overlays = page.getByTestId('dock-tab-overlays');
   await expect(swatches).toHaveAttribute('aria-selected', 'true');
 
-  // Dragged from the Overlays tab onto Left, a picture still lands there and is selected.
+  // Dragged from the drawer onto Left, a picture lands there and is selected.
   await overlays.click();
   await dragTo(page, page.getByTestId('placed-swatch-sweep-ember'), page.locator('[data-layer-ref="layer:l1"]'));
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.targets)).toEqual([['layer:l1']]);
@@ -717,52 +711,24 @@ test('the tab changes only when clicked, except that selecting an overlay opens 
   await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('overlay-amount')).toBeVisible();
 
-  // Selecting a layer while the overlay was selected leaves the tab where it is.
+  // Selecting a layer leaves the tab where it is and takes the bar away.
   await page.locator('[data-layer-ref="layer:l2"]').click();
   await expect(row).toHaveAttribute('aria-selected', 'false');
-  await page.waitForTimeout(150);
   await expect(overlays).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('pattern-placed')).toBeVisible();
   await expect(page.getByTestId('overlay-amount')).toHaveCount(0);
-  await expect(page.getByTestId('placed-hint')).toBeVisible();
-  // On Swatches the layer's own preview strip shows.
-  await swatches.click();
-  await expect(page.getByTestId('pattern-preview-strip')).toBeVisible();
-  await expect(page.getByTestId('pattern-swatches')).toBeVisible();
 
-  // Selecting the overlay row opens Overlays, with its settings under the pictures.
+  // On Swatches, selecting the overlay keeps Swatches and brings the bar.
+  await swatches.click();
   await row.click();
-  await expect(overlays).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('pattern-placed')).toBeVisible();
   await expect(page.getByTestId('overlay-amount')).toBeVisible();
-  await expect(page.getByTestId('pattern-swatches')).toBeHidden();
-
-  // A click on Swatches wins while the overlay stays selected, and Swatches shows
-  // nothing of the overlay: no pictures and no overlay settings.
-  await swatches.click();
-  await expect(swatches).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('pattern-swatches')).toBeVisible();
-  await expect(page.getByTestId('pattern-recent')).toBeVisible();
-  await expect(page.getByTestId('overlay-amount')).toBeHidden();
-  await expect(page.getByTestId('placed-off')).toBeHidden();
-  await expect(page.getByTestId('pattern-placed')).toBeHidden();
   await page.waitForTimeout(150);
   await expect(swatches).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('pattern-swatches')).toBeVisible();
+  await expect(page.getByTestId('pattern-placed')).toHaveCount(0);
 
-  // A second overlay, then back on Swatches: selecting a different overlay opens Overlays again.
-  await overlays.click();
-  await page.locator('[data-layer-tail]').click();
-  await dragTo(page, page.getByTestId('placed-swatch-rings-tide'), page.locator('[data-layer-ref="layer:l2"]'));
-  await expect.poll(async () => (await overlaysSaved(page)).length).toBe(2);
-  await swatches.click();
-  await row.click();
-  await expect(overlays).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('overlay-amount')).toBeVisible();
-
-  // Remove leaves the tab where it is.
   await page.getByTestId('placed-off').click();
-  await expect.poll(async () => (await overlaysSaved(page)).length).toBe(1);
-  await expect(overlays).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(async () => (await overlaysSaved(page)).length).toBe(0);
+  await expect(swatches).toHaveAttribute('aria-selected', 'true');
 });
 
 test('the Overlays panel shows what plays: select, hide and reorder there, and set colour tones as one Undo', async ({ page }) => {
@@ -774,7 +740,7 @@ test('the Overlays panel shows what plays: select, hide and reorder there, and s
   await page.locator('[data-layer-tail]').click();
   await page.getByTestId('placed-swatch-loop-fire').click();
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.id)).toEqual(['o2', 'o1']);
-  await expect(page.getByTestId('overlays-playing')).toHaveText('2 of 4 playing, first on top');
+  await expect(page.getByTestId('overlays-playing')).toHaveText('2 of 4 playing');
 
   await dragTo(page, page.getByTestId('overlay-slot-o1'), page.getByTestId('overlay-slot-o2'));
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.id)).toEqual(['o1', 'o2']);
@@ -783,14 +749,123 @@ test('the Overlays panel shows what plays: select, hide and reorder there, and s
   await page.getByTestId('overlay-slot-o2').click();
   await expect(page.getByTestId('overlay-row-o2')).toHaveAttribute('aria-selected', 'true');
 
-  // The quick settings stay whole on the screen, sliders and all.
-  const quick = (await page.getByTestId('overlay-quick').boundingBox())!;
-  expect(quick.y + quick.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await page.getByTestId('overlay-colour').click();
+  await page.getByTestId('overlay-all-sliders').click();
   const warmth = page.getByTestId('overlay-tone-warmth');
   await warmth.fill('30');
   await warmth.fill('60');
   await expect(page.getByTestId('overlay-tone-warmth-value')).toHaveText('+60');
   await expect.poll(async () => (await overlaysSaved(page))[1].effects).toEqual({ warmth: 0.6 });
-  await page.getByTestId('overlay-tones-reset').click();
+  await page.getByTestId('overlay-look-plain').click();
   await expect.poll(async () => (await overlaysSaved(page))[1].effects).toBeUndefined();
+});
+
+// ---- the flow on the artwork: try, click, place, colour
+
+const frameSaved = async (page: any) => (await overlaysSaved(page))[0].picture.frame;
+
+test('pointing at a picture plays it on the lights without saving anything; a click keeps it', async ({ page }) => {
+  await openArrange(page);
+  await overlaysTab(page);
+  const plain = await ledFills(page);
+  await page.getByTestId('placed-swatch-loop-lava').hover();
+  await expect.poll(() => ledFills(page)).not.toEqual(plain);
+  await expect(page.getByTestId('placed-look-picture')).toBeVisible();
+  expect(await overlaysSaved(page)).toEqual([]);
+  await page.mouse.move(5, 5);
+  await expect(page.getByTestId('placed-look-picture')).toHaveCount(0);
+  await expect(page.getByTestId('overlays-section')).toHaveAttribute('data-count', '0');
+  await page.getByTestId('placed-swatch-loop-lava').click();
+  await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.name)).toEqual(['Lava']);
+});
+
+test('a side pulls one edge and keeps the opposite one; the turn mark turns; Fit puts it on a layer and back on everything', async ({ page }) => {
+  await twoLayers(page);
+  await page.locator('[data-layer-tail]').click();
+  await overlaysTab(page);
+  await page.getByTestId('placed-swatch-loop-clouds').click();
+  await expect.poll(async () => (await overlaysSaved(page)).length).toBe(1);
+  const start = await frameSaved(page);
+  const pull = async (id: string, dx: number, dy: number) => {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  await pull('placed-look-side-right', -60, 0);
+  await expect.poll(async () => (await frameSaved(page)).halfWidth).toBeLessThan(start.halfWidth);
+  const pulled = await frameSaved(page);
+  expect(pulled.x - pulled.halfWidth).toBeCloseTo(start.x - start.halfWidth, 1);
+  expect(pulled.halfHeight).toBeCloseTo(start.halfHeight, 3);
+  await pull('placed-look-turn', 60, 30);
+  await expect.poll(async () => Math.abs((await frameSaved(page)).turn || 0)).toBeGreaterThan(5);
+
+  await page.getByTestId('overlay-fit').click();
+  await page.getByTestId('overlay-fit-layer:l1').click();
+  await expect(page.getByTestId('overlay-fit-box')).toHaveCount(0);
+  await expect.poll(async () => (await overlaysSaved(page))[0].targets).toEqual(['layer:l1']);
+  const fitted = await frameSaved(page);
+  expect(fitted.x).toBeLessThan(300);
+  await page.getByTestId('overlay-fit').click();
+  await page.getByTestId('overlay-fit-all').click();
+  await expect.poll(async () => (await overlaysSaved(page))[0].targets).toBeUndefined();
+  expect((await frameSaved(page)).halfWidth).toBeGreaterThan(fitted.halfWidth);
+});
+
+test('a colour look and the pad colour the picture; holding Before shows it plain and saves nothing', async ({ page }) => {
+  await openArrange(page);
+  await overlaysTab(page);
+  await page.getByTestId('placed-swatch-loop-clouds').click();
+  // The clouds are blue in places and gold never is; the picture moves, so compare that and not the exact colours.
+  const blue = async () => (await ledFills(page)).some((fill: string) => { const [r, , b] = (fill.match(/\d+/g) || []).map(Number); return b > r; });
+  await expect.poll(blue).toBe(true);
+  await page.getByTestId('overlay-colour').click();
+  await expect(page.getByTestId('overlay-before')).toBeDisabled();
+  // The whole box is on the screen, also with every slider open.
+  await page.getByTestId('overlay-all-sliders').click();
+  await expect.poll(async () => { const box = (await page.getByTestId('overlay-colour-box').boundingBox())!; return box.y >= 0 && box.y + box.height <= page.viewportSize()!.height; }).toBe(true);
+  await page.getByTestId('overlay-all-sliders').click();
+  await page.getByTestId('overlay-look-gold').click();
+  await expect(page.getByTestId('overlay-look-gold')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(blue).toBe(false);
+  await expect.poll(async () => (await overlaysSaved(page))[0]?.effects?.tint).toBeTruthy();
+  const effects = (await overlaysSaved(page))[0].effects;
+  const before = (await page.getByTestId('overlay-before').boundingBox())!;
+  await page.mouse.move(before.x + 10, before.y + 10);
+  await page.mouse.down();
+  await expect.poll(blue).toBe(true);
+  await page.mouse.up();
+  await expect.poll(blue).toBe(false);
+  expect((await overlaysSaved(page))[0].effects).toEqual(effects);
+
+  await page.getByTestId('overlay-look-plain').click();
+  await page.getByTestId('overlay-colour-pad').click({ position: { x: 270, y: 15 } });
+  await expect.poll(async () => {
+    const tones = (await overlaysSaved(page))[0].effects || {};
+    return tones.warmth > 0.5 && tones.colour > 0.5;
+  }).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('overlay-colour-box')).toHaveCount(0);
+  await expect(page.getByTestId('overlay-colour')).toBeFocused();
+});
+
+test('the drawer filters, searches, and stays put away until it is asked for', async ({ page }) => {
+  await openArrange(page);
+  await overlaysTab(page);
+  await page.getByTestId('overlay-search').fill('lava');
+  await expect(page.getByTestId('overlay-pictures').locator('[data-testid^="placed-swatch-"]')).toHaveCount(1);
+  await page.getByTestId('overlay-search').fill('');
+  await page.getByTestId('overlay-filter-loops').click();
+  await expect(page.getByTestId('placed-swatch-loop-fire')).toBeVisible();
+  await expect(page.getByTestId('placed-swatch-sweep-ember')).toHaveCount(0);
+  await page.getByTestId('overlay-drawer-close').click();
+  await expect(page.getByTestId('overlay-library')).toHaveCount(0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('overlay-add')).toBeVisible();
+  await expect(page.getByTestId('overlay-library')).toHaveCount(0);
+  await page.getByTestId('overlay-add').click();
+  await expect(page.getByTestId('overlay-library')).toBeVisible();
 });
