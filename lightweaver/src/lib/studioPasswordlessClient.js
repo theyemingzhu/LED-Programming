@@ -118,7 +118,7 @@ export function beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { s
 
 export function studioGoogleSignInOutcome() {
   const result = new URL(window.location.href).searchParams.get('lwSignIn');
-  return ['success', 'error', 'not-approved'].includes(result) ? result : null;
+  return ['success', 'error', 'not-approved', 'worker-pending'].includes(result) ? result : null;
 }
 
 function googleReturnState() {

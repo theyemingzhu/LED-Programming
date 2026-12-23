@@ -1031,6 +1031,9 @@ test('worker application requires two explicit steps and creates a normal Worker
   assert.equal(sent.headers.getSetCookie().some(item => item.startsWith(PROOF_COOKIE + '=;') && item.endsWith('Max-Age=0')), true);
   await failure(await f.submit(a.cookie, a.offerId), 409, 'access_request_unavailable');
   assert.deepEqual(await (await f.offer(a.cookie)).json(), { canRequest: false });
+  const waiting = await f.google();
+  assert.equal(waiting.headers.get('location'), '/?lwSignIn=worker-pending');
+  await f.noOffer();
   const { requests } = await (await f.review()).json();
   assert.equal(requests.length, 1);
   const [{ id }] = requests;
@@ -1061,7 +1064,7 @@ test('worker application accepts a verified Mandala identity, rejects unverified
   assert.deepEqual(await (await f.submit(a.cookie, a.offerId)).json(), { requested: true });
   const [{ id }] = (await (await f.review()).json()).requests;
   const duplicate = await f.mandala();
-  assert.equal(duplicate.headers.get('location'), '/?lwSignIn=not-approved');
+  assert.equal(duplicate.headers.get('location'), '/?lwSignIn=worker-pending');
   await f.noOffer();
   assert.deepEqual(await (await f.review('/' + id + '/decline', {})).json(), { declined: true });
   await failure(await f.review('/' + id + '/approve', {}), 409, 'access_request_unavailable');

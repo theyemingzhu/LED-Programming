@@ -58,7 +58,7 @@ export function createAccessRequests(env, options = {}) {
     const digest = await hashSessionToken(token);
     // A fresh verification supersedes an unsubmitted proof. Never replace a
     // pending request, and invalidate it if the verified binding has changed.
-    await db.batch([
+    const [, , , status] = await db.batch([
       prune(current),
       db.prepare(`
         DELETE FROM studio_access_requests
@@ -72,7 +72,13 @@ export function createAccessRequests(env, options = {}) {
         FROM (SELECT ? AS email, ? AS google_subject, ? AS mandala_subject) AS r
         WHERE ${UNCLAIMED} AND (SELECT COUNT(*) FROM studio_access_requests) < 256
       `).bind(crypto.randomUUID(), digest, current + PROOF_SECONDS * 1000, email, googleSubject, mandalaSubject),
+      db.prepare(`
+        SELECT 1 AS pending FROM studio_access_requests r
+        WHERE r.email = ? AND r.google_subject IS ? AND r.mandala_subject IS ?
+          AND r.requested_at IS NOT NULL AND r.expires_at > ? AND ${UNCLAIMED}
+      `).bind(email, googleSubject, mandalaSubject, current),
     ]);
+    return status.results.length > 0;
   }
 
   async function revoke(token) {

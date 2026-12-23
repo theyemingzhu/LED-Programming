@@ -35,7 +35,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState(null);
-  const [requestResult, setRequestResult] = useState(null);
+  const [requestResult, setRequestResult] = useState(() => googleOutcome === 'worker-pending'
+    ? { ok: true, pending: true } : null);
   const requestMessage = useRef(null);
   const [notice, setNotice] = useState(() => GOOGLE_NOTICES[googleOutcome] || '');
   // A Google outcome is the first thing the owner needs to read on return.
@@ -200,7 +201,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
         </>
       )}
       {requestResult && (requestResult.ok
-        ? <p ref={requestMessage} role="status">Request sent. Once the Owner approves, sign in with Google again.</p>
+        ? <p ref={requestMessage} role="status">{requestResult.pending ? 'Waiting for Owner approval.' : 'Request sent.'} Once the Owner approves, sign in with Google again.</p>
         : <p ref={requestMessage} className="cloud-account-error" role="alert">{requestResult.reason === 'expired'
           ? 'Continue with Google to verify your email again.'
           : requestResult.reason === 'rate-limited' ? 'Too many requests. Try again later or check with the Studio owner.'

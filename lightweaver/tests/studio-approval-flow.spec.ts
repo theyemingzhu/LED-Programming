@@ -176,10 +176,16 @@ test('a worker applies in a second browser, the Owner approves, and switching ac
     workerEvents = await serve(worker);
     await google(worker, applicant);
     await expect(worker.getByText(applicant, { exact: true })).toBeVisible();
+    await expect(worker.getByRole('heading', { name: 'Studio access' })).toBeInViewport();
     await worker.screenshot({ path: info.outputPath('01-request.png') });
     await expect(rows.filter({ hasText: applicant })).toHaveCount(0);
     await button(worker, 'Request worker access').click();
     await expect(worker.getByRole('status').filter({ hasText: 'Request sent' })).toBeVisible();
+    await google(worker, applicant);
+    await expect(worker.getByRole('status').filter({ hasText: 'Waiting for Owner approval' })).toBeInViewport();
+    await worker.screenshot({ path: info.outputPath('01-pending.png') });
+    await expect(button(worker, 'Request worker access')).toHaveCount(0);
+    expect(workerEvents.filter(e => e === 'POST /api/account/request-access 200')).toHaveLength(1);
     expect(workerEvents.some(e => e === 'GET /api/account/session 200')).toBe(false);
     await panel.getByRole('button', { name: /Refresh accounts/ }).click();
     const entry = panel.getByRole('group', { name: applicant });

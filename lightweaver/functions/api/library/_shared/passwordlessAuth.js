@@ -779,8 +779,8 @@ export async function handleStudioPasswordless({ context, options, segments, rea
       if (result.notApproved) {
         // Do not make existing sign-in depend on a newly staged queue migration.
         const marker = await auth.applicationMarker(binding.value);
-        await createAccessRequests(env, options).issue(result, marker).catch(() => {});
-        return studioReturn(false, [], 'not-approved');
+        const pending = await createAccessRequests(env, options).issue(result, marker).catch(() => false);
+        return studioReturn(false, [], pending ? 'worker-pending' : 'not-approved');
       }
       const { cookies } = await openSession(result, result.email, binding.selection);
       return studioReturn(true, cookies);
