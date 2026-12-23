@@ -238,7 +238,7 @@ test('Close panel hides a panel and the Window menu opens it again where it was'
   await page.getByTestId('dock-window-menu').click();
   for (const id of ['layers', 'comps', 'swatches', 'overlays']) await expect(page.getByTestId(`dock-window-${id}`)).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('dock-window-advanced')).toHaveAttribute('aria-checked', 'false');
-  expect((await page.getByTestId('dock-window-list').getByRole('menuitemcheckbox').allTextContents()).map(t => t.replace(/[^A-Za-z]/g, ''))).toEqual(['Layers', 'Properties', 'Arrangements', 'Swatches', 'Overlays', 'Motion', 'Advanced', 'Tools']);
+  expect((await page.getByTestId('dock-window-list').getByRole('menuitemcheckbox').allTextContents()).map(t => t.replace(/[^A-Za-z]/g, ''))).toEqual(['Layers', 'Properties', 'Arrangements', 'Swatches', 'Overlays', 'Motion', 'Advanced', 'Tools', 'Timelinefullwidth']);
   await page.getByTestId('dock-window-advanced').click();
   await expect(page.getByTestId('dock-panel-advanced')).toBeVisible();
   expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
@@ -335,7 +335,7 @@ test('Overlays and Comps have the same quiet bottom bar as Layers, and the title
 test('each panel has its own items in its menu, and Close panel on every one', async ({ page }) => {
   await openArrange(page);
   await page.getByTestId('dock-menu-swatches').click();
-  await expect(page.getByTestId('dock-menu-list-swatches').locator('[role="menuitem"]')).toHaveText(['Take out of group', 'Float panel', 'Grid large', 'Grid small', 'List', 'Close panel', 'Reset all panels']);
+  await expect(page.getByTestId('dock-menu-list-swatches').locator('[role="menuitem"]')).toHaveText(['Take out of group', 'Float panel', 'Grid large', 'Grid small', 'List', 'Gallery pace for all', 'Close panel', 'Reset all panels']);
   await page.getByTestId('dock-menu-view-list-swatches').click();
   await expect(page.getByTestId('pattern-swatches')).toHaveAttribute('data-view', 'list');
   await page.getByTestId('dock-menu-swatches').click();

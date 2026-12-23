@@ -86,3 +86,35 @@ test('the Timeline shuts when dragged down, and a drag up from the closed bar op
   await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
   await expect.poll(() => heightOf(page)).toBeGreaterThan(230);
 });
+
+test('the Window menu runs the Timeline full width, remembers it, and Essentials puts it back', async ({ page }) => {
+  await open(page);
+  const timeline = page.getByTestId('timeline');
+  const side = page.locator('.la > .side');
+  const width = async () => Math.round((await timeline.boundingBox())!.width);
+  const narrow = await width();
+  expect(narrow).toBeLessThan(1200);
+  const savedDock = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('lw_layout_panel_dock')).join());
+  const dockBefore = await savedDock();
+
+  const item = page.getByTestId('dock-window-timeline-wide');
+  await page.getByTestId('dock-window-menu').click();
+  await expect(item).toHaveAttribute('aria-checked', 'false');
+  // The open menu leaves the panels where they are.
+  expect((await page.getByTestId('layers-panel').boundingBox())!.x).toBeGreaterThan(1100);
+  await item.click();
+  await expect.poll(width).toBe(1440);
+  // The panels stop where the Comps bar begins, and keep the sizes they had.
+  await page.getByTestId('timeline-toggle').click();
+  await expect(page.getByTestId('timeline-body')).toBeVisible();
+  const bottom = async () => { const box = (await side.boundingBox())!; return box.y + box.height; };
+  await expect.poll(async () => (await bottom()) <= (await timeline.boundingBox())!.y + 1).toBe(true);
+  expect(await savedDock()).toBe(dockBefore);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect.poll(width).toBe(1440);
+  await page.getByTestId('dock-window-menu').click();
+  await expect(item).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('dock-workspace-Essentials').click();
+  await expect.poll(width).toBe(narrow);
+});

@@ -241,7 +241,7 @@ function SecondColumn({ children }) {
     const next = { left: Math.round(main.left - width), top: Math.round(main.top), height: Math.round(main.height) };
     setBox(prev => (prev.left === next.left && prev.top === next.top && prev.height === next.height ? prev : next));
   }, [dockRef, width]);
-  useLayoutEffect(() => { measure(); });
+  useLayoutEffect(() => { measure(); }, [measure]);
   useEffect(() => {
     const watched = [dockRef.current, dockRef.current?.closest('.side'), dockRef.current?.closest('.la')].filter(Boolean);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
@@ -837,12 +837,18 @@ export function DockPanel({ id, title, resize = true, children }) {
     commit(current => setFolded(current, id, !was));
   };
 
-  // A panel that was left sized beyond what the dock can now hold gives way.
+  // A panel that was left sized beyond what the dock can now hold gives way. Checked when its own size or place changes and
+  // when the window does, not on every draw: Layout draws about 30 times a second while lights play, and this measures the page.
   useLayoutEffect(() => {
-    if (hidden || floating || isFiller || folded || height == null) return;
-    const { max } = resizeBounds();
-    if (height > max) commit(current => setHeight(current, id, max));
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+    if (hidden || floating || isFiller || folded || height == null) return undefined;
+    const check = () => {
+      const { max } = resizeBounds();
+      if (height > max) commit(current => setHeight(current, id, max));
+    };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, [hidden, floating, stacked, isFiller, folded, height, column]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Folding and unfolding glide in height. The panel's own content comes and goes with its fold, so when the fold
   // state changes in a render the height the frame had before is compared with the height it has now, and the frame
@@ -882,7 +888,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     wrap.dataset.gliding = 'true';
     g.running = true;
     g.timer = window.setTimeout(() => clearGlide(wrap), ms + 60);
-  });
+  }, [state.folded, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => window.clearTimeout(glide.current.timer), []);
   // What the frame shows is what it was left at when the next render starts, so keep it current between renders.
   useEffect(() => {

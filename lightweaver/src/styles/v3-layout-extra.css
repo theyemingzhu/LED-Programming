@@ -910,6 +910,8 @@
 @media (min-width: 901px) {
   /* A second dock column sits left of the side panel's own: --la-side-extra is its width, so the canvas gives way and the panel's content keeps its width. */
   .la:not(.specs-open) { grid-template-columns: minmax(0, 1fr) calc(var(--la-side-w, 320px) + var(--la-side-extra, 0px)); }
+  /* Window menu, Timeline full width: the Comps bar and Timeline run under the side panels too. */
+  .la.la--time-wide { grid-template-areas: "tool tool" "body side" "time time"; }
   .la:not(.specs-open) .side { padding-left: var(--la-side-extra, 0px); }
 }
 .la .side { position: relative; }

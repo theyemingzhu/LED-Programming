@@ -73,7 +73,7 @@ test('the dock starts in the order layers, comps, patterns, advanced', async ({ 
   await openArrange(page);
   expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
   // Title bars are no taller than before.
-  expect((await bar(page, 'layers').boundingBox())!.height).toBe(26);
+  expect((await bar(page, 'layers').boundingBox())!.height).toBe(22);
   await expect(page.getByTestId('comps-titlebar')).toContainText('Arrangements');
 });
 

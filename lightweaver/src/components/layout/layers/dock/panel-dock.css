@@ -161,15 +161,16 @@
 .dock-window-btn svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .dock-window-btn:hover, .dock-window-btn[aria-expanded="true"] { background: var(--bg-elev-2); color: var(--text-hi); }
 .dock-window-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
-.dock-window-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
-.dock-window-item.dock-window-sub { padding-inline-start: var(--space-5); color: var(--text-mid); }
+.arr-item.dock-window-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.arr-item.dock-window-item.dock-window-sub { padding-inline-start: calc(var(--space-1) * 5); color: var(--text-mid); }
 .dock-window-check { flex: none; width: var(--space-4); color: var(--text-hi); text-align: right; }
 .dock-window-sep { display: block; height: 0; margin: var(--space-1) 0; border-top: 1px solid var(--border-soft); }
 .dock-menu .arr-item[aria-current="true"]::after { content: '✓'; margin-left: var(--space-2); color: var(--text-hi); }
 .dock-menu .arr-item[aria-current="true"] { display: flex; justify-content: space-between; }
 
-/* The panel menu is fixed so a floating panel's edge never clips it. */
-.dock-menu { position: fixed; right: auto; z-index: 85; width: 170px; box-shadow: 0 8px 20px color-mix(in srgb, var(--bg-canvas) 60%, transparent); }
+/* The panel menu is fixed so a floating panel's edge never clips it, and named twice over so the comp menu's own rules never win: placed
+   inside the side panel instead, focusing it scrolled every panel out of sight. */
+.arr-menu.dock-menu { position: fixed; right: auto; z-index: 85; width: 170px; box-shadow: 0 8px 20px color-mix(in srgb, var(--bg-canvas) 60%, transparent); }
 
 /* ---- floating ---- */
 .dock-panel[data-floating] {

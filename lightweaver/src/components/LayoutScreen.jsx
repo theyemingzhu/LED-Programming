@@ -21,6 +21,7 @@ import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
 import { useSideRail } from './layout/layers/dock/SideRail.jsx';
 import { useDockSecondWidth } from './layout/layers/dock/PanelDock.jsx';
+import { useTimelineWide } from '../lib/timelineWide.js';
 import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
 import { BuildPanel } from './layout/build/BuildPanel.jsx';
 import { resolveStack } from '../lib/woodStack.js';
@@ -820,6 +821,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const sideRail = useSideRail({ available: !phone && !installerSetup && !specsOpen && layersAvailable && showLayers, mode: layersMode, sideWidth, onMode: chooseLayersMode });
   // A second dock column beside the side panel widens the panel's grid column by its width, so the canvas gives way (and keeps its scale).
   const secondExtra = useDockSecondWidth(!phone && !installerSetup && !specsOpen && layersAvailable && showLayers && !sideRail.on);
+  const timelineWide = useTimelineWide();
   // A saved workspace sets the side panel's width.
   useEffect(() => {
     const onWidth = event => {
@@ -1332,7 +1334,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+      <div className={`la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
            style={!phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
