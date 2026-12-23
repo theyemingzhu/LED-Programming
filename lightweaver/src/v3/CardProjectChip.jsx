@@ -13,6 +13,7 @@ import { cardLinkReasonText, getCardLinkState, isCardLinkConnected, subscribeCar
 import { cardSummaryAutoOpened, deriveCardSummary, markCardSummaryAutoOpened } from '../lib/cardSummary.js';
 import { useCardProjectLink } from './useCardProjectLink.js';
 import { useCardHomeName } from './useCardHomeName.js';
+import { SwitcherMenu } from '../components/home/ProjectSwitcher.jsx';
 
 const DIFFERS = new Set(['different-in-library', 'different-not-in-library', 'revision-differs', 'another-account', 'in-archive', 'removed-from-library', 'bench-with-project']);
 
@@ -33,6 +34,11 @@ export function CardProjectChip({
   onStartUpdate,
   onLater,
   onManageCards,
+  // The same recent-projects menu as the top bar's "Projects" crumb, so the
+  // project named down here can be swapped from here too. Opening another
+  // project changes what Studio shows; the card keeps playing its own until
+  // Save to card.
+  projectSwitch = null,
 }) {
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const { link, run, cardId: linkCardId } = useCardProjectLink();
@@ -40,6 +46,7 @@ export function CardProjectChip({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const triggerRef = useRef(null);
   const autoOpenedRef = useRef(false);
   const popRef = useRef(null);
@@ -253,14 +260,33 @@ export function CardProjectChip({
           )}
           {message && <p className="cs-message" role="status">{message}</p>}
 
-          {onManageCards && (
+          {(onManageCards || projectSwitch) && (
             <div className="cs-foot">
-              <button type="button" className="cs-link" data-testid="card-summary-manage" onClick={() => { close(false); onManageCards(); }}>
-                Manage cards
-              </button>
+              {projectSwitch && (
+                <button type="button" className="cs-link" data-testid="card-summary-switch-project" onClick={() => { close(false); setSwitcherOpen(true); }}>
+                  Switch project
+                </button>
+              )}
+              {onManageCards && (
+                <button type="button" className="cs-link" data-testid="card-summary-manage" onClick={() => { close(false); onManageCards(); }}>
+                  Manage cards
+                </button>
+              )}
             </div>
           )}
         </div>
+      )}
+      {switcherOpen && projectSwitch && (
+        <SwitcherMenu
+          anchorRef={triggerRef}
+          onClose={refocus => {
+            setSwitcherOpen(false);
+            if (refocus) window.requestAnimationFrame(() => triggerRef.current?.focus());
+          }}
+          onOpenItem={projectSwitch.onOpenItem}
+          onOpenHome={projectSwitch.onOpenHome}
+          onOpenFile={projectSwitch.onOpenFile}
+        />
       )}
     </>
   );

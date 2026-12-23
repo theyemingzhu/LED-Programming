@@ -243,6 +243,36 @@ test('Load an existing project opens a saved browser project without writing to 
   expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
 });
 
+test('Switch project in the footer summary opens another project without writing to the card', async ({ page }) => {
+  const saved = createDefaultProject();
+  saved.id = 'lwproj-gallery-tree';
+  saved.name = 'Gallery Tree';
+  saved.layout.starterPending = false;
+  await page.addInitScript(project => {
+    localStorage.setItem('lw_project_library_v1', JSON.stringify({
+      version: 1, records: [{
+        id: 'saved-tree', name: project.name, createdAt: 1, updatedAt: 1,
+        projectVersion: project.version, project,
+      }],
+    }));
+  }, saved);
+  const card = await matchingCard(page, onRelease);
+  await openAt(page, card, '#screen=layout');
+  await expect(chip(page)).toBeVisible({ timeout: 40000 });
+  await chip(page).click();
+  await page.getByTestId('card-summary-switch-project').click();
+  await expect(summary(page)).toHaveCount(0);
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  await expect(menu).toBeVisible();
+  // It opens upward from the footer, inside the window.
+  const box = await menu.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box && viewport && box.y + box.height <= viewport.height).toBeTruthy();
+  await menu.getByRole('menuitem', { name: /Gallery Tree/ }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(saved.id);
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+});
+
 test('Card leads with playback and keeps the current draft available in Edit layout', async ({ page }) => {
   const card = await matchingCard(page, onRelease);
   await openAt(page, card, '#screen=card');

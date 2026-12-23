@@ -28,7 +28,11 @@ export function HomeMenu({ open, onClose, anchorRef, label, items, className = '
   let style;
   if (fixed && anchorRef?.current) {
     const rect = anchorRef.current.getBoundingClientRect();
-    style = { position: 'fixed', top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - 296)), right: 'auto' };
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 296));
+    // A button near the bottom of the screen (the footer chip) opens upward.
+    style = rect.top > window.innerHeight / 2
+      ? { position: 'fixed', bottom: window.innerHeight - rect.top + 6, top: 'auto', left, right: 'auto' }
+      : { position: 'fixed', top: rect.bottom + 6, left, right: 'auto' };
   }
 
   const onKeyDown = event => {
