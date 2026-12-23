@@ -112,10 +112,6 @@
 .la .side {
   border-left-color: var(--border-soft);
   background-color: var(--bg-panel);
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
 }
 
 /* ── panel heads: a header bar with a status light ───────── */
@@ -144,16 +140,6 @@
   background: var(--bg-panel);
   border-bottom: 0;
 }
-.la .strip-discovery.is-embedded > .panel-head::before { content: none; }
-.la .panel-head:not(.lww-plan-head)::before {
-  content: "";
-  flex: 0 0 auto;
-  order: -1;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--idle);
-}
 .la .panel-head:not(.lww-plan-head) .ttl {
   font-family: var(--font-ui);
   font-size: 0.75rem;
@@ -176,16 +162,16 @@
   color: var(--text-lo);
 }
 .la .la-strip-row.sel {
-  background: color-mix(in srgb, var(--lw-live) 7%, var(--bg-panel));
-  box-shadow: inset 2px 0 0 var(--lw-live-ink);
+  background: var(--control-selected);
+  box-shadow: inset 2px 0 0 var(--control-selected-edge);
 }
 .la .la-strip-row.sel .layer-name,
-.la .la-strip-row.sel .la-wire-n { color: var(--lw-live-ink); }
+.la .la-strip-row.sel .la-wire-n { color: var(--control-selected-ink); }
 .la .layer-swatch { border-radius: var(--r-sm); }
 .la .la-strip-rev {
   border-radius: var(--r-sm);
-  color: var(--lw-live-ink);
-  border-color: color-mix(in srgb, var(--lw-live-ink) 45%, transparent);
+  color: var(--text-mid);
+  border-color: var(--border-soft);
 }
 
 /* ── the selected strip's controls ───────────────────────── */
@@ -229,7 +215,7 @@
   border-radius: var(--r-sm);
   background: var(--bg-elev-2);
   border: 1px solid var(--border-soft);
-  box-shadow: var(--lw-raise);
+  box-shadow: none;
 }
 
 /* ── read-out fields ─────────────────────────────────────── */
@@ -265,8 +251,8 @@
   min-width: 64px;
 }
 .la .la-specs-trigger.is-active {
-  color: var(--lw-live-ink);
-  border-color: var(--lw-live-ink);
+  color: var(--control-selected-ink);
+  border-color: var(--control-selected-edge);
 }
 .la .la-specs-attention {
   width: 6px;
@@ -411,10 +397,6 @@
   border: 1px solid var(--border-hair);
   border-radius: var(--r-sm);
   background-color: var(--bg-panel);
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
   overflow: hidden;
 }
 .la .lwbs > .panel-head {
@@ -762,7 +744,7 @@
 .la .lww-tools-panel > summary.panel-head:hover { color: var(--lw-text-hi, inherit); }
 .la .lwbs > summary.panel-head:focus-visible,
 .la .lww-tools-panel > summary.panel-head:focus-visible {
-  outline: 2px solid var(--lw-live, currentColor);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -790,13 +772,8 @@
   border: 1px solid var(--border-hair);
   border-radius: var(--r-sm);
   background-color: var(--bg-panel);
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
   overflow: hidden;
 }
-.la .lww-tools-panel > .panel-head::before { background: var(--lw-clay, var(--accent)); }
 
 .la .lww-tools-panel .lww-advanced-tools-body {
   display: flex;
@@ -899,7 +876,7 @@
 .la .lww-tools-panel details[open] > summary::after { transform: rotate(225deg); }
 .la .lww-tools-panel details > summary:hover { color: var(--text-hi); }
 .la .lww-tools-panel details > summary:focus-visible {
-  outline: 2px solid var(--lw-live, currentColor);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .la .lww-tools-panel details > :not(summary) {

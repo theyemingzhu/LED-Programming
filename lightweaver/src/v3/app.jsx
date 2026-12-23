@@ -18,6 +18,7 @@ import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
+import { BrandMark } from '../components/ui/BrandMark.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
 import PlateHelp from '../components/pieces/PlateHelp.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
@@ -150,6 +151,7 @@ import {
   roomForView,
   STUDIO_ROOMS,
   studioTabFromHash,
+  studioPageTitle,
 } from '../lib/studioRoute.js';
 import { canonicalProjectFileName, PROJECT_IMPORT_ACCEPT } from '../lib/projectFiles.js';
 import { clearScreenFailure, rememberScreenFailure } from '../lib/screenRecoveryDiagnostics.js';
@@ -592,11 +594,11 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
   return (
     <header className="topbar">
       {customerHome ? (
-        <div className="brand" role="img" aria-label="Lightweaver"><span className="glyph" /><span className="name">Lightweaver</span></div>
+        <div className="brand" role="img" aria-label="Lightweaver"><BrandMark className="glyph" /><span className="name">Lightweaver</span></div>
       ) : (
         // The logo is the way Home: files and accounts, like a design app's start screen.
         <button type="button" className="brand brand-home" data-testid="topbar-brand" title="Projects and files" onClick={() => onOpenHome('recent')}>
-          <span className="glyph" aria-hidden="true" /><span className="name">Lightweaver</span>
+          <BrandMark className="glyph" /><span className="name">Lightweaver</span>
           <span className="sr-only">Open Projects</span>
         </button>
       )}
@@ -744,7 +746,7 @@ function Rail({ view, navigate, openCard, readOnly = false, customerHome = false
           Kept at the bottom, visually secondary, and NOT part of the normal
           artwork journey — it opens Batch production directly. */}
       {!readOnly && <button
-        aria-label="Workshop — Batch production"
+        aria-label="Workshop: Batch production"
         className="rail-item rail-workshop"
         title="Batch production for manufacturing workers"
         onClick={() => openCard('workshop')}
@@ -922,7 +924,7 @@ function OfflineStatusControl({ state, onActivate }) {
     const blocked = {
       'card-operation-active': {
         label: 'Update after this card step',
-        title: 'A Studio update is ready. It will not interrupt the card operation running now — finish or stop it, then press this again.',
+        title: 'A Studio update is ready. It will not interrupt the card operation running now. Finish or stop it, then press this again.',
       },
       'unsaved-project-transition': {
         label: 'Save, then update',
@@ -1110,7 +1112,7 @@ function PendingScreen({ onReload, onLayoutLoading }) {
     <div className="screen route-loading">
       <div className="route-loading-content">
         <div className="lw-loader" role="status">
-          <svg viewBox="96 112 320 256" aria-hidden="true"><path d="M104 360 214 120h62L166 360z" /><path d="M266 360 352 172h56l-86 188z" /></svg>
+          <BrandMark />
           <span className={message ? 'route-loading-message' : 'lw-loader-label'}>{message || 'Loading Studio screen…'}</span>
         </div>
         {message && <button type="button" className="btn primary" onClick={() => {
@@ -1199,6 +1201,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // The lights follow the screen in front: a stream that belongs to another
   // screen parks until its screen is back, and a pattern click on this one shows.
   useLayoutEffect(() => { lightsDirector.setFrontScreen(view); }, [view]);
+  // The browser tab, the window list and the history all name the page.
+  const pageTitle = studioPageTitle({ view, section: cardRoute.section, home: homePageFromHash(routeHash) });
+  useEffect(() => { document.title = pageTitle; }, [pageTitle]);
   const cardSetupReturnHashRef = useRef('#screen=layout');
   const cardSetupHashRef = useRef('#screen=discovery');
   const cardSetupOpenerRef = useRef(null);
@@ -2755,7 +2760,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       const result = await cloudLibrary.saveNow({ expectedRemoteId: latestProjectSaveStateRef.current.remoteId });
       if (result.ok) showWorkspaceEvent('Saved online');
       else if (result.reason === 'queued' || Number(result.error?.status) >= 500) {
-        showWorkspaceEvent('Save queued — waiting to retry online.', { kind: 'offline', persistent: true, review: true, source: 'cloud-save-waiting' });
+        showWorkspaceEvent('Save queued, waiting to retry online.', { kind: 'offline', persistent: true, review: true, source: 'cloud-save-waiting' });
       } else if (result.reason === 'stale-session' || [401, 403].includes(Number(result.error?.status))) {
         showWorkspaceEvent('Your session changed. Sign in again from Projects.', { kind: 'error', persistent: true, review: true, source: 'cloud-save-session' });
       }
@@ -3708,7 +3713,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       key: `conflict:${cloudLibrary.activeRemoteProject.id}:${cloudLibrary.syncState.conflict.error?.requestId || 'active'}`,
       kind: 'conflict',
       source: 'cloud-sync',
-      message: 'Online conflict — choose which revision to keep.',
+      message: 'Online conflict. Choose which revision to keep.',
       persistent: true,
       review: true,
     };
@@ -3736,7 +3741,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     persistentNotice = {
       key: `offline:${cloudLibrary.activeRemoteProject.id}`,
       kind: 'offline',
-      message: 'Offline — browser recovery continues until the online project can sync.',
+      message: 'Offline. Browser recovery continues until the online project can sync.',
       persistent: true,
       review: false,
     };
@@ -3830,7 +3835,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       key: 'association-save-blocked',
       testId: 'association-save-blocked',
       tone: 'error',
-      title: 'Saving is paused — Studio could not establish a safe place to keep this project.',
+      title: 'Saving is paused. Studio could not establish a safe place to keep this project.',
       source: 'association-save',
       // No ×: this notice IS the only sign that work is not being kept.
       dismissible: false,

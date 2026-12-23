@@ -83,7 +83,7 @@ export function sceneDeliveryFailureMessage(reason, state = '') {
   if (reason === 'head-conflict') return 'The editable project on the card changed. Reopen that copy before replacing it.';
   if (reason === 'quota-exceeded') return 'The card does not have enough space for this editable project.';
   if (reason === 'project-mismatch') return 'This card belongs to a different project. Open the matching project or finish setup first.';
-  if (reason === 'not-commissioned') return 'Run the LED check and confirm the colour order before installing this scene.';
+  if (reason === 'not-commissioned') return 'Run the LED check and confirm the color order before installing this scene.';
   if (reason === 'wiring-incomplete' || reason === 'wiring-not-known-good') return 'Finish and verify the card wiring before installing this scene.';
   if (reason === 'scene-not-native') return 'This scene contains choices the card cannot play yet. Your editable draft is unchanged.';
   if (reason === 'cancelled') return 'Scene installation was cancelled. Your editable draft is unchanged.';

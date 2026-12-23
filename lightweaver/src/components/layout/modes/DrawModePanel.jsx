@@ -1277,7 +1277,7 @@ export function DrawModePanel({
               <span>Reference paths</span>
               <button type="button" className="btn" onClick={addAllStrips}
                       data-testid="artwork-create-all-strips"
-                      aria-label={`+ All (${layers.length}) — ${strips.length ? 'Replace existing strips from all layers' : 'Create LED strips from all layers'}`}
+                      aria-label={`+ All (${layers.length}): ${strips.length ? 'Replace existing strips from all layers' : 'Create LED strips from all layers'}`}
                       title={strips.length ? 'Replace the existing strips using all artwork layers (A)' : `Create LED strips from all ${layers.length} layers (A)`}>
                 {strips.length ? 'Replace all strips' : 'Make strips from all'}
               </button>
@@ -1439,7 +1439,7 @@ export function DrawModePanel({
                                 onClick={e => { e.stopPropagation(); if (stripForLayer) selectStrip(stripForLayer.id); }}/>
                         )}
                         {canExpand && (
-                          <span style={{ fontSize:10, color:'var(--text-faint)', fontFamily:'var(--font-mono)', flexShrink:0 }}>
+                          <span style={{ fontSize: 'var(--text-micro)', color:'var(--text-faint)', fontFamily:'var(--font-mono)', flexShrink:0 }}>
                             {l.subPaths.length}p
                           </span>
                         )}
@@ -1528,7 +1528,7 @@ export function DrawModePanel({
               {pathSel.map((p, i) => (
                 <div key={p.pathId} style={{ display: 'flex', gap: 4, alignItems: 'center', fontSize: 12,
                                               color: 'var(--text-mid)', padding: '2px 0' }}>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--accent)',
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-micro)', color: 'var(--accent)',
                                  fontWeight: 'bold', width: 14, flexShrink: 0, textAlign: 'center' }}>{i + 1}</span>
                   <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
                   {p.svgLength > 0 && (
@@ -1707,7 +1707,7 @@ export function DrawModePanel({
                 </div>
               </div>
               <span className="lw-draw-keys">
-                Count comes from your path length at this strip's density — nudge to match the real strip.
+                Count comes from your path length at this strip's density. Nudge to match the real strip.
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn primary" style={{ flex: 1, justifyContent: 'center' }} onClick={confirmDraw}>
@@ -1737,7 +1737,7 @@ export function DrawModePanel({
               {addShapeTiles.map(tile => (
                 <button key={tile.key} type="button" className="btn lw-shape-tile"
                         aria-label={tile.label}
-                        title={tile.key === 'free' ? 'Draw any path — its length sets the LEDs'
+                        title={tile.key === 'free' ? 'Draw any path: its length sets the LEDs'
                           : tile.key === 'import' ? 'Import an SVG of your artwork'
                           : `Add a ${tile.label.toLowerCase()} sized for the LEDs below`}
                         onClick={() => pickAddShape(tile.key)}>
@@ -1831,7 +1831,7 @@ export function DrawModePanel({
             </div>}
             {legacyInspector && patchBoard?.dataWireCountNeedsReview && (
               <div className="lw-legacy-confirm" role="alert" data-testid="legacy-gpio-confirm">
-                <span>Older project — confirm each strip&apos;s GPIO looks right.</span>
+                <span>Older project. Confirm each strip&apos;s GPIO looks right.</span>
                 <button type="button" className="btn"
                         onClick={() => setPatchBoard(current => ({ ...current, dataWireCountNeedsReview: false }))}>
                   Looks right
@@ -2487,7 +2487,7 @@ export function DrawModePanel({
                         <div className="la-strip-connection">
                           {run && <button className="btn" aria-label={`Reverse data direction of ${s.name}`}
                                   title={isSplit
-                                    ? 'Strip is split into multiple runs — set direction per run in Advanced wiring'
+                                    ? 'Strip is split into multiple runs. Set direction per run in Advanced wiring'
                                     : 'Reverse which end of this strip the data cable enters'}
                                   aria-pressed={run.physicalDirection === 'source-reverse'}
                                   disabled={isSplit || run.directionPolicy === 'fixed'}

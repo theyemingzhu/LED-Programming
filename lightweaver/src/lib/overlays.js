@@ -54,7 +54,7 @@ export const OVERLAY_BLENDS = Object.freeze(['cover', 'add', 'shape']);
 export const OVERLAY_BLEND_WORDS = Object.freeze({
   cover: Object.freeze({ label: 'Cover', title: 'The picture replaces the pattern' }),
   add: Object.freeze({ label: 'Add light', title: 'The picture is added on top; black changes nothing' }),
-  shape: Object.freeze({ label: 'Shape', title: 'The pattern keeps its colours; the picture decides where it is bright' }),
+  shape: Object.freeze({ label: 'Shape', title: 'The pattern keeps its colors; the picture decides where it is bright' }),
 });
 export const OVERLAY_RULE = 'Top wins where it covers';
 // The card does not play overlays from a saved comp yet (the comp's zones

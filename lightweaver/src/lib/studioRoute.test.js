@@ -14,6 +14,7 @@ import {
   roomForView,
   STUDIO_ROOMS,
   STUDIO_ROUTE_EVENT,
+  studioPageTitle,
   studioTabFromHash,
   studioViewFromHash,
 } from './studioRoute.js';
@@ -332,4 +333,14 @@ test('the retired Mapper address opens Layout', () => {
   assert.equal(studioViewFromHash('#screen=mapper', options), 'layout');
   // A customer who cannot reach Layout still lands on the card.
   assert.equal(normalizeStudioView('mapper', { screenKeys: ['card'], fallbackView: 'card' }), 'card');
+});
+
+test('the browser tab names the page, page first', () => {
+  assert.equal(studioPageTitle({ view: 'layout' }), 'Layout · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'show' }), 'Sound · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'card', section: 'setup' }), 'Card · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'card', section: 'boards' }), 'Board Manager · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'layout', home: 'recent' }), 'Projects · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'pieces' }), 'Your pieces · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'nothing-known' }), 'Lightweaver');
 });

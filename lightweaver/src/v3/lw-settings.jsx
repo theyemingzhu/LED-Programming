@@ -437,7 +437,7 @@ const SettingsFieldContext = createContext(null);
                       recovery path in card-workspace's "reachable recovering
                       factory card uses URL IP". Same words, different jobs, so
                       the hint says which job this one is. */}
-                  <Row label="Card address" hint="The card's name on your WiFi — where Studio looks for it">
+                  <Row label="Card address" hint="The card's name on your WiFi: where Studio looks for it">
                     <div data-testid="card-address-summary">
                       <FieldInput className="pm-input" value={cardHost} onChange={(e) => persistHost(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="lightweaver.local" />
                     </div>
@@ -483,7 +483,7 @@ const SettingsFieldContext = createContext(null);
                 {showPreferences && <WorkspacePrefsSection />}
 
                 {showPreferences && <section className="card set-card">
-                  <div className="sec-h"><span className="t">Pattern palette</span><span className="m">read by all patterns</span></div>
+                  <div className="sec-h"><span className="t">Pattern palette</span><span className="m">Read by all patterns</span></div>
                   <div className="set-pal">
                     {palette.map((s, i) => (
                       <span key={i} className="set-palsw" style={{ background: s }}>
@@ -544,7 +544,7 @@ const SettingsFieldContext = createContext(null);
                       facts rows now (a fader and the supply amps, in place);
                       Hardware settings keeps the colour check, runtime mode, the
                       dial and the card address. */}
-                  <Row label="Layout & outputs" hint="Read-only — Layout owns structure and routing" stack>
+                  <Row label="Layout & outputs" hint="Read-only. Layout owns structure and routing" stack>
                     <div className="set-outputs">
                       <div className="set-outputs-toolbar">
                         {/* When the project could not be packaged, `config` is

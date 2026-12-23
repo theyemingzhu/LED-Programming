@@ -228,7 +228,7 @@ export async function defaultCreateTransport(host, { authority }) {
 }
 
 // Asking for tilt on an iPhone needs a tap and a plain sentence first.
-export const TILT_SENTENCE = 'Tilting your phone shifts the colour. Your phone will ask once to use its motion sensors.';
+export const TILT_SENTENCE = 'Tilting your phone shifts the color. Your phone will ask once to use its motion sensors.';
 export async function requestTilt(Orientation = globalThis.DeviceOrientationEvent) {
   if (!Orientation) return 'unavailable';
   if (typeof Orientation.requestPermission !== 'function') return 'granted';

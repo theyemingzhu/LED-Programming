@@ -31,7 +31,7 @@ export const LAYER_KINDS = Object.freeze([
   { id: 'wave', label: 'Wave', node: 'wave', hint: 'soft pulses' },
   { id: 'cloud', label: 'Cloud', node: 'fastled-noise', hint: 'drifting haze' },
   { id: 'sparkle', label: 'Sparkle', node: 'hash-sparkle', hint: 'scattered glints' },
-  { id: 'solid', label: 'Solid', node: 'solid', hint: 'one colour' },
+  { id: 'solid', label: 'Solid', node: 'solid', hint: 'one color' },
 ]);
 const KIND_BY_NODE = new Map(LAYER_KINDS.map(kind => [kind.node, kind]));
 const KIND_BY_ID = new Map(LAYER_KINDS.map(kind => [kind.id, kind]));

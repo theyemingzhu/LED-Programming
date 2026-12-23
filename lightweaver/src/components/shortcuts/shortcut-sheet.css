@@ -11,7 +11,7 @@
 .ksheet-close:hover { color: var(--text-hi); background: var(--bg-elev); }
 .ksheet-body { columns: 2 calc(var(--space-1) * 70); column-gap: var(--space-6); padding: var(--space-3) var(--space-4) var(--space-4); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .ksheet-group { break-inside: avoid; margin-bottom: var(--space-3); }
-.ksheet-group-title { margin: 0 0 var(--space-1); color: var(--text-lo); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.ksheet-group-title { margin: 0 0 var(--space-1); color: var(--text-lo); font-size: var(--text-small); font-weight: 600; }
 .ksheet-list { margin: 0; padding: 0; list-style: none; }
 .ksheet-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) 0; font-size: var(--text-small); }
 .ksheet-label { color: var(--text-mid); }

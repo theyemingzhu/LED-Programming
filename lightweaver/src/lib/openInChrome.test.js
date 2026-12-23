@@ -49,7 +49,7 @@ test('copies the exact current URL and reports the fallback when Chrome stays cl
 
   assert.deepEqual(calls.at(-1), [
     'feedback',
-    'Link copied — paste it into Chrome.',
+    'Link copied. Paste it into Chrome.',
   ]);
 });
 

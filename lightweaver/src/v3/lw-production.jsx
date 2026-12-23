@@ -306,7 +306,7 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
         : productionCardAuthority(observed, run.expectedCardId, { mutation: 'readback' }))
       : productionCardAuthority(observed, run.expectedCardId, authorityOptions(mutation));
     if (!authority.ok) {
-      setStatus('Card link lost — reconnect the exact USB-inspected card. No command or pass is authorized.');
+      setStatus('Card link lost. Reconnect the exact USB-inspected card. No command or pass is authorized.');
     }
   }, [cardLink, run?.expectedCardId, run?.state]);
 

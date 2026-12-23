@@ -144,7 +144,7 @@ export function formatCardLinkJournal(entries = []) {
       const seconds = Math.max(0, Math.round((endedAt - startedAt) / 1000));
       held = ` (${seconds}s)`;
     }
-    const reason = entry.reason ? ` — ${entry.reason}` : '';
+    const reason = entry.reason ? `: ${entry.reason}` : '';
     // A setup-journey entry (blueprint H8) carries `task`, never `state` — see
     // the module docstring. Render it on its own line rather than printing an
     // empty state, which would otherwise read as a connection change with a
@@ -153,7 +153,7 @@ export function formatCardLinkJournal(entries = []) {
     const missed = entry.missed ? ` [missed ${entry.missed}]` : '';
     return `${entry.at}  ${entry.state}${reason}${held}${missed}`;
   });
-  return [`Lightweaver connection log — ${entries.length} change${entries.length === 1 ? '' : 's'}`, ...lines].join('\n');
+  return [`Lightweaver connection log: ${entries.length} change${entries.length === 1 ? '' : 's'}`, ...lines].join('\n');
 }
 
 /**

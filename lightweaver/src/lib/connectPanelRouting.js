@@ -31,7 +31,7 @@ export const CONNECT_PANEL_ROUTE_OUT = Object.freeze({
   // A blank connected card is a project question, not a connection one.
   // Strip discovery and install-project live on Card Home.
   'card-needs-project': Object.freeze({
-    line: 'Connected — this card has no project. Set one up from Card Home.',
+    line: 'Connected. This card has no project. Set one up from Card Home.',
     label: 'Continue on Card Home',
     destination: 'setup-task',
   }),

@@ -34,7 +34,7 @@ export function DeploymentCheckPanel() {
         Verifies that <strong>{origin || 'this site'}</strong> is serving a coherent signed release:
         manifest signature against the pinned Lightweaver release key, factory image hash,
         matching provenance, every indexed production job artifact, and the required cache policies.
-        Runs entirely in this browser — no repo clone or install needed.
+        Runs entirely in this browser. No repo clone or install needed.
       </p>
       <div className="set-actions">
         <button type="button" className="btn primary" onClick={run} disabled={status === 'running'}>
@@ -47,7 +47,7 @@ export function DeploymentCheckPanel() {
           <p className={`deploy-check-verdict ${outcome.ok ? 'is-ok' : 'is-err'}`}>
             {outcome.ok
               ? 'All deployment checks passed.'
-              : 'Deployment checks FAILED — do not treat this deployment as verified.'}
+              : 'Deployment checks FAILED. Do not treat this deployment as verified.'}
           </p>
           {outcome.summary && (
             <p className="deploy-check-summary">

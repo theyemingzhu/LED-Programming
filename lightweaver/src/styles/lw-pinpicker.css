@@ -6,7 +6,7 @@
    answer button below stays on screen. */
 .lw-pinpicker.is-upright svg { max-width: 260px; max-height: 52vh; width: auto; }
 .lw-pinpicker-board { fill: var(--bg-elev, rgba(255, 255, 255, 0.04)); stroke: var(--border-soft, rgba(255, 255, 255, 0.16)); }
-.lw-pinpicker-end { fill: var(--text-lo, currentColor); font-size: var(--text-micro); letter-spacing: 0.1em; text-transform: uppercase; }
+.lw-pinpicker-end { fill: var(--text-lo, currentColor); font-size: var(--text-micro); }
 .lw-pinpicker-pad { fill: none; stroke: currentColor; stroke-width: 1; }
 .lw-pinpicker-label { fill: var(--text-lo, currentColor); font-size: var(--text-micro); }
 .lw-pinpicker-pin.is-inert { opacity: 0.4; }

@@ -1657,7 +1657,7 @@ test('direct Patterns navigation cannot consume a card edit intent without exact
 test('search filters the browse grid', async ({ page }) => {
   await gotoFreshPatterns(page);
 
-  await page.getByPlaceholder('Search chip patterns').fill('ocean');
+  await page.getByPlaceholder('Search patterns').fill('ocean');
 
   await expect(page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]')).toBeVisible();
   const shown = await page.locator('.pm-cards .pmcard').count();

@@ -13,6 +13,7 @@ import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
 import { importOnlineProjects } from '../lib/onlineProjectImport.js';
 import { beginStudioGoogleSignIn, readStudioPasswordlessMethods, studioGoogleSignInOutcome, studioGoogleSignInReturnHash } from '../lib/studioPasswordlessClient.js';
 import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectResolver.js';
+import { projectSummary } from '../lib/projectSummary.js';
 import { needsCardBindingSave, verifyEmptyCardProject } from '../lib/emptyCardProject.js';
 import {
   PROJECT_LIBRARY_BACKUP_STORAGE_KEY,
@@ -2123,6 +2124,23 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   // this browser only: it is not associated with any online project, so
   // nothing autosaves and no save prompt can arise. The marker in its origin
   // is what keeps Studio on the Card screen (lib/artworkSend.js).
+  // The lights of an artwork's published version, for the picture in a list.
+  // Read once per version while the page is open. A failed read is only a
+  // missing picture, so it is never reported and never signs anyone out.
+  const artworkPicturesRef = useRef(new Map());
+  const readArtworkPicture = useCallback(artwork => {
+    const token = captureAuthenticatedSession();
+    if (!token || !artwork?.id || !artwork.publishedRevision) return Promise.resolve(null);
+    const key = `${artwork.id}:${artwork.publishedRevision}`;
+    const pictures = artworkPicturesRef.current;
+    if (!pictures.has(key)) {
+      pictures.set(key, client.readPublishedArtwork(artwork.id)
+        .then(read => projectSummary(read.project))
+        .catch(() => { pictures.delete(key); return null; }));
+    }
+    return pictures.get(key).then(summary => (authenticatedSessionIsCurrent(token) ? summary : null));
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client]);
+
   const openArtworkReadOnly = useCallback(async artwork => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return { ok: false, reason: 'stale-session' };
@@ -2846,6 +2864,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     saveNow,
     settleOnlineSave,
     openArtworkReadOnly,
+    readArtworkPicture,
     detachProject,
     renameProject,
     duplicateProject,
@@ -2868,7 +2887,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     listAccessLinks, createAccessLink, cancelAccessLink,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
-    differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,
+    differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, readArtworkPicture, saveAccountCard, forgetAccountCard, renameAccountCard,
     session, setAccountRole, setAccountStatus, signIn, stageOnlineHandoffAssociation, syncState, unarchiveProject, unassignProject, workspaceAssets,
   ]);
 

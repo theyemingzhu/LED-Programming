@@ -228,7 +228,7 @@ export const CORE_CARD_PATTERN_BANK = Object.freeze([
 ]);
 
 const EXTENDED_ALIAS_BANK = Object.freeze([
-  { id: 'gradient', label: 'Gradient', description: 'Static colour gradient from palette start to end', mode: 'procedural', preset: 'aurora', previewPatternId: 'aurora', preview: 'linear-gradient(90deg,#ef476f,#ffd166,#06d6a0,#118ab2)' },
+  { id: 'gradient', label: 'Gradient', description: 'Static color gradient from palette start to end', mode: 'procedural', preset: 'aurora', previewPatternId: 'aurora', preview: 'linear-gradient(90deg,#ef476f,#ffd166,#06d6a0,#118ab2)' },
   { id: 'debug-xy', label: 'XY Position Map', description: 'Developer tool: x maps to hue, y to brightness', mode: 'procedural', preset: 'aurora', previewPatternId: 'aurora', preview: 'linear-gradient(135deg,#ff0000,#00ff00,#0000ff)' },
   { id: 'glitch', label: 'Glitch', description: 'Digital corruption - random color jumps and block freezes', mode: 'procedural', preset: 'matrix', previewPatternId: 'matrix', preview: 'linear-gradient(90deg,#00ffff 0% 15%,#ff00ff 15% 30%,#000000 30% 45%,#ffff00 45% 60%,#ff0000 60% 75%,#00ffff 75% 100%)' },
   { id: 'inkdrop', label: 'Ink Drop', description: 'Dark ink slowly diffusing and cycling through deep colors', mode: 'procedural', preset: 'aurora', previewPatternId: 'aurora', preview: 'radial-gradient(ellipse,#330066 0%,#000066 30%,#001133 60%,#000000 100%)' },

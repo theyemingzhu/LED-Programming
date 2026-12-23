@@ -81,7 +81,7 @@ test('accepted staging is rolled back when the physical test unmounts before its
     window.__LW_UNMOUNT_ROOT__ = root;
   });
 
-  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs — this is not a pass.')).toBeVisible();
+  await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs. This is not a pass.')).toBeVisible();
   await page.getByRole('button', { name: 'Red end is off' }).click();
   await page.getByRole('button', { name: 'Adjust pixel count safely' }).click();
   await page.getByRole('button', { name: '+ 1 pixel' }).click();

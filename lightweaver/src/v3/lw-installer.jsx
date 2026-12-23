@@ -202,7 +202,7 @@ import { useProject } from '../state/ProjectContext.jsx';
                     <div><dt>Firmware available</dt><dd>{firmwareVersion}</dd></div>
                     <div><dt>Project</dt><dd>{projectName || 'Untitled Project'} · {installedRevision}</dd></div>
                     <div><dt>Card identity</dt><dd>{cardIdentity}</dd></div>
-                    <div><dt>Next physical check</dt><dd>{ready ? 'Complete — ready to ship' : nextPhysicalCheck}</dd></div>
+                    <div><dt>Next physical check</dt><dd>{ready ? 'Complete. Ready to ship' : nextPhysicalCheck}</dd></div>
                   </dl>
                 </section>
               </aside>

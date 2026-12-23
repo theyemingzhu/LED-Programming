@@ -20,6 +20,7 @@ import { IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.j
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
+import { notePieceReach } from '../../lib/pieceReach.js';
 import { guidePointer } from '../../lib/guidePointer.js';
 import {
   GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, markGuideSeen, readGuideSeen,
@@ -122,6 +123,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       : optionsRef.current);
     if (!live.current || mine !== generation.current) return null;
     setPiece(found);
+    notePieceReach(current.id, Boolean(found?.reachable));
     setFinding(false);
     if (found.reachable) {
       lastLooks.current = found.looks;

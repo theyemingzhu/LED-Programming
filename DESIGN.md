@@ -29,7 +29,7 @@ colors:
   danger: "oklch(0.620 0.105 30)"
 typography:
   body: { fontFamily: Hanken Grotesk, fontSize: 13px, lineHeight: 1.45 }
-  data: { fontFamily: JetBrains Mono, fontSize: 11px }
+  data: { fontFamily: Hanken Grotesk, tabular numbers, fontSize: 11px }
   scale: { page-title: 22px, title: 18px, section: 15px, body: 13px, control: 13px, small: 12px, caption: 11px, micro: 11px }
 rounded: { sm: 2px, md: 3px, lg: 5px }
 spacing: { "1": 4px, "2": 8px, "3": 12px, "4": 16px, "6": 24px, "8": 32px, "12": 48px }
@@ -46,7 +46,9 @@ components:
 Name: Lightweaver
 Direction: Olive & Ochre (approved 2026-12-02; chosen from ten directions, button treatment "deep olive fill")
 Colors: background oklch(0.148 0.008 85), canvas oklch(0.115 0.005 85), accent olive oklch(0.720 0.055 115), action deep olive oklch(0.330 0.040 115), live ochre oklch(0.765 0.075 80) (+ more in the frontmatter)
-Fonts: Hanken Grotesk (body, controls); JetBrains Mono (numbers and measurements). Both self-hosted from public/fonts so the card page works offline.
+Fonts: one family, Hanken Grotesk, with tabular numbers for every reading. JetBrains Mono is only for real code (`--font-code`). Both self-hosted from public/fonts so the card page works offline.
+
+Shared pieces, used by every section including the phone player: one mark (`components/ui/BrandMark.jsx`), one way back (`.lw-back`), one slider (`input[type=range].lw`), one menu arrow, checkbox and disabled button (all in `lightweaver/src/v3/v3-styles.css`). Green means selected or an action, amber means live. No capitals or wide letter spacing for decoration.
 Spacing: 4 / 8 / 12 / 16 / 24 / 32 / 48
 Radius: sm 2px, md 3px, lg 5px; pills and circles stay round
 Don't:

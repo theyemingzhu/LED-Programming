@@ -75,19 +75,19 @@ const PREVIEW_FAILURES = {
     retryLabel: 'Check again',
   },
   timeout: {
-    message: 'The preview is taking too long to draw. It should catch up on its own — start it again if it stays stuck.',
+    message: 'The preview is taking too long to draw. It should catch up on its own. Start it again if it stays stuck.',
     retryLabel: 'Start preview again',
   },
   'worker-error': {
-    message: 'The preview stopped unexpectedly. Nothing you made was lost — start it again.',
+    message: 'The preview stopped unexpectedly. Nothing you made was lost. Start it again.',
     retryLabel: 'Start preview again',
   },
   geometry: {
-    message: 'The preview stopped unexpectedly. Nothing you made was lost — start it again.',
+    message: 'The preview stopped unexpectedly. Nothing you made was lost. Start it again.',
     retryLabel: 'Start preview again',
   },
   'pattern-too-heavy': {
-    message: 'This pattern is too heavy to draw here — the preview stopped twice trying. Try it once more, or pick a different pattern to keep going.',
+    message: 'This pattern is too heavy to draw here: the preview stopped twice trying. Try it once more, or pick a different pattern to keep going.',
     retryLabel: 'Try this pattern once more',
   },
   'pattern-unrenderable': {
@@ -156,7 +156,7 @@ function describeLivePreviewState({ physicalPreview, cardConnected, cardChecking
     return {
       key: 'pattern-stopped-frozen',
       label: 'Preview on Lights',
-      caption: 'This pattern stopped drawing and your lights may still be holding its last frame — check the piece. Pick another pattern to start it moving again.',
+      caption: 'This pattern stopped drawing and your lights may still be holding its last frame. Check the piece. Pick another pattern to start it moving again.',
       disabled: !hasPixels || !cardConnected,
     };
   }
@@ -207,7 +207,7 @@ function describeLivePreviewState({ physicalPreview, cardConnected, cardChecking
     return {
       key: 'no-lights',
       label: 'Preview on Lights',
-      caption: 'This piece has no lights mapped yet — map a strip, then you can preview it here.',
+      caption: 'This piece has no lights mapped yet. Map a strip, then you can preview it here.',
       disabled: true,
     };
   }
@@ -225,7 +225,7 @@ function describeLivePreviewState({ physicalPreview, cardConnected, cardChecking
       label: 'Preview on Lights',
       caption: cardChecking
         ? 'Looking for your Lightweaver card…'
-        : 'No card connected yet — connect your Lightweaver card to this Wi-Fi to preview here.',
+        : 'No card connected yet. Connect your Lightweaver card to this Wi-Fi to preview here.',
       disabled: true,
     };
   }
@@ -233,14 +233,14 @@ function describeLivePreviewState({ physicalPreview, cardConnected, cardChecking
     return {
       key: 'no-lights',
       label: 'Preview on Lights',
-      caption: 'This piece has no lights mapped yet — map a strip, then you can preview it here.',
+      caption: 'This piece has no lights mapped yet. Map a strip, then you can preview it here.',
       disabled: true,
     };
   }
   return {
     key: 'ready',
     label: 'Preview on Lights',
-    caption: 'Put this pattern on your lights — nothing changes until you press play.',
+    caption: 'Put this pattern on your lights. Nothing changes until you press play.',
     disabled: false,
   };
 }
@@ -744,7 +744,7 @@ export default function PatternLabPreview({
                 <button
                   type="button"
                   className="plab-strip-calibration-action"
-                  title="Dims green and blue in what Studio sends, so this strip shows the colours you see here"
+                  title="Dims green and blue in what Studio sends, so this strip shows the colors you see here"
                   onClick={() => writeStudioStripProfile(previewCalibration.green < 1 || previewCalibration.blue < 1 ? NEUTRAL_PATTERN_LAB_CALIBRATION : DEFAULT_STUDIO_STRIP_PROFILE)}
                   aria-pressed={previewCalibration.green < 1 || previewCalibration.blue < 1}
                 >

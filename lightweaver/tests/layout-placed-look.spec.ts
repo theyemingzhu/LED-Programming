@@ -218,7 +218,7 @@ test('turning it on puts a frame with four corners on the artwork and lights the
   // It says what it is, and adds no filled button: Save to card stays the one.
   await expect(page.getByTestId('placed-look-session-note')).toContainText('a try-out until you save it as a look');
   await expect(page.locator('[data-testid="layout-placed-look"] .primary, [data-testid="layout-placed-look"] .cta')).toHaveCount(0);
-  for (const label of ['This look moves as', 'Colours', 'Width', 'Softness', 'Repeat', 'Speed', 'Turn', 'Run the other way', 'Put it on the centre of the piece']) {
+  for (const label of ['This look moves as', 'Colors', 'Width', 'Softness', 'Repeat', 'Speed', 'Turn', 'Run the other way', 'Put it on the centre of the piece']) {
     await expect(page.getByTestId('layout-placed-look').getByText(label, { exact: true })).toBeVisible();
   }
   // Without sides there is nothing to play alike.

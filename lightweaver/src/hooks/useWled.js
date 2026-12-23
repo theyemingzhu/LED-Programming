@@ -8,7 +8,7 @@ const RECONNECT_CAP_MS   = 15000; // maximum backoff ceiling
 const CONNECT_TIMEOUT_MS = 5000;
 
 const HTTPS_BLOCKED_MESSAGE =
-  "Can't reach the card directly from the secure site — open your card's page to link Studio, or use the local dev server.";
+  "Can't reach the card directly from the secure site. Open your card's page to link Studio, or use the local dev server.";
 
 // True when the page is served over https and the WLED target can't be reached
 // over ws:// from it. Browsers block ws:// (mixed content) from an https origin

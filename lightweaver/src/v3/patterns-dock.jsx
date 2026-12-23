@@ -55,7 +55,7 @@ export function PatternsDock({ groupings, swatchId, update }) {
                     onChange={brightness => edit({ brightness })}/>
         <FeelRow swatch={swatch} update={update} bare/>
       </Panel>
-      <Panel title="Colour" testId="patterns-colour">
+      <Panel title="Color" testId="patterns-colour">
         <div className="pd-colour">
           <span className="pd-stops" data-testid="patterns-stops">{stops.map((colour, index) => <i key={index} style={{ background: colour }}/>)}</span>
           <button type="button" role="switch" aria-checked={breathing} className={`pd-switch${breathing ? ' on' : ''}`} data-testid="patterns-breathe"

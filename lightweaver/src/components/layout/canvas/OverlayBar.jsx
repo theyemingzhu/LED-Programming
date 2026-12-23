@@ -92,12 +92,12 @@ function ColourPad({ effects, name, onChange }) {
     onChange({ warmth: settle(at((event.clientX - rect.left) / rect.width * 2 - 1)), colour: settle(at(1 - (event.clientY - rect.top) / rect.height * 2)) }, true);
   };
   return (
-    <div className="ovb-pad" ref={box} data-testid="overlay-colour-pad" title="Drag to change the colour. Double-click for the middle."
+    <div className="ovb-pad" ref={box} data-testid="overlay-colour-pad" title="Drag to change the color. Double-click for the middle."
          onPointerDown={event => { if (event.button > 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); setHeld(true); point(event); }}
          onPointerMove={event => { if (held) point(event); }} onPointerUp={() => setHeld(false)} onPointerCancel={() => setHeld(false)}
          onDoubleClick={() => onChange({ warmth: 0, colour: 0 }, false)}>
       <canvas ref={canvas} width={PAD_W} height={PAD_H} aria-hidden="true"/>
-      <span className="ovb-pad-knob" role="slider" tabIndex={0} data-testid="overlay-colour-knob" aria-label={`Colour of ${name}. Left and right for cooler and warmer, up and down for richer and softer.`}
+      <span className="ovb-pad-knob" role="slider" tabIndex={0} data-testid="overlay-colour-knob" aria-label={`Color of ${name}. Left and right for cooler and warmer, up and down for richer and softer.`}
             aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(warmth * 100)} aria-valuetext={`Warmth ${toneText('warmth', warmth)}, richness ${toneText('colour', colour)}`}
             style={{ left: `${(warmth + 1) * 50}%`, top: `${(1 - colour) * 50}%` }}
             onKeyDown={event => {
@@ -121,10 +121,10 @@ function ColourBox({ overlay, onPatch }) {
   useEffect(() => release, []);
   const coloured = hasColour(effects);
   return (
-    <div className="ovb-box ovb-colour" data-testid="overlay-colour-box" role="group" aria-label={`Colour of ${overlay.name}`}>
+    <div className="ovb-box ovb-colour" data-testid="overlay-colour-box" role="group" aria-label={`Color of ${overlay.name}`}>
       <ColourPad effects={effects} name={overlay.name} onChange={change}/>
       <div className="ovb-pad-words" aria-hidden="true"><span>Cooler</span><span>Up is richer</span><span>Warmer</span></div>
-      <div className="ovb-looks" role="group" aria-label="Colour looks">
+      <div className="ovb-looks" role="group" aria-label="Color looks">
         {OVERLAY_COLOUR_LOOKS.map(look => (
           <button key={look.id} type="button" className="ovb-look" aria-pressed={isColourLook(effects, look)} title={look.title} data-testid={`overlay-look-${look.id}`}
                   onClick={() => onPatch({ effects: colourLookEffects(effects, look) })}>
@@ -135,7 +135,7 @@ function ColourBox({ overlay, onPatch }) {
       </div>
       {sliders && <ToneSliders effects={effects} name={overlay.name} onChange={change}/>}
       <div className="ovb-colour-foot">
-        <button type="button" className="ovb-btn" data-testid="overlay-before" disabled={!coloured} title="Hold to see the picture's own colours"
+        <button type="button" className="ovb-btn" data-testid="overlay-before" disabled={!coloured} title="Hold to see the picture's own colors"
                 onPointerDown={() => setOverlayBefore(overlay.id)} onPointerUp={release} onPointerCancel={release} onPointerLeave={release} onBlur={release}
                 onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setOverlayBefore(overlay.id); } }}
                 onKeyUp={release}>Hold to see before</button>
@@ -226,7 +226,7 @@ export function OverlayBar({ canvas, strips, svgRef, stageRef }) {
         </select>
       </>}
       <button type="button" className="ovb-btn" data-box="colour" data-testid="overlay-colour" aria-expanded={open === 'colour'} onClick={() => toggle('colour')}>
-        <i className="ovb-wheel" aria-hidden="true"/>Colour
+        <i className="ovb-wheel" aria-hidden="true"/>Color
       </button>
       {!take && <button type="button" className="ovb-btn" data-box="fit" data-testid="overlay-fit" aria-haspopup="menu" aria-expanded={open === 'fit'}
               title="Put it round the whole artwork, a layer or a strip" disabled={overlay.locked === true} onClick={() => toggle('fit')}>Fit</button>}

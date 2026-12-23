@@ -34,7 +34,7 @@ export function WorkspacePrefsSection() {
   }, []);
   return (
     <section className="card set-card" data-testid="workspace-prefs">
-      <div className="sec-h"><span className="t">Workspace</span><span className="m">kept in this browser</span></div>
+      <div className="sec-h"><span className="t">Workspace</span><span className="m">Kept in this browser</span></div>
       <Choice testId="pref-density" label="Panel density" hint="Row height in the Layout panels"
               options={[['compact', 'Compact'], ['comfortable', 'Comfortable']]} value={readDensity()} onChange={setDensity}/>
       <Choice testId="pref-text" label="Text size" hint="Panel and field text"

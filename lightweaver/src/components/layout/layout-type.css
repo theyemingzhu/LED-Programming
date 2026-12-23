@@ -8,12 +8,8 @@
    - Section labels in sentence case, not spaced capitals.
    - Every outline icon on a panel, bar or tool strip at one stroke weight. */
 
-.la, .status-bar, .lw-zoom-menu-list {
-  --font-mono: var(--font-ui);
-  font-variant-numeric: tabular-nums;
-}
 .la :is(textarea, code, pre, .cm-editor, .pb-code, [data-code]) {
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+  --font-mono: var(--font-code);
 }
 
 .la :is(.lyr-section-head, .ovl-k, .pb-kicker, .lw-family-title > span:first-child) {

@@ -66,7 +66,7 @@ export function SwatchFilter({ selected, onChange, facetsList, className = '', t
     if (!next.delete(key)) next.add(key);
     onChange(next);
   };
-  const label = selected.size ? `Filter: ${selected.size} on` : 'Filter by colour, pace or motion';
+  const label = selected.size ? `Filter: ${selected.size} on` : 'Filter by color, pace or motion';
 
   return (
     <>

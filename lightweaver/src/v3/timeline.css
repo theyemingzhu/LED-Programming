@@ -223,7 +223,7 @@ body.is-tl-resizing, body.is-tl-resizing * { cursor: row-resize !important; user
 .tl-menu-item:hover:not(:disabled), .tl-menu-item:focus-visible { background: var(--bg-sel); outline: none; }
 .tl-menu-item:disabled { color: var(--text-faint); cursor: default; }
 .tl-menu-item[aria-checked="true"]::before { content: '\2713'; display: inline-block; width: 14px; }
-.tl-menu-head { padding: var(--space-1) var(--space-2) 0; color: var(--text-lo); font-size: var(--text-micro); text-transform: uppercase; letter-spacing: 0.08em; }
+.tl-menu-head { padding: var(--space-1) var(--space-2) 0; color: var(--text-lo); font-size: var(--text-micro); }
 .tl-menu-rule { block-size: 1px; margin: var(--space-1) 0; background: var(--border-hair); }
 .tl-tune { display: grid; gap: var(--space-2); padding: var(--space-2); min-width: 220px; }
 .tl-tune label { display: grid; grid-template-columns: 76px 1fr 48px; align-items: center; gap: var(--space-2); font-size: var(--text-caption); color: var(--text-mid); }

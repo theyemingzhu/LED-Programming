@@ -20,8 +20,6 @@
   text-align: center;
   font-family: var(--font-mono);
   font-size: var(--text-caption);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--text-faint);
 }
 
@@ -254,9 +252,7 @@
   margin: 0 0 2px;
   text-align: center;
   font: 600 var(--text-caption) var(--font-mono);
-  letter-spacing: 0.06em;
   color: var(--text-faint);
-  text-transform: uppercase;
 }
 
 .lwb-quiz-q {

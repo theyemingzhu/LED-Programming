@@ -23,7 +23,7 @@ export const JOURNEY_SAMPLE_COUNT = 160;
 // reads as noise beside the three that carry the journey.
 const LANES = [
   ['brightness', 'Brightness'],
-  ['color', 'Colour'],
+  ['color', 'Color'],
   ['movement', 'Movement'],
 ];
 

@@ -20,10 +20,10 @@
 .pl-icon-btn.on { color: var(--accent-hi); border-color: var(--accent-line); background: var(--accent-soft); }
 .pl-icon-btn svg { width: var(--pl-star); height: var(--pl-star); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .pl-icon-btn.on svg { fill: currentColor; }
-.pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools { display: block; }
+.pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips { flex-wrap: wrap; overflow: visible; gap: var(--space-1); }
 .pm.pm-workspace.pm-studio .chip { height: var(--pl-chip-h); padding: 0 var(--space-2); font-size: var(--text-small); }
-.pm.pm-workspace.pm-studio .pm-bank-filters .pt-count { display: block; margin: var(--space-1) 0 0; font-size: var(--text-caption); color: var(--text-faint); text-align: right; }
+.pm.pm-workspace.pm-studio .pm-bank-filters .pt-count { margin: 0 0 0 auto; font-size: var(--text-caption); color: var(--text-faint); text-align: right; }
 .pm.pm-workspace.pm-studio .project-stack-library-head { display: flex; align-items: center; gap: var(--space-2); }
 
 /* Compact tiles: the ring picture, the name under it, a small star. */
@@ -31,7 +31,7 @@
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-wrap { position: relative; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard { width: 100%; height: var(--pl-tile-h); padding: 0; gap: 0; background: var(--bg-canvas); border: 1px solid transparent; border-radius: var(--r-md); overflow: hidden; align-items: stretch; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard:hover { border-color: var(--border); }
-.pm.pm-workspace.pm-studio .pm-cards .pmcard.on { border-color: var(--live); box-shadow: none; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard.on { border-color: var(--control-selected-edge); box-shadow: none; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-led { flex: none; height: var(--pl-tile-led-h); padding: 0; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-row { justify-content: center; padding: 0 var(--space-1); }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-nm { flex: 0 1 auto; justify-content: center; font-size: var(--text-small); font-weight: 400; color: var(--text-mid); }

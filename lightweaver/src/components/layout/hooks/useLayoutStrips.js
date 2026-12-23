@@ -733,7 +733,7 @@ export function useLayoutStrips(ctx) {
   }, [strips, wiring, patchBoard, layerGroups, sectionFamilies, layoutSymmetry, applyRunSectionConversion, selectStrip, scrollToStrip, maxSections]);
 
   const familyMutationContext = useCallback((familyId) => {
-    if (wiring.locked) return { ok: false, error: 'Wiring is locked — unlock it in Test & Install.' };
+    if (wiring.locked) return { ok: false, error: 'Wiring is locked. Unlock it in Test & Install.' };
     const family = sectionFamilies.find(candidate => candidate.id === familyId);
     if (!family) return { ok: false, error: 'This connected strip is no longer available.' };
     const status = familyGeometryStatus(family, strips);

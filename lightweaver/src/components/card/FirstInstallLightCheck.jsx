@@ -148,7 +148,7 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
           <h3>Tap what you see.</h3>
           <CheckStrip look={[0, 1, 2]} testId="first-install-colour-strip" />
           <p className="strip-discovery-note" data-testid="first-install-check-hint">Lights 1, 2 and 3 of the first strip.</p>
-          <div role="group" aria-label="The colours of lights 1, 2 and 3" className="strip-discovery-colour-rows">
+          <div role="group" aria-label="The colors of lights 1, 2 and 3" className="strip-discovery-colour-rows">
             {COLOUR_ROWS.map(row => (
               <button
                 key={row.join('-')}
@@ -187,7 +187,7 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
       )}
       {step === 'done' && (
         <>
-          <h3>{colourFix ? 'Colours fixed in your project.' : 'Lights checked.'}</h3>
+          <h3>{colourFix ? 'Colors fixed in your project.' : 'Lights checked.'}</h3>
           {colourFix && <p className="strip-discovery-note" data-testid="first-install-colour-fixed">Save to card to send the fix.</p>}
           <div className="strip-discovery-actions">
             <button type="button" className="btn primary" data-testid="first-install-check-done" onClick={() => onDone?.({ colourFixed: Boolean(colourFix) })}>

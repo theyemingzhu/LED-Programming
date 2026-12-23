@@ -49,7 +49,7 @@ export function SetupJourneyChip({ cardLink, cardLifecycle, project }) {
         cardId: cardLink?.card?.id || cardLink?.readiness?.cardId || '',
       })}
     >
-      Setup: step {stepNumber} of {SETUP_CHAIN_IDS.length} — {cardTaskCopy(journey.taskId)}
+      Setup: step {stepNumber} of {SETUP_CHAIN_IDS.length}: {cardTaskCopy(journey.taskId)}
     </button>
   );
 }

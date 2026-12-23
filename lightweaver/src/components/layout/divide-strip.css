@@ -488,7 +488,7 @@
 /* A physical family is named once. Data-wire headers remain separate wiring facts. */
 .lw-family-header { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-2); border-bottom: 1px solid var(--border-soft); background: var(--bg-panel); }
 .lw-family-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
-.lw-family-title > span:first-child { flex-basis: 100%; color: var(--text-mid); font-size: var(--text-micro); text-transform: uppercase; letter-spacing: .08em; }
+.lw-family-title > span:first-child { flex-basis: 100%; color: var(--text-mid); font-size: var(--text-micro); }
 .lw-family-title strong { color: var(--text-hi); font-size: var(--text-body); }
 .lw-family-title > span:last-child { color: var(--text-mid); font-size: var(--text-caption); }
 .lw-family-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
@@ -546,9 +546,9 @@
 }
 .la .la-symmetry-seg .btn:hover { color: var(--text-hi); }
 .la .la-symmetry-seg .btn[aria-pressed="true"] {
-  border-color: var(--border);
-  background: var(--bg-elev-2);
-  color: var(--text-hi);
+  border-color: var(--control-selected-edge);
+  background: var(--control-selected);
+  color: var(--control-selected-ink);
   font-weight: 500;
 }
 .la-symmetry-note { margin: 0; color: var(--text-faint); font-size: var(--text-caption); line-height: 1.45; }

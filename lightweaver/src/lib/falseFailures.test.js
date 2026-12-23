@@ -83,7 +83,7 @@ test('a card that has just booted is "Checking card", not "Needs attention" or "
 test('the lifecycle names what "verifying" is: restarting, restarted, or checking', () => {
   const base = { state: 'revalidating', card: { id: 'lw-card-a' }, expectedCard: { id: 'lw-card-a' }, readiness: null };
   assert.equal(deriveCardLifecycle({ link: { ...base, reason: 'card-restarting' } }).label, 'Restarting card');
-  assert.equal(deriveCardLifecycle({ link: { ...base, reason: 'card-restarted' } }).label, 'Card restarted — verifying');
+  assert.equal(deriveCardLifecycle({ link: { ...base, reason: 'card-restarted' } }).label, 'Card restarted, verifying');
   assert.equal(deriveCardLifecycle({ link: { ...base, reason: 'checking-card' } }).label, 'Checking card');
 });
 

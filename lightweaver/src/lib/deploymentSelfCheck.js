@@ -74,7 +74,7 @@ export async function runDeploymentSelfCheck({
       results.push({ id: 'cache-policies', ok: false, detail: failure(error) });
     }
   } else {
-    results.push({ id: 'cache-policies', ok: false, detail: 'Skipped — the signed release set could not be verified first.' });
+    results.push({ id: 'cache-policies', ok: false, detail: 'Skipped: the signed release set could not be verified first.' });
   }
 
   const labelled = results.map(result => ({

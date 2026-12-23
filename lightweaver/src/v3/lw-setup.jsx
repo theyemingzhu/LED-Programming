@@ -843,7 +843,7 @@ export function SetupScreen({
       setLedCountDraft('');
       setLedCountState({
         busy: false,
-        message: `${pixels} lights are set. Look at the strip — those lights should be on.`,
+        message: `${pixels} lights are set. Look at the strip. Those lights should be on.`,
       });
       setRecheckTick(tick => tick + 1);
     } catch (error) {
@@ -1257,7 +1257,7 @@ export function SetupScreen({
             <p data-testid="setup-counted-lights">
               {evidence.count} LED{evidence.count === 1 ? '' : 's'} counted
               {evidence.outputs.length === 1 ? ` on ${formatGpio(evidence.outputs[0].pin)}` : ` across ${evidence.outputs.length} outputs`}
-              . Look at the strip — those lights should be on.
+              . Look at the strip. Those lights should be on.
             </p>
           )}
           <ul className="lw-setup-subprogress" aria-label="Artwork placement progress">

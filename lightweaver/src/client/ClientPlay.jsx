@@ -168,7 +168,7 @@ export default function ClientPlay({ session, status, controls, palette, lookNam
     {!gate.ok
       ? <div className="cl-empty" role="status" data-testid="play-gate"><h3>{gate.sentence}</h3></div>
       : <>
-        <p className="cl-hint">{playing ? `Drag a finger over the map. Two fingers paint two trails. Colours come from ${lookName || 'this look'}.` : 'Paint light onto your piece with a finger. When you leave, it goes back to its look on its own.'}</p>
+        <p className="cl-hint">{playing ? `Drag a finger over the map. Two fingers paint two trails. Colors come from ${lookName || 'this look'}.` : 'Paint light onto your piece with a finger. When you leave, it goes back to its look on its own.'}</p>
         <div className="cl-play-frame">
           <canvas ref={canvasRef} width={W} height={H} className="cl-play-canvas" data-testid="play-canvas" data-playing={playing}
             role="img" aria-label="Map of your lights. Drag to paint."

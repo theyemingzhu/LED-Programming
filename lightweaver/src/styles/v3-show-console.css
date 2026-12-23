@@ -33,7 +33,6 @@
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-weight: 500;
-  letter-spacing: 0.2em;
   color: var(--text-lo);
 }
 .sh .sec-h .line { background: var(--border-hair); }
@@ -43,37 +42,8 @@
 .sh .sh-insp {
   border-left-color: var(--border-soft);
   background-color: var(--bg-panel);
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
 }
 
-/* ── faders: sunken track, blade grip ────────────────────── */
-/* Same control as Patterns; it must not be a different object here. */
-
-.sh input[type=range].lw {
-  height: 6px;
-  border-radius: var(--r-sm);
-  background: var(--lw-well);
-  box-shadow: var(--lw-inset-deep);
-}
-.sh input[type=range].lw::-webkit-slider-thumb {
-  width: 11px;
-  height: 20px;
-  border-radius: var(--r-sm);
-  background: linear-gradient(var(--bg-elev-2), var(--bg-elev));
-  border: 1px solid var(--border);
-  box-shadow: var(--lw-raise), var(--lw-lift);
-}
-.sh input[type=range].lw::-moz-range-thumb {
-  width: 11px;
-  height: 20px;
-  border-radius: var(--r-sm);
-  background: linear-gradient(var(--bg-elev-2), var(--bg-elev));
-  border: 1px solid var(--border);
-  box-shadow: var(--lw-raise), var(--lw-lift);
-}
 .sh .slider-row .lab .k { font-size: var(--text-small); }
 .sh .slider-row .lab .v { font-size: var(--text-caption); color: var(--text-mid); }
 
@@ -106,10 +76,6 @@
   border: 1px solid var(--border-hair);
   border-radius: var(--r-sm);
   background-color: var(--bg-panel);
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
 }
 
 /* The head is a direct child in three of the four modules. In the Voices
@@ -124,16 +90,6 @@
   background: var(--bg-elev);
   border-bottom: 1px solid var(--border-hair);
 }
-.sh .sh-mod > .sec-h::before,
-.sh .sh-mod > [data-testid="show-voices"] > .sec-h::before {
-  content: "";
-  flex: 0 0 auto;
-  align-self: center;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--idle);
-}
 .sh .sh-mod > .sec-h .line,
 .sh .sh-mod > [data-testid="show-voices"] > .sec-h .line { display: none; }
 .sh .sh-mod > .sec-h .m,
@@ -143,7 +99,7 @@
 
 /* the small mono captions inside a section ("SLOW & MEDITATIVE") are
    sub-heads, so they line up with the bar's label rather than floating */
-.sh .sh-mod > .mono { letter-spacing: 0.12em; color: var(--text-faint); }
+.sh .sh-mod > .mono { color: var(--text-faint); }
 
 /* the stage keeps its own frame; the transport above it is the page's live bar */
 .sh .transport { padding: var(--space-3) var(--space-6); }
@@ -155,13 +111,15 @@
   color: var(--text-mid);
 }
 
+.show-stream-execution { margin-right: var(--space-3); font-size: var(--text-small); color: var(--text-mid); }
 .sh .show-transport-source { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .sh .show-voices-storage { margin: 0 0 var(--space-2); }
 .sh .show-voices-file-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
 
 @media (max-width: 640px) {
   .sh .transport { flex: none; height: auto; padding: var(--space-2) var(--space-3); }
-  .sh .show-transport-source { flex: 1 1 100px; }
+  .show-stream-execution { margin-right: var(--space-3); font-size: var(--text-small); color: var(--text-mid); }
+.sh .show-transport-source { flex: 1 1 100px; }
   .sh .show-stream-execution { order: 1; flex-basis: 100%; }
 }
 
@@ -173,10 +131,8 @@
   color: var(--action-ink);
   background: var(--action-fill);
   border-color: var(--action-edge);
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22),
-    0 3px 12px color-mix(in srgb, var(--accent) 34%, transparent);
+  box-shadow: none;
 }
-.sh .transport .btn:disabled { opacity: 0.5; }
 
 /* ── The band meter, under the piece ──────────────────────────────────────
    Four bars off the same analyser the Sound panel reads: deep, middle,

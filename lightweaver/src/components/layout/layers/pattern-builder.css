@@ -17,7 +17,7 @@
 
 .pb-section { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-hair); }
 .pb-section-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); }
-.pb-kicker { color: var(--text-mid); font-size: var(--text-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.pb-kicker { color: var(--text-mid); font-size: var(--text-caption); font-weight: 600; }
 .pb-hint { flex: 1; color: var(--text-lo); font-size: var(--text-caption); }
 
 .pb-starters { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }

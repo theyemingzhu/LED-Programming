@@ -25,8 +25,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-hi);
-  font-size: var(--text-body);
-  font-weight: 500;
+  font-size: var(--text-page-title);
+  font-weight: 600;
 }
 .piece-icon {
   flex: 0 0 auto;
@@ -122,9 +122,10 @@
   font-size: var(--text-small);
 }
 .piece-look[aria-pressed='true'] {
-  border-color: var(--layer-1);
-  box-shadow: inset 0 0 0 1px var(--layer-1);
-  color: var(--text-hi);
+  border-color: var(--control-selected-edge);
+  box-shadow: inset 0 0 0 1px var(--control-selected-edge);
+  background: var(--control-selected);
+  color: var(--control-selected-ink);
 }
 .piece-look:disabled { cursor: default; opacity: 0.55; }
 
@@ -153,8 +154,16 @@
 @media (max-width: 640px) {
   .app[data-customer-home] .status-bar { display: none; }
 }
+/* Build numbers and pairing are the workshop's. On a wide window someone who
+   lives with a piece sees the bar on their card page only, with the card in it. */
+.app[data-customer-home] .status-bar :is([data-testid="footer-firmware-status"], .sb-freshness, .sb-teststrip) { display: none; }
+.app[data-customer-home]:has(:is(.your-pieces, .piece-remote)) .status-bar:not(:has(.sb-offline)) { display: none; }
 @media (min-width: 641px) {
-  .piece-look-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-width: 720px; width: 100%; margin-inline: auto; }
+  /* The tiles are as tall as their picture; spare height stays below them. */
+  .piece-look-grid { flex: 0 0 auto; --tile-art: 112px; --tile-lo: 144px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-width: 960px; width: 100%; margin-inline: auto; box-sizing: border-box; }
+  .piece-remote { --stage-lo: 200px; --stage-hi: 340px; }
+  .piece-remote-stage { height: clamp(var(--stage-lo), 34dvh, var(--stage-hi)); }
+  .piece-remote-dock { margin-top: auto; }
   .piece-remote-dock { justify-content: center; }
   .piece-brightness { max-width: 360px; }
 }
@@ -189,24 +198,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.piece-cta[data-primary='yes'] { border-color: var(--layer-1); box-shadow: inset 0 0 0 1px var(--layer-1); }
-
-/* A thumb-sized handle on a thin track: the whole row is the touch target, the
-   line shows how bright the piece is. */
-.piece-remote input[type=range].lw.piece-brightness { height: var(--lw-tap); background: transparent; }
-.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-runnable-track {
-  height: var(--space-1);
-  border-radius: 99px;
-  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--bg-elev-2) var(--fill, 0%));
-}
-.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-thumb {
-  width: var(--space-6);
-  height: var(--space-6);
-  margin-top: calc((var(--space-1) - var(--space-6)) / 2);
-}
-.piece-remote input[type=range].lw.piece-brightness::-moz-range-track { height: var(--space-1); border-radius: 99px; background: var(--bg-elev-2); }
-.piece-remote input[type=range].lw.piece-brightness::-moz-range-progress { height: var(--space-1); border-radius: 99px; background: var(--accent); }
-.piece-remote input[type=range].lw.piece-brightness::-moz-range-thumb { width: var(--space-6); height: var(--space-6); }
+.piece-cta[data-primary='yes'] { border-color: var(--action-edge); background: var(--action-fill); color: var(--action-ink); }
 
 /* A first visit: one large control, then one small card. */
 .piece-first-light { flex: 1 0 auto; display: grid; align-content: center; padding: var(--space-4) var(--space-3); }

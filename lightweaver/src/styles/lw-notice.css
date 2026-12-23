@@ -205,7 +205,6 @@
   padding: 0 4px;
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  letter-spacing: 0.06em;
   color: var(--text-faint);
 }
 

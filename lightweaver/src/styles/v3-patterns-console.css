@@ -11,20 +11,6 @@
    a side effect of a change to one screen.
    ============================================================ */
 
-/* the head of a panel carries a light; a bare section head does not,
-   because there is no module for it to report on */
-.pm .pm-browse > .sec-h::before,
-.pm .pm-pane > .sec-h::before,
-.pm .pm-target > .sec-h::before {
-  content: "";
-  flex: 0 0 auto;
-  align-self: center;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--idle);
-}
-
 
 /* ── the pattern bank: schematic cells ───────────────────── */
 
@@ -42,34 +28,29 @@
   flex: none;
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  letter-spacing: 0.1em;
   color: var(--text-faint);
 }
-.pm .pmcard.on .pmcard-index { color: var(--lw-live-ink); }
+.pm .pmcard.on .pmcard-index { color: var(--control-selected-ink); }
 .pm .pmcard-nm {
   font-family: var(--font-mono);
   font-size: var(--text-small);
   font-weight: 400;
   letter-spacing: -0.005em;
 }
-.pm .pmcard-sp { letter-spacing: 0.1em; }
-/* selection is amber — this pattern is what the card is playing.
-   in-playlist stays clay, because that is a stored decision, not a
-   live state. */
+.pm .pmcard-sp { }
 .pm .pmcard.on {
-  border-color: var(--lw-live-ink);
-  background: color-mix(in srgb, var(--lw-live) 7%, var(--bg-panel));
+  border-color: var(--control-selected-edge);
+  background: var(--control-selected);
   box-shadow: none;
 }
-.pm .pmcard.on .pmcard-nm { color: var(--lw-live-ink); }
+.pm .pmcard.on .pmcard-nm { color: var(--control-selected-ink); }
 .pm .pmcard.in-playlist:not(.on) {
   background: var(--bg-panel);
   border-color: var(--accent-line);
   box-shadow: none;
 }
 
-/* segmented keys: outlined, not filled. The chosen key is named by an
-   amber stroke, which leaves the clay fill free to mean "writes". */
+/* segmented keys: the chosen key wears the shared selected green. */
 .pm .geo-seg {
   border-radius: var(--r-sm);
   background: var(--lw-well);
@@ -85,9 +66,9 @@
   font-weight: 400;
 }
 .pm .geo-seg button.on {
-  background: transparent;
-  border-color: var(--lw-live-ink);
-  color: var(--lw-live-ink);
+  border-color: var(--control-selected-edge);
+  background: var(--control-selected);
+  color: var(--control-selected-ink);
   font-weight: 500;
 }
 /* "Save look" stores a look in the browser; it does not touch the card.
@@ -99,7 +80,7 @@
   color: var(--text-hi);
   background: var(--bg-elev-2);
   border: 1px solid var(--border-soft);
-  box-shadow: var(--lw-raise);
+  box-shadow: none;
 }
 .pm .pm-save:hover { background: var(--bg-sel); border-color: var(--border); }
 .pm .pm-reset { border-radius: var(--r-md); border-color: var(--border-hair); }
@@ -156,8 +137,6 @@
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -194,7 +173,6 @@
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-weight: 400;
-  letter-spacing: 0.12em;
   color: var(--text-faint);
 }
 /* the pattern tile carries a swatch, so that one value stays a row */
@@ -226,7 +204,7 @@
   color: var(--text-hi);
   background: var(--bg-elev-2);
   border-color: var(--border);
-  box-shadow: var(--lw-raise);
+  box-shadow: none;
 }
 .pm .pm-target .btn.primary:hover { background: var(--bg-sel); border-color: var(--accent-line); }
 
@@ -280,10 +258,6 @@
 .pm .pm-browse,
 .pm .pm-target,
 .pm .pm-pane {
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
 }
 
 /* ── tiles: four across, the strand large enough to read ──── */
@@ -306,11 +280,10 @@
   gap: var(--space-2);
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  letter-spacing: 0.1em;
   color: var(--text-faint);
 }
 .pm .pmcard-sub .pmcard-cat { color: var(--text-faint); }
-.pm .pmcard.on .pmcard-sub .pmcard-sp { color: var(--lw-live-ink); }
+.pm .pmcard.on .pmcard-sub .pmcard-sp { color: var(--control-selected-ink); }
 /* ── the design target reads as three facts, then its controls ── */
 /* naming and saving the mix is the one thing in here that is not a readout,
    so it sits under the tiles rather than above them */
@@ -372,31 +345,6 @@
   min-width: 42px;
 }
 
-/* A 6px-high input is a 6px-high target. On a finger the row keeps the same
-   hairline track but grows a 44px grab area around it, by moving the paint
-   off the element and onto its track pseudo-element. */
-@media (pointer: coarse) {
-  .pm .pm-pane .slider-row .sl-bar input[type=range].lw {
-    height: var(--lw-tap, 44px);
-    background: none;
-    box-shadow: none;
-  }
-  .pm .pm-pane .slider-row .sl-bar input[type=range].lw::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: var(--r-sm);
-    background: var(--lw-well);
-    box-shadow: var(--lw-inset-deep);
-  }
-  .pm .pm-pane .slider-row .sl-bar input[type=range].lw::-moz-range-track {
-    height: 6px;
-    border-radius: var(--r-sm);
-    background: var(--lw-well);
-    box-shadow: var(--lw-inset-deep);
-  }
-  .pm .pm-pane .slider-row .sl-bar input[type=range].lw::-webkit-slider-thumb {
-    margin-top: calc(-1 * var(--space-2));
-  }
-}
 
 .pm .pmcard-sub .pmcard-dot { color: var(--text-faint); opacity: .7; }
 /* the live status strip sits inside the bank now; it is one line, not a band */
@@ -471,10 +419,6 @@
   border-radius: var(--r-sm);
   border-color: var(--lw-border-hair, var(--border-hair));
   background-color: var(--lw-bg-canvas, var(--bg-canvas));
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
   box-shadow: inset 0 1px 3px oklch(0.03 0 0 / 0.55);
 }
 
@@ -525,13 +469,12 @@
   color: var(--text-lo);
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  letter-spacing: .12em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 .pm .pm-ledmode button.on {
-  border-color: var(--lw-live, var(--accent));
-  color: var(--lw-live, var(--accent));
+  border-color: var(--control-selected-edge);
+  background: var(--control-selected);
+  color: var(--control-selected-ink);
 }
 /* .ledrow shrink-wraps its beads, so with a single child it collapsed to zero
    width and painted nothing — the gradient was correct and invisible. */
@@ -565,17 +508,7 @@
   box-shadow: 0 1px 0 var(--lw-border-hair, var(--border-hair));
   background: transparent;
 }
-.pm .pm-preview-meta::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--lw-live, var(--accent));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--lw-live, var(--accent)) 70%, transparent);
-}
 .pm .pm-preview-meta .t {
   font-family: var(--font-mono);
-  letter-spacing: .2em;
   color: var(--text-lo);
 }

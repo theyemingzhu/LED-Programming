@@ -449,7 +449,7 @@ test('legacy wire-count review is confirmed in Draw and clears the Wire warning'
   // Draw: the legacy banner confirms the derived GPIO assignments.
   await finishLayoutFromCard(page);
   const banner = page.getByTestId('legacy-gpio-confirm');
-  await expect(banner).toContainText("Older project — confirm each strip's GPIO looks right.");
+  await expect(banner).toContainText("Older project. Confirm each strip's GPIO looks right.");
   await banner.getByRole('button', { name: 'Looks right' }).click();
   await expect(banner).toHaveCount(0);
 

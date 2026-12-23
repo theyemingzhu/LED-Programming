@@ -61,7 +61,7 @@ test('one lifecycle orders exact failures ahead of generic connection copy', () 
     [{ link: { state: 'disconnected', reason: 'found-unpaired' } }, 'found-unpaired', 'Found, pair', 'pair-card'],
     [{ link: { state: 'connecting', activity: 'recovering' } }, 'recovering', 'Recovering', 'recover-operation'],
     [{ link: { state: 'reconnecting' } }, 'reconnecting', 'Card stopped responding', 'reconnect-card'],
-    [{ link: { state: 'revalidating', reason: 'card-restarted' } }, 'verifying', 'Card restarted — verifying', 'reconnect-card'],
+    [{ link: { state: 'revalidating', reason: 'card-restarted' } }, 'verifying', 'Card restarted, verifying', 'reconnect-card'],
     [{ link: { reason: 'wrong-card' } }, 'wrong-card', 'Wrong card', 'connect-card'],
     [{ update: { phase: 'rolled-back', reason: 'boot-health-failed' } }, 'update-rolled-back', 'Update rolled back', 'recover-operation'],
     [{ update: { phase: 'sending' } }, 'updating', 'Updating card', 'recover-operation'],

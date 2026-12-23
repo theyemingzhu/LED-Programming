@@ -1109,8 +1109,8 @@ async function resolveZoneForPreview(host, look, options = {}) {
 // The two things Studio can truthfully say about a card that rebooted under a
 // live command. Neither is "the card did not answer in time" — the card was
 // healthy and back; only the authority Studio held still named the old boot.
-const CARD_RESTARTED_RECONNECTING_MESSAGE = 'The card restarted. Studio is reconnecting to it — try the command again.';
-const CARD_RESTARTED_RECONNECTED_MESSAGE = 'The card restarted. Studio reconnected — try the command again.';
+const CARD_RESTARTED_RECONNECTING_MESSAGE = 'The card restarted. Studio is reconnecting to it. Try the command again.';
+const CARD_RESTARTED_RECONNECTED_MESSAGE = 'The card restarted. Studio reconnected. Try the command again.';
 
 async function sendLivePreviewThroughAuthority(host, look, options, authority) {
   requireCurrentPreviewIntent(options);

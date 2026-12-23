@@ -34,7 +34,7 @@ const LABELS = Object.freeze({
   browser: detail => `Saved in this browser as ${detail}`,
   file: () => 'Exported as a project file',
   card: () => 'Saved on the card',
-  'card-partial': () => 'Card copy (partial — no artwork)',
+  'card-partial': () => 'Card copy (partial, no artwork)',
   none: () => 'Not saved yet',
 });
 

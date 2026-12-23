@@ -28,7 +28,7 @@ test('the countdown shrinks as the wait elapses and never goes below one second'
     startedAt: START, now: START + SETUP_HOTSPOT_BROADCAST_MS - 1, label: SSID,
   });
   assert.equal(last.secondsRemaining, 1);
-  assert.match(last.headline, /about 1 more second —/);
+  assert.match(last.headline, /about 1 more second:/);
 });
 
 test('once the broadcast window elapses the instruction becomes a plain join', () => {
