@@ -10,6 +10,7 @@ import { createProjectId, migrateProject } from '../lib/projectModel.js';
 import { makePortableProject } from '../lib/projectTransfer.js';
 import { ARTWORK_READONLY_KIND, readOnlyArtworkOrigin } from '../lib/artworkSend.js';
 import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
+import { importOnlineProjects } from '../lib/onlineProjectImport.js';
 import { beginStudioGoogleSignIn, readStudioPasswordlessMethods, studioGoogleSignInOutcome, studioGoogleSignInReturnHash } from '../lib/studioPasswordlessClient.js';
 import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectResolver.js';
 import { projectSummary } from '../lib/projectSummary.js';
@@ -2327,26 +2328,70 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError]);
 
-  const importProject = useCallback(async candidate => {
-    const authToken = captureAuthenticatedSession();
-    if (!authToken) return { ok: false, reason: 'stale-session' };
-    if (isLibraryBackup(candidate)) return { ok: false, reason: 'invalid' };
+  // Hold both import routes from the file read through the list refresh.
+  // Import never opens a project or changes the active save destination.
+  const importRef = useRef(null);
+  const importProjects = useCallback(async ({ batch = false, candidate } = {}) => {
+    const auth = captureAuthenticatedSession();
+    const stale = { ok: false, reason: 'stale-session' };
+    if (!auth) return stale;
+    if (importRef.current) return { ok: false, error: { message: 'An import is already in progress.' } };
+    importRef.current = auth;
+    const resume = pauseAutoCreate();
+    const isCurrent = () => authenticatedSessionIsCurrent(auth);
     try {
-      const project = migrateProject(await restoreOnlineProjectMedia(candidate));
-      if (!project) return { ok: false, reason: 'invalid' };
-      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
-      const created = await client.createProject({ title: project.name || 'Imported project', project }, {
-        isCurrent: () => authenticatedSessionIsCurrent(authToken),
+      const claimedIds = batch ? readClaimedBrowserProjectIds() : null;
+      let source = candidate;
+      if (!batch && typeof candidate === 'function') {
+        try { source = await candidate(); } catch { return { ok: false, reason: 'invalid' }; }
+        if (!isCurrent()) return stale;
+      }
+      if (!batch && isLibraryBackup(source)) return { ok: false, reason: 'invalid' };
+      const records = batch ? listProjectLibraryRecords().filter(record => !claimedIds.has(record.id)) : [{ project: source }];
+      const entries = records.flatMap(record => {
+        const project = migrateProject(record.project);
+        return project ? [{ project, title: record.name || project.name || 'Imported project', recordId: record.id }] : [];
       });
-      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
-      await refreshProjects();
-      return { ok: true, project: created };
+      if (!batch && !entries.length) return { ok: false, reason: 'invalid' };
+      const result = await importOnlineProjects(entries, {
+        batch, isCurrent,
+        readLists: () => readProjectLists(client),
+        confirmCopies: message => window.confirm(message),
+        // Only restore a file's recordings after the worker chooses to import.
+        prepare: batch ? null : async entry => {
+          const restored = migrateProject(await restoreOnlineProjectMedia(source));
+          return { ...restored, id: entry.project.id };
+        },
+        create: (payload, options) => client.createProject(payload, options),
+        onCreated: batch ? record => {
+          const claimed = readClaimedBrowserProjectIds();
+          claimed.add(record.recordId);
+          writeClaimedBrowserProjectIds(claimed);
+          setBrowserClaimRevision(value => value + 1);
+        } : null,
+        onFailure: error => !isAuthenticationError(handleLibraryError(error)),
+      });
+      if (!isCurrent()) return stale;
+      if (!batch && result.skipped) {
+        return { ok: false, reason: 'already-listed', error: { message: 'Import skipped. The existing online project is unchanged.' } };
+      }
+      if (result.imported) {
+        // A failed list refresh must not turn an acknowledged create into a
+        // failed import and invite an immediate second upload.
+        await refreshProjects({ isCurrent }).catch(error => { if (isCurrent()) handleLibraryError(error); });
+      }
+      if (!isCurrent()) return stale;
+      return { ...result, ok: true, rejected: result.rejected + records.length - entries.length };
     } catch (error) {
-      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
-      const normalized = handleLibraryError(error);
-      return { ok: false, error: normalized };
+      if (!isCurrent()) return stale;
+      return { ok: false, error: handleLibraryError(error) };
+    } finally {
+      importRef.current = null;
+      resume();
     }
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, refreshProjects]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, pauseAutoCreate, refreshProjects]);
+  const importProject = useCallback(candidate => importProjects({ candidate }), [importProjects]);
+  const claimBrowserProjects = useCallback(() => importProjects({ batch: true }), [importProjects]);
 
   const exportMaster = useCallback(async () => {
     const authToken = captureAuthenticatedSession();
@@ -2425,38 +2470,6 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, performWorkspaceAssetSync, publishWorkspaceAssetConflicts, setWorkspaceAssetStatus, workspaceAssets.conflict, workspaceSessionIsCurrent]);
 
-  const claimBrowserProjects = useCallback(async () => {
-    const authToken = captureAuthenticatedSession();
-    if (!authToken) return { imported: 0, rejected: 0, reason: 'stale-session' };
-    const claimedIds = readClaimedBrowserProjectIds();
-    const records = listProjectLibraryRecords().filter(record => !claimedIds.has(record.id));
-    let imported = 0;
-    let rejected = 0;
-    for (const record of records) {
-      const project = migrateProject(record.project);
-      if (!project) {
-        rejected += 1;
-        continue;
-      }
-      try {
-        await client.createProject({ title: record.name || project.name, project }, {
-          isCurrent: () => authenticatedSessionIsCurrent(authToken),
-        });
-        if (!authenticatedSessionIsCurrent(authToken)) return { imported, rejected, reason: 'stale-session' };
-        imported += 1;
-        claimedIds.add(record.id);
-      } catch (error) {
-        if (!authenticatedSessionIsCurrent(authToken)) return { imported, rejected, reason: 'stale-session' };
-        const normalized = handleLibraryError(error);
-        rejected += 1;
-        if (isAuthenticationError(normalized)) break;
-      }
-    }
-    writeClaimedBrowserProjectIds(claimedIds);
-    setBrowserClaimRevision(value => value + 1);
-    if (sessionRef.current.status === 'authenticated') await refreshProjects();
-    return { imported, rejected };
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, refreshProjects]);
 
   const resolveConflict = useCallback(async action => {
     const currentConflict = conflict;

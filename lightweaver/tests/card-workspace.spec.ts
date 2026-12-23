@@ -1483,7 +1483,6 @@ test('one Card rail destination owns the card and exposes ordinary section navig
 });
 
 test('Hardware loads the verified production project that matches the paired card in one action', async ({ page }) => {
-  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   const index = await page.request.get('/production/jobs/index.json').then(response => response.json());
   const entry = index.jobs.find((job: any) => job.jobId === 'bench-fixture-44');
   expect(entry).toBeTruthy();
@@ -1503,9 +1502,11 @@ test('Hardware loads the verified production project that matches the paired car
     ...cardStatus,
     piece: { id: job.project.id, name: job.project.restoreSnapshot.name },
   } }));
-  await page.evaluate(async () => {
-    const { createDefaultProject } = await import('/src/lib/projectModel.js');
-    const project = createDefaultProject();
+  // Seed before the first editor starts. Injecting a drawing into an already
+  // running blank editor races its autosave. Never seed again on reload.
+  await page.addInitScript(project => {
+    if (window !== window.top || sessionStorage.getItem('bench-draft-seeded')) return;
+    sessionStorage.setItem('bench-draft-seeded', '1');
     project.id = 'work-in-progress';
     project.name = 'Work in progress';
     project.layout.starterPending = false;
@@ -1521,11 +1522,15 @@ test('Hardware loads the verified production project that matches the paired car
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
       version: 1, id: 'lw-bench-fixture', firmwareVersion: '1.0.0', buildId: 'bench-build',
     }));
-  });
+  }, createDefaultProject());
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  const currentDraft = page.getByRole('button', { name: 'Continue Work in progress', exact: true });
+  await expect(currentDraft).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   // Installed controls stay connected while the browser draft differs.
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
   await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-lifecycle-state', 'project-mismatch');
+  await expect(currentDraft).toBeVisible();
 
   await page.getByRole('region', { name: 'Open a project that matches this card' })
     .getByRole('button', { name: /Open .*Workshop job bench-fixture-44 · version/ }).click();
