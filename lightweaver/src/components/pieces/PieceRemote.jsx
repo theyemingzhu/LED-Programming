@@ -34,10 +34,10 @@ import { GuidePointer } from './GuidePointer.jsx';
 import { GuideArt } from './guideArt.jsx';
 import { OwnerGuide } from './OwnerGuide.jsx';
 import { nowLineFromStatus } from '../../client/playingModel.js';
-import { EMPTY_OWNER_SET, changesLooks, differenceWords, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
+import { EMPTY_OWNER_SET, adoptCardPlaylist, changesLooks, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
 import { drawLook, drawPattern, glowShapes } from '../../lib/ownerDraw.js';
 import { ClientLoadError } from '../../client/clientProjectLoad.js';
-import { pieceSentence, playPlaylist, putLooks } from '../../lib/ownerPiece.js';
+import { heldPlaylist, pieceSentence, playPlaylist, putLooks } from '../../lib/ownerPiece.js';
 import { createStudioRouteStore, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
 import GlowTile from './GlowTile.jsx';
 import { LooksAdd, LooksEdit, LooksGrid, LooksHead } from './OwnerLooks.jsx';
@@ -327,18 +327,41 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     const ids = new Set(ownerLooks(project, value).map(look => look.id));
     return { ...value, playlists: value.playlists.map(item => ({ ...item, entries: item.entries.filter(entry => ids.has(entry.lookId)) })) };
   };
-  const put = (value, from = piece) => onPiece('checking', async () => {
-    const resumed = await putLooks({ piece: from, project, set: playable(value), onStep: step => { if (live.current) setPutting(step); } });
+  // A playlist changed on the card's own page is taken over before anything is written to the piece.
+  const takeOver = async () => {
+    const held = await heldPlaylist({ piece });
+    return held && live.current ? change(current => adoptCardPlaylist(current, held)) : change(current => current);
+  };
+  // Read on opening the piece, on opening its playlists and on coming back to this page.
+  const ready = owner.ready;
+  const [seen, setSeen] = useState(0);
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') setSeen(count => count + 1); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+  const takeOverRef = useRef(takeOver);
+  takeOverRef.current = takeOver;
+  const onPlaylists = tab === 'playlists';
+  useEffect(() => { if (reachable && ready && !puttingRef.current) void takeOverRef.current(); }, [reachable, ready, onPlaylists, seen]);
+  const put = (edit = current => current, from = piece) => onPiece('checking', async () => {
+    await takeOver();
+    const { resumed, sent } = await putLooks({ piece: from, project, set: playable(change(edit)), onStep: step => { if (live.current) setPutting(step); } });
     void library.reportArtwork(artwork.id, { installedRevision: readOnly.revision });
+    if (sent) change(current => noteSent(current, sent));
     if (!resumed && from.playing) throw new ClientLoadError('not-playing', 'Your looks are on the piece. Press Play once more to start it.');
   });
   const play = list => {
-    const next = change(current => ({ ...current, playing: list.id }));
+    const choose = current => ({ ...current, playing: list.id });
     const missingLook = mine && list.entries.some(entry => !piece.looks.some(look => look.id === entry.lookId));
-    if (missingLook) return put(next, { ...piece, playing: true });
-    return onPiece('playing', () => playPlaylist({ piece, playlist: playable(next).playlists.find(item => item.id === list.id) }));
+    if (missingLook) return put(choose, { ...piece, playing: true });
+    return onPiece('playing', async () => {
+      await takeOver();
+      const sent = await playPlaylist({ piece, playlist: playable(change(choose)).playlists.find(item => item.id === list.id) });
+      change(current => noteSent(current, sent));
+    });
   };
-  const arrived = () => { setEditing(false); void put(change(current => ({ ...resetLooks(project, current), playing: null }))); };
+  const arrived = () => { setEditing(false); void put(current => ({ ...resetLooks(project, current), playing: null })); };
   const busy = sending || Boolean(putting);
 
   const open = reachable && !intro && !helping;
@@ -490,7 +513,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         <div className="owner-put" role="status" data-testid="owner-put" data-busy={putting ? 'yes' : undefined}>
           <p>{putting ? STEP_WORDS[putting] || STEP_WORDS.checking : putNote || differenceWords(difference)}</p>
           {!putting && difference && !difference.same && (
-            <button type="button" className="btn primary" data-testid="owner-put-button" disabled={busy} onClick={() => void put(set)}>{putNote ? 'Try again' : `Put on ${artwork.name}`}</button>
+            <button type="button" className="btn primary" data-testid="owner-put-button" disabled={busy} onClick={() => void put()}>{putNote ? 'Try again' : `Put on ${artwork.name}`}</button>
           )}
         </div>
       )}

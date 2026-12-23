@@ -36,13 +36,14 @@ test('a playlist is sent against the list the card holds now, then played, with 
   let set = addCollectionLook(project, normalizeOwnerSet({}), 'deep-sea', 'Deep sea');
   set = newPlaylist(set, { lookIds: ['fire', 'deep-sea'] }).set;
   const link = session({ '/api/client-playlist': { ok: true, revision: 'r7' } });
-  await playPlaylist({ piece, playlist: set.playlists[0], connect: link.connect });
+  assert.deepEqual(await playPlaylist({ piece, playlist: set.playlists[0], connect: link.connect }), { id: set.playlists[0].id, revision: 'r7' });
   assert.deepEqual(link.calls, [
     ['connect', 'piece.local', 'lw-1'], ['get', '/api/client-playlist'],
     ['post', '/api/client-playlist', {
       enabled: true, fadeMs: 4000, expectedCardId: 'lw-1', expectedRevision: 'r7',
       entries: [{ patternId: 'fire', dwellSeconds: 300 }, { patternId: 'deep-sea', dwellSeconds: 300 }],
     }],
+    ['get', '/api/client-playlist'],
     ['post', '/api/control', { playlist: 'play' }],
   ]);
   const old = session({ '/api/client-playlist': new Error('404') });

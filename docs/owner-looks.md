@@ -8,8 +8,10 @@ and put them in playlists, without being able to change the piece itself.
 - **The website** (`#screen=piece`, `components/pieces/PieceRemote.jsx`) is the
   main surface. Tabs: Looks, Make, Playlists. The tab is part of the address
   (`tab=add|make|playlists`, `item=` for the open look or playlist).
-- **The card's own page** is the fallback: choose a look, brightness, on and off.
-  It shows whatever was put on the piece from the website. An iPhone browser
+- **The card's own page** is the fallback, with no internet: choose a look,
+  brightness, on and off. The next card update (`firmware-queue/`, id
+  `card-page-playlist`) adds the playlist: play, pause, next, the order, seconds
+  each, crossfade. It shows whatever was put on the piece from the website. An iPhone browser
   cannot reach a card from the website, so it is sent there.
 
 ## The owner set
@@ -23,6 +25,7 @@ edit of it (`lib/ownerSetShape.js`, `lib/ownerSet.js`):
 | `removed` | The maker's looks that were taken off; they can be put back |
 | `names`, `order` | New names and the order |
 | `playlists`, `playing` | Looks in an order, seconds each, blend time; the one last started |
+| `sent` | The playlist last put on the card, as it was then, and the card's `revision` of it |
 
 It has no field for strips, wiring, power or layout. An empty set is the piece as
 it arrived. A new version from the maker keeps the set.
@@ -32,6 +35,23 @@ It is kept per artwork at `GET/PUT /api/library/artworks/:id/owner-set`
 made from; a save on an older one gets `409 set_changed`, and the screen makes
 its edits again on top of the newer set. This browser keeps a copy, so a change
 made with no internet is sent later.
+
+## One playlist, two screens
+
+The card holds one playlist (`/api/client-playlist`). Both screens write that one,
+so the website has to notice a change made at the card. The card says how many
+times a person saved it since the last project write (`generation`, from the next
+card update). When the website opens the piece, and before it writes to it, it
+reads the list and compares the card's `revision` with `sent.revision`:
+
+- the same: nothing happened at the card;
+- different, and the website's copy is as it was when sent: that playlist changes;
+- different, and the website's copy changed too: the card's is added as
+  "From the piece". Neither is lost.
+
+A card without `generation` has no playlist screen of its own, so nothing is
+taken over. A project write empties the card's list; the website sends the
+owner's again right after it, playing or not.
 
 ## The collection
 

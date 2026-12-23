@@ -738,6 +738,7 @@ function patternsBody(state: CardSimulator['state']) {
   return {
     currentIndex: state.currentIndex,
     currentId: state.currentId,
+    ...((state as any).palettes ? { palettes: (state as any).palettes } : {}),
     ...(state.installedLooks ? {
       startupPatternId: state.installedStartupPatternId || '',
       playlist: {
@@ -1336,6 +1337,8 @@ export function createCardSimulator(
           .filter(entry => entry.patternId)
       : [];
     state.playlistEntries = nextEntries;
+    clientPlaylistRevision += 1;
+    clientPlaylistGeneration = 0;
     state.playlistFadeMs = Number.isFinite(Number(playlistPayload.fadeMs)) ? Number(playlistPayload.fadeMs) : 1500;
     state.playlistEnabled = playlistPayload.enabled === true && nextEntries.length > 0;
     // A fresh config write is a new thing to hold, not an instruction to
@@ -1380,6 +1383,8 @@ export function createCardSimulator(
   }
 
   let clientPlaylistRevision = 1;
+  // 0 until a person saves a playlist; a project write starts it at 0 again.
+  let clientPlaylistGeneration = 0;
   let activationGeneration = 0;
   function beginWiringTransaction() {
     state.wiringTransactionOpen = true;
@@ -1593,7 +1598,7 @@ export function createCardSimulator(
       // The phone player's playlist route (firmware LightweaverWeb.cpp, docs/client-playlist.md).
       case '/api/client-playlist': {
         const answer = () => ({
-          ok: true, cardId: state.cardId, revision: `list-${clientPlaylistRevision}`, enabled: state.playlistEnabled, fadeMs: state.playlistFadeMs,
+          ok: true, cardId: state.cardId, revision: `list-${clientPlaylistRevision}`, generation: clientPlaylistGeneration, enabled: state.playlistEnabled, fadeMs: state.playlistFadeMs,
           entries: state.playlistEntries.map(entry => ({ ...entry })),
         });
         if (method !== 'POST') return ok(answer());
@@ -1605,6 +1610,7 @@ export function createCardSimulator(
         if (entries.length > 16 || (sent.enabled && !entries.length)) return refuse('bad entry count', 400);
         if (entries.some(entry => !state.patterns.some(look => look.id === entry.patternId) || !(entry.dwellSeconds >= 1 && entry.dwellSeconds <= 3600))) return refuse('unknown look or time', 400);
         clientPlaylistRevision += 1;
+        clientPlaylistGeneration += 1;
         state.playlistEntries = entries.map(entry => ({ ...entry }));
         state.playlistFadeMs = Number(sent.fadeMs);
         state.playlistEnabled = sent.enabled === true;

@@ -25,7 +25,7 @@ export const OWNER_LIMITS = Object.freeze({
 export const DEFAULT_ENTRY_SECONDS = 300;
 export const DEFAULT_FADE_MS = 4000;
 export const EMPTY_OWNER_SET = Object.freeze({
-  version: OWNER_SET_VERSION, order: Object.freeze([]), removed: Object.freeze([]), names: Object.freeze({}), added: Object.freeze([]), playlists: Object.freeze([]), playing: null,
+  version: OWNER_SET_VERSION, order: Object.freeze([]), removed: Object.freeze([]), names: Object.freeze({}), added: Object.freeze([]), playlists: Object.freeze([]), playing: null, sent: null,
 });
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,95}$/i;
@@ -39,6 +39,17 @@ const between = (value, low, high, fallback) => {
   const number = Number(value);
   return Number.isFinite(number) && value !== null && value !== '' ? Math.round(Math.min(high, Math.max(low, number))) : fallback;
 };
+
+const cleanEntries = value => list(value).filter(entry => isId(entry?.lookId)).slice(0, OWNER_LIMITS.entries)
+  .map(entry => ({ lookId: entry.lookId, seconds: between(entry.seconds, 1, OWNER_LIMITS.seconds, DEFAULT_ENTRY_SECONDS) }));
+const cleanFade = value => between(value, 0, OWNER_LIMITS.fadeMs, DEFAULT_FADE_MS);
+
+// The playlist last put on the piece, as it was then, and the card's name for it
+// (its revision). It tells a change made at the piece from one made here.
+function cleanSent(raw) {
+  if (!raw || !isId(raw.id) || typeof raw.revision !== 'string' || !/^[\w-]{1,80}$/.test(raw.revision)) return null;
+  return { id: raw.id, revision: raw.revision, fadeMs: cleanFade(raw.fadeMs), entries: cleanEntries(raw.entries) };
+}
 
 /** The set in its one form. Anything it does not know is dropped; it never throws. */
 export function normalizeOwnerSet(raw) {
@@ -70,9 +81,8 @@ export function normalizeOwnerSet(raw) {
     if (!name || !isId(item.id) || playlists.some(other => other.id === item.id)) continue;
     playlists.push({
       id: item.id, name,
-      fadeMs: between(item.fadeMs, 0, OWNER_LIMITS.fadeMs, DEFAULT_FADE_MS),
-      entries: list(item.entries).filter(entry => isId(entry?.lookId)).slice(0, OWNER_LIMITS.entries)
-        .map(entry => ({ lookId: entry.lookId, seconds: between(entry.seconds, 1, OWNER_LIMITS.seconds, DEFAULT_ENTRY_SECONDS) })),
+      fadeMs: cleanFade(item.fadeMs),
+      entries: cleanEntries(item.entries),
     });
   }
   return {
@@ -81,5 +91,6 @@ export function normalizeOwnerSet(raw) {
     removed: unique(list(source.removed).filter(isId)).slice(0, OWNER_LIMITS.looks),
     names, added, playlists,
     playing: playlists.some(item => item.id === source.playing) ? source.playing : null,
+    sent: cleanSent(source.sent),
   };
 }
