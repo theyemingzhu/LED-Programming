@@ -10,8 +10,8 @@ const RINGS = [
   { tier: 3, at: 1.03, count: 48, tall: 0.02, wide: 0.009, small: true },
 ];
 
-// Colours are light on the piece, not interface colours.
-const LINE = 'rgb(176 160 134)', WIRE = 'rgb(132 146 104 / 0.8)', HOT = [255, 176, 96], LAMP = [255, 236, 200];
+// Colours are light on the piece, not interface colours: red, green, blue 0..255.
+const LINE = [176, 160, 134], WIRE = [132, 146, 104, 0.8], HOT = [255, 176, 96], LAMP = [255, 236, 200];
 
 /** The point on a hexagon `far` from the middle, `turn` of the way round from the top. */
 export function onHexagon(far, turn) {
@@ -26,11 +26,13 @@ export const HOLES = RINGS.flatMap(ring => Array.from({ length: ring.count }, (_
   return { ...ring, turn, order: (ring.tier + turn) / 4, spot: onHexagon(ring.at, turn) };
 })).sort((a, b) => a.order - b.order);
 
-function glow(side, [r, g, b], core) {
+const ink = ([r, g, b, alpha = 1]) => `rgb(${r} ${g} ${b} / ${alpha})`;
+
+function glow(side, color, core) {
   const canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
   canvas.width = side; canvas.height = side;
   const fade = pen.createRadialGradient(side / 2, side / 2, 0, side / 2, side / 2, side / 2);
-  for (const [at, alpha] of [[0, 1], [core, 0.95], [core + 0.1, 0.42], [0.6, 0.1], [1, 0]]) fade.addColorStop(at, `rgb(${r} ${g} ${b} / ${alpha})`);
+  for (const [at, alpha] of [[0, 1], [core, 0.95], [core + 0.1, 0.42], [0.6, 0.1], [1, 0]]) fade.addColorStop(at, ink([...color, alpha]));
   pen.fillStyle = fade;
   pen.fillRect(0, 0, side, side);
   return canvas;
@@ -59,7 +61,7 @@ export function startDrawing(layer, reach) {
 
   function cut(from, to) {
     const { pen } = lines;
-    pen.strokeStyle = LINE;
+    pen.strokeStyle = ink(LINE);
     pen.lineWidth = 2.2 / unit;
     pen.beginPath();
     tiers(from, to, (edge, tier, a, b) => { stretch(pen, edge, a, b); if (tier === 0) stretch(pen, 0.17, a, b); });
@@ -77,7 +79,7 @@ export function startDrawing(layer, reach) {
 
   function light(from, to) {
     const { pen } = lights;
-    pen.strokeStyle = WIRE;
+    pen.strokeStyle = ink(WIRE);
     pen.lineWidth = 2.2 / unit;
     pen.beginPath();
     tiers(from, to, (_, tier, a, b) => stretch(pen, RINGS[tier].at, a, b));

@@ -11,7 +11,7 @@
 .front-layer { position: absolute; top: calc(var(--front-layer) / -2); left: calc(var(--front-layer) / -2); width: var(--front-layer); height: var(--front-layer); will-change: transform, opacity; }
 .front-layer.is-lit { overflow: hidden; isolation: isolate; }
 .front-layer.is-lit canvas { display: block; width: 100%; }
-.front-layer.is-wood { inset: 0; height: 100%; mix-blend-mode: multiply; will-change: auto; }
+.front-layer.is-wood { inset: 0; mix-blend-mode: multiply; will-change: auto; }
 .front-top, .front-stage, .front-ways { position: relative; z-index: 1; }
 .front-top {
   position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between;
