@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { formatClock, formatFade, reorderTarget } from '../../../lib/timelineLayout.js';
-import { momentGradient, momentName } from './timelineColours.js';
+import { momentName, momentTint } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
+import { MomentPicture } from './MomentPicture.jsx';
+
+const STILL_SECONDS = 4;
 
 // The Moments as a list, for narrow screens: a swatch chip, name, length and
 // fade, a handle to drag the row to a new place, a tap to select.
-export function MomentList({ moments, arrangements, selectedId, onSelect, onMenu, actions }) {
+export function MomentList({ moments, arrangements, selectedId, onSelect, onMenu, actions, piece = null }) {
   const [hint, setHint] = useState(null); // { id, to }
   const startDrag = (event, moment, index) => {
     event.stopPropagation();
@@ -43,7 +46,9 @@ export function MomentList({ moments, arrangements, selectedId, onSelect, onMenu
                  } else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); actions.remove(moment.id); }
                }}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}>
-            <span className="tl-chip" style={{ background: momentGradient(moment, arrangements) }} aria-hidden="true"/>
+            <span className="tl-chip" style={{ background: momentTint(moment, arrangements) }} aria-hidden="true">
+              {moment.type === 'comp' && Boolean(piece?.strips?.length) && <MomentPicture moment={moment} arrangements={arrangements} piece={piece} seconds={STILL_SECONDS}/>}
+            </span>
             <span className="tl-list-name">{name}</span>
             <span className="tl-list-len">{formatClock(moment.lengthMs)}</span>
             <span className="tl-list-fade">{moment.fadeKind === 'cut' ? 'Cut' : `Fade ${formatFade(moment.fadeMs)} s`}</span>

@@ -167,7 +167,7 @@ export function LayerRows({ moments, selectedId, interactive, pxPerSecond, arran
                   {change && fadePx > 1 && previous && (
                     <span className="tl-wedge" aria-hidden="true" data-kind={change.kind || 'blend'} data-dir={change.kind === 'wipe' ? change.dir : undefined} style={{ width: Math.min(fadePx, width), background: swatchTint(arrangements, previous.swatchId) || undefined }}/>
                   )}
-                  <span className="tl-clip-label">{!change && <LinkGlyph/>}{stop.swatchId && <PaletteChip arrangements={arrangements} swatchId={stop.swatchId}/>}{label}</span>
+                  <span className="tl-clip-label">{stop.swatchId && <PaletteChip arrangements={arrangements} swatchId={stop.swatchId}/>}{label}{!change && <LinkGlyph/>}</span>
                   {change && <span className="tl-grip tl-grip-start" data-testid={`timeline-change-move-${change.id}`} title={`Drag to move. At ${formatFade(change.atMs)} s`} onPointerDown={event => startMove(event, change)}/>}
                   {change && <span className="tl-grip tl-grip-fade" data-testid={`timeline-change-fade-${change.id}`} title={`Fade ${formatFade(change.fadeMs)} s. Drag to change.`}
                                    style={{ left: Math.max(0, Math.min(fadePx, width - 6)) }} onPointerDown={event => startFade(event, change)}/>}

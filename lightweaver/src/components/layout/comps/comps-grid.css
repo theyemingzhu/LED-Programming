@@ -8,25 +8,28 @@
 .cg-gutter .cg-title { color: var(--text-hi); padding: 0; }
 .cg-gutter .tl-disclose svg { transform: rotate(-90deg); }
 .cg-gutter .tl-disclose.is-open svg { transform: none; }
-.cg-all-btn { position: absolute; top: calc((var(--comp-bar-h) - var(--space-1) * 5.5) / 2); right: var(--space-2); z-index: 4; }
+.cg-all-btn { position: absolute; top: calc((var(--comp-bar-h) - var(--tl-btn)) / 2); right: var(--space-2); z-index: 14; }
 
 /* A chip: a spine of one stripe per layer, then the name. */
-.cg-chip-box { position: sticky; top: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-1); height: var(--comp-chip-h); min-width: 0; padding: 0 var(--space-1);
-  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: color-mix(in oklch, var(--text-hi) 85%, transparent); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
-.cg-chip-box:hover, .cg-chip-box.is-auditioning { border-color: var(--accent-line); }
+.cg-chip-box { position: sticky; top: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); height: var(--comp-chip-h); min-width: 0; padding: 0 var(--space-2) 0 var(--space-1);
+  border: 1px solid transparent; border-radius: var(--r-lg); background: var(--bg-elev-2); color: var(--text-mid); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cg-chip-box:hover, .cg-chip-box.is-auditioning { border-color: var(--accent-line); color: var(--text-hi); }
 .cg-chip-box:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 .cg-chip-box.is-playing { border: var(--comp-amber-line) solid var(--live); color: var(--text-hi); font-weight: 600; }
 .cg-chip-box.is-dragging { opacity: 0.6; border-style: dashed; }
-.cg-chip-box.is-used::after { content: ''; position: absolute; left: var(--space-1); right: var(--space-1); bottom: 0; height: var(--comp-used-line); border-radius: 1px; background: var(--live); }
-.cg-spine { flex: none; align-self: stretch; display: flex; flex-direction: column; gap: 0; width: var(--comp-spine-w); margin: 1px 0; overflow: hidden; border-radius: 1px; }
+/* On the Timeline: the clips mark, quiet. Amber is kept for the comp that is playing. */
+.cg-used { flex: none; display: grid; color: var(--text-faint); }
+[data-fit="tiny"] .cg-chip-box:not(.is-playing) .cg-used { display: none; }
+.cg-spine { flex: none; align-self: stretch; display: flex; flex-direction: column; gap: 0; width: var(--comp-spine-w); margin: var(--space-1) 0; overflow: hidden; border-radius: var(--r-sm); }
 .cg-spine i { flex: 1 1 0; min-height: var(--comp-stripe-min); background: var(--bg-elev-2); }
 .cg-spine i.is-quiet { background: var(--border-soft); }
 .cg-chip-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-fit="tiny"] .cg-chip-box:not(.is-playing) .cg-chip-name { display: none; }
 .cg-live-dot { flex: none; width: var(--rec-dot); height: var(--rec-dot); border-radius: 50%; background: var(--live); }
 .cg-chip-box .lyr-name-field { flex: 1; width: 100%; min-width: 0; }
-.cg-add { height: var(--comp-chip-h); border: 1px dashed var(--border); border-radius: var(--r-md); background: transparent; color: var(--text-lo); font: inherit; font-size: var(--text-body); padding: 0; cursor: pointer; }
-.cg-add:hover { border-color: var(--accent-line); color: var(--text-hi); }
+.cg-add { height: var(--comp-chip-h); display: grid; place-items: center; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); padding: 0; cursor: pointer; }
+.cg-add svg { stroke-width: 1.5; }
+.cg-add:hover { background: color-mix(in oklch, var(--text-hi) 12%, transparent); color: var(--text-hi); }
 .cg-add:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
 /* The sheet: layers down in the Timeline's gutter, comps across under their chips. */

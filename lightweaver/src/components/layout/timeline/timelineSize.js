@@ -5,7 +5,7 @@ import { quietMs } from '../../../lib/quietMotion.js';
 // once dragged it is exactly `height`.
 const FIT_KEY = 'lw_timeline_height'; // the earlier setting: a limit, not a height
 const SIZE_KEY = 'lw_timeline_size_v1';
-export const DEFAULT_FIT_MAX = 280;
+export const DEFAULT_FIT_MAX = 284;
 export const MIN_HEIGHT = 120;
 // Dragged lower than this it shuts.
 export const SHUT_BELOW = 80;

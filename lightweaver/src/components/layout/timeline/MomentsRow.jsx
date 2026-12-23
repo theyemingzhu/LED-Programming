@@ -13,9 +13,9 @@ import { MomentPicture } from './MomentPicture.jsx';
 // Rough width of one character of a Moment's name, and the space the clip keeps
 // for its edges and the actions button, used to show words only when they fit.
 const CHAR_PX = 7;
-const WORD_ROOM_PX = 36;
+const WORD_ROOM_PX = 28;
 // The picture of the piece in a clip, and the narrowest clip that has room for it.
-const PICTURE_PX = 40;
+const PICTURE_PX = 44;
 const PICTURE_MIN_CLIP_PX = 76;
 
 // A comp Moment's fill: one calm colour. What each layer plays is named in the layer rows below.
@@ -24,6 +24,11 @@ function Fill({ moment, arrangements }) {
   return <span className="tl-moment-fill" aria-hidden="true" style={{ background: momentTint(moment, arrangements) }}/>;
 }
 const woven = moment => moment.type === 'comp' && moment.layers.length > 0;
+
+// A short fade or a cut still keeps this much of the clip's start for its mark.
+const JOIN_ROOM_PX = 22;
+// From this width a blend shows its diagonal beside the mark.
+const LONG_FADE_PX = 48;
 
 // The time into its pattern that a still picture shows.
 const STILL_SECONDS = 4;
@@ -40,7 +45,7 @@ function Join({ moment, rect, previous, seam, name, arrangements, pxPerSecond, s
   const behind = woven(previous);
   return (
     <div className={`tl-join${selected ? ' is-selected' : ''}`} data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined}
-         data-seam={seam ? 'true' : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ left: rect.x, width: fadePx }}>
+         data-long={fadePx >= LONG_FADE_PX ? 'true' : undefined} data-seam={seam ? 'true' : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ left: rect.x, width: fadePx }}>
       {fadePx > 1 && (
         <span className="tl-join-band" aria-hidden="true" data-no-drag style={{ background: behind ? undefined : momentTint(previous, arrangements) }}
               onPointerDown={event => event.stopPropagation()} onClick={open}>
@@ -51,7 +56,7 @@ function Join({ moment, rect, previous, seam, name, arrangements, pxPerSecond, s
       <button type="button" className="tl-join-mark" data-no-drag tabIndex={-1} data-testid={`timeline-join-${moment.id}`} title={title}
               aria-label={`${seam ? 'Loop join' : 'Join'} into ${name}: ${title}`} aria-haspopup="menu" aria-expanded={selected || undefined}
               onPointerDown={event => event.stopPropagation()} onClick={open}>
-        <JoinIcon kind={seam ? 'loop' : moment.fadeKind} dir={moment.fadeDir} size={10}/>
+        <JoinIcon kind={seam ? 'loop' : moment.fadeKind} dir={moment.fadeDir} size={12}/>
       </button>
       <span className="tl-grip tl-join-grip" data-no-drag role="slider" aria-label={`Fade into ${name}`} aria-valuemin={0} aria-valuemax={60}
             aria-valuenow={Math.round(moment.fadeMs / 100) / 10} tabIndex={-1} data-testid={`timeline-fade-${moment.id}`}
@@ -184,7 +189,8 @@ export function MomentsRow({
         // Words show only when they fit whole (no "Risin..."): room for the name,
         // then for the time beside it. The clip alone, its colours, says the rest.
         const joined = index > 0 || (end === 'repeat' && display.length > 1);
-        const joinPx = joined ? Math.min(timeToX(moment.fadeKind === 'cut' ? 0 : moment.fadeMs, pxPerSecond), rect.w / 2) : 0;
+        const fadeW = joined ? Math.min(timeToX(moment.fadeKind === 'cut' ? 0 : moment.fadeMs, pxPerSecond), rect.w / 2) : 0;
+        const joinPx = joined ? Math.max(JOIN_ROOM_PX, fadeW) : 0; // the join's mark always has its own place
         const pictured = woven(moment) && Boolean(piece?.strips?.length) && rect.w - joinPx >= PICTURE_MIN_CLIP_PX;
         const now = moment.id === nowId;
         const room = rect.w - joinPx - WORD_ROOM_PX - (pictured ? PICTURE_PX : 0);
