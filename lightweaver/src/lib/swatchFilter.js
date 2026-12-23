@@ -57,8 +57,8 @@ export const FILTER_GROUPS = Object.freeze([
 const paceChip = feel => (feel === 'very slow' ? 'calm' : feel);
 
 /** { family, pace, motion, sound } for { patternId, palette, speed, reacts }; null where unknown. */
-export function swatchFacets({ patternId, palette, speed = 1, reacts = false } = {}) {
-  const colours = patternId ? shownColours({ patternId, palette }) : palette || [];
+export function swatchFacets({ patternId, palette, look = null, speed = 1, reacts = false } = {}) {
+  const colours = patternId ? shownColours({ patternId, palette, look }) : palette || [];
   const pace = paceOf(patternId, speed);
   return {
     family: colours.length ? swatchFamily(colours) : null,
