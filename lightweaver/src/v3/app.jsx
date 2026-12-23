@@ -3993,6 +3993,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
             setUpdatePromptDismissed({ cardId: summaryCardId, build: firmwareStatus.releaseBuildNumber });
           },
           onManageCards: __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' ? manageCardsFromCardControl : undefined,
+          projectSwitch: !customerHome && !inviteGate && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+            ? { onOpenItem: openHomeItem, onOpenHome: openHome, onOpenFile }
+            : null,
         }}
         footerSurface={chipSurface}
         connectionOnly={saveInTopBar}

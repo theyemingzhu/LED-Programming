@@ -5,7 +5,7 @@ import { HomeMenu } from './HomeItemMenu.jsx';
 
 const SOURCE_LABEL = { online: 'Online', device: 'This browser', file: 'File' };
 
-function SwitcherMenu({ anchorRef, onClose, onOpenItem, onOpenHome, onOpenFile }) {
+export function SwitcherMenu({ anchorRef, onClose, onOpenItem, onOpenHome, onOpenFile }) {
   const { items } = useHomeItems();
   const recent = recentHomeItems(items, 5);
   const entries = [

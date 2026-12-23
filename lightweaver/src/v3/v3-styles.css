@@ -1089,7 +1089,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .card-summary .cs-message { color: var(--text-mid); }
 .card-summary .cs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .card-summary .cs-actions .btn { min-height: 32px; }
-.card-summary .cs-foot { padding-top: 8px; border-top: 1px solid var(--border-hair); }
+.card-summary .cs-foot { display: flex; gap: 16px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border-hair); }
 .card-summary .cs-link {
   background: transparent; border: 0; padding: 4px 0; font: inherit; font-size: 12px;
   color: var(--text-mid); text-decoration: underline; cursor: pointer;
