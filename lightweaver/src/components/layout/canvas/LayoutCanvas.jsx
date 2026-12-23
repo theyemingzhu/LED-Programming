@@ -35,7 +35,7 @@ import { stripsBoundsCentre } from '../../../lib/mirrorPartners.js';
 import { symmetryEchoes } from '../../../lib/symmetryTurns.js';
 import { requestSymmetryReveal, setSymmetryFocus, useMirrorEchoFocus, usePlacedLookPreview, useSymmetryFocus } from './mirrorEcho.js';
 import { placedLookFrame } from '../../../lib/placedLook.js';
-import { PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
+import { OverlayPickArea, PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
 import { createOverlayTrails, mixOverlays, normalizeOverlay } from '../../../lib/overlays.js';
 import { useOverlayCanvas } from './useOverlayCanvas.js';
 import { LIVE_TAKE_ID, ledBounds, takePicture } from '../../../lib/paintTake.js';
@@ -932,6 +932,12 @@ export function LayoutCanvas({
             {overlayActive && !wallView && overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take').map(overlay => (
               <PlacedLookPicture key={overlay.id} look={overlay.picture} time={placedTime * (overlay.effects?.slow ?? 1)}/>
             ))}
+            {overlayActive && !wallView && !isEditingGesture && [...overlayCanvas.showing].reverse()
+              .filter(overlay => overlay.picture.mode !== 'take' && !overlay.locked)
+              .map(overlay => (
+                <OverlayPickArea key={`pick-${overlay.id}`} overlay={overlay} svgRef={svgRef} spaceRef={spaceRef}
+                                 onPick={overlayCanvas.onPick} onMove={overlayCanvas.onMoveOverlay}/>
+              ))}
 
             {/* ── Light visualization ── */}
             {effectiveShowLight && !litActive && !directedGlow && !wallView && (

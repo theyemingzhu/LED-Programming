@@ -3,7 +3,7 @@ import { activeGrouping } from '../../../lib/groupings.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { overlaysOf, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
-import { overlayHistoryStep, selectedOverlayIn, useSelectedOverlay } from '../layers/overlayStore.js';
+import { overlayHistoryStep, selectOverlay, selectedOverlayIn, useSelectedOverlay } from '../layers/overlayStore.js';
 
 // What the Layout canvas needs to draw the open arrangement's overlays: the
 // ones showing (top first), the one selected (its frame is shown for dragging
@@ -26,6 +26,12 @@ export function useOverlayCanvas({ strips, enabled }) {
     if (!groupingId || !selectedId) return;
     update(current => setOverlayLocked(current, groupingId, selectedId, locked), { history: overlayHistoryStep(selectedId) });
   }, [update, groupingId, selectedId]);
+  // Pressing an overlay's picture on the canvas selects it; dragging moves that overlay.
+  const onPick = useCallback(overlayId => { if (groupingId) selectOverlay(groupingId, overlayId); }, [groupingId]);
+  const onMoveOverlay = useCallback((overlayId, picture) => {
+    if (!groupingId) return;
+    update(current => updateOverlay(current, groupingId, overlayId, { picture }), { history: overlayHistoryStep(overlayId) });
+  }, [update, groupingId]);
   const active = Boolean(enabled) && (showing.length > 0 || Boolean(selected));
-  return { active, showing, selected, onFrameChange, onLockChange, grouping };
+  return { active, showing, selected, onFrameChange, onLockChange, onPick, onMoveOverlay, grouping };
 }
