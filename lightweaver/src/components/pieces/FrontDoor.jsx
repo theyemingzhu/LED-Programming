@@ -30,7 +30,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
   const ready = Boolean(methods?.enabled) && (methods.google || methods.email);
   const requestingAccess = googleOutcome === 'not-approved' || googleOutcome === 'worker-pending';
 
-  const page = useRef(null), canvas = useRef(null), piece = useRef(null), counter = useRef(null), signIn = useRef(null);
+  const page = useRef(null), stage = useRef(null), piece = useRef(null), counter = useRef(null), signIn = useRef(null);
   const [drawn, setDrawn] = useState(true);
   const [held, setHeld] = useState(prefersStill);
   const [ring, setRing] = useState(-1);
@@ -52,7 +52,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
 
   useEffect(() => {
     const running = startLitPiece({
-      canvas: canvas.current,
+      stage: stage.current,
       scroller: page.current,
       sections: () => [...page.current.querySelectorAll('[data-stage]')],
       still: prefersStill(),
@@ -80,7 +80,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
   return (
     <main ref={page} className={`screen front-door${drawn ? '' : ' is-picture'}`} data-testid="front-door" aria-label="Lightweaver">
       <div className="front-page">
-      <canvas ref={canvas} className="front-piece" aria-hidden="true" />
+      <div ref={stage} className="front-piece" aria-hidden="true" />
       <header className="front-top">
         <b>Lightweaver</b>
         <button type="button" className="btn" onClick={() => goTo(signIn)}>Sign in</button>
