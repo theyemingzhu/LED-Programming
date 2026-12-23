@@ -41,6 +41,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   const [notice, setNotice] = useState(() => GOOGLE_NOTICES[googleOutcome] || '');
   // A Google outcome is the first thing the owner needs to read on return.
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
+  const workerRequest = variant === 'inline' && origin === 'projects' && !saveProjectId
+    && (Boolean(googleNotice && offer) || requestResult?.ok);
   const codeField = useRef(null);
   const emailField = useRef(null);
   const active = useRef(false);
@@ -184,7 +186,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   return (
     <section className={inDialog ? 'studio-sign-in studio-sign-in-dialog' : 'cloud-library-guidance studio-sign-in'}
       aria-label={inDialog ? 'Sign-in options' : undefined} aria-labelledby={inDialog ? undefined : `${baseId}-title`}>
-      {!inDialog && <strong id={`${baseId}-title`}>{variant === 'another' ? 'Sign in to another account'
+      {!inDialog && <strong id={`${baseId}-title`}>{workerRequest ? 'Worker access'
+        : variant === 'another' ? 'Sign in to another account'
         : saveProjectId ? 'Sign in to save online' : 'Sign in to open your projects on any computer'}</strong>}
       {variant === 'another' && <p>Only on a trusted browser. Anyone using this browser profile can switch between your accounts and see local drafts.</p>}
       {googleNotice && offer ? (
@@ -201,14 +204,18 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
         </>
       )}
       {requestResult && (requestResult.ok
-        ? <p ref={requestMessage} role="status">{requestResult.pending ? 'Waiting for Owner approval.' : 'Request sent.'} Once the Owner approves, sign in with Google again.</p>
+        ? <p ref={requestMessage} role="status">
+            {requestResult.pending ? 'Waiting for Owner approval.' : 'Request sent.'}
+            {workerRequest && ' You can draw and save in this browser while you wait.'}
+            {' '}Once the Owner approves, sign in with Google again.
+          </p>
         : <p ref={requestMessage} className="cloud-account-error" role="alert">{requestResult.reason === 'expired'
           ? 'Continue with Google to verify your email again.'
           : requestResult.reason === 'rate-limited' ? 'Too many requests. Try again later or check with the Studio owner.'
             : 'Couldn’t confirm your request. Check with the Studio owner before trying again.'}</p>
       )}
       {methods.google && !recipient && (
-        <button type="button" className={welcome ? 'btn studio-sign-in-google' : 'btn primary studio-sign-in-google'} disabled={busy} onClick={startGoogle}>
+        <button type="button" className={welcome || workerRequest ? 'btn studio-sign-in-google' : 'btn primary studio-sign-in-google'} disabled={busy} onClick={startGoogle}>
           <GoogleMark />Continue with Google
         </button>
       )}
@@ -249,7 +256,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
         </form>
       )}
       {notice && !googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
-      {variant === 'inline' && !recipient && <p>This computer stays signed in while you use it.</p>}
+      {variant === 'inline' && !recipient && !workerRequest && <p>This computer stays signed in while you use it.</p>}
     </section>
   );
 }

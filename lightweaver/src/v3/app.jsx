@@ -1306,11 +1306,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // there; one begun from the top bar just lands back on the same screen.
   const [googleFrom] = useState(() => googleOutcome ? studioGoogleSignInFrom() : 'studio');
   const googleFromAccount = googleFrom === 'account' || googleFrom === 'personal';
+  const workerInLibrary = googleFrom === 'projects' && (googleOutcome === 'not-approved' || googleOutcome === 'worker-pending');
   const googleReturnsHere = Boolean(googleOutcome && !googleSaveProjectId && !readPendingShareToken());
-  // A visitor returning from Google with a share link is taken to their copy, not the Projects panel.
-  // The centred sign-in window. A Google return that did not sign in reopens
-  // it with the reason, so the next try is one press away.
-  const [signIn, setSignIn] = useState(() => googleReturnsHere && !googleFromAccount && googleOutcome !== 'success'
+  // Projects already has the sign-in form. A second form in a dialog kept
+  // offering the same worker request underneath its own confirmation.
+  const [signIn, setSignIn] = useState(() => googleReturnsHere && !googleFromAccount && !workerInLibrary && googleOutcome !== 'success'
     ? { from: googleFrom, outcome: googleOutcome } : null);
   useEffect(() => {
     if (!googleOutcome || !studioGoogleSignInOutcome()) return;
@@ -3230,12 +3230,13 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const requestedHomePage = homePageFromHash(routeHash);
   const homePage = customerHome && requestedHomePage !== 'account' ? '' : requestedHomePage;
   const personalAccount = customerHome && homePage === 'account' && !signIn;
-  const shownAccountOutcome = useRef(false);
+  const shownHomeOutcome = useRef(false);
   useEffect(() => {
-    if (!googleOutcome || !googleFromAccount || googleOutcome === 'success') return;
-    if (homePage === 'account' && cloudLibrary.session.status !== 'loading') shownAccountOutcome.current = true;
-    else if (shownAccountOutcome.current) setGoogleOutcome(null);
-  }, [cloudLibrary.session.status, googleFromAccount, googleOutcome, homePage]);
+    if (!googleOutcome || googleOutcome === 'success' || (!googleFromAccount && !workerInLibrary)) return;
+    const destination = googleFromAccount ? 'account' : 'online';
+    if (homePage === destination && cloudLibrary.session.status !== 'loading') shownHomeOutcome.current = true;
+    else if (shownHomeOutcome.current) setGoogleOutcome(null);
+  }, [cloudLibrary.session.status, googleFromAccount, googleOutcome, homePage, workerInLibrary]);
   const homePushedRef = useRef(false);
   const [openingSavedWork, setOpeningSavedWork] = useState(false);
   useEffect(() => {

@@ -371,9 +371,11 @@ export function HomeScreen({
     ref: rootRef, role: 'dialog', 'aria-modal': true, 'aria-label': 'Projects',
     'data-testid': 'projects-panel', 'data-page': page, style: top === null ? undefined : { top }, onKeyDown,
   };
+  const workerLayout = page === 'online' && backLabel === 'Layout'
+    && (googleOutcome === 'not-approved' || googleOutcome === 'worker-pending');
   const back = (
-    <button ref={backRef} type="button" className="home-back" aria-label="Close Projects" onClick={onClose}>
-      <span aria-hidden="true">‹</span> Back to {backLabel}
+    <button ref={backRef} type="button" className="home-back" aria-label={workerLayout ? 'Work in Layout' : 'Close Projects'} onClick={onClose}>
+      <span aria-hidden="true">‹</span> {workerLayout ? 'Work in Layout' : `Back to ${backLabel}`}
     </button>
   );
   const openFile = (

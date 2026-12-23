@@ -162,8 +162,9 @@ test('a Google account that is not set up for Studio is named, and the draft sta
   await page.getByTestId('topbar-brand').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
-  const signIn = page.getByRole('dialog', { name: 'Sign in' });
+  const signIn = page.getByTestId('project-library-panel');
   await expect(signIn.getByRole('alert')).toContainText('isn’t set up for this Studio');
+  await expect(page.getByRole('dialog', { name: 'Sign in' })).toHaveCount(0);
   await expect(signIn.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   await expect(page.getByTestId('project-name-edit')).toHaveText('Wrong account draft');
@@ -462,6 +463,37 @@ test.describe('worker access', () => {
     await panel.getByText('Manage accounts', { exact: true }).click();
     return panel;
   }
+
+  test('a worker link offers one request and one press to keep drawing while approval is pending', async ({ page }) => {
+    await installSignInFixture(page, { wrongAccount: true });
+    await page.setViewportSize({ width: 320, height: 650 });
+    const calls: string[] = [];
+    await page.route('**/api/account/request-access', route => {
+      calls.push(route.request().method());
+      return json(route, route.request().method() === 'GET' ? offer : { requested: true });
+    });
+    await page.goto('/#screen=layout&home=online');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    const projects = page.getByRole('dialog', { name: 'Projects' });
+    const request = projects.getByRole('button', { name: 'Request worker access' });
+    await expect(request).toBeInViewport();
+    await expect(projects.getByText('Worker access', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Sign in' })).toHaveCount(0);
+    await request.click();
+    await expect(projects.getByRole('status').filter({ hasText: 'Request sent' })).toContainText('save in this browser');
+    await page.screenshot({ path: test.info().outputPath('worker-draw-while-waiting.png') });
+    await expect(projects.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+    await expect(request).toHaveCount(0);
+    const work = projects.getByRole('button', { name: 'Work in Layout' });
+    await expect(work).toBeInViewport();
+    await work.click();
+    await expect(page.getByTestId('layout-primitive-picker')).toBeVisible();
+    await page.getByTestId('topbar-brand').click();
+    await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+    await expect(projects.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(request).toHaveCount(0);
+    expect(calls).toEqual(['GET', 'POST']);
+  });
 
   test('a Google return offers a deliberate request, never an automatic application', async ({ page }) => {
     await installSignInFixture(page, { wrongAccount: true });
