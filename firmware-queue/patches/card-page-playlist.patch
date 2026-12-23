@@ -168,18 +168,19 @@ index 0000000..bd20709
 +    plNode('div',{className:'pl-box'},plNode('div',{className:'pl-fade'},'Crossfade',fadeWord),fade)].filter(Boolean))};
 +)LWPL";
 diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
-index a537db5..962fedf 100644
+index a537db5..1a2b617 100644
 --- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
 +++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
-@@ -33,6 +33,7 @@
+@@ -33,6 +33,8 @@
  #include "LightweaverHttpBoundedWrite.h"
  #include "LightweaverNativeArmPolicy.h"
  #include "LightweaverClientPolicy.h"
++#include "LightweaverPatterns.h"
 +#include "LightweaverVisitorPlaylist.h"
  #include <WiFi.h>
  #include <ESPmDNS.h>
  #include <DNSServer.h>
-@@ -939,7 +940,9 @@ void handleRoot() {
+@@ -939,7 +941,9 @@ void handleRoot() {
              // While streaming, pattern tiles look disabled — they're not
              // controlling anything until the external source stops.
              ".grid.streaming .tile{pointer-events:none;opacity:0.35;filter:grayscale(0.8)}"
@@ -190,7 +191,7 @@ index a537db5..962fedf 100644
              "<div class='head'>"
                "<span class='title'>Lightweaver</span>");
    if (cfg.pieceName.length() > 0 && cfg.pieceName != "Lightweaver") {
-@@ -999,24 +1002,25 @@ void handleRoot() {
+@@ -999,24 +1003,25 @@ void handleRoot() {
                  "<button class='pill' data-lo='0' data-hi='255' id='pal-rainbow' style='background:linear-gradient(90deg,#e74c3c,#f39c12,#27ae60,#3498db,#9b59b6)'>Rainbow</button>"
                "</div>"
              "</div>"
@@ -221,7 +222,7 @@ index a537db5..962fedf 100644
                "<div class='lights-row'>"
                  "<span class='lights-name'>Lights</span>"
                  "<button class='switch' id='off-btn' type='button' role='switch' aria-checked='true' disabled>"
-@@ -1130,7 +1134,8 @@ void handleRoot() {
+@@ -1130,7 +1135,8 @@ void handleRoot() {
              // Hue helpers — FastLED hue 0..255 to CSS HSL deg 0..360
              "const hueToHsl=(h,s)=>{return 'hsl('+(h/255*360)+','+(s/255*100)+'%,50%)'};"
              "const patternIdsFor=p=>{const z=Array.isArray(p&&p.zones)?p.zones.filter(x=>x&&x.patternId):[];return z.length?z.map(x=>x.patternId):[(p&&p.runtimePatternId)||(p&&p.preset)||(p&&p.id)||'aurora']};"
@@ -231,7 +232,7 @@ index a537db5..962fedf 100644
              "const renderColorPanel=()=>{"
                "$('color-swatch').style.background=hueToHsl(customHue,customSat);"
                "$('hue-val').textContent=customHue;"
-@@ -1206,7 +1211,7 @@ void handleRoot() {
+@@ -1206,7 +1212,7 @@ void handleRoot() {
              // snapshot (not just zones[0] any more — see currentZone()), so a
              // Section row can be built from it and every control below can be
              // re-derived per zone on demand, from applySectionState().
@@ -240,7 +241,7 @@ index a537db5..962fedf 100644
                "applySectionState=()=>{clearControlError('zone-pattern');const z=currentZone();zoneCurrentId=z.patternId||'';blackoutControl.setConfirmed(!!z.blackout);"
                  "if(typeof z.customHue==='number'){customHue=z.customHue;customSat=z.customSaturation;customBreathe=!!z.customBreathe;customDrift=!!z.customDrift}"
                  "if(typeof z.driftHueMin==='number')driftMin=z.driftHueMin;"
-@@ -1240,8 +1245,10 @@ void handleRoot() {
+@@ -1240,8 +1246,10 @@ void handleRoot() {
              "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
              // The same 1Hz status poll also clears the AP-fallback WiFi warning
              // banner if the background rejoin succeeds while the page is open.
@@ -253,7 +254,7 @@ index a537db5..962fedf 100644
              "</script></body></html>");
  
    server.send(200, "text/html", page);
-@@ -3610,6 +3617,9 @@ void handleClientPlaylistGet() {
+@@ -3610,6 +3618,9 @@ void handleClientPlaylistGet() {
    doc["ok"] = true;
    doc["cardId"] = runtimeCardId();
    doc["revision"] = clientPlaylistRevision(*runtimeConfigPtr);
@@ -263,7 +264,7 @@ index a537db5..962fedf 100644
    sendJsonDocument(200, doc);
  }
  void handleClientPlaylistPost() {
-@@ -3726,6 +3736,21 @@ void handleClientPatternPost() {
+@@ -3726,6 +3737,21 @@ void handleClientPatternPost() {
    sendClientPattern(patternId);
  }
  
@@ -285,7 +286,7 @@ index a537db5..962fedf 100644
  void handlePatterns() {
    sendCors();
    RuntimeConfig& cfg = *runtimeConfigPtr;
-@@ -3750,6 +3775,7 @@ void handlePatterns() {
+@@ -3750,6 +3776,7 @@ void handlePatterns() {
      entry["patternId"] = cfg.playlist.entries[i].patternId;
      entry["dwellSeconds"] = cfg.playlist.entries[i].dwellSeconds;
    }
@@ -293,7 +294,7 @@ index a537db5..962fedf 100644
    JsonArray arr = doc["patterns"].to<JsonArray>();
    for (uint8_t i = 0; i < cfg.lookCount; i++) {
      JsonObject p = arr.add<JsonObject>();
-@@ -3759,6 +3785,7 @@ void handlePatterns() {
+@@ -3759,6 +3786,7 @@ void handlePatterns() {
      p["runtimePatternId"] = cfg.looks[i].preset.length() ? cfg.looks[i].preset : cfg.looks[i].id;
      p["preset"] = cfg.looks[i].preset;
      p["brightness"] = cfg.looks[i].brightness;
@@ -301,7 +302,7 @@ index a537db5..962fedf 100644
      writeClientPatternOverrides(cfg, cfg.looks[i].id, p["savedControls"].to<JsonObject>());
      p["savedControlsRevision"] = clientPatternRevision(cfg, cfg.looks[i].id);
      p["fadeOutMs"] = cfg.looks[i].fadeOutMs;
-@@ -3797,6 +3824,7 @@ void handlePatterns() {
+@@ -3797,6 +3825,7 @@ void handlePatterns() {
        z["id"] = cfg.looks[i].zones[zoneIndex].id;
        z["label"] = cfg.looks[i].zones[zoneIndex].label;
        z["patternId"] = cfg.looks[i].zones[zoneIndex].patternId;
