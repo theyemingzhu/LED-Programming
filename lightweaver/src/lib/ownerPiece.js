@@ -1,0 +1,137 @@
+// The owner's looks and playlists, onto the piece. Everything here happens on a
+// person's press, over the local network, to the one card of the open artwork.
+//
+//   putLooks      the maker's project with the owner's looks laid over it, by the
+//                 same write and the same read back as loading a version. The card
+//                 restarts (about 15 seconds).
+//   playPlaylist  the order and times, through the card's own playlist route. No
+//                 restart. The card keeps it and plays it with no phone near.
+//   startTry      "See it on my piece": the made look is streamed. Nothing is
+//                 stored, and the card goes back to its look by itself.
+//
+// docs/owner-looks.md
+import { ClientLoadError, loadVersionOntoCard, prepareClientLoad } from '../client/clientProjectLoad.js';
+import { connectClient } from '../client/clientTransport.js';
+import { CARD_TRANSPORTS, createTransportAuthority, probeCardTransport } from './cardTransport.js';
+import { FRAME_MS, createPlaySender, defaultCreateTransport, frameHex } from '../client/clientPlay.js';
+import { renderBuiltPattern } from './builtPattern.js';
+import { applyOwnerSet, cardPlaylist, ownerLooks } from './ownerSet.js';
+import { makeRecipe } from './ownerMake.js';
+
+export const MADE_NEEDS_UPDATE = 'Your piece needs a card update before it can play looks you made. The maker can do that.';
+export const LIST_NEEDS_UPDATE = 'Your piece needs a card update before it can play your playlists. The maker can do that.';
+const FULL = 'Your piece is full. Take a look or two off, then try again.';
+
+export const canPlayMade = capabilities => Number(capabilities?.layerRecipes) >= 1;
+
+/** One plain sentence for the person, whatever went wrong. */
+export function pieceSentence(cause) {
+  if (cause?.code === 'storage-full') return FULL;
+  if (cause instanceof ClientLoadError) return cause.message;
+  if (/different card/i.test(cause?.message || '')) return cause.message;
+  return 'Your piece did not answer. Check it has power and is on this Wi-Fi, then try again.';
+}
+
+// The piece is spoken to on its own, never through Studio's shared card link:
+// that link follows one paired card and takes its authority back when it sees
+// the restart that a save causes.
+export async function connectPiece(host, { expectedCardId }) {
+  const probe = await probeCardTransport({ host, expectedCardId });
+  if (!probe.connected) {
+    if (probe.reason === 'wrong-card') throw new ClientLoadError('wrong-card', 'A different card answered. Your piece has not been changed.');
+    throw new Error('no answer');
+  }
+  return connectClient(host, { expectedCardId, authority: createTransportAuthority({ transport: CARD_TRANSPORTS.DIRECT, host, status: probe.readiness, card: probe.card }) });
+}
+
+const open = (piece, connect) => connect(piece.host, { expectedCardId: piece.cardId });
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// A card that just restarted answers before it can play. Try until it can.
+async function openAgain(piece, connect, sleep = pause) {
+  for (let tries = 0; ; tries += 1) {
+    try { return await open(piece, connect); } catch (cause) { if (tries >= 20) throw cause; }
+    await sleep(600);
+  }
+}
+
+function assertFits(piece, looks) {
+  if (looks.some(look => look.from === 'made') && !canPlayMade(piece.capabilities)) throw new ClientLoadError('needs-card-update', MADE_NEEDS_UPDATE);
+  if (looks.length > piece.lookLimit) {
+    const over = looks.length - piece.lookLimit;
+    throw new ClientLoadError('too-many', `Your piece holds ${piece.lookLimit} looks. Take ${over} off, then try again.`);
+  }
+  if (!looks.length) throw new ClientLoadError('no-looks', 'Keep at least one look on your piece.');
+}
+
+/** Put these looks on the piece, then play again what was playing. False when only that last part failed. */
+export async function putLooks({ piece, project, set, onStep, connect = connectPiece, wait = {} }) {
+  const looks = ownerLooks(project, set);
+  assertFits(piece, looks);
+  await loadVersionOntoCard({ session: await open(piece, connect), project: applyOwnerSet(project, set), fromStudio: true, onStep, ...wait });
+  // A card that restarted plays its first look. A project write also resets the
+  // card's playlist, so the owner's is sent again. The looks are already on the
+  // piece: a miss here is not a failure of the save, and the first look plays.
+  try {
+    const playlist = set.playlists.find(item => item.id === set.playing);
+    const session = await openAgain(piece, connect, wait.sleep);
+    if (playlist && piece.playing) await sendPlaylist(session, playlist);
+    else if (looks.some(look => look.id === piece.currentLookId)) await session.write('/api/control', { patternId: piece.currentLookId, syncZones: true });
+    return true;
+  } catch { return false; }
+}
+
+async function sendPlaylist(session, playlist) {
+  let held;
+  try { held = await session.request('/api/client-playlist'); } catch { throw new ClientLoadError('needs-card-update', LIST_NEEDS_UPDATE); }
+  if (typeof held?.revision !== 'string') throw new ClientLoadError('needs-card-update', LIST_NEEDS_UPDATE);
+  await session.write('/api/client-playlist', { ...cardPlaylist(playlist), expectedCardId: session.identity.cardId, expectedRevision: held.revision });
+  await session.write('/api/control', { playlist: 'play' });
+}
+
+export async function playPlaylist({ piece, playlist, connect = connectPiece }) {
+  await sendPlaylist(await open(piece, connect), playlist);
+}
+
+/**
+ * Stream a made look to the piece until stop(). `getMake` is read for every
+ * frame, so moving a slider shows at once. Never brighter than the piece is set.
+ */
+export async function startTry({ piece, project, getMake, onStop = () => {}, connect = connectPiece, createTransport = defaultCreateTransport }) {
+  if (piece.brightness === null) throw new ClientLoadError('no-answer', 'Your piece did not say how bright it is. Look again, then try once more.');
+  const session = await open(piece, connect);
+  const current = await session.request('/api/firmware-info');
+  // The parts of the piece as the card plays them, from the maker's project alone.
+  const { prepared } = await prepareClientLoad({ project, status: session.status, current, fromStudio: true });
+  const { zones, led } = prepared.runtimePackage.config;
+  const total = led.pixels;
+  const cap = Math.min(piece.brightness, piece.ceiling ?? 1);
+  const began = performance.now();
+  const frame = () => {
+    const recipe = makeRecipe(getMake());
+    const pixels = Array.from({ length: total }, () => [0, 0, 0]);
+    for (const zone of zones) {
+      const spots = zone.ranges.flatMap(({ start, count }) => Array.from({ length: count }, (_, i) => start + i));
+      const bytes = renderBuiltPattern(recipe, spots.length, (performance.now() - began) / 1000);
+      spots.forEach((spot, i) => { if (spot < total) pixels[spot] = [bytes[i * 3], bytes[i * 3 + 1], bytes[i * 3 + 2]]; });
+    }
+    return frameHex(pixels, cap);
+  };
+  const sender = createPlaySender({ authority: session.playAuthority, host: session.host, createTransport });
+  let stopped = false;
+  let timer = 0;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    await sender.stop();
+  };
+  try { await sender.send(frame()); } catch (cause) { await stop(); throw cause; }
+  const next = async () => {
+    const at = performance.now();
+    try { await sender.send(frame()); } catch (cause) { await stop(); onStop(pieceSentence(cause)); return; }
+    if (!stopped) timer = setTimeout(next, Math.max(0, FRAME_MS - (performance.now() - at)));
+  };
+  timer = setTimeout(next, FRAME_MS);
+  return { stop };
+}

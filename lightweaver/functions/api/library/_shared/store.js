@@ -1,4 +1,5 @@
 import { canManageStudio } from '../../../../src/lib/studioAccess.js';
+import { publicOwnerSet } from './ownerSets.js';
 import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { createLibraryBackup } from './backup.js';
 import { publicLinkFromRow } from './artworkLinks.js';
@@ -2033,6 +2034,7 @@ export function createD1R2LibraryStore(env, options = {}) {
       db.prepare('DELETE FROM artwork_access WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_links WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_checks WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artwork_owner_sets WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_reports WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artworks WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey });
@@ -2292,6 +2294,32 @@ export function createD1R2LibraryStore(env, options = {}) {
     return publicCheckResult({ ...result, updatedAt });
   }
 
+  // ---- What the people who live with a piece chose ------------------------
+
+  const ownerSetRow = id => db.prepare('SELECT owner_set, version, updated_at FROM artwork_owner_sets WHERE artwork_id = ?').bind(id).first();
+
+  async function readOwnerSet({ id, identity }) {
+    await visibleArtworkRow(id, identity);
+    return publicOwnerSet(await ownerSetRow(id));
+  }
+
+  // Two people may have the piece open. The second to save is told, and never
+  // writes over the first.
+  async function saveOwnerSet({ id, set, baseVersion, identity }) {
+    await visibleArtworkRow(id, identity);
+    const updatedAt = timestamp();
+    const saved = await db.prepare(`
+      INSERT INTO artwork_owner_sets (artwork_id, owner_set, version, updated_at)
+      SELECT ?, ?, 1, ? WHERE ? = 0 OR EXISTS (SELECT 1 FROM artwork_owner_sets WHERE artwork_id = ?)
+      ON CONFLICT (artwork_id) DO UPDATE SET
+        owner_set = excluded.owner_set, version = artwork_owner_sets.version + 1, updated_at = excluded.updated_at
+        WHERE artwork_owner_sets.version = ?
+      RETURNING owner_set, version, updated_at
+    `).bind(id, JSON.stringify(set), updatedAt, baseVersion, id, baseVersion).first();
+    if (!saved) fail('set_changed', 'These looks were changed on another device.', 409);
+    return publicOwnerSet(saved);
+  }
+
   // ---- Scenes of a place --------------------------------------------------
 
   async function placeSceneRows(placeId) {
@@ -2539,6 +2567,8 @@ export function createD1R2LibraryStore(env, options = {}) {
     addOwnCheck,
     removeOwnCheck,
     recordCheck,
+    readOwnerSet,
+    saveOwnerSet,
     readArtworkLink,
     createArtworkLink,
     revokeArtworkLink,

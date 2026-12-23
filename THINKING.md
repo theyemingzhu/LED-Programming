@@ -1175,3 +1175,33 @@ sits at the top of Artworks. Contract: `docs/dark-piece.md`.
 **Open:** not tried on a real card. That a restart brings the saved look back is
 read from the firmware source, not seen. The early warning needs two power
 losses among the card's last three crash records.
+
+## 2026-12-23 - An owner's looks are laid over the piece, never written into it
+
+**Topic:** Adrian wants the person who lives with a piece to choose from looks he
+likes, add and remove them, make their own and build playlists, "without messing
+the whole thing up or knowing all about the software". He settled where: "the
+internet is the top and the fallback is directly from the card."
+
+**Decision:** What an owner does is a separate record per artwork (looks added,
+removed, renamed, ordered; made looks; playlists) with no field for strips,
+wiring, power or layout. The card gets the maker's version with that record laid
+over it. So an owner cannot break a piece, "as it arrived" is always one press
+away, and a new version from the maker keeps the owner's changes.
+Contract: `docs/owner-looks.md`.
+
+**Rejected, with reasons:**
+- **Giving owners a draft copy of the project.** They could then reach wiring, and
+  the maker's next version and their copy would drift apart.
+- **Showing the whole pattern library.** Too many, many too fast. Owners get a
+  short collection (`lib/ownerCollection.js`), 24 for now, picked by Claude and
+  open to Adrian's swaps.
+- **A cut-down Studio for making looks.** Four choices (colors, movement, pace,
+  size), slow and soft by construction. The choices are stored, not the recipe, so
+  a look can be opened and changed again.
+- **These screens on the card's own page first.** It needs a card update, and an
+  owner's changes would live only on the card.
+
+**Open:** not run on a real card. An iPhone cannot use these screens yet, only the
+card's page. A maker's save from Studio replaces the owner's looks on the card
+until the owner presses once to put them back.

@@ -7,6 +7,10 @@
 // the same way "All together" does. The page reads the piece when it opens, after
 // each change, on the refresh button and when the tab becomes visible again.
 // Nothing runs on a timer. Contract: docs/artwork-refresh.md, section 2.
+//
+// Beside the looks an owner has Make and Playlists. What they do there is kept
+// apart from the maker's piece (lib/ownerSet.js) and reaches the card on a press.
+// Contract: docs/owner-looks.md.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
@@ -30,29 +34,35 @@ import { GuidePointer } from './GuidePointer.jsx';
 import { GuideArt } from './guideArt.jsx';
 import { OwnerGuide } from './OwnerGuide.jsx';
 import { nowLineFromStatus } from '../../client/playingModel.js';
-import PatternShapeTile from '../../v3/PatternShapeTile.jsx';
-import { adaptPattern } from '../../v3/v3-data.js';
+import { EMPTY_OWNER_SET, changesLooks, differenceWords, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
+import { drawLook, drawPattern, glowShapes } from '../../lib/ownerDraw.js';
+import { ClientLoadError } from '../../client/clientProjectLoad.js';
+import { pieceSentence, playPlaylist, putLooks } from '../../lib/ownerPiece.js';
+import { createStudioRouteStore, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
+import GlowTile from './GlowTile.jsx';
+import { LooksAdd, LooksEdit, LooksGrid, LooksHead } from './OwnerLooks.jsx';
+import OwnerMake from './OwnerMake.jsx';
+import OwnerPlaylists from './OwnerPlaylists.jsx';
+import { Back, Gear } from './ownerParts.jsx';
+import { useOwnerSet } from './useOwnerSet.js';
 import './piece-remote.css';
+import './owner-looks.css';
+
+const route = createStudioRouteStore(window);
+const TABS = [['', 'Looks'], ['make', 'Make'], ['playlists', 'Playlists']];
+const STEP_WORDS = {
+  checking: 'Checking your piece', writing: 'Sending your looks', restarting: 'Your piece is restarting. About 15 seconds.',
+  verifying: 'Making sure it worked', playing: 'Sending your playlist',
+};
 
 // The stage draws the shape with this look when the piece cannot say which one
 // is playing; it is shown dimmed, so it only reads as the shape.
 const SHAPE_ONLY_LOOK = 'ember';
 const FALLBACK_HOST = 'lightweaver.local';
 
-function Glyph({ children }) {
-  return (
-    <svg className="piece-glyph" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{children}</svg>
-  );
-}
-const Back = () => <Glyph><path d="M12.5 4.5L7 10l5.5 5.5" /></Glyph>;
-const Gear = () => <Glyph><circle cx="10" cy="10" r="2.6" /><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4" /></Glyph>;
-
 // Tests run on http, where the real check never fires; they set the flag.
 const TEST_SERVER = import.meta.env?.VITE_LW_TEST_SERVER === '1';
 const probingBlocked = () => (TEST_SERVER && typeof globalThis.__lwProbingBlocked === 'boolean' ? globalThis.__lwProbingBlocked : directProbingBlocked());
-
-const paletteOf = id => adaptPattern(id).pal;
 
 // Tests run on http; they say the page is secure so the browser's permission question is reachable.
 const pageIsSecure = () => (TEST_SERVER && typeof globalThis.__lwSecure === 'boolean' ? globalThis.__lwSecure : window.location.protocol === 'https:');
@@ -60,7 +70,7 @@ const pageIsSecure = () => (TEST_SERVER && typeof globalThis.__lwSecure === 'boo
 export default function PieceRemote({ secure = pageIsSecure(), permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
   const readOnly = useReadOnlyArtwork();
-  const { strips } = useProject();
+  const { strips, serializeProject } = useProject();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connected = isCardLinkConnected(cardLink)
     ? { cardId: String(cardLink?.card?.id || cardLink?.readiness?.cardId || ''), host: cardLink?.host || '' }
@@ -87,6 +97,20 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   // Lights this person just turned off here are not a surprise to explain.
   const [offHere, setOffHere] = useState(false);
   const [slider, setSlider] = useState(null);
+  // The owner's own looks and playlists, and the tab the address names.
+  const hash = useSyncExternalStore(route.subscribe, route.read);
+  const tab = studioTabFromHash(hash, 'piece');
+  const itemId = ownerItemFromHash(hash);
+  const owner = useOwnerSet(artwork?.id || '', library);
+  const { set, change } = owner;
+  const [editing, setEditing] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [making, setMaking] = useState(null);
+  const [trying, setTrying] = useState(false);
+  const [putting, setPutting] = useState('');
+  const [putNote, setPutNote] = useState('');
+  const puttingRef = useRef(false);
+  const screenRef = useRef(null);
   const sliderRef = useRef(null);
   const generation = useRef(0);
   const live = useRef(true);
@@ -139,7 +163,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   useEffect(() => {
     live.current = true;
     if (artwork?.id) void find();
-    const onVisible = () => { if (document.visibilityState === 'visible' && artworkRef.current) void find({ quiet: true }); };
+    const onVisible = () => { if (document.visibilityState === 'visible' && artworkRef.current && !puttingRef.current) void find({ quiet: true }); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { live.current = false; document.removeEventListener('visibilitychange', onVisible); };
   }, [artwork?.id, find]);
@@ -147,7 +171,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const reachable = Boolean(piece?.reachable);
   useEffect(() => { if (blocked) guidePointer.end(['look', 'brightness']); }, [blocked]);
   const send = async action => {
-    if (sending || !piece?.reachable) return false;
+    if (sending || puttingRef.current || !piece?.reachable) return false;
     setSending(true);
     const result = await sendToOne(piece, action, optionsRef.current);
     if (!live.current) return false;
@@ -183,7 +207,29 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   }, [reachable]);
 
   const shape = useMemo(() => pieceShape(strips), [strips]);
-  const tiles = useMemo(() => lookTiles(reachable ? piece : { looks: lastLooks.current, currentLookId: '' }), [piece, reachable]);
+  const shapes = useMemo(() => glowShapes(strips), [strips]);
+  const project = useMemo(() => serializeProject(), [serializeProject]);
+  const capabilities = piece?.capabilities || null;
+  const drawOf = useCallback(look => drawLook(look, { capabilities, held: piece?.looks.find(item => item.id === look.id) }), [capabilities, piece?.looks]);
+  const mine = changesLooks(set);
+  // The looks on the piece; with changes of the owner's, the looks it should hold.
+  const tiles = useMemo(() => {
+    const held = lookTiles(reachable ? piece : { looks: lastLooks.current, currentLookId: '' });
+    const looks = ownerLooks(project, set);
+    if (!mine) {
+      const planned = new Map(looks.map(look => [look.id, look]));
+      return held.map(tile => ({ ...tile, draw: planned.has(tile.id) ? drawOf(planned.get(tile.id)) : drawPattern(tile.drawId, capabilities) }));
+    }
+    const known = new Map(held.map(tile => [tile.id, tile]));
+    return looks.map(look => ({
+      id: look.id, name: look.name, draw: drawOf(look), selected: known.get(look.id)?.selected === true, waiting: !known.has(look.id),
+    }));
+  }, [piece, reachable, mine, project, set, drawOf, capabilities]);
+  const difference = useMemo(() => (mine && reachable ? pieceDifference(ownerLooks(project, set), piece.looks) : null), [mine, reachable, project, set, piece?.looks]);
+  const canReset = mine || Boolean(set.playing) || (reachable && editing && !pieceDifference(ownerLooks(project, EMPTY_OWNER_SET), piece.looks).same);
+  // Another tab, another picture: what was being looked at ends with it.
+  useEffect(() => { setPreview(null); setEditing(false); setPutNote(''); }, [tab]);
+  useEffect(() => { screenRef.current?.scrollTo?.(0, 0); }, [tab, itemId, editing]);
   const selected = tiles.find(tile => tile.selected) || null;
   const off = reachable && piece.blackout === true;
   const status = remoteStatusLine({ finding, piece, sentence });
@@ -193,7 +239,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     piece.playlist || (piece.playing ? { configured: true, playing: true, patternId: piece.currentLookId } : null),
     id => tiles.find(tile => tile.id === id)?.name || '',
   ) : '';
-  const stageId = selected?.drawId || tiles[0]?.drawId || '';
+  const stage = (tab === 'make' ? making : preview) || selected || tiles[0] || null;
   const ownPage = useMemo(() => {
     const host = candidateHosts(artwork, optionsRef.current)[0] || FALLBACK_HOST;
     return { href: `http://${host}/`, known: host !== FALLBACK_HOST };
@@ -244,7 +290,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
 
   // The first light: play the piece's first look at once, never touching brightness.
   // Once it is playing, the guide counts as seen and a small card offers the rest.
-  const firstLook = tiles[0] || null;
+  const firstLook = tiles.find(tile => !tile.waiting) || null;
   const turnOnLights = async () => {
     if (!firstLook) return;
     if (await send({ kind: 'look-id', lookId: firstLook.id })) {
@@ -263,6 +309,40 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const guideChoices = [...(library.artworks || [])].filter(item => item?.cardId);
   const intro = !helping && reachable && firstLight === 'intro' && Boolean(firstLook);
 
+  // ---- the owner's looks and playlists, onto the piece ----
+  const onPiece = async (step, work) => {
+    if (puttingRef.current || sending || !piece?.reachable) return;
+    puttingRef.current = true;
+    setPutting(step); setPutNote('');
+    let note = '';
+    try { await work(); } catch (cause) { note = pieceSentence(cause); }
+    if (live.current) await find({ quiet: true });
+    puttingRef.current = false;
+    if (!live.current) return;
+    setPutting(''); setPutNote(note);
+    if (!note) setPreview(null);
+  };
+  // A playlist can only name looks the piece will hold.
+  const playable = value => {
+    const ids = new Set(ownerLooks(project, value).map(look => look.id));
+    return { ...value, playlists: value.playlists.map(item => ({ ...item, entries: item.entries.filter(entry => ids.has(entry.lookId)) })) };
+  };
+  const put = (value, from = piece) => onPiece('checking', async () => {
+    const resumed = await putLooks({ piece: from, project, set: playable(value), onStep: step => { if (live.current) setPutting(step); } });
+    void library.reportArtwork(artwork.id, { installedRevision: readOnly.revision });
+    if (!resumed && from.playing) throw new ClientLoadError('not-playing', 'Your looks are on the piece. Press Play once more to start it.');
+  });
+  const play = list => {
+    const next = change(current => ({ ...current, playing: list.id }));
+    const missingLook = mine && list.entries.some(entry => !piece.looks.some(look => look.id === entry.lookId));
+    if (missingLook) return put(next, { ...piece, playing: true });
+    return onPiece('playing', () => playPlaylist({ piece, playlist: playable(next).playlists.find(item => item.id === list.id) }));
+  };
+  const arrived = () => { setEditing(false); void put(change(current => ({ ...resetLooks(project, current), playing: null }))); };
+  const busy = sending || Boolean(putting);
+
+  const open = reachable && !intro && !helping;
+
   if (!artwork) {
     return (
       <main className="screen piece-remote" data-testid="piece-remote" aria-label="Your piece">
@@ -277,30 +357,44 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
 
   const percentNow = slider === null ? 0 : slider;
   return (
-    <main className="screen piece-remote" data-testid="piece-remote" aria-label={artwork.name} data-found={reachable ? 'yes' : 'no'}>
+    <main ref={screenRef} className="screen piece-remote" data-testid="piece-remote" aria-label={artwork.name} data-found={reachable ? 'yes' : 'no'}>
       <header className="piece-remote-head">
         <a className="piece-icon" href="#screen=pieces" aria-label="Back to your pieces" title="Your pieces"><Back /></a>
         <h1>{artwork.name}</h1>
         <button type="button" className="piece-icon" aria-label="Look again" title="Look again"
-          disabled={finding || sending} onClick={() => void find()}><IconRefresh size={18} /></button>
+          disabled={finding || busy} onClick={() => void find()}><IconRefresh size={18} /></button>
         <a className="piece-icon" href="#screen=card&section=overview" data-testid="piece-settings"
           aria-label="Settings and updates" title="Settings and updates"><Gear /></a>
       </header>
 
       {!helping && <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
-        {shape.points.length > 0 ? (
-          <span className="piece-stage-shape" data-dim={missing || off ? 'yes' : 'no'}>
-            <PatternShapeTile patternId={stageId || SHAPE_ONLY_LOOK} palette={paletteOf(stageId || SHAPE_ONLY_LOOK)}
-              points={shape.points} geometryHash={shape.hash} live={reachable && !off} />
-          </span>
-        ) : <span className="piece-stage-empty" aria-hidden="true" />}
+        {shapes.stage.length > 0
+          ? <GlowTile look={stage?.draw || drawPattern(SHAPE_ONLY_LOOK)} points={shapes.stage} live={Boolean(stage) && !missing && !(off && stage === selected)}
+            dim={!stage || missing || (off && stage === selected)} margin={0.14} className="piece-stage-glow" />
+          : <span className="piece-stage-empty" aria-hidden="true" />}
         {!missing && !prePrompt && (
-          <p className="piece-remote-status" role="status" data-testid="piece-status">
-            <span>{off ? `${status} · Lights off` : status}</span>
-            {nowText && <span data-testid="piece-now">{` · ${nowText}`}</span>}
-          </p>
+          <div className="piece-stage-words">
+            {open && stage && (
+              <p className="piece-stage-name" data-testid="piece-stage-name">
+                <strong>{stage.name}</strong>
+                {trying || (stage.selected && !off) ? <span className="owner-live">{trying ? 'On your piece' : 'Playing'}</span> : !off && <span>Preview</span>}
+              </p>
+            )}
+            <p className="piece-remote-status" role="status" data-testid="piece-status">
+              <span>{off ? `${status} · Lights off` : status}</span>
+              {nowText && <span data-testid="piece-now">{` · ${nowText}`}</span>}
+            </p>
+          </div>
         )}
       </section>}
+
+      {open && (
+        <nav className="owner-tabs" aria-label="Your piece">
+          {TABS.map(([id, label]) => (
+            <a key={label} href={ownerHash(id)} data-testid={`owner-tab-${id || 'looks'}`} aria-current={(tab === 'add' ? '' : tab) === id ? 'page' : undefined}>{label}</a>
+          ))}
+        </nav>
+      )}
 
       {helping && (
         <DarkHelp key={helpStart} name={artwork.name} plug={artwork.plugNote || ''} shape={shape}
@@ -362,45 +456,61 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         </section>
       )}
 
-      {tiles.length > 0 && !intro && (!helping || helpStart === 'off' && !help) && (
-      <ul className="piece-look-grid" data-testid="piece-look-grid" aria-label="Looks">
-        {tiles.map(tile => (
-          <li key={tile.id}>
-            <button type="button" className="piece-look" data-testid={`piece-look-${tile.id}`}
-              aria-pressed={tile.selected} disabled={!reachable || sending}
-              onClick={() => { if (!tile.selected || off) void send({ kind: 'look-id', lookId: tile.id }); }}>
-              {shape.points.length > 0 && (
-                <PatternShapeTile patternId={tile.drawId} palette={paletteOf(tile.drawId)} points={shape.points}
-                  geometryHash={shape.hash} live={tile.selected && reachable && !off} />
-              )}
-              <span className="piece-look-name">{tile.name}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {open && tab === '' && <LooksHead count={tiles.length} editing={editing} canEdit={owner.ready} onEdit={() => setEditing(!editing)} />}
+      {tiles.length > 0 && !intro && (open ? tab === '' && !editing : !helping || helpStart === 'off' && !help) && (
+        <LooksGrid tiles={tiles} points={shapes.tile} disabled={!reachable || busy} off={off}
+          onChoose={tile => {
+            if (tile.waiting) { setPreview(tile); return; }
+            setPreview(null);
+            if (!tile.selected || off) void send({ kind: 'look-id', lookId: tile.id });
+          }} />
+      )}
+      {open && tab === '' && editing && (
+        <LooksEdit {...{ project, set, change, drawOf, canReset, busy }} points={shapes.tile} onArrived={arrived} />
+      )}
+      {open && tab === 'add' && (
+        <LooksAdd {...{ project, set, change, capabilities }} points={shapes.tile} previewing={preview?.patternId || ''} onPreview={setPreview} />
+      )}
+      {open && tab === 'make' && owner.ready && (
+        <OwnerMake {...{ project, set, change, piece, itemId, busy }} name={artwork.name} points={shapes.tile} onStage={setMaking} onTrying={setTrying}
+          onKept={() => { window.location.hash = ownerHash(); }} />
+      )}
+      {open && tab === 'playlists' && owner.ready && (
+        <OwnerPlaylists {...{ project, set, change, drawOf, itemId, busy }} points={shapes.tile} playingId={piece.playing ? set.playing : null}
+          pieceName={artwork.name} onPlay={list => void play(list)} />
       )}
 
-      {reachable && !intro && !helping && !off && (
+      {open && tab === '' && !editing && !off && (
         <button type="button" className="guide-quiet piece-is-dark" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>
       )}
 
       {reachable && !intro && (!helping || helpStart === 'off' && !help) && (
+      <div className="owner-foot">
+      {open && (putting || putNote || (['', 'add'].includes(tab) && difference && !difference.same)) && (
+        <div className="owner-put" role="status" data-testid="owner-put" data-busy={putting ? 'yes' : undefined}>
+          <p>{putting ? STEP_WORDS[putting] || STEP_WORDS.checking : putNote || differenceWords(difference)}</p>
+          {!putting && difference && !difference.same && (
+            <button type="button" className="btn primary" data-testid="owner-put-button" disabled={busy} onClick={() => void put(set)}>{putNote ? 'Try again' : `Put on ${artwork.name}`}</button>
+          )}
+        </div>
+      )}
       <div className="piece-remote-dock" role="group" aria-label="Brightness, power and playing">
         <input ref={sliderRef} type="range" className="lw piece-brightness" min="0" max="100" step="1"
-          data-testid="piece-brightness" aria-label="Brightness" disabled={!reachable || sending || slider === null}
+          data-testid="piece-brightness" aria-label="Brightness" disabled={!reachable || busy || slider === null}
           value={percentNow} style={{ '--fill': `${percentNow}%` }} onChange={event => setSlider(Number(event.target.value))} />
         <output className="piece-brightness-value" aria-hidden="true">{slider === null ? '' : `${percentNow}%`}</output>
         <button type="button" className="piece-icon piece-playpause" data-testid="piece-power"
           aria-label={off ? 'Turn lights on' : 'Turn lights off'} title={off ? 'Turn lights on' : 'Turn lights off'}
-          aria-pressed={off} disabled={sending} onClick={() => void send({ kind: 'power', on: off })}>
+          aria-pressed={off} disabled={busy} onClick={() => void send({ kind: 'power', on: off })}>
           <IconPower size={20} />
         </button>
         <button type="button" className="piece-icon piece-playpause" data-testid="piece-playpause"
           aria-label={piece?.playing ? 'Stay' : 'Carry on'} title={piece?.playing ? 'Stay' : 'Carry on'}
-          disabled={!reachable || sending}
+          disabled={!reachable || busy}
           onClick={() => void send({ kind: 'playlist', verb: piece?.playing ? 'pause' : 'play' })}>
           {piece?.playing ? <IconPause size={20} /> : <IconPlay size={20} />}
         </button>
+      </div>
       </div>
       )}
       {firstLight === 'played' && !helping && (

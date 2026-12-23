@@ -98,6 +98,10 @@ export function useArtworks({ client, session, run }) {
   const removeOwnCheck = useCallback(id => run(() => client.removeOwnCheck(id)), [client, run]);
   const recordCheck = useCallback((id, checkId, result) => run(() => client.recordCheck(id, checkId, result)), [client, run]);
 
+  // The owner's own looks and playlists. useOwnerSet keeps the answer.
+  const readOwnerSet = useCallback(id => run(() => client.readOwnerSet(id)), [client, run]);
+  const saveOwnerSet = useCallback((id, set, version) => run(() => client.saveOwnerSet(id, set, version)), [client, run]);
+
   // A dark piece. Read when a screen needs it, never on a timer.
   const readHelp = useCallback(id => run(() => client.readHelp(id)), [client, run]);
   const sendHelp = useCallback((id, report) => run(() => client.sendHelp(id, report)), [client, run]);
@@ -163,6 +167,8 @@ export function useArtworks({ client, session, run }) {
     addOwnCheck,
     removeOwnCheck,
     recordCheck,
+    readOwnerSet,
+    saveOwnerSet,
     readHelp,
     sendHelp,
     backOn,
@@ -173,6 +179,6 @@ export function useArtworks({ client, session, run }) {
     listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
     selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
     readArtworkLink, makeArtworkLink, turnOffArtworkLink, listPieceChecks, addOwnCheck, removeOwnCheck, recordCheck,
-    readHelp, sendHelp, backOn, listReports, answerReport,
+    readOwnerSet, saveOwnerSet, readHelp, sendHelp, backOn, listReports, answerReport,
   ]);
 }

@@ -1,4 +1,5 @@
 import { canManageStudio } from '../../../../src/lib/studioAccess.js';
+import { publicOwnerSet } from './ownerSets.js';
 import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { projectSummary, readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createLibraryBackup } from './backup.js';
@@ -130,6 +131,7 @@ export function createMemoryLibraryStore(seed = {}) {
   const artworkLinks = new Map();
   const ownChecks = new Map();
   const artworkChecks = new Map();
+  const ownerSets = new Map();
   const placeScenes = new Map();
   const shareRedeems = new Map();
   const usedIdempotencyKeys = new Set(seed.idempotencyKeys || []);
@@ -1158,6 +1160,7 @@ export function createMemoryLibraryStore(seed = {}) {
       if (link.artworkId === id) artworkLinks.delete(linkId);
     }
     artworkChecks.delete(id);
+    ownerSets.delete(id);
     artworks.delete(id);
     acceptKey(idempotencyKey);
     return { deleted: true };
@@ -1246,6 +1249,19 @@ export function createMemoryLibraryStore(seed = {}) {
     const saved = publicCheckResult({ ...clone(result), updatedAt: timestamp() });
     artworkChecks.get(id).set(checkId, saved);
     return clone(saved);
+  }
+
+  async function readOwnerSet({ id, identity }) {
+    visibleArtwork(id, identity);
+    return publicOwnerSet(ownerSets.get(id));
+  }
+
+  async function saveOwnerSet({ id, set, baseVersion, identity }) {
+    visibleArtwork(id, identity);
+    const version = ownerSets.get(id)?.version || 0;
+    if (version !== baseVersion) throw storeError('set_changed', 'These looks were changed on another device.', 409);
+    ownerSets.set(id, { owner_set: JSON.stringify(set), version: version + 1, updated_at: timestamp() });
+    return publicOwnerSet(ownerSets.get(id));
   }
 
   function sortedGrants(accountId) {
@@ -1516,6 +1532,8 @@ export function createMemoryLibraryStore(seed = {}) {
     addOwnCheck: args => serializeMutation(() => addOwnCheck(args)),
     removeOwnCheck: args => serializeMutation(() => removeOwnCheck(args)),
     recordCheck: args => serializeMutation(() => recordCheck(args)),
+    readOwnerSet,
+    saveOwnerSet: args => serializeMutation(() => saveOwnerSet(args)),
     readArtworkLink,
     createArtworkLink: args => serializeMutation(() => createArtworkLink(args)),
     revokeArtworkLink: args => serializeMutation(() => revokeArtworkLink(args)),

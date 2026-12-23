@@ -27,6 +27,7 @@ import { AccountStoreError } from './accountStore.js';
 import { accountChanged, savedSessionTokens } from './accountAuth.js';
 import { accessRequestOrigin } from './accessRequests.js';
 import { isShareToken } from './projectShares.js';
+import { OWNER_SET_BODY_MAX, validateOwnerSetBody } from './ownerSets.js';
 import { validateCheckId, validateCheckResult, validateOwnCheckBody, validateOwnCheckId } from './pieceChecks.js';
 import { heldPlateCodes, keptPlateCodes } from './registryKeepers.js';
 import { writePieceLight } from './registryLight.js';
@@ -58,6 +59,7 @@ const SAFE_STORE_ERRORS = {
   nothing_published: [409, 'No version has been sent for this artwork yet.'],
   project_in_use: [409, 'An artwork still uses this project. Remove the artwork first.'],
   too_many_checks: [409, 'A piece can have 24 checks of your own.'],
+  set_changed: [409, 'These looks were changed on another device.'],
   scene_name_in_use: [409, 'This place already has a mood with that name.'],
   too_many_scenes: [409, 'A place can hold 24 moods.'],
   scene_piece_unknown: [400, 'Every piece in a mood must be an artwork of this place.'],
@@ -678,6 +680,16 @@ export async function handleLibraryRequest({
         const checkId = validateCheckId(segments[3]);
         const result = validateCheckResult(await readJson(request, 2048));
         return jsonResponse({ result: await store.recordCheck({ id, checkId, result, identity }) });
+      }
+      // The looks and playlists the people who live with the piece chose, kept
+      // apart from the maker's project. Anyone who can see the piece. docs/owner-looks.md
+      if (segments.length === 3 && segments[2] === 'owner-set') {
+        if (method === 'GET') return jsonResponse(await store.readOwnerSet({ id, identity }));
+        if (method === 'PUT') {
+          const { set, baseVersion } = validateOwnerSetBody(await readJson(request, OWNER_SET_BODY_MAX));
+          return jsonResponse(await store.saveOwnerSet({ id, set, baseVersion, identity }));
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }
       // Someone who can see the piece says it is dark. GET answers their open
       // report, POST sends one, DELETE says it came back on. docs/dark-piece.md

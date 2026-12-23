@@ -765,6 +765,21 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'result', value => isRecord(value) && typeof value.done === 'boolean', result.status);
     },
 
+    // The looks and playlists the people who live with a piece chose:
+    // { set, version, updatedAt }, version 0 when nothing was changed yet. A save
+    // on an older version is refused with 'set_changed'. docs/owner-looks.md
+    async readOwnerSet(id) {
+      const { payload, status } = await send(artworkPath(id, '/owner-set'));
+      if (!isRecord(payload) || !Number.isSafeInteger(payload.version)) throw invalidResponse(status);
+      return payload;
+    },
+
+    async saveOwnerSet(id, set, baseVersion, { requestId: mutationRequestId } = {}) {
+      const { payload, status } = await send(artworkPath(id, '/owner-set'), { method: 'PUT', body: { set, baseVersion }, mutationRequestId });
+      if (!isRecord(payload) || !Number.isSafeInteger(payload.version)) throw invalidResponse(status);
+      return payload;
+    },
+
     // A piece that went dark: this person's open report ({ report, hasEmail }),
     // sending one, and saying it came back on. docs/dark-piece.md
     async readHelp(id) {

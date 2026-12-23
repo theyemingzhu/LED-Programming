@@ -8,7 +8,7 @@ const bridgeTypes = { '/api/status': 'status', '/api/zones': 'zones', '/api/patt
 // A project write can take the card a while to store.
 const CONFIG_WRITE_TIMEOUT_MS = 20000;
 
-export async function connectClient(host, { bridge = false, expectedCardId = '' } = {}) {
+export async function connectClient(host, { bridge = false, expectedCardId = '', authority: held = null } = {}) {
   let request;
   // The direct card authority, kept for Play (frame streaming). The card page relay cannot hold a stream.
   let directAuthority = null;
@@ -36,7 +36,8 @@ export async function connectClient(host, { bridge = false, expectedCardId = '' 
       return sendCardBridgeRequest(type, options.body || {}, { host });
     };
   } else {
-    const authority = await connectCardTransport({ host, expectedCardId });
+    // `held`: a direct authority the caller already has (an owner's piece, lib/ownerPiece.js).
+    const authority = held || await connectCardTransport({ host, expectedCardId });
     if (!authority.connected) {
       throw new Error(authority.reason === 'wrong-card'
         ? 'A different card answered. Your paired lights have not been changed.'

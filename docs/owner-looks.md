@@ -1,0 +1,58 @@
+# An owner's looks, own patterns and playlists
+
+The person who lives with a piece can play its looks, add more, make their own,
+and put them in playlists, without being able to change the piece itself.
+
+## Where it runs
+
+- **The website** (`#screen=piece`, `components/pieces/PieceRemote.jsx`) is the
+  main surface. Tabs: Looks, Make, Playlists. The tab is part of the address
+  (`tab=add|make|playlists`, `item=` for the open look or playlist).
+- **The card's own page** is the fallback: choose a look, brightness, on and off.
+  It shows whatever was put on the piece from the website. An iPhone browser
+  cannot reach a card from the website, so it is sent there.
+
+## The owner set
+
+What an owner does is a small record laid over the maker's version, never an
+edit of it (`lib/ownerSetShape.js`, `lib/ownerSet.js`):
+
+| Field | Meaning |
+| --- | --- |
+| `added` | Looks from the collection (`patternId`) or made (`make`: colors, movement, size, pace) |
+| `removed` | The maker's looks that were taken off; they can be put back |
+| `names`, `order` | New names and the order |
+| `playlists`, `playing` | Looks in an order, seconds each, blend time; the one last started |
+
+It has no field for strips, wiring, power or layout. An empty set is the piece as
+it arrived. A new version from the maker keeps the set.
+
+It is kept per artwork at `GET/PUT /api/library/artworks/:id/owner-set`
+(table `artwork_owner_sets`, migration `0021`). A save names the version it was
+made from; a save on an older one gets `409 set_changed`, and the screen makes
+its edits again on top of the newer set. This browser keeps a copy, so a change
+made with no internet is sent later.
+
+## The collection
+
+`lib/ownerCollection.js` is the whole list of looks an owner can add, by feeling.
+To change what owners are offered, change that list. A card that would play an
+older stand-in for a look is not offered it.
+
+## Onto the piece
+
+Every write is a press, over the local network (`lib/ownerPiece.js`):
+
+- **Put on the piece**: the maker's project with the set laid over it, by the same
+  write and read back as loading a version (`client/clientProjectLoad.js`). The
+  card restarts, about 15 seconds. A version that changes wiring or carries
+  recordings is refused here; the maker loads those from Studio.
+- **Play a playlist**: `POST /api/client-playlist`, then play. No restart. The card
+  keeps it and plays on with no phone near.
+- **See it on the piece**: the look being made is streamed at the piece's own
+  brightness. Nothing is stored.
+
+A made look needs a card with `layerRecipes` (1.5.0 or newer).
+
+When the maker loads a version from Studio, the card gets the maker's looks. The
+Looks screen then says what is missing, and one press puts the owner's back.
