@@ -127,7 +127,13 @@ for (const [device, viewport] of [['desktop', { width: 1440, height: 1000 }], ['
       const slots = overlay.getByTestId('replacement-slots');
       const steps: { label: string; at: number; bootId: string; pins?: (number | undefined)[][] }[] = [];
       const mark = (label: string) => steps.push({ label, at: Date.now(), bootId: card.state.bootId, pins: lengths() });
-      const openChooser = async () => {
+      const openChooser = async ({ checkInitialMatch = false } = {}) => {
+        await input(page.getByRole('button', { name: 'Card settings', exact: true }));
+        await expect(installed).toBeVisible();
+        if (checkInitialMatch) {
+          await expect(installed.getByTestId('card-draft-difference')).toBeVisible();
+          await expect(installed.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
+        }
         await input(page.getByTestId('setup-identity-lights'));
         await input(page.getByTestId('setup-lights-action'));
         await expect(slots.getByRole('listitem')).toHaveCount(4);
@@ -190,18 +196,18 @@ for (const [device, viewport] of [['desktop', { width: 1440, height: 1000 }], ['
           await sampleFocus('after Pair');
         }
         await dismiss(connection, 'Close connection center');
-        if (!phone) await expect(page.locator(':focus')).toHaveAccessibleName('Card connection options');
-        await expect(installed.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
-        await input(installed.getByRole('button', { name: 'Control installed project', exact: true }));
+        const playback = page.getByRole('button', { name: 'Play patterns', exact: true });
+        if (!phone) await expect(playback).toBeFocused();
+        await input(playback);
         const controls = page.getByRole('dialog', { name: /controls$/ });
         await expect(controls).toContainText('Connected on local network');
         await expect(controls.getByRole('button', { name: 'Next pattern', exact: true })).toBeEnabled();
         await screenshot(page, info, '02-installed-controls');
         await dismiss(controls, 'Close card controls');
-        if (!phone) await expect(installed.getByRole('button', { name: 'Control installed project', exact: true })).toBeFocused();
+        if (!phone) await expect(playback).toBeFocused();
         expect(writes()).toEqual([]);
 
-        await openChooser();
+        await openChooser({ checkInitialMatch: true });
         for (const pin of oldPins) await expect(slots.getByRole('button', { name: `Replace GPIO ${pin}`, exact: true })).toBeEnabled();
         await screenshot(page, info, '03-original-outputs');
         const expected = [...oldPins];

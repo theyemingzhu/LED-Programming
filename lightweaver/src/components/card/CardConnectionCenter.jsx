@@ -49,7 +49,9 @@ function goToInstall() {
 
 const SETUP_HOST = '192.168.4.1';
 const exactCardId = /^lw-[a-f\d]{12}$/;
-const SETUP_FOCUS_TARGETS = ['installed-control-open', 'setup-continue-wifi', 'setup-lights-action', 'card-link-status'];
+// Pairing can replace the setup action with the playback screen. Keep
+// keyboard users on the next visible action when their opener disappears.
+const SETUP_FOCUS_TARGETS = ['play-patterns', 'installed-control-open', 'setup-continue-wifi', 'setup-lights-action', 'card-link-status'];
 
 function canReceiveFocus(element) {
   return typeof element?.focus === 'function' && element.isConnected
