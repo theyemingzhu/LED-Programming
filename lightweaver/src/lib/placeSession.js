@@ -139,6 +139,9 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     sharedClock: Number(status?.capabilities?.sharedClock) >= 1,
     bootId: text(status?.bootId),
     // 'brownout' when the card's last crash was a loss of power under load.
+    // What this card can play and hold, for the owner's own looks (lib/ownerSet.js).
+    capabilities: status?.capabilities && typeof status.capabilities === 'object' ? status.capabilities : {},
+    lookLimit: Number(status?.limits?.looks) || 32,
     lastCrashReason: text(status?.lastCrash?.reason),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
     looks,

@@ -42,11 +42,13 @@ const text = value => String(value ?? '').trim();
 
 // Everything decided before a byte is sent. Throws ClientLoadError with a plain
 // sentence, or answers { prepared, payload } for the write.
-export async function prepareClientLoad({ project, revision, status, current }) {
+// `fromStudio`: the page is Studio's own address, which every card already takes a
+// project from; clientProjectLoad only opens the phone player's address.
+export async function prepareClientLoad({ project, status, current, fromStudio = false }) {
   if (!project || typeof project !== 'object' || !text(project.id)) {
     throw new ClientLoadError('invalid-project', 'This version could not be read. Try again.');
   }
-  if (!cardCanLoadProject(status)) throw new ClientLoadError('needs-card-update', NEEDS_CARD_UPDATE_SENTENCE);
+  if (!fromStudio && !cardCanLoadProject(status)) throw new ClientLoadError('needs-card-update', NEEDS_CARD_UPDATE_SENTENCE);
   const cardId = text(status.cardId);
   if (!cardId || text(current?.cardId) !== cardId) {
     throw new ClientLoadError('wrong-card', 'A different card answered. Your piece has not been changed.');
@@ -100,12 +102,12 @@ export async function prepareClientLoad({ project, revision, status, current }) 
 
 // session: connectClient()'s session (request, readStatus, writeConfig, adoptRestart, identity).
 // Steps are reported to onStep so the screen can say what is happening.
-export async function loadVersionOntoCard({ session, project, revision, onStep = () => {}, restartWaitMs = CARD_RESTART_WAIT_MS, sleep }) {
+export async function loadVersionOntoCard({ session, project, revision, onStep = () => {}, restartWaitMs = CARD_RESTART_WAIT_MS, sleep, fromStudio = false }) {
   const status = session.status;
-  if (!cardCanLoadProject(status)) throw new ClientLoadError('needs-card-update', NEEDS_CARD_UPDATE_SENTENCE);
+  if (!fromStudio && !cardCanLoadProject(status)) throw new ClientLoadError('needs-card-update', NEEDS_CARD_UPDATE_SENTENCE);
   onStep('checking');
   const current = await session.request('/api/firmware-info');
-  const { prepared, payload } = await prepareClientLoad({ project, revision, status, current });
+  const { prepared, payload } = await prepareClientLoad({ project, status, current, fromStudio });
   onStep('writing');
   let response;
   try {

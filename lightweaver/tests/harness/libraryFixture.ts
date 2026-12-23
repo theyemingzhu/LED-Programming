@@ -1,6 +1,7 @@
 // The online project library as the Studio sees it, answered in the page.
 // Moved out of cloud-project-library.spec.ts so other specs can sign in an
 // owner and hand Studio a stored project without a second copy of this class.
+import { normalizeOwnerSet } from '../../src/lib/ownerSetShape.js';
 import { type Page, type Route } from '@playwright/test';
 import { handleLibraryRequest } from '../../functions/api/library/_shared/router.js';
 import { boundCardIdOf, boundCardRevisionOf } from '../../functions/api/library/_shared/validation.js';
@@ -157,6 +158,8 @@ export class LibraryFixture {
   reports: Array<Record<string, any>> = [];
   // Pieces someone said are dark, newest first, as the reports route answers them.
   darkReports: Array<Record<string, any>> = [];
+  /** What each piece's owner changed: looks and playlists (docs/owner-looks.md). */
+  readonly ownerSets = new Map<string, { set: Record<string, any>; version: number; updatedAt: string | null }>();
   // Private links for the phone player: the live token of each artwork, as the library keeps it (by hash).
   links = new Map<string, { token: string; createdAt: string }>();
   // Every request the player made to /api/piece, in order: `${method} ${path}`, with what it sent.
@@ -1358,6 +1361,19 @@ export class LibraryFixture {
             }
             const stored = project?.revisions.find(item => item.revision === target.publishedRevision);
             await json(route, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
+            return;
+          }
+          if (segments[2] === 'owner-set') {
+            const held = this.ownerSets.get(target.id) ?? { set: normalizeOwnerSet(null), version: 0, updatedAt: null };
+            if (method === 'PUT') {
+              const body = request.postDataJSON();
+              if (body.baseVersion !== held.version) {
+                await json(route, { error: { code: 'set_changed', message: 'These looks were changed on another device.' } }, 409);
+                return;
+              }
+              this.ownerSets.set(target.id, { set: normalizeOwnerSet(body.set), version: held.version + 1, updatedAt: '2026-12-23T12:00:00.000Z' });
+            }
+            await json(route, structuredClone(this.ownerSets.get(target.id) ?? held));
             return;
           }
           if (segments[2] === 'help') {

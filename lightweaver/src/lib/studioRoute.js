@@ -57,7 +57,10 @@ export function roomForView(view) {
 // One extra route key, `tab`, for a room whose tabs split one screen:
 // Looks › Stacks lives on the Patterns screen. Absent tab means the screen's
 // first tab (Choose), so existing links are unchanged.
-const ROUTE_TABS = Object.freeze({ pattern: 'stacks' });
+// An owner's piece has three beside its looks (components/pieces/PieceRemote.jsx),
+// so the phone's Back button steps out of them one at a time.
+const ROUTE_TABS = Object.freeze({ pattern: ['stacks'], piece: ['add', 'make', 'playlists'] });
+const isRouteTab = (view, tab) => Boolean(tab) && (ROUTE_TABS[view] || []).includes(tab);
 
 // The Show › Scenes tab was retired on 16 Dec 2026: its scenes become
 // recordings in the Timeline, so an old #screen=show&tab=scenes opens it.
@@ -67,7 +70,7 @@ function isRetiredScenesRoute(params) {
 
 export function studioTabFromHash(hash, view) {
   const tab = routeParams(hash).get('tab');
-  return tab && ROUTE_TABS[view] === tab ? tab : '';
+  return isRouteTab(view, tab) ? tab : '';
 }
 
 function routeParams(hash) {
@@ -238,8 +241,17 @@ export function canonicalStudioHash(hash, view) {
   // saved commissioning stage rather than inherit the earlier update click.
   if (view !== 'card' || params.get('section') !== 'install') params.delete('intent');
   // `tab` survives only where it names a real tab of that screen.
-  if (ROUTE_TABS[view] !== params.get('tab')) params.delete('tab');
+  if (!isRouteTab(view, params.get('tab'))) params.delete('tab');
   return `#${params.toString()}`;
+}
+
+// The owner's screens name one thing inside a tab: the playlist or the look that is open.
+export const ownerItemFromHash = hash => routeParams(hash).get('item') || '';
+export function ownerHash(tab = '', item = '') {
+  const params = new URLSearchParams({ screen: 'piece' });
+  if (tab) params.set('tab', tab);
+  if (tab && item) params.set('item', item);
+  return `#${params}`;
 }
 
 // A subscribable view of window.location.hash.

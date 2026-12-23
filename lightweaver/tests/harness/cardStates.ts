@@ -92,6 +92,10 @@ export type CardStateSpec = {
   layerRecipes?: boolean;
   /** Firmware that lets the phone player's origin write a project (capabilities.clientProjectLoad). Off by default. */
   clientProjectLoad?: boolean;
+  /** Firmware 1.4.0+: projects are files, so a save may be 64 KB (capabilities.configFileStore). */
+  configFileStore?: boolean;
+  /** Which pattern bank the card plays as itself (capabilities.patternBank). */
+  patternBank?: number;
   /** Firmware that takes POST /api/control { clockMs } to put every zone on one animation clock (capabilities.sharedClock). Off by default. */
   sharedClock?: boolean;
   /** Firmware 1.2.18+: GET /api/frame reads the logical pixels (capabilities.frameReadback). */

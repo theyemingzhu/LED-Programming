@@ -26,6 +26,7 @@ shows. A phrase written as `="Word"` matches only a string that is exactly that 
 - **Pattern**: one effect.
 - **Project**: the artwork setup plus its saved looks.
 - **Timeline**: the timed order of looks, drawn in time (stored as the playlist).
+- **Playlists** (owner screens only): an owner's own named orders of looks. "Playlist" is the owner's word on the piece's remote; the Studio keeps "Timeline".
 - **Update**: new card firmware only.
 
 ## How the check works

@@ -69,5 +69,7 @@ export function layoutInstallController(standaloneController = {}, compiledOutpu
       segments: output.segments,
     })),
   };
+  // An owner put their looks in order (lib/ownerSet.js): the first is the first.
+  if (standaloneController?.ownerOrder === true) return withOutputs;
   return promotePatternFirst(withOutputs, standaloneController?.defaultLook?.patternId || '');
 }

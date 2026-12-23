@@ -27,6 +27,7 @@ import {
   normalizePlaylistTuning,
 } from './cardPlaylist.js';
 import { buildCardTimelineConfig, cardPlaysTimeline } from './cardTimeline.js';
+import { isBuiltPatternId } from './builtPattern.js';
 import { compileShapeNativeRecipe, isShapePatternId, runtimeConfigUsesShape, shapeMapMediaAsset, shapeMapRef } from './shapePatternNative.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 
@@ -159,8 +160,10 @@ function buildCardRuntimePackage({
   // Explore pattern itself (docs/native-flow-and-recipes.md). `native` is null
   // for any other card, and then nothing below changes.
   const arrangementRecord = groupings ?? compiled?.groupings ?? null;
-  const native = compiled?.ok && arrangementRecord && typeof arrangementRecord === 'object'
-    ? cardNativeContext({ capabilities: cardCapabilities, strips, built: normalizeGroupings(arrangementRecord).built, compiled })
+  // A saved look may play an owner's own pattern (lib/ownerSet.js) with no arrangement at all.
+  const hasArrangements = Boolean(arrangementRecord && typeof arrangementRecord === 'object');
+  const native = compiled?.ok && (hasArrangements || savedLooks.some(look => isBuiltPatternId(look.defaultLook?.patternId)))
+    ? cardNativeContext({ capabilities: cardCapabilities, strips, built: hasArrangements ? normalizeGroupings(arrangementRecord).built : {}, compiled })
     : null;
   let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], native, ...(cardTableLimits ? { capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}) }) : null;
   let runtimeZones = arrangement ? arrangement.zones : sectionZones;
@@ -200,7 +203,9 @@ function buildCardRuntimePackage({
     }
     return stackTargetsByMode.get(mirrored);
   };
-  const enabledComboItems = playlist.filter(item => item.type === 'combo' && item.enabled !== false);
+  // A look that is one built pattern has no sections to review.
+  const builtLookIds = new Set(savedLooks.filter(look => isBuiltPatternId(look.defaultLook?.patternId)).map(look => look.id));
+  const enabledComboItems = playlist.filter(item => item.type === 'combo' && item.enabled !== false && !builtLookIds.has(item.lookId));
   const needsSectionUpdate = look => getProjectStackReview(look, stackTargetsFor(look?.sidesMirrored !== false)).needsReview;
   for (const item of enabledComboItems) {
     const look = savedLooks.find(look => look.id === item.lookId);
@@ -246,6 +251,7 @@ function buildCardRuntimePackage({
     symSettings,
     symmetry: appliedSymmetry,
     palette,
+    native,
     compZonesFor: (groupingId, columnId = null) => {
       const arranged = compLookZones({ groupings: arrangementRecord, groupingId, columnId, zones: sectionZones, compiled, native });
       if (arranged) compArranged.set(`${groupingId}\u0000${columnId || ''}`, arranged);
@@ -525,6 +531,7 @@ function buildRuntimeLooksFromPlaylist({
   symSettings = null,
   symmetry = null,
   palette = null,
+  native = null,
   compZonesFor = () => null,
 } = {}) {
   const savedLookById = new Map(savedLooks.map(look => [look.id, look]));
@@ -575,6 +582,22 @@ function buildRuntimeLooksFromPlaylist({
       if (item.type === 'combo') {
         const savedLook = savedLookById.get(item.lookId);
         if (!savedLook) return null;
+        // One built pattern over the whole piece: every section plays its recipe
+        // (root `recipes[]`), at the brightness the section already has.
+        const builtId = savedLook.defaultLook?.patternId;
+        if (isBuiltPatternId(builtId)) {
+          if (!native?.recipe(builtId)) throw new Error(`Update this card to play "${item.label || savedLook.label}".`);
+          return {
+            id: item.id,
+            label: item.label || savedLook.label,
+            mode: 'combo',
+            preset: getCardPatternRuntimeId(visualLook.patternId) || visualLook.patternId,
+            brightness: 1,
+            zones: zoneLooksFromZones(runtimeZones.map(({ palette: _own, react: _react, ...zone }) => ({
+              ...zone, patternId: builtId, speed: 1, hueShift: 0, customBreathe: false, customDrift: false,
+            }))),
+          };
+        }
         const comboDefault = normalizeCardVisualLook(savedLook.defaultLook);
         const lookMirrored = symmetry ? savedLook.sidesMirrored !== false : false;
         if (savedLook.patternLabRecipe?.base?.kind === 'color-journey') {

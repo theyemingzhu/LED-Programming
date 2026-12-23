@@ -58,7 +58,6 @@
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-hair);
 }
-.piece-remote-stage > svg, .piece-stage-shape > svg { inline-size: 100%; block-size: 100%; }
 .piece-remote-status {
   position: absolute;
   left: var(--space-3);
@@ -73,17 +72,6 @@
   font-size: var(--text-caption);
 }
 .piece-remote-status > span { flex: 1 1 auto; min-width: 0; }
-.piece-retry {
-  flex: 0 0 auto;
-  min-height: var(--lw-tap);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--r-sm);
-  background: var(--control-fill);
-  color: var(--text-hi);
-  font-size: var(--text-caption);
-  cursor: pointer;
-}
 .piece-remote-empty { margin: var(--space-4); color: var(--text-lo); font-size: var(--text-small); }
 
 .piece-look-grid {
@@ -114,7 +102,6 @@
   text-align: left;
   cursor: pointer;
 }
-.piece-look > svg { width: 100%; height: var(--tile-art); flex: 0 0 auto; }
 .piece-look-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -169,8 +156,6 @@
 }
 
 /* Not found: the shape stays, dimmed, and a calm card says what to do. */
-.piece-stage-shape { display: contents; }
-.piece-stage-shape[data-dim='yes'] > svg { opacity: 0.4; filter: grayscale(1); }
 .piece-remote-missing {
   display: flex;
   flex-direction: column;

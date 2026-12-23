@@ -576,6 +576,9 @@ function statusBody(state: CardSimulator['state']) {
       ...(state.layerRecipes ? { layerRecipes: 1 } : {}),
       // Opt-in (state.clientProjectLoad): firmware that lets the phone player's origin write a project.
       ...(state.clientProjectLoad ? { clientProjectLoad: 1 } : {}),
+      // Opt-in: firmware 1.4.0's file store, and the pattern bank a card plays.
+      ...(state.configFileStore ? { configFileStore: 1 } : {}),
+      ...(state.patternBank ? { patternBank: state.patternBank } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
       ...(state.sharedClock ? { sharedClock: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
@@ -642,8 +645,8 @@ function statusBody(state: CardSimulator['state']) {
       remainingMs: state.wiringTestActive ? state.wiringProbationRemainingMs : 0,
     },
     limits: state.largeTables
-      ? { pixels: 65535, outputs: state.outputTopology?.maxOutputs ?? 4, looks: 64, zones: 32, rangesPerZone: 12, playlistEntries: 32, recipeSlots: 80, configStorageBytes: 3968, zoneSets: 8 }
-      : { pixels: 65535, outputs: state.outputTopology?.maxOutputs ?? 4, looks: 32, zones: 12, rangesPerZone: 6, configStorageBytes: 3968, ...(state.lookZoneSets ? { zoneSets: 3 } : {}) },
+      ? { pixels: 65535, outputs: state.outputTopology?.maxOutputs ?? 4, looks: 64, zones: 32, rangesPerZone: 12, playlistEntries: 32, recipeSlots: 80, configStorageBytes: state.configFileStore ? 65536 : 3968, zoneSets: 8 }
+      : { pixels: 65535, outputs: state.outputTopology?.maxOutputs ?? 4, looks: 32, zones: 12, rangesPerZone: 6, configStorageBytes: state.configFileStore ? 65536 : 3968, ...(state.lookZoneSets ? { zoneSets: 3 } : {}) },
     kaleidoscopeMappings: [],
     recipeCapabilities: {
       version: 1,
@@ -1376,6 +1379,7 @@ export function createCardSimulator(
     state.currentIndex = snapshot.currentIndex;
   }
 
+  let clientPlaylistRevision = 1;
   let activationGeneration = 0;
   function beginWiringTransaction() {
     state.wiringTransactionOpen = true;
@@ -1586,6 +1590,29 @@ export function createCardSimulator(
           freeHeap: 180000,
           rssi: -52,
         });
+      // The phone player's playlist route (firmware LightweaverWeb.cpp, docs/client-playlist.md).
+      case '/api/client-playlist': {
+        const answer = () => ({
+          ok: true, cardId: state.cardId, revision: `list-${clientPlaylistRevision}`, enabled: state.playlistEnabled, fadeMs: state.playlistFadeMs,
+          entries: state.playlistEntries.map(entry => ({ ...entry })),
+        });
+        if (method !== 'POST') return ok(answer());
+        const sent = (body || {}) as { expectedCardId?: string; expectedRevision?: string; enabled?: boolean; fadeMs?: number; entries?: { patternId: string; dwellSeconds: number }[] };
+        const refuse = (error: string, status: number) => ({ body: { ok: false, error }, status });
+        if (Object.keys(sent).sort().join() !== 'enabled,entries,expectedCardId,expectedRevision,fadeMs') return refuse('unexpected fields', 400);
+        if (sent.expectedCardId !== state.cardId || sent.expectedRevision !== `list-${clientPlaylistRevision}`) return refuse('playlist changed', 409);
+        const entries = sent.entries || [];
+        if (entries.length > 16 || (sent.enabled && !entries.length)) return refuse('bad entry count', 400);
+        if (entries.some(entry => !state.patterns.some(look => look.id === entry.patternId) || !(entry.dwellSeconds >= 1 && entry.dwellSeconds <= 3600))) return refuse('unknown look or time', 400);
+        clientPlaylistRevision += 1;
+        state.playlistEntries = entries.map(entry => ({ ...entry }));
+        state.playlistFadeMs = Number(sent.fadeMs);
+        state.playlistEnabled = sent.enabled === true;
+        state.playlistEntryIndex = entries.length ? 0 : -1;
+        state.playlistPlaying = false;
+        state.playlistRemainingSeconds = entries[0]?.dwellSeconds ?? 0;
+        return ok(answer());
+      }
       case '/api/patterns': {
         // Opt-in (state.patternsReadBackLimit): the card answers only the
         // first N looks, a short read-back (L1).
