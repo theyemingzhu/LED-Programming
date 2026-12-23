@@ -815,6 +815,28 @@ test('Delete or Backspace removes the overlay being worked on, after a click, a 
   expect(await names()).toEqual(['Embers']);
 });
 
+test('a strip pressed on the artwork lets go of the overlay, so Delete takes the strip', async ({ page }) => {
+  const ids = await twoLayers(page);
+  await overlaysTab(page);
+  await dragTo(page, page.getByTestId('placed-swatch-loop-embers'), page.locator('[data-layer-ref="layer:l1"]'));
+  await expect.poll(async () => (await overlaysSaved(page)).length).toBe(1);
+  await expect(page.getByTestId('placed-status')).toBeVisible();
+
+  // A strip of the other layer, outside the overlay's frame.
+  const point = await page.locator(`[data-strip-path="${ids[2]}"]`).evaluate((node: Element) => {
+    const path = node as SVGPathElement;
+    const at = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+    return { x: at.x, y: at.y, hit: document.elementFromPoint(at.x, at.y)?.getAttribute('data-strip-path') };
+  });
+  expect(point.hit).toBe(ids[2]);
+  await page.mouse.click(point.x, point.y);
+  await expect(page.getByTestId('placed-status')).toHaveCount(0);
+  await expect(page.getByTestId('placed-look-frame')).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await saved(page)).layout.strips.map((strip: any) => strip.id)).toEqual(ids.filter(id => id !== ids[2]));
+  expect((await overlaysSaved(page)).map((overlay: any) => overlay.name)).toEqual(['Embers']);
+});
+
 // ---- the flow on the artwork: try, click, place, colour
 
 const frameSaved = async (page: any) => (await overlaysSaved(page))[0].picture.frame;
