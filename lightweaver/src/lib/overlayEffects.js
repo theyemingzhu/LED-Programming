@@ -9,13 +9,18 @@
 //     soften: 0.5,            // 0..1, a blur of the picture in artwork space
 //     hue: -40,               // -180..180 degrees, turns the picture's colours
 //     tint: [[r,g,b],[r,g,b]] // recolour by brightness: dark to first, bright to second
+//     bright: 0.3,            // -1..1, darker or brighter
+//     contrast: 0.2,          // -1..1, gentler or stronger between dark and bright
+//     colour: 0.4,            // -1..1, from grey to vivid
+//     warmth: 0.3,            // -1..1, towards blue or towards amber
+//     lessWhite: 0.5          // 0..1, takes the white out so pale colours deepen
 //   }
 //
 // Every value at its default is left out, and an overlay with none has no
 // `effects` key, so a project without effects saves exactly as before.
 //
 // Order inside one overlay: sample the picture (slow, soften), then hue and
-// tint, then trails, then the overlay mixes with the strip patterns by its
+// tint, then the tones (bright, contrast, colour, warmth, lessWhite), then trails, then the overlay mixes with the strip patterns by its
 // amount. Shape blend reads the processed level.
 //
 // Trails are the one effect with memory: each LED keeps the brightest of its
@@ -29,8 +34,22 @@ export const OVERLAY_EFFECT_LIMITS = Object.freeze({
   trails: Object.freeze([0, 3]),
   soften: Object.freeze([0, 1]),
   hue: Object.freeze([-180, 180]),
+  bright: Object.freeze([-1, 1]),
+  contrast: Object.freeze([-1, 1]),
+  colour: Object.freeze([-1, 1]),
+  warmth: Object.freeze([-1, 1]),
+  lessWhite: Object.freeze([0, 1]),
 });
-export const OVERLAY_EFFECT_DEFAULTS = Object.freeze({ slow: 1, trails: 0, soften: 0, hue: 0, tint: null });
+// The colour tones, in the order the controls show them.
+export const OVERLAY_TONES = Object.freeze([
+  Object.freeze({ id: 'bright', label: 'Brightness', title: 'Darker or brighter' }),
+  Object.freeze({ id: 'contrast', label: 'Contrast', title: 'More or less difference between dark and bright' }),
+  Object.freeze({ id: 'colour', label: 'Saturation', title: 'From grey to vivid' }),
+  Object.freeze({ id: 'warmth', label: 'Warmth', title: 'Towards blue, or towards amber' }),
+  Object.freeze({ id: 'lessWhite', label: 'Less white', title: 'Takes the white out: pale colours deepen, white fades' }),
+]);
+export const OVERLAY_TONES_OFF = Object.freeze({ bright: 0, contrast: 0, colour: 0, warmth: 0, lessWhite: 0 });
+export const OVERLAY_EFFECT_DEFAULTS = Object.freeze({ slow: 1, trails: 0, soften: 0, hue: 0, tint: null, ...OVERLAY_TONES_OFF });
 export const DEFAULT_TINT = Object.freeze([Object.freeze([40, 20, 120]), Object.freeze([255, 200, 120])]);
 
 export const TRAIL_STEP_SECONDS = 1 / 24;
@@ -80,6 +99,11 @@ export function normalizeOverlayEffects(raw) {
     const b = cleanColour(raw.tint[1]);
     if (a && b) out.tint = [a, b];
   }
+  for (const { id } of OVERLAY_TONES) {
+    if (!finite(raw[id])) continue;
+    const value = tidy(step(clamp(Number(raw[id]), ...L[id]), 0.01));
+    if (value !== 0) out[id] = value;
+  }
   return out;
 }
 
@@ -93,6 +117,9 @@ export function overlayEffectValues(effects) {
 
 export const hasOverlayEffects = overlay => Boolean(overlay?.effects && Object.keys(overlay.effects).length);
 
+/** A tone's value as the controls write it: "+30", "-20", "0", and "50%" for Less white. */
+export const toneText = (id, value) => (id === 'lessWhite' ? `${Math.round(value * 100)}%` : `${value > 0 ? '+' : ''}${Math.round(value * 100)}`);
+
 const seconds = value => `${Number(value.toFixed(2))} s`;
 
 /** The words for the Effects line when it is folded: "Trails 1.5 s, Speed 40%", or "" for none. */
@@ -104,6 +131,7 @@ export function overlayEffectsSummary(effects) {
   if (set.soften) parts.push(`Soften ${Math.round(set.soften * 100)}%`);
   if (set.hue) parts.push(`Hue ${set.hue > 0 ? '+' : ''}${set.hue}°`);
   if (set.tint) parts.push('Tint');
+  for (const { id, label } of OVERLAY_TONES) if (set[id]) parts.push(`${label} ${toneText(id, set[id])}`);
   return parts.join(', ');
 }
 
@@ -158,15 +186,64 @@ function hueMatrix(degrees) {
 
 const byte = value => clamp(value, 0, 255);
 
+const luma = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+
 /**
- * Hue and Tint on one sample, or the sample itself when neither is set.
+ * The colour tones on `[r, g, b]` with its `level`, or null when none is set.
+ * Black stays black through all of them. Brightness and Contrast scale the
+ * three channels together, so they never move a colour towards white.
+ */
+export function toneCurve(effects) {
+  const { bright, contrast, colour, warmth, lessWhite } = { ...OVERLAY_TONES_OFF, ...(effects || {}) };
+  if (!bright && !contrast && !colour && !warmth && !lessWhite) return null;
+  // Brightness 0..1 in, 0..1 out.
+  const curve = p => {
+    let out = clamp(p, 0, 1);
+    if (contrast > 0) {
+      const s = out * out * (3 - 2 * out);
+      out += (s * s * (3 - 2 * s) - out) * contrast;
+    } else if (contrast < 0) out += (out ** 0.45 - out) * -contrast;
+    if (bright > 0) out = 1 - (1 - out) ** (1 + bright * 2);
+    else if (bright < 0) out *= (1 + bright);
+    return clamp(out, 0, 1);
+  };
+  return ({ rgb, level }) => {
+    let [r, g, b] = rgb;
+    if (lessWhite) {
+      // The white in a colour is the part all three channels share. What is
+      // left is lifted back up to twice, so gold stays bright while a true
+      // white, with little left of its own, fades out.
+      const peak = Math.max(r, g, b);
+      const white = Math.min(r, g, b) * lessWhite;
+      const lift = peak > white ? Math.min(2, peak / (peak - white)) : 0;
+      r = (r - white) * lift; g = (g - white) * lift; b = (b - white) * lift;
+    }
+    if (colour) {
+      const grey = luma(r, g, b);
+      const k = 1 + colour;
+      r = byte(grey + (r - grey) * k); g = byte(grey + (g - grey) * k); b = byte(grey + (b - grey) * k);
+    }
+    if (warmth > 0) { g *= 1 - 0.18 * warmth; b *= 1 - 0.75 * warmth; }
+    else if (warmth < 0) { r *= 1 + 0.65 * warmth; g *= 1 + 0.15 * warmth; }
+    const peak = Math.max(r, g, b) / 255;
+    if (peak > 0 && (bright || contrast)) {
+      const k = curve(peak) / peak;
+      r *= k; g *= k; b *= k;
+    }
+    return { rgb: [byte(r), byte(g), byte(b)], level: bright || contrast ? curve(level) : level };
+  };
+}
+
+/**
+ * Hue, Tint and the colour tones for a sample, or null when none is set.
  * Tint maps the sample's level 0..1 from its first colour to its second and
  * multiplies by the level, so black stays black.
  */
 export function colourEffects(effects) {
   const hue = effects?.hue || 0;
   const tint = Array.isArray(effects?.tint) ? effects.tint : null;
-  if (!hue && !tint) return null;
+  const tones = toneCurve(effects);
+  if (!hue && !tint) return tones ? sample => (sample ? tones(sample) : sample) : null;
   const m = hue ? hueMatrix(hue) : null;
   return sample => {
     if (!sample) return sample;
@@ -184,7 +261,8 @@ export function colourEffects(effects) {
       g = (lo[1] + (hi[1] - lo[1]) * k) * k;
       b = (lo[2] + (hi[2] - lo[2]) * k) * k;
     }
-    return { rgb: [r, g, b], level: sample.level };
+    const out = { rgb: [r, g, b], level: sample.level };
+    return tones ? tones(out) : out;
   };
 }
 

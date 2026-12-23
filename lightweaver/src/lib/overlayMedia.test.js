@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   OVERLAY_MEDIA_MAX_BYTES, OVERLAY_MEDIA_MAX_FRAMES, buildOverlayMedia, mediaDurationSeconds, mediaFrameIndexAt, normalizeOverlayMedia,
-  overlayMediaGrid, overlayMediaMaxFrames, overlayMediaSample, overlayMediaTooLongSentence, planMediaFrames, planVideoTimes,
+  overlayMediaGrid, overlayMediaMaxFrames, overlayMediaSample, overlayMediaTrimmedSentence, planMediaFrames, planVideoTimes,
 } from './overlayMedia.js';
 import { gifFrameDelays } from './overlayMediaLoad.js';
 import { normalizePlacedLook } from './placedLook.js';
@@ -45,7 +45,7 @@ test('the grid keeps the aspect with a longer side of 24 and the frame budget bo
   assert.deepEqual(overlayMediaGrid(100, 400), { width: 6, height: 24 });
   assert.equal(overlayMediaMaxFrames(24, 24), 94); // the byte budget, not the frame cap
   assert.ok(overlayMediaMaxFrames(24, 24) * 24 * 24 * 3 <= OVERLAY_MEDIA_MAX_BYTES);
-  assert.match(overlayMediaTooLongSentence(34.2), /34 seconds/);
+  assert.match(overlayMediaTrimmedSentence(34.2), /34 seconds long\. Its first 20 seconds/);
 });
 
 test('a stored clip is whole or it is nothing', () => {

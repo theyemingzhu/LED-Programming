@@ -82,3 +82,55 @@ test('a file that is not a GIF or a video is refused with a sentence and changes
   await expect(dialog.getByTestId('overlay-opt-clip-error')).toHaveText('Choose a GIF, or a video (MP4, WebM or MOV) this browser can play.');
   expect((await overlaysSaved(page))[0].picture.mode).toBe('rings');
 });
+
+const gifFile = (name: string, indexes = [0, 1], delayCs = 30) => ({ name, mimeType: 'image/gif', buffer: makeGif(indexes, delayCs) });
+
+test('Add video in the Overlays panel plays it at once and keeps it for next time', async ({ page }) => {
+  await openOptions(page);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('overlay-clip-file').setInputFiles([gifFile('blink.gif'), gifFile('steady.gif', [0])]);
+  await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.name)).toEqual(['steady', 'blink', expect.stringMatching(/rings/i)]);
+  await expect(page.getByTestId('overlay-clips').getByRole('button')).toHaveCount(3); // Add, and the two
+
+  // Clicking the other video changes only the picture: the colour tones stay.
+  await page.getByTestId('overlay-tone-warmth').fill('40');
+  await page.getByTestId('overlay-clips').getByRole('button', { name: 'blink' }).click();
+  await expect.poll(async () => { const [top] = await overlaysSaved(page); return [top.name, top.effects?.warmth]; }).toEqual(['blink', 0.4]);
+
+  // A fresh project still has both.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+  await page.getByTestId('mode-arrange').click();
+  await page.getByTestId('dock-tab-overlays').click();
+  await expect(page.getByTestId('overlay-clips').getByRole('button', { name: 'steady' })).toBeVisible();
+
+  // Right-click removes one that no project here uses.
+  await page.getByTestId('overlay-clips').getByRole('button', { name: 'steady' }).click({ button: 'right' });
+  await page.getByTestId('layer-menu-delete').click();
+  await expect(page.getByTestId('overlay-clips').getByRole('button', { name: 'steady' })).toHaveCount(0);
+});
+
+test('a long clip plays its first 20 seconds and says so; a wrong file says why', async ({ page }) => {
+  await openOptions(page);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('overlay-clip-file').setInputFiles(gifFile('long.gif', [0, 1, 0, 1, 0, 1], 500)); // 30 s
+  await expect(page.getByTestId('overlay-clip-message')).toContainText('30 seconds long. Its first 20 seconds play');
+  await expect.poll(async () => (await overlaysSaved(page))[0].picture.media?.delays.reduce((a: number, b: number) => a + b, 0)).toBe(20000);
+  await page.getByTestId('overlay-clip-file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await expect(page.getByTestId('overlay-clip-message')).toHaveText('Choose a GIF, or a video (MP4, WebM or MOV) this browser can play.');
+  expect((await overlaysSaved(page)).length).toBe(2);
+});
+
+test('a video dropped on the artwork becomes an overlay', async ({ page }) => {
+  await openOptions(page);
+  await page.keyboard.press('Escape');
+  const bytes = [...makeGif([1], 30)];
+  await page.evaluate(data => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(data)], 'dropped.gif', { type: 'image/gif' }));
+    const target = [...document.querySelectorAll('svg')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+    for (const type of ['dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  }, bytes);
+  await expect.poll(async () => (await overlaysSaved(page))[0]?.name).toBe('dropped');
+});

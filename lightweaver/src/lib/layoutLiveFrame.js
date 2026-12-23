@@ -55,7 +55,9 @@ export function layoutPhysicalFrame(frameByStrip, strips = [], compiledWiring = 
   const find = frameByStrip && typeof frameByStrip.get === 'function' ? id => frameByStrip.get(id) : () => null;
   const logical = [];
   for (const strip of strips || []) {
-    const leds = find(strip.id)?.leds;
+    const frame = find(strip.id);
+    // An overlay on a strip that plays raw values (lib/overlayStripColour.js).
+    const leds = frame?.stripLeds || frame?.leds;
     const count = Array.isArray(strip.pixels) ? strip.pixels.length : 0;
     for (let index = 0; index < count; index += 1) logical.push(ledHex(Array.isArray(leds) ? leds[index] : null));
   }

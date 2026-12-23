@@ -20,7 +20,7 @@
 
 import { normalizePlacedLook } from './placedLook.js';
 import { OVERLAY_BLENDS } from './overlays.js';
-import { effectsField, normalizeOverlayEffects } from './overlayEffects.js';
+import { OVERLAY_TONES_OFF, effectsField, normalizeOverlayEffects } from './overlayEffects.js';
 
 export const MAX_SAVED_OVERLAY_PRESETS = 12;
 
@@ -54,7 +54,7 @@ export const BUILT_IN_OVERLAY_PRESETS = Object.freeze([
   Object.freeze({
     id: 'sharp', name: 'Sharp', title: 'Every effect off: the picture as drawn',
     picture: Object.freeze({}),
-    effects: Object.freeze({ trails: 0, soften: 0, hue: 0, tint: null }),
+    effects: Object.freeze({ trails: 0, soften: 0, hue: 0, tint: null, ...OVERLAY_TONES_OFF }),
   }),
 ]);
 
@@ -152,7 +152,7 @@ export function presetAsPatch(saved) {
   return {
     id: saved.id, name: saved.name,
     picture: { ...saved.picture, speed: (Number(saved.picture?.speed) || 0) * (saved.effects?.slow ?? 1) },
-    effects: { trails: 0, soften: 0, hue: 0, tint: null, ...effects },
+    effects: { trails: 0, soften: 0, hue: 0, tint: null, ...OVERLAY_TONES_OFF, ...effects },
     blend: saved.blend, amount: saved.amount,
   };
 }

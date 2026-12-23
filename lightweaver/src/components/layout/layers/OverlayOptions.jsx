@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import './overlays-section.css';
-import { OVERLAY_BLENDS, OVERLAY_BLEND_WORDS, overlaySampler, updateOverlay } from '../../../lib/overlays.js';
+import { OVERLAY_BLENDS, OVERLAY_BLEND_WORDS, overlayDefaultName, overlaySampler, updateOverlay } from '../../../lib/overlays.js';
 import { PLACED_LOOK_PALETTES, normalizePlacedLook } from '../../../lib/placedLook.js';
 import {
-  DEFAULT_TINT, OVERLAY_EFFECT_LIMITS, createTrailStepper, overlayEffectValues,
+  DEFAULT_TINT, OVERLAY_EFFECT_LIMITS, OVERLAY_TONES, createTrailStepper, overlayEffectValues, toneText,
 } from '../../../lib/overlayEffects.js';
 import {
   BUILT_IN_OVERLAY_PRESETS, nextPresetName, overlayMatchesPreset, overlayPresetPatch, overlaySpeed, overlaySpeedPatch,
@@ -12,11 +12,12 @@ import {
 import { OverlayTargetsMenu } from './OverlaySettings.jsx';
 import { overlayHistoryStep } from './overlayStore.js';
 import { mediaDurationSeconds, overlayPictureKey } from '../../../lib/overlayMedia.js';
-import { readOverlayMediaFile } from '../../../lib/overlayMediaLoad.js';
+import { OVERLAY_MEDIA_ACCEPT, readOverlayMediaFile } from '../../../lib/overlayMediaLoad.js';
+import { clipName, overlayClips } from '../../../lib/overlayClips.js';
 import { overlayLoopSample } from '../../../lib/overlayLoops.js';
 import { tabCapture } from '../../../lib/tabCapture.js';
 import { soundSource } from '../../../lib/soundSourceControl.js';
-import { LOOP_SHELF_HELP, LOOP_SHELF_TITLE, loopPatch, loopShelf, leaveLoopPatch } from '../../../lib/overlayLoopShelf.js';
+import { LOOP_SHELF_HELP, LOOP_SHELF_TITLE, madeByApp, loopPatch, loopShelf, leaveLoopPatch } from '../../../lib/overlayLoopShelf.js';
 
 // Overlay options: everything about one overlay in one box, the same kind of
 // box as Layer options (a plain dialog over the side panel, the artwork stays
@@ -266,6 +267,7 @@ function LiveTab({ overlay, picture, set }) {
     setError('');
     try {
       const media = await tabCapture.record();
+      void overlayClips.add(media);
       set({ picture: normalizePlacedLook({ ...picture, mode: 'media', media }), ...(overlay.name === 'Live tab' ? { name: media.name } : {}) });
     } catch (failure) { setError(failure?.message || ''); }
   };
@@ -311,7 +313,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
   const dialogRef = useRef(null);
   const nameRef = useRef(null);
   const [panelBox, setPanelBox] = useState(null);
-  const [clipState, setClipState] = useState({ busy: false, error: '' });
+  const [clipState, setClipState] = useState({ busy: false, error: '', note: '' });
   const clipInput = useRef(null);
 
   useEffect(() => {
@@ -361,14 +363,16 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
   const isLive = picture.mode === 'live';
   const chooseClip = async file => {
     if (!file) return;
-    setClipState({ busy: true, error: '' });
+    setClipState({ busy: true, error: '', note: '' });
     try {
-      const media = await readOverlayMediaFile(file);
-      const generated = /^(.* )?(rings|sweep)$/i.test(overlay.name) || overlay.name === 'Clip';
-      set({ picture: normalizePlacedLook({ ...picture, mode: 'media', media }), ...(generated ? { name: media.name.replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60) || 'Clip' } : {}) });
-      setClipState({ busy: false, error: '' });
+      let note = '';
+      const media = await readOverlayMediaFile(file, { onNote: text => { note = text; } });
+      void overlayClips.add(media); // kept in Your videos too
+      const generated = madeByApp(overlay.name) || overlay.name === overlayDefaultName(overlay.picture);
+      set({ picture: normalizePlacedLook({ ...picture, mode: 'media', media }), ...(generated ? { name: clipName(media) } : {}) });
+      setClipState({ busy: false, error: '', note });
     } catch (error) {
-      setClipState({ busy: false, error: error?.message || 'This browser could not read that file.' });
+      setClipState({ busy: false, note: '', error: error?.message || 'This browser could not read that file.' });
     }
   };
   const sameColours = colours => JSON.stringify(picture.colours) === JSON.stringify(colours);
@@ -400,10 +404,10 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
             </Row>
             <Row label="Clip">
               <span className="oopt-colours">
-                <input ref={clipInput} type="file" hidden accept="image/gif,video/mp4,video/webm,video/quicktime,.gif,.mp4,.m4v,.webm,.mov" data-testid="overlay-opt-clip-file"
+                <input ref={clipInput} type="file" hidden accept={OVERLAY_MEDIA_ACCEPT} data-testid="overlay-opt-clip-file"
                        aria-label={`GIF or video for ${name}`} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; chooseClip(file); }}/>
                 <button type="button" className="oopt-chip" data-testid="overlay-opt-clip-choose" disabled={clipState.busy}
-                        title="A GIF or a short video, up to 20 seconds" onClick={() => clipInput.current?.click()}>
+                        title="A GIF or a video. Its first 20 seconds play." onClick={() => clipInput.current?.click()}>
                   {clipState.busy ? 'Reading...' : isClip ? 'Change clip...' : 'GIF or video...'}
                 </button>
                 {isClip && <span className="oopt-value" data-testid="overlay-opt-clip-info">{`${picture.media.name || 'Clip'}, ${Number(mediaDurationSeconds(picture.media).toFixed(1))} s`}</span>}
@@ -414,6 +418,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
               </span>
             </Row>
             {clipState.error && <p className="oopt-label" role="alert" data-testid="overlay-opt-clip-error">{clipState.error}</p>}
+            {clipState.note && <p className="oopt-note" role="status" data-testid="overlay-opt-clip-note">{clipState.note}</p>}
             <LiveTab overlay={overlay} picture={picture} set={set}/>
             {!isClip && !isLoop && !isLive && (<>
             <Row label="Kind">
@@ -472,6 +477,16 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
           <div className="oopt-grid">
             <Slider id="soften" label="Soften" name={name} min={0} max={100} value={Math.round(look.soften * 100)} text={percent(look.soften)}
                     onChange={value => setEffects({ soften: value / 100 }, true)}/>
+          </div>
+        </section>
+
+        <section className="oopt-section" aria-labelledby="oopt-tones">
+          <h3 id="oopt-tones" className="oopt-head">Colour tones</h3>
+          <div className="oopt-grid">
+            {OVERLAY_TONES.map(({ id, label }) => (
+              <Slider key={id} id={id} label={label} name={name} min={L[id][0] * 100} max={L[id][1] * 100} value={Math.round(look[id] * 100)} text={toneText(id, look[id])}
+                      onChange={value => setEffects({ [id]: value / 100 }, true)}/>
+            ))}
             <Slider id="hue" label="Hue shift" name={name} min={L.hue[0]} max={L.hue[1]} value={look.hue} text={`${look.hue > 0 ? '+' : ''}${look.hue}°`}
                     onChange={value => setEffects({ hue: value }, true)}/>
             <Row label="Tint" htmlFor="oopt-tint">

@@ -23,9 +23,9 @@ import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
 import { exploreTargets } from '../../../lib/exploreSession.js';
 import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
-import { PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
+import { PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, loopTileSwatches, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
-import { addOverlay, overlayDefaultName, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
+import { addOverlay, overlayDefaultName, overlaysOf, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
 import { normalizePlacedLook } from '../../../lib/placedLook.js';
 import { overlayPresetPatch, presetAsPatch, savedOverlayPresets } from '../../../lib/overlayPresets.js';
 import { normalizeOverlayEffects } from '../../../lib/overlayEffects.js';
@@ -56,7 +56,9 @@ import { artboardLabel } from '../../../lib/canvasChrome.js';
 import { RowDragGhost } from './RowDragGhost.jsx';
 import { SelectionSection } from './SelectionSection.jsx';
 import { SwatchOptions } from './SwatchOptions.jsx';
+import { activateDockTab } from './dock/panelDock.js';
 import { OverlayOptions } from './OverlayOptions.jsx';
+import { useOverlayClips } from './useOverlayClips.js';
 import { SymmetryOptions } from './SymmetryOptions.jsx';
 import { DockBarTools, DockFold, DockFoldReport, DockPanel, DockTitle, PanelDock } from './dock/PanelDock.jsx';
 import { SideCollapseButton } from './dock/SideRail.jsx';
@@ -1066,6 +1068,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     { id: 'lock', label: overlay.locked ? 'Unlock' : 'Lock', run: () => update(current => setOverlayLocked(current, grouping.id, overlay.id, !overlay.locked)) },
     { id: 'delete', label: 'Delete', run: () => { if (selectedOverlay?.id === overlay.id) selectOverlay(null); update(current => removeOverlay(current, grouping.id, overlay.id)); } },
   ]);
+  const clipMenu = (event, swatch) => openMenuAt(event, [
+    { id: 'options', label: 'Options...', run: () => placedEdited(swatch) },
+    { id: 'delete', label: swatch.used ? 'Used in this project' : 'Remove from Your videos', disabled: swatch.used, run: () => removeClip(swatch.clipId) },
+  ]);
   const compMenu = (event, item) => {
     openArrangement(item.id);
     openMenuAt(event, [
@@ -1426,7 +1432,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       return;
     }
     const picture = placedLookFromSwatch(current?.picture || null, swatch, fit, { refit });
-    if (!current) { addPicture(picture, swatch.palette, targets ?? topRefs(selectionRefs())); return; }
+    if (!current) return addPicture(picture, swatch.palette, targets ?? topRefs(selectionRefs()));
     const named = current.name === overlayDefaultName(current.picture) || /^(Ember|Tide|Moss) (sweep|rings)$/.test(current.name);
     update(state => updateOverlay(state, grouping.id, current.id, { picture, ...(named ? { name: overlayDefaultName(picture, swatch.palette) } : {}) }));
   };
@@ -1437,6 +1443,13 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
   // The Overlays panel's New: a fresh overlay with the first picture, on what is selected (or everywhere), never a change to the selected one.
   const newOverlay = () => placePlaced(PLACED_SWATCHES[0], { fresh: true });
+  const loopTiles = useMemo(loopTileSwatches, []);
+  // Your videos: a new one plays at once, over what is selected or everything.
+  const { clips, clipState, onFiles, removeClip } = useOverlayClips({
+    groupings,
+    place: swatch => placePlaced(swatch, { fresh: true }),
+    onLoad: () => { if (mode !== 'arrange') onMode?.('arrange'); activateDockTab('overlays'); },
+  });
   // The takes Paint live made, shown as tiles like the pictures.
   const takeTiles = useMemo(() => takeTileSwatches(groupings), [groupings]);
   const placedToggled = swatch => {
@@ -2394,7 +2407,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                                settings: selectedOverlay && <OverlaySettings overlay={selectedOverlay} grouping={grouping} update={update}
                                                                              onOpen={openPlacedOptions} onRemove={removeSelectedOverlay}/>,
                                presets: presetSwatches(savedOverlayPresets(groupings)),
-                               takes: takeTiles,
+                               takes: takeTiles, loops: loopTiles, clips, clipState, onFiles, onClipMenu: clipMenu,
+                               slots: { overlays: overlaysOf(grouping), selectedId: selectedOverlay?.id || null, handlers: overlayHandlers, onContext: overlayMenu,
+                                        onSelect: overlay => { clearSelection(); selectOverlay(grouping.id, overlay.id); }, onOpen: overlay => openOverlayOptions(overlay.id),
+                                        onHide: overlay => update(current => setOverlayHidden(current, grouping.id, overlay.id, !overlay.hidden)) },
                                handlers: placedHandlers, draggingId: swatchDrag?.swatchId, overlayId: selectedOverlay?.id || null }}/>
       </DockPanel>
 

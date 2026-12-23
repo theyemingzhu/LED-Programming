@@ -111,8 +111,9 @@ export function chipSize(piece, own, scale) {
   return Math.min(Math.max(scale * 9, room * 0.32), scale * 40, room * 0.72, own * 0.9);
 }
 
-// The hot centre is the LED's own colour run toward white, as the eye sees a real one; it
-// fades with the rest, so a dim LED has no white dot.
+// The centre is the LED's own colour, a little lighter. It used to run most of the way to
+// white, as a bare LED looks to the eye, but then every warm or pale colour read as white
+// dots (Adrian, 2026-12-23): the artwork has to say which colour plays.
 function buildChipParts(size, tint, selected) {
   const win = size * 0.8;
   const square = { x: -size / 2, y: -size / 2, width: size, height: size, rx: size * 0.16 };
@@ -124,8 +125,8 @@ function buildChipParts(size, tint, selected) {
     glow: <>
       <rect {...square} fill="currentColor" opacity={0.38}/>
       <circle r={size * 0.48} fill="currentColor"/>
-      <circle r={win * 0.3} fill="color-mix(in oklch, currentColor 38%, white)" opacity={0.95}/>
-      <circle cx={-win * 0.14} cy={-win * 0.14} r={win * 0.14} fill="white" opacity={0.45}/>
+      <circle r={win * 0.3} fill="color-mix(in oklch, currentColor 86%, white)" opacity={0.95}/>
+      <circle cx={-win * 0.14} cy={-win * 0.14} r={win * 0.14} fill="white" opacity={0.14}/>
     </>,
   };
 }

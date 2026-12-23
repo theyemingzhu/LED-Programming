@@ -1,3 +1,4 @@
+import { isOverlayMediaFile } from '../../../lib/overlayMediaLoad.js';
 import { useState, useRef, useCallback } from 'react';
 import {
   getPxPerMm,
@@ -164,7 +165,16 @@ export function useLayoutImport(ctx, deps) {
   const handleDrop = async (e) => {
     e.preventDefault();
     setDragOver(false);
-    const file = e.dataTransfer.files[0];
+    const files = [...e.dataTransfer.files];
+    const file = files[0];
+    // A video or a GIF dropped on the artwork is an overlay: the Layers panel loads it.
+    const clips = files.filter(isOverlayMediaFile);
+    if (clips.length) {
+      const asked = new CustomEvent('lw:overlay-files', { cancelable: true, detail: { files: clips } });
+      if (!window.dispatchEvent(asked)) return;
+      setError('Open Arrange first, then drop the video on the artwork.');
+      return;
+    }
     if (file) await processFile(file);
   };
 

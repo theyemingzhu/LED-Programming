@@ -4,6 +4,10 @@
 
 import { PLACED_LOOK_PALETTES, normalizePlacedLook, placedLookStops } from './placedLook.js';
 import { colourEffects } from './overlayEffects.js';
+import { isSampledPicture, overlayPictureUrl } from './overlayPicture.js';
+import { overlayPictureKey } from './overlayMedia.js';
+import { OVERLAY_LOOPS } from './overlayLoops.js';
+import { clipName } from './overlayClips.js';
 import { takeById, takeList, takePicture, takeThumbnail } from './paintTake.js';
 
 const MODES = ['sweep', 'rings'];
@@ -12,14 +16,31 @@ const STOP_COUNT = 16;
 const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
 const sameColours = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// Stills of loops and videos, drawn once each (a moment in, where most have opened up).
+const stills = new Map();
+const STILL_SECONDS = 6;
+function pictureStill(look, effects) {
+  if (look.mode === 'live') return null; // a shared tab has no still of its own
+  const key = `${overlayPictureKey({ mode: look.mode, loop: look.loop, media: look.media })}|${JSON.stringify(effects || null)}`;
+  if (!stills.has(key)) {
+    if (stills.size > 200) stills.delete(stills.keys().next().value);
+    const url = overlayPictureUrl(look, { t: STILL_SECONDS, effects });
+    stills.set(key, url ? `url(${url}) center / 100% 100% no-repeat` : null);
+  }
+  return stills.get(key);
+}
+
 /**
  * One repeat of a placed look as a CSS gradient: a sweep runs left to right,
  * rings run from the centre out. Each stop is the full colour scaled by its
- * brightness, so the dark parts of the picture are dark here too.
+ * brightness, so the dark parts of the picture are dark here too. A loop or a
+ * video is a still of itself.
  */
 export function placedLookGradient(look, effects = null) {
   // A painted take: its strokes, drawn small (lib/paintTake.js).
   if (look?.mode === 'take') return takeThumbnail(takeById(look.takeId));
+  const still = isSampledPicture(look) ? pictureStill(look, effects) : null;
+  if (still) return still;
   // An overlay's Hue and Tint show in its thumbnail (lib/overlayEffects.js).
   const recolour = colourEffects(effects) || (sample => sample);
   const stops = placedLookStops(look, 0, STOP_COUNT)
@@ -47,10 +68,13 @@ export const PLACED_SWATCHES = Object.freeze(Object.keys(PLACED_LOOK_PALETTES).f
 
 /** Whether this swatch is the placed look that is on now. */
 export function isPlacedSwatchOn(look, swatch) {
+  if (swatch?.content) return Boolean(look) && look.mode === swatch.content.mode && overlayPictureKey(pick(look)) === overlayPictureKey(pick(swatch.content));
   // A saved preset is a starting point, never "on": a click adds or applies it.
   if (swatch?.preset) return false;
   return Boolean(look) && look.mode === swatch.mode && sameColours(look.colours, swatch.colours);
 }
+
+const pick = ({ mode, loop, media }) => ({ mode, loop: loop || null, media: media || null });
 
 /**
  * The strips a placed look is fitted to. `targetIds` names them (a layer's
@@ -68,11 +92,11 @@ export function placedFitStrips({ strips = [], hidden = {}, targetIds = null } =
 
 /**
  * The placed look a swatch makes. With one already on, only its mode and
- * colours change and the frame and dials stay, unless `refit` asks for a frame
+ * colours (or its loop or video) change and the frame and dials stay, unless `refit` asks for a frame
  * fitted to `fitStrips` again (a drop on a layer or a strip).
  */
 export function placedLookFromSwatch(current, swatch, fitStrips = [], { refit = false } = {}) {
-  const base = { mode: swatch.mode, colours: swatch.colours.map(colour => [...colour]) };
+  const base = swatch.content || { mode: swatch.mode, colours: swatch.colours.map(colour => [...colour]) };
   if (current && !refit) return normalizePlacedLook({ ...current, ...base });
   if (current) return normalizePlacedLook({ ...current, ...base, frame: undefined }, { strips: fitStrips });
   return normalizePlacedLook(base, { strips: fitStrips });
@@ -98,6 +122,23 @@ export function presetSwatches(presets = []) {
     });
   });
 }
+
+// A tile that is a whole picture (a loop or a video): `content` is what it puts
+// in the overlay. On a selected overlay only the picture changes; its frame,
+// blend, amount, colour tones and effects stay.
+const contentSwatch = (id, label, title, content, more = {}) => Object.freeze({
+  id, dragId: `placed-${id}`, mode: content.mode, colours: [], label, title, content,
+  gradient: placedLookGradient(normalizePlacedLook(content)), ...more,
+});
+
+/** The ready loops as tiles, in shelf order. */
+export const loopTileSwatches = () => OVERLAY_LOOPS.map(loop => contentSwatch(`loop-${loop.id}`, loop.name,
+  `${loop.name}. ${loop.note}. Click to play it over the artwork, or drag it onto a layer.`, { mode: 'loop', loop: loop.id, media: null }));
+
+/** The owner's videos and GIFs (lib/overlayClips.js) as tiles. */
+export const clipTileSwatches = clips => clips.map(clip => contentSwatch(`clip-${clip.id}`, clipName(clip.media),
+  `${clip.media.name || 'Clip'}. Click to play it over the artwork, or drag it onto a layer. Right-click for more.`,
+  { mode: 'media', media: clip.media, loop: null }, { clipId: clip.id, used: clip.used === true }));
 
 /**
  * The owner's takes (lib/paintTake.js) as placed swatches, newest first, for
