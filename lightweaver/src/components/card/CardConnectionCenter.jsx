@@ -1116,7 +1116,7 @@ export function CardConnectionCenter({
             const error = onOpenLocalHandoff(directAttempt.localHandoff);
             if (error) setFailure(error);
           }}>Open this card in this tab</button>
-          <small>Your draft stays in online Studio. If the card cannot open Studio, use Back.</small>
+          <small>Studio keeps your open project in this browser. Use Back to return to it.</small>
         </div>
       )}
       {takeoverHost && (

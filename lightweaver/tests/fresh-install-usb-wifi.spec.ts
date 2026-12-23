@@ -359,13 +359,13 @@ for (const candidate of [false, true]) test(candidate
     (window as any).__usbWifiBridge.releaseHeldResponses();
   });
   if (candidate) {
-    await expect(page.getByRole('alert')).toContainText('previous restore staged a wiring change');
+    await expect(page.getByRole('alert')).toContainText('unconfirmed wiring change from the last restore');
     await expect(page).toHaveURL(/#screen=flash&mode=install/);
     expect(await page.evaluate(() => {
       const registry = JSON.parse(localStorage.getItem('lw_card_commissioning_registry_v2') || '{}');
       return Object.values(registry.flows).some((entry: any) => entry.restoreAttempt && entry.flow.operation === 'inspect-card');
     })).toBe(true);
-    await expect(page.getByRole('button', { name: 'Retry exact card check' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Check this card again' })).toBeVisible();
   } else await expect(page).toHaveURL(/#screen=discovery/);
   expect(await page.evaluate(() => (window as any).__usbWifiBridge.types.filter((type: string) => type === 'config'))).toEqual([]);
 });

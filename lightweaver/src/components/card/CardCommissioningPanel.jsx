@@ -510,11 +510,11 @@ export function CardCommissioningPanel({
           || wiring.firmwareVersion !== flow.expectedCard.firmwareVersion
           || wiring.buildId !== flow.expectedCard.buildId
           || Number(wiring.raw?.buildNumber) !== Number(flow.installTarget?.buildNumber)) {
-          setFailure('The wiring check did not prove this exact card and firmware. Reconnect this card, then retry its setup check.');
+          setFailure('Studio couldn’t verify the card and firmware. Reconnect the same card, then check it again.');
           return;
         }
         if (wiring.hasCandidate || ['staged', 'testing'].includes(wiring.state)) {
-          setFailure('A previous restore staged a wiring change on this card. It has not been confirmed. Resolve that staged change for this exact card before starting strip discovery; Studio will not resend the project.');
+          setFailure('This card still has an unconfirmed wiring change from the last restore. Finish the light check on that card before looking for strips. Studio won’t send the project again.');
           return;
         }
         if ((readiness.state === 'blank' && wiring.state !== 'factory')
@@ -532,7 +532,7 @@ export function CardCommissioningPanel({
         if (readiness.state === 'blank') window.location.hash = `#${STRIP_DISCOVERY_ROUTE}`;
         else onComplete?.();
       } catch {
-        if (active) setFailure('Studio could not finish the exact card and wiring check. Reconnect this card, then retry. The saved setup was kept.');
+        if (active) setFailure('Studio couldn’t finish checking the wiring. Reconnect the same card, then check it again. Studio kept your saved setup.');
       }
     })();
     return () => { active = false; };
@@ -1011,7 +1011,7 @@ export function CardCommissioningPanel({
       // The card result is still authoritative, but this browser cannot yet
       // resume it safely. Keep the prior-attempt record for readback retry.
     }
-    const error = new Error(`The card answered with exact project evidence, but Studio could not save setup progress in this browser. ${reason} Resolve that issue, then retry Restore saved project. Studio will check the card again without sending the project twice.`);
+    const error = new Error(`The card recognized the project, but Studio couldn’t save your setup progress here. ${reason} When browser storage is available, choose Restore saved project again. Studio will check the card without sending the project again.`);
     error.code = 'commissioning-save-failed';
     throw error;
   };
@@ -1667,7 +1667,7 @@ export function CardCommissioningPanel({
               <p role="status">Checking this card’s saved setup before continuing. Studio will not resend a project from USB inspection.</p>
               <button type="button" className="btn" onClick={() => {
                 void Promise.resolve(onReconnect?.(flow.stationHost || link?.host)).catch(() => {}).finally(() => setInspectionRetry(value => value + 1));
-              }}>Retry exact card check</button>
+              }}>Check this card again</button>
             </div>
           ) : (
             <>
