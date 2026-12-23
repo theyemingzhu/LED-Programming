@@ -32,6 +32,7 @@ import { CompsGrid } from './layout/comps/CompsGrid.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
 import { useGroupings } from './layout/hooks/useGroupings.js';
+import { selectedOverlayIn, useSelectedOverlay } from './layout/layers/overlayStore.js';
 import { activeGrouping } from '../lib/groupings.js';
 import { arrangeTints, wiringTints } from './layout/layers/layerTints.js';
 import { wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerWithCut } from '../lib/wiringMarker.js';
@@ -505,6 +506,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // filled by itself (one layer per GPIO) is not an arrangement yet, so drawing
   // the first strip does not jump away from Wiring.
   const [groupings] = useGroupings(projectId, strips);
+  const overlaySelected = Boolean(selectedOverlayIn(activeGrouping(groupings), useSelectedOverlay()));
   const openComp = activeGrouping(groupings);
   const hasLayers = openComp.layers.length > 0 && !openComp.seeded;
   const [modeStore, setModeStore] = useState(() => ({ key: projectKey(projectId), mode: readLayoutMode(projectId), locked: readLocked(projectId) }));
@@ -909,7 +911,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
-    canDelete: mode === 'draw',
+    canDelete: mode === 'draw', overlaySelected,
     transformSelection: state.transformSelection,
     hideStrips: ids => state.setHidden?.({ ...(hidden || {}), ...Object.fromEntries(ids.map(id => [id, true])) }),
     anyHidden: Object.values(hidden || {}).some(Boolean), showAll: showEverything,

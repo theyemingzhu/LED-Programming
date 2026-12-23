@@ -60,6 +60,7 @@ import { getSwatchTrial, subscribeSwatchTrial, withSwatchTrial } from '../../../
 import { PREVIEW_FRAME_MS } from '../../../lib/previewVisuals.js';
 import { layoutFrameInputs, layoutFrameStrips, layoutPerStripPalettes, layoutPreviewSegments, layoutRenderSegments } from '../../../lib/layoutFrameInputs.js';
 import { useGroupings } from './useGroupings.js';
+import { removeSelectedOverlay } from '../layers/overlayStore.js';
 
 const previewPalette = patternId => REAL_PATTERN_BY_ID.get(patternId)?.pal;
 
@@ -1238,8 +1239,16 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         e.preventDefault();
         return;
       }
-      if (isTextEditingTarget || isTypingTarget(e.target)) return;
       const dialogOpen = Boolean(document.querySelector('[role="dialog"]'));
+      const deletes = key === 'Backspace' || key === 'Delete';
+      // The overlay being worked on goes first, also right after its sliders were used.
+      const onOverlaySlider = e.target.type === 'range' && Boolean(e.target.closest?.('.ovb'));
+      if (deletes && !drawMode && !dialogOpen && !e.defaultPrevented && !e.repeat
+        && (onOverlaySlider || !(isTextEditingTarget || isTypingTarget(e.target)))) {
+        const name = removeSelectedOverlay();
+        if (name) { e.preventDefault(); showNote(`Deleted ${name}.`, { undo: true }); return; }
+      }
+      if (isTextEditingTarget || isTypingTarget(e.target)) return;
 
       // Draw mode: backspace removes last waypoint
       if (drawMode && key === 'Backspace') {
@@ -1318,8 +1327,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       // Delete/Backspace is mode-specific (canvas behavior matrix, step 11):
       // Wire deletes the selected cut (or does nothing); Size does nothing;
       // Draw deletes the selected path/strip/layer.
-      if (key === 'Backspace' || key === 'Delete') {
+      if (deletes) {
         e.preventDefault();
+        if (e.repeat) return; // a held key deletes one thing, not what was under it as well
         if (mode === 'wire') {
           if (selectedWireCut) deleteSelectedWireCut();
           return;
