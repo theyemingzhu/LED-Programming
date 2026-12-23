@@ -132,7 +132,12 @@ for (const width of [320, 390, 1280]) test(`the installer chooses, corrects, tes
 
   await page.getByRole('button', { name: 'Card', exact: true }).click();
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Set up this card', exact: true }).click();
+  // This installer already has a verified connection. Board selection is
+  // still available without sending them through first-time setup again.
+  const options = page.getByTestId('board-setup-connect');
+  await expect(options).toHaveAccessibleName('Card connection options');
+  await expect(page.getByRole('button', { name: 'Set up this card', exact: true })).toHaveCount(0);
+  await options.click();
   const boardSetup = page.getByTestId('connect-board-setup');
   await boardSetup.getByRole('button', { name: 'ESP32-S3-DevKitC-1 N16R8 v1.0', exact: true }).click();
   await boardSetup.getByRole('button', { name: 'Use this board' }).click();
