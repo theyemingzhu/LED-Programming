@@ -7,20 +7,21 @@
 //             lead into a live control, because it happens on the piece's own network
 // The words are in lib/ownerGuide.js, the drawings in guideArt.jsx. This
 // component only draws them; YourPieces.jsx decides what each choice does.
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 
-import { GUIDE_COMPUTER, GUIDE_WIFI_STEPS, guideTiles } from '../../lib/ownerGuide.js';
+import { GUIDE_COMPUTER, guideTiles } from '../../lib/ownerGuide.js';
 import { CloudLibraryDialogPortal } from '../projects/ProjectHistoryDialog.jsx';
 import { GuideArt } from './guideArt.jsx';
+import { WifiSteps } from './WifiSteps.jsx';
 import './guide.css';
 
-function Frame({ label, className, onClose, focusRef, testId, children, onKeyDown, ...rest }) {
+function Frame({ label, className, onClose, focusRef, testId, children, ...rest }) {
   const dialogRef = useRef(null);
   return (
     <CloudLibraryDialogPortal dialogRef={dialogRef} initialFocusRef={focusRef} onClose={onClose}>
       <div className="cloud-library-backdrop">
         <section ref={dialogRef} className={`cloud-library-dialog ${className}`} role="dialog" aria-modal="true"
-          aria-labelledby={`${testId}-title`} data-testid={testId} data-guide-view={rest['data-view']} onKeyDown={onKeyDown}>
+          aria-labelledby={`${testId}-title`} data-testid={testId} data-guide-view={rest['data-view']}>
           {typeof children === 'function' ? children(`${testId}-title`) : children}
         </section>
       </div>
@@ -73,69 +74,21 @@ function Computer({ onClose }) {
   );
 }
 
-const SWIPE = 40;
-
-function WifiWalk({ onClose }) {
-  const [index, setIndex] = useState(0);
-  const [dir, setDir] = useState('next');
+function WifiWalk({ cardId, finish, onClose }) {
   const nextRef = useRef(null);
-  const touch = useRef(null);
-  const last = index === GUIDE_WIFI_STEPS.length - 1;
-  const step = GUIDE_WIFI_STEPS[index];
-  const go = to => {
-    if (to < 0 || to >= GUIDE_WIFI_STEPS.length || to === index) return;
-    setDir(to > index ? 'next' : 'back');
-    setIndex(to);
-  };
-  const onKeyDown = event => {
-    if (event.key === 'ArrowRight') { event.preventDefault(); go(index + 1); }
-    else if (event.key === 'ArrowLeft') { event.preventDefault(); go(index - 1); }
-  };
   return (
-    <Frame label="New Wi-Fi" className="guide-card" testId="owner-guide" data-view="wifi" onClose={onClose} focusRef={nextRef} onKeyDown={onKeyDown}>
-      {titleId => (
-        <>
-          <div className="guide-walk-stage" data-testid="owner-guide-wifi"
-            onTouchStart={event => { touch.current = event.changedTouches[0]?.clientX ?? null; }}
-            onTouchEnd={event => {
-              const start = touch.current;
-              touch.current = null;
-              const end = event.changedTouches[0]?.clientX;
-              if (start === null || end === undefined) return;
-              if (end - start <= -SWIPE) go(index + 1);
-              else if (end - start >= SWIPE) go(index - 1);
-            }}>
-            <div className="guide-slide" key={step.id} data-dir={dir} data-testid="owner-guide-card" data-step={step.id}
-              role="group" aria-roledescription="step" aria-label={`Step ${index + 1} of ${GUIDE_WIFI_STEPS.length}`}>
-              <div className="guide-card-art"><GuideArt id={step.art} /></div>
-              <div className="guide-card-copy" aria-live="polite">
-                <h2 id={titleId}>{step.headline}</h2>
-                <p>{step.line}</p>
-              </div>
-            </div>
-          </div>
-          <div className="guide-dots" role="group" aria-label="Steps">
-            {GUIDE_WIFI_STEPS.map((item, at) => (
-              <button key={item.id} type="button" className="guide-dot" aria-label={`Step ${at + 1} of ${GUIDE_WIFI_STEPS.length}`}
-                aria-current={at === index ? 'step' : undefined} data-testid={`owner-guide-dot-${at + 1}`} onClick={() => go(at)} />
-            ))}
-          </div>
-          <div className="guide-walk-nav">
-            <button type="button" className="btn" data-testid="owner-guide-back" disabled={index === 0} onClick={() => go(index - 1)}>Back</button>
-            <button ref={nextRef} type="button" className="btn primary" data-testid="owner-guide-next"
-              onClick={() => (last ? onClose() : go(index + 1))}>{last ? 'Done' : 'Next'}</button>
-          </div>
-        </>
-      )}
+    <Frame label="New Wi-Fi" className="guide-card" testId="owner-guide" data-view="wifi" onClose={onClose} focusRef={nextRef}>
+      {titleId => <WifiSteps cardId={cardId} titleId={titleId} nextRef={nextRef} doneLabel={finish?.label} onDone={finish?.run || onClose} />}
     </Frame>
   );
 }
 
-// view: 'menu' | 'computer' | 'wifi'. onChoose gets a tile id ('look', 'together', 'updates', 'wifi')
-// from the menu. The welcome card is not a dialog: it sits at the top of the list (YourPieces.jsx).
-export function OwnerGuide({ view, pieces = [], blocked = false, onClose, onChoose }) {
+// view: 'menu' | 'computer' | 'wifi'. onChoose gets a tile id ('look', 'make', 'playlists', 'together', 'updates', 'wifi')
+// from the menu. `cardId` names the piece whose own network the walk shows, and `finish`
+// ({ label, run }) is what its last button does: find the piece. The welcome card is not a dialog: it sits at the top of the list (YourPieces.jsx).
+export function OwnerGuide({ view, pieces = [], blocked = false, cardId = '', finish = null, onClose, onChoose }) {
   if (view === 'menu') return <Menu pieces={pieces} blocked={blocked} onClose={onClose} onChoose={onChoose} />;
   if (view === 'computer') return <Computer onClose={onClose} />;
-  if (view === 'wifi') return <WifiWalk onClose={onClose} />;
+  if (view === 'wifi') return <WifiWalk cardId={cardId} finish={finish} onClose={onClose} />;
   return null;
 }

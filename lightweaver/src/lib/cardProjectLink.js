@@ -78,7 +78,8 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
     }
     return {
       state: 'new-version',
-      line: `New version from ${text(newVersion.publisher) || 'the owner'}`,
+      // The person reading this owns the piece. The sender is "the maker" on every owner screen, never a name.
+      line: 'New version from the maker',
       primary: { id: 'load-artwork-version', label: `Load version ${sent}` },
       secondary: null,
       version: sent,

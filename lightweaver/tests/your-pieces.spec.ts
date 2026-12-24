@@ -246,7 +246,7 @@ for (const [width, height] of [[393, 852], [375, 667]] as const) {
 const GUIDE_CARD_ID = 'lw-0123456789a1';
 const GUIDE_HOST = 'lw-0123456789a1.local';
 const GUIDE_LOOKS = ['ember', 'drift', 'ocean', 'aurora', 'tide', 'moss'];
-const WIFI_HEADLINES = ['Wait a minute.', 'Join Lightweaver-…', 'Its page opens.', 'Choose your Wi-Fi.', 'Press Save and join Wi-Fi.'];
+const WIFI_HEADLINES = ['Wait a minute.', 'Join Lightweaver-89A1.', 'Its page opens.', 'Choose your Wi-Fi.', 'Press Save and join Wi-Fi.'];
 
 // A customer whose first piece with a card is Lotus, a practice card behind it, and the guide unseen.
 // `pieces`: 'one' (Lotus), 'two' (Lotus and Tree in one place, both with a card) or 'bare' (a piece with no card).
@@ -398,7 +398,7 @@ test('Got it ends a pointer, and leaving the screen ends it too', async ({ page 
   await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
 });
 
-test('the Guide button opens a menu of drawn tiles: three for one piece, four for a place with two', async ({ page }) => {
+test('the Guide button opens a menu of drawn tiles: five for one piece, six for a place with two', async ({ page }) => {
   await guideCustomer(page, { pieces: 'one', unseen: false });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
@@ -407,7 +407,7 @@ test('the Guide button opens a menu of drawn tiles: three for one piece, four fo
   await expect(guide).toHaveAttribute('data-guide-view', 'menu');
   await expect(guide.getByRole('heading', { name: 'Guide' })).toBeVisible();
   const tiles = guide.getByTestId('owner-guide-tiles').getByRole('button');
-  await expect(tiles).toHaveText(['Play with the light', 'Changes and updates', 'New Wi-Fi']);
+  await expect(tiles).toHaveText(['Play with the light', 'Make your own', 'Make a playlist', 'Changes and updates', 'New Wi-Fi']);
   await expect(guide.getByRole('tab')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(guide).toHaveCount(0);
@@ -418,7 +418,7 @@ test('a place with two pieces that have a card adds the All together tile', asyn
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('your-pieces-guide').click();
   const tiles = page.getByTestId('owner-guide-tiles').getByRole('button');
-  await expect(tiles).toHaveText(['Play with the light', 'All together', 'Changes and updates', 'New Wi-Fi']);
+  await expect(tiles).toHaveText(['Play with the light', 'Make your own', 'Make a playlist', 'All together', 'Changes and updates', 'New Wi-Fi']);
 });
 
 test('the All together tile closes the menu and points at the All together button, then at Look on all', async ({ page }) => {
@@ -478,6 +478,7 @@ test('on an iPhone, iPad or Safari the piece page keeps its one button and shows
   const { card } = await guideCustomer(page);
   // The only piece opens by itself on a first visit.
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('piece-on-wifi').click({ timeout: 15000 });
   await expect(page.getByRole('heading', { name: /open Lotus from its own page/ })).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
   await expect.poll(() => pointerStep(page)).toBe('');
@@ -498,7 +499,7 @@ test('on an iPhone, iPad or Safari the piece page keeps its one button and shows
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=pieces/);
 });
 
-test('the Wi-Fi walk is five drawn cards, moved with Next, Back, the arrow keys and the dots, and the last says Done', async ({ page }) => {
+test('the Wi-Fi walk is five drawn cards, moved with Next, Back, the arrow keys and the dots, and the last finds the piece', async ({ page }) => {
   await guideCustomer(page, { unseen: false });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('your-pieces-guide').click();
@@ -518,7 +519,7 @@ test('the Wi-Fi walk is five drawn cards, moved with Next, Back, the arrow keys 
     await expect(guide.getByTestId(`owner-guide-dot-${index + 1}`)).toHaveAttribute('aria-current', 'step');
     if (index < 4) { await expect(next).toHaveText('Next'); await next.click(); }
   }
-  await expect(next).toHaveText('Done');
+  await expect(next).toHaveText('Find Lotus');
   await expect(guide).toContainText('Then join your home Wi-Fi again.');
   await back.click();
   await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[3] })).toBeVisible();
@@ -528,12 +529,13 @@ test('the Wi-Fi walk is five drawn cards, moved with Next, Back, the arrow keys 
   await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[3] })).toBeVisible();
   await guide.getByTestId('owner-guide-dot-1').click();
   await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[0] })).toBeVisible();
-  await expect(guide.getByRole('img', { name: /Lightweaver-A1B2|looking for its Wi-Fi/ })).toBeVisible();
+  await expect(guide.getByRole('img', { name: /looking for its Wi-Fi/ })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[0] })).toBeVisible();
   await guide.getByTestId('owner-guide-dot-5').click();
   await next.click();
   await expect(guide).toHaveCount(0);
+  await expect(page.getByTestId('piece-remote')).toBeVisible();
   expect(await pointerStep(page)).toBe('');
 });
 
@@ -543,7 +545,7 @@ test('each card of the Wi-Fi walk names the drawing it shows', async ({ page }) 
   await page.getByTestId('your-pieces-guide').click();
   await page.getByTestId('owner-guide-tile-wifi').click();
   const guide = page.getByTestId('owner-guide');
-  const names = [/looking for its Wi-Fi/, /Lightweaver-A1B2/, /Change network button/, /password/, /full Wi-Fi/];
+  const names = [/looking for its Wi-Fi/, /Lightweaver-89A1/, /Change network button/, /password/, /full Wi-Fi/];
   for (const [index, name] of names.entries()) {
     await expect(guide.getByRole('img', { name })).toBeVisible();
     if (index < 4) await guide.getByTestId('owner-guide-next').click();
@@ -717,17 +719,20 @@ test.describe('the control drawer', () => {
   });
 });
 
-test('a plate that is not on this account says so, with a way to sign out', async ({ page }) => {
+test('a plate that is not on this account says so, with a way to use another email', async ({ page }) => {
   const { fixture } = await piecesWithLoopLinks();
   await fixture.install(page);
   await page.goto('/#screen=pieces&plate=AR-ZZZZ2222', { waitUntil: 'domcontentloaded' });
   const card = page.getByTestId('your-pieces-plate-not-yours');
-  await expect(card).toContainText('This piece isn’t on this account. Sign in with the account your piece is registered to.');
+  await expect(card).toContainText('This piece isn’t on this account. Sign in with the email your piece is registered to.');
   await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
   await expect(page.locator('[data-named="true"]')).toHaveCount(0);
   if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
-  await card.getByRole('button', { name: 'Sign out' }).click();
+  // Out of this account and straight to the sign-in card, with the piece still named.
+  await card.getByRole('button', { name: 'Use another email' }).click();
   await expect(page.getByTestId('your-pieces')).toHaveCount(0);
+  await expect(page.getByTestId('owner-sign-in')).toBeVisible();
+  expect(await page.evaluate(() => window.location.hash)).toContain('plate=AR-ZZZZ2222');
 });
 
 test('a plate that is on this account shows no not-yours card', async ({ page }) => {

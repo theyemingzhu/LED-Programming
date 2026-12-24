@@ -25,13 +25,15 @@ import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
 import { notePieceReach } from '../../lib/pieceReach.js';
+import { pieceHostFields } from '../../client/pieceHost.js';
 import { guidePointer } from '../../lib/guidePointer.js';
 import {
-  GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, markGuideSeen, readGuideSeen,
+  GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, guideNewHome, markGuideSeen, readGuideSeen,
 } from '../../lib/ownerGuide.js';
 import DarkHelp from './DarkHelp.jsx';
 import { GuidePointer } from './GuidePointer.jsx';
 import { GuideArt } from './guideArt.jsx';
+import { NotFoundYet } from './NotFoundYet.jsx';
 import { OwnerGuide } from './OwnerGuide.jsx';
 import { nowLineFromStatus } from '../../client/playingModel.js';
 import { EMPTY_OWNER_SET, adoptCardPlaylist, changesLooks, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
@@ -59,6 +61,10 @@ const STEP_WORDS = {
 // is playing; it is shown dimmed, so it only reads as the shape.
 const SHAPE_ONLY_LOOK = 'ember';
 const FALLBACK_HOST = 'lightweaver.local';
+// After the Wi-Fi walk the piece and the phone are both just back on the home
+// network, so one press looks a few times before it says anything.
+const LOOKS_AFTER_WIFI = 3;
+const BETWEEN_LOOKS_MS = 2500;
 
 // Tests run on http, where the real check never fires; they set the flag.
 const TEST_SERVER = import.meta.env?.VITE_LW_TEST_SERVER === '1';
@@ -89,6 +95,12 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   // The first light of a first visit, and the guide cards opened from the player.
   const [firstLight, setFirstLight] = useState(() => (readGuideSeen(library.session) ? 'done' : 'intro'));
   const [guideView, setGuideView] = useState('');
+  // The first evening: a new piece is not on its owner's Wi-Fi yet. '' until the
+  // person says it is ('yes') or has been through the steps ('walked').
+  const [onWifi, setOnWifi] = useState('');
+  const [looking, setLooking] = useState(false);
+  // The address the piece's own page showed, typed by hand when its name is not found.
+  const typedHost = useRef('');
   // The path for a dark piece (DarkHelp.jsx). `help` is set once a person has
   // taken a step on it, so an answer from the card in between does not close it.
   const [help, setHelp] = useState('');
@@ -116,7 +128,10 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const live = useRef(true);
   const lastLooks = useRef([]);
   const optionsRef = useRef(null);
-  optionsRef.current = { cards: library.cards || [], connected: connected?.cardId ? connected : null };
+  optionsRef.current = {
+    cards: library.cards || [], connected: connected?.cardId ? connected : null,
+    found: typedHost.current && artwork?.cardId ? { [artwork.cardId]: typedHost.current } : null,
+  };
   const artworkRef = useRef(artwork);
   artworkRef.current = artwork;
 
@@ -244,16 +259,41 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     const host = candidateHosts(artwork, optionsRef.current)[0] || FALLBACK_HOST;
     return { href: `http://${host}/`, known: host !== FALLBACK_HOST };
   }, [artwork, library.cards]);
-  const missing = !finding && !reachable && !prePrompt;
-  const heading = blocked ? `On this phone, open ${artwork?.name || 'your piece'} from its own page.` : `${artwork?.name || 'Your piece'} is not on this Wi-Fi`;
+  const missing = !finding && !looking && !reachable && !prePrompt;
+  const heading = blocked ? `In this browser, open ${artwork?.name || 'your piece'} from its own page.` : `${artwork?.name || 'Your piece'} is not on this Wi-Fi`;
 
   // ---- a dark piece ----
   // The piece did not answer, or its lights were found turned off, or its card
   // says it keeps losing power: the path starts by itself. Each is one state of
   // what was just read, so nothing has to be put away when the piece answers.
   const silent = missing && !blocked && !denied;
-  const helpStart = help || (silent ? 'lit' : off && !offHere ? 'off' : weak && reachable ? 'weak' : '');
+  const firstVisit = firstLight === 'intro';
+  // Nothing is wrong with a piece that has not met this Wi-Fi: the first visit says so before it asks anything.
+  const newHome = (silent || (missing && blocked)) && !help && firstVisit && !onWifi;
+  const notYet = silent && !help && onWifi === 'walked';
+  const helpStart = help || (silent && !newHome && !notYet ? 'lit' : off && !offHere ? 'off' : weak && reachable ? 'weak' : '');
   const helping = Boolean(helpStart);
+  // The steps, done: look for the piece, a few times, then say where it stands.
+  const findAfterWifi = async () => {
+    setGuideView(''); setHelp(''); setOnWifi('walked');
+    if (blocked) return;
+    setLooking(true);
+    for (let tries = 1; tries <= LOOKS_AFTER_WIFI && live.current; tries += 1) {
+      const found = await find();
+      if (found?.reachable || !found || tries === LOOKS_AFTER_WIFI) break;
+      await new Promise(resolve => { setTimeout(resolve, BETWEEN_LOOKS_MS); });
+    }
+    if (live.current) setLooking(false);
+  };
+  const lookAt = async host => {
+    typedHost.current = host;
+    optionsRef.current = { ...optionsRef.current, found: { [artwork.cardId]: host } };
+    const found = await find();
+    // The account remembers where it is, so this is typed once.
+    if (found?.reachable) void library.reportArtwork(artwork.id, pieceHostFields(host));
+  };
+  // The piece answered while the steps were open: the steps are done.
+  useEffect(() => { if (reachable) setGuideView(view => (view === 'wifi' ? '' : view)); }, [reachable]);
   useEffect(() => {
     if (!helping || helpInfo || !artwork?.id) return;
     library.readHelp(artwork.id).then(result => {
@@ -302,7 +342,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     setGuideView('');
     if (choice === 'wifi') { setGuideView('wifi'); return; }
     if (choice === 'updates' && blocked) { setGuideView('computer'); return; }
-    if (choice === 'look') { guidePointer.start('look'); return; }
+    if (choice === 'look') { window.location.hash = ownerHash(); guidePointer.start('look'); return; }
+    if (choice === 'make' || choice === 'playlists') { window.location.hash = ownerHash(choice); return; }
     if (choice === 'updates') { guidePointer.start('check'); window.location.hash = '#screen=card&section=overview'; return; }
     if (choice === 'together') { guidePointer.start('together'); window.location.hash = '#screen=pieces'; }
   };
@@ -361,6 +402,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       change(current => noteSent(current, sent));
     });
   };
+  // The maker sent a version after the one this piece holds. A piece nobody has reported on says nothing.
+  const makerSent = reachable && Number.isInteger(artwork?.installedRevision) && Number(readOnly?.revision) > artwork.installedRevision;
   const arrived = () => { setEditing(false); void put(current => ({ ...resetLooks(project, current), playing: null })); };
   const busy = sending || Boolean(putting);
 
@@ -378,6 +421,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     );
   }
 
+  const home = guideNewHome(artwork.name);
   const percentNow = slider === null ? 0 : slider;
   return (
     <main ref={screenRef} className="screen piece-remote" data-testid="piece-remote" aria-label={artwork.name} data-found={reachable ? 'yes' : 'no'}>
@@ -444,13 +488,33 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         </section>
       )}
 
-      {missing && blocked && !helping && (
-        <section className="piece-remote-missing" role="status" data-testid="piece-status" data-blocked="yes">
-          <h2>{heading}</h2>
-          <p>{ownPage.known ? 'Its own page lets you change the looks from this phone.' : 'Join the piece\'s Wi-Fi first.'}</p>
-          <div className="piece-missing-actions">
-            <a className="piece-cta" data-primary="yes" data-testid="piece-open-card" href={ownPage.href}
-              target="_blank" rel="noopener">{`Open ${artwork.name}`}</a>
+      {newHome && (
+        <section className="guide-card guide-inline piece-card" role="status" data-testid="piece-new-home">
+          <div className="guide-card-art"><GuideArt id={home.art} /></div>
+          <div className="guide-card-copy"><h2>{home.headline}</h2><p>{home.line}</p></div>
+          <div className="guide-card-actions">
+            <button type="button" className="btn primary" data-testid="piece-new-home-steps" onClick={() => setGuideView('wifi')}>{home.button}</button>
+            <button type="button" className="btn" data-testid="piece-on-wifi" onClick={() => { setOnWifi('yes'); if (!blocked) void find(); }}>{home.quiet}</button>
+          </div>
+        </section>
+      )}
+
+      {notYet && (
+        <NotFoundYet tried={typedHost.current} checking={finding} onLook={() => void findAfterWifi()} onSteps={() => setGuideView('wifi')}
+          onAddress={host => void lookAt(host)} onDark={() => setHelp('restart')} />
+      )}
+
+      {missing && blocked && !helping && !newHome && (
+        <section className="guide-card guide-inline piece-card" role="status" data-testid="piece-status" data-blocked="yes">
+          <div className="guide-card-art"><GuideArt id="look" /></div>
+          <div className="guide-card-copy">
+            <h2>{heading}</h2>
+            <p>{ownPage.known ? 'Change the looks there.' : 'Join the piece\'s Wi-Fi first.'}</p>
+          </div>
+          <div className="guide-card-actions">
+            <a className="btn primary" data-testid="piece-open-card" href={ownPage.href} target="_blank" rel="noopener"
+              onClick={() => { markGuideSeen(library.session); }}>{`Open ${artwork.name}`}</a>
+            <button type="button" className="guide-quiet" data-testid="piece-new-wifi" onClick={() => setGuideView('wifi')}>{GUIDE_SAME_WIFI.quiet}</button>
             <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>
           </div>
         </section>
@@ -509,10 +573,17 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
 
       {reachable && !intro && (!helping || helpStart === 'off' && !help) && (
       <div className="owner-foot">
-      {open && (putting || putNote || (['', 'add'].includes(tab) && difference && !difference.same)) && (
+      {/* Above the dock, so the first evening's way on is never under it. */}
+      {firstLight === 'played' && open && tab === '' && !editing && (
+        <div className="piece-more" data-testid="piece-more">
+          <button type="button" className="btn" data-testid="piece-more-button" onClick={() => { setFirstLight('done'); setGuideView('menu'); }}>{GUIDE_MORE.button}</button>
+          <button type="button" className="guide-quiet" data-testid="piece-more-close" onClick={() => setFirstLight('done')}>Not now</button>
+        </div>
+      )}
+      {open && (putting || putNote || (['', 'add'].includes(tab) && (makerSent || (difference && !difference.same)))) && (
         <div className="owner-put" role="status" data-testid="owner-put" data-busy={putting ? 'yes' : undefined}>
-          <p>{putting ? STEP_WORDS[putting] || STEP_WORDS.checking : putNote || differenceWords(difference)}</p>
-          {!putting && difference && !difference.same && (
+          <p>{putting ? STEP_WORDS[putting] || STEP_WORDS.checking : putNote || (makerSent ? 'The maker sent something new.' : differenceWords(difference))}</p>
+          {!putting && (makerSent || (difference && !difference.same)) && (
             <button type="button" className="btn primary" data-testid="owner-put-button" disabled={busy} onClick={() => void put()}>{putNote ? 'Try again' : `Put on ${artwork.name}`}</button>
           )}
         </div>
@@ -536,13 +607,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       </div>
       </div>
       )}
-      {firstLight === 'played' && !helping && (
-        <section className="piece-more" data-testid="piece-more">
-          <button type="button" className="btn" data-testid="piece-more-button" onClick={() => setGuideView('menu')}>{GUIDE_MORE.button}</button>
-          <button type="button" className="guide-quiet" data-testid="piece-more-close" onClick={() => setFirstLight('done')}>Not now</button>
-        </section>
-      )}
-      {guideView && <OwnerGuide view={guideView} pieces={guideChoices} blocked={blocked} onClose={() => setGuideView('')} onChoose={chooseTile} />}
+      {guideView && <OwnerGuide view={guideView} pieces={guideChoices} blocked={blocked} cardId={artwork.cardId || ''}
+        finish={{ label: blocked ? 'Done' : `Find ${artwork.name}`, run: () => void findAfterWifi() }} onClose={() => setGuideView('')} onChoose={chooseTile} />}
       {/* The guide's pointer: on the looks, then on brightness. This browser cannot reach a piece: that page has its one button already. */}
       <GuidePointer steps={['look', 'brightness']} enabled={reachable && !blocked} />
     </main>

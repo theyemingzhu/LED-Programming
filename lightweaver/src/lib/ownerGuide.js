@@ -12,6 +12,7 @@
 // directProbingBlocked, components/pieces/PieceRemote.jsx).
 // A card's headline and line together stay under MAX_CARD_WORDS words.
 
+import { setupNetworkSsidForCardId } from './cardIdentity.js';
 import { helpWords } from './darkPiece.js';
 
 export const MAX_CARD_WORDS = 16;
@@ -20,7 +21,7 @@ export const MAX_CARD_WORDS = 16;
 export const GUIDE_ART_IDS = [
   'welcome', 'look', 'together', 'updates', 'wifi', 'computer',
   'wifi-wait', 'wifi-join', 'wifi-page', 'wifi-choose', 'wifi-done',
-  'sign-in', 'code', 'find', 'same-wifi',
+  'sign-in', 'code', 'find', 'same-wifi', 'make', 'playlist',
 ];
 
 export const GUIDE_WELCOME = {
@@ -36,7 +37,7 @@ export const GUIDE_WELCOME = {
 export const GUIDE_SIGN_IN = {
   art: 'sign-in',
   headline: 'This piece is yours.',
-  line: 'We will email you a code.',
+  line: 'Use the email your piece is registered to.',
   button: 'Send my code',
   google: 'Use Google',
 };
@@ -48,6 +49,11 @@ export const GUIDE_CODE = {
   line: 'Type the six digit code.',
   button: 'Open my piece',
   quiet: 'Use another email',
+  again: 'Send it again',
+  sentAgain: 'Sent again.',
+  tooSoon: 'Give it a minute first.',
+  // The server never says whether it knows an email, so the card says what a missing one means.
+  missing: 'No email? Your piece may be registered to another one.',
 };
 
 // Before the browser asks whether this site may reach devices on the network.
@@ -62,10 +68,34 @@ export const GUIDE_FIND = {
 // piece path instead (lib/darkPiece.js, components/pieces/DarkHelp.jsx).
 export const GUIDE_SAME_WIFI = {
   art: 'same-wifi',
-  headline: 'Same Wi-Fi as your piece?',
-  lineDenied: 'Allow it in site settings, then try again.',
+  headline: 'Your browser said no.',
+  lineDenied: 'Press the icon beside the address. Allow local network access.',
   button: 'Try again',
   quiet: 'New Wi-Fi',
+};
+
+// A piece in a new home has never met its Wi-Fi, so a first visit that finds
+// nothing starts here instead of asking what is wrong with it.
+export const guideNewHome = name => ({
+  art: 'wifi',
+  headline: `Put ${name || 'your piece'} on your Wi-Fi.`,
+  line: 'A new home needs this once.',
+  button: 'Show me how',
+  quiet: 'It\u2019s already on my Wi-Fi',
+});
+
+// After the walk, when the piece does not answer yet.
+export const GUIDE_NOT_YET = {
+  art: 'same-wifi',
+  headline: 'Not found yet.',
+  line: 'Is this phone back on your home Wi-Fi?',
+  button: 'Look again',
+  again: 'Show me the steps again',
+  // The piece's page ends with "Connected to <network> at <number>".
+  number: 'Its page showed a number',
+  numberLabel: 'The number after \u201Cat\u201D',
+  numberButton: 'Look there',
+  numberWrong: 'It looks like 192.168.1.20.',
 };
 
 // The player's first screen, and the small card that follows the first light.
@@ -80,6 +110,8 @@ export function welcomeButton(piece) {
 // What each tile does. `needs` says what the account must have for it to show.
 export const GUIDE_TILES = [
   { id: 'look', label: 'Play with the light', art: 'look', needs: 'piece' },
+  { id: 'make', label: 'Make your own', art: 'make', needs: 'piece-reached' },
+  { id: 'playlists', label: 'Make a playlist', art: 'playlist', needs: 'piece-reached' },
   { id: 'together', label: 'All together', art: 'together', needs: 'together' },
   { id: 'updates', label: 'Changes and updates', art: 'updates', needs: 'piece-or-blocked' },
   { id: 'wifi', label: 'New Wi-Fi', art: 'wifi', needs: '' },
@@ -93,12 +125,19 @@ export const GUIDE_COMPUTER = {
 };
 
 export const GUIDE_WIFI_STEPS = [
-  { id: 'wait', art: 'wifi-wait', headline: 'Wait a minute.', line: 'A piece that cannot find its Wi-Fi opens its own.' },
-  { id: 'join', art: 'wifi-join', headline: 'Join Lightweaver-…', line: 'On your phone\'s Wi-Fi list. No password.' },
+  { id: 'wait', art: 'wifi-wait', headline: 'Plug it in. Wait a minute.', line: 'It lights up, then opens its own Wi-Fi.' },
+  { id: 'join', art: 'wifi-join', headline: 'Join Lightweaver-…', line: 'In your Wi-Fi list. No password.' },
   { id: 'page', art: 'wifi-page', headline: 'Its page opens.', line: 'Press Change network.' },
   { id: 'choose', art: 'wifi-choose', headline: 'Choose your Wi-Fi.', line: 'Type the password. 2.4 GHz networks only.' },
   { id: 'save', art: 'wifi-done', headline: 'Press Save and join Wi-Fi.', line: 'Then join your home Wi-Fi again.' },
 ];
+
+// The walk for one piece: the name of its own network is known from its card,
+// so the card says exactly what to look for in the list.
+export function wifiSteps(cardId = '') {
+  const network = setupNetworkSsidForCardId(cardId);
+  return network ? GUIDE_WIFI_STEPS.map(step => (step.id === 'join' ? { ...step, headline: `Join ${network}.`, network } : step)) : GUIDE_WIFI_STEPS;
+}
 
 // The pieces with a card, in the order the list shows them, are the ones that can be played with.
 export function firstPieceWithCard(pieces) {
@@ -122,6 +161,7 @@ export function guideTiles({ pieces = [], blocked = false } = {}) {
   const together = hasTogetherPlace(pieces);
   return GUIDE_TILES.filter(tile => {
     if (tile.needs === 'piece') return withCard;
+    if (tile.needs === 'piece-reached') return withCard && !blocked;
     if (tile.needs === 'together') return together;
     if (tile.needs === 'piece-or-blocked') return withCard || blocked;
     return true;
@@ -132,7 +172,7 @@ export function guideTiles({ pieces = [], blocked = false } = {}) {
 export function allGuideCards() {
   return [
     GUIDE_WELCOME, GUIDE_COMPUTER, ...GUIDE_WIFI_STEPS,
-    ...Object.values(helpWords('Lotus')), GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, { ...GUIDE_SAME_WIFI, line: GUIDE_SAME_WIFI.lineDenied },
+    ...Object.values(helpWords('Lotus')), GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, guideNewHome('Lotus'), GUIDE_NOT_YET, { ...GUIDE_SAME_WIFI, line: GUIDE_SAME_WIFI.lineDenied },
     { headline: GUIDE_FIRST_LIGHT.button, line: '' }, { headline: GUIDE_MORE.button, line: '' }, ...GUIDE_TILES.map(tile => ({ headline: tile.label, line: '' })),
   ];
 }

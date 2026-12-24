@@ -278,6 +278,27 @@ test('shared installation link auto-connects only its exact card', async ({ page
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_client_pairing_v1') || '{}').cardId)).toBe(CARD);
 });
 
+test('lights that do not answer offer the Wi-Fi steps, with their own network named, ending in another look for them', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let up = false;
+  await mockClientCard(page);
+  await page.route('http://lightweaver.local/api/**', route => (up ? route.fallback() : route.abort()));
+  await page.goto('/client.html#host=lightweaver.local&cardId=lw-b0fe81f61b44&name=Moon%20garden');
+  await expect(page.getByRole('heading', { name: 'Lights unavailable' })).toBeVisible();
+  await page.getByRole('button', { name: 'Put it on your Wi-Fi' }).click();
+  const steps = page.getByTestId('player-wifi');
+  await expect(steps.getByRole('heading', { name: 'Plug it in. Wait a minute.' })).toBeVisible();
+  await steps.getByRole('button', { name: 'Next' }).click();
+  await expect(steps.getByRole('heading', { name: 'Join Lightweaver-1B44.' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await steps.getByRole('button', { name: 'Step 5 of 5' }).click();
+  up = true;
+  const asked = page.waitForRequest(request => request.url().startsWith('http://lightweaver.local/api/'));
+  await steps.getByRole('button', { name: 'Find my lights' }).click();
+  await asked;
+  await expect(steps).toHaveCount(0);
+});
+
 test('shared links without exact identity never probe an arbitrary card', async ({ page }) => {
   let probes = 0;
   await page.route('http://lightweaver.local/api/**', route => { probes += 1; return route.abort(); });

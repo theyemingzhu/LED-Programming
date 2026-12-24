@@ -17,12 +17,12 @@ const HOST = 'lw-0123456789a1.local';
 const PROJECT = JSON.parse(readFileSync(new URL('./fixtures/real-card-project-2026-11-24.json', import.meta.url), 'utf8'));
 const MAKER = PROJECT.devices.standaloneController.playlist.filter((item: any) => item.enabled !== false).map((item: any) => ({ id: item.id, label: item.label }));
 
-async function piece(page: Page, { card: extra = {}, hash = '', restart = 600 }: { card?: Record<string, unknown>; hash?: string; restart?: number } = {}) {
+async function piece(page: Page, { card: extra = {}, hash = '', restart = 600, sent = 1 }: { card?: Record<string, unknown>; hash?: string; restart?: number; sent?: number } = {}) {
   const fixture = new LibraryFixture('customer', 'client@example.test');
   fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
-  const project = fixture.seed('Lotus', { revisions: [PROJECT] });
+  const project = fixture.seed('Lotus', { revisions: Array.from({ length: sent }, () => PROJECT) });
   const place = fixture.seedPlace('Austin');
-  const artwork = fixture.seedArtwork({ name: 'Lotus', placeId: place.id, projectId: project.id, cardId: CARD_ID, position: 0, publishedRevision: 1, installedRevision: 1 });
+  const artwork = fixture.seedArtwork({ name: 'Lotus', placeId: place.id, projectId: project.id, cardId: CARD_ID, position: 0, publishedRevision: sent, installedRevision: 1 });
   fixture.grantArtworks('client', { artworkId: artwork.id });
   fixture.seedAccountCard({ cardId: CARD_ID, name: 'Lotus', hostname: HOST, address: '192.168.1.20' });
   const spec = {
@@ -239,4 +239,15 @@ test('an older card says so and is never sent a look it cannot play', async ({ p
   await page.evaluate(() => { window.location.hash = '#screen=piece&tab=add'; });
   await expect(page.getByTestId('owner-collection').locator('li')).toHaveCount(0);
   expect(configs(card)).toHaveLength(0);
+});
+
+test('a version the maker sent is offered on the piece\'s own screen, and only a press puts it on', async ({ page }) => {
+  const { card, artwork } = await piece(page, { sent: 2 });
+  const put = page.getByTestId('owner-put');
+  await expect(put).toContainText('The maker sent something new.');
+  expect(configs(card)).toHaveLength(0);
+  await put.getByRole('button', { name: 'Put on Lotus' }).click();
+  await settled(page);
+  expect(configs(card)).toHaveLength(1);
+  expect(artwork.installedRevision).toBe(2);
 });

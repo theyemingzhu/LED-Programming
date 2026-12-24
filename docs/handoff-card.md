@@ -3,6 +3,11 @@
 Single double-sided business-card or postcard. Tape inside the box, slip into
 an envelope, or just hand it to the customer. Keep it short. Plain language.
 
+> **Print the card from the app.** Each artwork has its own: Home, Artworks and
+> places, Handoff card. It carries the piece's name, its code, its own Wi-Fi name
+> and the three steps in the order an owner meets them. The text below is the
+> first draft from May 2026, kept for its design notes only. Do not print it.
+
 ---
 
 ## Front

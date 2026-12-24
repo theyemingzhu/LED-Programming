@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   GUIDE_ART_IDS, GUIDE_COMPUTER, GUIDE_TILES, GUIDE_WELCOME, GUIDE_WIFI_STEPS, MAX_CARD_WORDS, allGuideCards, firstPieceWithCard, guideTiles,
   hasTogetherPlace, ownerGuideSeenKey, welcomeButton, landingPiece, readGuideSeen, markGuideSeen,
-  GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, GUIDE_SAME_WIFI,
+  GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, GUIDE_SAME_WIFI, GUIDE_NOT_YET, guideNewHome, wifiSteps,
 } from './ownerGuide.js';
 
 const glossary = readFileSync(fileURLToPath(new URL('../../../docs/journeys/GLOSSARY.md', import.meta.url)), 'utf8');
@@ -42,6 +42,13 @@ test('the Wi-Fi walk is five cards in the order of the real steps, each with a d
   for (const fact of ['Lightweaver-', 'No password', 'Change network', '2.4 GHz', 'Save and join Wi-Fi']) assert.ok(text.includes(fact), fact);
 });
 
+test('the walk names the piece\'s own network when its card is known, as the firmware does', () => {
+  const join = steps => steps.find(step => step.id === 'join');
+  assert.equal(join(wifiSteps('lw-b0fe81f61b44')).headline, 'Join Lightweaver-1B44.');
+  assert.equal(join(wifiSteps('lw-b0fe81f61b44')).network, 'Lightweaver-1B44');
+  for (const unknown of [undefined, '', 'tree']) assert.equal(join(wifiSteps(unknown)).headline, 'Join Lightweaver-…');
+});
+
 test('every drawing a card names exists', () => {
   for (const art of [GUIDE_WELCOME.art, GUIDE_COMPUTER.art, ...GUIDE_TILES.map(tile => tile.art)]) assert.ok(GUIDE_ART_IDS.includes(art), art);
 });
@@ -59,9 +66,11 @@ test('the tiles that apply follow the pieces and the browser', () => {
   const two = [...one, { name: 'Moss', cardId: 'lw-2', placeId: 'a' }];
   const apart = [...one, { name: 'Moss', cardId: 'lw-2', placeId: 'b' }];
   const ids = options => guideTiles(options).map(tile => tile.id);
-  assert.deepEqual(ids({ pieces: one }), ['look', 'updates', 'wifi']);
-  assert.deepEqual(ids({ pieces: two }), ['look', 'together', 'updates', 'wifi']);
-  assert.deepEqual(ids({ pieces: apart }), ['look', 'updates', 'wifi']);
+  assert.deepEqual(ids({ pieces: one }), ['look', 'make', 'playlists', 'updates', 'wifi']);
+  // Making needs the piece in reach.
+  assert.deepEqual(ids({ pieces: one, blocked: true }), ['look', 'updates', 'wifi']);
+  assert.deepEqual(ids({ pieces: two }), ['look', 'make', 'playlists', 'together', 'updates', 'wifi']);
+  assert.deepEqual(ids({ pieces: apart }), ['look', 'make', 'playlists', 'updates', 'wifi']);
   assert.equal(hasTogetherPlace(two), true);
   assert.equal(hasTogetherPlace(apart), false);
   // Nothing with a card: only the Wi-Fi walk, or also the computer card where this browser cannot reach a piece.
@@ -82,7 +91,7 @@ test('the seen key names a hash of the account, never the email', () => {
 });
 
 test('the first-visit cards name drawings that exist and stay short', () => {
-  for (const card of [GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, GUIDE_SAME_WIFI]) {
+  for (const card of [GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, GUIDE_SAME_WIFI, GUIDE_NOT_YET, guideNewHome('Lotus')]) {
     assert.ok(GUIDE_ART_IDS.includes(card.art), card.art);
     assert.ok(words(`${card.headline} ${card.line}`) <= MAX_CARD_WORDS);
   }
