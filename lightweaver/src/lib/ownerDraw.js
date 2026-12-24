@@ -2,6 +2,7 @@
 // it and its colors. A look the owner made is drawn from the choices themselves.
 import { bankPreviewPatternId } from './cardPatternBank.js';
 import { cardPatternBankLevel } from './cardPatternBank2.js';
+import { SIGNATURE_BANK_VERSION } from './signaturePatterns.js';
 import { builtPatternHash } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
 import { makePatternId, makeRecipe } from './ownerMake.js';
@@ -10,7 +11,7 @@ import { tileShapePoints } from './patternTileShape.js';
 import { adaptPattern } from '../v3/v3-data.js';
 
 // With no card heard yet, each look is drawn as a current card plays it.
-const NEWEST_BANK = 3;
+const NEWEST_BANK = SIGNATURE_BANK_VERSION;
 
 export function drawMake(make) {
   const recipe = makeRecipe(make);

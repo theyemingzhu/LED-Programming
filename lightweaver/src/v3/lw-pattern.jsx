@@ -1636,7 +1636,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     const tileFacets = p => swatchFacets({ patternId: p.mix ? p.base : p.id, palette: p.pal });
     const filtered = ALL.filter((p) => {
-      if (cat === "mix") { if (!p.mix) return false; } else if (cat !== "all" && p.cat !== cat) return false;
+      if (cat === "mix") { if (!p.mix) return false; } else if (cat !== "all" && p.cat !== cat && p.mood !== cat) return false;
       if (!matchesSearch(p.label, q, () => tileFacets(p))) return false;
       if (feelFilters.size && !matchesFilters(tileFacets(p), feelFilters)) return false;
       if (starOnly) {

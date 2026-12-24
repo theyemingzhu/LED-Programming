@@ -174,6 +174,9 @@ export function LayoutCanvas({
   // Canvas chrome (canvas-chrome.css): the Control bar slot the Layers panel
   // fills, the rulers and guides, and the status bar along the bottom.
   chrome = null,
+  // A card over the bottom of the artwork (layout/show/), or null.
+  stageCard = null,
+  showOnly = false, // a made show is being tried: the lights without the wiring marks
 }) {
   const stageRef = useRef(null);
   const { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef } = refs;
@@ -349,7 +352,7 @@ export function LayoutCanvas({
   // Wall view steps aside while drawing, picking an LED or looking at every comp: those need the chips.
   const wallView = Boolean(chrome?.wallView) && mode === 'draw' && !drawMode && !firstLedPicker && !kaleidoscopeEditor
     && !addStrip?.open && compsView !== 'all';
-  const showSvgWiring = mode === 'draw' && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
+  const showSvgWiring = mode === 'draw' && !showOnly && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
   const selectedSvgPort = svgWireGeometry?.ports.get(selStripId);
   const selectedHasSvgPorts = showSvgWiring && selectedSvgPort && [...svgWireGeometry.ports.values()].some(port =>
     port.stripId !== selStripId && port.layerId === selectedSvgPort.layerId && port.outputId === selectedSvgPort.outputId);
@@ -1816,7 +1819,9 @@ export function LayoutCanvas({
 
         {showSvgWiring && svgWireMessage && <p className="la-svg-wire-feedback" role="status">{svgWireMessage}</p>}
 
-        {offer && (
+        {/* One card at a time: a show being offered or tried comes before the symmetry question. */}
+        {stageCard}
+        {offer && !stageCard && (
           <SymmetryOffer suggestion={offer} strips={hardware}
                          onMirror={applyOffer}
                          onChoose={() => {
@@ -1830,7 +1835,7 @@ export function LayoutCanvas({
                          onKeep={() => setLayoutSymmetryOfferDismissed?.(true)}/>
         )}
 
-        {focusActive && focusCentre && !offer && (
+        {focusActive && focusCentre && !offer && !stageCard && (
           <SymmetryFocusCard fold={focusFold} fits={focusFits} dealt={Boolean(focusSuggestion?.dealt)} moved={Boolean(symmetryFocus.centre)}
                              onDone={() => { stopPulse(); setPulseSide(null); setSymmetryFocus(null); }}
                              onPulse={runPulse}

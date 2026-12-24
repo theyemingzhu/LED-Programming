@@ -1,0 +1,65 @@
+/* Make a film: a large dark picture, and its settings in clear cards beside it. */
+.flm { position: fixed; inset: 0; z-index: 110; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) calc(var(--space-1) * 88); background: var(--bg-app); color: var(--text-mid); font-size: var(--text-small); outline: none; }
+.flm-head { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border-soft); background: var(--bg-panel); }
+.flm-head h2 { margin: 0; color: var(--text-hi); font-size: var(--text-section); font-weight: 600; }
+.flm-name { overflow: hidden; color: var(--text-lo); text-overflow: ellipsis; white-space: nowrap; }
+.flm-head .btn { flex: none; margin-inline-start: auto; }
+
+.flm-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-canvas); }
+.flm-stage { position: relative; flex: 1; display: grid; place-items: center; min-height: 0; margin: var(--space-6) var(--space-6) var(--space-3); }
+.flm-picture { overflow: hidden; border-radius: var(--r-md); background: black; }
+.flm-picture canvas { display: block; inline-size: 100%; block-size: 100%; }
+.flm-picture[data-status="empty"], .flm-picture[data-status="error"] { visibility: hidden; }
+.flm-note { position: absolute; max-inline-size: calc(var(--space-1) * 90); margin: 0; padding: var(--space-4); color: var(--text-mid); font-size: var(--text-body); text-align: center; }
+.flm-transport { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-6) var(--space-4); }
+.flm-transport input { flex: 1; min-width: 0; }
+.flm-clock { min-inline-size: calc(var(--space-1) * 8); color: var(--text-lo); font-variant-numeric: tabular-nums; }
+.flm-play { flex: none; display: grid; place-items: center; inline-size: var(--control-h); block-size: var(--control-h); border: 1px solid var(--control-edge); border-radius: 50%; background: var(--control-fill); color: var(--text-hi); cursor: pointer; }
+.flm-play:hover:not(:disabled) { background: var(--control-hover); }
+.flm-play:disabled { color: var(--control-disabled-ink); cursor: default; }
+
+.flm-side { display: flex; flex-direction: column; min-height: 0; border-inline-start: 1px solid var(--border-soft); background: var(--bg-panel); }
+.flm-sections { flex: 1; display: grid; align-content: start; gap: var(--space-3); min-height: 0; padding: var(--space-3); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.flm-card { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev); }
+.flm-card h3 { margin: 0; color: var(--text-hi); font-size: var(--text-card-title); font-weight: 600; }
+.flm-field { display: grid; grid-template-columns: calc(var(--space-1) * 18) minmax(0, 1fr); align-items: center; gap: var(--space-2); }
+.flm-label { color: var(--text-mid); }
+.flm-choice { display: flex; gap: var(--space-1); min-width: 0; }
+.flm-choice.is-wrap { flex-wrap: wrap; }
+.flm-choice button, .flm-swatches button {
+  flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-block-size: var(--control-h-sm); padding: 0 var(--space-2);
+  border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-mid); font: inherit; white-space: nowrap; cursor: pointer;
+}
+.flm-choice button:hover:not(:disabled), .flm-swatches button:hover:not(:disabled) { background: var(--control-hover); color: var(--text-hi); }
+.flm-choice button[aria-checked="true"], .flm-swatches button[aria-checked="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); font-weight: 600; }
+.flm-choice button:disabled, .flm-swatches button:disabled { opacity: 0.55; cursor: default; }
+.flm-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+.flm-swatches button { justify-content: flex-start; }
+.flm-paint { flex: none; inline-size: var(--space-4); block-size: var(--space-4); border: 1px solid var(--border); border-radius: 50%; }
+.flm-slide { display: grid; min-width: 0; }
+.flm-slide input { inline-size: 100%; }
+.flm-ends { display: flex; justify-content: space-between; color: var(--text-lo); font-size: var(--text-caption); }
+.flm-hint { margin: 0; color: var(--text-lo); line-height: var(--leading-body); }
+.flm-hint.is-problem { color: var(--warn); }
+.flm-link { padding: 0; border: 0; background: none; color: var(--accent-hi); font: inherit; text-decoration: underline; cursor: pointer; }
+.flm-check { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.flm-text { box-sizing: border-box; inline-size: 100%; min-block-size: var(--control-h); padding: 0 var(--space-2); border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text-hi); font: inherit; }
+
+.flm-foot { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--border-soft); }
+.flm-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
+.flm-size { font-weight: 400; opacity: 0.8; }
+.flm-progress { display: grid; gap: var(--space-2); }
+.flm-progress-words { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--text-hi); font-variant-numeric: tabular-nums; }
+.flm-progress-words span { color: var(--text-lo); }
+.flm-progress progress { appearance: none; inline-size: 100%; block-size: var(--space-1); overflow: hidden; border: 0; border-radius: var(--r-sm); background: var(--bg-elev-2); }
+.flm-progress progress::-webkit-progress-bar { background: var(--bg-elev-2); }
+.flm-progress progress::-webkit-progress-value { background: var(--accent); }
+.flm-progress progress::-moz-progress-bar { background: var(--accent); }
+.flm-saved { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0; color: var(--ok); }
+
+@media (max-width: 900px) {
+  .flm { grid-template: auto minmax(0, 46dvh) minmax(0, 1fr) / minmax(0, 1fr); }
+  .flm-side { border-inline-start: 0; border-top: 1px solid var(--border-soft); }
+  .flm-stage { margin: var(--space-2); }
+  .flm-transport { padding: 0 var(--space-3) var(--space-2); }
+}

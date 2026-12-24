@@ -65,7 +65,7 @@ import { normalizeTakes, registerTakes, takesField } from './paintTake.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
 import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
 import { getCardPatternById } from './cardPatternBank.js';
-import { isBank2PatternId } from './cardPatternBank2.js';
+import { isCardBankPatternId } from './cardBankPatterns.js';
 import { canRecolour, normalizeLookPalette, recolouredBuiltId, sameLookPalette } from './lookPalette.js';
 import { physicalStrips } from './stripTwins.js';
 
@@ -1102,7 +1102,7 @@ export function swatchUsage(state, swatchId) {
 export function groupingsUseBankColours(state) {
   const used = look => {
     const swatch = look?.swatchId ? swatchOf(state, look.swatchId) : null;
-    return Boolean(swatch?.palette) && isBank2PatternId(swatch.patternId);
+    return Boolean(swatch?.palette) && isCardBankPatternId(swatch.patternId);
   };
   return (state?.groupings || []).some(grouping => allLayers(grouping.layers || []).some(layer => used(layer.look))
     || Object.values(grouping.stripLooks || {}).some(used));

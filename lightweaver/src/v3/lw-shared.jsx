@@ -77,6 +77,7 @@ import React from 'react';
 
   const PATTERN_CATS = [
     { id: 'all', label: 'All' },
+    { id: 'signature', label: 'Signature' },
     { id: 'mix', label: 'Layer mixes' },
     { id: 'calm', label: 'Calm' },
     { id: 'water', label: 'Water' },

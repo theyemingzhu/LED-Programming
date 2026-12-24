@@ -22,6 +22,7 @@
 .pl-icon-btn.on svg { fill: currentColor; }
 .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips { flex-wrap: wrap; overflow: visible; gap: var(--space-1); }
+.pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips .chip { padding: 0 var(--space-1); }
 .pm.pm-workspace.pm-studio .chip { height: var(--pl-chip-h); padding: 0 var(--space-2); font-size: var(--text-small); }
 .pm.pm-workspace.pm-studio .pm-bank-filters .pt-count { margin: 0 0 0 auto; font-size: var(--text-caption); color: var(--text-faint); text-align: right; }
 .pm.pm-workspace.pm-studio .project-stack-library-head { display: flex; align-items: center; gap: var(--space-2); }

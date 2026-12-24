@@ -10,11 +10,13 @@
 :root[data-lights-down="gentle"] { --lights-down-opacity: 0.55; }
 /* The canvas darkens a touch under the strips, and the light pool blooms a little more. */
 .la .body::before { content: ''; position: absolute; inset: 0; background: var(--bg-canvas); opacity: 0; pointer-events: none; transition: opacity 300ms ease; }
+/* The In and Out marks are for wiring; they step aside until the pointer moves. */
+.la--lights-down .la-svg-wire-port { opacity: 0; transition: opacity 900ms ease; }
 .la--lights-down .body::before { opacity: 0.6; transition-duration: 900ms; }
 .la--lights-down .body g[filter="url(#lw-light-glow)"] { filter: url(#lw-light-glow) brightness(1.25); }
 @media (prefers-reduced-motion: reduce) {
   .la .side, .la .la-tool-strip, .la .toolbar, .la .tl, .la .dotgrid, .la-workspace-toolbar,
   .la .la-side-resize, .la .lw-zoom-menu, .la .la-overlay, .la .body::before, .la--lights-down .body::before,
-  .la--lights-down .side, .la--lights-down .la-tool-strip, .la--lights-down .toolbar, .la--lights-down .tl,
+  .la--lights-down .side, .la--lights-down .la-tool-strip, .la--lights-down .toolbar, .la--lights-down .tl, .la--lights-down .la-svg-wire-port,
   .la--lights-down .dotgrid, .la--lights-down .la-overlay, .la-workspace-toolbar.la--lights-down { transition: none; }
 }

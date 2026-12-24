@@ -115,6 +115,8 @@ test('dragging the Pattern bar onto the canvas floats it; a swatch dragged from 
   await expect(page.getByTestId('dock-panel-swatches')).toHaveAttribute('data-floating', 'true');
 
   const row = page.locator('.lyr-scroll [data-testid^="layer-row-"]').nth(1);
+  // The swatches scroll, and Fire sits below the first screenful of them.
+  await page.getByTestId('pattern-swatch-fire').scrollIntoViewIfNeeded();
   const swatch = await page.getByTestId('pattern-swatch-fire').boundingBox();
   const target = await row.boundingBox();
   await page.mouse.move(swatch!.x + swatch!.width / 2, swatch!.y + swatch!.height / 2);

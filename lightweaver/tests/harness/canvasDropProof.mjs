@@ -3,6 +3,7 @@ export default async function proof(page, { out }) {
   const steps = {};
   await page.getByTestId('mode-arrange').click();
   const led = await page.locator('[data-testid="strip-led-strip-1-9"] circle').first().boundingBox();
+  await page.getByTestId('pattern-swatch-fire').scrollIntoViewIfNeeded();
   const a = await page.getByTestId('pattern-swatch-fire').boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();

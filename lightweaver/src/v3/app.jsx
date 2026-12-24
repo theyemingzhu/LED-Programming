@@ -2341,6 +2341,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           standaloneController: cardSnapshot.devices?.standaloneController,
           strips: snapshot.layout?.strips || [],
           compiledWiring,
+          capabilities: connectedCardEvidence(cardLink)?.capabilities,
         });
         const prepared = prepareCardDeployment(cardSaveProjectFromSnapshot(cardSnapshot, {
           compiledWiring,

@@ -24,6 +24,9 @@ import { matchesFilters, swatchFacets } from '../../../lib/swatchFilter.js';
 import { SwatchFilter } from './SwatchFilter.jsx';
 import { clearSwatchTrial, setSwatchTrial } from '../../../lib/swatchTrial.js';
 import { paceOf, paceWords } from '../../../lib/patternPace.js';
+import { isSignaturePatternId } from '../../../lib/signaturePatterns.js';
+
+const isSignature = pattern => isSignaturePatternId(pattern.id);
 
 // The Swatches panel (and, below it, the Overlays panel), laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -494,11 +497,13 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     );
   };
 
-  // The grid's sections: the owner's own swatches, then the built-in ones by colour family.
+  // The grid's sections: the owner's own swatches, the signature
+  // collection, then the other built-in ones by colour family.
   const ownEntries = customSwatches(groupings).map(custom => entryOf(custom.id)).filter(Boolean);
   const allSections = [
     ...(ownEntries.length ? [{ id: 'yours', label: 'Yours', items: ownEntries, custom: true }] : []),
-    ...groupByFamily(REAL_PATTERNS.map(pattern => entryOf(pattern.id)).filter(Boolean), shownPaletteOf),
+    { id: 'signature', label: 'Signature', items: REAL_PATTERNS.filter(isSignature).map(pattern => entryOf(pattern.id)).filter(Boolean) },
+    ...groupByFamily(REAL_PATTERNS.filter(pattern => !isSignature(pattern)).map(pattern => entryOf(pattern.id)).filter(Boolean), shownPaletteOf),
   ];
   const keeps = entry => !filters.size || matchesFilters(facetsOfEntry(entry), filters);
   const sections = allSections.map(section => ({ ...section, items: section.items.filter(keeps) })).filter(section => section.items.length);
