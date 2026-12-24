@@ -61,11 +61,14 @@ const embeddedJs = (region, name) => {
 };
 const configuredWarm = {id: 'bench-warm', label: 'Bench Warm', preset: 'warm-white', runtimePatternId: 'warm-white'};
 const compound = {id: 'bench-combo', zones: [{patternId: 'warm-white'}, {patternId: 'aurora'}]};
-const customerThumbnail = vm.runInNewContext(`(()=>{const swClass=id=>'sw-'+id.replace(/[^a-z0-9-]/g,'-');const hueToHsl=()=>'';${embeddedJs(rootRegion, 'const patternIdsFor')} ; ${embeddedJs(rootRegion, 'const swatchHtml')};return {patternIdsFor,swatchHtml}})()`);
+const customerThumbnail = vm.runInNewContext(`(()=>{const swClass=id=>'sw-'+id.replace(/[^a-z0-9-]/g,'-');const hueToHsl=()=>'';${embeddedJs(rootRegion, 'const patternIdsFor')} ; ${embeddedJs(rootRegion, 'let palettes')};${embeddedJs(rootRegion, 'const swatchHtml')};palettes={'warm-white':['#201008','#ffd9a0'],bad:['red;x','#ffffff']};return {patternIdsFor,swatchHtml}})()`);
 assert.deepEqual(Array.from(customerThumbnail.patternIdsFor(configuredWarm)), ['warm-white'],
   'customer thumbnail should use the configured runtime pattern');
 assert.match(customerThumbnail.swatchHtml(configuredWarm), /class="sw sw-warm-white"/,
   'customer Bench Warm thumbnail should render the warm-white swatch');
+assert.match(customerThumbnail.swatchHtml(configuredWarm), /linear-gradient\(100deg,#201008,#ffd9a0\)/,
+  'a look with its own colours should be drawn in them');
+assert.doesNotMatch(customerThumbnail.swatchHtml({id: 'bad'}), /style=/, 'only plain hex colours reach the page');
 assert.deepEqual(Array.from(customerThumbnail.patternIdsFor(compound)), ['warm-white', 'aurora'],
   'compound look thumbnails should keep their zone pattern classes');
 

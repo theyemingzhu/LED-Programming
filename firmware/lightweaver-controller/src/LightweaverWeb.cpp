@@ -33,6 +33,9 @@
 #include "LightweaverHttpBoundedWrite.h"
 #include "LightweaverNativeArmPolicy.h"
 #include "LightweaverClientPolicy.h"
+#include "LightweaverPatterns.h"
+#include "LightweaverPageText.h"
+#include "LightweaverVisitorPlaylist.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -750,6 +753,19 @@ String studioBridgeScript() {
 
 void handleAdvancedRoot();
 
+void sendPage(const LwPageText& page) {
+  if (!page.complete()) {
+    server.send(503, "text/plain", "The card is short of memory. Reload this page.");
+    return;
+  }
+  server.sendHeadersForBody(200, "text/html", page.length());
+  page.sendTo([](const char* data, size_t length) {
+    if (!server.client().connected()) return false;
+    server.sendContent(data, length);
+    return true;
+  });
+}
+
 void handleRoot() {
   RuntimeConfig& cfg = *runtimeConfigPtr;
   bool stationActive = cfg.activeTransport == WIFI_TRANSPORT_STATION;
@@ -775,8 +791,7 @@ void handleRoot() {
 
   sendCors();
 
-  String page;
-  page.reserve(8192);
+  LwPageText page;
   page += F("<!doctype html><html><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no'>"
             "<meta http-equiv='Cache-Control' content='no-store, no-cache, must-revalidate'>"
@@ -939,7 +954,9 @@ void handleRoot() {
             // While streaming, pattern tiles look disabled — they're not
             // controlling anything until the external source stops.
             ".grid.streaming .tile{pointer-events:none;opacity:0.35;filter:grayscale(0.8)}"
-            "</style></head><body><div class='wrap'>"
+            );
+  page += FPSTR(LW_VISITOR_PLAYLIST_CSS);
+  page += F("</style></head><body><div class='wrap'>"
             "<div class='head'>"
               "<span class='title'>Lightweaver</span>");
   if (cfg.pieceName.length() > 0 && cfg.pieceName != "Lightweaver") {
@@ -999,24 +1016,25 @@ void handleRoot() {
                 "<button class='pill' data-lo='0' data-hi='255' id='pal-rainbow' style='background:linear-gradient(90deg,#e74c3c,#f39c12,#27ae60,#3498db,#9b59b6)'>Rainbow</button>"
               "</div>"
             "</div>"
-            "<div class='bright'>"
+            "<div class='bright' id='b-row'>"
               "<span class='lbl'>Brightness</span>"
               "<input type='range' min='2' max='100' value='100' id='b-slider' disabled>"
               "<span class='val' id='b-val'>100%</span>"
             "</div>"
-            "<div class='bright'>"
+            "<div class='bright' id='s-row'>"
               "<span class='lbl'>Speed</span>"
               "<input type='range' min='0' max='100' value='50' id='s-slider'>"
               "<span class='val' id='s-val'>1.00\xC3\x97</span>"
             "</div>"
-            "<div class='bright'>"
+            "<div class='bright' id='h-row'>"
               "<span class='lbl'>Hue shift</span>"
               "<input type='range' min='-128' max='128' value='0' id='h-slider'>"
               "<span class='val' id='h-val'>0</span>"
             "</div>"
             "<div class='section-row' id='section-row'></div>"
-            "<div class='grid' id='grid'></div>"
-            "<div class='foot'>"
+            "<div class='grid' id='grid'></div>");
+  page += FPSTR(LW_VISITOR_PLAYLIST_HTML);
+  page += F("<div class='foot'>"
               "<div class='lights-row'>"
                 "<span class='lights-name'>Lights</span>"
                 "<button class='switch' id='off-btn' type='button' role='switch' aria-checked='true' disabled>"
@@ -1130,7 +1148,8 @@ void handleRoot() {
             // Hue helpers — FastLED hue 0..255 to CSS HSL deg 0..360
             "const hueToHsl=(h,s)=>{return 'hsl('+(h/255*360)+','+(s/255*100)+'%,50%)'};"
             "const patternIdsFor=p=>{const z=Array.isArray(p&&p.zones)?p.zones.filter(x=>x&&x.patternId):[];return z.length?z.map(x=>x.patternId):[(p&&p.runtimePatternId)||(p&&p.preset)||(p&&p.id)||'aurora']};"
-            "const swatchHtml=p=>{const ids=patternIdsFor(p).slice(0,4);if(ids.length>1)return '<div class=\"combo-sw\">'+ids.map(id=>'<span class=\"sw '+swClass(id)+'\"></span>').join('')+'</div>';const id=ids[0]||'aurora';let h='<div class=\"sw '+swClass(id)+'\"';if(id==='custom-color')h+=' style=\"background:'+hueToHsl(customHue,customSat)+'\"';return h+'></div>'};"
+            "let palettes={};const swStyle=id=>{const c=(palettes[id]||[]).filter(x=>/^#[0-9a-f]{6}$/.test(x));return id==='custom-color'?' style=\"background:'+hueToHsl(customHue,customSat)+'\"':c.length>1?' style=\"background:linear-gradient(100deg,'+c.join(',')+')\"':''};"
+            "const swatchHtml=p=>{const ids=patternIdsFor(p).slice(0,4);if(ids.length>1)return '<div class=\"combo-sw\">'+ids.map(id=>'<span class=\"sw '+swClass(id)+'\"'+(id==='custom-color'?'':swStyle(id))+'></span>').join('')+'</div>';const id=ids[0]||'aurora';return '<div class=\"sw '+swClass(id)+'\"'+swStyle(id)+'></div>'};"
             "const renderColorPanel=()=>{"
               "$('color-swatch').style.background=hueToHsl(customHue,customSat);"
               "$('hue-val').textContent=customHue;"
@@ -1196,17 +1215,19 @@ void handleRoot() {
             "if(wifiRetryBtn)wifiRetryBtn.onclick=()=>{location.href='/?wifiSetup=1&editWifi=1'};"
             "$('factory').onclick=async()=>{if(!confirm('Erase ALL settings (patterns, WiFi, names) and restart? This cannot be undone.'))return;setMsg('Erasing everything\xE2\x80\xA6');try{const r=await post('/api/factory-reset',{confirm:'RESET'});if(r&&r.ok){setMsg('All settings erased. The card is rebooting into setup mode \xE2\x80\x94 join its Lightweaver-XXXX network from a phone to set it up again.','ok')}else{setMsg((r&&r.error)||'Factory reset failed','err')}}catch(e){setMsg('Could not reach the card: '+e.message,'err')}};"
             // Apply pasted designer config (the mixed-content fallback path)
-            "$('cfg-apply').onclick=async()=>{const raw=$('cfg-paste').value.trim();if(!raw){setMsg('Paste a config JSON first','err');return}let json;try{json=JSON.parse(raw)}catch(e){setMsg('Not valid JSON: '+e.message,'err');return}"
-              "const cfg=json.config?json.config:json;setMsg('Applying\xE2\x80\xA6');"
-              "try{const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)});const j=await r.json();"
-                "if(r.ok&&j.ok){setMsg('Saved on card. Rebooting to apply.','ok');setTimeout(()=>{location.reload()},2000);await post('/api/reboot',{})}"
-                "else{setMsg(j.error||('HTTP '+r.status),'err')}}"
-              "catch(e){setMsg('Failed: '+e.message,'err')}};"
+            "$('cfg-apply').onclick=async()=>{const apply=$('cfg-apply');if(apply.disabled)return;const raw=$('cfg-paste').value.trim();if(!raw){setMsg('Paste a config JSON first','err');return}let json;try{json=JSON.parse(raw)}catch(e){setMsg('Not valid JSON: '+e.message,'err');return}"
+              "const cfg=json&&json.config?json.config:json;if(!cfg||typeof cfg!=='object'||Array.isArray(cfg)){setMsg('Config JSON must be an object','err');return}apply.disabled=true;setMsg('Applying\xE2\x80\xA6');"
+              "try{const j=await post('/api/config',cfg);"
+                "if(j.ok!==true){setMsg(j.error||'The card did not confirm the save.','err');return}"
+                "if(j.state==='staged'){setMsg('New wiring is staged. Return to Studio to run the safe physical test. Your working setup is unchanged.','ok');return}"
+                "if(j.requiresReboot===true){setMsg('Saved on card. Rebooting to apply.','ok');setTimeout(()=>{location.reload()},2000);await post('/api/reboot',{})}"
+                "else{setMsg('Saved on card.','ok')}"
+              "}catch(e){setMsg('Failed: '+e.message,'err')}finally{apply.disabled=false}};"
             // Section-aware hydration. zones holds the full GET /api/zones
             // snapshot (not just zones[0] any more — see currentZone()), so a
             // Section row can be built from it and every control below can be
             // re-derived per zone on demand, from applySectionState().
-            "(async()=>{try{const e=await get('/api/zones');zones=e.zones||[];const p=await get('/api/patterns');patterns=p.patterns||[];sceneControl.setConfirmed(p.currentId||'');"
+            "(async()=>{try{const e=await get('/api/zones');zones=e.zones||[];const p=await get('/api/patterns');palettes=p.palettes||{};patterns=p.patterns||[];sceneControl.setConfirmed(p.currentId||'');"
               "applySectionState=()=>{clearControlError('zone-pattern');const z=currentZone();zoneCurrentId=z.patternId||'';blackoutControl.setConfirmed(!!z.blackout);"
                 "if(typeof z.customHue==='number'){customHue=z.customHue;customSat=z.customSaturation;customBreathe=!!z.customBreathe;customDrift=!!z.customDrift}"
                 "if(typeof z.driftHueMin==='number')driftMin=z.driftHueMin;"
@@ -1240,11 +1261,13 @@ void handleRoot() {
             "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
             // The same 1Hz status poll also clears the AP-fallback WiFi warning
             // banner if the background rejoin succeeds while the page is open.
-            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
-            "pollStream();setInterval(pollStream,1000);"
+            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
+            );
+  page += FPSTR(LW_VISITOR_PLAYLIST_JS);
+  page += F("pollStream();setInterval(pollStream,1000);"
             "</script></body></html>");
 
-  server.send(200, "text/html", page);
+  sendPage(page);
 }
 
 void handleAdvancedRoot() {
@@ -1264,8 +1287,7 @@ void handleAdvancedRoot() {
       WiFi.SSID() == cfg.wifi.ssid;
   if (needsWifiSetup) server.sendHeader("Cache-Control", "no-store");
 
-  String page;
-  page.reserve(8192);
+  LwPageText page;
   page += F("<!doctype html><html><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no'>"
             "<title>Lightweaver Card</title>"
@@ -1722,7 +1744,7 @@ void handleAdvancedRoot() {
   }
 
   page += F("</script></body></html>");
-  server.send(200, "text/html", page);
+  sendPage(page);
 }
 
 String jsonQuotedString(const String& text) {
@@ -1734,6 +1756,7 @@ String jsonQuotedString(const String& text) {
 }
 
 void handleStatus() {
+  if (handleLightweaverCardStudioHandoff(server, runtimeCardId())) return;
   sendCors();
   String body = runtimeStatusJson(
     *runtimeConfigPtr,
@@ -3610,6 +3633,9 @@ void handleClientPlaylistGet() {
   doc["ok"] = true;
   doc["cardId"] = runtimeCardId();
   doc["revision"] = clientPlaylistRevision(*runtimeConfigPtr);
+  // 0 until a person saved a playlist; a project write starts it at 0 again. It
+  // is how the website tells a change made here from the maker's own order.
+  doc["generation"] = currentClientPlaylistGeneration();
   sendJsonDocument(200, doc);
 }
 void handleClientPlaylistPost() {
@@ -3726,6 +3752,21 @@ void handleClientPatternPost() {
   sendClientPattern(patternId);
 }
 
+// The colours of a pattern, once each by pattern id, so a page can draw a look.
+// Only patterns that carry their own colours are listed.
+static void writePatternPalette(const String& patternId, JsonObject palettes) {
+  if (!patternId.length() || !palettes[patternId].isNull()) return;
+  uint8_t rgb[lightweaver::LW_RECIPE_MAX_PALETTE_COLORS][3];
+  const uint8_t count = patternPalette(patternId, rgb, lightweaver::LW_RECIPE_MAX_PALETTE_COLORS);
+  if (!count) return;
+  JsonArray colors = palettes[patternId].to<JsonArray>();
+  for (uint8_t i = 0; i < count; ++i) {
+    char hex[8];
+    snprintf(hex, sizeof(hex), "#%02x%02x%02x", rgb[i][0], rgb[i][1], rgb[i][2]);
+    colors.add(hex);
+  }
+}
+
 void handlePatterns() {
   sendCors();
   RuntimeConfig& cfg = *runtimeConfigPtr;
@@ -3750,6 +3791,7 @@ void handlePatterns() {
     entry["patternId"] = cfg.playlist.entries[i].patternId;
     entry["dwellSeconds"] = cfg.playlist.entries[i].dwellSeconds;
   }
+  JsonObject palettes = doc["palettes"].to<JsonObject>();
   JsonArray arr = doc["patterns"].to<JsonArray>();
   for (uint8_t i = 0; i < cfg.lookCount; i++) {
     JsonObject p = arr.add<JsonObject>();
@@ -3759,6 +3801,7 @@ void handlePatterns() {
     p["runtimePatternId"] = cfg.looks[i].preset.length() ? cfg.looks[i].preset : cfg.looks[i].id;
     p["preset"] = cfg.looks[i].preset;
     p["brightness"] = cfg.looks[i].brightness;
+    writePatternPalette(cfg.looks[i].preset.length() ? cfg.looks[i].preset : cfg.looks[i].id, palettes);
     writeClientPatternOverrides(cfg, cfg.looks[i].id, p["savedControls"].to<JsonObject>());
     p["savedControlsRevision"] = clientPatternRevision(cfg, cfg.looks[i].id);
     p["fadeOutMs"] = cfg.looks[i].fadeOutMs;
@@ -3797,6 +3840,7 @@ void handlePatterns() {
       z["id"] = cfg.looks[i].zones[zoneIndex].id;
       z["label"] = cfg.looks[i].zones[zoneIndex].label;
       z["patternId"] = cfg.looks[i].zones[zoneIndex].patternId;
+      writePatternPalette(cfg.looks[i].zones[zoneIndex].patternId, palettes);
       z["brightness"] = cfg.looks[i].zones[zoneIndex].brightness;
       z["speed"] = cfg.looks[i].zones[zoneIndex].speed;
       z["hueShift"] = cfg.looks[i].zones[zoneIndex].hueShift;
@@ -3809,6 +3853,7 @@ void handlePatterns() {
       z["customDrift"] = cfg.looks[i].zones[zoneIndex].customDrift;
       z["blackout"] = cfg.looks[i].zones[zoneIndex].blackout;
       if (cfg.looks[i].zoneReact[zoneIndex] != 0) z["react"] = cfg.looks[i].zoneReact[zoneIndex];
+      if (cfg.looks[i].zonePalette[zoneIndex] != 0) z["palette"] = cfg.looks[i].zonePalette[zoneIndex];
       if (cfg.looks[i].zoneEvolve & (1u << zoneIndex)) z["evolve"] = true;
       const LookZoneConfig& lookZone = cfg.looks[i].zones[zoneIndex];
       if (lookZone.mirrorSource < cfg.zoneCount) {

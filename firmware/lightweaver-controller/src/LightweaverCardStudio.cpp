@@ -27,6 +27,11 @@ static constexpr LightweaverCardStudioAsset LW_CARD_STUDIO_ASSETS[] = {};
 #define LW_CARD_STUDIO_GENERATED_BUNDLE_PRESENT 0
 #endif
 
+// Old generated bundles deliberately do not opt into same-tab handoff.
+#ifndef LW_CARD_STUDIO_HANDOFF_V1
+#define LW_CARD_STUDIO_HANDOFF_V1 0
+#endif
+
 #if defined(ARDUINO_ARCH_ESP32)
 #include <ArduinoJson.h>
 #include <WebServer.h>
@@ -135,6 +140,44 @@ void sendCardStudioFallback() {
 }
 }
 
+// This read-only gate is reached only through /api/status. Older firmware
+// therefore returns JSON at the same URI rather than its legacy control page.
+bool handleLightweaverCardStudioHandoff(WebServer& server, const String& cardId) {
+  if (!server.hasArg("studioHandoff") && !server.hasArg("expectedCardId")) return false;
+  const String expected = server.arg("expectedCardId");
+  bool validId = expected.length() == 15 && expected.startsWith("lw-");
+  for (size_t index = 3; validId && index < expected.length(); index++) {
+    const char c = expected[index];
+    validId = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+  }
+  const bool validRequest = server.args() == 2 && server.hasArg("studioHandoff") &&
+      server.arg("studioHandoff") == "1" && validId && expected == cardId;
+  size_t indexAsset = LW_CARD_STUDIO_ASSET_COUNT;
+  if (validRequest && LW_CARD_STUDIO_HANDOFF_V1 == 1 && g_cardStudioMutationsEnabled) {
+    for (size_t index = 0; index < LW_CARD_STUDIO_ASSET_COUNT; index++) {
+      if (strcmp(LW_CARD_STUDIO_ASSETS[index].path, "/studio/") == 0) { indexAsset = index; break; }
+    }
+  }
+  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  server.sendHeader("X-Content-Type-Options", "nosniff");
+  server.sendHeader("Referrer-Policy", "no-referrer");
+  if (indexAsset == LW_CARD_STUDIO_ASSET_COUNT) {
+    server.sendHeader("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    server.send(409, "text/html; charset=utf-8",
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Return to Lightweaver Studio</title></head><body><main><h1>Card Studio could not open safely</h1>"
+        "<p>This card or its Studio bundle does not match this handoff. Return to Studio to reconnect or update the card.</p>"
+        "<a href='https://led.mandalacodes.com/'>Return to Lightweaver Studio</a></main></body></html>");
+    return true;
+  }
+  const auto& asset = LW_CARD_STUDIO_ASSETS[indexAsset];
+  server.sendHeader("Content-Security-Policy", "base-uri 'none'; frame-ancestors 'none'");
+  server.sendHeader("Content-Encoding", asset.contentEncoding);
+  server.sendHeader("Vary", "Accept-Encoding");
+  server.send_P(200, asset.contentType, reinterpret_cast<const char*>(asset.bytes), asset.compressedSize);
+  return true;
+}
+
 void registerLightweaverCardStudio(WebServer& server) {
   g_cardStudioServer = &server;
   g_cardStudioMutationsEnabled = validateBundle();
@@ -153,6 +196,7 @@ bool lightweaverCardStudioMutationsEnabled() { return g_cardStudioMutationsEnabl
 const char* lightweaverCardStudioValidationError() { return g_cardStudioValidationError; }
 #else
 void registerLightweaverCardStudio(WebServer&) {}
+bool handleLightweaverCardStudioHandoff(WebServer&, const String&) { return false; }
 bool lightweaverCardStudioMutationsEnabled() { return false; }
 const char* lightweaverCardStudioValidationError() { return "card Studio unsupported"; }
 #endif

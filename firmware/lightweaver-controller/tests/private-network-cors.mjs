@@ -558,12 +558,15 @@ for (const swatchClass of ['sw-plasma', 'sw-fire', 'sw-ocean', 'sw-sparkle']) {
 }
 {
   const rootStart = web.indexOf('void handleRoot()');
-  const controlsIndex = web.indexOf("<div class='bright'>", rootStart);
+  const controlsIndex = web.indexOf("<div class='bright' id='b-row'>", rootStart);
   const gridIndex = web.indexOf("<div class='grid' id='grid'></div>", rootStart);
   assert.ok(
     controlsIndex > -1 && gridIndex > -1 && controlsIndex < gridIndex,
     'main local card page should keep brightness and speed controls above the long pattern grid',
   );
+  // On screen the looks come first and brightness stays at the bottom edge, always in reach.
+  assert.match(readFileSync(new URL('../src/LightweaverVisitorPlaylist.h', import.meta.url), 'utf8'), /#b-row\{[^}]*position:sticky;bottom:0/,
+    'brightness should stay on screen while the looks scroll');
 }
 assert.doesNotMatch(
   web,
