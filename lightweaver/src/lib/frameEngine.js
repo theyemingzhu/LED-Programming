@@ -224,6 +224,14 @@ export function renderPixelFrame({
       paramsForPattern.set(s.patternId, resolvePatternParams(s.patternId, patternParamsById[s.patternId] || {}));
     }
   }
+  // The signature looks center themselves on the piece and rise from its own
+  // bottom edge, so they are told its proportions (lib/signatureEngine.js).
+  if (Number.isFinite(bounds.width) && Number.isFinite(bounds.height)) {
+    for (const values of [...paramsForPattern.values(), blendParams]) {
+      values.pieceWidth ??= bounds.width;
+      values.pieceHeight ??= bounds.height;
+    }
+  }
   const journey = resolvePatternJourney(resolvedParams, t);
   const beat = (t * bpm / 60) % 1;
   const beatSin = Math.sin(beat * Math.PI);
@@ -410,7 +418,9 @@ export function getNormBounds(pts) {
     if (pt.x < minX) minX = pt.x; if (pt.x > maxX) maxX = pt.x;
     if (pt.y < minY) minY = pt.y; if (pt.y > maxY) maxY = pt.y;
   }
-  return { minX, minY, range: Math.max(maxX - minX, maxY - minY, 0.001) };
+  const range = Math.max(maxX - minX, maxY - minY, 0.001);
+  // width, height: how much of the 0..1 box the piece fills (the longer side is 1).
+  return { minX, minY, range, width: (maxX - minX) / range, height: (maxY - minY) / range };
 }
 
 function clamp255(v) {

@@ -31,6 +31,7 @@ import {
   splitStripPaths,
   splitStripPathsN,
 } from '../../../lib/stripSplit.js';
+import { joinedName, joinProblem, joinRuns, makeJoinedStrip } from '../../../lib/joinStrips.js';
 import { convertExistingRunsToSections } from '../../../lib/sectionRunConversion.js';
 import { runSeparationMappingIssue } from './layoutRunSeparation.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -711,6 +712,44 @@ export function useLayoutStrips(ctx) {
   }, [strips, wiring, updateWiring, projectName, nextColor, densityFor, stripCountOverrides, keepPiecesInSide,
       setStripCountOverrides, setStripDensities, setSectionFamilies, pushLayoutHistory, setStrips, selectStrip, scrollToStrip, maxSections]);
 
+  // The Join tool: the second strip becomes the end of the first, on the first
+  // one's output. The first keeps its id, so its layer, look and place stay.
+  // One undo step. Returns { ok, name, count } or { ok: false, error }.
+  const joinStrips = useCallback((firstId, secondId) => {
+    const error = joinProblem(strips, wiring, firstId, secondId);
+    if (error) return { ok: false, error };
+    const first = strips.find(strip => strip.id === firstId);
+    const second = strips.find(strip => strip.id === secondId);
+    const others = strips.filter(strip => strip.id !== firstId && strip.id !== secondId);
+    const joined = makeJoinedStrip(first, second, wiring, {
+      name: joinedName(first.name, second.name, others.map(strip => strip.name)),
+      translate: translatePathData, measure: svgPathLength,
+    });
+    if (!joined) return { ok: false, error: 'These strips could not be joined' };
+    const next = strips.filter(strip => strip.id !== secondId).map(strip => (strip.id === firstId ? joined : strip));
+    const wired = updateWiring(draft => joinRuns(draft, firstId, secondId, joined.pixelCount),
+      { changeKind: 'route', strips: physicalStrips(next) });
+    if (!wired?.ok) return { ok: false, error: wired?.errors?.[0]?.message || 'These strips could not be joined' };
+    setStrips(next);
+    const without = map => { const rest = { ...map }; delete rest[secondId]; return rest; };
+    // Two different reels have no one density to count from: the LEDs stay as they are.
+    const keepCount = stripCountOverrides?.[firstId] || stripCountOverrides?.[secondId] || densityFor(firstId) !== densityFor(secondId);
+    setStripCountOverrides(prev => ({ ...without(prev), ...(keepCount ? { [firstId]: true } : null) }));
+    setStripDensities(without);
+    setHidden(without);
+    setEditCounts(without);
+    setSectionFamilies(prev => prev.filter(family => !family.memberIds?.some(id => id === firstId || id === secondId)));
+    const isSecond = member => (member.stripId || member.pathId) === secondId;
+    const emptied = new Set(layerGroups.filter(group => group.members.length > 0 && group.members.every(isSecond)).map(group => group.groupId));
+    setLayerGroups(prev => prev.filter(group => !emptied.has(group.groupId))
+      .map(group => ({ ...group, members: group.members.filter(member => !isSecond(member)) })));
+    setLayerOrder(prev => prev.filter(item => !emptied.has(item.id)));
+    selectStrip(firstId);
+    scrollToStrip(firstId);
+    return { ok: true, name: joined.name, count: joined.pixelCount, clearedPoints: Boolean(first.kaleidoscope || second.kaleidoscope) };
+  }, [strips, wiring, updateWiring, setStrips, stripCountOverrides, densityFor, setStripCountOverrides, setStripDensities, setHidden,
+      setEditCounts, setSectionFamilies, layerGroups, setLayerGroups, setLayerOrder, selectStrip, scrollToStrip]);
+
   const separateExistingRuns = useCallback(id => {
     const source = strips.find(strip => strip.id === id);
     const mappingIssue = runSeparationMappingIssue(source, layoutSymmetry);
@@ -1153,7 +1192,7 @@ export function useLayoutStrips(ctx) {
     createStripGroupFromIds,
     addStripsToGroup,
     groupSelectedStrips,
-    mergeSelectedStrips,
+    mergeSelectedStrips, joinStrips,
     removeSelectedStrips,
     reorderStripRows,
   };

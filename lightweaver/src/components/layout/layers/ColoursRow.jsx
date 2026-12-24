@@ -5,7 +5,8 @@ import { photoRecipe } from '../../../lib/photoPalette.js';
 import {
   LOOK_PALETTES, LOOK_PALETTE_FIXED, LOOK_PALETTE_WAITS, canRecolour, cardPlaysLookPalettes, sameLookPalette,
 } from '../../../lib/lookPalette.js';
-import { BANK2_PATTERN_BY_ID, cardPatternBankLevel } from '../../../lib/cardPatternBank2.js';
+import { cardPatternBankLevel } from '../../../lib/cardPatternBank2.js';
+import { CARD_BANK_PATTERN_BY_ID } from '../../../lib/cardBankPatterns.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import './flow-row.css';
 
@@ -33,7 +34,9 @@ export function ColoursRow({ swatch, groupings, ownColours, update }) {
   const chosen = swatch.palette ? choices.find(choice => sameLookPalette(choice, swatch.palette)) : null;
   const pick = palette => update(current => updateSwatch(current, swatch.id, { palette }));
   // A built pattern's colours ride in its recipe; only bank patterns wait for the card.
-  const bank = BANK2_PATTERN_BY_ID.get(swatch.patternId)?.bank;
+  // A signature look on a card without bank 4 plays its stand-in, in these colours.
+  const entry = CARD_BANK_PATTERN_BY_ID.get(swatch.patternId);
+  const bank = (CARD_BANK_PATTERN_BY_ID.get(entry?.near) || entry)?.bank;
   const capabilities = cardLink?.readiness?.capabilities;
   const waits = Boolean(swatch.palette && bank && isCardLinkConnected(cardLink) && cardLink?.readiness)
     && !(cardPlaysLookPalettes(capabilities) && cardPatternBankLevel(capabilities) >= bank);

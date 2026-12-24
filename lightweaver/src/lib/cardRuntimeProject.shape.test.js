@@ -145,3 +145,22 @@ test('a saved look whose default is a shape pattern plays natively, with its bri
   assert.equal(look.nativeRecipe.shape, 'ring-tide');
   assert.equal(look.zones[0].brightness, 0.8);
 });
+
+test('a signature look brings the position table to a bank 4 card, and only there', async () => {
+  const shapeMap = await buildShapeMap({ strips, compiledWiring });
+  const entry = { id: 'heartwood', type: 'pattern', patternId: 'heartwood', label: 'Heartwood', enabled: true };
+  const own = build([entry, fireEntry], { shapeMap, cardCapabilities: { patternBank: 4, shapePatterns: 1 } });
+  assert.equal(own.config.looks[0].preset, 'heartwood');
+  assert.deepEqual(own.config.shapeMap, { sha: shapeMap.sha256, n: 6 });
+  assert.equal(own.mediaAssets.filter(asset => asset.kind === 'positions').length, 1);
+  assert.equal(assertCardShapeSupport(own, { capabilities: {} }), true, 'the save is never refused for a signature look');
+  const noTable = build([entry], { cardCapabilities: { patternBank: 4 } });
+  assert.equal('shapeMap' in noTable.config, false);
+  assert.equal(noTable.mediaAssets, undefined);
+  for (const [cardCapabilities, plays] of [[{ patternBank: 3 }, 'liquid-amber'], [null, 'warm-fade']]) {
+    const older = build([entry], { shapeMap, cardCapabilities });
+    assert.equal(older.config.looks[0].preset, plays);
+    assert.equal('shapeMap' in older.config, false);
+    assert.equal(older.mediaAssets, undefined);
+  }
+});
