@@ -644,6 +644,24 @@ bool isPatternBankPattern(const String& patternId) {
   return bankPatternIndexOf(patternId) >= 0;
 }
 
+uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity) {
+  uint8_t count = 0;
+  const int16_t bank = bankPatternIndexOf(patternId);
+  if (bank >= 0) {
+    const lightweaver::BankPattern& pattern = lightweaver::kBankPatterns[bank];
+    for (; count < pattern.paletteCount && count < capacity; ++count) memcpy(rgb[count], pattern.palette[count], 3);
+    return count;
+  }
+  const lightweaver::NativeRecipe* recipe = lightweaver::findNativeRecipe(patternId.c_str());
+  if (!recipe) return 0;
+  for (; count < recipe->paletteCount && count < capacity; ++count) {
+    rgb[count][0] = recipe->palette[count].red;
+    rgb[count][1] = recipe->palette[count].green;
+    rgb[count][2] = recipe->palette[count].blue;
+  }
+  return count;
+}
+
 // One bank 2 pattern over a slice. Position comes through the same two
 // helpers every pattern uses, so continuous zones, flows and folds work.
 static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
@@ -655,7 +673,7 @@ static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
   for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
     const lightweaver::BankRgb rgb = lightweaver::bankPixel(
         pattern, frame, patternUnitCoordinate(pixel, totalPixels, context),
-        patternSpatialIndex(pixel, context));
+        patternSpatialIndex(pixel, context), mods.bankPalette, mods.bankPaletteCount);
     leds[pixel] = CRGB(rgb.r, rgb.g, rgb.b);
     if (mods.hueShift != 0 && (rgb.r || rgb.g || rgb.b)) {
       LwExactHsv hsv = rgbToExactHsv(leds[pixel]);
@@ -889,8 +907,9 @@ bool renderProceduralPattern(const String& preset, CRGB* leds, uint16_t totalPix
       auto sunsetAt = [&](uint32_t step) -> CRGB {
         uint8_t drift = uint8_t(step);
         uint8_t pos = uint8_t((spatial * 256 / count) + drift);
-        // Map 0..255 onto 220..32 (magenta through red/orange to gold)
-        uint8_t hue = 220 - uint8_t((uint16_t(pos) * 188) / 255);
+        // Magenta (220) forward through red (0) to gold (40) and back, so
+        // the drift never passes through blue or green.
+        uint8_t hue = uint8_t(220 + (uint16_t(triwave8(pos)) * 76) / 255);
         uint8_t sat = 210 + (sin8(pos * 2) / 16);
         uint8_t val = 140 + (sin8(pos) / 4);
         return CHSV(shiftHue(hue, mods.hueShift), sat, val);

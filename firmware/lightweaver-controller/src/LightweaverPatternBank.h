@@ -224,7 +224,10 @@ inline void bankPrepare(uint8_t pattern, uint32_t clockMs, uint32_t elapsedMs, B
 }
 
 // One light: `u` is its place along the run (0 to 1), `index` its number in it.
-inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint32_t index) {
+// `palette` (with 2 to 6 stops) replaces the pattern's own colours (a zone's
+// `palette`, capability lookPalette). It is sampled exactly as the own one is.
+inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint32_t index,
+                         const uint8_t (*palette)[3] = nullptr, uint8_t paletteCount = 0) {
   if (pattern >= kBankPatternCount) return BankRgb{0, 0, 0};
   const BankPattern& p = kBankPatterns[pattern];
   const float u0 = bankClamp(u, 0.0f, 1.0f);
@@ -319,7 +322,9 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
     const float a = bankClamp(L.gain * f.breath * f.fade * (L.floor + (1.0f - L.floor) * s), 0.0f, 1.0f);
     const float position = L.c0 + L.cSpan * (c < 0.0f ? v : c) + f.pal + L.cAlong * u0;
     int lo, hi; float fr;
-    const int count = p.paletteCount;
+    const bool recoloured = palette != nullptr && paletteCount >= 2;
+    const uint8_t (*colours)[3] = recoloured ? palette : p.palette;
+    const int count = recoloured ? paletteCount : p.paletteCount;
     if (L.flags & kBankWrap) {
       const float q = (position - std::floor(position)) * count;
       const float whole = std::floor(q);
@@ -330,9 +335,9 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
       lo = static_cast<int>(whole); if (lo > count - 1) lo = count - 1;
       fr = q - whole; hi = lo + 1 > count - 1 ? count - 1 : lo + 1;
     }
-    const float cr = p.palette[lo][0] + (p.palette[hi][0] - p.palette[lo][0]) * fr;
-    const float cg = p.palette[lo][1] + (p.palette[hi][1] - p.palette[lo][1]) * fr;
-    const float cb = p.palette[lo][2] + (p.palette[hi][2] - p.palette[lo][2]) * fr;
+    const float cr = colours[lo][0] + (colours[hi][0] - colours[lo][0]) * fr;
+    const float cg = colours[lo][1] + (colours[hi][1] - colours[lo][1]) * fr;
+    const float cb = colours[lo][2] + (colours[hi][2] - colours[lo][2]) * fr;
     if (L.blend == kBankOver) {
       R += (cr - R) * a; G += (cg - G) * a; B += (cb - B) * a;
     } else if (L.blend == kBankAdd) {

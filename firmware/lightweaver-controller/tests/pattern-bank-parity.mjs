@@ -91,6 +91,30 @@ try {
     });
     rows.push({ id: pattern.id, samples, max, fraction: within / samples, worst });
   }
+  // Other colours (a zone's `palette`): the same stops on both sides, for every
+  // kind of layer and for two, five and six stops.
+  const PALETTES = [['#1c0703', '#ffd8a0'], ['#07130a', '#173d1e', '#3f6b2a', '#8a6a2c', '#d9b35c'],
+    ['#2a0d0c', '#8a3a3a', '#d27a68', '#f0b48a', '#ffe3c8', '#04181a']];
+  for (const [n, pattern] of BANK2_PATTERNS.entries()) {
+    const stops = PALETTES[n % PALETTES.length];
+    const { fn, error } = compile(bank2PatternCode(pattern.id, stops));
+    assert.equal(error, null, pattern.id);
+    const count = 97; const ms = 61017;
+    const settle = bank2PreviewSettleSeconds(pattern);
+    const elapsed = settle > 0 ? Math.round(((ms / 1000) % settle) * 1000) : ms;
+    const out = run(['--cases'], `${pattern.id} ${ms} ${elapsed} ${count} ${stops.map(stop => stop.slice(1)).join('-')}\n`).trim();
+    let max = 0;
+    for (let i = 0; i < count; i++) {
+      const js = evalPixel(fn, i, 0, 0, ms / 1000, 0, count, [], 0, 0, {}, 's', i / (count - 1));
+      [js.r, js.g, js.b].forEach((value, ch) => { max = Math.max(max, Math.abs(parseInt(out.slice(i * 6 + ch * 2, i * 6 + ch * 2 + 2), 16) - value)); });
+    }
+    assert.ok(max <= WITHIN, `${pattern.id} recoloured differs by ${max}`);
+  }
+  console.log(`${BANK2_PATTERNS.length} recoloured bank patterns match Studio`);
+  for (const file of ['src/main.cpp', 'src/LightweaverStorage.cpp']) {
+    assert.match(readFileSync(resolve(root, file), 'utf8'), /doc\["capabilities"\]\["lookPalette"\] = LW_LOOK_PALETTE_VERSION;/, file);
+  }
+
   console.log(`\n${'pattern'.padEnd(20)}${'lights'.padStart(8)}${'max diff'.padStart(10)}${'% within 2'.padStart(12)}  result`);
   let failed = 0;
   for (const row of rows) {
