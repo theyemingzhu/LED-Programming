@@ -12,6 +12,7 @@ import { enterPaintLive, exitPaintLive, usePaintLive } from './paintLiveStore.js
 // Lightweaver's own icon set (icons/lwIcons.jsx), plus Paint live's brush.
 const ICONS = {
   ...LW,
+  join: LW.joinStrips,
   paint: <path d="M13.500 2.500c.8.8.8 1.700 0 2.500L8.300 10.200 6 8l5.200-5.200c.8-.8 1.700-.8 2.300-.3zM5.700 8.800c-1.600.1-2.200 1.300-2.200 2.400 0 .8-.5 1.300-1 1.600 2.800.9 5.500-.2 5.500-2.200M6 8l2 2.200"/>,
 };
 
@@ -19,13 +20,14 @@ const TOOLS = {
   select: { id: 'select', label: 'Selection', register: 'tool-select', note: ' Scale from the box handles.' },
   direct: { id: 'direct', label: 'Direct Selection', register: 'tool-direct', note: ' Drag a strip end to trim or extend it.' },
   scissors: { id: 'scissors', label: 'Scissors', register: 'tool-scissors', note: ' Click a strip to cut it in two.' },
+  join: { id: 'join', label: 'Join', note: ' Click one strip, then another, to make them one.' },
   rotate: { id: 'rotate', label: 'Rotate', register: 'tool-rotate', note: ' Click to set the pivot, then drag. Shift snaps to 15 degrees.' },
   reflect: { id: 'reflect', label: 'Reflect', register: 'tool-reflect', note: ' Select strips, then click and drag to set a mirror line. Shift snaps to 45 degrees.' },
   hand: { id: 'hand', label: 'Hand', register: 'tool-hand', note: ' Double-click fits everything.' },
   zoom: { id: 'zoom', label: 'Zoom', register: 'tool-zoom', note: ' Alt-click zooms out.' },
 };
 
-const ORDER = ['select', 'direct', 'scissors', 'group', 'hand', 'zoom'];
+const ORDER = ['select', 'direct', 'scissors', 'join', 'group', 'hand', 'zoom'];
 const GROUP = ['rotate', 'reflect'];
 const LONG_PRESS_MS = 450;
 
@@ -49,8 +51,13 @@ export function PaintLiveToolButton({ onTool }) {
 }
 
 const titleOf = item => `${tip(item.register, item.label)}.${item.note}`.replace(/\.$/, '');
+// What the chosen tool does, for the status bar. Join writes its own, step by step.
+export const CANVAS_TOOL_HINTS = Object.fromEntries(Object.values(TOOLS)
+  .filter(item => item.id !== 'select' && item.id !== 'join').map(item => [item.id, item.note.trim().replace(/\.$/, '')]));
 
-export function CanvasToolButtons({ tool, onTool, onFitAll }) {
+// `inRow`: the one-row toolbar of a narrow window has no room for Join; there
+// the Wiring panel's Combine does the same job.
+export function CanvasToolButtons({ tool, onTool, onFitAll, inRow = false }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState('rotate');
   const rootRef = useRef(null);
@@ -86,6 +93,7 @@ export function CanvasToolButtons({ tool, onTool, onFitAll }) {
   return (
     <div className="tb-group la-tool-group" role="group" aria-label="Tools">
       {ORDER.map(id => {
+        if (id === 'join' && inRow) return null;
         if (id !== 'group') return renderTool(TOOLS[id]);
         const item = TOOLS[shown];
         return (
@@ -102,7 +110,7 @@ export function CanvasToolButtons({ tool, onTool, onFitAll }) {
             })}
             <button type="button" className="la-tool-corner" data-testid="layout-tool-group-toggle"
                     aria-label="More tools: Rotate and Reflect" aria-haspopup="menu" aria-expanded={open}
-                    title="Rotate and Reflect"
+                    title="Rotate and Reflect" data-tip="Rotate and Reflect"
                     onClick={event => { event.stopPropagation(); setOpen(value => !value); }}/>
             {open && (
               <div className="la-tool-popout" role="menu" aria-label="Rotate and Reflect" data-testid="layout-tool-popout">

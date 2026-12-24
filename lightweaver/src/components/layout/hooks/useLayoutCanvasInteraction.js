@@ -1887,7 +1887,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     // tools, guides, notes, panels
     tool, setTool,
     guides, smartGuides, toggleSmartGuides,
-    note, dismissNote,
+    note, showNote, dismissNote,
     panelsHidden, togglePanels, showEverything,
     computedViewBox, vbScale,
     // lasso
