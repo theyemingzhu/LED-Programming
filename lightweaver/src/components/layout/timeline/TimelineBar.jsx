@@ -29,6 +29,7 @@ import { BrightnessRow } from './BrightnessRow.jsx';
 import { SpeedRow } from './SpeedRow.jsx';
 import { MomentList } from './MomentList.jsx';
 import { AddMenu, ChangeMenu, JoinPopover, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
+import { TIMELINE_PLAY_EVENT, openMakeShow } from '../show/useMakeShow.js';
 import { MakeTimeline } from './MakeTimeline.jsx';
 import { ScenesToRecordings } from './ScenesToRecordings.jsx';
 import { generatorInputs } from './generatorInputs.js';
@@ -232,6 +233,15 @@ export function TimelineBar({ state }) {
     const release = () => releaseRef.current?.();
     window.addEventListener(TIMELINE_RELEASE_EVENT, release);
     return () => window.removeEventListener(TIMELINE_RELEASE_EVENT, release);
+  }, []);
+
+  // A show just made from the artwork plays from its start (show/useMakeShow.js).
+  const playFromStart = useRef(null);
+  playFromStart.current = () => { if (recording || !hasMoments) return; setSelectedId(moments[0].id); setSelectedChangeId(null); clock.seek(0); engage(); clock.play(); };
+  useEffect(() => {
+    const start = () => playFromStart.current?.();
+    window.addEventListener(TIMELINE_PLAY_EVENT, start);
+    return () => window.removeEventListener(TIMELINE_PLAY_EVENT, start);
   }, []);
 
   // Escape leaves; Space plays while the Timeline is in use.
@@ -538,7 +548,8 @@ export function TimelineBar({ state }) {
         <VaryConfirm at={menu} name={momentName(menuMoment, arrangements)} count={menuMoment.changes.length} onReplace={() => vary(menu.id)} onClose={() => setMenu(null)}/>
       )}
       {making && inputs && (
-        <MakeTimeline inputs={inputs} existing={store.implicit ? 0 : moments.length} onUse={useMade} onClose={() => setMaking(false)}/>
+        <MakeTimeline inputs={inputs} existing={store.implicit ? 0 : moments.length} onUse={useMade} onClose={() => setMaking(false)}
+                      onFromArtwork={strips.length ? () => { setMaking(false); openMakeShow(); } : null}/>
       )}
       {menu?.kind === 'tune' && menuMoment && (
         <TunePopover at={menu} name={momentName(menuMoment, arrangements)} tuning={menuMoment.entry?.tuning} onChange={patch => store.tuneMoment(menu.id, patch)} onClose={() => setMenu(null)}/>
