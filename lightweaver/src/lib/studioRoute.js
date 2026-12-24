@@ -236,6 +236,8 @@ export function canonicalStudioHash(hash, view) {
   const legacyTimeline = view === 'layout' && (screen === 'playlist' || screen === 'play' || retiredScenes);
   if (legacyTimeline) params.set('time', 'open');
   else if (view !== 'layout' || params.get('time') !== 'open') params.delete('time');
+  // `film=open` is the Layout screen's film window (File, Make a film).
+  if (view !== 'layout' || params.get('film') !== 'open') params.delete('film');
   // The Card Home update door is a view selection for one visit to Install.
   // Once the owner leaves that section, an ordinary install must resume its
   // saved commissioning stage rather than inherit the earlier update click.

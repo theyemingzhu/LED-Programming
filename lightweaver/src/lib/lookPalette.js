@@ -4,7 +4,7 @@
 //   built / Explore patterns  the stops replace the recipe's palette, so the
 //                             result is just another recipe (plays on today's
 //                             cards that take recipes, or from a recording)
-//   card pattern bank 2 / 3   the stops replace the bank palette. The card does
+//   card pattern banks 2 to 4 the stops replace the bank palette. The card does
 //                             that per zone once it reports `lookPalette`.
 // Every other pattern keeps its own colours.
 
@@ -12,7 +12,7 @@ import {
   BUILT_ID_PREFIX, builtPatternHash, builtPatternId, hexToRgb, isBuiltPatternId, sealBuiltPattern,
 } from './builtPattern.js';
 import { builtRecipeFor, registerBuiltPatterns } from './builtPatternRegistry.js';
-import { bank2PreviewId, isBank2PatternId } from './cardPatternBank2.js';
+import { cardBankPreviewId, isCardBankPatternId } from './cardBankPatterns.js';
 
 export const PALETTE_MIN_STOPS = 2;
 export const PALETTE_MAX_STOPS = 6;
@@ -41,7 +41,7 @@ export function normalizeLookPalette(value) {
 
 export const sameLookPalette = (a, b) => (normalizeLookPalette(a)?.stops.join() || '') === (normalizeLookPalette(b)?.stops.join() || '');
 
-export const canRecolour = patternId => isBuiltPatternId(patternId) || isBank2PatternId(patternId);
+export const canRecolour = patternId => isBuiltPatternId(patternId) || isCardBankPatternId(patternId);
 
 /**
  * The id of a built pattern in other colours: the same recipe with these stops,
@@ -62,7 +62,7 @@ export function recolouredPreviewId(patternId, palette) {
   const clean = normalizeLookPalette(palette);
   if (!clean) return patternId;
   if (isBuiltPatternId(patternId)) return recolouredBuiltId(patternId, clean.stops);
-  if (isBank2PatternId(patternId)) return bank2PreviewId(patternId, clean.stops);
+  if (isCardBankPatternId(patternId)) return cardBankPreviewId(patternId, clean.stops);
   return patternId;
 }
 
@@ -82,7 +82,7 @@ export function planCardPalettes({ zones, looks, timeline = undefined, capabilit
   const convert = zone => {
     if (!zone || !Object.hasOwn(zone, 'palette')) return zone;
     const { palette, ...rest } = zone;
-    if (!supported || !Array.isArray(palette) || !isBank2PatternId(rest.patternId)) return rest;
+    if (!supported || !Array.isArray(palette) || !isCardBankPatternId(rest.patternId)) return rest;
     const key = palette.join();
     let at = keys.indexOf(key);
     if (at < 0) {

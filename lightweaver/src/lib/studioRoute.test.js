@@ -344,3 +344,9 @@ test('the browser tab names the page, page first', () => {
   assert.equal(studioPageTitle({ view: 'pieces' }), 'Your pieces · Lightweaver');
   assert.equal(studioPageTitle({ view: 'nothing-known' }), 'Lightweaver');
 });
+
+test('the film window is part of the Layout address and of no other screen', () => {
+  assert.equal(canonicalStudioHash('#screen=layout&film=open', 'layout'), '#screen=layout&film=open');
+  assert.equal(canonicalStudioHash('#screen=layout&film=yes', 'layout'), '#screen=layout');
+  assert.equal(canonicalStudioHash('#screen=pattern&film=open', 'pattern'), '#screen=pattern');
+});

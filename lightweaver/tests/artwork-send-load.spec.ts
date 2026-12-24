@@ -240,7 +240,7 @@ async function customerAtCard(page: Page, { publishedRevision = 2, installedRevi
 test('a customer at the card sees the new version, loads it in one press, and the row then reads that version', async ({ page }) => {
   const { fixture, artwork } = await customerAtCard(page);
 
-  await expect(page.getByTestId('card-project-link-line')).toHaveText('New version from the owner', { timeout: 60000 });
+  await expect(page.getByTestId('card-project-link-line')).toHaveText('New version from the maker', { timeout: 60000 });
   await expect(page.getByTestId('card-project-link-primary')).toHaveText('Load version 2');
   await expect(page.getByTestId('card-project-link-secondary')).toHaveCount(0);
 

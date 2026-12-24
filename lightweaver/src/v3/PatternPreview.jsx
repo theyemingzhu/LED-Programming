@@ -7,6 +7,7 @@ import {
   normalizePalette,
   renderPixelFrame,
   resolvePatternParams,
+  getNormBounds,
 } from '../lib/frameEngine.js';
 import { createPatternFrameService } from '../lib/patternFrameIsolation.js';
 import { renderIsolatedPixelFrame } from '../lib/isolatedFrameEngine.js';
@@ -528,16 +529,7 @@ export function PatternPreview({
     [activeStrips, hidden],
   );
 
-  const normBounds = useMemo(() => {
-    const allPts = activeStrips.flatMap(s => s.pts);
-    if (!allPts.length) return { minX: 0, minY: 0, range: 1 };
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const pt of allPts) {
-      if (pt.x < minX) minX = pt.x; if (pt.x > maxX) maxX = pt.x;
-      if (pt.y < minY) minY = pt.y; if (pt.y > maxY) maxY = pt.y;
-    }
-    return { minX, minY, range: Math.max(maxX - minX, maxY - minY, 0.001) };
-  }, [activeStrips]);
+  const normBounds = useMemo(() => getNormBounds(activeStrips.flatMap(s => s.pts)), [activeStrips]);
 
   const medianSpacing = useMemo(() => {
     const vals = activeStrips.map(s => s.spacing).filter(Boolean).sort((a, b) => a - b);

@@ -86,6 +86,17 @@ test('signed out, the plate link shows a drawn sign-in card, keeps the plate, an
   expect(await page.evaluate(() => window.location.hash)).toContain(`plate=${PLATE}`);
   await expect(gate.getByRole('textbox', { name: 'Six digit code' })).toBeVisible();
   await page.screenshot({ path: '/tmp/first-time-shots/owner/code-390.png' });
+  // No email came: what that can mean, another email, and one more code.
+  await expect(gate.getByTestId('owner-sign-in-missing')).toContainText('registered to another one');
+  await expect(gate.getByRole('button', { name: 'Use another email' })).toBeVisible();
+  await gate.getByRole('button', { name: 'Send it again' }).click();
+  // The server sends one a minute, so the page never claims a second one sooner.
+  await expect(gate).toContainText('Give it a minute first.');
+  expect(fixture.emailCodeRequests).toEqual([EMAIL]);
+  await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 61000; });
+  await gate.getByRole('button', { name: 'Send it again' }).click();
+  await expect(gate).toContainText('Sent again.');
+  expect(fixture.emailCodeRequests).toEqual([EMAIL, EMAIL]);
   await gate.getByRole('textbox', { name: 'Six digit code' }).fill('123456');
   await gate.getByRole('button', { name: 'Open my piece' }).click();
 
@@ -148,9 +159,16 @@ test('first visit, signed in: the piece opens by itself and one press turns on t
   // The guide counts as seen once the first light plays.
   expect(await seenKeys(page)).toHaveLength(1);
   await page.screenshot({ path: '/tmp/first-time-shots/owner/player-played-390.png' });
+  // On a phone it is in view without scrolling, above the brightness.
+  await expect(more).toBeInViewport();
+  expect((await more.boundingBox())!.y).toBeLessThan((await page.getByTestId('piece-brightness').boundingBox())!.y);
   await more.click();
-  await expect(page.getByTestId('owner-guide')).toHaveAttribute('data-guide-view', 'menu');
-  await page.keyboard.press('Escape');
+  const menu = page.getByTestId('owner-guide');
+  await expect(menu).toHaveAttribute('data-guide-view', 'menu');
+  // From the first light straight to making something: the tile opens the real screen.
+  await menu.getByRole('button', { name: 'Make a playlist' }).click();
+  await expect(page.getByTestId('owner-tab-playlists')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('piece-more')).toHaveCount(0);
   // Back to the list and in again: no first-light button the second time.
   await page.getByRole('link', { name: 'Back to your pieces' }).click();
   await expect(page.getByTestId('your-pieces')).toBeVisible();
@@ -212,11 +230,79 @@ test('when the browser has already allowed it, there is no introduction', async 
   await expect(page.getByTestId('piece-find')).toHaveCount(0);
 });
 
+test('the first evening: a piece not on this Wi-Fi yet starts with the steps, which name its network and end by finding it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await localNetwork(page, 'granted');
+  const { card } = await invited(page, { offline: true });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const home = page.getByTestId('piece-new-home');
+  await expect(home.getByRole('heading', { name: 'Put Lotus on your Wi-Fi.' })).toBeVisible({ timeout: 45000 });
+  // Nothing suggests that the piece is broken.
+  await expect(page.getByTestId('dark-help')).toHaveCount(0);
+  await expect(page.locator('.piece-remote .btn.primary')).toHaveCount(1);
+  await home.getByRole('button', { name: 'Show me how' }).click();
+  const guide = page.getByTestId('owner-guide');
+  await guide.getByTestId('owner-guide-next').click();
+  await expect(guide.getByRole('heading', { name: 'Join Lightweaver-89A1.' })).toBeVisible();
+  await expect(guide.getByRole('img', { name: /Lightweaver-89A1/ })).toBeVisible();
+  await guide.getByTestId('owner-guide-dot-5').click();
+  await card.goOnline();
+  await expect(guide.getByTestId('owner-guide-next')).toHaveText('Find Lotus');
+  await guide.getByTestId('owner-guide-next').click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByTestId('piece-first-light')).toBeVisible({ timeout: 45000 });
+});
+
+test('after the steps a piece that still does not answer can be found by the number its own page showed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await localNetwork(page, 'granted');
+  const { fixture, card } = await invited(page, { offline: true });
+  // The router gave it an address the account does not know.
+  await card.install(page, ['192.168.1.77']);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('piece-new-home-steps').click({ timeout: 45000 });
+  await page.getByTestId('owner-guide-dot-5').click();
+  await page.getByTestId('owner-guide-next').click();
+  const notYet = page.getByTestId('piece-not-yet');
+  await expect(notYet).toBeVisible({ timeout: 60000 });
+  await expect(notYet).toContainText('Is this phone back on your home Wi-Fi?');
+  await expect(notYet.getByRole('button', { name: 'Show me the steps again' })).toBeVisible();
+  expect(await noSideways(page)).toBe(true);
+  await notYet.getByTestId('piece-has-number').click();
+  const number = notYet.getByTestId('piece-number');
+  await number.fill('lotus');
+  await notYet.getByRole('button', { name: 'Look there' }).click();
+  await expect(notYet.getByRole('alert')).toContainText('It looks like 192.168.1.20.');
+  await card.goOnline();
+  for (const host of [HOST, '192.168.1.20', 'lightweaver.local']) await page.route(`http://${host}/**`, route => route.abort());
+  await number.fill('192.168.1.77');
+  await notYet.getByRole('button', { name: 'Look there' }).click();
+  await expect(page.getByTestId('piece-first-light')).toBeVisible({ timeout: 45000 });
+  // Typed once: the account keeps it.
+  await expect.poll(() => JSON.stringify([...fixture.artworks.values()])).toContain('192.168.1.77');
+});
+
+test('an iPhone on its first evening gets the same steps, then the piece\'s own page', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
+  await invited(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('piece-new-home-steps').click({ timeout: 30000 });
+  await page.getByTestId('owner-guide-dot-5').click();
+  await page.getByTestId('owner-guide-next').click();
+  const own = page.getByTestId('piece-status');
+  await expect(own).toHaveAttribute('data-blocked', 'yes');
+  await expect(own.getByRole('link', { name: 'Open Lotus' })).toBeVisible();
+  await expect(own.getByTestId('piece-new-wifi')).toBeVisible();
+});
+
 test('a piece that does not answer asks if it is lit; lit means the Wi-Fi, with Try again and I have new Wi-Fi', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await localNetwork(page, 'granted');
   const { card } = await invited(page, { offline: true });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  // They say it is on their Wi-Fi already: now it is worth asking what is wrong.
+  await page.getByTestId('piece-on-wifi').click({ timeout: 45000 });
   const missing = page.getByTestId('dark-help');
   await expect(missing.getByRole('heading', { name: /Is it lit\?$/ })).toBeVisible({ timeout: 45000 });
   await expect(missing).toContainText('It isn’t answering this phone.');
@@ -247,6 +333,18 @@ test('a browser set to refuse the network question says where to allow it, witho
   await expect(page.getByTestId('piece-remote')).toBeVisible({ timeout: 30000 });
   // No wait for a silence: the answer is already known, well inside the usual four seconds.
   await expect(missing).toHaveAttribute('data-state', 'denied', { timeout: 3000 });
-  await expect(missing).toContainText('Allow it in site settings, then try again.');
+  await expect(missing).toContainText('Press the icon beside the address. Allow local network access.');
   await expect(missing.getByRole('button', { name: 'Try again' })).toBeVisible();
+});
+
+test('the piece\'s Settings connect by themselves in a new browser, with the check for a new version and none of the maker\'s questions', async ({ page }) => {
+  await invited(page, { unseen: false });
+  await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('piece-look-grid')).toBeVisible({ timeout: 30000 });
+  await page.getByTestId('piece-settings').click();
+  const home = page.getByTestId('customer-piece-home');
+  await expect(home).toContainText('Connected', { timeout: 45000 });
+  await expect(home.getByTestId('customer-play-controls')).toBeVisible();
+  await expect(home.getByRole('button', { name: 'Check for a new version' })).toBeVisible();
+  await expect(home.getByRole('button', { name: /copy|Save .* to card/i })).toHaveCount(0);
 });

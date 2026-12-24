@@ -15,6 +15,7 @@ import { clock, leftLine, nowLine, playingControl, playingHeading, playingSubhea
 import { ClientListen } from './ClientListen.jsx';
 import { cardTakesPlayerSound } from './clientSound.js';
 const ClientPlay = React.lazy(() => import('./ClientPlay.jsx'));
+const ClientWifi = React.lazy(() => import('./ClientWifi.jsx'));
 import './client.css';
 
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
@@ -100,6 +101,7 @@ export default function ClientApp() {
   const [busy, setBusy] = useState(false);
   const [lookSelection, setLookSelection] = useState(null);
   const [connecting, setConnecting] = useState(false);
+  const [wifiSteps, setWifiSteps] = useState(false);
   const [data, setData] = useState(null);
   const [playlist, setPlaylist] = useState(null);
   const [draft, setDraft] = useState([]);
@@ -446,7 +448,7 @@ export default function ClientApp() {
   return <div className="cl-shell">
     <header className="cl-header"><a className="cl-brand" href={window.location.pathname + window.location.hash} aria-label="Lightweaver player"><BrandMark className="cl-brand-mark" /> Lightweaver<span className="cl-brand-sub">Player</span></a><span className={`cl-connection ${connected ? 'is-connected' : ''}`}><i />{connected ? 'Lights connected' : connecting ? 'Connecting…' : 'Lights unavailable'}</span></header>
     <main className="cl-main">
-      {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}{!connecting && <a className="cl-text-button cl-away" href={`https://led.mandalacodes.com/${yourPiecesHash({ artworkId: pieceWho.artworkId })}`}>Not near the piece? Open Your pieces</a>}</section>}
+      {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}{!connecting && !initialTarget.error && <button className="cl-button cl-wifi-open" data-testid="player-wifi-open" aria-expanded={wifiSteps} onClick={() => setWifiSteps(shown => !shown)}>Put it on your Wi-Fi</button>}{!connecting && wifiSteps && <React.Suspense fallback={null}><ClientWifi cardId={targetRef.current.cardId} onDone={() => { setWifiSteps(false); void connect(false); }} /></React.Suspense>}{!connecting && <a className="cl-text-button cl-away" href={`https://led.mandalacodes.com/${yourPiecesHash({ artworkId: pieceWho.artworkId })}`}>Not near the piece? Open Your pieces</a>}</section>}
       {error && <div className="cl-message cl-error" role="alert"><span>{error}</span>{connected && <button onClick={() => connect(session.mode === 'Card page')} disabled={busy || connecting}>Reconnect</button>}</div>}
       {data && <>
         <section className="cl-installation" aria-labelledby="installation-title">

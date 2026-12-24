@@ -28,7 +28,7 @@ import {
 } from './cardPlaylist.js';
 import { buildCardTimelineConfig, cardPlaysTimeline } from './cardTimeline.js';
 import { isBuiltPatternId } from './builtPattern.js';
-import { compileShapeNativeRecipe, isShapePatternId, runtimeConfigUsesShape, shapeMapMediaAsset, shapeMapRef } from './shapePatternNative.js';
+import { compileShapeNativeRecipe, isShapePatternId, runtimeConfigReadsPlaces, shapeMapMediaAsset, shapeMapRef } from './shapePatternNative.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 
 export function totalProjectPixels(strips = []) {
@@ -350,6 +350,11 @@ function buildCardRuntimePackage({
   const palettePlan = planCardPalettes({
     zones: reactionPlan.zones, looks: reactionPlan.looks, timeline, capabilities: cardCapabilities,
   });
+  // A look that reads where each light sits brings the position table with it.
+  const readsPlaces = runtimeConfigReadsPlaces({
+    looks: palettePlan.looks, zones: palettePlan.zones, zoneSets: zoneSetPlan?.zoneSets, timeline: palettePlan.timeline,
+  });
+  const shapeRef = readsPlaces ? shapeMapRef(shapeMap) : null;
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
@@ -389,7 +394,7 @@ function buildCardRuntimePackage({
     ...(finished?.recipes.length ? { recipes: finished.recipes } : {}),
     ...(reactionPlan.reactions.length ? { reactions: reactionPlan.reactions } : {}),
     kaleidoscopeMappings: arrangement ? retargetKaleidoscopeMappings(compiled?.kaleidoscopeMappings, runtimeZones) : compiled?.kaleidoscopeMappings,
-    ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
+    ...(shapeRef ? { shapeMap: shapeRef } : {}),
     syncZones: runtimeZones.length <= 1,
     playlist: playlistConfig,
     ...(timelineCapable ? { timelineCapable: true } : {}),
@@ -400,7 +405,7 @@ function buildCardRuntimePackage({
     .map(item => sequenceAssets.find(asset => asset.id === item.sequenceAssetId));
   // The position table rides with the recordings: same upload, same "media
   // verified before the config" gate, uploaded before the config names it.
-  const positions = runtimeConfigUsesShape({ looks }) ? shapeMapMediaAsset(shapeMap) : null;
+  const positions = readsPlaces ? shapeMapMediaAsset(shapeMap) : null;
   if (positions) mediaAssets.push(positions);
   return mediaAssets.length ? { ...runtimePackage, mediaAssets } : runtimePackage;
 }
@@ -424,10 +429,6 @@ export function planCardReactions({ runtimeZones, looks, capabilities }) {
     looks: looks.map((look, at) => (Array.isArray(look.zones) ? { ...look, zones: lists[at + 1] } : look)),
     reactions,
   };
-}
-
-function shapeRefFor(shapeMap, looks) {
-  return runtimeConfigUsesShape({ looks }) ? shapeMapRef(shapeMap) : null;
 }
 
 function shapeSectionError() {

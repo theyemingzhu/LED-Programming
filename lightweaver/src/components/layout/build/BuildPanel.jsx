@@ -31,7 +31,7 @@ function AimPicker({ light, onAim, testId }) {
  * and which surface each light falls on. It changes the picture only: never the wiring,
  * the looks or what the card plays. Turning a layer into wood or lights is the exception.
  */
-export function BuildPanel({ state, stack, wiringLocked }) {
+export function BuildPanel({ state, stack, wiringLocked, onMakeFilm = null }) {
   const { setWoodStack, pushLayoutHistory, hidden, setHidden, selectStrips, layerToWood, layerToLights, layers } = state;
   const listRef = useRef(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -106,7 +106,9 @@ export function BuildPanel({ state, stack, wiringLocked }) {
         </EmptyHint>
       )}
 
-      <div className="pnl-bar"><span className="pnl-title">From the side</span></div>
+      <div className="pnl-bar"><span className="pnl-title">From the side</span><span className="pnl-fill"/>
+        {onMakeFilm && <button type="button" className="bld-film" data-testid="build-make-film" title="See the piece lit on a wall and save it as a video" onClick={onMakeFilm}>Make a film…</button>}
+      </div>
       <SideView stack={shown.filter(item => !isHidden(item))} selectedId={selectedId}/>
 
       <div className="pnl-bar"><span className="pnl-title">{selected ? selected.name : 'Selected'}</span></div>

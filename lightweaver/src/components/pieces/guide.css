@@ -1,15 +1,16 @@
 /* The owner's guide: drawings, a few words, one button. Tokens only.
-   Drawings take their colour from the text tokens and one accent (--accent). */
+   Drawings take their colour from the text tokens and one accent (--accent, or --guide-accent
+   where the player has its own). */
 
 /* ---- drawings ---- */
 .guide-art { display: block; width: 100%; height: auto; color: var(--text-lo); overflow: visible; }
 .guide-art .ga-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.guide-art .ga-acc { stroke: var(--accent); }
+.guide-art .ga-acc { stroke: var(--guide-accent, var(--accent)); }
 .guide-art .ga-faint { opacity: .45; }
 .guide-art .ga-dashed { stroke-dasharray: 2 7; }
-.guide-art .ga-led { fill: var(--accent); stroke: none; }
+.guide-art .ga-led { fill: var(--guide-accent, var(--accent)); stroke: none; }
 .guide-art .ga-led-off { fill: currentColor; stroke: none; opacity: .5; }
-.guide-art .ga-halo { fill: var(--accent); stroke: none; opacity: .16; }
+.guide-art .ga-halo { fill: var(--guide-accent, var(--accent)); stroke: none; opacity: .16; }
 .guide-art .ga-text { fill: currentColor; stroke: none; font-family: var(--font-ui); font-size: var(--text-small); }
 .guide-art .ga-text-hi { fill: var(--text-hi); }
 .guide-art .ga-text-sm { font-size: var(--text-caption); }
@@ -60,8 +61,8 @@
 .guide-dot::before {
   content: ""; display: block; width: var(--space-2); aspect-ratio: 1; border-radius: 50%; background: var(--text-faint); opacity: .5;
 }
-.guide-dot[aria-current="step"]::before { background: var(--accent); opacity: 1; width: var(--space-3); border-radius: var(--r-lg); aspect-ratio: auto; height: var(--space-2); }
-.guide-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.guide-dot[aria-current="step"]::before { background: var(--guide-accent, var(--accent)); opacity: 1; width: var(--space-3); border-radius: var(--r-lg); aspect-ratio: auto; height: var(--space-2); }
+.guide-dot:focus-visible { outline: 2px solid var(--guide-accent, var(--accent)); outline-offset: 0; }
 .guide-walk-nav { display: flex; gap: var(--space-2); }
 .guide-walk-nav .btn { flex: 2 1 0; justify-content: center; }
 .guide-walk-nav .btn:first-child { flex: 1 1 0; }
@@ -132,6 +133,8 @@
   align-self: center; box-sizing: border-box; width: 100%;
 }
 .guide-inline .guide-card-art { width: min(11rem, 60%); padding-top: 0; }
+.owner-gate-missing { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
+.owner-gate-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
 .app[data-invite-gate] .rail { display: none; }
 
 @media (max-width: 640px) { .guide-field { min-height: var(--control-h-touch); } }

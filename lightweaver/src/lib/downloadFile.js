@@ -47,6 +47,15 @@ function downloadWithAnchor(filename, blob, {
   }
 }
 
+/** Saves a finished Blob (a film, a picture) to the downloads folder. */
+export function downloadBlobFile(filename, blob) {
+  return downloadWithAnchor(filename, blob, {
+    document: globalThis.document,
+    // A large file is still being read after the click, so its address is kept for a while.
+    URL: { createObjectURL: value => URL.createObjectURL(value), revokeObjectURL: url => { setTimeout(() => URL.revokeObjectURL(url), 60000); } },
+  });
+}
+
 export async function downloadTextFile(filename, text, {
   type = 'text/plain',
   preferPicker = true,

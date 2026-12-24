@@ -18,7 +18,8 @@ const TEMPO_TO_SP = { Slow: 'SLOW', Medium: 'MED', Fast: 'FAST' };
 // 'shape' for pattern pack 1 (patterns that use the shape of the piece)
 function categoryFor(id, fp) {
   if (typeof id === 'string' && id.startsWith('shape-')) return 'shape';
-  if (getCardPatternById(id)?.category === 'warm') return 'warm';
+  const own = getCardPatternById(id)?.category;
+  if (own === 'warm' || own === 'signature') return own;
   const tags = (fp.tags || []).map(t => String(t).toLowerCase());
   const tempo = String(fp.tempoLabel || '').toLowerCase();
   const hay = `${id} ${tags.join(' ')}`;
@@ -52,7 +53,9 @@ export function adaptPattern(patternOrId) {
     // Pack 1 (shape patterns): what the card needs to play it, and which band of
     // sound it answers to (drives the Patterns "Listen" control).
     ...(pattern?.requiresCapability ? { requiresCapability: pattern.requiresCapability } : {}),
-    // The warm patterns need patternBank 3, not just any patternBank.
+    // A signature look is also filed under its mood (Warm, Water...).
+    ...(pattern?.mood ? { mood: pattern.mood } : {}),
+    // The warm patterns need patternBank 3, the signature looks 4, not just any patternBank.
     ...(pattern?.requiresCapabilityLevel ? { requiresCapabilityLevel: pattern.requiresCapabilityLevel } : {}),
     ...(pattern?.listens ? { listens: pattern.listens } : {}),
   };
