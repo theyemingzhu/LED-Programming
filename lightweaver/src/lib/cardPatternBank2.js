@@ -30,6 +30,8 @@
 // The value is shaped (lo, hi, square, invert) into how strongly the layer
 // shows; the colour is the palette at c0 + cSpan * (c or v), plus a slow wander.
 
+import { SIGNATURE_BANK_VERSION } from './signaturePatterns.js';
+
 // Bank 3 adds the warm patterns (candlelight, fireside, golden light, night),
 // the flames layer and the fade. A pattern's `bank` is the lowest card bank
 // that plays it; a card reporting less gets its `fallback`.
@@ -448,10 +450,10 @@ export function bank2IdFromPreviewId(previewId) {
 
 /** Does this card play bank 2? (capability patternBank 2 or more.) */
 export const cardPlaysPatternBank2 = capabilities => Number(capabilities?.patternBank) >= PATTERN_BANK_FIRST;
-/** The bank a card plays: 1 (none of these names), 2, or 3 (the warm patterns too). */
+/** The bank a card plays: 1 (none of these names), 2, 3 (the warm patterns too) or 4 (the signature collection too). */
 export function cardPatternBankLevel(capabilities) {
   const reported = Math.floor(Number(capabilities?.patternBank));
-  return reported >= PATTERN_BANK_FIRST ? Math.min(reported, PATTERN_BANK_VERSION) : 1;
+  return reported >= PATTERN_BANK_FIRST ? Math.min(reported, SIGNATURE_BANK_VERSION) : 1;
 }
 /** Seconds after which Studio's preview starts a fading pattern again; 0 when nothing fades. */
 export function bank2PreviewSettleSeconds(entry) {

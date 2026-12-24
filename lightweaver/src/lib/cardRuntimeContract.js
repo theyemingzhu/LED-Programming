@@ -1,6 +1,7 @@
 import { normalizeStoredNativeColorJourney } from './colorJourneyNative.js';
 import { normalizeShapeNativeRecipe } from './shapePatternNative.js';
 import { CARD_PATTERN_BANK, WARM_FADE_PATTERN_ID } from './cardPatternBank.js';
+import { configPlaysSignature } from './cardBankPatterns.js';
 import { CARD_HARDWARE_CONTRACT, CARD_LEGACY_TABLE_LIMITS, assertCardTableCapacity, normalizeCardLedType } from './cardHardwareContract.js';
 import { chainPixelOffsets, chainRowIds } from './patchBoard.js';
 import { normalizeBreatheSettings } from './breatheEnvelope.js';
@@ -380,10 +381,11 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     // zones name one by 1-based `palette`. Only for a card that reports
     // `lookPalette` (the project compile decides).
     ...(palettes.length ? { palettes } : {}),
-    // Which LED position table shape looks read (uploaded to
-    // /positions/<sha>.lwpos first). Emitted only beside a shape look, so every
+    // Which LED position table shape and signature looks read (uploaded to
+    // /positions/<sha>.lwpos first). Emitted only beside such a look, so every
     // other config is byte-identical to before.
-    ...(shapeMap && looks.some(look => look.nativeRecipe?.kind === 'shape') ? { shapeMap } : {}),
+    ...(shapeMap && (looks.some(look => look.nativeRecipe?.kind === 'shape')
+      || configPlaysSignature({ looks, zones, zoneSets, timeline: config.timeline })) ? { shapeMap } : {}),
     ...(Object.hasOwn(config, 'kaleidoscopeMappings') && kaleidoscopeMappings.length
       ? { kaleidoscopeMappings }
       : {}),

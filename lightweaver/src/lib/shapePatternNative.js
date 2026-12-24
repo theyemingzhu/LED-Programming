@@ -21,6 +21,9 @@
 import { PATTERN_PACK, PATTERN_PACK_ID } from './patternPack.js';
 import { parseParamsFromCode } from './patternParams.js';
 import { PALETTE_DEFAULT } from '../data.js';
+import { cardPatternBankLevel } from './cardPatternBank2.js';
+import { SIGNATURE_BANK_VERSION } from './signaturePatterns.js';
+import { configPlaysSignature } from './cardBankPatterns.js';
 
 export const SHAPE_RECIPE_VERSION = 1;
 export const SHAPE_RECIPE_MAX_PARAMS = 2;
@@ -134,6 +137,12 @@ export function runtimeConfigUsesShape(configOrPackage = {}) {
   return (Array.isArray(config?.looks) ? config.looks : []).some(look => look?.nativeRecipe?.kind === 'shape');
 }
 
+/** True when a config plays anything that reads where each light sits. */
+export function runtimeConfigReadsPlaces(configOrPackage = {}) {
+  const config = configOrPackage?.config || configOrPackage;
+  return runtimeConfigUsesShape(config) || configPlaysSignature(config);
+}
+
 /**
  * The root `shapeMap` the config carries: which position table to read and how
  * many lights it holds. `{ sha, n }`, content addressed.
@@ -182,14 +191,16 @@ export function projectUsesShapePattern(standaloneController = {}) {
 }
 
 /**
- * Build the position table for a save, when the project plays a shape pattern.
+ * Build the position table for a save, when the project plays a shape pattern
+ * or the card plays the signature looks (the config build keeps the table only
+ * if it names one).
  * Async (SHA-256), so it runs in the save path before the synchronous config
  * build, and its result is passed in as `shapeMap`. Returns null when the
  * project has no shape look or no layout to read positions from; the card
  * client then refuses with SHAPE_NEEDS_LAYOUT_MESSAGE.
  */
-export async function resolveShapeMapForProject({ standaloneController, strips = [], compiledWiring = null } = {}, { build } = {}) {
-  if (!projectUsesShapePattern(standaloneController)) return null;
+export async function resolveShapeMapForProject({ standaloneController, strips = [], compiledWiring = null, capabilities = null } = {}, { build } = {}) {
+  if (!projectUsesShapePattern(standaloneController) && cardPatternBankLevel(capabilities) < SIGNATURE_BANK_VERSION) return null;
   if (!compiledWiring?.ok || !Array.isArray(strips) || !strips.length) return null;
   const buildShapeMap = build || (await import('./cardShapeMap.js')).buildShapeMap;
   const map = await buildShapeMap({ strips, compiledWiring });

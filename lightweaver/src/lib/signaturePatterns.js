@@ -263,7 +263,8 @@ export const SIGNATURE_PATTERNS = Object.freeze([
     layers: [
       band({ axis: 'angle', scale: 12, dx: 0.32, lo: 0.4, hi: 1, mAxis: 'radius', mLo: 0.62, mHi: 0.68, gain: 1, floor: 0.04, c0: 0.08, cSpan: 0.85 }),
       band({ blend: 'add', axis: 'angle', scale: 8, dx: -0.24, lo: 0.4, hi: 1, mAxis: 'radius', mLo: 0.66, mHi: 0.6, gain: 1, floor: 0.04, c0: 0.0, cSpan: 0.62 }),
-      band({ blend: 'mul', axis: 'radius', scale: 3, dx: 0, floor: 0.35, breathDepth: 0, gain: 0.35, c0: 0, cSpan: 0 }),
+      band({ blend: 'mul', axis: 'radius', scale: 3, floor: 0.35, gain: 0.35, c0: 0, cSpan: 0 }),
+      cloud({ blend: 'mul', scale: 1.5, evolve: 0.06, lo: 0.2, hi: 0.6, gain: 0.45, c0: 0, cSpan: 0 }),
     ],
   }),
   look('marigold', 'Marigold', 'Geometry', 'Rows of orange petals opening from the center, one behind the other.', {
@@ -407,7 +408,7 @@ export const SIGNATURE_PATTERNS = Object.freeze([
     palette: ['#0a0504', '#30160c', '#8a5030', '#e0a878', '#ffe0bc'],
     layers: [
       cloud({ scale: 1.6, dy: -0.06, evolve: 0.03, floor: 0.3, gain: 0.5, c0: 0, cSpan: 0.4 }),
-      band({ blend: 'add', axis: 'x', cx: 0, scale: 1, sway: 0.09, swayPeriod: 17, warp: 0.17, evolve: 0.16, lo: 0.9, hi: 1, mAxis: 'y', mLo: 0.0, mHi: 0.45, gain: 0.9, c0: 0.5, cSpan: 0.4 }),
+      band({ blend: 'add', axis: 'x', flags: ['invert'], scale: 1, sway: 0.09, swayPeriod: 17, warp: 0.17, evolve: 0.16, lo: 0, hi: 0.1, mAxis: 'y', mLo: 0.0, mHi: 0.45, gain: 0.9, c0: 0.5, cSpan: 0.4 }),
       cloud({ blend: 'add', flags: ['ridge', 'square'], scale: 2.6, stretch: 0.6, dy: -0.14, evolve: 0.09, warp: 1, lo: 0.8, hi: 1, mAxis: 'y', mLo: 0.6, mHi: 0.1, gain: 0.4, c0: 0.4, cSpan: 0.4 }),
       fill({ blend: 'add', axis: 'y', flags: ['square'], lo: 0.8, hi: 1, gain: 0.5, breathDepth: 0.4, breathPeriod: 3, c0: 0.5, cSpan: 0 }),
     ],
@@ -416,9 +417,9 @@ export const SIGNATURE_PATTERNS = Object.freeze([
     fallback: 'sparkle', near: 'snow-globe', pace: drift(17),
     palette: ['#06060e', '#2a1810', '#a8622a', '#ffca8a', '#fff0dc'],
     layers: [
-      fill({ axis: 'radius', cy: 0.3, flags: ['invert'], scale: 0.85, floor: 0.06, gain: 0.55, breathDepth: 0.12, breathPeriod: 6, c0: 0.02, cSpan: 0.6 }),
-      motes({ blend: 'add', scale: 12, dx: 0.12, dy: 1, sway: 0.05, evolve: 0.065, aux: 0.05, vary: 0.05, cy: 0.3, mAxis: 'radius', mLo: 1.3, mHi: 0.4, gain: 0.95, c0: 0.6, cSpan: 0.4 }),
-      motes({ blend: 'add', scale: 12, dx: 0.08, dy: 1, sway: 0.04, evolve: 0.045, aux: 0.036, vary: 0.05, cy: 0.3, mAxis: 'radius', mLo: 1.2, mHi: 0.3, gain: 0.7, c0: 0.55, cSpan: 0.35 }),
+      fill({ axis: 'radius', cy: 0.3, flags: ['invert'], scale: 0.85, floor: 0.1, gain: 0.75, breathDepth: 0.2, breathPeriod: 9, c0: 0.02, cSpan: 0.6 }),
+      motes({ blend: 'add', scale: 12, dx: 0.12, dy: 1, sway: 0.05, evolve: 0.065, aux: 0.07, vary: 0.05, cy: 0.3, mAxis: 'radius', mLo: 1.3, mHi: 0.4, gain: 0.95, c0: 0.6, cSpan: 0.4 }),
+      motes({ blend: 'add', scale: 12, dx: 0.08, dy: 1, sway: 0.04, evolve: 0.045, aux: 0.05, vary: 0.05, cy: 0.3, mAxis: 'radius', mLo: 1.2, mHi: 0.3, gain: 0.7, c0: 0.55, cSpan: 0.35 }),
     ],
   }),
   look('inhale', 'Inhale', 'Air and sky', 'Light fills the piece from the center to the rim, rests, and goes back.', {

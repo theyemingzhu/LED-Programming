@@ -10,6 +10,11 @@
 // Where no place is known (x below 0: a card without the table, a virtual
 // line) the light's place along its run stands in, and the look is still whole.
 //
+// Pieces are not always square. x and y share one scale (the longer side is
+// 0..1), so rings stay round; `pieceWidth` and `pieceHeight` say how much of
+// that box the piece fills. The picture is centered on the piece, and "from the
+// bottom" and "from the side" mean the piece's own edges.
+//
 // Nothing loops: every moving part is hash noise over time, or a choice made
 // afresh on each pass. Time is split into a whole and a fraction in double
 // before anything becomes a float, so a card that has run for weeks draws the
@@ -94,7 +99,12 @@ function n3(ax, ay, X, Y, Z, s) {
 }
 const u0 = F(clamp(stripProgress, 0, 1));
 const NP = !(x >= 0);
-const X0 = NP ? u0 : F(x), Y0 = NP ? 0.5 : F(y);
+// How much of the 0..1 box the piece fills. A side this thin is a line.
+const sw = params && params.pieceWidth >= 0 ? F(params.pieceWidth) : 1, sh = params && params.pieceHeight >= 0 ? F(params.pieceHeight) : 1;
+const thinX = sw < 0.02, thinY = NP || sh < 0.02;
+const X0 = NP ? u0 : thinX ? 0.5 : F(x) + (1 - sw) * 0.5, Y0 = thinY ? 0.5 : F(y) + (1 - sh) * 0.5;
+const U = NP || thinX ? u0 : F(x) / sw, V = thinY ? 1 - u0 : F(y) / sh;
+const SX = NP || thinX ? 1 : max(0.3, sw), SY = thinY ? 1 : max(0.3, sh);
 const T = t;
 let R = 0, G = 0, B = 0;
 for (let k = 0; k < LAYERS.length; k++) {
@@ -109,7 +119,7 @@ for (let k = 0; k < LAYERS.length; k++) {
   }
   const sway = ${at('sway')} !== 0 ? ${at('sway')} * (tn(T / ${at('swayPeriod')}, seed + 23) * 2 - 1) : 0;
   const pal = ${at('cDrift')} !== 0 ? ${at('cDrift')} * (tn(T / ${at('cPeriod')}, seed + 37) * 2 - 1) : 0;
-  const px = X0 - ${at('cx')}, py = Y0 - ${at('cy')};
+  const px = X0 - 0.5 - (${at('cx')} - 0.5) * SX, py = Y0 - 0.5 - (${at('cy')} - 0.5) * SY;
   const r = sqrt(px * px + py * py);
   let ang = 0;
   if (axis === 4 || fold > 0 || ${at('mAxis')} === 4 || ${at('cAxis')} === 4) {
@@ -147,7 +157,7 @@ const KINDS = {
     if (${has('oct2')}) v = (v * 2 + n3(ax * 2, ay * 2, Xo * 2, Yo * 2, Zo * 1.6 + 17, seed + 1)) / 3;
     if (${has('ridge')}) v = 1 - abs(2 * v - 1);`,
   band: `
-    let s = axis === 0 ? u0 : axis === 1 ? qx + 0.5 : axis === 2 ? (NP ? 1 - u0 : qy + 0.5) : axis === 3 ? r * 2 : qa;
+    let s = axis === 0 ? u0 : axis === 1 ? qx + 0.5 : axis === 2 ? (thinY ? V : qy + 0.5) : axis === 3 ? r * 2 : qa;
     s = (s + push) * scale;
     if (axis === 4 && aux !== 0) s += aux * r * 2;
     if (warp !== 0) s += warp * (n3(px * 3, py * 3, 0, 0, T * evolve, seed + 51) * 2 - 1);
@@ -210,7 +220,7 @@ const KINDS = {
       const ki = Math.floor(K); const q = F(K - ki);
       if (hz(j, ki, 0, seed + 101) < vary) continue;
       const big = aux * (0.7 + 0.3 * hz(j, ki, 1, seed)), left = 1 - q;
-      const ox = X0 - (0.5 + dx * (hz(j, ki, 2, seed) - 0.5)), oy = Y0 - (${at('cy')} + dy * (hz(j, ki, 3, seed) - 0.5) + warp * q * q);
+      const ox = X0 - 0.5 - dx * (hz(j, ki, 2, seed) - 0.5) * SX, oy = Y0 - 0.5 - (${at('cy')} - 0.5 + dy * (hz(j, ki, 3, seed) - 0.5) + warp * q * q) * SY;
       const d = sqrt(ox * ox + oy * oy);
       let w = 0;
       if (fold === 0) {
@@ -247,7 +257,7 @@ const KINDS = {
         mx = 0.5 + dx * go + (abs(dy) >= abs(dx) ? side * 1.05 + sw : 0); my = 0.5 + dy * go + (abs(dy) >= abs(dx) ? 0 : side * 1.05 + sw);
         life = ss(0, 0.15, q) * (1 - ss(0.8, 1, q)); id = hz(j, ki, 5, seed);
       }
-      ex = X0 - mx; ey = Y0 - my;
+      ex = X0 - 0.5 - (mx - 0.5) * SX; ey = Y0 - 0.5 - (my - 0.5) * SY;
       let size = aux * (0.7 + 0.6 * hz(j, 1, 6, seed));
       let dd = ex * ex + ey * ey;
       if (${at('stretch')} !== 1) {
@@ -259,7 +269,7 @@ const KINDS = {
     }
     v = min(1, sum); c = ${has('own')} ? (sum > 0 ? cs / sum : 0) : v;`,
   fill: `
-    const s = axis === 0 ? u0 : axis === 1 ? qx + 0.5 : axis === 2 ? (NP ? 1 - u0 : qy + 0.5) : axis === 3 ? r * 2 : qa;
+    const s = axis === 0 ? u0 : axis === 1 ? U : axis === 2 ? V : axis === 3 ? r * 2 : qa;
     v = clamp(s * scale + push, 0, 1);`,
 };
 
@@ -269,10 +279,10 @@ const TAIL = `
   if (${has('invert')}) s = 1 - s;
   let a = ${at('gain')} * breath * (${at('floor')} + (1 - ${at('floor')}) * s);
   const mk = ${at('mAxis')};
-  if (${at('mLo')} !== ${at('mHi')}) a *= ss(${at('mLo')}, ${at('mHi')}, mk === 0 ? u0 : mk === 1 ? X0 : mk === 2 ? (NP ? 1 - u0 : Y0) : mk === 3 ? r * 2 : ang);
+  if (${at('mLo')} !== ${at('mHi')}) a *= ss(${at('mLo')}, ${at('mHi')}, mk === 0 ? u0 : mk === 1 ? U : mk === 2 ? V : mk === 3 ? r * 2 : ang);
   a = clamp(a, 0, 1);
   const ck = ${at('cAxis')};
-  const p = ${at('c0')} + ${at('cSpan')} * (c < 0 ? (${has('invert')} ? 1 - v : v) : c) + pal + (${at('cAlong')} !== 0 ? ${at('cAlong')} * (ck === 0 ? u0 : ck === 1 ? X0 : ck === 2 ? (NP ? 1 - u0 : Y0) : ck === 3 ? r * 2 : ang) : 0);
+  const p = ${at('c0')} + ${at('cSpan')} * (c < 0 ? (${has('invert')} ? 1 - v : v) : c) + pal + (${at('cAlong')} !== 0 ? ${at('cAlong')} * (ck === 0 ? u0 : ck === 1 ? U : ck === 2 ? V : ck === 3 ? r * 2 : ang) : 0);
   let lo, hi, fr;
   if (${has('wrap')}) {
     const q = (p - Math.floor(p)) * PAL.length; lo = Math.floor(q); fr = q - lo; lo = lo % PAL.length; hi = (lo + 1) % PAL.length;

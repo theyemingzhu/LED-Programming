@@ -14,7 +14,7 @@ import { prepareCardDeployment, waitForCardDeploymentVerification, CARD_RESTART_
 import { cardSaveProjectFromSnapshot } from '../lib/cardSaveProject.js';
 import { compileWiring } from '../lib/wiringCompiler.js';
 import { cardConfigLimitBytes, prepareCardStoragePayload, CardConfigCapacityError } from '../lib/cardStoragePayload.js';
-import { resolveShapeMapForProject } from '../lib/shapePatternNative.js';
+import { resolveShapeMapForProject, runtimeConfigUsesShape } from '../lib/shapePatternNative.js';
 import { assertCardOutputCapacity } from '../lib/cardHardwareContract.js';
 import {
   CARD_DID_NOT_ANSWER_MESSAGE,
@@ -58,7 +58,7 @@ export async function prepareClientLoad({ project, status, current, fromStudio =
   const compiledWiring = compileWiring({
     wiring: layout.wiring, strips, groups: layout.layerGroups || [], symmetry: layout.symmetry || null, groupings: layout.groupings || null,
   });
-  const shapeMap = await resolveShapeMapForProject({ standaloneController: project.devices?.standaloneController, strips, compiledWiring });
+  const shapeMap = await resolveShapeMapForProject({ standaloneController: project.devices?.standaloneController, strips, compiledWiring, capabilities: status.capabilities });
   const evidence = { capabilities: status.capabilities, cardId, buildId: text(status.buildId) };
   let prepared;
   try {
@@ -69,6 +69,13 @@ export async function prepareClientLoad({ project, status, current, fromStudio =
     }), evidence);
   } catch {
     throw new ClientLoadError('invalid-project', `This version could not be prepared for the card. ${ASK_THE_MAKER}`);
+  }
+  // The phone player sends no files. A signature look's position table is already
+  // on the card from the maker's save; if it is not, the look plays along the line.
+  const assets = prepared.runtimePackage.mediaAssets || [];
+  if (assets.length && !runtimeConfigUsesShape(prepared.config) && assets.every(asset => asset.kind === 'positions')) {
+    const { mediaAssets: _table, ...runtimePackage } = prepared.runtimePackage;
+    prepared = { ...prepared, runtimePackage };
   }
   if (prepared.runtimePackage.mediaAssets?.length) {
     throw new ClientLoadError('recordings', `This version has recordings. ${ASK_THE_MAKER}`);
