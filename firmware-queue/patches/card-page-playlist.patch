@@ -1,5 +1,72 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverPageText.h b/firmware/lightweaver-controller/src/LightweaverPageText.h
+new file mode 100644
+index 00000000..6e5672a4
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverPageText.h
+@@ -0,0 +1,61 @@
++#pragma once
++// The text of a page the card serves, kept in parts.
++//
++// Past 65,535 bytes one Arduino String garbles its text: changeBuffer keeps the
++// old length in a uint16_t, so what is added next lands 65,536 bytes too early.
++// The owner's page passed that size when it got its playlist, and showed no
++// looks at all (bench card, 2026-12-24). Parts of a fixed size stay far below
++// it, and need no single large block of memory.
++//
++// Used like the String it replaces: `page += F("...")`.
++
++#include <Arduino.h>
++
++class LwPageText {
++ public:
++  static constexpr size_t kPartBytes = 16384;
++  static constexpr size_t kMaxParts = 12;
++
++  LwPageText& operator+=(const __FlashStringHelper* text) {
++    // Flash is memory-mapped on the ESP32-S3, so a flash pointer reads directly.
++    return add(reinterpret_cast<const char*>(text));
++  }
++  LwPageText& operator+=(const char* text) { return add(text); }
++  LwPageText& operator+=(const String& text) { return add(text.c_str(), text.length()); }
++
++  size_t length() const { return length_; }
++  // False once any text was lost: the page must not be sent.
++  bool complete() const { return complete_; }
++
++  // write(data, length) returns false to stop.
++  template <typename Write>
++  void sendTo(Write write) const {
++    for (size_t i = 0; i < count_; i++) {
++      if (!write(parts_[i].c_str(), parts_[i].length())) return;
++    }
++  }
++
++ private:
++  LwPageText& add(const char* text) { return add(text, text ? strlen(text) : 0); }
++  LwPageText& add(const char* text, size_t left) {
++    while (left && complete_) {
++      if (!count_ || parts_[count_ - 1].length() >= kPartBytes) {
++        if (count_ == kMaxParts || !parts_[count_].reserve(kPartBytes)) { complete_ = false; break; }
++        count_++;
++      }
++      String& part = parts_[count_ - 1];
++      const size_t room = kPartBytes - part.length();
++      const size_t taken = left < room ? left : room;
++      if (!part.concat(text, taken)) { complete_ = false; break; }
++      text += taken;
++      left -= taken;
++      length_ += taken;
++    }
++    return *this;
++  }
++
++  String parts_[kMaxParts];
++  size_t count_ = 0;
++  size_t length_ = 0;
++  bool complete_ = true;
++};
 diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
-index ef7a3bb..64fcdc0 100644
+index ef7a3bb1..64fcdc0b 100644
 --- a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
 +++ b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
 @@ -644,6 +644,24 @@ bool isPatternBankPattern(const String& patternId) {
@@ -28,7 +95,7 @@ index ef7a3bb..64fcdc0 100644
  // helpers every pattern uses, so continuous zones, flows and folds work.
  static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
 diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.h b/firmware/lightweaver-controller/src/LightweaverPatterns.h
-index 0c23b0c..686cb19 100644
+index 0c23b0cf..686cb19f 100644
 --- a/firmware/lightweaver-controller/src/LightweaverPatterns.h
 +++ b/firmware/lightweaver-controller/src/LightweaverPatterns.h
 @@ -66,6 +66,8 @@ bool isSupportedCompiledPattern(const String& patternId);
@@ -42,7 +109,7 @@ index 0c23b0c..686cb19 100644
                          const PatternModifiers& mods,
 diff --git a/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h b/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h
 new file mode 100644
-index 0000000..8b873d0
+index 00000000..8b873d00
 --- /dev/null
 +++ b/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h
 @@ -0,0 +1,131 @@
@@ -178,19 +245,50 @@ index 0000000..8b873d0
 +    plNode('div',{className:'pl-fade'},'Crossfade',fade,fadeWord))].filter(Boolean))};
 +)LWPL";
 diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
-index a537db5..1a2b617 100644
+index a537db51..3390b1a1 100644
 --- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
 +++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
-@@ -33,6 +33,8 @@
+@@ -33,6 +33,9 @@
  #include "LightweaverHttpBoundedWrite.h"
  #include "LightweaverNativeArmPolicy.h"
  #include "LightweaverClientPolicy.h"
 +#include "LightweaverPatterns.h"
++#include "LightweaverPageText.h"
 +#include "LightweaverVisitorPlaylist.h"
  #include <WiFi.h>
  #include <ESPmDNS.h>
  #include <DNSServer.h>
-@@ -939,7 +941,9 @@ void handleRoot() {
+@@ -750,6 +753,19 @@ String studioBridgeScript() {
+ 
+ void handleAdvancedRoot();
+ 
++void sendPage(const LwPageText& page) {
++  if (!page.complete()) {
++    server.send(503, "text/plain", "The card is short of memory. Reload this page.");
++    return;
++  }
++  server.sendHeadersForBody(200, "text/html", page.length());
++  page.sendTo([](const char* data, size_t length) {
++    if (!server.client().connected()) return false;
++    server.sendContent(data, length);
++    return true;
++  });
++}
++
+ void handleRoot() {
+   RuntimeConfig& cfg = *runtimeConfigPtr;
+   bool stationActive = cfg.activeTransport == WIFI_TRANSPORT_STATION;
+@@ -775,8 +791,7 @@ void handleRoot() {
+ 
+   sendCors();
+ 
+-  String page;
+-  page.reserve(8192);
++  LwPageText page;
+   page += F("<!doctype html><html><head><meta charset='utf-8'>"
+             "<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no'>"
+             "<meta http-equiv='Cache-Control' content='no-store, no-cache, must-revalidate'>"
+@@ -939,7 +954,9 @@ void handleRoot() {
              // While streaming, pattern tiles look disabled — they're not
              // controlling anything until the external source stops.
              ".grid.streaming .tile{pointer-events:none;opacity:0.35;filter:grayscale(0.8)}"
@@ -201,7 +299,7 @@ index a537db5..1a2b617 100644
              "<div class='head'>"
                "<span class='title'>Lightweaver</span>");
    if (cfg.pieceName.length() > 0 && cfg.pieceName != "Lightweaver") {
-@@ -999,24 +1003,25 @@ void handleRoot() {
+@@ -999,24 +1016,25 @@ void handleRoot() {
                  "<button class='pill' data-lo='0' data-hi='255' id='pal-rainbow' style='background:linear-gradient(90deg,#e74c3c,#f39c12,#27ae60,#3498db,#9b59b6)'>Rainbow</button>"
                "</div>"
              "</div>"
@@ -232,7 +330,7 @@ index a537db5..1a2b617 100644
                "<div class='lights-row'>"
                  "<span class='lights-name'>Lights</span>"
                  "<button class='switch' id='off-btn' type='button' role='switch' aria-checked='true' disabled>"
-@@ -1130,7 +1135,8 @@ void handleRoot() {
+@@ -1130,7 +1148,8 @@ void handleRoot() {
              // Hue helpers — FastLED hue 0..255 to CSS HSL deg 0..360
              "const hueToHsl=(h,s)=>{return 'hsl('+(h/255*360)+','+(s/255*100)+'%,50%)'};"
              "const patternIdsFor=p=>{const z=Array.isArray(p&&p.zones)?p.zones.filter(x=>x&&x.patternId):[];return z.length?z.map(x=>x.patternId):[(p&&p.runtimePatternId)||(p&&p.preset)||(p&&p.id)||'aurora']};"
@@ -242,7 +340,7 @@ index a537db5..1a2b617 100644
              "const renderColorPanel=()=>{"
                "$('color-swatch').style.background=hueToHsl(customHue,customSat);"
                "$('hue-val').textContent=customHue;"
-@@ -1206,7 +1212,7 @@ void handleRoot() {
+@@ -1206,7 +1225,7 @@ void handleRoot() {
              // snapshot (not just zones[0] any more — see currentZone()), so a
              // Section row can be built from it and every control below can be
              // re-derived per zone on demand, from applySectionState().
@@ -251,7 +349,7 @@ index a537db5..1a2b617 100644
                "applySectionState=()=>{clearControlError('zone-pattern');const z=currentZone();zoneCurrentId=z.patternId||'';blackoutControl.setConfirmed(!!z.blackout);"
                  "if(typeof z.customHue==='number'){customHue=z.customHue;customSat=z.customSaturation;customBreathe=!!z.customBreathe;customDrift=!!z.customDrift}"
                  "if(typeof z.driftHueMin==='number')driftMin=z.driftHueMin;"
-@@ -1240,8 +1246,10 @@ void handleRoot() {
+@@ -1240,11 +1259,13 @@ void handleRoot() {
              "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
              // The same 1Hz status poll also clears the AP-fallback WiFi warning
              // banner if the background rejoin succeeds while the page is open.
@@ -263,8 +361,31 @@ index a537db5..1a2b617 100644
 +  page += F("pollStream();setInterval(pollStream,1000);"
              "</script></body></html>");
  
-   server.send(200, "text/html", page);
-@@ -3610,6 +3618,9 @@ void handleClientPlaylistGet() {
+-  server.send(200, "text/html", page);
++  sendPage(page);
+ }
+ 
+ void handleAdvancedRoot() {
+@@ -1264,8 +1285,7 @@ void handleAdvancedRoot() {
+       WiFi.SSID() == cfg.wifi.ssid;
+   if (needsWifiSetup) server.sendHeader("Cache-Control", "no-store");
+ 
+-  String page;
+-  page.reserve(8192);
++  LwPageText page;
+   page += F("<!doctype html><html><head><meta charset='utf-8'>"
+             "<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no'>"
+             "<title>Lightweaver Card</title>"
+@@ -1722,7 +1742,7 @@ void handleAdvancedRoot() {
+   }
+ 
+   page += F("</script></body></html>");
+-  server.send(200, "text/html", page);
++  sendPage(page);
+ }
+ 
+ String jsonQuotedString(const String& text) {
+@@ -3610,6 +3630,9 @@ void handleClientPlaylistGet() {
    doc["ok"] = true;
    doc["cardId"] = runtimeCardId();
    doc["revision"] = clientPlaylistRevision(*runtimeConfigPtr);
@@ -274,7 +395,7 @@ index a537db5..1a2b617 100644
    sendJsonDocument(200, doc);
  }
  void handleClientPlaylistPost() {
-@@ -3726,6 +3737,21 @@ void handleClientPatternPost() {
+@@ -3726,6 +3749,21 @@ void handleClientPatternPost() {
    sendClientPattern(patternId);
  }
  
@@ -296,7 +417,7 @@ index a537db5..1a2b617 100644
  void handlePatterns() {
    sendCors();
    RuntimeConfig& cfg = *runtimeConfigPtr;
-@@ -3750,6 +3776,7 @@ void handlePatterns() {
+@@ -3750,6 +3788,7 @@ void handlePatterns() {
      entry["patternId"] = cfg.playlist.entries[i].patternId;
      entry["dwellSeconds"] = cfg.playlist.entries[i].dwellSeconds;
    }
@@ -304,7 +425,7 @@ index a537db5..1a2b617 100644
    JsonArray arr = doc["patterns"].to<JsonArray>();
    for (uint8_t i = 0; i < cfg.lookCount; i++) {
      JsonObject p = arr.add<JsonObject>();
-@@ -3759,6 +3786,7 @@ void handlePatterns() {
+@@ -3759,6 +3798,7 @@ void handlePatterns() {
      p["runtimePatternId"] = cfg.looks[i].preset.length() ? cfg.looks[i].preset : cfg.looks[i].id;
      p["preset"] = cfg.looks[i].preset;
      p["brightness"] = cfg.looks[i].brightness;
@@ -312,7 +433,7 @@ index a537db5..1a2b617 100644
      writeClientPatternOverrides(cfg, cfg.looks[i].id, p["savedControls"].to<JsonObject>());
      p["savedControlsRevision"] = clientPatternRevision(cfg, cfg.looks[i].id);
      p["fadeOutMs"] = cfg.looks[i].fadeOutMs;
-@@ -3797,6 +3825,7 @@ void handlePatterns() {
+@@ -3797,6 +3837,7 @@ void handlePatterns() {
        z["id"] = cfg.looks[i].zones[zoneIndex].id;
        z["label"] = cfg.looks[i].zones[zoneIndex].label;
        z["patternId"] = cfg.looks[i].zones[zoneIndex].patternId;
@@ -321,7 +442,7 @@ index a537db5..1a2b617 100644
        z["speed"] = cfg.looks[i].zones[zoneIndex].speed;
        z["hueShift"] = cfg.looks[i].zones[zoneIndex].hueShift;
 diff --git a/firmware/lightweaver-controller/tests/host-stubs/FastLED.h b/firmware/lightweaver-controller/tests/host-stubs/FastLED.h
-index 684814a..81177a8 100644
+index 684814a2..81177a8c 100644
 --- a/firmware/lightweaver-controller/tests/host-stubs/FastLED.h
 +++ b/firmware/lightweaver-controller/tests/host-stubs/FastLED.h
 @@ -55,6 +55,11 @@ inline const CRGB CRGB::Green{0, 255, 0};
@@ -336,8 +457,112 @@ index 684814a..81177a8 100644
  inline uint8_t sin8(uint8_t phase) {
    return static_cast<uint8_t>(std::lround((std::sin(double(phase) * 6.283185307179586 / 256.0) + 1.0) * 127.5));
  }
+diff --git a/firmware/lightweaver-controller/tests/http-bounded-write.mjs b/firmware/lightweaver-controller/tests/http-bounded-write.mjs
+index 9da8fa17..22f44f75 100644
+--- a/firmware/lightweaver-controller/tests/http-bounded-write.mjs
++++ b/firmware/lightweaver-controller/tests/http-bounded-write.mjs
+@@ -17,7 +17,7 @@
+ 
+ import assert from 'node:assert/strict';
+ import { execFileSync } from 'node:child_process';
+-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
++import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+ import os from 'node:os';
+ import { resolve } from 'node:path';
+ 
+@@ -100,6 +100,23 @@ try {
+     '-o', binary,
+   ], { stdio: 'inherit' });
+   execFileSync(binary, { stdio: 'inherit' });
++
++  // The two pages the card serves are kept in parts, never in one String.
++  for (const name of ['handleRoot', 'handleAdvancedRoot']) {
++    const body = functionBody(web, name, 'LightweaverWeb.cpp');
++    assert.match(body, /\bLwPageText page;/, `${name} builds its page in parts`);
++    assert.match(body, /\bsendPage\(page\);/, `${name} sends its page part by part`);
++    assert.doesNotMatch(body, /server\.send\(200, "text\/html"/, `${name} never sends one String`);
++  }
++  const pageText = resolve(temp, 'page-text');
++  const stub = resolve(temp, 'stub');
++  mkdirSync(stub);
++  writeFileSync(resolve(stub, 'Arduino.h'), '#pragma once\n');
++  execFileSync('c++', [
++    '-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', stub, '-I', resolve(root, 'src'),
++    resolve(import.meta.dirname, 'page-text.cpp'), '-o', pageText,
++  ], { stdio: 'inherit' });
++  execFileSync(pageText, { stdio: 'inherit' });
+ } finally {
+   rmSync(temp, { recursive: true, force: true });
+ }
+diff --git a/firmware/lightweaver-controller/tests/page-text.cpp b/firmware/lightweaver-controller/tests/page-text.cpp
+new file mode 100644
+index 00000000..71907511
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/page-text.cpp
+@@ -0,0 +1,61 @@
++// Runs the shipped LightweaverPageText.h against a String that garbles its text
++// past 65,535 bytes the way the ESP32 core's does.
++#include <cassert>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <string>
++
++struct __FlashStringHelper;
++class String {
++ public:
++  bool reserve(size_t bytes) { value_.reserve(bytes); return true; }
++  bool concat(const char* text, unsigned int length) {
++    if (value_.size() > 65535) return false;
++    value_.append(text, length);
++    return value_.size() <= 65535;
++  }
++  const char* c_str() const { return value_.c_str(); }
++  size_t length() const { return value_.size(); }
++ private:
++  std::string value_;
++};
++#include "LightweaverPageText.h"
++
++static std::string sent(const LwPageText& page) {
++  std::string out;
++  page.sendTo([&](const char* data, size_t length) {
++    assert(length <= LwPageText::kPartBytes);
++    out.append(data, length);
++    return true;
++  });
++  return out;
++}
++
++int main() {
++  std::string expected;
++  LwPageText page;
++  for (int i = 0; expected.size() < 72901; i++) {
++    const std::string piece = "<" + std::to_string(i) + std::string((i * 37) % 9000, char('a' + i % 26)) + ">";
++    expected += piece;
++    if (i % 2) page += piece.c_str();
++    else page += reinterpret_cast<const __FlashStringHelper*>(piece.c_str());
++  }
++  assert(page.complete());
++  assert(page.length() == expected.size());
++  assert(sent(page) == expected);
++
++  // Exactly one full part, and nothing at all.
++  LwPageText full;
++  full += std::string(LwPageText::kPartBytes, 'x').c_str();
++  assert(full.complete() && full.length() == LwPageText::kPartBytes && sent(full).size() == full.length());
++  LwPageText empty;
++  empty += "";
++  assert(empty.complete() && empty.length() == 0 && sent(empty).empty());
++
++  // A page too long to hold says so, so it is never sent in half.
++  LwPageText over;
++  over += std::string(LwPageText::kPartBytes * LwPageText::kMaxParts + 1, 'y').c_str();
++  assert(!over.complete());
++  std::puts("page-text: ok");
++}
 diff --git a/firmware/lightweaver-controller/tests/private-network-cors.mjs b/firmware/lightweaver-controller/tests/private-network-cors.mjs
-index 595fde6..c9d2af1 100644
+index 595fde67..c9d2af14 100644
 --- a/firmware/lightweaver-controller/tests/private-network-cors.mjs
 +++ b/firmware/lightweaver-controller/tests/private-network-cors.mjs
 @@ -558,12 +558,15 @@ for (const swatchClass of ['sw-plasma', 'sw-fire', 'sw-ocean', 'sw-sparkle']) {
@@ -358,7 +583,7 @@ index 595fde6..c9d2af1 100644
  assert.doesNotMatch(
    web,
 diff --git a/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs b/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs
-index b70d2da..cf41007 100644
+index b70d2da9..cf410072 100644
 --- a/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs
 +++ b/firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs
 @@ -61,11 +61,14 @@ const embeddedJs = (region, name) => {
