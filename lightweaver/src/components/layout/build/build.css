@@ -35,3 +35,5 @@
 .bld-field { display: flex; align-items: center; justify-content: space-between; padding-inline: var(--space-3); }
 .bld-field button:disabled { opacity: 0.5; cursor: default; }
 .bld-wall { align-self: stretch; justify-content: center; margin-inline: var(--space-3); gap: var(--space-2); }
+.bld-film { padding-inline: var(--space-2); border: 0; background: none; color: var(--accent-hi); font: inherit; font-size: var(--text-caption); cursor: pointer; }
+.bld-film:hover { text-decoration: underline; }
