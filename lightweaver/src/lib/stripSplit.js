@@ -114,12 +114,18 @@ export function pathSegment(pathData, fromFraction, toFraction, { spacing = 3, m
   if (!(to > from)) return null;
   const span = (to - from) * total;
   const steps = Math.max(minPoints, Math.ceil(span / spacing));
-  const points = [];
+  // A strip joined from two has a gap in its drawing. The gap has no length, so
+  // two samples further apart than one step mark it: lift the pen there.
+  const step = span / steps;
+  const out = [];
+  let last = null;
   for (let i = 0; i <= steps; i += 1) {
     const point = element.getPointAtLength((from + (to - from) * (i / steps)) * total);
-    points.push(`${point.x.toFixed(2)},${point.y.toFixed(2)}`);
+    const gap = last && Math.hypot(point.x - last.x, point.y - last.y) > step * 1.05 + 0.02;
+    out.push(`${!last ? 'M ' : gap ? ' M ' : ' L '}${point.x.toFixed(2)},${point.y.toFixed(2)}`);
+    last = point;
   }
-  return `M ${points.join(' L ')}`;
+  return out.join('');
 }
 
 // The two path halves in LED order: `head` holds LED 1 onward, `tail` the rest.
