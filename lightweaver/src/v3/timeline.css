@@ -33,10 +33,10 @@
 .tl[data-gliding] > .tl-body { overflow: hidden; }
 /* On a short window the drawing tools (z-index 12) reach down past the canvas; these rows stay on top of them. */
 .tl > :is(.tl-bar, .tl-body), .cg > .cg-scroll { position: relative; z-index: 13; }
-/* The bar's menus open over the rows below it. */
-.tl > .tl-bar { z-index: 14; }
+/* The bar's menus open over the rows below it. Later in the page than the drawing tools, the rows still cover those at 12. */
+.tl > .tl-body { z-index: 12; }
 /* The same quiet edge as the side panel's: a wide target, a thin line on hover, drag or keyboard focus. */
-.tl-resize { position: absolute; z-index: 15; left: 0; right: 0; top: -5px; block-size: calc(var(--space-1) * 2); cursor: row-resize; touch-action: none; }
+.tl-resize { position: absolute; z-index: 14; left: 0; right: 0; top: -5px; block-size: calc(var(--space-1) * 2); cursor: row-resize; touch-action: none; }
 .tl-resize::after { content: ''; position: absolute; left: 0; right: 0; top: calc(var(--space-1) * 1); block-size: calc(var(--space-1) * 0.5); background: transparent; transition: background 0.12s; }
 .tl-resize:hover::after, .tl-resize[data-active]::after, .tl-resize:focus-visible::after { background: var(--accent-line); }
 .tl-resize:focus-visible { outline: none; }
