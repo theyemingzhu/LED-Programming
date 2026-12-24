@@ -22,6 +22,10 @@ import './guide.css';
 
 const GOOGLE_NOTICE = 'Google did not finish. Try again, or use a code.';
 
+// The server sends one code a minute and answers the same either way, so a
+// press inside that minute must not say that another was sent.
+const RESEND_MS = 60_000;
+
 export default function OwnerSignIn() {
   const library = useCloudLibrary();
   const { flushProjectAutosave } = useProject();
@@ -31,6 +35,7 @@ export default function OwnerSignIn() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(() => (['error', 'not-approved'].includes(studioGoogleSignInOutcome()) ? GOOGLE_NOTICE : ''));
+  const sentAt = useRef(0);
   const field = useRef(null);
   const id = useId();
   const coding = Boolean(recipient);
@@ -44,12 +49,12 @@ export default function OwnerSignIn() {
     if (!beginStudioGoogleSignIn(flushProjectAutosave, '')) setNotice('This browser could not leave the page. Try a code instead.');
   };
 
-  const send = async address => {
+  const send = async (address, { again = false } = {}) => {
     setBusy(true);
     setNotice('');
     try {
       const result = await requestStudioEmailCode(address, '-');
-      if (result.ok) { setRecipient(address); setCode(''); }
+      if (result.ok) { sentAt.current = Date.now(); setRecipient(address); setCode(''); if (again) { setNotice(GUIDE_CODE.sentAgain); field.current?.focus(); } }
       else if (result.reason === 'account-changed') library.savedAccounts.verifyFailed('-');
       else setNotice(result.reason === 'rate-limited' ? 'Wait a moment, then try again.' : 'That did not send. Try again.');
     } catch {
@@ -103,7 +108,16 @@ export default function OwnerSignIn() {
             )}
             {notice && <p className="guide-notice" role="alert">{notice}</p>}
             {coding ? (
-              <button type="button" className="guide-quiet" disabled={busy} onClick={() => { setRecipient(''); setCode(''); setNotice(''); }}>{GUIDE_CODE.quiet}</button>
+              <div className="owner-gate-missing" data-testid="owner-sign-in-missing">
+                <p className="guide-notice">{GUIDE_CODE.missing}</p>
+                <div className="owner-gate-choices">
+                  <button type="button" className="guide-quiet" disabled={busy} onClick={() => { setRecipient(''); setCode(''); setNotice(''); }}>{GUIDE_CODE.quiet}</button>
+                  <button type="button" className="guide-quiet" disabled={busy} data-testid="owner-sign-in-again" onClick={() => {
+                    if (Date.now() - sentAt.current < RESEND_MS) setNotice(GUIDE_CODE.tooSoon);
+                    else void send(recipient, { again: true });
+                  }}>{GUIDE_CODE.again}</button>
+                </div>
+              </div>
             ) : methods.google && (
               <button type="button" className={googleOnly ? 'btn primary' : 'guide-quiet'} disabled={busy} data-testid="owner-sign-in-google"
                 onClick={startGoogle}>{GUIDE_SIGN_IN.google}</button>

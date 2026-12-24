@@ -54,10 +54,14 @@ for (const [label, size] of [['phone 390 px', { width: 390, height: 844 }], ['de
   });
 }
 
-test('a customer who types the installer address is sent back to their piece, and the not-connected hint names Chrome or Edge and Allow', async ({ page }) => {
+test('a customer who types the installer address is sent back to their piece, and the Wi-Fi steps end at the piece', async ({ page }) => {
   await openedPiece(page);
-  await expect(page.getByTestId('customer-not-connected-hint')).toContainText('Chrome or Edge');
-  await expect(page.getByTestId('customer-not-connected-hint')).toContainText('Choose Allow');
+  // The Wi-Fi steps are one press away, and end by looking for the piece.
+  await page.getByTestId('customer-new-wifi').click();
+  await expect(page.getByTestId('owner-guide')).toHaveAttribute('data-guide-view', 'wifi');
+  await page.getByTestId('owner-guide-dot-5').click();
+  await page.getByTestId('owner-guide-next').click();
+  await expect(page.getByTestId('piece-remote')).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#screen=card&section=install'; });
   await expect(page.getByTestId('customer-piece-home')).toBeVisible();
   await expect(page.getByText('Install or update')).toHaveCount(0);

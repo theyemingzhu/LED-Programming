@@ -4,7 +4,7 @@ import { NOTHING_SENT_SENTENCE, nothingSentError } from '../../lib/artworkSend.j
 import { groupPieces, pieceVersionLine } from '../../lib/customerHome.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
-import { createStudioRouteStore } from '../../lib/studioRoute.js';
+import { createStudioRouteStore, ownerHash } from '../../lib/studioRoute.js';
 import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
 import { PiecePicture } from '../pieces/PieceProgress.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
@@ -92,6 +92,8 @@ function PiecesList() {
     document.querySelector(`[data-piece-id="${CSS.escape(namedId)}"]`)?.scrollIntoView?.({ block: 'center' });
   }, [namedId, library.artworksLoaded]);
   const groups = groupPieces(places, artworks);
+  // The link names a plate this account does not have.
+  const notYours = library.artworksLoaded && Boolean(named.plate) && !named.artworkId && !artworks.some(isNamed);
   const who = session.email || session.displayName || session.username || '';
 
   // `guide` is which guide card is up over the list: '', 'menu', 'computer' or 'wifi'.
@@ -123,6 +125,9 @@ function PiecesList() {
 
   const ordered = groups.flatMap(group => group.artworks);
   const blocked = probingBlocked();
+  // With one piece the Wi-Fi steps can name its network, and end by opening it.
+  const withCard = ordered.filter(artwork => artwork.cardId);
+  const only = withCard.length === 1 ? withCard[0] : null;
 
   // Light first: a link that names a piece, or an account with one piece that has a card,
   // goes straight to that piece's player. No list and no welcome card first.
@@ -146,6 +151,7 @@ function PiecesList() {
     if (choice === 'together') { guidePointer.start('together'); return; }
     if (!first) return;
     if (choice === 'updates') void open(first, { pointer: 'check', hash: '#screen=card&section=overview' });
+    else if (choice === 'make' || choice === 'playlists') void open(first, { hash: ownerHash(choice) });
     else void open(first, { pointer: 'look' });
   };
   // The welcome's one button: the first piece, where its player offers the lights.
@@ -190,12 +196,16 @@ function PiecesList() {
               <OwnerHelpLine />
             </section>
           ) : null
-        ) : groups.length === 0 ? (
+        ) : groups.length === 0 ? notYours ? null : (
           <>
             <p className="your-pieces-empty" data-testid="your-pieces-empty">
               Your piece will appear here once it is linked to your account.
             </p>
-            <OwnerHelpLine />
+            <section className="owner-card" data-testid="your-pieces-other-email">
+              <p>Is it registered to another email?</p>
+              <button type="button" className="btn" onClick={() => void library.logout()}>Use another email</button>
+              <OwnerHelpLine />
+            </section>
           </>
         ) : groups.map(({ place, artworks: inPlace }) => (
           <section className="your-pieces-place" key={place.id} data-testid="your-pieces-place">
@@ -245,10 +255,10 @@ function PiecesList() {
             })}
           </section>
         ))}
-        {library.artworksLoaded && named.plate && !named.artworkId && !artworks.some(isNamed) && (
+        {notYours && (
           <section className="owner-card" data-testid="your-pieces-plate-not-yours">
-            <p>This piece isn’t on this account. Sign in with the account your piece is registered to.</p>
-            <button type="button" className="btn" onClick={() => void library.logout()}>Sign out</button>
+            <p>This piece isn’t on this account. Sign in with the email your piece is registered to.</p>
+            <button type="button" className="btn primary" onClick={() => void library.logout()}>Use another email</button>
             <OwnerHelpLine />
           </section>
         )}
@@ -264,7 +274,8 @@ function PiecesList() {
           ) : null;
         })()}
         {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
-        {guide && <OwnerGuide view={guide} pieces={ordered} blocked={blocked} onClose={closeGuide} onChoose={choose} />}
+        {guide && <OwnerGuide view={guide} pieces={ordered} blocked={blocked} cardId={only?.cardId || ''}
+          finish={only && { label: blocked ? `Open ${only.name}` : `Find ${only.name}`, run: () => { closeGuide(); void open(only); } }} onClose={closeGuide} onChoose={choose} />}
         <GuidePointer steps={['together']} />
       </div>
     </main>

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
+import { setupNetworkSsidForCardId } from '../../lib/cardIdentity.js';
 import { isPlateCode } from '../../lib/pieceLinks.js';
 import { encodeQr } from '../../lib/qrCode.js';
 import './handoff-card.css';
@@ -12,9 +13,10 @@ export const HANDOFF_SUPPORT = 'led.mandalacodes.com';
 // (LightweaverConnectivityPolicy.h: about a minute, then its own open network;
 // LightweaverWeb.cpp apSsid: "Lightweaver-" and four hex digits; its page opens
 // by itself with "Change network" and "Save and join Wi-Fi").
-const STEPS = [
+// The name is printed whole when the piece's card is known.
+const stepsFor = network => [
   'Plug it in. It lights up by itself.',
-  'Wait a minute. On your phone, join the network that starts with Lightweaver. On the page that opens, pick your home Wi-Fi.',
+  `Wait a minute. On your phone, join the network ${network || 'that starts with Lightweaver'}. On the page that opens, pick your home Wi-Fi (2.4 GHz).`,
   'Go back to your home Wi-Fi on your phone, then scan the code to choose how it glows.',
 ];
 const IN_THE_BOX = 'the piece, its power supply, this card and the brass plate.';
@@ -62,7 +64,7 @@ export function HandoffCard({ artwork, placeName, link, reprint = false, onPrint
         {isPlateCode(artwork.registryCode) && <p className="handoff-plate" data-testid="handoff-plate">Plate {artwork.registryCode}</p>}
         <QrSvg text={link} label={`Code that opens the player for ${artwork.name}`} />
         {reprint && <p className="handoff-note" data-testid="handoff-reprint-note">This card opens the player. To load new versions, make a new private link.</p>}
-        <ol className="handoff-steps">{STEPS.map(step => <li key={step}>{step}</li>)}</ol>
+        <ol className="handoff-steps">{stepsFor(setupNetworkSsidForCardId(artwork.cardId)).map(step => <li key={step}>{step}</li>)}</ol>
         <p className="handoff-later"><strong>New Wi-Fi later?</strong> Do step 2 again.</p>
         <p className="handoff-box"><strong>In the box:</strong> {IN_THE_BOX}</p>
         <p className="handoff-support">Questions: {HANDOFF_SUPPORT}</p>

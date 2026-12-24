@@ -132,6 +132,8 @@
   align-self: center; box-sizing: border-box; width: 100%;
 }
 .guide-inline .guide-card-art { width: min(11rem, 60%); padding-top: 0; }
+.owner-gate-missing { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
+.owner-gate-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
 .app[data-invite-gate] .rail { display: none; }
 
 @media (max-width: 640px) { .guide-field { min-height: var(--control-h-touch); } }

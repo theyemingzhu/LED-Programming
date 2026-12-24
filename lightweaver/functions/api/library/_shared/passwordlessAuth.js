@@ -135,8 +135,9 @@ async function signInMethods(env) {
 function sendCode(env, email, code, fetchImpl) {
   return emailSender(env, fetchImpl)({
     to: email,
-    subject: 'Your Lightweaver Studio sign-in code',
-    text: `Your Lightweaver Studio code is ${code}. It expires in 10 minutes. If you did not request this code, ignore this email.`,
+    // The code comes first: a phone shows it without the email being opened.
+    subject: `${code} is your Lightweaver code`,
+    text: `Your Lightweaver code is ${code}. It expires in 10 minutes. If you did not request this code, ignore this email.`,
   });
 }
 

@@ -66,7 +66,8 @@ test('an owner prints a handoff card whose QR decodes to the private link', asyn
   const steps = card.locator('.handoff-steps li');
   await expect(steps).toHaveCount(3);
   await expect(steps.nth(0)).toHaveText('Plug it in. It lights up by itself.');
-  await expect(steps.nth(1)).toContainText('join the network that starts with Lightweaver');
+  await expect(steps.nth(1)).toContainText('join the network Lightweaver-1B44.');
+  await expect(steps.nth(1)).toContainText('(2.4 GHz)');
   await expect(steps.nth(2)).toContainText('scan the code');
   await expect(card).toContainText('New Wi-Fi later? Do step 2 again.');
   await expect(card).toContainText('In the box: the piece, its power supply, this card and the brass plate.');
