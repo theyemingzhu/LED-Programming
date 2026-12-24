@@ -319,14 +319,14 @@ const sentVersion = { version: 7, artworkId: 'art-1', artworkName: 'Lotus', publ
 test('a version sent for this card is the line for a customer, with one button', () => {
   const link = deriveCardProjectLink({ card: lotusCard, role: 'customer', signedIn: true, openProject: testStrip, newVersion: sentVersion });
   assert.equal(link.state, 'new-version');
-  assert.equal(link.line, 'New version from the owner');
+  assert.equal(link.line, 'New version from the maker');
   assert.deepEqual(link.primary, { id: 'load-artwork-version', label: 'Load version 7' });
   assert.equal(link.secondary, null);
 });
 
-test('the sender is named when it is known', () => {
+test('the sender is the maker, never a name, on the screen of the person who owns the piece', () => {
   const link = deriveCardProjectLink({ card: lotusCard, newVersion: { ...sentVersion, publisher: 'Adrian' } });
-  assert.equal(link.line, 'New version from Adrian');
+  assert.equal(link.line, 'New version from the maker');
 });
 
 test('a sent version outranks every other state, including a blank card and a matching card', () => {

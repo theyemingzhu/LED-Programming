@@ -7,7 +7,7 @@ import { useCardProjectLink } from './useCardProjectLink.js';
 
 const QUIET_STATES = new Set(['matches', 'blank']);
 
-export function CardProjectLinkRow({ onChangesPending = null, reviewingSave = false }) {
+export function CardProjectLinkRow({ onChangesPending = null, reviewingSave = false, versionsOnly = false }) {
   const { link, run } = useCardProjectLink();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -17,7 +17,8 @@ export function CardProjectLinkRow({ onChangesPending = null, reviewingSave = fa
   const savePending = Boolean(link?.changesNotOnCard && link.primary?.id === 'save-changes');
   useEffect(() => { onChangesPending?.(savePending); }, [onChangesPending, savePending]);
   // A matching card stays quiet, except to offer the online save and to say it worked.
-  const quiet = !link || (QUIET_STATES.has(link.state) && !link.notInLibrary && !link.changesNotOnCard);
+  // On an owner's screen only a version the maker sent is theirs to act on.
+  const quiet = !link || (versionsOnly && link.state !== 'new-version') || (QUIET_STATES.has(link.state) && !link.notInLibrary && !link.changesNotOnCard);
   if (quiet && !message) return null;
   if (quiet) {
     return (

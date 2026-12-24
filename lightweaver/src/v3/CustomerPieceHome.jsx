@@ -14,6 +14,7 @@ import { pieceAnsweredLately } from '../lib/pieceReach.js';
 import { yourPiecesHash } from '../lib/pieceLinks.js';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
+import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { GuidePointer } from '../components/pieces/GuidePointer.jsx';
 import { OwnerGuide } from '../components/pieces/OwnerGuide.jsx';
@@ -67,6 +68,7 @@ export function CustomerPieceHome({ onOpenCardControl = null }) {
                 </>
               )}
             </div>
+            <CardProjectLinkRow versionsOnly />
             <CheckForNewVersion />
           </section>
         </main>
