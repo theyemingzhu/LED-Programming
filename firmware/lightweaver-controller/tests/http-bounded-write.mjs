@@ -17,7 +17,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { resolve } from 'node:path';
 
@@ -100,6 +100,23 @@ try {
     '-o', binary,
   ], { stdio: 'inherit' });
   execFileSync(binary, { stdio: 'inherit' });
+
+  // The two pages the card serves are kept in parts, never in one String.
+  for (const name of ['handleRoot', 'handleAdvancedRoot']) {
+    const body = functionBody(web, name, 'LightweaverWeb.cpp');
+    assert.match(body, /\bLwPageText page;/, `${name} builds its page in parts`);
+    assert.match(body, /\bsendPage\(page\);/, `${name} sends its page part by part`);
+    assert.doesNotMatch(body, /server\.send\(200, "text\/html"/, `${name} never sends one String`);
+  }
+  const pageText = resolve(temp, 'page-text');
+  const stub = resolve(temp, 'stub');
+  mkdirSync(stub);
+  writeFileSync(resolve(stub, 'Arduino.h'), '#pragma once\n');
+  execFileSync('c++', [
+    '-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', stub, '-I', resolve(root, 'src'),
+    resolve(import.meta.dirname, 'page-text.cpp'), '-o', pageText,
+  ], { stdio: 'inherit' });
+  execFileSync(pageText, { stdio: 'inherit' });
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

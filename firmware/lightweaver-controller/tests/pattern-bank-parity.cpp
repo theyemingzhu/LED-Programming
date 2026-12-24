@@ -74,6 +74,23 @@ static int runRender() {
     mods.hueShift = 0;
     mods.patternClockMs = 0xFFFFFFFFU;
     if (!renderProceduralPattern(name, leds, kPixels, 999U, mods)) return fail("render refused at clock wrap");
+    // Other colours through the card's entry point: the engine with the same
+    // stops, and not the pattern's own picture.
+    {
+      static const uint8_t kStops[3][3] = {{28, 7, 3}, {201, 74, 12}, {255, 216, 160}};
+      CRGB recoloured[kPixels];
+      mods.patternClockMs = 754321U;
+      mods.bankPalette = kStops;
+      mods.bankPaletteCount = 3;
+      renderProceduralPattern(name, recoloured, kPixels, 999U, mods);
+      bankPrepare(id, 754321U, 754321U, frame);
+      for (uint16_t i = 0; i < kPixels; i++) {
+        const BankRgb want = bankPixel(id, frame, float(i) / (kPixels - 1), i, kStops, 3);
+        if (recoloured[i].r != want.r || recoloured[i].g != want.g || recoloured[i].b != want.b) return fail("palette ignored");
+      }
+      mods.bankPalette = nullptr;
+      mods.bankPaletteCount = 0;
+    }
     // A pattern with a layer that fades: with no elapsed time it is as at the
     // start; once every layer has faded it is dark, and stays dark for good.
     bool fades = false, allFade = true;
@@ -154,12 +171,23 @@ int main(int argc, char** argv) {
     char name[64];
     unsigned long clockMs = 0, elapsedMs = 0;
     int count = 0;
-    if (std::sscanf(line, "%63s %lu %lu %d", name, &clockMs, &elapsedMs, &count) != 4) continue;
+    char colours[64] = "";  // optional: "rrggbb-rrggbb[-...]" replaces the palette
+    if (std::sscanf(line, "%63s %lu %lu %d %63s", name, &clockMs, &elapsedMs, &count, colours) < 4) continue;
+    uint8_t stops[6][3] = {};
+    uint8_t stopCount = 0;
+    for (const char* at = colours; stopCount < 6 && std::strlen(at) >= 6; at += at[6] == '-' ? 7 : 6) {
+      const unsigned long rgb = std::strtoul(String(at).c_str(), nullptr, 16);
+      stops[stopCount][0] = uint8_t(rgb >> 16);
+      stops[stopCount][1] = uint8_t(rgb >> 8);
+      stops[stopCount][2] = uint8_t(rgb);
+      stopCount++;
+    }
     const int16_t id = bankPatternIndex(name);
     if (id < 0) return 3;
     bankPrepare(uint8_t(id), uint32_t(clockMs), uint32_t(elapsedMs), frame);
     for (int i = 0; i < count; i++) {
-      const BankRgb rgb = bankPixel(uint8_t(id), frame, count > 1 ? float(i) / float(count - 1) : 0.5f, uint32_t(i));
+      const BankRgb rgb = bankPixel(uint8_t(id), frame, count > 1 ? float(i) / float(count - 1) : 0.5f, uint32_t(i),
+                                    stopCount ? stops : nullptr, stopCount);
       std::printf("%02x%02x%02x", rgb.r, rgb.g, rgb.b);
     }
     std::printf("\n");

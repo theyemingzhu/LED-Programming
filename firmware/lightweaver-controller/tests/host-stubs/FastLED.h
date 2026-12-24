@@ -55,6 +55,11 @@ inline const CRGB CRGB::Green{0, 255, 0};
 inline const CRGB CRGB::Blue{0, 0, 255};
 inline const CRGB CRGB::White{255, 255, 255};
 
+// FastLED lib8tion: up to 254 and back in one turn of the phase.
+inline uint8_t triwave8(uint8_t in) {
+  if (in & 0x80) in = 255 - in;
+  return uint8_t(in << 1);
+}
 inline uint8_t sin8(uint8_t phase) {
   return static_cast<uint8_t>(std::lround((std::sin(double(phase) * 6.283185307179586 / 256.0) + 1.0) * 127.5));
 }
