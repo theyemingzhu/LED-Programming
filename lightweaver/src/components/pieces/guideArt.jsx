@@ -78,7 +78,8 @@ function Row({ x, y, w, active = false, text = '', short = 0 }) {
       {active && <rect className="ga-line ga-acc" x={x} y={y} width={w} height="24" rx="7" />}
       <path className={`ga-line${active ? ' ga-acc' : ' ga-faint'}`} d={`M ${x + 8} ${y + 10} A 6 6 0 0 1 ${x + 18} ${y + 10} M ${x + 10.5} ${y + 14.5} A 2.6 2.6 0 0 1 ${x + 15.5} ${y + 14.5}`} />
       {text
-        ? <text className="ga-text ga-text-hi ga-text-sm" x={x + 26} y={y + 16}>{text}</text>
+        // Held inside the frame whatever size the page around it sets its small text.
+        ? <text className="ga-text ga-text-hi ga-text-sm" x={x + 24} y={y + 16} textLength={w - 31} lengthAdjust="spacingAndGlyphs">{text}</text>
         : <path className="ga-line ga-faint" d={`M ${x + 28} ${y + 12} H ${x + w - 14 - short - ((x + y) % 5) * 5}`} />}
     </g>
   );
