@@ -204,6 +204,15 @@ struct ControlsConfig {
   uint8_t brightnessStep = 18;
 };
 
+// One set of replacement colours for bank patterns.
+constexpr uint8_t LW_LOOK_PALETTE_VERSION = 1;
+constexpr uint8_t LW_MAX_PALETTES = 8;
+constexpr uint8_t LW_PALETTE_STOPS = 6;
+struct LookPalette {
+  uint8_t count = 0;  // 2..6; fewer plays the pattern's own colours
+  uint8_t rgb[LW_PALETTE_STOPS][3] = {};
+};
+
 struct LookZoneConfig {
   String id;
   String label;
@@ -254,6 +263,9 @@ struct LookConfig {
   // Evolve (LightweaverEvolve.h): bit i set = zones[i] slowly changes its own
   // pace and colour. A bitmask so the look grows by two bytes, not twelve.
   uint16_t zoneEvolve = 0;
+  // Other colours: zonePalette[i] is the 1-based RuntimeConfig.palettes index
+  // of zones[i], 0 = the pattern's own.
+  uint8_t zonePalette[LW_MAX_ZONES] = {};
   lightweaver::NativeRecipe nativeRecipe;
 };
 
@@ -298,6 +310,7 @@ struct TimelineCueConfig {
   uint8_t dir = LW_WIPE_FORWARD;  // a wipe's direction
   // 1-based reactions[] index of the cue's look, 0 = none (as LookConfig.zoneReact).
   uint8_t react = 0;
+  uint8_t palette = 0;  // as LookConfig.zonePalette
   LookZoneConfig look;  // appearance only; id stays empty
 };
 
@@ -493,6 +506,11 @@ struct RuntimeConfig {
   uint8_t zoneReact[LW_MAX_ZONES] = {};
   // Evolve: bit i set = zones[i] slowly changes its own pace and colour.
   uint16_t zoneEvolve = 0;
+  // Other colours for bank patterns (capability lookPalette): the root
+  // palettes[] table and zonePalette[i], the 1-based index for zones[i].
+  LookPalette palettes[LW_MAX_PALETTES] = {};
+  uint8_t paletteCount = 0;
+  uint8_t zonePalette[LW_MAX_ZONES] = {};
   // Zone sets 1..zoneSetCount (looks[].zoneSet = k plays zoneSets[k-1]).
   LwTable<ZoneSetConfig, LW_MAX_ZONE_SETS, 1> zoneSets;
   uint8_t zoneSetCount = 0;
