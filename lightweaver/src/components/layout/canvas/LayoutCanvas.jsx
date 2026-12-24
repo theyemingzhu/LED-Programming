@@ -174,6 +174,7 @@ export function LayoutCanvas({
   chrome = null,
   // A card over the bottom of the artwork (layout/show/), or null.
   stageCard = null,
+  showOnly = false, // a made show is being tried: the lights without the wiring marks
 }) {
   const stageRef = useRef(null);
   const { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef } = refs;
@@ -349,7 +350,7 @@ export function LayoutCanvas({
   // Wall view steps aside while drawing, picking an LED or looking at every comp: those need the chips.
   const wallView = Boolean(chrome?.wallView) && mode === 'draw' && !drawMode && !firstLedPicker && !kaleidoscopeEditor
     && !addStrip?.open && compsView !== 'all';
-  const showSvgWiring = mode === 'draw' && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
+  const showSvgWiring = mode === 'draw' && !showOnly && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
   const selectedSvgPort = svgWireGeometry?.ports.get(selStripId);
   const selectedHasSvgPorts = showSvgWiring && selectedSvgPort && [...svgWireGeometry.ports.values()].some(port =>
     port.stripId !== selStripId && port.layerId === selectedSvgPort.layerId && port.outputId === selectedSvgPort.outputId);

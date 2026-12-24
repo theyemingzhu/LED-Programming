@@ -8,7 +8,7 @@
 .shw-btn:focus-visible, .shw-mood:focus-visible, .shw-segments button:focus-visible, .shw-close:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 
 .shw-card {
-  position: absolute; z-index: 21; left: 50%; bottom: var(--space-4); transform: translateX(-50%); box-sizing: border-box;
+  position: absolute; z-index: 5; left: 50%; bottom: calc(var(--space-8) + var(--space-1)); transform: translateX(-50%); box-sizing: border-box;
   display: flex; align-items: center; gap: var(--space-2); width: max-content; max-width: calc(100% - var(--space-4) * 2); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-mid);
   box-shadow: 0 var(--space-3) calc(var(--space-4) * 2) color-mix(in oklch, black 50%, transparent);
@@ -75,8 +75,14 @@
   .shw-foot { flex-wrap: wrap; }
   .shw-foot-label { display: none; }
   .shw-foot .shw-segments { flex: 1 0 100%; }
-  .shw-card, .shw-card.is-slim { flex-wrap: wrap; width: calc(100% - var(--space-4)); }
-  .shw-card .shw-card-text { flex: 1 0 100%; margin: 0; }
+  /* The canvas is small here, so the cards keep to two short rows at its foot. */
+  .shw-card, .shw-card.is-slim { flex-wrap: wrap; bottom: var(--space-2); width: calc(100% - var(--space-4)); padding: var(--space-2); }
+  .shw-card .shw-card-text { flex: 1 0 100%; margin: 0; padding-left: var(--space-1); }
+  .shw-card h2 { overflow: hidden; font-size: var(--text-body); text-overflow: ellipsis; white-space: nowrap; }
+  .shw-card p { display: none; }
   .shw-card .shw-btn { flex: 1 1 auto; padding: 0 var(--space-2); }
+  .shw-card.is-slim .shw-card-text { flex: 1 1 50%; }
+  .shw-card.is-slim .shw-btn { order: 2; }
+  .shw-card.is-slim .shw-btn.is-main { order: 1; flex: 0 1 30%; }
 }
 @media (prefers-reduced-motion: reduce) { .shw-parts-picture path { transition: none; } }
