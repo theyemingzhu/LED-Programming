@@ -62,6 +62,7 @@ export function layoutMenus(c) {
       { id: 'file-import', label: 'Place artwork (SVG)…', run: c.importArtwork },
       { sep: true },
       { id: 'file-install', label: 'Save to card…', disabled: !c.canInstall, run: c.install },
+      ...(c.makeFilm ? [{ id: 'file-film', label: 'Make a film…', disabled: !c.canFilm, run: c.makeFilm }] : []),
       { id: 'file-info', label: 'Installation info', attention: c.infoAttention, disabled: !c.canInfo, run: c.info },
       { sep: true },
       { id: 'file-preferences', label: 'Preferences…', run: c.openPreferences },
