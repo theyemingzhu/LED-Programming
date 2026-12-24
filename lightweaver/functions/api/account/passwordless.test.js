@@ -2220,17 +2220,24 @@ test('a holder who already signs in here with Google under another email gets no
   assert.equal(unlinked.mandala_subject, null);
 
   // The registry names the Google sign-in: no second account, no code, and the old row now carries the person.
+  assert.equal(f.mail.length, mailBefore);
   const response = await start({ registryGoogleSubjects });
   assert.equal(response.status, 202);
   assert.deepEqual(asked, ['person-holder']);
   assert.equal(await accountCount(f), before);
-  assert.equal(f.mail.length, mailBefore);
+  // They are told, in that same mailbox, which sign-in opens their piece. No code, and not the whole address.
+  assert.equal(f.mail.length, mailBefore + 1);
+  const told = JSON.stringify(f.mail.at(-1));
+  assert.ok(told.includes(HOLDER) && told.includes('h…@gmail.com') && told.includes('Use Google'));
+  assert.ok(!told.includes('holder.other@gmail.com') && !/\b\d{6}\b/.test(told));
   const linked = await f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE account_id = ?').bind('acct-holder-google').first();
   assert.equal(linked.mandala_subject, 'person-holder');
   // Asking again changes nothing; a stored person is never replaced.
   assert.equal((await start({ registryGoogleSubjects })).status, 202);
   assert.equal((await start({ registryGoogleSubjects: async () => ['google-holder'], registryEmailPeople: async () => 'person-other', registryKeepers: async () => [PLATE] })).status, 202);
   assert.equal(await accountCount(f), before);
+  // Not again within the minute, and never to a person the account does not belong to.
+  assert.equal(f.mail.length, mailBefore + 1);
   const kept = await f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE account_id = ?').bind('acct-holder-google').first();
   assert.equal(kept.mandala_subject, 'person-holder');
 });

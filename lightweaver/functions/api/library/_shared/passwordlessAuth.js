@@ -141,6 +141,19 @@ function sendCode(env, email, code, fetchImpl) {
   });
 }
 
+// "j…@gmail.com": enough for the person to know which one, and no more.
+const hintEmail = email => `${email[0]}…${email.slice(email.lastIndexOf('@'))}`;
+
+// For someone whose piece already opens with another email here. It carries no
+// code and opens nothing.
+function sendOtherEmail(env, email, other, fetchImpl) {
+  return emailSender(env, fetchImpl)({
+    to: email,
+    subject: 'Your piece opens with your other email',
+    text: `Your piece is already open to you with ${hintEmail(other.email)}. Go back to the page, press Use another email${other.google_subject ? ', then press Use Google or type that email' : ' and type that one'}. If you did not ask for this, ignore this email.`,
+  });
+}
+
 async function verifyGoogleIdentity({ requestUrl, env, flow, code, googleJwks, fetchImpl, current }) {
   const exchanged = await fetchImpl('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -233,7 +246,15 @@ function createPasswordlessAuth(env, options) {
   async function requestEmailCode(request, email, waitUntil) {
     if (!await limit(request, 'email-send', 15, 10 * 60_000)) return;
     if (!await limitEmail('email-send-address', email, EMAIL_SEND_WINDOWS)) return;
-    await prepareEmailAccount(request, email);
+    const other = await prepareEmailAccount(request, email);
+    if (other) {
+      // Once a minute, like a code. The page answers as it does for everyone.
+      if (!await limitKey(['rate', 'email-other-address', email], 1, RESEND_DELAY_MS)) return;
+      const delivery = sendOtherEmail(env, email, other, fetchImpl).catch(() => {});
+      if (waitUntil) waitUntil(delivery);
+      else await delivery;
+      return;
+    }
     const code = randomCode();
     const emailHash = await keyedDigest(JSON.stringify(['email', email]));
     const codeHash = await keyedDigest(JSON.stringify(['code', email, code]));
@@ -272,6 +293,8 @@ function createPasswordlessAuth(env, options) {
   // before the code is proven, but nothing opens it except the code sent to
   // that mailbox, and at most one can exist per registered holder. The registry
   // is read, never copied: access still follows it on every request.
+  // Returns the sign-in this person already has here under another email, when
+  // there is one, so they can be told instead of waiting for a code.
   async function prepareEmailAccount(request, email) {
     try {
       const known = await db.prepare('SELECT 1 AS found FROM account_sign_in_emails WHERE email = ?').bind(email).first();
@@ -298,7 +321,13 @@ function createPasswordlessAuth(env, options) {
       const googleSubjects = await googleSubjectsForPerson(
         registryGoogleSubjectsReader(env, options.registryGoogleSubjects), person);
       if (!googleSubjects) return;
-      if (await linkPersonToGoogleAccount(person, googleSubjects)) return;
+      const alreadyHere = await linkPersonToGoogleAccount(person, googleSubjects);
+      const other = await db.prepare(`
+        SELECT e.email, e.google_subject FROM account_sign_in_emails AS e JOIN accounts AS a ON a.id = e.account_id
+        WHERE e.mandala_subject = ? AND a.role = 'customer' AND a.status = 'active'
+      `).bind(person).first();
+      if (other) return other;
+      if (alreadyHere) return;
       if (!await limit(request, 'keeper-email-account', 10, 10 * 60_000)) return;
       const id = crypto.randomUUID();
       const createdAt = new Date(now()).toISOString();
