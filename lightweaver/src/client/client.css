@@ -1,8 +1,9 @@
 :root {
   font-family: 'Hanken Grotesk Variable', 'Hanken Grotesk', system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  color: #edece5;
+  color: var(--cl-ink);
   background: var(--cl-ground);
+  --cl-ink: #edece5;
   --cl-ground: #15120f;
   --cl-dim: #b0aba4;
   --cl-line: #3b342c;
@@ -364,16 +365,16 @@ h1, h2, h3 { letter-spacing: -.012em; font-weight: 600; overflow-wrap: anywhere;
 .cl-play-actions .cl-big:disabled { opacity: .5; }
 
 /* The Wi-Fi steps: the owner's guide (components/pieces/guide.css) in the player's colours. */
-.cl-wifi-open { margin: 16px 0 0 10px; }
+.cl-wifi-open { margin: calc(var(--cl-pad) * 2) 0 0 var(--cl-pad); }
 .cl-wifi {
-  --text-hi: #edece5; --text-mid: #b7b3ac; --text-lo: var(--cl-dim); --text-faint: #77736d;
-  --accent: var(--cl-gold); --bg-elev: #1d1916; --border: var(--cl-edge); --border-soft: var(--cl-line);
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
-  --text-title: 20px; --text-body: 15px; --text-small: 13px; --text-caption: 12px;
-  --r-sm: 3px; --r-md: var(--cl-r); --r-lg: 10px; --lw-tap: 44px; --font-ui: inherit;
-  display: grid; gap: 12px; width: min(26rem, 100%); margin: 16px auto 0; padding: 16px;
-  border: 1px solid var(--cl-line); border-radius: 10px; background: #1d1916;
+  --text-hi: var(--cl-ink); --text-mid: var(--cl-dim); --text-lo: var(--cl-dim); --text-faint: var(--cl-dim);
+  --guide-accent: var(--cl-gold);
+  --space-1: calc(var(--cl-pad) / 2); --space-2: var(--cl-pad); --space-3: calc(var(--cl-pad) * 1.5); --space-4: calc(var(--cl-pad) * 2); --space-6: calc(var(--cl-pad) * 3);
+  --text-title: var(--cl-title); --text-body: var(--cl-name); --text-small: var(--cl-small); --text-caption: var(--cl-small);
+  --r-sm: var(--cl-r); --r-lg: var(--cl-r); --lw-tap: var(--cl-icon); --font-ui: inherit;
+  display: grid; gap: var(--space-3); width: min(26rem, 100%); margin: var(--space-4) auto 0; padding: var(--space-4);
+  border: 1px solid var(--cl-line); border-radius: var(--cl-r); background: color-mix(in srgb, var(--cl-line) 25%, var(--cl-ground));
 }
-.cl-wifi .guide-dot { min-height: 32px; border: 0; background: none; }
-.cl-wifi .guide-walk-nav .btn { min-height: 44px; padding: 0 16px; border: 1px solid var(--cl-edge); border-radius: var(--cl-r); background: none; }
+.cl-wifi .guide-dot { min-height: var(--cl-icon); border: 0; background: none; }
+.cl-wifi .guide-walk-nav .btn { min-height: calc(var(--cl-icon) + var(--space-1)); padding: 0 var(--space-4); border: 1px solid var(--cl-edge); border-radius: var(--cl-r); background: none; }
 .cl-wifi .guide-walk-nav .btn.primary { border-color: var(--cl-action-edge); background: var(--cl-action); color: var(--cl-action-ink); }
