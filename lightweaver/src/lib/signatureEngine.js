@@ -104,7 +104,8 @@ const sw = params && params.pieceWidth >= 0 ? F(params.pieceWidth) : 1, sh = par
 const thinX = sw < 0.02, thinY = NP || sh < 0.02;
 const X0 = NP ? u0 : thinX ? 0.5 : F(x) + (1 - sw) * 0.5, Y0 = thinY ? 0.5 : F(y) + (1 - sh) * 0.5;
 const U = NP || thinX ? u0 : F(x) / sw, V = thinY ? 1 - u0 : F(y) / sh;
-const SX = NP || thinX ? 1 : max(0.3, sw), SY = thinY ? 1 : max(0.3, sh);
+// Centers and travellers spread over the piece, and stay near a piece that is one line.
+const SX = NP ? 1 : max(0.3, sw), SY = NP ? 0.3 : max(0.3, sh);
 const T = t;
 let R = 0, G = 0, B = 0;
 for (let k = 0; k < LAYERS.length; k++) {
