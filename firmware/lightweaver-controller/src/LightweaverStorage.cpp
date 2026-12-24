@@ -420,6 +420,31 @@ static void parseSoundReactions(JsonDocument& doc, RuntimeConfig& config) {
   }
 }
 
+// The root `palettes` table: up to 8 sets of 2 to 6 [r,g,b] stops. Lenient
+// like reactions: a malformed set keeps its slot with no stops, which plays the
+// pattern's own colours.
+static void parseLookPalettes(JsonDocument& doc, RuntimeConfig& config) {
+  config.paletteCount = 0;
+  JsonArray table = doc["palettes"].as<JsonArray>();
+  if (table.isNull()) return;
+  for (JsonVariant value : table) {
+    if (config.paletteCount >= LW_MAX_PALETTES) break;
+    LookPalette& palette = config.palettes[config.paletteCount++];
+    palette = LookPalette{};
+    for (JsonVariant stop : value.as<JsonArray>()) {
+      JsonArray rgb = stop.as<JsonArray>();
+      if (palette.count >= LW_PALETTE_STOPS || rgb.size() != 3) continue;
+      for (uint8_t c = 0; c < 3; c++) palette.rgb[palette.count][c] = clampByte(rgb[c] | 0, 0);
+      palette.count++;
+    }
+  }
+}
+
+static uint8_t paletteIndexFromJson(JsonVariantConst value, uint8_t paletteCount) {
+  const int index = value | 0;
+  return index >= 1 && index <= paletteCount ? static_cast<uint8_t>(index) : 0;
+}
+
 static uint8_t reactIndexFromJson(JsonVariantConst value, uint8_t reactionCount) {
   return lightweaver::soundReactionIndexFrom(value.is<double>() ? value.as<double>() : NAN, reactionCount);
 }
@@ -460,6 +485,7 @@ void resetLook(LookConfig& look) {
   look.zoneCount = 0;
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) look.zoneReact[i] = 0;
   look.zoneEvolve = 0;
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) look.zonePalette[i] = 0;
   look.hasZoneLooks = false;
   look.hasNativeRecipe = false;
   lwResetInPlace(look.nativeRecipe);
@@ -590,6 +616,7 @@ void resetTimeline(RuntimeConfig& config) {
     cue.kind = LW_FADE_BLEND;
     cue.dir = LW_WIPE_FORWARD;
     cue.react = 0;
+    cue.palette = 0;
     resetLookZone(cue.look);
   }
   timeline.cueCount = 0;
@@ -648,6 +675,9 @@ void resetConfig(RuntimeConfig& config) {
   config.zoneCount = 0;
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) config.zoneReact[i] = 0;
   config.zoneEvolve = 0;
+  config.paletteCount = 0;
+  for (uint8_t i = 0; i < LW_MAX_PALETTES; i++) config.palettes[i] = LookPalette{};
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) config.zonePalette[i] = 0;
   config.reactionCount = 0;
   for (uint8_t r = 0; r < lightweaver::LW_MAX_REACTIONS; r++) {
     for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) config.reactions[r][b] = 0;
@@ -1317,6 +1347,7 @@ struct ConfigTimelineSink {
     cue.kind = kind;
     cue.dir = dir;
     parseTimelineCueLook(look, cue.look, cue.react, config.reactionCount);
+    cue.palette = paletteIndexFromJson(look["palette"], config.paletteCount);
     return true;
   }
   bool point(const char* id, uint32_t atMs, uint8_t level) {
@@ -1487,6 +1518,7 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
   }
 
   parseSoundReactions(doc, config);
+  parseLookPalettes(doc, config);
 
   JsonArray looks = doc["looks"].as<JsonArray>();
   if (looks.isNull()) looks = doc["patterns"].as<JsonArray>();
@@ -1550,6 +1582,7 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
         zone.mirrorSource = LW_ZONE_NO_MIRROR;
         zone.symmetryFlags = (zoneJson["mirrorFlip"] | false) ? LW_ZONE_FLAG_MIRROR_FLIP : 0;
         look.zoneReact[look.zoneCount] = reactIndexFromJson(zoneJson["react"], config.reactionCount);
+        look.zonePalette[look.zoneCount] = paletteIndexFromJson(zoneJson["palette"], config.paletteCount);
         if (zoneJson["evolve"] | false) look.zoneEvolve |= uint16_t(1u << look.zoneCount);
         else look.zoneEvolve &= uint16_t(~(1u << look.zoneCount));
         if (zone.id.length() > 0 && zone.patternId.length() > 0) look.zoneCount++;
@@ -1588,6 +1621,7 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
       zone.mirrorSource = LW_ZONE_NO_MIRROR;
       zone.symmetryFlags = 0;
       config.zoneReact[config.zoneCount] = reactIndexFromJson(zoneJson["react"], config.reactionCount);
+      config.zonePalette[config.zoneCount] = paletteIndexFromJson(zoneJson["palette"], config.paletteCount);
       if (zoneJson["evolve"] | false) config.zoneEvolve |= uint16_t(1u << config.zoneCount);
       else config.zoneEvolve &= uint16_t(~(1u << config.zoneCount));
       if (zoneJson["continuous"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_CONTINUOUS;
@@ -4789,6 +4823,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
+  doc["capabilities"]["lookPalette"] = LW_LOOK_PALETTE_VERSION;
   doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;

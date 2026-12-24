@@ -38,6 +38,10 @@ struct PatternModifiers {
   uint8_t reactBrightScale = 255;  // after Breathe
   int16_t reactHueShift = 0;       // wheel steps, added to the hue shift
   float reactSatScale = 1.0f;      // multiplies saturation after customSaturation
+  // Other colours for a bank pattern (capability lookPalette): 2 to 6 [r,g,b]
+  // stops owned by the caller. Null plays the pattern's own.
+  const uint8_t (*bankPalette)[3] = nullptr;
+  uint8_t bankPaletteCount = 0;
 };
 
 struct PatternCoordinateContext {
@@ -66,6 +70,8 @@ bool isSupportedCompiledPattern(const String& patternId);
 bool isBuiltInPatternId(const String& patternId);
 // A pattern of bank 2 (LightweaverPatternBank.h, capability patternBank).
 bool isPatternBankPattern(const String& patternId);
+// The colours a bank pattern or a stored recipe is made of. 0 when it has none of its own.
+uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity);
 bool renderNativeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* leds,
                         uint16_t totalPixels, uint32_t now,
                         const PatternModifiers& mods,

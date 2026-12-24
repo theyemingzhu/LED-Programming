@@ -49,3 +49,5 @@ assert.doesNotMatch(web, /server\.onNotFound\(registerLightweaverCardStudio/,
   'card Studio does not replace the card recovery not-found behavior wholesale');
 
 console.log('windowless card Studio tests passed');
+
+await import('./card-studio-handoff.mjs');

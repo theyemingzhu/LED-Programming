@@ -198,6 +198,11 @@ bool activeZoneMirrorFlip[LW_MAX_ZONES] = {};
 // Sound reactions: the 1-based reactions[] index each runtime zone plays now
 // (0 = none). Rebuilt with the mirrors whenever a look starts.
 uint8_t activeZoneReact[LW_MAX_ZONES] = {};
+// Other colours: the 1-based palettes[] index each runtime zone was given and
+// the pattern it was given for. A zone that has since moved to another pattern
+// (a live control, recovery) plays that pattern's own colours.
+uint8_t activeZonePalette[LW_MAX_ZONES] = {};
+uint32_t activeZonePaletteKey[LW_MAX_ZONES] = {};
 // Evolve: bit i set = runtime zone i plays with LightweaverEvolve's pace and hue.
 uint16_t activeZoneEvolve = 0;
 
@@ -1759,7 +1764,19 @@ void resolveActiveZoneMirrors(const RuntimeConfig& config, const LookConfig* loo
 // geometry has no reactions of its own. A look that names zones then sets the
 // reaction of every zone it lands on (including to none), the same targeting
 // applyLookToRuntimeZones uses for appearance. Pure bookkeeping, no rendering.
+static void setActiveZonePalette(uint8_t zoneIndex, uint8_t palette, const String& patternId) {
+  activeZonePalette[zoneIndex] = palette;
+  activeZonePaletteKey[zoneIndex] = lwPatternKey(patternId.c_str());
+}
+
 static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look) {
+  // Colours: the project's own zones keep theirs, unless a plain look (no
+  // zones) is chosen, which plays its pattern as it comes.
+  const bool plainLook = look && !(look->hasZoneLooks && look->zoneCount > 0);
+  for (uint8_t zoneIndex = 0; zoneIndex < LW_MAX_ZONES; zoneIndex++) {
+    const bool live = zoneIndex < config.zoneCount && activeZoneSet == 0 && !plainLook;
+    setActiveZonePalette(zoneIndex, live ? config.zonePalette[zoneIndex] : 0, config.zones[zoneIndex].patternId);
+  }
   for (uint8_t zoneIndex = 0; zoneIndex < LW_MAX_ZONES; zoneIndex++) {
     const bool live = zoneIndex < config.zoneCount && activeZoneSet == 0;
     activeZoneReact[zoneIndex] = live ? config.zoneReact[zoneIndex] : 0;
@@ -1773,6 +1790,7 @@ static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookCo
       if (target >= config.zoneCount) continue;
       touched[target] = true;
       activeZoneReact[target] = look->zoneReact[lookZoneIndex];
+      setActiveZonePalette(target, look->zonePalette[lookZoneIndex], lookZone.patternId);
       if (look->zoneEvolve & (1u << lookZoneIndex)) activeZoneEvolve |= uint16_t(1u << target);
       else activeZoneEvolve &= uint16_t(~(1u << target));
     }
@@ -2096,6 +2114,14 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
     mods.reactBrightScale = reaction.brightScale;
     mods.reactHueShift = static_cast<int16_t>(reaction.hueShift);
     mods.reactSatScale = reaction.satScale;
+  }
+  if (zoneIndex < LW_MAX_ZONES) {
+    const uint8_t index = activeZonePalette[zoneIndex];
+    if (index >= 1 && index <= runtimeConfig.paletteCount &&
+        activeZonePaletteKey[zoneIndex] == lwPatternKey(zone.patternId.c_str())) {
+      mods.bankPalette = runtimeConfig.palettes[index - 1].rgb;
+      mods.bankPaletteCount = runtimeConfig.palettes[index - 1].count;
+    }
   }
 
   // Flow zone: the pattern is drawn along the flow's line, not along the zone.
@@ -3348,6 +3374,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
+  doc["capabilities"]["lookPalette"] = LW_LOOK_PALETTE_VERSION;
   doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
@@ -3870,6 +3897,9 @@ static uint32_t timelineZoneFingerprint(const ZoneConfig& zone) {
   mix(static_cast<uint32_t>(zone.breatheCycleSeconds * 100.0f));
   mix(zone.customDrift ? 1u : 0u);
   mix(zone.blackout ? 1u : 0u);
+  // Its colours too (mixed only when set, so other zones hash as before).
+  const size_t index = static_cast<size_t>(&zone - runtimeConfig.zones);
+  if (index < LW_MAX_ZONES && activeZonePalette[index] != 0) mix(activeZonePalette[index]);
   return hash;
 }
 
@@ -4261,6 +4291,9 @@ static void timelineApplyDueCues(const LwTimelineState& state, uint32_t now) {
     // A change at 0 mixes from the picture kept when the Moment began.
     if (!timelineHeldActive) timelineStartZoneMix(cue.zone, startedAt, fadeMs, cue.atMs != 0, kind, dir);
     applyLookZoneToRuntimeZone(runtimeConfig.zones[cue.zone], timeline->cues[source].look);
+    if (cue.zone < LW_MAX_ZONES) {
+      setActiveZonePalette(cue.zone, timeline->cues[source].palette, timeline->cues[source].look.patternId);
+    }
   }
   timelineCuesApplied = due;
 }
@@ -5007,6 +5040,17 @@ String runtimeZonesJson() {
   if (runtimeLookTuningAvailable()) runtimeWriteLookTuning(doc["lookTuning"].to<JsonObject>());
   serializeKaleidoscopeMappings(
       doc["kaleidoscopeMappings"].to<JsonArray>(), runtimeConfig);
+  // Other colours, as installed: only when there are any.
+  if (runtimeConfig.paletteCount > 0) {
+    JsonArray table = doc["palettes"].to<JsonArray>();
+    for (uint8_t p = 0; p < runtimeConfig.paletteCount; p++) {
+      JsonArray stops = table.add<JsonArray>();
+      for (uint8_t s = 0; s < runtimeConfig.palettes[p].count; s++) {
+        JsonArray rgb = stops.add<JsonArray>();
+        for (uint8_t c = 0; c < 3; c++) rgb.add(runtimeConfig.palettes[p].rgb[s][c]);
+      }
+    }
+  }
   // Sound reactions, as installed: the root table only when it has entries, so
   // a project without reactions reads back byte-for-byte as before.
   if (runtimeConfig.reactionCount > 0) {
@@ -5039,6 +5083,7 @@ String runtimeZonesJson() {
     // The installed reaction (1-based table index), only for the project's own
     // zones[]: a zone set's geometry has none. Emitted only when set.
     if (activeZoneSet == 0 && runtimeConfig.zoneReact[i] != 0) obj["react"] = runtimeConfig.zoneReact[i];
+    if (activeZoneSet == 0 && runtimeConfig.zonePalette[i] != 0) obj["palette"] = runtimeConfig.zonePalette[i];
     if (activeZoneSet == 0 && (runtimeConfig.zoneEvolve & (1u << i))) obj["evolve"] = true;
     // Symmetry sides, as installed (a look may override mirroring while it
     // plays). Emitted only when set, so a project without sides reads back
