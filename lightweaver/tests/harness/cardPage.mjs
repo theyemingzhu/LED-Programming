@@ -34,7 +34,7 @@ export function cardPage({ pieceName = 'Lotus' } = {}) {
   const raw = name => header.match(new RegExp(`${name}\\[\\] PROGMEM = R"LWPL\\(([\\s\\S]*?)\\)LWPL"`))[1];
   const root = web.slice(web.indexOf('void handleRoot() {')).replace(/  if \(!stationActive && wifiConfigured\) \{[\s\S]*?\n  \}\n/, '');
   const inner = signature => assemble(web, signature, { raw, expression: () => '9' });
-  return bytes(assemble(root.slice(root.indexOf('String page;')).replace(/^/, 'void handleRoot() {\n'), 'void handleRoot() {', {
+  return bytes(assemble(root.slice(root.search(/(?:String|LwPageText) page;/)).replace(/^/, 'void handleRoot() {\n'), 'void handleRoot() {', {
     raw,
     expression: token => {
       if (token.includes('studioOpenScript')) return inner('String studioOpenScript() {');
