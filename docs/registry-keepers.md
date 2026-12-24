@@ -1,3 +1,14 @@
+---
+title: "Registry keepers: how Lightweaver reads the art registry"
+kg:
+  id: led:registry-keepers
+  type: document
+  status: active
+  audience: private
+  relations:
+    depends_on: ["art:part:piece", "art:part:plate", "art:part:keeper", "art:part:account"]
+---
+
 # Registry keepers
 
 The art registry records who keeps each piece, on its plate. Lightweaver reads that
