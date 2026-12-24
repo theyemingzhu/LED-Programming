@@ -1,4 +1,15 @@
 {
   "note": "Changes that are finished but are waiting for the next card update, because sending one costs a signed update to every card in a customer's home. Run \"npm run firmware:waiting\" to read this, and \"npm run firmware:release\" to carry it all at once.",
-  "waiting": []
+  "waiting": [
+    {
+      "id": "signature-patterns",
+      "what": "The card plays the 43 signature looks itself, placed on the piece, instead of the closest older pattern.",
+      "why": "It changes the card's own software, and a card update needs Adrian's yes.",
+      "added": "2026-12-24",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/signature-patterns.patch"
+      }
+    }
+  ]
 }

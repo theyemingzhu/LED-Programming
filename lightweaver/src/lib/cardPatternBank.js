@@ -1,4 +1,5 @@
 import { PATTERN_PACK } from './patternPack.js';
+import { SIGNATURE_PATTERNS } from './signaturePatterns.js';
 import { BANK2_PATTERNS, BANK2_PATTERN_BY_ID, bank2PreviewId, cardPatternBankLevel } from './cardPatternBank2.js';
 
 export const WARM_FADE_PATTERN_ID = 'warm-fade';
@@ -374,6 +375,40 @@ export const WARM_CARD_PATTERNS = Object.freeze(BANK2_PATTERNS.filter(pattern =>
   }),
 })));
 
+// Pattern bank 4: the signature collection (lib/signaturePatterns.js), looks
+// that know where each light sits in the piece. A card that reports
+// `patternBank` 4 plays each as itself. A card with bank 2 or 3 is sent `near`,
+// the closest pattern of those banks, and any older card `preset`.
+const SIGNATURE_MOODS = Object.freeze({
+  'Wood and metal': 'warm', Fire: 'warm', Sparkle: 'spark', Geometry: 'shape', Water: 'water', 'Air and sky': 'calm',
+});
+export const SIGNATURE_CARD_PATTERNS = Object.freeze(SIGNATURE_PATTERNS.map(pattern => Object.freeze({
+  id: pattern.id,
+  label: pattern.label,
+  description: pattern.description,
+  mode: 'procedural',
+  preset: pattern.fallback,
+  near: pattern.near,
+  previewPatternId: pattern.fallback,
+  preview: `linear-gradient(90deg,${pattern.palette.join(',')})`,
+  nativeBank: pattern.bank,
+  bankPreviewPatternId: bank2PreviewId(pattern.id),
+  ownName: true,
+  requiresCapability: 'patternBank',
+  requiresCapabilityLevel: pattern.bank,
+  category: 'signature',
+  mood: SIGNATURE_MOODS[pattern.group],
+  group: pattern.group,
+  fingerprint: Object.freeze({
+    motionLabel: pattern.group,
+    tempoLabel: 'Slow',
+    intensityLabel: pattern.quiet ? 'Low' : 'Soft',
+    cssClass: 'motion-drift',
+    palette: Object.freeze(pattern.palette.slice(-4)),
+    tags: Object.freeze(['signature', pattern.group.toLowerCase(), 'slow']),
+  }),
+})));
+
 // Pack 1 (shape-1): ten patterns the card plays natively from a shape recipe
 // (lib/shapePatternNative.js), never as a plain preset. They have no `preset`,
 // so getCardPatternRuntimeId never aliases them to an older pattern; the
@@ -395,12 +430,13 @@ export const CARD_PATTERN_BANK = Object.freeze([
   ...CORE_CARD_PATTERN_BANK,
   ...EXTENDED_CARD_PATTERN_BANK,
   ...WARM_CARD_PATTERNS,
+  ...SIGNATURE_CARD_PATTERNS,
   ...SHAPE_CARD_PATTERNS,
 ]);
 
 // The patterns every card plays as plain presets: the bank without the shape
 // pack, which needs a recipe and a position table.
-// The warm patterns of bank 3 (`ownName`) are left out too: they are chosen by
+// Banks 3 and 4 (`ownName`) are left out too: they are chosen by
 // name, so the set a project gets by default is what it was before them.
 export const PRESET_CARD_PATTERN_BANK = Object.freeze(CARD_PATTERN_BANK.filter(pattern => pattern.shape !== true && pattern.ownName !== true));
 
@@ -668,6 +704,15 @@ export function getCardPatternById(id) {
 // name resolves to the pattern every card plays.
 let wirePatternBank = 1;
 
+// What a card of `bank` plays for a name it does not hold: the closest pattern
+// of a bank it does hold, or the first-bank pattern every card has.
+function standIn(pattern, bank) {
+  const near = pattern?.near ? CARD_PATTERN_BY_ID.get(pattern.near) : null;
+  return near && bank >= near.nativeBank ? near.id : pattern?.preset;
+}
+/** The pattern the connected card plays in this one's place. */
+export const cardStandInId = pattern => standIn(pattern, connectedPatternBank);
+
 /** Run `build` with pattern names resolved for a card with these capabilities. */
 export function withCardPatternBank(capabilities, build) {
   const before = wirePatternBank;
@@ -703,20 +748,22 @@ export function cardPlaysOwnPattern(patternOrId, capabilities) {
 
 /**
  * The Studio pattern id that shows what the card plays for a bank 2 name
- * ('lw2-jellyfish'), or null when the card (or `bank`) does not play that name
- * as itself or the name is not in the bank.
+ * ('lw2-jellyfish'), or null when the card (or `bank`) plays a first-bank pattern
+ * for it, or the name is not in a bank.
  */
 export function bankPreviewPatternId(patternId, bank) {
   const pattern = getCardPatternById(patternId);
   if (!pattern?.nativeBank) return null;
   const own = bank === undefined ? previewsOwnPattern(pattern) : bank >= pattern.nativeBank;
-  return own ? pattern.bankPreviewPatternId || null : null;
+  if (own) return pattern.bankPreviewPatternId || null;
+  return getCardPatternById(standIn(pattern, bank ?? connectedPatternBank))?.bankPreviewPatternId || null;
 }
 
 /** The id to send in a live control to the connected card: its own pattern on a bank 2 card. */
 export function getCardPatternLiveId(patternOrId) {
   const pattern = typeof patternOrId === 'object' && patternOrId ? patternOrId : getCardPatternById(patternOrId);
   if (pattern?.nativeBank && connectedPatternBank >= pattern.nativeBank) return pattern.id;
+  if (pattern?.near) return standIn(pattern, connectedPatternBank);
   return getCardPatternRuntimeId(patternOrId);
 }
 
@@ -725,6 +772,7 @@ export function getCardPatternRuntimeId(patternOrId) {
     ? patternOrId
     : getCardPatternById(patternOrId);
   if (pattern?.nativeBank && wirePatternBank >= pattern.nativeBank) return pattern.id;
+  if (pattern?.near) return standIn(pattern, wirePatternBank);
   return String(
     pattern?.preset ||
     pattern?.runtimePatternId ||
@@ -741,7 +789,7 @@ export function orderedCardPatterns(ids = []) {
   // A shape pattern is never sent as a plain preset: it plays from its recipe.
   const selected = requested.map(getCardPatternById).filter(pattern => pattern && pattern.shape !== true);
   // For a bank 2 card a bank 2 name is listed as itself, not as its fallback.
-  const forCard = pattern => (pattern.nativeBank && wirePatternBank >= pattern.nativeBank ? { ...pattern, preset: pattern.id } : pattern);
+  const forCard = pattern => (pattern.nativeBank ? { ...pattern, preset: getCardPatternRuntimeId(pattern) } : pattern);
   return selected.length ? selected.map(forCard) : PRESET_CARD_PATTERN_BANK;
 }
 

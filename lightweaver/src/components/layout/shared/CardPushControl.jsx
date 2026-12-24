@@ -418,7 +418,7 @@ export function CardPushControl({
         // (async SHA-256) so the synchronous config build can name it. Null
         // when no look uses one; a shape look with no layout is refused by the
         // card client with its own sentence.
-        const shapeMap = await resolveShapeMapForProject({ standaloneController, strips, compiledWiring });
+        const shapeMap = await resolveShapeMapForProject({ standaloneController, strips, compiledWiring, capabilities: getCardLinkState()?.readiness?.capabilities });
         // A comp with an overlay plays on the card as a recording (v3/compOverlaySave.js).
         const compSave = await prepareCompOverlaysForSave({ snapshot: serializeProject(), compiledWiring, sectionTargets, cardLink: getCardLinkState(), host: cleanHost });
         // The recording is kept for the next save; keeping it is not an edit.

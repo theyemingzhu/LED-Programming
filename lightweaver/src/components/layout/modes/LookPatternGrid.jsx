@@ -18,7 +18,7 @@ export const GRID_PATTERNS = REAL_PATTERNS.filter(pattern => hasPattern(pattern.
 export function LookPatternGrid({ value, onPick }) {
   const [mood, setMood] = useState('all');
   const [more, setMore] = useState(false);
-  const list = useMemo(() => GRID_PATTERNS.filter(pattern => mood === 'all' || pattern.cat === mood), [mood]);
+  const list = useMemo(() => GRID_PATTERNS.filter(pattern => mood === 'all' || pattern.cat === mood || pattern.mood === mood), [mood]);
   const shown = more ? list : list.slice(0, FIRST);
   const chosen = GRID_PATTERNS.find(pattern => pattern.id === value);
   return (

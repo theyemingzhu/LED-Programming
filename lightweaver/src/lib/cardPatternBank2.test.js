@@ -128,7 +128,7 @@ test('a warm id goes only to a card that reports patternBank 3', () => {
   assert.equal(cardPatternBankLevel({ patternBank: 1 }), 1);
   assert.equal(cardPatternBankLevel({ patternBank: 2 }), 2);
   assert.equal(cardPatternBankLevel({ patternBank: 3 }), 3);
-  assert.equal(cardPatternBankLevel({ patternBank: 9 }), 3);
+  assert.equal(cardPatternBankLevel({ patternBank: 9 }), 4);
   assert.equal(cardPlaysPatternBank2({ patternBank: 3 }), true);
   assert.equal(cardPlaysOwnPattern('hearth', { patternBank: 2 }), false);
   assert.equal(cardPlaysOwnPattern('hearth', { patternBank: 3 }), true);
