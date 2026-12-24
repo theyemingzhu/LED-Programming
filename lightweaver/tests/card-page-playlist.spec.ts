@@ -97,9 +97,15 @@ test('a playlist changed on the website shows here, and is not written over with
   await expect.poll(() => names(page)).toEqual(['Aurora', 'Fire']);
   await page.getByRole('button', { name: 'Remove Fire' }).click();
   await website(600);
+  // The open page says so by itself, and the first press after an even newer change still writes nothing.
+  await expect(page.getByRole('status').filter({ hasText: 'changed somewhere else' })).toBeVisible({ timeout: 10000 });
+  await website(900);
   await page.getByRole('button', { name: 'Save and play' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'changed somewhere else' })).toBeVisible();
   expect(card.state.playlistEntries).toHaveLength(2);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByLabel('How long Aurora plays')).toHaveValue('600');
+  await expect(page.getByLabel('How long Aurora plays')).toHaveValue('900');
+  // With nothing unsaved, a change made elsewhere simply shows.
+  await website(300);
+  await expect(page.getByLabel('How long Aurora plays')).toHaveValue('300', { timeout: 10000 });
 });

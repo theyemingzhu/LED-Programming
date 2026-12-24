@@ -109,10 +109,10 @@ index 0c23b0cf..686cb19f 100644
                          const PatternModifiers& mods,
 diff --git a/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h b/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h
 new file mode 100644
-index 00000000..8b873d00
+index 00000000..8c8cecfa
 --- /dev/null
 +++ b/firmware/lightweaver-controller/src/LightweaverVisitorPlaylist.h
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,137 @@
 +#pragma once
 +// The playlist on the card's own page (LightweaverWeb.cpp handleRoot): play,
 +// pause and next, the order, how long each look stays, and the crossfade. It
@@ -163,7 +163,8 @@ index 00000000..8b873d00
 +.pl-row[data-held]{background:#29331f;position:relative;z-index:2}
 +.pl .pl-grip{background:none;border:0;padding:0;width:32px;color:#a89c89;font-size:18px;line-height:1;touch-action:none;cursor:grab}
 +.pl-row .sw,.pl-row .combo-sw{height:36px}
-+.pl-name{font-size:14px;line-height:1.25;font-weight:500;min-width:0;max-height:36px;overflow:hidden;overflow-wrap:anywhere}
++.pl-name{font-size:14px;line-height:1.25;font-weight:500;min-width:0;overflow-wrap:anywhere}
++.pl-name span,.pl-pick span.n{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 +.pl-name small{display:block;color:#e2a04f;font-size:12px;font-weight:500}
 +.pl select{padding:0 6px 0 8px}
 +.pl .pl-add{width:100%;background:none;border:0;border-top:1px solid #302c26;border-radius:0}
@@ -172,7 +173,7 @@ index 00000000..8b873d00
 +.pl-pick{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:0 8px 12px}
 +.pl .pl-pick button{padding:6px;display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px}
 +.pl-pick .sw,.pl-pick .combo-sw{width:100%;height:44px}
-+.pl-pick span.n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;text-align:center}
++.pl-pick span.n{-webkit-line-clamp:2;overflow-wrap:anywhere;width:100%;text-align:center}
 +.foot .studio-link{display:none}
 +#s-row{margin-bottom:-12px;border-radius:12px 12px 0 0}#h-row{border-radius:0 0 12px 12px;border-top-color:#302c26}
 +:focus-visible{outline:2px solid #a9c28d;outline-offset:2px}
@@ -192,14 +193,16 @@ index 00000000..8b873d00
 +const plDirty=()=>!!(plHeld&&plDraft&&!plSame(plHeld,plDraft));
 +const plLook=id=>patterns.find(p=>p.id===id);
 +const plNode=(tag,props,...kids)=>{const n=document.createElement(tag);for(const k in props||{}){if(k==='html')n.innerHTML=props[k];else if(k in n&&k!=='list')n[k]=props[k];else n.setAttribute(k,props[k])}kids.forEach(k=>k!=null&&n.append(k));return n};
-+const plLoad=async()=>{try{const j=await get('/api/client-playlist');plHeld={revision:j.revision,cardId:j.cardId,enabled:j.enabled===true,fadeMs:j.fadeMs,entries:j.entries.map(e=>({patternId:e.patternId,dwellSeconds:e.dwellSeconds}))};plDraft=JSON.parse(JSON.stringify(plHeld));plNote=''}catch(e){plNote='The playlist could not be read. Try again.'}plRender()};
++const plTake=j=>{plHeld={revision:j.revision,cardId:j.cardId,enabled:j.enabled===true,fadeMs:j.fadeMs,entries:j.entries.map(e=>({patternId:e.patternId,dwellSeconds:e.dwellSeconds}))};plDraft=JSON.parse(JSON.stringify(plHeld));plNote=''};
++const plElsewhere='This playlist was just changed somewhere else. Press Save and play to use yours, or Undo to see the other one.';
++const plLoad=async()=>{try{plTake(await get('/api/client-playlist'))}catch(e){plNote='The playlist could not be read. Try again.'}plRender()};
 +const plEdit=change=>{change(plDraft);plNote='';plRender()};
 +const plAct=async work=>{if(plBusy)return;plBusy=true;plNote='';plRender();try{await work()}catch(e){plNote=(e&&e.plain)||'Your piece did not answer. Try again.'}plBusy=false;plRender()};
 +const plSend=verb=>plAct(async()=>{const j=await controlPost({playlist:verb});if(j.playlist){plLive=j.playlist;plFollow()}});
 +const plPlay=()=>plAct(async()=>{
 +  if(plDirty()||!plHeld.enabled){
 +    const now=await get('/api/client-playlist');
-+    if(now.revision!==plHeld.revision){plHeld.revision=now.revision;const e=new Error();e.plain='This playlist was just changed somewhere else. Press Play again to use yours, or Undo to see the other one.';throw e}
++    if(now.revision!==plHeld.revision){plHeld.revision=now.revision;const e=new Error();e.plain=plElsewhere;if(!plDirty()){plTake(now);e.plain='This playlist was just changed somewhere else. This is the new one.'}throw e}
 +    const j=await post('/api/client-playlist',{expectedCardId:plHeld.cardId,expectedRevision:plHeld.revision,enabled:true,fadeMs:plDraft.fadeMs,entries:plDraft.entries});
 +    if(j.ok!==true)throw new Error('refused');
 +    plHeld={revision:j.revision,cardId:j.cardId,enabled:true,fadeMs:j.fadeMs,entries:j.entries};plDraft=JSON.parse(JSON.stringify(plHeld));
@@ -207,7 +210,10 @@ index 00000000..8b873d00
 +  const j=await controlPost({playlist:'play'});if(j.playlist){plLive=j.playlist;plFollow()}
 +});
 +const plFollow=()=>{const id=plLive.playing&&plLive.patternId;const strip=document.querySelector('.active-strip');if(id)strip.setAttribute('data-live','');else strip.removeAttribute('data-live');strip.querySelector('.kicker').textContent=id?'Playlist playing':'On your piece';if(id&&id!==currentId&&!pendingSceneId&&!sectionTarget){currentId=id;sceneControl.setConfirmed(id)}};
-+const plStatus=s=>{if(!s)return;if(plBoot&&s.bootId&&s.bootId!==plBoot&&!plDirty()){location.reload();return}plBoot=s.bootId||plBoot;const before=JSON.stringify([plLive.playing,plLive.entryIndex]);plLive=s.playlist||{};plFollow();if(before!==JSON.stringify([plLive.playing,plLive.entryIndex]))plRender()};
++// While the tab is open, a playlist changed on the website shows here within a few seconds.
++let plTick=0;
++const plPeek=async()=>{const seen=plHeld&&plHeld.revision;if(!seen||plBusy||plDrag)return;try{const j=await get('/api/client-playlist');if(plBusy||plDrag||!plHeld||plHeld.revision!==seen||j.revision===seen)return;if(plDirty()){plHeld.revision=j.revision;plNote=plElsewhere}else plTake(j);plRender()}catch(_){}};
++const plStatus=s=>{if(!s)return;if(document.body.classList.contains('pl-open')&&!document.hidden&&++plTick%4===0)plPeek();if(plBoot&&s.bootId&&s.bootId!==plBoot&&!plDirty()){location.reload();return}plBoot=s.bootId||plBoot;const before=JSON.stringify([plLive.playing,plLive.entryIndex]);plLive=s.playlist||{};plFollow();if(before!==JSON.stringify([plLive.playing,plLive.entryIndex]))plRender()};
 +const plTab=open=>{document.body.classList.toggle('pl-open',open);$('tab-pl').setAttribute('aria-selected',open);$('tab-looks').setAttribute('aria-selected',!open);if(open&&!plDirty())plLoad()};
 +$('tab-looks').onclick=()=>plTab(false);$('tab-pl').onclick=()=>plTab(true);
 +document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.body.classList.contains('pl-open')&&!plDirty())plLoad()});
@@ -222,7 +228,7 @@ index 00000000..8b873d00
 +    grip.onpointerup=()=>end(true);grip.onpointercancel=()=>end(false)};
 +  return grip};
 +const plRow=(entry,index)=>{const look=plLook(entry.patternId);const now=plLive.playing&&!plDirty()&&plLive.entryIndex===index;const row=plNode('li',{className:'pl-row'});if(now)row.setAttribute('data-now','');
-+  const name=plNode('span',{className:'pl-name'},look?look.label:'A look that is gone');if(now)name.append(plNode('small',{},'Playing'));
++  const name=plNode('span',{className:'pl-name'},plNode('span',{},look?look.label:'A look that is gone'));if(now)name.append(plNode('small',{},'Playing'));
 +  const time=plNode('select',{'aria-label':'How long '+(look?look.label:'this look')+' plays',disabled:plBusy,onchange:e=>plEdit(d=>{d.entries[index].dwellSeconds=+e.target.value})});
 +  [...new Set([...plTimes,entry.dwellSeconds])].sort((a,b)=>a-b).forEach(s=>time.append(plNode('option',{value:s,selected:s===entry.dwellSeconds},plShort(s))));
 +  row.append(plGrip(row,index),plNode('span',{html:look?swatchHtml(look):''}),name,time,plNode('button',{type:'button',className:'quiet',disabled:plBusy,'aria-label':'Remove '+(look?look.label:'this look'),onclick:()=>plEdit(d=>{d.entries.splice(index,1)})},'Remove'));return row};
