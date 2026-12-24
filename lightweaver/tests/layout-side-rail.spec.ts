@@ -131,6 +131,8 @@ test('a swatch dragged out of the flyout onto the artwork lands and the flyout s
   await openFence(page);
   await page.getByTestId('layout-side-collapse').click();
   await page.getByTestId('side-rail-swatches').click();
+  // The swatches scroll, and Fire sits below the first screenful of them.
+  await page.getByTestId('pattern-swatch-fire').scrollIntoViewIfNeeded();
   const swatch = (await page.getByTestId('pattern-swatch-fire').boundingBox())!;
   const led = (await page.getByTestId('strip-led-strip-1-8').boundingBox())!;
   await page.mouse.move(swatch.x + swatch.width / 2, swatch.y + swatch.height / 2);

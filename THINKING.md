@@ -1211,3 +1211,27 @@ storing every website playlist on the card (it holds one).
 **Open:** not run on a real card. An iPhone cannot use these screens yet, only the
 card's page. A maker's save from Studio replaces the owner's looks on the card
 until the owner presses once to put them back.
+
+## 2026-12-24 - The signature collection: patterns that know where a light sits
+
+**Topic:** Adrian chose "a signature pattern collection: about 40 new looks made
+for light on carved wood". Banks 2 and 3 already hold 70 slow patterns, and all
+of them see the piece as one line.
+
+**Decision:** 43 looks on one new engine that finds a light by its place in the
+piece, from the position table shape patterns already send. Rings are rings and
+fire rises. Still data, one engine on both sides, compared light by light.
+Contract: `docs/signature-patterns.md`.
+
+**Rejected, with reasons:**
+- **Forty more rows in the bank 2 engine.** On a line they would be recolored
+  cousins of the 70. The missing thing was the shape of the piece, not colors.
+- **Recorded films of each look.** They fit one piece, cost storage on the card,
+  and lose speed, color and hue.
+- **Simulated particles for fireworks and embers.** They carry state, so the
+  preview and the card would drift apart. Every spark here is worked out from the
+  time alone.
+
+**Open:** not seen on LEDs, and not timed on the card (about twice the work of
+bank 2 for each light, measured on a computer). The colors were judged on a
+screen, where deep amber looks different from a real strip.

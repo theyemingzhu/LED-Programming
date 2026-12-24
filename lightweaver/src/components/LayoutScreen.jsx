@@ -15,6 +15,7 @@ import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
 import { exitPaintLive, usePaintLive } from './layout/canvas/paintLiveStore.js';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { CanvasToolButtons, PaintLiveToolButton } from './layout/canvas/CanvasTools.jsx';
+import { ToolNames } from './layout/shared/ToolNames.jsx';
 import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
 import { WIRING_TOOL_IDS, setWirePref, useWirePrefs } from './layout/wire/wireToolsStore.js';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
@@ -28,6 +29,10 @@ import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
 import { BuildPanel } from './layout/build/BuildPanel.jsx';
 import { resolveStack } from '../lib/woodStack.js';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
+import { MakeShow } from './layout/show/MakeShow.jsx';
+import { ShowOffer, ShowTrying } from './layout/show/ShowCards.jsx';
+import { useMakeShow } from './layout/show/useMakeShow.js';
+import './layout/show/show.css';
 import { CompsGrid } from './layout/comps/CompsGrid.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
@@ -529,7 +534,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const wiringTools = layersMode === 'wiring' && toolStrip;
   useEffect(() => {
     const own = WIRING_TOOL_IDS.includes(tool);
-    if ((wiringTools && !own) || (!wiringTools && own && tool !== 'select' && tool !== 'scissors')) setTool('select');
+    if ((wiringTools && !own) || (!wiringTools && own && tool !== 'select' && tool !== 'scissors' && tool !== 'join')) setTool('select');
   }, [wiringTools, tool]); // eslint-disable-line react-hooks/exhaustive-deps
   // Build is a third view of the same strips, not a saved mode: it opens over Arrange.
   const [buildOpen, setBuildOpen] = useState(false);
@@ -780,6 +785,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // start, so only the layers this import brings in can fire it, once. A piece
   // that already has strips keeps the reference-paths flow and its confirms.
   const autoWireRef = useRef(null);
+  // Artwork in, finished show out (layout/show/): offered after an import, or from the File menu.
+  const makeShow = useMakeShow({ onShown: () => { state.clearLayoutSelection?.(); chooseLayersMode('arrange'); } });
+  const showCard = installerSetup || !makeShow.stage ? null
+    : makeShow.stage === 'offer' && makeShow.reading ? <ShowOffer reading={makeShow.reading} onOpen={makeShow.choose} onDismiss={makeShow.dismiss}/>
+      : makeShow.trying && makeShow.stage === 'trying' ? <ShowTrying name={makeShow.trying.name} comps={makeShow.trying.comps} moments={makeShow.trying.moments}
+          onAnother={makeShow.another} onMoods={makeShow.choose} onPutBack={makeShow.putBack} onKeep={makeShow.keep}/>
+        : null;
   const armAutoWire = () => {
     // An import always starts the piece over (it asks first when there is one),
     // so every successful import ends with new layers and no strips.
@@ -804,6 +816,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (!layers.some(layer => layer.pathData)) return;
     state.addAllStrips({ history: false });
     chooseLayersMode('wiring');
+    makeShow.offer();
   }); // eslint-disable-line react-hooks/exhaustive-deps
   // Colour on the artwork follows the panel that is showing: layer colours in
   // Arrange, alternating GPIO tones in Wiring. Nothing else shows tints.
@@ -918,6 +931,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     strips, hidden, selectedStripIds,
     openHome: page => requestProjectsPanel({ page }),
     importArtwork: () => fileRef.current?.click(),
+    makeShow: installerSetup ? null : makeShow.choose,
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
     makeFilm: FilmStudio ? () => showFilm(true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
@@ -972,7 +986,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         const picked = [...new Set([...(selectedStripIds || []), selStripId].filter(Boolean))];
         return picked.length === 1 ? picked[0] : null;
       })(),
-      wireTools: { enabled: layersMode === 'wiring' && tintsActive && toolStrip, locked: wiringLocked || wiring.locked, actionsRef: wiringActionsRef, selectStrips: state.selectStrips },
+      wireTools: { enabled: layersMode === 'wiring' && tintsActive && toolStrip, locked: wiringLocked || wiring.locked, actionsRef: wiringActionsRef, joinLocked: wiringLocked, joinStrips: state.joinStrips, showNote: state.showNote },
       reverseInfo: stripId => wiringActionsRef.current?.flipInfo?.(stripId) || { flipped: false, reason: '' },
       onStripReverse: stripId => wiringActionsRef.current?.flip?.(stripId),
       kaleidoscopeEditor: reflectionEditorPoints(strips.find(strip => strip.id === kaleidoscopeEditor?.stripId)).length
@@ -1362,6 +1376,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
+        <ToolNames/>
         {toolsShown && (() => {
           const carried = Boolean(toolsDrag);
           const floating = carried || toolsMode === 'float';
@@ -1370,7 +1385,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           <div className={`la-tool-strip la-tool-strip--${carried ? 'float' : toolsMode}${carried ? ' is-carried' : ''}`} role="toolbar" aria-orientation="vertical" aria-label="Layout tools" data-testid="layout-tool-strip" data-panel-id="tools"
                data-place={carried ? 'float' : toolsMode}
                style={floating ? { left: Math.max(0, at.x || 96), top: Math.max(0, at.y || 140) } : undefined}>
-            <button type="button" className="la-tool-strip-grip" data-testid="layout-tool-strip-grip"
+            <button type="button" className="la-tool-strip-grip" data-testid="layout-tool-strip-grip" data-tip="Move tools"
                     aria-label="Move tools: drag to float them, or onto the left bar or the canvas edge to dock them"
                     title="Drag to move. Drop on the left bar or the canvas edge to dock."
                     onPointerDown={startToolsDrag}>
@@ -1431,7 +1446,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             {shapesButton(false)}
           </div>
           <div className="la-view-tools">
-            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide}/>
+            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide} inRow/>
             {historyGroup}
             {zoomGroup}
           </div>
@@ -1450,7 +1465,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </div>}
 
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
-        <LayoutCanvas {...canvasProps}/>
+        <LayoutCanvas {...canvasProps} stageCard={showCard} showOnly={makeShow.stage === 'trying'}/>
+        {makeShow.stage === 'choose' && makeShow.reading && (
+          <MakeShow reading={makeShow.reading} strips={makeShow.strips} start={makeShow.trying?.choice} existing={makeShow.existing}
+                    onUse={makeShow.use} onClose={makeShow.closeChooser}/>
+        )}
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
         <div className="la-bottom" data-testid="layout-bottom">
           <div className="ovm-place" ref={setDrawerSlot}/>

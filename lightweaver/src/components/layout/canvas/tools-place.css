@@ -71,3 +71,29 @@
   border: 0;
 }
 .la-rail-tools .la-tool-strip--rail .la-tool-strip-gap { display: none; }
+
+/* The tool's name beside the strip (shared/ToolNames.jsx). The shared tooltip
+   would open under the button, over the next tool. */
+.la-tool-strip [data-tooltip]::after { content: none; }
+.lw-tool-name {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--hair) solid var(--border-soft);
+  border-radius: var(--r-sm);
+  background: var(--bg-elev-2);
+  box-shadow: 0 4px 12px var(--artboard-shadow);
+  color: var(--text-hi);
+  font: 500 var(--text-caption)/1.35 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.lw-tool-name kbd { font: inherit; color: var(--text-lo); }
+
+/* Join: the line from the first strip's last LED to where the next one starts. */
+.la .join-line { fill: none; stroke: var(--text-mid); }
+.la .join-line[data-meets] { stroke: var(--accent-hi); }

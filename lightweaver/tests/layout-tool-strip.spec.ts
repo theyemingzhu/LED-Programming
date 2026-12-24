@@ -230,3 +230,125 @@ test('the tools tear off by their grip, float, and dock in the left bar or besid
   await expect(page.getByTestId('layout-tool-strip')).toHaveAttribute('data-place', 'strip');
   expect(Math.abs((await body.boundingBox())!.x - docked.x)).toBeLessThan(1);
 });
+
+test.describe('tool names and Join', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  const savedLayout = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.layout);
+
+  // Three separate bars on two outputs.
+  async function openBars(page: Page) {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => { localStorage.clear(); localStorage.setItem('lw_layout_owner_mode', '1'); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+    await expect.poll(async () => (await savedLayout(page))?.strips?.length).toBe(1);
+    await page.evaluate(() => {
+      const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+      const template = project.layout.strips[0];
+      const strips: any[] = []; const runs: any[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const x = 150 + i * 150;
+        const pixels = Array.from({ length: 20 }, (_, led) => ({ x, y: 50 + led * 15, index: 0 }));
+        strips.push({ ...template, id: `strip-${i + 1}`, name: `Bar ${i + 1}`, pathData: `M ${x} 50 L ${x} 335`, svgLength: 285, pixelCount: 20, pixels });
+        runs.push({ id: `run-strip-${i + 1}`, type: 'strip', verified: false, source: { stripId: `strip-${i + 1}`, from: 0, to: 19 }, directionPolicy: 'flexible', physicalDirection: 'source-forward', seamLed: null });
+      }
+      project.layout.strips = strips;
+      project.layout.wiring = { ...project.layout.wiring, runs, outputs: [
+        { id: 'out1', name: 'Output 1', pin: 16, runIds: ['run-strip-1', 'run-strip-2'] },
+        { id: 'out2', name: 'Output 2', pin: 17, runIds: ['run-strip-3'] },
+      ] };
+      const text = JSON.stringify(project);
+      localStorage.setItem('lw_autosave_v3', text);
+      localStorage.setItem('lw_autosave_v3_backup', text);
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-strip-hit]')).toHaveCount(3);
+  }
+
+  // The middle of a strip on the screen, once the camera has stopped moving.
+  async function middleOf(page: Page, id: string) {
+    const read = async () => (await page.locator(`[data-strip-hit="${id}"]`).boundingBox())!;
+    let last = await read();
+    await expect.poll(async () => { const next = await read(); const still = next.x === last.x && next.y === last.y; last = next; return still; }, { intervals: [150] }).toBe(true);
+    return { x: last.x + last.width / 2, y: last.y + last.height / 2 };
+  }
+
+  for (const mode of ['arrange', 'wiring'] as const) {
+    test(`in ${mode}, pointing at any tool says its name beside the strip`, async ({ page }) => {
+      await openBars(page);
+      await page.getByTestId(`mode-${mode}`).click();
+      const strip = page.getByTestId('layout-tool-strip');
+      const label = page.getByTestId('tool-name');
+      const buttons = strip.locator('button.tb-btn:visible');
+      const count = await buttons.count();
+      expect(count).toBeGreaterThan(10);
+      for (let index = 0; index < count; index += 1) {
+        const button = buttons.nth(index);
+        const name = (await button.getAttribute('aria-label'))!;
+        const box = (await button.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(label).toContainText(name);
+        const tipBox = (await label.boundingBox())!;
+        expect(tipBox.x, name).toBeGreaterThanOrEqual(box.x + box.width);
+      }
+      await page.mouse.move(700, 450);
+      await expect(label).toHaveCount(0);
+      // The browser's own title is back once the pointer has left.
+      await expect(strip.getByRole('button', { name: 'Join', exact: true })).toHaveAttribute('title', /^Join/);
+    });
+
+    test(`in ${mode}, Join makes one strip of two clicked strips, and Undo parts them`, async ({ page }) => {
+      await openBars(page);
+      await page.getByTestId(`mode-${mode}`).click();
+      const before = await savedLayout(page);
+      await page.getByTestId('layout-tool-strip').getByRole('button', { name: 'Join', exact: true }).click();
+      const hint = page.getByTestId('canvas-status-hint');
+      await expect(hint).toHaveText('Click the first strip to join');
+      const first = await middleOf(page, 'strip-1');
+      await page.mouse.click(first.x, first.y);
+      await expect(hint).toHaveText('Now click the strip that follows Bar 1');
+      // Bar 3 is on the other output: it comes over, and that output goes.
+      const third = await middleOf(page, 'strip-3');
+      await page.mouse.move(third.x, third.y, { steps: 4 });
+      await expect(page.getByTestId('join-line')).toHaveAttribute('data-meets', 'true');
+      await page.mouse.click(third.x, third.y);
+      await expect(page.locator('[data-strip-hit]')).toHaveCount(2);
+      await expect.poll(async () => (await savedLayout(page)).strips.length).toBe(2);
+      const after = await savedLayout(page);
+      const joined = after.strips.find((strip: any) => strip.id === 'strip-1');
+      expect(joined.name).toBe('Bar 1');
+      expect(joined.pixelCount).toBe(40);
+      // Bar 1 ends at the bottom, so the LEDs go up Bar 3.
+      expect(joined.pathData).toMatch(/^M 150 50 L 150 335 M 450(\.00)?,335/);
+      expect(after.wiring.outputs.map((output: any) => output.runIds)).toEqual([['run-strip-1', 'run-strip-2']]);
+      expect(after.wiring.runs.find((run: any) => run.id === 'run-strip-1').source.to).toBe(39);
+      await page.keyboard.press('Control+z');
+      await expect(page.locator('[data-strip-hit]')).toHaveCount(3);
+      await expect.poll(async () => {
+        const back = await savedLayout(page);
+        return { outputs: back.wiring.outputs, paths: back.strips.map((strip: any) => strip.pathData) };
+      }).toEqual({ outputs: before.wiring.outputs, paths: before.strips.map((strip: any) => strip.pathData) });
+    });
+  }
+
+  test('Join puts the halves of a cut back together', async ({ page }) => {
+    await openBars(page);
+    await page.getByTestId('mode-arrange').click();
+    await page.getByTestId('layout-tool-scissors').click();
+    const middle = await middleOf(page, 'strip-2');
+    await page.mouse.click(middle.x, middle.y);
+    await expect(page.locator('[data-strip-hit]')).toHaveCount(4);
+    await page.getByTestId('layout-tool-join').click();
+    for (const id of ['strip-2', 'strip-4']) {
+      const at = await middleOf(page, id);
+      await page.mouse.click(at.x, at.y);
+    }
+    await expect(page.locator('[data-strip-hit]')).toHaveCount(3);
+    await expect.poll(async () => {
+      const strip = (await savedLayout(page)).strips.find((item: any) => item.id === 'strip-2');
+      return { name: strip.name, pixelCount: strip.pixelCount };
+    }).toEqual({ name: 'Bar 2', pixelCount: 20 });
+  });
+});

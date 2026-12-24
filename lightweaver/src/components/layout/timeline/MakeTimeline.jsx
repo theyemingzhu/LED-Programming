@@ -29,7 +29,7 @@ function MiniLoop({ preview }) {
  * The "Make a timeline for me" chooser: three characters, each drawn as the
  * loop it would make. "Use this" asks first when Moments already exist.
  */
-export function MakeTimeline({ inputs, existing, onUse, onClose }) {
+export function MakeTimeline({ inputs, existing, onUse, onClose, onFromArtwork = null }) {
   const [seed, setSeed] = useState(0);
   const [character, setCharacter] = useState('calm');
   const [lengthId, setLengthId] = useState(LENGTHS[0].id);
@@ -93,6 +93,7 @@ export function MakeTimeline({ inputs, existing, onUse, onClose }) {
           ) : (
             <p className="tl-make-note">{sources > 0 ? `Uses your ${[inputs.comps.length ? `${inputs.comps.length} ${inputs.comps.length === 1 ? 'comp' : 'comps'}` : '', inputs.savedLooks.length ? 'saved looks' : ''].filter(Boolean).join(' and ')}.` : 'Uses the card’s own looks.'}</p>
           )}
+          {onFromArtwork && !asking && <button type="button" className="tl-make-btn" data-testid="timeline-make-from-artwork" onClick={onFromArtwork}>From the artwork…</button>}
           {asking ? (
             <>
               <button type="button" className="tl-make-btn" data-testid="timeline-make-cancel" onClick={() => setAsking(false)}>Cancel</button>
