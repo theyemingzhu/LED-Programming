@@ -60,7 +60,7 @@ export const LW = {
   // Wiring tools
   wireTool: <><path d="M2.5 13.5c3 0 4-2.5 5.5-5s3-5 5.5-5"/><circle cx="13.5" cy="3.5" r="1.3"/><circle cx="2.5" cy="13.5" r="1.3"/></>,
   reverseEnds: <path d="M2.5 5.5h10m-2.5-2.5 2.5 2.5-2.5 2.5M13.5 10.5h-10m2.5-2.5-2.5 2.5 2.5 2.5"/>,
-  joinStrips: <><path d="M2 8h4.5M9.5 8H14"/><circle cx="8" cy="8" r="1.5"/></>,
+  joinStrips: <><rect x="1.5" y="5.5" width="4.5" height="5" rx="1"/><rect x="10" y="5.5" width="4.5" height="5" rx="1"/><path d="M6 8h4"/></>,
   findWall: <path d="M5.5 10.5a4 4 0 1 1 5 0v1.5h-5zM6.5 14h3"/>,
   testDots: <><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></>,
   fromBehind: <><path d="M8 2v12"/><path d="M6 4 2.5 12H6zM10 4l3.5 8H10z"/></>,

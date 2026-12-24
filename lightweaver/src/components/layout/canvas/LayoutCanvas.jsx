@@ -21,6 +21,8 @@ import {
 import { LightCone } from '../shared/InspectorPrimitives.jsx';
 import { WiringCordOverlay } from '../wire/WiringCordOverlay.jsx';
 import { WireBar } from '../wire/WireBar.jsx';
+import { CANVAS_TOOL_HINTS } from './CanvasTools.jsx';
+import { JoinLine, useJoinTool } from './joinTool.jsx';
 import { WireJumperLayer } from '../wire/WireJumperLayer.jsx';
 import { useWireToolGestures } from '../wire/useWireToolGestures.js';
 import { WIRING_TOOL_HINTS, useWirePrefs } from '../wire/wireToolsStore.js';
@@ -410,15 +412,21 @@ export function LayoutCanvas({
   const wiringToolsOn = Boolean(wireTools?.enabled) && draw.mode === 'draw';
   const wireGestures = useWireToolGestures({
     enabled: wiringToolsOn, tool, locked: Boolean(wireTools?.locked), svgRef, compiled: compiledWiring, updateWiring,
-    actionsRef: wireTools?.actionsRef, selectStrip, selectStrips: wireTools?.selectStrips,
+    actionsRef: wireTools?.actionsRef, selectStrip,
   });
-  const wireHint = wiringToolsOn ? (wireGestures.problem || WIRING_TOOL_HINTS[tool] || '') : '';
+  const [hoverStripId, setHoverStripId] = useState(null);
+  // Join is one tool in both modes: a click on one strip, then on another.
+  const join = useJoinTool({
+    enabled: tool === 'join' && draw.mode === 'draw', strips, wiring, locked: wireTools?.joinLocked, joinStrips: wireTools?.joinStrips,
+    selectStrip, showNote: wireTools?.showNote, hoverStripId, cursor: cursorSvgPt,
+  });
+  const wireHint = join.hint || (wiringToolsOn ? (wireGestures.problem || WIRING_TOOL_HINTS[tool] || '') : CANVAS_TOOL_HINTS[tool] || '');
   // The cursor the tool or held key asks for, over everything on the canvas.
   // Null leaves each element its usual one (a strip's grab, a path's pointer).
   const toolCursor = isPanning ? 'grabbing'
     : spaceHeld || tool === 'hand' ? 'grab'
       : tool === 'zoom' ? (altHeld ? 'zoom-out' : 'zoom-in')
-        : tool === 'scissors' || tool === 'rotate' || tool === 'reflect' || (wiringToolsOn && tool !== 'select') ? 'crosshair'
+        : tool === 'scissors' || tool === 'join' || tool === 'rotate' || tool === 'reflect' || (wiringToolsOn && tool !== 'select') ? 'crosshair'
           : null;
   const copyCursor = altHeld && tool === 'select' && mode === 'draw' ? 'copy' : null;
   const [viewportSize, setViewportSize] = useState({ width: 640, height: 480 });
@@ -521,7 +529,6 @@ export function LayoutCanvas({
   };
   // Names are not drawn on every strip any more: each strip has a small numbered
   // dot at its first light, and a name chip shows for the selected and the hovered strip.
-  const [hoverStripId, setHoverStripId] = useState(null);
   // While the pointer is in a side panel or the timeline the selected strip only wears a thin outline beside it,
   // so the lights can be watched while swatches are changed. The box, handles, name chip, LED 1 callout and the
   // band come back when the pointer is over the canvas, and stay during any drag. "Show selection on canvas"
@@ -667,6 +674,7 @@ export function LayoutCanvas({
   const stopToolClick = event => { event.stopPropagation(); event.preventDefault(); };
   const handleCanvasPointerDown = event => {
     if (!firstLedPicker) {
+      if (!spaceRef.current && join.onPointerDown(event)) return;
       if (wireGestures.onPointerDown(event)) return;
       handleSvgMouseDown(event);
       return;
@@ -1760,6 +1768,7 @@ export function LayoutCanvas({
                           showHandles={boundingBox && tool === 'select'} scaling={tool === 'select'}
                           disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate} onScaleStart={startSelectionScale}/>
             {wiringToolsOn && <WireJumperLayer compiled={compiledWiring} show={wirePrefs.wires} tool={tool} drag={wireGestures.drag} unit={annotationScale}/>}
+            <JoinLine line={join.line} unit={annotationScale}/>
             {tool === 'rotate' && selectionBox && <PivotMark pivot={pivot} unit={annotationScale}/>}
             {tool === 'reflect' && (reflectDrag || reflectPending) && <ReflectLine line={reflectDrag || reflectPending.line} unit={annotationScale}/>}
             <StripEndHandles color={stripEndHandles ? selectionColorOf(stripEndHandles.id) : undefined} handles={selectionEdges ? stripEndHandles : null} endDrag={endDrag} unit={annotationScale}

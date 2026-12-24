@@ -14,7 +14,6 @@ export const WIRING_TOOL_HINTS = {
   wire: "Drag from a strip's end to the next strip",
   reverse: 'Click a strip to swap its LED 1',
   scissors: 'Click a strip to cut it in two',
-  join: 'Click two strips to join them',
   find: 'Click a strip to light it on the piece',
 };
 

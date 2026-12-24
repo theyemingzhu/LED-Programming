@@ -7,17 +7,16 @@ const GRAB_PX = 14;
 
 // What a press on the canvas does under the Wiring tools. `onPointerDown(event)`
 // returns true when a wiring tool took the press. Wire drags a jumper between two
-// strip ends; Reverse, Find and Join act on the strip clicked. Select and Cut stay
-// with the canvas.
-export function useWireToolGestures({ enabled, tool, locked, svgRef, compiled, updateWiring, actionsRef, selectStrip, selectStrips }) {
+// strip ends; Reverse and Find act on the strip clicked. Select, Cut and
+// Join stay with the canvas.
+export function useWireToolGestures({ enabled, tool, locked, svgRef, compiled, updateWiring, actionsRef, selectStrip }) {
   const [drag, setDrag] = useState(null);
   const [problem, setProblem] = useState('');
-  const joinRef = useRef(null);
   const live = useRef({});
-  live.current = { compiled, locked, updateWiring, actionsRef, selectStrip, selectStrips };
+  live.current = { compiled, locked, updateWiring, actionsRef, selectStrip };
   const cleanup = useRef(null);
   useEffect(() => () => cleanup.current?.(), []);
-  useEffect(() => { setDrag(null); joinRef.current = null; }, [tool, enabled]);
+  useEffect(() => { setDrag(null); }, [tool, enabled]);
   useEffect(() => {
     if (!problem) return undefined;
     const timer = window.setTimeout(() => setProblem(''), 4000);
@@ -26,7 +25,7 @@ export function useWireToolGestures({ enabled, tool, locked, svgRef, compiled, u
 
   const onPointerDown = useCallback(event => {
     if (!enabled || event.button !== 0 || !svgRef.current) return false;
-    if (tool !== 'wire' && tool !== 'reverse' && tool !== 'find' && tool !== 'join') return false;
+    if (tool !== 'wire' && tool !== 'reverse' && tool !== 'find') return false;
     const svg = svgRef.current;
     const hit = event.target?.closest?.('[data-strip-path]')?.getAttribute('data-strip-path');
     const now = live.current;
@@ -64,27 +63,12 @@ export function useWireToolGestures({ enabled, tool, locked, svgRef, compiled, u
       return true;
     }
     event.preventDefault();
-    if (!hit) { joinRef.current = null; return true; }
+    if (!hit) return true;
     if (tool === 'reverse') {
       if (now.locked) setProblem('Wiring is locked'); else now.actionsRef?.current?.flip?.(hit);
     } else if (tool === 'find') {
       now.selectStrip(hit);
       wireTestHandle()?.find?.(hit);
-    } else if (tool === 'join') {
-      if (now.locked) { setProblem('Wiring is locked'); return true; }
-      const first = joinRef.current;
-      if (!first || first === hit) { joinRef.current = hit; now.selectStrip(hit); return true; }
-      joinRef.current = null;
-      now.selectStrips([first, hit]);
-      // Let the selection land, then press the panel's own Combine so the arrangements follow.
-      let tries = 0;
-      const press = () => {
-        const button = document.querySelector('[data-testid="wire-combine"]');
-        if (button && !button.disabled) { button.click(); return; }
-        tries += 1;
-        if (tries < 30) window.requestAnimationFrame(press);
-      };
-      window.requestAnimationFrame(press);
     }
     return true;
   }, [enabled, tool, svgRef]);
