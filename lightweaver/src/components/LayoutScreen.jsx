@@ -29,6 +29,10 @@ import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
 import { BuildPanel } from './layout/build/BuildPanel.jsx';
 import { resolveStack } from '../lib/woodStack.js';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
+import { MakeShow } from './layout/show/MakeShow.jsx';
+import { ShowOffer, ShowTrying } from './layout/show/ShowCards.jsx';
+import { useMakeShow } from './layout/show/useMakeShow.js';
+import './layout/show/show.css';
 import { CompsGrid } from './layout/comps/CompsGrid.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
@@ -771,6 +775,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // start, so only the layers this import brings in can fire it, once. A piece
   // that already has strips keeps the reference-paths flow and its confirms.
   const autoWireRef = useRef(null);
+  // Artwork in, finished show out (layout/show/): offered after an import, or from the File menu.
+  const makeShow = useMakeShow({ onShown: () => { state.clearLayoutSelection?.(); chooseLayersMode('arrange'); } });
+  const showCard = installerSetup || !makeShow.stage ? null
+    : makeShow.stage === 'offer' && makeShow.reading ? <ShowOffer reading={makeShow.reading} onOpen={makeShow.choose} onDismiss={makeShow.dismiss}/>
+      : makeShow.trying && makeShow.stage === 'trying' ? <ShowTrying name={makeShow.trying.name} comps={makeShow.trying.comps} moments={makeShow.trying.moments}
+          onAnother={makeShow.another} onMoods={makeShow.choose} onPutBack={makeShow.putBack} onKeep={makeShow.keep}/>
+        : null;
   const armAutoWire = () => {
     // An import always starts the piece over (it asks first when there is one),
     // so every successful import ends with new layers and no strips.
@@ -795,6 +806,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (!layers.some(layer => layer.pathData)) return;
     state.addAllStrips({ history: false });
     chooseLayersMode('wiring');
+    makeShow.offer();
   }); // eslint-disable-line react-hooks/exhaustive-deps
   // Colour on the artwork follows the panel that is showing: layer colours in
   // Arrange, alternating GPIO tones in Wiring. Nothing else shows tints.
@@ -909,6 +921,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     strips, hidden, selectedStripIds,
     openHome: page => requestProjectsPanel({ page }),
     importArtwork: () => fileRef.current?.click(),
+    makeShow: installerSetup ? null : makeShow.choose,
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
@@ -1441,7 +1454,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </div>}
 
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
-        <LayoutCanvas {...canvasProps}/>
+        <LayoutCanvas {...canvasProps} stageCard={showCard} showOnly={makeShow.stage === 'trying'}/>
+        {makeShow.stage === 'choose' && makeShow.reading && (
+          <MakeShow reading={makeShow.reading} strips={makeShow.strips} start={makeShow.trying?.choice} existing={makeShow.existing}
+                    onUse={makeShow.use} onClose={makeShow.closeChooser}/>
+        )}
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
         <div className="la-bottom" data-testid="layout-bottom">
           <div className="ovm-place" ref={setDrawerSlot}/>

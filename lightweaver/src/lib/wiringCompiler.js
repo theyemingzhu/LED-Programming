@@ -134,15 +134,20 @@ export function playbackSlotsInStripFrame(compiled, strips, hidden = {}) {
 // `groupings` (Layout's arrangements, lib/groupings.js) is carried on the
 // result untouched, so every install path that receives this compiled wiring
 // plays the same arrangement (lib/cardArrangement.js) without each caller
-// passing it separately. The wiring itself never depends on it.
+// passing it separately. The wiring itself never depends on it, except for the
+// count of card parts: without an arrangement every loose strip is a part of its
+// own and the count is held here; with one, its layers are the parts and it
+// counts them itself (arrangementCardZones), and a config over the card's limit
+// is refused when it is built (cardRuntimeContract). So a drawing of forty paths
+// in five layers is five parts, not forty.
 export function compileWiring(options = {}) {
-  const compiled = compileWiringCore(options);
+  const compiled = compileWiringCore({ ...options, countZones: !options?.groupings });
   return options?.groupings ? { ...compiled, groupings: options.groupings } : compiled;
 }
 
 // `sideReflections`: the card folds a strip with reflection points inside a
 // symmetry side (capability `sideReflections`), so such a strip may join a side.
-function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmetry = null, capabilities = CARD_HARDWARE_CAPABILITIES, sideReflections = false } = {}) {
+function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmetry = null, capabilities = CARD_HARDWARE_CAPABILITIES, sideReflections = false, countZones = true } = {}) {
   // A twin is a drawing of a strip wired in parallel: no LEDs, no run, no zone.
   const strips = physicalStrips(allStrips);
   const validation = validateWiring(wiring, strips, capabilities);
@@ -305,12 +310,12 @@ function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmet
     if (brokenSymmetry) break;
   }
   if (brokenSymmetry) {
-    const retry = compileWiringCore({ wiring, strips, groups, capabilities });
+    const retry = compileWiringCore({ wiring, strips, groups, capabilities, countZones });
     retry.warnings.push({ code: 'symmetry-ignored', message: brokenSymmetry });
     return retry;
   }
   if (symmetryRejection) warnings.push({ code: 'symmetry-ignored', message: symmetryRejection });
-  if (zones.length > capabilities.maxZones) errors.push({ code: 'zone-limit', message: `Compiled wiring uses ${zones.length} zones.` });
+  if (countZones && zones.length > capabilities.maxZones) errors.push({ code: 'zone-limit', message: `Compiled wiring uses ${zones.length} zones.` });
   for (const zone of zones) if (zone.ranges.length > capabilities.maxRangesPerZone) errors.push({ code: 'zone-range-limit', zoneId: zone.id, message: `Zone ${zone.id} has too many ranges.` });
   const kaleidoscope = compileCardKaleidoscopeMappings({ strips, pixels, zones });
   errors.push(...kaleidoscope.errors);

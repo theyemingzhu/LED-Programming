@@ -60,6 +60,7 @@ export function layoutMenus(c) {
       { id: 'file-open', label: 'Open…', run: () => c.openHome?.('files') },
       { sep: true },
       { id: 'file-import', label: 'Place artwork (SVG)…', run: c.importArtwork },
+      ...(c.makeShow ? [{ id: 'file-make-show', label: 'Make a show from this piece…', disabled: !c.strips?.length, run: c.makeShow }] : []),
       { sep: true },
       { id: 'file-install', label: 'Save to card…', disabled: !c.canInstall, run: c.install },
       { id: 'file-info', label: 'Installation info', attention: c.infoAttention, disabled: !c.canInfo, run: c.info },
