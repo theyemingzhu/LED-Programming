@@ -1,0 +1,1468 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+index 4711b39..0e85c7a 100644
+--- a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+@@ -1,6 +1,7 @@
+ #include "LightweaverPatterns.h"
+ #include "LightweaverColorJourney.h"
+ #include "LightweaverPatternBank.h"
++#include "LightweaverSignatureBank.h"
+ #include "LightweaverShapeMap.h"
+ #include "LightweaverShapePatterns.h"
+ #include "LightweaverSoundLevels.h"
+@@ -402,6 +403,17 @@ static void compositeRecipeLayer(CRGB& destination, CRGB source, float alpha,
+   destination = blend(destination, blended, amount);
+ }
+ 
++// Turns the hue of a finished picture; dark lights stay dark.
++static void shiftRenderedHue(CRGB* leds, uint16_t totalPixels, const PatternModifiers& mods) {
++  if (mods.hueShift == 0) return;
++  for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
++    if (!(leds[pixel].r || leds[pixel].g || leds[pixel].b)) continue;
++    LwExactHsv hsv = rgbToExactHsv(leds[pixel]);
++    hsv.hue = shiftHue(hsv.hue, mods.hueShift);
++    leds[pixel] = exactHsvToRgb(hsv);
++  }
++}
++
+ // Shape patterns: each light's colour depends on where it sits in the piece
+ // (the position table, logical order, indexed by globalStart + pixel), not on
+ // its place along a strip. The pattern clock is the same per-zone clock every
+@@ -461,14 +473,7 @@ static bool renderShapeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* led
+       leds[pixel] = color;
+     }
+   }
+-  if (mods.hueShift != 0) {
+-    for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
+-      if (!(leds[pixel].r || leds[pixel].g || leds[pixel].b)) continue;
+-      LwExactHsv hsv = rgbToExactHsv(leds[pixel]);
+-      hsv.hue = shiftHue(hsv.hue, mods.hueShift);
+-      leds[pixel] = exactHsvToRgb(hsv);
+-    }
+-  }
++  shiftRenderedHue(leds, totalPixels, mods);
+   applyGlobalColorModifiers(leds, totalPixels, now, mods);
+   return true;
+ }
+@@ -633,15 +638,21 @@ static bool isSupportedLegacyProceduralPattern(const String& patternId) {
+          patternId == "wave";
+ }
+ 
+-// Pattern bank 2 (LightweaverPatternBank.h): built-in ids of their own.
+-static_assert(LW_PATTERN_BANK_CAPABILITY == lightweaver::LW_PATTERN_BANK_VERSION,
+-              "the reported capability must be the bank the table was generated for");
++// Pattern banks 2 and 3 (LightweaverPatternBank.h) and 4, the signature
++// collection (LightweaverSignatureBank.h): built-in ids of their own.
++static_assert(LW_PATTERN_BANK_CAPABILITY == lightweaver::LW_SIGNATURE_BANK_VERSION &&
++              LW_PATTERN_BANK_CAPABILITY > lightweaver::LW_PATTERN_BANK_VERSION,
++              "the reported capability must be the newest bank the tables were generated for");
+ static inline int16_t bankPatternIndexOf(const String& patternId) {
+   return lightweaver::bankPatternIndex(patternId.c_str());
+ }
+ 
++static inline int16_t signaturePatternIndexOf(const String& patternId) {
++  return lightweaver::signaturePatternIndex(patternId.c_str());
++}
++
+ bool isPatternBankPattern(const String& patternId) {
+-  return bankPatternIndexOf(patternId) >= 0;
++  return bankPatternIndexOf(patternId) >= 0 || signaturePatternIndexOf(patternId) >= 0;
+ }
+ 
+ uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity) {
+@@ -652,6 +663,12 @@ uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capac
+     for (; count < pattern.paletteCount && count < capacity; ++count) memcpy(rgb[count], pattern.palette[count], 3);
+     return count;
+   }
++  const int16_t signature = signaturePatternIndexOf(patternId);
++  if (signature >= 0) {
++    const lightweaver::SignaturePattern& pattern = lightweaver::kSignaturePatterns[signature];
++    for (; count < pattern.paletteCount && count < capacity; ++count) memcpy(rgb[count], pattern.palette[count], 3);
++    return count;
++  }
+   const lightweaver::NativeRecipe* recipe = lightweaver::findNativeRecipe(patternId.c_str());
+   if (!recipe) return 0;
+   for (; count < recipe->paletteCount && count < capacity; ++count) {
+@@ -685,6 +702,44 @@ static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
+   return true;
+ }
+ 
++// One signature pattern over a slice. Each light is drawn from where it sits
++// in the piece (the position table, as in renderShapeRecipe). Without a ready
++// table every light uses its place along the run, and a light the artwork does
++// not hold stays dark.
++static bool renderSignaturePattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
++                                   uint32_t now, const PatternModifiers& mods,
++                                   const PatternCoordinateContext* context) {
++  static lightweaver::SignatureFrame frame;
++  const uint16_t globalStart = context ? context->globalStart : 0;
++  uint16_t mapCount = 0;
++  const lightweaver::ShapePixel* map = lightweaver::shapeMapPixels(mapCount);
++  if (map && static_cast<uint32_t>(globalStart) + totalPixels > mapCount) map = nullptr;
++  const lightweaver::ShapeMapState& state = lightweaver::shapeMapState();
++  const uint32_t startedUs = micros();
++  lightweaver::signaturePrepare(pattern, patternClock(now, mods), map ? state.spanX : 1.0f,
++                                map ? state.spanY : 1.0f, map != nullptr, frame);
++  for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
++    lightweaver::SignatureLight light{-1.0f, -1.0f, patternUnitCoordinate(pixel, totalPixels, context),
++                                      patternSpatialIndex(pixel, context)};
++    if (map) {
++      const lightweaver::ShapePixel& position = map[globalStart + pixel];
++      if (!lightweaver::shapePixelActive(position)) {
++        leds[pixel] = CRGB::Black;
++        continue;
++      }
++      light.x = position.x;
++      light.y = position.y;
++    }
++    const lightweaver::BankRgb rgb = lightweaver::signaturePixel(
++        pattern, frame, light, mods.bankPalette, mods.bankPaletteCount);
++    leds[pixel] = CRGB(rgb.r, rgb.g, rgb.b);
++  }
++  lightweaver::shapeRenderStatsRecord(micros() - startedUs);
++  shiftRenderedHue(leds, totalPixels, mods);
++  applyGlobalColorModifiers(leds, totalPixels, now, mods);
++  return true;
++}
++
+ bool isSupportedProceduralPattern(const String& patternId) {
+   return isSupportedLegacyProceduralPattern(patternId) ||
+          isPatternBankPattern(patternId) ||
+@@ -726,6 +781,10 @@ bool renderProceduralPattern(const String& preset, CRGB* leds, uint16_t totalPix
+     if (bankPattern >= 0) {
+       return renderBankPattern(static_cast<uint8_t>(bankPattern), leds, totalPixels, now, mods, context);
+     }
++    const int16_t signaturePattern = signaturePatternIndexOf(preset);
++    if (signaturePattern >= 0) {
++      return renderSignaturePattern(static_cast<uint8_t>(signaturePattern), leds, totalPixels, now, mods, context);
++    }
+     const lightweaver::NativeRecipe* recipe = lightweaver::findNativeRecipe(preset.c_str());
+     return recipe ? renderNativeRecipe(*recipe, leds, totalPixels, now, mods, context) : false;
+   }
+diff --git a/firmware/lightweaver-controller/src/LightweaverShapeMap.h b/firmware/lightweaver-controller/src/LightweaverShapeMap.h
+index 9bfa7de..86f184e 100644
+--- a/firmware/lightweaver-controller/src/LightweaverShapeMap.h
++++ b/firmware/lightweaver-controller/src/LightweaverShapeMap.h
+@@ -122,6 +122,9 @@ struct ShapeMapState {
+   uint16_t count = 0;
+   char sha[65] = {};
+   uint32_t layoutKey = 0;
++  // How much of the 0..1 box the artwork fills (its longer side is 1).
++  float spanX = 1.0f;
++  float spanY = 1.0f;
+   // Set when the config changed or a table file was just committed; the loader
+   // service clears it after one attempt.
+   bool needsLoad = false;
+@@ -143,6 +146,14 @@ inline void shapeMapSwap(ShapePixel* pixels, uint16_t count, const char* sha, ui
+   state.layoutKey = layoutKey;
+   std::memset(state.sha, 0, sizeof(state.sha));
+   if (pixels && sha) std::strncpy(state.sha, sha, 64);
++  float right = -1.0f, bottom = -1.0f;
++  for (uint16_t index = 0; index < state.count; index++) {
++    if (!shapePixelActive(pixels[index])) continue;
++    if (pixels[index].x > right) right = pixels[index].x;
++    if (pixels[index].y > bottom) bottom = pixels[index].y;
++  }
++  state.spanX = right < 0.0f ? 1.0f : right;
++  state.spanY = bottom < 0.0f ? 1.0f : bottom;
+   std::free(old);
+ }
+ 
+diff --git a/firmware/lightweaver-controller/src/LightweaverSignatureBank.h b/firmware/lightweaver-controller/src/LightweaverSignatureBank.h
+new file mode 100644
+index 0000000..e37ae66
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverSignatureBank.h
+@@ -0,0 +1,554 @@
++#pragma once
++
++// Pattern bank 4: the signature collection, looks made for light behind carved
++// wood (Heartwood, Slow fireworks, Honeycomb...). Each is DATA in
++// LightweaverSignatureBankTable.h (generated from Studio's
++// lightweaver/src/lib/signaturePatterns.js): a palette and up to four layers.
++//
++// What is new against LightweaverPatternBank.h: a light is found by where it
++// SITS in the piece, read from the position table (LightweaverShapeMap.h), so
++// rings are rings and fire rises. A card without the table passes x = -1 and
++// the light's place along its run stands in.
++//
++// Pure and Arduino-free. Time enters once per frame in double
++// (signaturePrepare); every per-light step is float. Studio runs the same maths
++// (lib/signatureEngine.js, which also explains the layer kinds and the piece's
++// proportions); tests/signature-bank-parity.mjs compares the two.
++// Capability: patternBank = LW_SIGNATURE_BANK_VERSION.
++
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++
++#include "LightweaverPatternBank.h"
++
++namespace lightweaver {
++
++constexpr uint8_t kSignatureMaxLayers = 4;
++constexpr uint8_t kSignatureMaxPalette = 6;
++constexpr uint8_t kSignatureMaxBursts = 5;
++constexpr uint8_t kSignatureMaxMotes = 12;
++constexpr uint8_t kSignatureTwinkleGroups = 8;
++constexpr float kSignatureTurn = 6.283185307f;
++
++enum : uint8_t { kSigCloud, kSigBand, kSigFacet, kSigHex, kSigTwinkle, kSigBurst, kSigMotes, kSigFill };
++enum : uint8_t { kSigOver, kSigAdd, kSigMax, kSigMul };
++enum : uint8_t { kSigLine, kSigX, kSigY, kSigRadius, kSigAngle };
++enum : uint16_t {
++  kSigWrap = 1, kSigOct2 = 2, kSigSquare = 4, kSigInvert = 8, kSigRidge = 16,
++  kSigHold = 32, kSigMeander = 64, kSigRare = 128, kSigSwing = 256, kSigOwn = 512,
++};
++
++struct SignatureLayer {
++  uint8_t kind, blend;
++  uint16_t flags;
++  uint8_t axis, fold, mAxis, cAxis;
++  uint16_t seed;
++  float cx, cy, tilt, turn, scale, stretch, dx, dy, evolve, warp, aux, vary;
++  float lo, hi, gain, floor, breathDepth, breathPeriod, sway, swayPeriod;
++  float mLo, mHi, c0, cSpan, cDrift, cPeriod, cAlong;
++};
++
++struct SignaturePattern {
++  const char* id;
++  uint8_t paletteCount, layerCount;
++  uint8_t palette[kSignatureMaxPalette][3];
++  SignatureLayer layers[kSignatureMaxLayers];
++};
++
++#include "LightweaverSignatureBankTable.h"
++
++// One light. x and y share one scale (the piece's longer side is 0 to 1);
++// x below 0 means its place is not known. `along` is its place along the run,
++// `index` its number in it.
++struct SignatureLight { float x, y, along; uint32_t index; };
++
++// A moment of a noise field: whole cells and the fraction left over.
++struct SignatureSplit { int32_t i; float f; };
++
++struct SignatureBurstFrame {
++  bool live;
++  float x, y, big, left, open, spin, colour, ring, width, gain;
++};
++struct SignatureMoteFrame {
++  bool live;
++  float x, y, life, id, size;
++};
++
++struct SignatureLayerFrame {
++  float breath, push, pal;
++  bool turned;
++  float turnBy, turnCos, turnSin;
++  float centreX, centreY;
++  SignatureSplit X, Y, Z, X2, Y2, Z2, W, W2;
++  int32_t twinkleK[kSignatureTwinkleGroups];
++  float twinkleF[kSignatureTwinkleGroups];
++  uint8_t count;
++  union {
++    SignatureBurstFrame bursts[kSignatureMaxBursts];
++    SignatureMoteFrame motes[kSignatureMaxMotes];
++  };
++};
++
++struct SignatureFrame {
++  float spanX, spanY, offsetX, offsetY;
++  bool thinX, thinY;
++  SignatureLayerFrame layers[kSignatureMaxLayers];
++};
++
++inline uint32_t signatureHash(int32_t a, int32_t b, int32_t c, int32_t s) {
++  return bankLowbias32((static_cast<uint32_t>(a) * 0x9E3779B1U) ^ (static_cast<uint32_t>(b) * 0x85EBCA77U) ^
++                       (static_cast<uint32_t>(c) * 0xC2B2AE35U) ^ (static_cast<uint32_t>(s) * 0x27D4EB2FU));
++}
++inline float signatureUnit(int32_t a, int32_t b, int32_t c, int32_t s) { return bankUnit(signatureHash(a, b, c, s)); }
++// Multiplied by a long time, so it keeps every bit.
++inline double signatureUnitD(int32_t a, int32_t b, int32_t c, int32_t s) {
++  return static_cast<double>(signatureHash(a, b, c, s)) * 2.3283064365386963e-10;
++}
++inline float signatureTimeNoise(double v, int32_t s) {
++  int32_t i; float f;
++  bankSplit(v, i, f);
++  const float a = signatureUnit(i, 0, 0, s);
++  return a + (signatureUnit(i + 1, 0, 0, s) - a) * bankFade(f);
++}
++inline SignatureSplit signatureSplit(double v) {
++  SignatureSplit out;
++  bankSplit(v, out.i, out.f);
++  return out;
++}
++inline int32_t signatureAdd(int32_t a, int32_t b) {
++  return static_cast<int32_t>(static_cast<uint32_t>(a) + static_cast<uint32_t>(b));
++}
++// Noise at (ax, ay) over a field moved by X, Y and changed by Z.
++inline float signatureNoise(float ax, float ay, const SignatureSplit& X, const SignatureSplit& Y,
++                            const SignatureSplit& Z, int32_t s) {
++  const float fx = ax + X.f, fy = ay + Y.f, fz = bankFade(Z.f);
++  const float gx = std::floor(fx), gy = std::floor(fy);
++  const float sx = bankFade(fx - gx), sy = bankFade(fy - gy);
++  const uint32_t i0 = static_cast<uint32_t>(signatureAdd(static_cast<int32_t>(gx), X.i)) * 0x9E3779B1U;
++  const uint32_t j0 = static_cast<uint32_t>(signatureAdd(static_cast<int32_t>(gy), Y.i)) * 0x85EBCA77U;
++  const uint32_t k0 = static_cast<uint32_t>(Z.i) * 0xC2B2AE35U;
++  const uint32_t salt = static_cast<uint32_t>(s) * 0x27D4EB2FU;
++  const uint32_t i1 = i0 + 0x9E3779B1U, j1 = j0 + 0x85EBCA77U;
++  float plane[2];
++  for (uint8_t z = 0; z < 2; z++) {
++    const uint32_t kz = (z ? k0 + 0xC2B2AE35U : k0) ^ salt;
++    const float a = bankUnit(bankLowbias32(i0 ^ j0 ^ kz)), b = bankUnit(bankLowbias32(i1 ^ j0 ^ kz));
++    const float c = bankUnit(bankLowbias32(i0 ^ j1 ^ kz)), d = bankUnit(bankLowbias32(i1 ^ j1 ^ kz));
++    const float p = a + (b - a) * sx, q = c + (d - c) * sx;
++    plane[z] = p + (q - p) * sy;
++  }
++  return plane[0] + (plane[1] - plane[0]) * fz;
++}
++
++inline const char* signaturePatternId(uint8_t pattern) {
++  return pattern < kSignaturePatternCount ? kSignaturePatterns[pattern].id : "";
++}
++// -1 when `id` is not a signature pattern.
++inline int16_t signaturePatternIndex(const char* id) {
++  if (!id || !id[0]) return -1;
++  for (uint8_t i = 0; i < kSignaturePatternCount; i++) {
++    if (std::strcmp(kSignaturePatterns[i].id, id) == 0) return i;
++  }
++  return -1;
++}
++
++inline void signaturePrepareBursts(const SignatureLayer& L, double T, SignatureLayerFrame& f,
++                                   float spanX, float spanY) {
++  const int32_t seed = L.seed;
++  const int count = static_cast<int>(L.scale);
++  f.count = static_cast<uint8_t>(count > kSignatureMaxBursts ? kSignatureMaxBursts : count);
++  for (uint8_t j = 0; j < f.count; j++) {
++    SignatureBurstFrame& b = f.bursts[j];
++    const double K = T * static_cast<double>(L.evolve) * (0.8 + 0.4 * signatureUnitD(j, 0, 0, seed + 1)) +
++                     static_cast<double>(j) / f.count + signatureUnitD(j, 0, 0, seed + 2) * 0.3;
++    int32_t ki; float q;
++    bankSplit(K, ki, q);
++    b.live = !(signatureUnit(j, ki, 0, seed + 101) < L.vary);
++    if (!b.live) continue;
++    b.big = L.aux * (0.7f + 0.3f * signatureUnit(j, ki, 1, seed));
++    b.left = 1.0f - q;
++    b.x = 0.5f + L.dx * (signatureUnit(j, ki, 2, seed) - 0.5f) * spanX;
++    b.y = 0.5f + (L.cy - 0.5f + L.dy * (signatureUnit(j, ki, 3, seed) - 0.5f) + L.warp * q * q) * spanY;
++    b.spin = signatureUnit(j, ki, 4, seed);
++    b.colour = (L.flags & kSigOwn) ? signatureUnit(j, ki, 5, seed) : b.left;
++    if (L.fold == 0) {
++      b.width = b.big * (0.10f + 0.12f * q);
++      b.ring = b.big * q * 1.1f;
++      b.gain = b.left * bankSmooth(0.0f, 0.08f, q);
++    } else {
++      b.ring = b.big * (1.0f - b.left * b.left * b.left);
++      b.width = b.big * (0.16f + 0.34f * q);
++      b.gain = b.left * std::sqrt(b.left) * bankSmooth(0.0f, 0.07f, q);
++    }
++  }
++}
++
++inline void signaturePrepareMotes(const SignatureLayer& L, double T, float sway, SignatureLayerFrame& f,
++                                  float spanX, float spanY) {
++  const int32_t seed = L.seed;
++  const int count = static_cast<int>(L.scale);
++  f.count = static_cast<uint8_t>(count > kSignatureMaxMotes ? kSignatureMaxMotes : count);
++  for (uint8_t j = 0; j < f.count; j++) {
++    SignatureMoteFrame& m = f.motes[j];
++    float mx, my;
++    m.live = true;
++    double K = T * static_cast<double>(L.evolve) * (0.7 + 0.6 * signatureUnitD(j, 0, 0, seed + 1));
++    if (L.flags & kSigMeander) {
++      mx = 0.5f + L.dx * (signatureTimeNoise(K, seed + 400 + j * 7) - 0.5f) * 1.3f;
++      my = 0.5f + L.dy * (signatureTimeNoise(K * 0.83 + 9.0, seed + 401 + j * 7) - 0.5f) * 1.3f;
++      m.life = 1.0f - L.vary * signatureTimeNoise(K * 1.7 + 4.0, seed + 402 + j * 7);
++      m.id = signatureUnit(j, 0, 5, seed);
++    } else {
++      K += j * 0.618034;
++      int32_t ki; float q;
++      bankSplit(K, ki, q);
++      m.live = !(signatureUnit(j, ki, 0, seed + 101) < L.vary);
++      if (!m.live) continue;
++      const float side = (signatureUnit(j, ki, 1, seed) - 0.5f) * 1.05f;
++      const float go = 1.5f * (q - 0.5f);
++      const float across = side + sway * std::sin(kSignatureTurn * (q * 1.7f + signatureUnit(j, ki, 2, seed)));
++      const bool upright = std::fabs(L.dy) >= std::fabs(L.dx);
++      mx = 0.5f + L.dx * go + (upright ? across : 0.0f);
++      my = 0.5f + L.dy * go + (upright ? 0.0f : across);
++      m.life = bankSmooth(0.0f, 0.15f, q) * (1.0f - bankSmooth(0.8f, 1.0f, q));
++      m.id = signatureUnit(j, ki, 5, seed);
++    }
++    m.x = 0.5f + (mx - 0.5f) * spanX;
++    m.y = 0.5f + (my - 0.5f) * spanY;
++    m.size = L.aux * (0.7f + 0.6f * signatureUnit(j, 1, 6, seed));
++  }
++}
++
++// Everything that depends on time only, once per frame. `spanX`, `spanY`: how
++// much of the 0 to 1 box the piece fills (1, 1 without a position table).
++inline void signaturePrepare(uint8_t pattern, uint32_t clockMs, float spanX, float spanY, bool placed,
++                             SignatureFrame& frame) {
++  if (pattern >= kSignaturePatternCount) return;
++  const SignaturePattern& p = kSignaturePatterns[pattern];
++  const double T = static_cast<double>(clockMs) / 1000.0;
++  frame.spanX = spanX;
++  frame.spanY = spanY;
++  frame.offsetX = (1.0f - spanX) * 0.5f;
++  frame.offsetY = (1.0f - spanY) * 0.5f;
++  frame.thinX = !placed || spanX < 0.02f;
++  frame.thinY = !placed || spanY < 0.02f;
++  // Centres and travellers spread over the piece, and stay near a piece that
++  // is one line.
++  const float SX = !placed ? 1.0f : spanX > 0.3f ? spanX : 0.3f;
++  const float SY = placed && spanY > 0.3f ? spanY : 0.3f;
++  for (uint8_t k = 0; k < p.layerCount; k++) {
++    const SignatureLayer& L = p.layers[k];
++    SignatureLayerFrame& f = frame.layers[k];
++    const int32_t seed = L.seed;
++    const double evolve = static_cast<double>(L.evolve);
++    f.breath = 1.0f;
++    if (L.breathDepth > 0.0f) {
++      float n = signatureTimeNoise(T / static_cast<double>(L.breathPeriod), seed + 11);
++      if (L.flags & kSigRare) n = bankSmooth(0.55f, 0.85f, n);
++      f.breath = 1.0f - L.breathDepth + L.breathDepth * n;
++    }
++    const float sway = L.sway != 0.0f
++        ? L.sway * (signatureTimeNoise(T / static_cast<double>(L.swayPeriod), seed + 23) * 2.0f - 1.0f) : 0.0f;
++    f.pal = L.cDrift != 0.0f
++        ? L.cDrift * (signatureTimeNoise(T / static_cast<double>(L.cPeriod), seed + 37) * 2.0f - 1.0f) : 0.0f;
++    const float swing = (L.flags & kSigSwing) ? sway : 0.0f;
++    f.push = (L.flags & kSigSwing) ? 0.0f : sway;
++    f.turned = L.tilt != 0.0f || L.turn != 0.0f || swing != 0.0f;
++    if (f.turned) {
++      const double w = T * static_cast<double>(L.turn);
++      f.turnBy = static_cast<float>(w - std::floor(w)) + L.tilt + swing;
++      f.turnCos = std::cos(kSignatureTurn * f.turnBy);
++      f.turnSin = std::sin(kSignatureTurn * f.turnBy);
++    }
++    f.centreX = 0.5f + (L.cx - 0.5f) * SX;
++    f.centreY = 0.5f + (L.cy - 0.5f) * SY;
++    if (L.kind == kSigCloud) {
++      const double X = -static_cast<double>(L.dx) * T, Y = -static_cast<double>(L.dy) * T, Z = T * evolve;
++      f.X = signatureSplit(X); f.Y = signatureSplit(Y); f.Z = signatureSplit(Z);
++      f.X2 = signatureSplit(X * 2.0); f.Y2 = signatureSplit(Y * 2.0); f.Z2 = signatureSplit(Z * 1.6 + 17.0);
++      f.W = signatureSplit(T * evolve * 0.7);
++      f.W2 = signatureSplit(T * evolve * 0.7 + 31.0);
++    } else if (L.kind == kSigBand) {
++      f.X = signatureSplit(-static_cast<double>(L.dx) * T);
++      f.W = signatureSplit(T * evolve);
++    } else if (L.kind == kSigFacet || L.kind == kSigHex) {
++      f.Z = signatureSplit(T * evolve);
++    } else if (L.kind == kSigTwinkle) {
++      for (uint8_t g = 0; g < kSignatureTwinkleGroups; g++) {
++        bankSplit(T * ((0.75 + 0.5 * g / 7.0) / evolve) + g * 0.37, f.twinkleK[g], f.twinkleF[g]);
++      }
++    } else if (L.kind == kSigBurst) {
++      signaturePrepareBursts(L, T, f, SX, SY);
++    } else if (L.kind == kSigMotes) {
++      signaturePrepareMotes(L, T, sway, f, SX, SY);
++    }
++  }
++}
++
++inline float signaturePositive(float v) { return v > 0.0f ? v : 0.0f; }
++inline float signatureWrap(float v) { return v - std::floor(v); }
++
++// A cell's glow and colour, each easing from one choice to the next.
++inline float signatureCellGlow(const SignatureSplit& Z, int32_t ix, int32_t iy, int32_t seed, float& colour) {
++  const float z = Z.f + signatureUnit(ix, iy, 3, seed) * 8.0f;
++  const float whole = std::floor(z);
++  const int32_t zi = signatureAdd(Z.i, static_cast<int32_t>(whole));
++  const float zf = bankFade(z - whole);
++  const int32_t zn = signatureAdd(zi, 1);
++  const float g0 = signatureUnit(ix, iy, zi, seed + 5), c0 = signatureUnit(ix, iy, zi, seed + 6);
++  colour = c0 + (signatureUnit(ix, iy, zn, seed + 6) - c0) * zf;
++  return g0 + (signatureUnit(ix, iy, zn, seed + 5) - g0) * zf;
++}
++
++inline float signatureFacet(const SignatureLayer& L, const SignatureLayerFrame& f, float ax, float ay, float& c) {
++  const int32_t seed = L.seed;
++  const int32_t gx = static_cast<int32_t>(std::floor(ax)), gy = static_cast<int32_t>(std::floor(ay));
++  float f1 = 9.0f, f2 = 9.0f;
++  int32_t ix = 0, iy = 0;
++  for (int32_t j = -1; j <= 1; j++) for (int32_t i = -1; i <= 1; i++) {
++    const float ex = gx + i + 0.15f + 0.7f * signatureUnit(gx + i, gy + j, 1, seed) - ax;
++    const float ey = gy + j + 0.15f + 0.7f * signatureUnit(gx + i, gy + j, 2, seed) - ay;
++    const float dd = ex * ex + ey * ey;
++    if (dd < f1) { f2 = f1; f1 = dd; ix = gx + i; iy = gy + j; }
++    else if (dd < f2) f2 = dd;
++  }
++  const float edge = std::sqrt(f2) - std::sqrt(f1);
++  if (L.flags & kSigRidge) return 1.0f - bankSmooth(0.0f, L.aux, edge);
++  const float glow = signatureCellGlow(f.Z, ix, iy, seed, c);
++  return bankSmooth(0.0f, L.aux, edge) * (1.0f - L.vary + L.vary * glow);
++}
++
++inline float signatureHex(const SignatureLayer& L, const SignatureLayerFrame& f, float ax, float ay, float& c) {
++  constexpr float H = 1.7320508f;
++  float hx = signatureWrap(ax) - 0.5f, hy = (signatureWrap(ay / H) - 0.5f) * H;
++  const float kx = signatureWrap(ax - 0.5f) - 0.5f, ky = (signatureWrap((ay - H * 0.5f) / H) - 0.5f) * H;
++  if (kx * kx + ky * ky < hx * hx + hy * hy) { hx = kx; hy = ky; }
++  const int32_t ix = static_cast<int32_t>(std::floor((ax - hx) * 2.0f + 0.5f));
++  const int32_t iy = static_cast<int32_t>(std::floor((ay - hy) / (H * 0.5f) + 0.5f));
++  const float ux = std::fabs(hx), slant = ux * 0.5f + std::fabs(hy) * 0.8660254f;
++  const float e = signaturePositive(0.5f - (ux > slant ? ux : slant));
++  const float glow = signatureCellGlow(f.Z, ix, iy, L.seed, c);
++  const float inside = bankSmooth(0.0f, L.aux, e);
++  return ((L.flags & kSigRidge) ? 1.0f - inside : inside) * (1.0f - L.vary + L.vary * glow);
++}
++
++inline float signatureTwinkle(const SignatureLayer& L, const SignatureLayerFrame& f, int32_t pixel, float& c) {
++  const int32_t seed = L.seed;
++  int g = static_cast<int>(signatureUnit(pixel, 0, 0, seed + 1) * 8.0f);
++  if (g > 7) g = 7;
++  int32_t ki = f.twinkleK[g];
++  float ph = f.twinkleF[g] + signatureUnit(pixel, 0, 0, seed + 2);
++  if (ph >= 1.0f) { ph -= 1.0f; ki = signatureAdd(ki, 1); }
++  c = 0.0f;
++  if (!(signatureUnit(pixel, ki, 0, seed + 101) < L.aux)) return 0.0f;
++  const float top = 1.0f - L.vary * signatureUnit(pixel, ki, 0, seed + 202);
++  float v;
++  if (L.flags & kSigHold) {
++    v = bankSmooth(0.0f, 0.12f, ph) * (1.0f - bankSmooth(0.86f, 1.0f, ph)) * top;
++  } else {
++    const float q = (1.0f - ph) / 0.82f;
++    v = (ph < 0.18f ? bankSmooth(0.0f, 0.18f, ph) : q * q) * top;
++  }
++  c = signatureUnit(pixel, ki, 0, seed + 303);
++  if (!(L.flags & kSigOwn)) c = v * (0.8f + 0.2f * c);
++  return v;
++}
++
++inline float signatureBursts(const SignatureLayer& L, const SignatureLayerFrame& f, float X, float Y,
++                             bool placed, float along, float& c) {
++  float sum = 0.0f, colours = 0.0f;
++  for (uint8_t j = 0; j < f.count; j++) {
++    const SignatureBurstFrame& b = f.bursts[j];
++    if (!b.live) continue;
++    const float ox = X - b.x, oy = Y - b.y;
++    const float reach = b.ring + b.width;
++    const float d2 = ox * ox + oy * oy;
++    if (d2 >= reach * reach) continue;
++    const float d = std::sqrt(d2);
++    float w;
++    if (L.fold == 0) {
++      const float e1 = (d - b.ring) / b.width, e2 = (d - b.ring * 0.55f) / b.width;
++      w = signaturePositive(1.0f - e1 * e1) + 0.45f * signaturePositive(1.0f - e2 * e2);
++    } else {
++      const float sa = signatureWrap((placed ? std::atan2(oy, ox) / kSignatureTurn : along) * L.fold);
++      const float ray = 0.25f + 0.75f * bankSmooth(0.2f, 0.9f, 0.5f + 0.5f * std::cos(kSignatureTurn * (sa + b.spin)));
++      const float e1 = (d - b.ring) / b.width;
++      const float shell = d > b.ring ? signaturePositive(1.0f - e1 * e1) : 1.0f;
++      const float near = b.ring > 0.0f ? d / b.ring : 1.0f;
++      const float trail = d < b.ring ? 0.25f + 0.75f * near * near : 1.0f;
++      w = shell * trail * (ray + (1.0f - ray) * signaturePositive(1.0f - d / (b.big * 0.3f)));
++    }
++    w *= b.gain;
++    sum += w;
++    colours += w * b.colour;
++  }
++  c = sum > 0.0f ? colours / sum : 0.0f;
++  return sum < 1.0f ? sum : 1.0f;
++}
++
++inline float signatureMotes(const SignatureLayer& L, const SignatureLayerFrame& f, float X, float Y, float& c) {
++  float sum = 0.0f, ids = 0.0f;
++  for (uint8_t j = 0; j < f.count; j++) {
++    const SignatureMoteFrame& m = f.motes[j];
++    if (!m.live) continue;
++    const float ex = X - m.x, ey = Y - m.y;
++    float dd = ex * ex + ey * ey;
++    if (L.stretch != 1.0f) {
++      const float along = ex * L.dx + ey * L.dy;
++      if (along < 0.0f) dd -= along * along * (1.0f - 1.0f / (L.stretch * L.stretch));
++    }
++    const float q = 1.0f - dd / (m.size * m.size);
++    if (q <= 0.0f) continue;
++    const float w = q * q * m.life;
++    sum += w;
++    ids += w * m.id;
++  }
++  const float v = sum < 1.0f ? sum : 1.0f;
++  c = (L.flags & kSigOwn) ? (sum > 0.0f ? ids / sum : 0.0f) : v;
++  return v;
++}
++
++inline float signatureBand(const SignatureLayer& L, const SignatureLayerFrame& f, float s, float px, float py,
++                           float r, float& c) {
++  static const SignatureSplit kStill{0, 0.0f};
++  const int32_t seed = L.seed;
++  s = (s + f.push) * L.scale;
++  if (L.axis == kSigAngle && L.aux != 0.0f) s += L.aux * r * 2.0f;
++  if (L.warp != 0.0f) s += L.warp * (signatureNoise(px * 3.0f, py * 3.0f, kStill, kStill, f.W, seed + 51) * 2.0f - 1.0f);
++  s += f.X.f;
++  const float whole = std::floor(s + 0.5f);
++  int32_t id = signatureAdd(static_cast<int32_t>(whole), f.X.i);
++  if (L.axis == kSigAngle) {
++    int32_t n = static_cast<int32_t>(std::floor(L.scale + 0.5f));
++    if (n < 1) n = 1;
++    id = ((id % n) + n) % n;
++  }
++  float v = 0.5f + 0.5f * std::cos(kSignatureTurn * (s - whole));
++  if (L.vary > 0.0f) v *= 1.0f - L.vary * signatureUnit(id, 0, 0, seed + 3);
++  if (L.flags & kSigOwn) c = signatureUnit(id, 1, 0, seed + 4);
++  return v;
++}
++
++inline float signatureCloud(const SignatureLayer& L, const SignatureLayerFrame& f, float qx, float qy) {
++  static const SignatureSplit kStill{0, 0.0f};
++  const int32_t seed = L.seed;
++  float ax = (qx + f.push) * L.scale, ay = qy * L.scale * L.stretch;
++  if (L.warp != 0.0f) {
++    const float wx = ax * 0.6f, wy = ay * 0.6f;
++    ax += L.warp * (signatureNoise(wx, wy, kStill, kStill, f.W, seed + 51) * 2.0f - 1.0f);
++    ay += L.warp * (signatureNoise(wx, wy, kStill, kStill, f.W2, seed + 52) * 2.0f - 1.0f);
++  }
++  float v = signatureNoise(ax, ay, f.X, f.Y, f.Z, seed);
++  if (L.flags & kSigOct2) v = (v * 2.0f + signatureNoise(ax * 2.0f, ay * 2.0f, f.X2, f.Y2, f.Z2, seed + 1)) / 3.0f;
++  if (L.flags & kSigRidge) v = 1.0f - std::fabs(2.0f * v - 1.0f);
++  return v;
++}
++
++// One light. `palette` (with 2 to 6 stops) replaces the pattern's own colours,
++// as in bankPixel.
++inline BankRgb signaturePixel(uint8_t pattern, const SignatureFrame& frame, const SignatureLight& light,
++                              const uint8_t (*palette)[3] = nullptr, uint8_t paletteCount = 0) {
++  if (pattern >= kSignaturePatternCount) return BankRgb{0, 0, 0};
++  const SignaturePattern& p = kSignaturePatterns[pattern];
++  const bool recoloured = palette != nullptr && paletteCount >= 2;
++  const uint8_t (*colours)[3] = recoloured ? palette : p.palette;
++  const int count = recoloured ? paletteCount : p.paletteCount;
++  const bool placed = light.x >= 0.0f;
++  const float u0 = bankClamp(light.along, 0.0f, 1.0f);
++  const bool thinX = !placed || frame.thinX, thinY = !placed || frame.thinY;
++  const float X = !placed ? u0 : thinX ? 0.5f : light.x + frame.offsetX;
++  const float Y = thinY ? 0.5f : light.y + frame.offsetY;
++  const float U = thinX ? u0 : light.x / frame.spanX;
++  const float V = thinY ? 1.0f - u0 : light.y / frame.spanY;
++  float R = 0.0f, G = 0.0f, B = 0.0f;
++  for (uint8_t k = 0; k < p.layerCount; k++) {
++    const SignatureLayer& L = p.layers[k];
++    const SignatureLayerFrame& f = frame.layers[k];
++    const float px = X - f.centreX, py = Y - f.centreY;
++    float r = 0.0f, ang = 0.0f;
++    const bool wantsAngle = L.axis == kSigAngle || L.fold > 0 || L.mAxis == kSigAngle || L.cAxis == kSigAngle;
++    if (wantsAngle || L.axis == kSigRadius || L.mAxis == kSigRadius || L.cAxis == kSigRadius) r = std::sqrt(px * px + py * py);
++    if (wantsAngle) ang = signatureWrap(placed ? std::atan2(py, px) / kSignatureTurn : u0);
++    float qx = px, qy = py, qa = ang;
++    if (f.turned) {
++      if (L.fold > 0 || L.axis == kSigAngle) qa = signatureWrap(ang - f.turnBy);
++      if (L.fold == 0) {
++        qx = px * f.turnCos + py * f.turnSin;
++        qy = py * f.turnCos - px * f.turnSin;
++      }
++    }
++    // Bursts read `fold` as their number of rays and never use qx, qy.
++    if (L.fold > 0 && L.kind != kSigBurst) {
++      float w = signatureWrap(qa * L.fold);
++      w = (w < 1.0f - w ? w : 1.0f - w) / L.fold;
++      qx = r * std::cos(kSignatureTurn * w);
++      qy = r * std::sin(kSignatureTurn * w);
++    }
++    const auto axisValue = [&](uint8_t axis) {
++      return axis == kSigLine ? u0 : axis == kSigX ? U : axis == kSigY ? V : axis == kSigRadius ? r * 2.0f : ang;
++    };
++    float v = 0.0f, c = -1.0f;
++    switch (L.kind) {
++      case kSigCloud: v = signatureCloud(L, f, qx, qy); break;
++      case kSigBand: {
++        const float s = L.axis == kSigLine ? u0 : L.axis == kSigX ? qx + 0.5f
++                      : L.axis == kSigY ? (thinY ? V : qy + 0.5f) : L.axis == kSigRadius ? r * 2.0f : qa;
++        v = signatureBand(L, f, s, px, py, r, c);
++        break;
++      }
++      case kSigFacet: v = signatureFacet(L, f, (qx + f.push) * L.scale, qy * L.scale * L.stretch, c); break;
++      case kSigHex: v = signatureHex(L, f, (qx + f.push) * L.scale, qy * L.scale, c); break;
++      case kSigTwinkle: v = signatureTwinkle(L, f, static_cast<int32_t>(light.index), c); break;
++      case kSigBurst: v = signatureBursts(L, f, X, Y, placed, u0, c); break;
++      case kSigMotes: v = signatureMotes(L, f, X, Y, c); break;
++      default: v = bankClamp((L.axis == kSigAngle ? qa : axisValue(L.axis)) * L.scale + f.push, 0.0f, 1.0f); break;
++    }
++    float s = L.hi > L.lo ? bankSmooth(L.lo, L.hi, v) : v;
++    if (L.flags & kSigSquare) s *= s;
++    if (L.flags & kSigInvert) s = 1.0f - s;
++    float a = L.gain * f.breath * (L.floor + (1.0f - L.floor) * s);
++    if (L.mLo != L.mHi) a *= bankSmooth(L.mLo, L.mHi, axisValue(L.mAxis));
++    a = bankClamp(a, 0.0f, 1.0f);
++    if (a <= 0.0f) continue;
++    const float position = L.c0 + L.cSpan * (c < 0.0f ? ((L.flags & kSigInvert) ? 1.0f - v : v) : c) + f.pal +
++                           (L.cAlong != 0.0f ? L.cAlong * axisValue(L.cAxis) : 0.0f);
++    int lo, hi; float fr;
++    if (L.flags & kSigWrap) {
++      const float q = signatureWrap(position) * count;
++      const float whole = std::floor(q);
++      fr = q - whole; lo = static_cast<int>(whole) % count; hi = (lo + 1) % count;
++    } else {
++      const float q = bankClamp(position, 0.0f, 1.0f) * (count - 1);
++      const float whole = std::floor(q);
++      lo = static_cast<int>(whole); if (lo > count - 1) lo = count - 1;
++      fr = q - whole; hi = lo + 1 > count - 1 ? count - 1 : lo + 1;
++    }
++    const float cr = colours[lo][0] + (colours[hi][0] - colours[lo][0]) * fr;
++    const float cg = colours[lo][1] + (colours[hi][1] - colours[lo][1]) * fr;
++    const float cb = colours[lo][2] + (colours[hi][2] - colours[lo][2]) * fr;
++    if (L.blend == kSigOver) {
++      R += (cr - R) * a; G += (cg - G) * a; B += (cb - B) * a;
++    } else if (L.blend == kSigAdd) {
++      R += cr * a; G += cg * a; B += cb * a;
++    } else if (L.blend == kSigMax) {
++      if (cr * a > R) R = cr * a;
++      if (cg * a > G) G = cg * a;
++      if (cb * a > B) B = cb * a;
++    } else {
++      R *= 1.0f - a + cr * 0.003921569f * a;
++      G *= 1.0f - a + cg * 0.003921569f * a;
++      B *= 1.0f - a + cb * 0.003921569f * a;
++    }
++  }
++  float top = R > G ? R : G;
++  if (B > top) top = B;
++  if (top > 255.0f) { const float q = 255.0f / top; R *= q; G *= q; B *= q; }
++  const auto byte = [](float value) -> uint8_t {
++    const float rounded = std::floor(value + 0.5f);
++    return static_cast<uint8_t>(rounded < 0.0f ? 0.0f : rounded > 255.0f ? 255.0f : rounded);
++  };
++  return BankRgb{byte(R), byte(G), byte(B)};
++}
++
++}  // namespace lightweaver
+diff --git a/firmware/lightweaver-controller/src/LightweaverSignatureBankTable.h b/firmware/lightweaver-controller/src/LightweaverSignatureBankTable.h
+new file mode 100644
+index 0000000..e21f9fb
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverSignatureBankTable.h
+@@ -0,0 +1,307 @@
++// GENERATED by lightweaver/scripts/generate-signature-bank-table.mjs from
++// lightweaver/src/lib/signaturePatterns.js. Do not edit; edit that file and run
++// the script. tests/signature-bank-parity.mjs fails when this file is stale.
++#pragma once
++
++// Layer numbers, in order: kind, blend, flags, axis, fold, mAxis, cAxis, seed, cx, cy, tilt, turn, scale, stretch, dx, dy, evolve, warp, aux, vary, lo, hi, gain, floor, breathDepth, breathPeriod, sway, swayPeriod, mLo, mHi, c0, cSpan, cDrift, cPeriod, cAlong.
++constexpr uint8_t LW_SIGNATURE_BANK_VERSION = 4;
++constexpr uint8_t kSignaturePatternCount = 43;
++static const SignaturePattern kSignaturePatterns[kSignaturePatternCount] = {
++  {"heartwood", 5, 3,
++    {{18,4,0}, {74,22,2}, {168,74,8}, {240,148,28}, {255,195,90}},
++    {
++      {1, 0, 0, 3, 0, 0, 3, 48, 0.3799999952316284f, 0.4399999976158142f, 0.0f, 0.0f, 2.9000000953674316f, 1.0f, 0.03500000014901161f, 0.0f, 0.014999999664723873f, 0.4000000059604645f, 0.0f, 0.44999998807907104f, 0.0f, 0.0f, 1.0f, 0.20000000298023224f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.8500000238418579f, 0.0f, 120.0f, -0.11999999731779099f},
++      {0, 3, 0, 0, 0, 0, 0, 89, 0.5f, 0.5f, 0.0f, 0.0f, 2.200000047683716f, 1.0f, 0.0f, 0.0f, 0.029999999329447746f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.550000011920929f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {7, 1, 12, 3, 0, 0, 0, 130, 0.3799999952316284f, 0.4399999976158142f, 0.0f, 0.0f, 2.5999999046325684f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.4000000059604645f, 9.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.800000011920929f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"raking-light", 5, 3,
++    {{26,6,2}, {90,26,6}, {194,86,14}, {255,162,44}, {255,206,120}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 171, 0.5f, 0.5f, 0.0f, 0.0f, 1.600000023841858f, 5.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.5f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {1, 1, 256, 1, 0, 0, 0, 212, 0.5f, 0.5f, 0.07999999821186066f, 0.0f, 0.949999988079071f, 1.0f, 0.01600000075995922f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 0.800000011920929f, 0.0f, 0.0f, 20.0f, 0.09000000357627869f, 50.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.41999998688697815f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 253, 0.5f, 0.5f, 0.0f, 0.0f, 3.0f, 7.0f, 0.0f, 0.0f, 0.014999999664723873f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.44999998807907104f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"shadow-play", 4, 3,
++    {{42,10,0}, {138,47,4}, {232,128,26}, {255,176,70}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 294, 0.5f, 0.5f, 0.0f, 0.0f, 0.800000011920929f, 1.0f, 0.0f, 0.0f, 0.3499999940395355f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.949999988079071f, 1.0f, 0.2199999988079071f, 1.600000023841858f, 0.0f, 40.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++      {6, 3, 512, 0, 0, 0, 0, 335, 0.5f, 0.5f, 0.0f, 0.0f, 3.0f, 1.0f, 1.0f, 0.0f, 0.03500000014901161f, 0.0f, 0.41999998688697815f, 0.15000000596046448f, 0.0f, 0.0f, 0.9700000286102295f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {6, 3, 512, 0, 0, 0, 0, 376, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, -1.0f, 0.0f, 0.026000000536441803f, 0.0f, 0.30000001192092896f, 0.3499999940395355f, 0.0f, 0.0f, 0.8999999761581421f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"lacquer", 5, 3,
++    {{18,0,2}, {78,2,8}, {168,10,16}, {232,52,26}, {255,176,112}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 417, 0.5f, 0.5f, 0.0f, 0.0f, 1.5f, 1.0f, 0.0f, 0.0f, 0.02500000037252903f, 0.6000000238418579f, 0.0f, 0.0f, 0.20000000298023224f, 0.8500000238418579f, 0.8999999761581421f, 0.3499999940395355f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.41999998688697815f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 576, 0, 0, 0, 0, 458, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.05000000074505806f, 0.0f, 0.25999999046325684f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.800000011920929f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {1, 1, 260, 1, 0, 0, 0, 499, 0.5f, 0.5f, 0.11999999731779099f, 0.0f, 1.399999976158142f, 1.0f, 0.019999999552965164f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8500000238418579f, 1.0f, 0.2199999988079071f, 0.0f, 0.0f, 20.0f, 0.10000000149011612f, 45.0f, 0.0f, 0.0f, 0.8500000238418579f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"kintsugi", 5, 3,
++    {{5,3,10}, {26,13,28}, {122,58,8}, {240,160,36}, {255,220,146}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 540, 0.5f, 0.5f, 0.0f, 0.0f, 1.600000023841858f, 1.0f, 0.0f, 0.0f, 0.014999999664723873f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8999999761581421f, 0.5f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.44999998807907104f, 0.0f, 120.0f, 0.0f},
++      {2, 1, 16, 0, 0, 0, 0, 581, 0.5f, 0.5f, 0.0f, 0.0f, 3.200000047683716f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.44999998807907104f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 622, 0.5f, 0.5f, 0.0f, 0.0f, 1.7999999523162842f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.6800000071525574f, 0.8199999928474426f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"mother-of-pearl", 6, 2,
++    {{232,160,138}, {255,217,168}, {143,208,176}, {111,168,200}, {200,144,192}, {255,200,176}},
++    {
++      {2, 0, 1, 0, 0, 0, 4, 663, 0.5f, 0.5f, 0.0f, 0.0f, 5.5f, 1.0f, 0.0f, 0.0f, 0.04500000178813934f, 0.0f, 0.1599999964237213f, 0.6499999761581421f, 0.0f, 0.0f, 0.800000011920929f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.30000001192092896f, 70.0f, 1.0f},
++      {0, 3, 0, 0, 0, 0, 0, 704, 0.5f, 0.5f, 0.0f, 0.0f, 3.0f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 1.0f, 0.0f, 0.0f, 0.25f, 0.6499999761581421f, 0.5f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"woodfire", 5, 3,
++    {{8,0,0}, {78,8,0}, {192,52,0}, {255,132,18}, {255,198,78}},
++    {
++      {0, 0, 2, 0, 0, 2, 2, 745, 0.5f, 0.5f, 0.0f, 0.0f, 3.4000000953674316f, 0.6000000238418579f, 0.0f, -0.550000011920929f, 0.2199999988079071f, 0.5f, 0.0f, 0.0f, 0.23999999463558197f, 0.7200000286102295f, 1.25f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.949999988079071f, 0.0f, 0.8500000238418579f, 0.0f, 120.0f, 0.15000000596046448f},
++      {0, 1, 0, 0, 0, 2, 0, 786, 0.5f, 0.5f, 0.0f, 0.0f, 2.200000047683716f, 1.0f, 0.0f, -0.30000001192092896f, 0.30000001192092896f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.75f, 0.6000000238418579f, 0.20000000298023224f, 0.0f, 20.0f, 0.0f, 40.0f, 0.44999998807907104f, 1.0f, 0.5f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 0, 0, 0, 0, 0, 827, 0.5f, 0.5f, 0.0f, 0.0f, 7.0f, 1.0f, 0.0f, -1.0f, 0.07000000029802322f, 0.0f, 0.054999999701976776f, 0.3499999940395355f, 0.0f, 0.0f, 0.699999988079071f, 0.0f, 0.0f, 20.0f, 0.05000000074505806f, 40.0f, 0.0f, 0.0f, 0.550000011920929f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"ember-bed", 5, 3,
++    {{8,0,0}, {58,5,0}, {168,32,0}, {255,106,8}, {255,178,58}},
++    {
++      {2, 0, 0, 0, 0, 0, 0, 868, 0.5f, 0.5f, 0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.0f, 0.5f, 0.800000011920929f, 0.0f, 0.0f, 0.4000000059604645f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.3499999940395355f, 0.0f, 120.0f, 0.0f},
++      {2, 1, 16, 0, 0, 0, 0, 0, 0.5f, 0.5f, 0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3400000035762787f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 2, 0, 0, 0, 0, 950, 0.5f, 0.5f, 0.0f, 0.0f, 2.200000047683716f, 1.0f, 0.03999999910593033f, 0.0f, 0.11999999731779099f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.6600000262260437f, 0.8500000238418579f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"forge", 5, 3,
++    {{10,0,0}, {90,8,0}, {208,56,0}, {255,154,30}, {255,223,156}},
++    {
++      {7, 0, 8, 3, 0, 0, 0, 991, 0.5f, 0.5f, 0.0f, 0.0f, 1.0499999523162842f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.019999999552965164f, 0.30000001192092896f, 6.0f, 0.11999999731779099f, 5.0f, 0.0f, 0.0f, -0.07999999821186066f, 1.0f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 2, 0, 0, 0, 0, 1032, 0.5f, 0.5f, 0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.44999998807907104f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {5, 1, 0, 0, 17, 0, 0, 1073, 0.5f, 0.5f, 0.0f, 0.0f, 3.0f, 1.0f, 0.11999999731779099f, 0.11999999731779099f, 0.1599999964237213f, 0.05000000074505806f, 0.5f, 0.25f, 0.0f, 0.0f, 0.699999988079071f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.3499999940395355f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"burning-edge", 5, 3,
++    {{4,0,0}, {44,4,0}, {176,36,0}, {255,138,20}, {255,216,128}},
++    {
++      {0, 0, 2, 0, 0, 0, 0, 9001, 0.5f, 0.5f, 0.0f, 0.0f, 1.7000000476837158f, 1.0f, 0.0f, 0.0f, 0.04500000178813934f, 1.100000023841858f, 0.0f, 0.0f, 0.41999998688697815f, 0.75f, 0.699999988079071f, 0.11999999731779099f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.11999999731779099f, 0.41999998688697815f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 22, 0, 0, 0, 0, 9001, 0.5f, 0.5f, 0.0f, 0.0f, 1.7000000476837158f, 1.0f, 0.0f, 0.0f, 0.04500000178813934f, 1.100000023841858f, 0.0f, 0.0f, 0.8600000143051147f, 1.0f, 0.8500000238418579f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {4, 1, 0, 0, 0, 0, 0, 1196, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 2.4000000953674316f, 0.0f, 0.05000000074505806f, 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.5f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"sky-lanterns", 5, 3,
++    {{10,4,16}, {44,15,34}, {184,72,14}, {255,146,38}, {255,198,104}},
++    {
++      {7, 0, 0, 2, 0, 0, 0, 1237, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8999999761581421f, 0.30000001192092896f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.36000001430511475f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 0, 0, 0, 0, 0, 1278, 0.5f, 0.5f, 0.0f, 0.0f, 9.0f, 1.0f, 0.0f, -1.0f, 0.03999999910593033f, 0.0f, 0.08500000089406967f, 0.11999999731779099f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.05999999865889549f, 40.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.550000011920929f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 0, 0, 0, 0, 0, 1319, 0.5f, 0.5f, 0.0f, 0.0f, 8.0f, 1.0f, 0.0f, -1.0f, 0.024000000208616257f, 0.0f, 0.03999999910593033f, 0.20000000298023224f, 0.0f, 0.0f, 0.550000011920929f, 0.0f, 0.0f, 20.0f, 0.03999999910593033f, 40.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"slow-fireworks", 6, 3,
++    {{255,154,46}, {255,74,58}, {232,64,138}, {138,90,255}, {46,200,176}, {255,208,112}},
++    {
++      {5, 1, 512, 0, 14, 0, 0, 1360, 0.5f, 0.41999998688697815f, 0.0f, 0.0f, 4.0f, 1.0f, 0.699999988079071f, 0.44999998807907104f, 0.09000000357627869f, 0.10000000149011612f, 0.41999998688697815f, 0.10000000149011612f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 120.0f, 0.0f},
++      {5, 1, 0, 0, 9, 0, 0, 1401, 0.5f, 0.41999998688697815f, 0.0f, 0.0f, 3.0f, 1.0f, 0.8500000238418579f, 0.6000000238418579f, 0.07999999821186066f, 0.05999999865889549f, 0.1599999964237213f, 0.4000000059604645f, 0.0f, 0.0f, 0.6000000238418579f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {4, 1, 0, 0, 0, 0, 0, 1442, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 3.0f, 0.0f, 0.029999999329447746f, 0.5f, 0.0f, 0.0f, 0.3499999940395355f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"willow-gold", 5, 3,
++    {{12,3,0}, {90,28,0}, {200,100,8}, {255,174,54}, {255,223,154}},
++    {
++      {5, 1, 0, 0, 18, 0, 0, 1483, 0.5f, 0.30000001192092896f, 0.0f, 0.0f, 3.0f, 1.0f, 0.6000000238418579f, 0.20000000298023224f, 0.08500000089406967f, 0.41999998688697815f, 0.3799999952316284f, 0.05000000074505806f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.8999999761581421f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 0, 0, 0, 2, 0, 1524, 0.5f, 0.5f, 0.0f, 0.0f, 12.0f, 4.0f, 0.0f, 1.0f, 0.07000000029802322f, 0.0f, 0.03500000014901161f, 0.20000000298023224f, 0.0f, 0.0f, 0.550000011920929f, 0.0f, 0.0f, 20.0f, 0.029999999329447746f, 40.0f, 0.25f, 0.6000000238418579f, 0.25f, 0.5f, 0.0f, 120.0f, 0.0f},
++      {7, 1, 0, 2, 0, 0, 0, 1565, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.20000000298023224f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"warm-twinkles", 5, 2,
++    {{26,4,0}, {138,36,0}, {238,122,18}, {255,182,72}, {255,214,140}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 1606, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 0.0f, 0.029999999329447746f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.2199999988079071f, 0.4000000059604645f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++      {4, 1, 0, 0, 0, 0, 0, 1647, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 4.199999809265137f, 0.0f, 0.41999998688697815f, 0.6000000238418579f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.8999999761581421f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"champagne", 5, 3,
++    {{42,18,4}, {138,74,18}, {224,160,64}, {255,207,124}, {255,226,174}},
++    {
++      {7, 0, 0, 2, 0, 0, 0, 1688, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3199999928474426f, 0.4000000059604645f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.15000000596046448f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++      {4, 1, 0, 0, 0, 0, 0, 1729, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 3.0f, 0.0f, 0.6200000047683716f, 0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.25f, 0.75f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 2, 0, 0, 0, 1770, 0.5f, 0.5f, 0.0f, 0.0f, 1.600000023841858f, 1.0f, -0.07500000298023224f, 0.0f, 0.05999999865889549f, 0.3499999940395355f, 0.0f, 0.0f, 0.10000000149011612f, 0.949999988079071f, 0.8500000238418579f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"first-frost", 5, 3,
++    {{58,22,6}, {138,74,32}, {111,138,160}, {168,200,216}, {232,238,240}},
++    {
++      {7, 0, 8, 3, 0, 0, 0, 1811, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.11999999731779099f, 0.20000000298023224f, 15.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++      {2, 0, 0, 0, 0, 3, 0, 1852, 0.5f, 0.5f, 0.0f, 0.0f, 9.0f, 1.0f, 0.0f, 0.0f, 0.029999999329447746f, 0.0f, 0.5f, 0.699999988079071f, 0.0f, 0.0f, 0.8500000238418579f, 0.0f, 0.550000011920929f, 60.0f, 0.0f, 40.0f, 0.25f, 0.8500000238418579f, 0.5f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {4, 1, 0, 0, 0, 3, 0, 1893, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 3.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.0f, 0.0f, 0.800000011920929f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.30000001192092896f, 0.800000011920929f, 0.800000011920929f, 0.20000000298023224f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"windows-at-dusk", 5, 2,
++    {{10,10,30}, {36,26,58}, {138,60,18}, {255,154,48}, {255,207,128}},
++    {
++      {7, 0, 8, 2, 0, 0, 0, 1934, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.3499999940395355f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++      {4, 2, 544, 0, 0, 0, 0, 1975, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 24.0f, 0.0f, 0.23999999463558197f, 0.550000011920929f, 0.0f, 0.0f, 0.949999988079071f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"milky-way", 5, 4,
++    {{3,3,12}, {20,16,50}, {90,58,106}, {216,168,136}, {255,240,214}},
++    {
++      {7, 0, 0, 0, 0, 0, 0, 2016, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 1.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05999999865889549f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 2, 0, 0, 0, 0, 2057, 0.5f, 0.5f, 0.10000000149011612f, 0.0017000000225380063f, 3.4000000953674316f, 1.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.75f, 0.6000000238418579f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.44999998807907104f, 0.0f, 120.0f, 0.0f},
++      {4, 1, 0, 0, 0, 0, 0, 2098, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 5.0f, 0.0f, 0.44999998807907104f, 0.75f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 2, 0, 0, 0, 2139, 0.5f, 0.5f, 0.10000000149011612f, 0.0017000000225380063f, 1.0f, 1.0f, 0.0f, 0.0f, 0.009999999776482582f, 0.11999999731779099f, 0.0f, 0.0f, 0.0f, 0.8999999761581421f, 0.9200000166893005f, 0.05000000074505806f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"honeycomb", 5, 2,
++    {{24,6,0}, {106,42,2}, {216,120,10}, {255,174,38}, {255,214,118}},
++    {
++      {3, 0, 0, 0, 0, 0, 0, 2180, 0.5f, 0.5f, 0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 0.0f, 0.04500000178813934f, 0.0f, 0.18000000715255737f, 0.800000011920929f, 0.0f, 0.0f, 1.0f, 0.019999999552965164f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.11999999731779099f, 0.800000011920929f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 2221, 0.5f, 0.5f, 0.0f, 0.0f, 1.600000023841858f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.550000011920929f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"rose-window", 6, 3,
++    {{176,12,30}, {255,122,16}, {255,194,60}, {15,138,90}, {28,62,192}, {122,26,154}},
++    {
++      {2, 0, 1, 0, 12, 0, 3, 2262, 0.5f, 0.5f, 0.0f, 0.0f, 5.199999809265137f, 1.0f, 0.0f, 0.0f, 0.029999999329447746f, 0.0f, 0.20000000298023224f, 0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 1.7000000476837158f, 0.0f, 120.0f, 0.30000001192092896f},
++      {1, 3, 0, 4, 0, 0, 0, 2303, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.02199999988079071f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.7200000286102295f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {7, 1, 12, 3, 0, 0, 0, 2344, 0.5f, 0.5f, 0.0f, 0.0f, 4.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.0f, 0.4000000059604645f, 10.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.41999998688697815f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"sunburst", 5, 3,
++    {{22,4,0}, {106,28,0}, {220,100,8}, {255,156,38}, {255,214,140}},
++    {
++      {1, 0, 0, 4, 0, 3, 0, 2385, 0.5f, 0.5f, 0.0f, 0.004000000189989805f, 16.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.25f, 0.949999988079071f, 1.0f, 0.07999999821186066f, 0.0f, 20.0f, 0.0f, 40.0f, 1.149999976158142f, 0.20000000298023224f, 0.10000000149011612f, 0.699999988079071f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 3, 0, 0, 0, 2426, 0.5f, 0.5f, 0.0f, 0.0f, 1.100000023841858f, 1.0f, 0.04500000178813934f, 0.0f, 0.05000000074505806f, 0.25f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.20000000298023224f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {7, 1, 12, 3, 0, 0, 0, 2467, 0.5f, 0.5f, 0.0f, 0.0f, 2.200000047683716f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.949999988079071f, 0.0f, 0.3499999940395355f, 8.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.3499999940395355f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"sundial", 4, 3,
++    {{28,10,8}, {106,42,16}, {216,132,48}, {255,192,106}},
++    {
++      {7, 0, 8, 3, 0, 0, 0, 2508, 0.5f, 0.5f, 0.0f, 0.0f, 0.75f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8999999761581421f, 0.44999998807907104f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 4, 0, 3, 0, 2549, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0055599999614059925f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.9850000143051147f, 0.9399999976158142f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.03999999910593033f, 0.18000000715255737f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 2590, 0.5f, 0.5f, 0.0f, 0.0f, 2.4000000953674316f, 1.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.25f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"nautilus", 5, 3,
++    {{14,6,8}, {90,26,28}, {216,96,58}, {255,180,136}, {255,230,196}},
++    {
++      {1, 0, 0, 4, 0, 0, 3, 2631, 0.5f, 0.5f, 0.0f, 0.0f, 3.0f, 1.0f, -0.02500000037252903f, 0.0f, 0.0f, 0.0f, 2.5999999046325684f, 0.0f, 0.10000000149011612f, 1.0f, 0.949999988079071f, 0.03999999910593033f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 3, 0, 0, 0, 2672, 0.5f, 0.5f, 0.0f, 0.0f, 7.0f, 1.0f, -0.029999999329447746f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.3499999940395355f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {7, 1, 12, 3, 0, 0, 0, 2713, 0.5f, 0.5f, 0.0f, 0.0f, 2.4000000953674316f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.0f, 0.30000001192092896f, 12.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.800000011920929f, 0.20000000298023224f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"carousel", 5, 4,
++    {{26,4,0}, {122,28,4}, {240,120,24}, {255,176,64}, {255,216,144}},
++    {
++      {1, 0, 0, 4, 0, 3, 0, 2754, 0.5f, 0.5f, 0.0f, 0.0f, 12.0f, 1.0f, 0.3199999928474426f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.4000000059604645f, 1.0f, 1.0f, 0.03999999910593033f, 0.0f, 20.0f, 0.0f, 40.0f, 0.6200000047683716f, 0.6800000071525574f, 0.07999999821186066f, 0.8500000238418579f, 0.0f, 120.0f, 0.0f},
++      {1, 1, 0, 4, 0, 3, 0, 2795, 0.5f, 0.5f, 0.0f, 0.0f, 8.0f, 1.0f, -0.23999999463558197f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.4000000059604645f, 1.0f, 1.0f, 0.03999999910593033f, 0.0f, 20.0f, 0.0f, 40.0f, 0.6600000262260437f, 0.6000000238418579f, 0.0f, 0.6200000047683716f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 3, 0, 0, 0, 2836, 0.5f, 0.5f, 0.0f, 0.0f, 3.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3499999940395355f, 0.3499999940395355f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 2877, 0.5f, 0.5f, 0.0f, 0.0f, 1.5f, 1.0f, 0.0f, 0.0f, 0.05999999865889549f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.44999998807907104f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"marigold", 5, 3,
++    {{28,2,0}, {138,22,0}, {238,84,2}, {255,156,20}, {255,208,74}},
++    {
++      {1, 0, 0, 3, 0, 0, 3, 2918, 0.5f, 0.5f, 0.0f, 0.0f, 3.4000000953674316f, 1.0f, 0.035999998450279236f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.05000000074505806f, 0.949999988079071f, 1.0f, 0.019999999552965164f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.6000000238418579f, 0.0f, 120.0f, 0.2199999988079071f},
++      {1, 3, 0, 4, 0, 0, 0, 2959, 0.5f, 0.5f, 0.0f, 0.0f, 12.0f, 1.0f, 0.019999999552965164f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.800000011920929f, 0.800000011920929f, 0.11999999731779099f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {7, 1, 12, 3, 0, 0, 0, 3000, 0.5f, 0.5f, 0.0f, 0.0f, 3.200000047683716f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.0f, 0.25f, 14.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.75f, 0.20000000298023224f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"peacock", 5, 3,
++    {{2,16,16}, {4,64,60}, {12,138,114}, {200,122,28}, {255,207,106}},
++    {
++      {1, 0, 0, 3, 10, 0, 0, 3041, 0.5f, 0.5f, 0.0f, 0.0f, 2.5999999046325684f, 1.0f, 0.02800000086426735f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.11999999731779099f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.5f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 4, 0, 0, 0, 3082, 0.5f, 0.5f, 0.0f, 0.0f, 10.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.25f, 0.0f, 20.0f, 0.019999999552965164f, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {2, 1, 0, 0, 10, 0, 0, 3123, 0.5f, 0.5f, 0.0f, 0.0f, 4.599999904632568f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.0f, 0.699999988079071f, 0.8999999761581421f, 0.44999998807907104f, 0.8999999761581421f, 0.8999999761581421f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.75f, 0.25f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"temple-lattice", 5, 3,
++    {{12,6,8}, {58,20,32}, {176,74,26}, {255,166,58}, {255,224,160}},
++    {
++      {3, 0, 16, 0, 0, 0, 0, 3164, 0.5f, 0.5f, 0.0f, 0.0f, 8.0f, 1.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.0f, 0.20000000298023224f, 0.20000000298023224f, 0.0f, 0.0f, 0.44999998807907104f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++      {3, 1, 0, 0, 0, 0, 0, 3205, 0.5f, 0.5f, 0.0f, 0.0f, 8.0f, 1.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.0f, 0.41999998688697815f, 0.3499999940395355f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.5f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {6, 3, 584, 0, 0, 0, 0, 3246, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, 0.800000011920929f, 0.800000011920929f, 0.05000000074505806f, 0.0f, 0.6200000047683716f, 0.20000000298023224f, 0.0f, 0.0f, 0.800000011920929f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"pool-light", 5, 3,
++    {{0,22,28}, {0,74,86}, {12,152,160}, {127,224,200}, {255,240,192}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 3287, 0.5f, 0.5f, 0.0f, 0.0f, 1.5f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.550000011920929f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.44999998807907104f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 20, 0, 0, 0, 0, 3328, 0.5f, 0.5f, 0.0f, 0.0f, 3.5999999046325684f, 1.0f, 0.05000000074505806f, 0.0f, 0.1599999964237213f, 0.8999999761581421f, 0.0f, 0.0f, 0.7400000095367432f, 1.0f, 0.6200000047683716f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.41999998688697815f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 20, 0, 0, 0, 0, 3369, 0.5f, 0.5f, 0.0f, 0.0f, 2.700000047683716f, 1.0f, -0.03999999910593033f, 0.029999999329447746f, 0.12999999523162842f, 0.8999999761581421f, 0.0f, 0.0f, 0.7599999904632568f, 1.0f, 0.4000000059604645f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"singing-bowl", 5, 3,
++    {{14,6,2}, {74,30,6}, {184,106,24}, {248,180,72}, {255,228,168}},
++    {
++      {7, 0, 8, 3, 0, 0, 0, 3410, 0.5f, 0.5f, 0.0f, 0.0f, 0.800000011920929f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.30000001192092896f, 0.30000001192092896f, 14.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.30000001192092896f, 0.0f, 120.0f, 0.0f},
++      {5, 1, 0, 0, 0, 0, 0, 3451, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 0.0f, 0.07500000298023224f, 0.0f, 0.75f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.800000011920929f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 3, 0, 0, 0, 3492, 0.5f, 0.5f, 0.0f, 0.0f, 6.0f, 1.0f, 0.11999999731779099f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3499999940395355f, 0.4000000059604645f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"moon-path", 5, 3,
++    {{3,6,14}, {12,26,48}, {60,80,104}, {216,184,136}, {255,240,208}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 3533, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 5.0f, 0.0f, 0.07999999821186066f, 0.05000000074505806f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.4000000059604645f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 6, 0, 0, 0, 0, 3574, 0.5f, 0.5f, 0.0f, 0.0f, 3.200000047683716f, 5.0f, 0.0f, 0.18000000715255737f, 0.20000000298023224f, 0.0f, 0.0f, 0.0f, 0.30000001192092896f, 0.6800000071525574f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.550000011920929f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 1, 0, 0, 0, 3615, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.07999999821186066f, 0.07999999821186066f, 0.0f, 0.0f, 0.03999999910593033f, 0.5f, 0.9300000071525574f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"koi-pond", 5, 3,
++    {{2,18,12}, {6,56,42}, {224,58,8}, {255,138,42}, {255,224,184}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 3656, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.6000000238418579f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.4000000059604645f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.27000001072883606f, 0.0f, 120.0f, 0.0f},
++      {6, 0, 576, 0, 0, 0, 0, 3697, 0.5f, 0.5f, 0.0f, 0.0f, 6.0f, 1.0f, 1.0f, 1.0f, 0.054999999701976776f, 0.0f, 0.13500000536441803f, 0.30000001192092896f, 0.0f, 0.75f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.47999998927116394f, 0.5199999809265137f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 20, 0, 0, 0, 0, 3738, 0.5f, 0.5f, 0.0f, 0.0f, 3.0f, 1.0f, 0.0f, 0.0f, 0.11999999731779099f, 0.800000011920929f, 0.0f, 0.0f, 0.800000011920929f, 1.0f, 0.1599999964237213f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"shibori", 5, 3,
++    {{4,10,38}, {12,36,104}, {42,90,168}, {154,184,208}, {240,232,216}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 3779, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.800000011920929f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8500000238418579f, 0.4000000059604645f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {1, 1, 0, 3, 0, 3, 0, 3820, 0.2800000011920929f, 0.3400000035762787f, 0.0f, 0.0f, 3.200000047683716f, 1.0f, 0.029999999329447746f, 0.0f, 0.019999999552965164f, 0.3499999940395355f, 0.0f, 0.0f, 0.5f, 1.0f, 0.699999988079071f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.8500000238418579f, 0.10000000149011612f, 0.44999998807907104f, 0.5f, 0.0f, 120.0f, 0.0f},
++      {1, 2, 0, 3, 0, 3, 0, 3861, 0.699999988079071f, 0.6600000262260437f, 0.0f, 0.0f, 3.200000047683716f, 1.0f, 0.024000000208616257f, 0.0f, 0.019999999552965164f, 0.3499999940395355f, 0.0f, 0.0f, 0.5f, 1.0f, 0.8500000238418579f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.8999999761581421f, 0.10000000149011612f, 0.44999998807907104f, 0.5f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"jade", 5, 2,
++    {{3,20,10}, {12,74,40}, {47,154,88}, {168,208,138}, {255,216,122}},
++    {
++      {0, 0, 2, 0, 0, 0, 0, 3902, 0.5f, 0.5f, 0.0f, 0.0f, 1.600000023841858f, 1.0f, 0.0f, 0.0f, 0.02199999988079071f, 0.8999999761581421f, 0.0f, 0.0f, 0.15000000596046448f, 0.8500000238418579f, 0.8500000238418579f, 0.30000001192092896f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 20, 0, 0, 0, 0, 3943, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, 0.012000000104308128f, 0.0f, 0.019999999552965164f, 1.2999999523162842f, 0.0f, 0.0f, 0.8600000143051147f, 1.0f, 0.6000000238418579f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"tea-steeping", 5, 3,
++    {{58,36,8}, {168,100,26}, {232,138,28}, {200,66,12}, {122,22,4}},
++    {
++      {7, 0, 0, 3, 0, 0, 0, 3984, 0.5f, 0.5f, 0.0f, 0.0f, 0.8999999761581421f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.550000011920929f, 0.800000011920929f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.15000000596046448f, 0.0f, 120.0f, 0.0f},
++      {0, 0, 2, 0, 0, 3, 0, 4025, 0.5f, 0.5f, 0.0f, 0.006000000052154064f, 2.4000000953674316f, 1.0f, 0.0f, 0.0f, 0.029999999329447746f, 1.600000023841858f, 0.0f, 0.0f, 0.30000001192092896f, 0.6000000238418579f, 1.0f, 0.0f, 0.3499999940395355f, 75.0f, 0.0f, 40.0f, 1.2999999523162842f, 0.4000000059604645f, 0.3499999940395355f, 0.800000011920929f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 4066, 0.5f, 0.5f, 0.0f, 0.0f, 4.0f, 1.0f, 0.0f, -0.05000000074505806f, 0.05000000074505806f, 0.800000011920929f, 0.0f, 0.0f, 0.25f, 0.6499999761581421f, 0.699999988079071f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"canopy", 5, 3,
++    {{4,16,4}, {28,66,8}, {90,132,18}, {240,164,30}, {255,208,112}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 4107, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 0.0f, 0.03999999910593033f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.75f, 0.5f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.44999998807907104f, 0.0f, 120.0f, 0.0f},
++      {0, 0, 2, 0, 0, 0, 0, 4148, 0.5f, 0.5f, 0.0f, 0.0f, 6.0f, 1.0f, 0.05000000074505806f, 0.0f, 0.12999999523162842f, 0.0f, 0.0f, 0.0f, 0.5f, 0.7200000286102295f, 0.949999988079071f, 0.0f, 0.0f, 20.0f, 0.029999999329447746f, 3.0f, 0.0f, 0.0f, 0.6200000047683716f, 0.36000001430511475f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 4189, 0.5f, 0.5f, 0.0f, 0.0f, 1.2000000476837158f, 1.0f, 0.10000000149011612f, 0.0f, 0.05999999865889549f, 0.0f, 0.0f, 0.0f, 0.25f, 0.6000000238418579f, 0.550000011920929f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"cherry-blossom", 5, 3,
++    {{18,4,12}, {64,16,36}, {192,64,88}, {255,144,136}, {255,208,180}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 4230, 0.5f, 0.5f, 0.0f, 0.0f, 1.600000023841858f, 1.0f, 0.0f, 0.0f, 0.02500000037252903f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.699999988079071f, 0.44999998807907104f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.41999998688697815f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 512, 0, 0, 0, 0, 4271, 0.5f, 0.5f, 0.0f, 0.0f, 12.0f, 1.0f, 0.3499999940395355f, 1.0f, 0.05000000074505806f, 0.0f, 0.054999999701976776f, 0.07999999821186066f, 0.0f, 0.0f, 0.949999988079071f, 0.0f, 0.0f, 20.0f, 0.10000000149011612f, 40.0f, 0.0f, 0.0f, 0.6000000238418579f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 512, 0, 0, 0, 0, 4312, 0.5f, 0.5f, 0.0f, 0.0f, 9.0f, 1.0f, 0.25f, 1.0f, 0.03400000184774399f, 0.0f, 0.03500000014901161f, 0.10000000149011612f, 0.0f, 0.0f, 0.550000011920929f, 0.0f, 0.0f, 20.0f, 0.07000000029802322f, 40.0f, 0.0f, 0.0f, 0.550000011920929f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"distant-storm", 5, 3,
++    {{7,4,14}, {30,16,48}, {74,40,80}, {216,138,80}, {255,224,168}},
++    {
++      {0, 0, 2, 0, 0, 0, 0, 4353, 0.5f, 0.5f, 0.0f, 0.0f, 2.4000000953674316f, 1.0f, 0.03500000014901161f, 0.0f, 0.029999999329447746f, 0.699999988079071f, 0.0f, 0.0f, 0.20000000298023224f, 0.75f, 0.949999988079071f, 0.25f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 130, 0, 0, 0, 0, 4394, 0.5f, 0.5f, 0.0f, 0.0f, 2.200000047683716f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.0f, 0.0f, 0.0f, 0.5199999809265137f, 0.7200000286102295f, 0.75f, 0.0f, 1.0f, 2.5999999046325684f, 0.0f, 40.0f, 0.0f, 0.0f, 0.6000000238418579f, 0.3499999940395355f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 130, 0, 0, 0, 0, 4435, 0.5f, 0.5f, 0.0f, 0.0f, 1.7000000476837158f, 1.0f, 0.0f, 0.0f, 0.03999999910593033f, 0.0f, 0.0f, 0.0f, 0.5400000214576721f, 0.7200000286102295f, 0.550000011920929f, 0.0f, 1.0f, 3.700000047683716f, 0.0f, 40.0f, 0.0f, 0.0f, 0.550000011920929f, 0.3499999940395355f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"eclipse", 5, 3,
++    {{5,2,6}, {58,14,16}, {192,74,16}, {255,178,74}, {255,240,204}},
++    {
++      {0, 0, 0, 0, 0, 3, 0, 4476, 0.5f, 0.5f, 0.0f, 0.0f, 0.8999999761581421f, 1.0f, 0.0f, 0.0f, 0.14000000059604645f, 0.699999988079071f, 0.0f, 0.0f, 0.20000000298023224f, 0.699999988079071f, 1.0499999523162842f, 0.3499999940395355f, 0.0f, 20.0f, 0.0f, 40.0f, 1.149999976158142f, 0.41999998688697815f, 0.3499999940395355f, 0.550000011920929f, 0.0f, 120.0f, 0.0f},
++      {1, 3, 0, 4, 0, 3, 0, 4517, 0.5f, 0.5f, 0.0f, 0.0f, 7.0f, 1.0f, 0.0f, 0.0f, 0.05000000074505806f, 1.600000023841858f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8500000238418579f, 0.3499999940395355f, 0.0f, 20.0f, 0.0f, 40.0f, 0.44999998807907104f, 0.800000011920929f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {7, 3, 8, 3, 0, 0, 0, 4558, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3799999952316284f, 0.47999998927116394f, 0.9850000143051147f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"moonrise", 5, 3,
++    {{5,5,15}, {26,20,48}, {92,58,74}, {240,176,112}, {255,240,207}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 4599, 0.5f, 0.5f, 0.0f, 0.0f, 2.0f, 2.5f, 0.012000000104308128f, 0.0f, 0.014999999664723873f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 0.44999998807907104f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.3400000035762787f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 576, 0, 0, 0, 0, 777, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.6000000238418579f, 0.5f, 0.014000000432133675f, 0.0f, 0.44999998807907104f, 0.0f, 0.0f, 0.0f, 0.41999998688697815f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.550000011920929f, 0.0f, 0.0f, 120.0f, 0.0f},
++      {6, 0, 576, 0, 0, 0, 0, 777, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.6000000238418579f, 0.5f, 0.014000000432133675f, 0.0f, 0.17000000178813934f, 0.0f, 0.10000000149011612f, 0.4000000059604645f, 1.0f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.9200000166893005f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"incense", 5, 4,
++    {{10,5,4}, {48,22,12}, {138,80,48}, {224,168,120}, {255,224,188}},
++    {
++      {0, 0, 0, 0, 0, 0, 0, 4722, 0.5f, 0.5f, 0.0f, 0.0f, 1.600000023841858f, 1.0f, 0.0f, -0.05999999865889549f, 0.029999999329447746f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.30000001192092896f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {1, 1, 8, 1, 0, 2, 0, 4763, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.1599999964237213f, 0.17000000178813934f, 0.0f, 0.0f, 0.0f, 0.10000000149011612f, 0.8999999761581421f, 0.0f, 0.0f, 20.0f, 0.09000000357627869f, 17.0f, 0.0f, 0.44999998807907104f, 0.5f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {0, 1, 20, 0, 0, 2, 0, 4804, 0.5f, 0.5f, 0.0f, 0.0f, 2.5999999046325684f, 0.6000000238418579f, 0.0f, -0.14000000059604645f, 0.09000000357627869f, 1.0f, 0.0f, 0.0f, 0.800000011920929f, 1.0f, 0.4000000059604645f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.6000000238418579f, 0.10000000149011612f, 0.4000000059604645f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {7, 1, 4, 2, 0, 0, 0, 4845, 0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.800000011920929f, 1.0f, 0.5f, 0.0f, 0.4000000059604645f, 3.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"lamplight-snow", 5, 3,
++    {{6,6,14}, {42,24,16}, {168,98,42}, {255,202,138}, {255,240,220}},
++    {
++      {7, 0, 8, 3, 0, 0, 0, 4886, 0.5f, 0.30000001192092896f, 0.0f, 0.0f, 0.8500000238418579f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.75f, 0.10000000149011612f, 0.20000000298023224f, 9.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.6000000238418579f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 0, 0, 0, 3, 0, 4927, 0.5f, 0.30000001192092896f, 0.0f, 0.0f, 12.0f, 1.0f, 0.11999999731779099f, 1.0f, 0.06499999761581421f, 0.0f, 0.07000000029802322f, 0.05000000074505806f, 0.0f, 0.0f, 0.949999988079071f, 0.0f, 0.0f, 20.0f, 0.05000000074505806f, 40.0f, 1.2999999523162842f, 0.4000000059604645f, 0.6000000238418579f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++      {6, 1, 0, 0, 0, 3, 0, 4968, 0.5f, 0.30000001192092896f, 0.0f, 0.0f, 12.0f, 1.0f, 0.07999999821186066f, 1.0f, 0.04500000178813934f, 0.0f, 0.05000000074505806f, 0.05000000074505806f, 0.0f, 0.0f, 0.699999988079071f, 0.0f, 0.0f, 20.0f, 0.03999999910593033f, 40.0f, 1.2000000476837158f, 0.30000001192092896f, 0.550000011920929f, 0.3499999940395355f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"inhale", 5, 2,
++    {{20,6,4}, {90,32,14}, {200,106,52}, {255,184,132}, {255,224,188}},
++    {
++      {1, 0, 0, 3, 0, 0, 0, 5009, 0.5f, 0.5f, 0.0f, 0.0f, 0.41999998688697815f, 1.0f, 0.08299999684095383f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.949999988079071f, 0.05999999865889549f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.05000000074505806f, 0.8500000238418579f, 0.0f, 120.0f, 0.0f},
++      {0, 3, 0, 0, 0, 0, 0, 5050, 0.5f, 0.5f, 0.0f, 0.0f, 2.4000000953674316f, 1.0f, 0.0f, 0.0f, 0.029999999329447746f, 0.0f, 0.0f, 0.0f, 0.20000000298023224f, 0.6000000238418579f, 0.25f, 0.0f, 0.0f, 20.0f, 0.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 120.0f, 0.0f},
++    }},
++  {"silk", 5, 2,
++    {{30,8,20}, {122,36,64}, {220,106,106}, {255,184,152}, {255,226,184}},
++    {
++      {1, 0, 256, 1, 0, 0, 0, 5091, 0.5f, 0.5f, 0.10000000149011612f, 0.0f, 2.4000000953674316f, 1.0f, 0.03500000014901161f, 0.0f, 0.029999999329447746f, 0.800000011920929f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8999999761581421f, 0.15000000596046448f, 0.0f, 20.0f, 0.05999999865889549f, 40.0f, 0.0f, 0.0f, 0.019999999552965164f, 0.5f, 0.0f, 120.0f, 0.0f},
++      {1, 1, 260, 1, 0, 0, 0, 5132, 0.5f, 0.5f, -0.14000000059604645f, 0.0f, 3.5999999046325684f, 1.0f, -0.029999999329447746f, 0.0f, 0.02500000037252903f, 0.699999988079071f, 0.0f, 0.0f, 0.4000000059604645f, 1.0f, 0.44999998807907104f, 0.0f, 0.0f, 20.0f, 0.05999999865889549f, 50.0f, 0.0f, 0.0f, 0.550000011920929f, 0.4000000059604645f, 0.0f, 120.0f, 0.0f},
++    }},
++};
+diff --git a/firmware/lightweaver-controller/src/LightweaverZoneSymmetry.h b/firmware/lightweaver-controller/src/LightweaverZoneSymmetry.h
+index 463172d..795b619 100644
+--- a/firmware/lightweaver-controller/src/LightweaverZoneSymmetry.h
++++ b/firmware/lightweaver-controller/src/LightweaverZoneSymmetry.h
+@@ -87,8 +87,9 @@ constexpr uint8_t LW_SHAPE_PATTERNS_VERSION = 1;
+ // (LightweaverPatternBank.h). Reported as capabilities.patternBank; a card
+ // without it plays the older pattern Studio names as the fallback. 3 adds the
+ // warm patterns (Candle cluster, Hearth, Bedtime...); Studio sends those ids
+-// only to a card that reports 3 or more.
+-constexpr uint8_t LW_PATTERN_BANK_CAPABILITY = 3;
++// only to a card that reports 3 or more. 4 adds the signature collection
++// (LightweaverSignatureBank.h), drawn from the position table.
++constexpr uint8_t LW_PATTERN_BANK_CAPABILITY = 4;
+ constexpr uint8_t LW_SOUND_LEVELS_VERSION = 1;
+ 
+ // Stored as a zone INDEX plus flag bits, never as strings: ZoneConfig and
+diff --git a/firmware/lightweaver-controller/tests/pattern-bank-parity.mjs b/firmware/lightweaver-controller/tests/pattern-bank-parity.mjs
+index 51ab696..c60fd25 100644
+--- a/firmware/lightweaver-controller/tests/pattern-bank-parity.mjs
++++ b/firmware/lightweaver-controller/tests/pattern-bank-parity.mjs
+@@ -21,6 +21,7 @@ const studio = resolve(root, '../../lightweaver');
+ const load = path => import(pathToFileURL(resolve(studio, path)).href);
+ const { compile, evalPixel } = await load('src/lib/patterns.js');
+ const { BANK2_PATTERNS, PATTERN_BANK_VERSION, bank2PatternCode, bank2PreviewSettleSeconds } = await load('src/lib/cardPatternBank2.js');
++const { SIGNATURE_BANK_VERSION } = await load('src/lib/signaturePatterns.js');
+ const { patternBankTableSource } = await load('scripts/generate-pattern-bank-table.mjs');
+ 
+ // The generated table is the one this Studio source gives.
+@@ -32,7 +33,8 @@ for (const file of ['src/main.cpp', 'src/LightweaverStorage.cpp']) {
+   assert.match(readFileSync(resolve(root, file), 'utf8'), /doc\["capabilities"\]\["patternBank"\] = LW_PATTERN_BANK_CAPABILITY;/, file);
+ }
+ assert.match(readFileSync(resolve(root, 'src/LightweaverZoneSymmetry.h'), 'utf8'),
+-  new RegExp(`LW_PATTERN_BANK_CAPABILITY = ${PATTERN_BANK_VERSION};`));
++  new RegExp(`LW_PATTERN_BANK_CAPABILITY = ${SIGNATURE_BANK_VERSION};`));
++assert.ok(SIGNATURE_BANK_VERSION > PATTERN_BANK_VERSION);
+ 
+ const MAX_DIFF = 8;
+ const WITHIN = 2;
+diff --git a/firmware/lightweaver-controller/tests/signature-bank-parity.cpp b/firmware/lightweaver-controller/tests/signature-bank-parity.cpp
+new file mode 100644
+index 0000000..4e87e03
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/signature-bank-parity.cpp
+@@ -0,0 +1,189 @@
++// Host side of signature-bank-parity.mjs.
++//   --ids      print every signature pattern id, one per line
++//   --cases    stdin: "pattern clockMs spanX spanY placed count [rrggbb-...]",
++//              then `count` lines "x y along index"; prints one line of hex rgb
++//   --render   the card's own entry point: renderProceduralPattern by id, with
++//              the position table; exits non-zero on failure
++//   --bench    host timing (not ESP32), against pattern bank 2 and 3
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <vector>
++
++#include "LightweaverPatterns.h"
++#include "LightweaverShapeMap.h"
++#include "LightweaverSignatureBank.h"
++
++KaleidoscopeSample sampleKaleidoscope(const KaleidoscopeMappingConfig*, uint16_t) {
++  return KaleidoscopeSample{};
++}
++namespace lightweaver {
++const NativeRecipe* findNativeRecipe(const char*) { return nullptr; }
++}
++
++using namespace lightweaver;
++
++static int fail(const char* what) { std::fprintf(stderr, "FAIL: %s\n", what); return 1; }
++
++constexpr uint16_t kPixels = 180;
++constexpr uint16_t kMissing = 5;  // a light that is not in the artwork
++
++// A wide piece: three rows of sixty, 1 across and 0.4 down.
++static void loadTable() {
++  ShapePixel* px = static_cast<ShapePixel*>(std::malloc(sizeof(ShapePixel) * kPixels));
++  for (uint16_t i = 0; i < kPixels; i++) px[i] = shapePixelFromXY(float(i % 60) / 59.0f, float(i / 60) * 0.2f);
++  px[kMissing] = ShapePixel{-1.0f, -1.0f, 0.0f, 0.0f};
++  shapeMapSwap(px, kPixels, "abc", 1);
++}
++
++static bool same(const CRGB& a, const BankRgb& b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
++
++static int runRender() {
++  static SignatureFrame frame;
++  CRGB leds[kPixels], other[kPixels];
++  loadTable();
++  if (std::fabs(shapeMapState().spanX - 1.0f) > 1e-3f || std::fabs(shapeMapState().spanY - 0.4f) > 1e-3f) return fail("spans");
++  for (uint8_t id = 0; id < kSignaturePatternCount; id++) {
++    const String name(signaturePatternId(id));
++    if (!isPatternBankPattern(name) || !isSupportedProceduralPattern(name) || !isSupportedCompiledPattern(name) ||
++        !isBuiltInPatternId(name) || isSupportedPresetPattern(name)) return fail("signature id not recognised");
++    if (bankPatternIndex(name.c_str()) >= 0 || signaturePatternIndex(name.c_str()) != id) return fail("duplicate id");
++    uint8_t own[6][3];
++    if (patternPalette(name, own, 6) != kSignaturePatterns[id].paletteCount ||
++        std::memcmp(own, kSignaturePatterns[id].palette, kSignaturePatterns[id].paletteCount * 3)) return fail("palette not reported");
++
++    PatternModifiers mods;
++    mods.hasPatternClock = true;
++    // The engine's own pixels, from the table; lit at some moment of a minute.
++    int brightest = 0;
++    for (uint32_t ms = 754321U; ms < 814321U; ms += 5000U) {
++      mods.patternClockMs = ms;
++      if (!renderProceduralPattern(name, leds, kPixels, 999U, mods)) return fail("render refused");
++      signaturePrepare(id, ms, shapeMapState().spanX, shapeMapState().spanY, true, frame);
++      for (uint16_t i = 0; i < kPixels; i++) {
++        const ShapePixel& at = shapeMapState().pixels[i];
++        const BankRgb want = i == kMissing ? BankRgb{0, 0, 0}
++            : signaturePixel(id, frame, SignatureLight{at.x, at.y, float(i) / (kPixels - 1), i});
++        if (!same(leds[i], want)) return fail("render differs from engine");
++        brightest = std::max({brightest, int(leds[i].r), int(leds[i].g), int(leds[i].b)});
++      }
++    }
++    if (brightest < 80) { std::fprintf(stderr, "%s %d\n", name.c_str(), brightest); return fail("a pattern is nearly dark"); }
++
++    // A continuous zone drawn as two slices is the same picture as one run.
++    PatternCoordinateContext context;
++    context.logicalCount = kPixels;
++    renderProceduralPattern(name, other, 70, 999U, mods, &context);
++    context.logicalStart = 70;
++    context.globalStart = 70;
++    renderProceduralPattern(name, other + 70, kPixels - 70, 999U, mods, &context);
++    for (uint16_t i = 0; i < kPixels; i++) if (other[i] != leds[i]) return fail("slices do not stitch");
++
++    // Hue turns the colour and keeps the brightness; a dark light stays dark.
++    mods.hueShift = 64;
++    renderProceduralPattern(name, other, kPixels, 999U, mods);
++    bool changed = false;
++    for (uint16_t i = 0; i < kPixels; i++) {
++      if (std::abs(std::max({leds[i].r, leds[i].g, leds[i].b}) - std::max({other[i].r, other[i].g, other[i].b})) > 1) return fail("hue shift changed brightness");
++      changed = changed || other[i] != leds[i];
++    }
++    if (!changed) return fail("hue shift did nothing");
++    mods.hueShift = 0;
++
++    static const uint8_t kStops[3][3] = {{28, 7, 3}, {201, 74, 12}, {200, 216, 255}};
++    mods.bankPalette = kStops;
++    mods.bankPaletteCount = 3;
++    renderProceduralPattern(name, other, kPixels, 999U, mods);
++    if (!std::memcmp(other, leds, sizeof leds)) return fail("palette ignored");
++    mods.bankPalette = nullptr;
++    mods.bankPaletteCount = 0;
++
++    // The clock wrapping (49.7 days) must still draw.
++    mods.patternClockMs = 0xFFFFFFFFU;
++    if (!renderProceduralPattern(name, leds, kPixels, 999U, mods)) return fail("render refused at clock wrap");
++
++    // A table shorter than the run is no table: the run stands in, and the
++    // missing light is drawn like any other.
++    PatternCoordinateContext past;
++    past.globalStart = 1;
++    brightest = 0;
++    for (uint32_t ms = 754321U; ms < 814321U; ms += 5000U) {
++      mods.patternClockMs = ms;
++      renderProceduralPattern(name, leds, kPixels, 999U, mods, &past);
++      signaturePrepare(id, ms, 1.0f, 1.0f, false, frame);
++      for (uint16_t i = 0; i < kPixels; i++) {
++        if (!same(leds[i], signaturePixel(id, frame, SignatureLight{-1.0f, -1.0f, float(i) / (kPixels - 1), i}))) return fail("no-table render differs");
++        brightest = std::max({brightest, int(leds[i].r), int(leds[i].g), int(leds[i].b)});
++      }
++    }
++    if (brightest < 80) { std::fprintf(stderr, "%s %d\n", name.c_str(), brightest); return fail("a pattern without a table is nearly dark"); }
++  }
++  if (signaturePatternIndex(nullptr) != -1 || signaturePatternIndex("") != -1 || signaturePatternIndex("jellyfish") != -1) return fail("unknown id");
++  std::printf("%u signature patterns render through the card's entry point\n", unsigned(kSignaturePatternCount));
++  return 0;
++}
++
++static int runBench() {
++  std::vector<SignatureLight> lights;
++  for (uint32_t i = 0; i < 1500; i++) lights.push_back({float(i % 40) / 39.0f, float(i / 40) / 37.0f, i / 1499.0f, i});
++  static SignatureFrame frame;
++  static BankFrame bank;
++  uint32_t sum = 0;
++  uint32_t started = micros();
++  for (uint8_t id = 0; id < bankPatternCount(); id++) for (uint32_t f = 0; f < 20; f++) {
++    bankPrepare(id, f * 33U, f * 33U, bank);
++    for (const auto& light : lights) sum += bankPixel(id, bank, light.along, light.index).r;
++  }
++  std::printf("banks 2 and 3 average  %.3f us per light (host)\n", (micros() - started) / (30000.0 * bankPatternCount()));
++  for (uint8_t id = 0; id < kSignaturePatternCount; id++) {
++    started = micros();
++    for (uint32_t f = 0; f < 60; f++) {
++      signaturePrepare(id, f * 33U, 1.0f, 1.0f, true, frame);
++      for (const auto& light : lights) sum += signaturePixel(id, frame, light).r;
++    }
++    std::printf("%-18s %.3f us per light (host) %u\n", signaturePatternId(id), (micros() - started) / 90000.0, sum & 1U);
++  }
++  return 0;
++}
++
++int main(int argc, char** argv) {
++  if (argc < 2) return 2;
++  if (!std::strcmp(argv[1], "--ids")) {
++    for (uint8_t id = 0; id < kSignaturePatternCount; id++) std::printf("%s\n", signaturePatternId(id));
++    return 0;
++  }
++  if (!std::strcmp(argv[1], "--render")) return runRender();
++  if (!std::strcmp(argv[1], "--bench")) return runBench();
++  if (std::strcmp(argv[1], "--cases")) return 2;
++  static SignatureFrame frame;
++  char line[256];
++  while (std::fgets(line, sizeof line, stdin)) {
++    char name[64], colours[64] = "";
++    unsigned long clockMs = 0;
++    float spanX = 1, spanY = 1;
++    int placed = 0, count = 0;
++    if (std::sscanf(line, "%63s %lu %f %f %d %d %63s", name, &clockMs, &spanX, &spanY, &placed, &count, colours) < 6) return 4;
++    uint8_t stops[6][3] = {};
++    uint8_t stopCount = 0;
++    for (const char* at = colours; stopCount < 6 && std::strlen(at) >= 6; at += at[6] == '-' ? 7 : 6) {
++      const unsigned long rgb = std::strtoul(String(at).c_str(), nullptr, 16);
++      stops[stopCount][0] = uint8_t(rgb >> 16);
++      stops[stopCount][1] = uint8_t(rgb >> 8);
++      stops[stopCount++][2] = uint8_t(rgb);
++    }
++    const int16_t id = signaturePatternIndex(name);
++    if (id < 0) return 3;
++    signaturePrepare(uint8_t(id), uint32_t(clockMs), spanX, spanY, placed != 0, frame);
++    for (int i = 0; i < count; i++) {
++      SignatureLight light{};
++      unsigned long index = 0;
++      if (!std::fgets(line, sizeof line, stdin) || std::sscanf(line, "%f %f %f %lu", &light.x, &light.y, &light.along, &index) != 4) return 5;
++      light.index = uint32_t(index);
++      const BankRgb rgb = signaturePixel(uint8_t(id), frame, light, stopCount ? stops : nullptr, stopCount);
++      std::printf("%02x%02x%02x", rgb.r, rgb.g, rgb.b);
++    }
++    std::printf("\n");
++  }
++  return 0;
++}
+diff --git a/firmware/lightweaver-controller/tests/signature-bank-parity.mjs b/firmware/lightweaver-controller/tests/signature-bank-parity.mjs
+new file mode 100644
+index 0000000..294b848
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/signature-bank-parity.mjs
+@@ -0,0 +1,120 @@
++// Pattern bank 4, the signature collection: the card's engine
++// (src/LightweaverSignatureBank.h, table generated from Studio) against the
++// Studio source for the same pattern (lightweaver/src/lib/signatureEngine.js,
++// run by patterns.js compile and evalPixel, as every Studio preview does).
++//
++//   node signature-bank-parity.mjs            run the test
++//   node signature-bank-parity.mjs --bench    also print host timing (not ESP32)
++//
++// Pass, per pattern: max abs channel difference <= 8 AND >= 99.9% of lights
++// with every channel within 2 (the rule of pattern-bank-parity.mjs).
++import assert from 'node:assert/strict';
++import { execFileSync } from 'node:child_process';
++import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
++import os from 'node:os';
++import { resolve } from 'node:path';
++import { pathToFileURL } from 'node:url';
++
++const here = import.meta.dirname;
++const root = resolve(here, '..');
++const studio = resolve(root, '../../lightweaver');
++const load = path => import(pathToFileURL(resolve(studio, path)).href);
++const { compile, evalPixel } = await load('src/lib/patterns.js');
++const { SIGNATURE_PATTERNS, signaturePatternCode } = await load('src/lib/signaturePatterns.js');
++const { signatureBankTableSource } = await load('scripts/generate-signature-bank-table.mjs');
++
++assert.equal(readFileSync(resolve(root, 'src/LightweaverSignatureBankTable.h'), 'utf8'), signatureBankTableSource(),
++  'LightweaverSignatureBankTable.h is stale: run node lightweaver/scripts/generate-signature-bank-table.mjs');
++
++// Milliseconds of the card's clock: start, odd moments, an hour, a day, three
++// weeks, and the last millisecond before the 32-bit clock wraps.
++const TIMES = [0, 7300, 61017, 3600000, 86400123, 1814400777, 4294967295];
++
++// Pieces: a round one, a wide one, a tall one, one straight strip across, one
++// up, and a card with no position table. x and y are as the table stores them.
++const stored = value => Math.min(65534, Math.round(value * 65535)) / 65535;
++function piece(points) {
++  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
++  const left = Math.min(...xs), top = Math.min(...ys);
++  const range = Math.max(Math.max(...xs) - left, Math.max(...ys) - top, 0.001);
++  const lights = points.map(([x, y], index) => ({ x: stored((x - left) / range), y: stored((y - top) / range), along: index / (points.length - 1), index }));
++  return { placed: true, spanX: Math.max(...lights.map(l => l.x)), spanY: Math.max(...lights.map(l => l.y)), lights };
++}
++const grid = (across, down, w, h) => Array.from({ length: across * down }, (_, i) => [(i % across) / (across - 1) * w, Math.floor(i / across) / (down - 1) * h]);
++const PIECES = [
++  piece([0.2, 0.45, 0.7, 1].flatMap(r => Array.from({ length: Math.round(90 * r) }, (_, i) => [r * Math.cos(i / (90 * r) * 2 * Math.PI), r * Math.sin(i / (90 * r) * 2 * Math.PI)]))),
++  piece(grid(26, 7, 3, 1)),
++  piece(grid(7, 26, 1, 2.2)),
++  piece(grid(60, 2, 1, 0)),
++  piece(grid(2, 60, 0, 1)),
++  { placed: false, spanX: 1, spanY: 1, lights: Array.from({ length: 97 }, (_, index) => ({ x: -1, y: -1, along: index / 96, index })) },
++];
++
++const temp = mkdtempSync(resolve(os.tmpdir(), 'lw-signature-bank-'));
++const binary = resolve(temp, 'signature-bank-parity');
++const run = (args, input) => execFileSync(binary, args, { input, maxBuffer: 1 << 28, encoding: 'utf8' });
++
++function compare(pattern, cases, stops) {
++  const { fn, error } = compile(signaturePatternCode(pattern.id, stops));
++  assert.equal(error, null, pattern.id);
++  const colours = stops ? ` ${stops.map(stop => stop.slice(1)).join('-')}` : '';
++  const input = cases.map(({ ms, shape }) => [
++    `${pattern.id} ${ms} ${shape.spanX} ${shape.spanY} ${shape.placed ? 1 : 0} ${shape.lights.length}${colours}`,
++    ...shape.lights.map(l => `${l.x} ${l.y} ${l.along} ${l.index}`)].join('\n')).join('\n');
++  const out = run(['--cases'], `${input}\n`).trim().split('\n');
++  assert.equal(out.length, cases.length);
++  const row = { id: pattern.id, samples: 0, within: 0, max: 0, worst: '' };
++  cases.forEach(({ ms, shape }, n) => {
++    const params = shape.placed ? { pieceWidth: shape.spanX, pieceHeight: shape.spanY } : {};
++    shape.lights.forEach((light, i) => {
++      const js = evalPixel(fn, light.index, light.x, light.y, ms / 1000, 0, shape.lights.length, [], 0, 0, params, 's', light.along);
++      let diff = 0;
++      [js.r, js.g, js.b].forEach((value, ch) => {
++        diff = Math.max(diff, Math.abs(parseInt(out[n].slice(i * 6 + ch * 2, i * 6 + ch * 2 + 2), 16) - value));
++      });
++      row.samples++;
++      if (diff <= 2) row.within++;
++      if (diff > row.max) { row.max = diff; row.worst = `ms=${ms} piece=${PIECES.indexOf(shape)} light=${i}`; }
++    });
++  });
++  return row;
++}
++
++try {
++  execFileSync('c++', [
++    '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror',
++    '-I', resolve(here, 'host-stubs'),
++    '-I', resolve(root, 'src'),
++    resolve(root, 'src/LightweaverPatterns.cpp'),
++    resolve(root, 'src/LightweaverColorJourney.cpp'),
++    resolve(root, 'src/LightweaverShapePatterns.cpp'),
++    resolve(here, 'signature-bank-parity.cpp'),
++    '-o', binary,
++  ], { stdio: 'inherit' });
++
++  assert.deepEqual(run(['--ids']).trim().split('\n'), SIGNATURE_PATTERNS.map(pattern => pattern.id), 'card ids match Studio ids, in order');
++  process.stdout.write(run(['--render']));
++
++  const everything = TIMES.flatMap(ms => PIECES.map(shape => ({ ms, shape })));
++  const passes = row => row.within / row.samples >= 0.999 && row.max <= 8;
++  console.log(`\n${'pattern'.padEnd(20)}${'lights'.padStart(8)}${'% within 2'.padStart(12)}${'max'.padStart(6)}  result`);
++  const failed = [];
++  for (const pattern of SIGNATURE_PATTERNS) {
++    const row = compare(pattern, everything);
++    if (!passes(row)) failed.push(row.id);
++    console.log(`${row.id.padEnd(20)}${String(row.samples).padStart(8)}${(row.within / row.samples * 100).toFixed(3).padStart(12)}${row.max.toFixed(0).padStart(6)}  ${passes(row) ? 'pass' : `FAIL (${row.worst})`}`);
++  }
++  assert.deepEqual(failed, [], 'outside tolerance');
++
++  // Other colours (a zone's `palette`): two, five and six stops.
++  const PALETTES = [['#1c0703', '#ffd8a0'], ['#07130a', '#173d1e', '#3f6b2a', '#8a6a2c', '#d9b35c'],
++    ['#2a0d0c', '#8a3a3a', '#d27a68', '#f0b48a', '#ffe3c8', '#04181a']];
++  SIGNATURE_PATTERNS.forEach((pattern, n) => {
++    const row = compare(pattern, [{ ms: 61017, shape: PIECES[0] }, { ms: 3600000, shape: PIECES[1] }], PALETTES[n % PALETTES.length]);
++    assert.ok(passes(row), `${pattern.id} recoloured differs (${row.worst}, ${row.max})`);
++  });
++  if (process.argv.includes('--bench')) process.stdout.write(run(['--bench']));
++  console.log('signature bank parity tests passed');
++} finally {
++  rmSync(temp, { recursive: true, force: true });
++}
+diff --git a/lightweaver/package.json b/lightweaver/package.json
+index 6476f59..c532f41 100644
+--- a/lightweaver/package.json
++++ b/lightweaver/package.json
+@@ -50,7 +50,7 @@
+     "test:installer-core": "node --test ../packages/installer-core/test/*.test.js",
+     "test:mapper": "npm --prefix ../led-art-mapper/app test && npm --prefix ../led-art-mapper/app run build",
+     "test:core:source": "npm run test:installer-core && node --test src/lib/firmwareRelease.test.js && node --test tests/playwright-configs-guarded.test.mjs && node scripts/run-core-source-tests.mjs",
+-    "test:core": "node --test src/lib/cardIdentity.test.js && node --test src/lib/cardWifiHandoff.test.js && node --test src/lib/cardWiringSafety.test.js && node --test scripts/unpack-standalone-package.test.mjs && node ../firmware/lightweaver-controller/tests/card-identity-capabilities.mjs && node --test tests/test-port-isolation.mjs && node tests/project-frame-audit.mjs && node tests/flash-connect.mjs && node tests/pages-headers.mjs && node tests/pages-staging.mjs && node tests/firmware-image-validation.mjs && node tests/studio-action-status.mjs && node tests/ai-pattern-server.mjs && node tests/wled-control-contract.mjs && node tests/rotary-pattern-cycle.mjs && node tests/usb-rotary-input.mjs && node tests/preview-animation.mjs && node tests/control-scale.mjs && node tests/usb-led-frame.mjs && node tests/usb-led-color-order.mjs && node tests/usb-led-status-polling.mjs && node tests/usb-led-controller.mjs && node tests/usb-led-config.mjs && node tests/card-runtime-contract.mjs && node tests/hardware-capability-contract.mjs && node tests/layout-migration.mjs && node tests/card-pattern-bank.mjs && node tests/card-live-preview.mjs && node tests/card-section-sync.mjs && node tests/card-bridge-handoff.mjs && node tests/card-installer-package.mjs && node tests/card-connection-mode.mjs && node tests/card-link-state.mjs && node tests/show-audio-features.mjs && node tests/show-spatial-template.mjs && node tests/mandala-engine.mjs && node tests/mandala-engine-transients.mjs && node tests/card-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/provisioning-status-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-api.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-regressions.mjs && node ../firmware/lightweaver-controller/tests/wiring-stage-active-transaction.mjs && node ../firmware/lightweaver-controller/tests/hash-config-install.mjs && node ../firmware/lightweaver-controller/tests/runtime-hardening-contract.mjs && node ../firmware/lightweaver-controller/tests/wled-command-readiness.mjs && node ../firmware/lightweaver-controller/tests/wled-realtime-policy.mjs && node ../firmware/lightweaver-controller/tests/control-transaction-policy.mjs && node ../firmware/lightweaver-controller/tests/look-mode-policy.mjs && node ../firmware/lightweaver-controller/tests/wled-compat-smoke.mjs --contract && node ../firmware/lightweaver-controller/tests/output-color-pipeline.mjs && node ../firmware/lightweaver-controller/tests/ws2815-output-driver.mjs && node ../firmware/lightweaver-controller/tests/output-policy.mjs && node ../firmware/lightweaver-controller/tests/rotary-direction.mjs && node ../firmware/lightweaver-controller/tests/storage-stack-safety.mjs && node ../firmware/lightweaver-controller/tests/stack-frame-guard.mjs && node ../firmware/lightweaver-controller/tests/storage-config-clamps.mjs && node ../firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.mjs && node ../firmware/lightweaver-controller/tests/config-requires-reboot-response.mjs && node ../firmware/lightweaver-controller/tests/restart-fallback-policy.mjs && node ../firmware/lightweaver-controller/tests/project-identity-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-promotion-power-loss.mjs && node ../firmware/lightweaver-controller/tests/bounded-runtime-request.mjs && node ../firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs && node ../firmware/lightweaver-controller/tests/control-sync-order.mjs && node ../firmware/lightweaver-controller/tests/look-tuning.mjs && node ../firmware/lightweaver-controller/tests/runtime-color-order.mjs && node ../firmware/lightweaver-controller/tests/playlist-combo-looks.mjs && node ../firmware/lightweaver-controller/tests/private-network-cors.mjs && node ../firmware/lightweaver-controller/tests/sequence-media-contract.mjs && node ../firmware/lightweaver-controller/tests/media-store-policy.mjs && node ../firmware/lightweaver-controller/tests/look-during-studio-stream.mjs && node ../firmware/lightweaver-controller/tests/sequence-clock.mjs && node ../firmware/lightweaver-controller/tests/windowless-owner-capability.mjs && node ../firmware/lightweaver-controller/tests/crash-record.mjs && node ../firmware/lightweaver-controller/tests/runtime-sequence-physical.mjs && node ../firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs && node ../firmware/lightweaver-controller/tests/recover-lights-endpoint.mjs && node ../firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-protocol.mjs && node ../firmware/lightweaver-controller/tests/visitor-control-rollback.mjs && node ../firmware/lightweaver-controller/tests/visitor-pasted-config.mjs && node ../firmware/lightweaver-controller/tests/connectivity-policy.mjs && node ../firmware/lightweaver-controller/tests/wifi-handoff-contract.mjs && node ../firmware/lightweaver-controller/tests/wifi-join-diagnostics.mjs && node ../firmware/lightweaver-controller/tests/wifi-scan-discovery.mjs && node ../firmware/lightweaver-controller/tests/wifi-channel-policy.mjs && node ../firmware/lightweaver-controller/tests/blank-card-commissioning-surface.mjs && node ../firmware/lightweaver-controller/tests/blank-card-first-config.mjs && node ../firmware/lightweaver-controller/tests/wifi-project-preservation.mjs && node ../firmware/lightweaver-controller/tests/card-name-policy.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-safety.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-sweep.mjs && node ../firmware/lightweaver-controller/tests/kaleidoscope-runtime.mjs && node ../firmware/lightweaver-controller/tests/native-flow.mjs && node ../firmware/lightweaver-controller/tests/shape-pattern-parity.mjs && node ../firmware/lightweaver-controller/tests/shape-map.mjs && node ../firmware/lightweaver-controller/tests/shape-recipe-render.mjs && node ../firmware/lightweaver-controller/tests/slow-motion.mjs && node ../firmware/lightweaver-controller/tests/sound-levels.mjs && node ../firmware/lightweaver-controller/tests/mic-bands.mjs && node ../firmware/lightweaver-controller/tests/provisional-bench-project.mjs && node ../firmware/lightweaver-controller/tests/clear-project-endpoint.mjs && node ../firmware/lightweaver-controller/tests/output-readiness-diagnostics.mjs && node --test ../scripts/ci-release-owed.test.mjs && node --test ../scripts/bench-check.test.mjs && node ../firmware/lightweaver-controller/tests/update-blank-readiness.mjs && node ../firmware/lightweaver-controller/tests/saved-network-reuse.mjs && node ../firmware/lightweaver-controller/tests/card-page-request-deadline.mjs && node ../firmware/lightweaver-controller/tests/color-journey-samples.mjs && node ../firmware/lightweaver-controller/tests/client-playlist-contract.mjs && node ../firmware/lightweaver-controller/tests/client-pattern-after-query-get.mjs && node ../firmware/lightweaver-controller/tests/project-store-nvs-room.mjs && node ../firmware/lightweaver-controller/tests/config-file-store.mjs && node ../firmware/lightweaver-controller/tests/http-bounded-write.mjs && node ../firmware/lightweaver-controller/tests/uncovered-pixels-color-order.mjs && node ../firmware/lightweaver-controller/tests/connection-gates.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-dispatch.mjs && node ../firmware/lightweaver-controller/tests/shared-clock.mjs && node ../firmware/lightweaver-controller/tests/client-project-load.mjs && node ../firmware/lightweaver-controller/tests/sound-reaction.mjs && node ../firmware/lightweaver-controller/tests/evolve.mjs && node ../firmware/lightweaver-controller/tests/smooth-dim.mjs && node ../firmware/lightweaver-controller/tests/pattern-bank-parity.mjs && node ../firmware/lightweaver-controller/tests/client-route-policy.mjs && node ../firmware/lightweaver-controller/tests/client-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/factory-bin-freshness.mjs",
++    "test:core": "node --test src/lib/cardIdentity.test.js && node --test src/lib/cardWifiHandoff.test.js && node --test src/lib/cardWiringSafety.test.js && node --test scripts/unpack-standalone-package.test.mjs && node ../firmware/lightweaver-controller/tests/card-identity-capabilities.mjs && node --test tests/test-port-isolation.mjs && node tests/project-frame-audit.mjs && node tests/flash-connect.mjs && node tests/pages-headers.mjs && node tests/pages-staging.mjs && node tests/firmware-image-validation.mjs && node tests/studio-action-status.mjs && node tests/ai-pattern-server.mjs && node tests/wled-control-contract.mjs && node tests/rotary-pattern-cycle.mjs && node tests/usb-rotary-input.mjs && node tests/preview-animation.mjs && node tests/control-scale.mjs && node tests/usb-led-frame.mjs && node tests/usb-led-color-order.mjs && node tests/usb-led-status-polling.mjs && node tests/usb-led-controller.mjs && node tests/usb-led-config.mjs && node tests/card-runtime-contract.mjs && node tests/hardware-capability-contract.mjs && node tests/layout-migration.mjs && node tests/card-pattern-bank.mjs && node tests/card-live-preview.mjs && node tests/card-section-sync.mjs && node tests/card-bridge-handoff.mjs && node tests/card-installer-package.mjs && node tests/card-connection-mode.mjs && node tests/card-link-state.mjs && node tests/show-audio-features.mjs && node tests/show-spatial-template.mjs && node tests/mandala-engine.mjs && node tests/mandala-engine-transients.mjs && node tests/card-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/provisioning-status-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-api.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-regressions.mjs && node ../firmware/lightweaver-controller/tests/wiring-stage-active-transaction.mjs && node ../firmware/lightweaver-controller/tests/hash-config-install.mjs && node ../firmware/lightweaver-controller/tests/runtime-hardening-contract.mjs && node ../firmware/lightweaver-controller/tests/wled-command-readiness.mjs && node ../firmware/lightweaver-controller/tests/wled-realtime-policy.mjs && node ../firmware/lightweaver-controller/tests/control-transaction-policy.mjs && node ../firmware/lightweaver-controller/tests/look-mode-policy.mjs && node ../firmware/lightweaver-controller/tests/wled-compat-smoke.mjs --contract && node ../firmware/lightweaver-controller/tests/output-color-pipeline.mjs && node ../firmware/lightweaver-controller/tests/ws2815-output-driver.mjs && node ../firmware/lightweaver-controller/tests/output-policy.mjs && node ../firmware/lightweaver-controller/tests/rotary-direction.mjs && node ../firmware/lightweaver-controller/tests/storage-stack-safety.mjs && node ../firmware/lightweaver-controller/tests/stack-frame-guard.mjs && node ../firmware/lightweaver-controller/tests/storage-config-clamps.mjs && node ../firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.mjs && node ../firmware/lightweaver-controller/tests/config-requires-reboot-response.mjs && node ../firmware/lightweaver-controller/tests/restart-fallback-policy.mjs && node ../firmware/lightweaver-controller/tests/project-identity-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-promotion-power-loss.mjs && node ../firmware/lightweaver-controller/tests/bounded-runtime-request.mjs && node ../firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs && node ../firmware/lightweaver-controller/tests/control-sync-order.mjs && node ../firmware/lightweaver-controller/tests/look-tuning.mjs && node ../firmware/lightweaver-controller/tests/runtime-color-order.mjs && node ../firmware/lightweaver-controller/tests/playlist-combo-looks.mjs && node ../firmware/lightweaver-controller/tests/private-network-cors.mjs && node ../firmware/lightweaver-controller/tests/sequence-media-contract.mjs && node ../firmware/lightweaver-controller/tests/media-store-policy.mjs && node ../firmware/lightweaver-controller/tests/look-during-studio-stream.mjs && node ../firmware/lightweaver-controller/tests/sequence-clock.mjs && node ../firmware/lightweaver-controller/tests/windowless-owner-capability.mjs && node ../firmware/lightweaver-controller/tests/crash-record.mjs && node ../firmware/lightweaver-controller/tests/runtime-sequence-physical.mjs && node ../firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs && node ../firmware/lightweaver-controller/tests/recover-lights-endpoint.mjs && node ../firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-protocol.mjs && node ../firmware/lightweaver-controller/tests/visitor-control-rollback.mjs && node ../firmware/lightweaver-controller/tests/visitor-pasted-config.mjs && node ../firmware/lightweaver-controller/tests/connectivity-policy.mjs && node ../firmware/lightweaver-controller/tests/wifi-handoff-contract.mjs && node ../firmware/lightweaver-controller/tests/wifi-join-diagnostics.mjs && node ../firmware/lightweaver-controller/tests/wifi-scan-discovery.mjs && node ../firmware/lightweaver-controller/tests/wifi-channel-policy.mjs && node ../firmware/lightweaver-controller/tests/blank-card-commissioning-surface.mjs && node ../firmware/lightweaver-controller/tests/blank-card-first-config.mjs && node ../firmware/lightweaver-controller/tests/wifi-project-preservation.mjs && node ../firmware/lightweaver-controller/tests/card-name-policy.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-safety.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-sweep.mjs && node ../firmware/lightweaver-controller/tests/kaleidoscope-runtime.mjs && node ../firmware/lightweaver-controller/tests/native-flow.mjs && node ../firmware/lightweaver-controller/tests/shape-pattern-parity.mjs && node ../firmware/lightweaver-controller/tests/shape-map.mjs && node ../firmware/lightweaver-controller/tests/shape-recipe-render.mjs && node ../firmware/lightweaver-controller/tests/slow-motion.mjs && node ../firmware/lightweaver-controller/tests/sound-levels.mjs && node ../firmware/lightweaver-controller/tests/mic-bands.mjs && node ../firmware/lightweaver-controller/tests/provisional-bench-project.mjs && node ../firmware/lightweaver-controller/tests/clear-project-endpoint.mjs && node ../firmware/lightweaver-controller/tests/output-readiness-diagnostics.mjs && node --test ../scripts/ci-release-owed.test.mjs && node --test ../scripts/bench-check.test.mjs && node ../firmware/lightweaver-controller/tests/update-blank-readiness.mjs && node ../firmware/lightweaver-controller/tests/saved-network-reuse.mjs && node ../firmware/lightweaver-controller/tests/card-page-request-deadline.mjs && node ../firmware/lightweaver-controller/tests/color-journey-samples.mjs && node ../firmware/lightweaver-controller/tests/client-playlist-contract.mjs && node ../firmware/lightweaver-controller/tests/client-pattern-after-query-get.mjs && node ../firmware/lightweaver-controller/tests/project-store-nvs-room.mjs && node ../firmware/lightweaver-controller/tests/config-file-store.mjs && node ../firmware/lightweaver-controller/tests/http-bounded-write.mjs && node ../firmware/lightweaver-controller/tests/uncovered-pixels-color-order.mjs && node ../firmware/lightweaver-controller/tests/connection-gates.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-dispatch.mjs && node ../firmware/lightweaver-controller/tests/shared-clock.mjs && node ../firmware/lightweaver-controller/tests/client-project-load.mjs && node ../firmware/lightweaver-controller/tests/sound-reaction.mjs && node ../firmware/lightweaver-controller/tests/evolve.mjs && node ../firmware/lightweaver-controller/tests/smooth-dim.mjs && node ../firmware/lightweaver-controller/tests/pattern-bank-parity.mjs && node ../firmware/lightweaver-controller/tests/signature-bank-parity.mjs && node ../firmware/lightweaver-controller/tests/client-route-policy.mjs && node ../firmware/lightweaver-controller/tests/client-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/factory-bin-freshness.mjs",
+     "firmware:check-bin": "node ../firmware/lightweaver-controller/tests/factory-bin-freshness.mjs",
+     "firmware:bump": "node ../firmware/lightweaver-controller/scripts/firmware-version.mjs bump",
+     "firmware:version:check": "node ../firmware/lightweaver-controller/scripts/firmware-version.mjs check",
+diff --git a/lightweaver/scripts/generate-signature-bank-table.mjs b/lightweaver/scripts/generate-signature-bank-table.mjs
+new file mode 100644
+index 0000000..0e9ac3e
+--- /dev/null
++++ b/lightweaver/scripts/generate-signature-bank-table.mjs
+@@ -0,0 +1,47 @@
++// Writes firmware/lightweaver-controller/src/LightweaverSignatureBankTable.h
++// from lightweaver/src/lib/signaturePatterns.js, so the card and Studio hold
++// the same numbers.   node scripts/generate-signature-bank-table.mjs [--check]
++import { readFileSync, writeFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++import { SIGNATURE_LAYER_FIELDS, SIGNATURE_LIMITS, isSignatureIntegerField, signatureLayerRow } from '../src/lib/signatureEngine.js';
++import { SIGNATURE_BANK_VERSION, SIGNATURE_PATTERNS } from '../src/lib/signaturePatterns.js';
++
++const target = resolve(import.meta.dirname, '../../firmware/lightweaver-controller/src/LightweaverSignatureBankTable.h');
++
++const floatLiteral = value => {
++  const text = String(value);
++  return `${/[.e]/.test(text) ? text : `${text}.0`}f`;
++};
++const rgb = hex => { const n = Number.parseInt(hex.slice(1), 16); return `{${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}}`; };
++
++export function signatureBankTableSource() {
++  const rows = SIGNATURE_PATTERNS.map(pattern => {
++    if (pattern.layers.length > SIGNATURE_LIMITS.layers || pattern.palette.length > SIGNATURE_LIMITS.palette) throw new Error(`${pattern.id} is over a bank limit`);
++    const layers = pattern.layers.map(layer => `      {${signatureLayerRow(layer)
++      .map((value, index) => (isSignatureIntegerField(SIGNATURE_LAYER_FIELDS[index]) ? String(value) : floatLiteral(value))).join(', ')}},`).join('\n');
++    return `  {"${pattern.id}", ${pattern.palette.length}, ${pattern.layers.length},\n    {${pattern.palette.map(rgb).join(', ')}},\n    {\n${layers}\n    }},`;
++  }).join('\n');
++  return `// GENERATED by lightweaver/scripts/generate-signature-bank-table.mjs from
++// lightweaver/src/lib/signaturePatterns.js. Do not edit; edit that file and run
++// the script. tests/signature-bank-parity.mjs fails when this file is stale.
++#pragma once
++
++// Layer numbers, in order: ${SIGNATURE_LAYER_FIELDS.join(', ')}.
++constexpr uint8_t LW_SIGNATURE_BANK_VERSION = ${SIGNATURE_BANK_VERSION};
++constexpr uint8_t kSignaturePatternCount = ${SIGNATURE_PATTERNS.length};
++static const SignaturePattern kSignaturePatterns[kSignaturePatternCount] = {
++${rows}
++};
++`;
++}
++
++if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
++  const source = signatureBankTableSource();
++  if (process.argv.includes('--check')) {
++    if (readFileSync(target, 'utf8') !== source) { console.error('LightweaverSignatureBankTable.h is stale: run node scripts/generate-signature-bank-table.mjs'); process.exit(1); }
++    console.log('signature bank table is current');
++  } else {
++    writeFileSync(target, source);
++    console.log(`wrote ${target}`);
++  }
++}
