@@ -159,6 +159,7 @@ test('Sound: with the Beat test sound the beat pushes light out from the middle 
   const swing = (values: number[]) => Math.max(...values) / Math.max(1, Math.min(...values));
   expect(restingReact).toBeGreaterThan(0);
   expect(swing(reacting)).toBeGreaterThan(1.6);
-  expect(swing(reacting)).toBeGreaterThan(swing(edge));
+  // The light reaches the edge only for a moment of each beat.
+  expect(mean(reacting)).toBeGreaterThan(mean(edge) * 1.3);
   expect(swing(plain)).toBeLessThan(1.05);
 });
