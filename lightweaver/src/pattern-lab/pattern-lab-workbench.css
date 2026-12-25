@@ -48,16 +48,16 @@
 
   /* ── Toolbar: one 44 px row ─────────────────────────────────────────── */
   .plab-screen .plab-toolbar {
-    height: 44px;
+    height: var(--control-h-touch);
     padding: 0 var(--space-2) 0 0;
     gap: 0;
     background: var(--plab-panel);
   }
   .plab-screen .plab-back {
     order: 0;
-    height: 44px;
+    height: var(--control-h-touch);
     margin: 0;
-    padding: 0 10px 0 8px;
+    padding: 0 var(--space-2) 0 var(--space-2);
     border: 0;
     border-right: 1px solid var(--border-hair);
     border-radius: 0;
@@ -69,7 +69,7 @@
     order: 1;
     flex: 0 0 auto;
     gap: 6px;
-    padding: 0 14px 0 12px;
+    padding: 0 var(--space-3) 0 var(--space-3);
   }
   .plab-screen .plab-toolbar-mark { display: none; }
   .plab-screen .plab-toolbar h1 {
@@ -84,10 +84,10 @@
   }
   .plab-screen .plab-workflow-step {
     position: relative;
-    height: 44px;
-    min-height: 36px;
+    height: var(--control-h-touch);
+    min-height: calc(var(--space-1) * 9);
     gap: 6px;
-    padding: 0 12px;
+    padding: 0 var(--space-3);
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -103,7 +103,7 @@
   }
   .plab-screen .plab-workflow-step[aria-current="step"] .plab-workflow-label { font-weight: 600; }
   .plab-screen .plab-step-icon,
-  .plab-screen .plab-step-icon svg { width: 15px; height: 15px; }
+  .plab-screen .plab-step-icon svg { width: var(--space-4); height: var(--space-4); }
 
   /* The verdict is a tag and a sentence at the right of the toolbar. */
   .plab-screen .plab-toolbar > .plab-verdict {
@@ -113,7 +113,7 @@
     justify-content: flex-end;
     gap: 8px;
     margin-left: auto;
-    padding: 0 12px;
+    padding: 0 var(--space-3);
     border: 0;
     background: none;
     box-shadow: none;
@@ -128,7 +128,7 @@
   }
   .plab-screen .plab-toolbar > .plab-verdict .plab-verdict-tag {
     order: 1;
-    padding: 3px 7px;
+    padding: var(--space-1) var(--space-2);
     border-radius: 999px;
     font: 600 11px/1 var(--font-ui);
   }
@@ -136,7 +136,7 @@
     order: 4;
     min-height: 0;
     height: var(--control-h);
-    padding: 0 10px;
+    padding: 0 var(--space-2);
     font: 500 12px/1 var(--font-ui);
   }
 
@@ -162,14 +162,14 @@
   /* ── Name bar above the lights ──────────────────────────────────────── */
   .plab-screen .plab-preview-bar {
     min-height: 0;
-    height: 32px;
-    padding: 0 6px 0 10px;
+    height: var(--control-h);
+    padding: 0 var(--stack-space) 0 var(--space-2);
     gap: 8px;
   }
   .plab-screen .plab-draft-name {
     height: var(--plab-ctl-sm);
     min-height: 0;
-    padding: 0 6px;
+    padding: 0 var(--stack-space);
     font: 600 13px/1 var(--font-ui);
   }
   .plab-screen .plab-preview-meta { gap: 6px; }
@@ -179,11 +179,11 @@
     min-width: 0;
     min-height: 0;
     height: var(--plab-ctl-sm);
-    padding: 0 9px;
+    padding: 0 var(--space-2);
     font: 500 12px/1 var(--font-ui);
   }
   .plab-screen .plab-play { min-width: 58px; }
-  .plab-screen .plab-listen svg { width: 13px; height: 13px; }
+  .plab-screen .plab-listen svg { width: var(--space-3); height: var(--space-3); }
 
   /* ── View row under the lights ──────────────────────────────────────── */
   .plab-screen .plab-view-controls {
@@ -191,8 +191,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 12px;
-    min-height: 36px;
-    padding: 5px 8px;
+    min-height: calc(var(--space-1) * 9);
+    padding: var(--space-1) var(--space-2);
     background: var(--plab-panel);
   }
   .plab-screen .plab-edit-area { gap: 6px; font: 500 11px/1 var(--font-ui); color: var(--text-mid); }
@@ -200,7 +200,7 @@
     min-width: 132px;
     min-height: 0;
     height: var(--plab-ctl);
-    padding: 0 22px 0 8px;
+    padding: 0 var(--space-6) 0 var(--space-2);
     border-radius: var(--r-sm);
     font: 500 12px/1 var(--font-ui);
   }
@@ -218,7 +218,7 @@
     min-width: 58px;
     min-height: 0;
     height: var(--plab-ctl-sm);
-    padding: 0 10px;
+    padding: 0 var(--space-2);
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -227,7 +227,7 @@
   }
   .plab-screen .plab-views button + button { border-left: 1px solid var(--border-soft); }
   .plab-screen .plab-views button.on { background: var(--bg-elev); color: var(--text-hi); font-weight: 600; }
-  .plab-screen .plab-target-warning { flex: 1 0 100%; order: 9; padding: 4px 8px; }
+  .plab-screen .plab-target-warning { flex: 1 0 100%; order: 9; padding: var(--space-1) var(--space-2); }
 
   /* Live preview: in the view row, right-hand side, one line. */
   .plab-screen .plab-live-slot { flex: 1 1 260px; min-width: 0; display: flex; justify-content: flex-end; }
@@ -252,7 +252,7 @@
   .plab-screen .plab-live-slot .plab-strip-calibration button {
     min-height: 0;
     height: var(--plab-ctl);
-    padding: 0 10px;
+    padding: 0 var(--space-2);
     font: 500 12px/1 var(--font-ui);
   }
   .plab-screen .plab-live-slot .plab-live-preview-action { font-weight: 600; }
@@ -295,7 +295,7 @@
   .plab-screen .plab-compact-step-heading h2 { font: var(--plab-label); letter-spacing: 0; }
   .plab-screen .plab-step-summary { font: var(--plab-value); letter-spacing: 0; color: var(--text-mid); text-transform: capitalize; }
   .plab-screen .plab-evolution-toggle { font: 500 11px/1 var(--font-ui); min-height: 0; }
-  .plab-screen .plab-compact-step-body { padding: 10px var(--plab-pad) 12px; }
+  .plab-screen .plab-compact-step-body { padding: var(--space-2) var(--plab-pad) var(--space-3); }
   .plab-screen .plab-control-section.plab-compact-step[data-active="true"] > .plab-compact-step-body {
     max-height: min(52vh, 560px);
     overflow-y: auto;
@@ -303,19 +303,19 @@
   }
 
   /* Choose: a dense wall of swatches, three across. */
-  .plab-screen .plab-source-field { padding-block: 8px 10px; }
+  .plab-screen .plab-source-field { padding-block: var(--space-2) var(--space-2); }
   .plab-screen .plab-tile-browser { gap: 8px; margin-top: 0; }
   .plab-screen .plab-tile-search input {
     min-height: 0;
     height: var(--plab-ctl);
-    padding: 0 8px;
+    padding: 0 var(--space-2);
     font: 400 12px/1 var(--font-ui);
   }
   .plab-screen .plab-tile-shelves { gap: 10px; }
   .plab-screen .plab-tile-shelf-title { margin-bottom: 5px; font: 500 11px/1.2 var(--font-ui); color: var(--text-mid); letter-spacing: 0; }
   .plab-screen .plab-tile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
   .plab-screen .plab-tile { min-height: 0; gap: 0; border-radius: var(--r-sm); }
-  .plab-screen .plab-tile-swatch { height: 40px; }
+  .plab-screen .plab-tile-swatch { height: calc(var(--space-1) * 10); }
   .plab-screen .plab-tile-name {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -325,8 +325,8 @@
     overflow: hidden;
     font: 500 11px/1.2 var(--font-ui);
   }
-  .plab-screen .plab-tile-badge { top: 3px; right: 3px; width: 14px; height: 14px; min-width: 0; }
-  .plab-screen .plab-tile-badge svg { width: 9px; height: 9px; }
+  .plab-screen .plab-tile-badge { top: 3px; right: 3px; width: 14px; height: calc(var(--space-1) * 3.5); min-width: 0; }
+  .plab-screen .plab-tile-badge svg { width: var(--space-2); height: var(--space-2); }
 
   /* Edit: label and value on one line, a thin slider under it. The sentence
      that explains each slider is its tooltip. */
@@ -338,7 +338,7 @@
   .plab-screen .plab-macro > small { display: none; }
   .plab-screen .plab-macro input[type="range"] { height: var(--plab-slider); min-height: 0; margin: 0; }
   .plab-screen .plab-generator-controls,
-  .plab-screen .plab-knob-panel { margin-top: 12px; padding-top: 10px; gap: 10px; }
+  .plab-screen .plab-knob-panel { margin-top: 12px; padding-top: var(--space-2); gap: 10px; }
   .plab-screen .plab-generator-controls-heading { font: 500 11px/1.2 var(--font-ui); color: var(--text-mid); }
 
   /* Layers, card check and saved drafts: one row each until opened. */
@@ -346,11 +346,11 @@
   .plab-screen .plab-layers-heading { min-height: var(--plab-row); }
   .plab-screen .plab-layers-toggle { min-height: 0; height: var(--plab-row); gap: 8px; font: var(--plab-label); }
   .plab-screen .plab-layers-toggle small { font: var(--plab-value); }
-  .plab-screen .plab-layers-heading > .btn { min-height: 0; height: var(--plab-ctl-sm); padding: 0 8px; font: 500 11px/1 var(--font-ui); }
-  .plab-screen .plab-layers-body { padding: 2px 0 10px; gap: 6px; }
+  .plab-screen .plab-layers-heading > .btn { min-height: 0; height: var(--plab-ctl-sm); padding: 0 var(--space-2); font: 500 11px/1 var(--font-ui); }
+  .plab-screen .plab-layers-body { padding: var(--hair) 0 var(--space-2); gap: 6px; }
   .plab-screen .plab-layer-entry,
   .plab-screen .plab-layer-base { border-radius: var(--r-sm); }
-  .plab-screen .plab-layer-row { min-height: 32px; padding: 4px 8px; font-size: 12px; }
+  .plab-screen .plab-layer-row { min-height: var(--control-h); padding: var(--space-1) var(--space-2); font-size: var(--text-small); }
 
   .plab-screen .plab-runtime-tools { padding: 0; border-bottom: 1px solid var(--border-soft); }
   .plab-screen .plab-runtime-tools > summary {
@@ -361,23 +361,23 @@
     font: var(--plab-label);
     color: var(--text-hi);
   }
-  .plab-screen .plab-runtime-tools-body { padding: 4px var(--plab-pad) 12px; gap: 10px; font-size: 12px; }
+  .plab-screen .plab-runtime-tools-body { padding: var(--space-1) var(--plab-pad) var(--space-3); gap: 10px; font-size: var(--text-small); }
   .plab-screen .plab-runtime-tools-body :is(h2, h3, h4, strong) { font: var(--plab-label); letter-spacing: 0; }
   .plab-screen .plab-runtime-tools-body :is(section, .plab-export, .plab-diagnostics) { margin: 0; padding-inline: 0; }
   .plab-screen .plab-runtime-tools-body p { margin: 0; font: 400 12px/1.45 var(--font-ui); }
-  .plab-screen .plab-runtime-tools-body .btn { min-height: 0; height: var(--plab-ctl); padding: 0 10px; font: 500 12px/1 var(--font-ui); }
+  .plab-screen .plab-runtime-tools-body .btn { min-height: 0; height: var(--plab-ctl); padding: 0 var(--space-2); font: 500 12px/1 var(--font-ui); }
   .plab-screen .plab-runtime-tools-body summary { min-height: var(--plab-ctl); font: 500 12px/1 var(--font-ui); }
 
-  .plab-screen .plab-private-library { padding: 0 var(--plab-pad) 10px; border-bottom: 0; }
+  .plab-screen .plab-private-library { padding: 0 var(--plab-pad) var(--space-2); border-bottom: 0; }
   .plab-screen .plab-library-heading { min-height: var(--plab-row); margin: 0; align-items: center; }
   .plab-screen .plab-library-heading .plab-section-index { display: none; }
   .plab-screen .plab-library-heading h2 { font: var(--plab-label); letter-spacing: 0; }
   .plab-screen .plab-library-heading > span { font: var(--plab-value); color: var(--text-mid); }
   .plab-screen .plab-private-library > p { margin: 0 0 4px; font: 400 11px/1.4 var(--font-ui); color: var(--text-lo); }
-  .plab-screen .plab-private-library li.plab-draft-row > button:first-child { min-height: 32px; padding: 4px 8px; }
+  .plab-screen .plab-private-library li.plab-draft-row > button:first-child { min-height: var(--control-h); padding: var(--space-1) var(--space-2); }
 
   /* Colour journey: the ribbon is a control, not a poster. */
-  .plab-screen .plab-creative { gap: 10px; padding: 10px var(--plab-pad) 12px; border-bottom: 1px solid var(--border-soft); }
+  .plab-screen .plab-creative { gap: 10px; padding: var(--space-2) var(--plab-pad) var(--space-3); border-bottom: 1px solid var(--border-soft); }
   .plab-screen .plab-creative-intro { align-items: center; }
   /* Folded: the journey's title row reads as one more step row. */
   .plab-screen .plab-creative[data-active="false"] { padding-block: 0; cursor: pointer; }
@@ -392,7 +392,7 @@
   .plab-screen .plab-creative-welcome { gap: 6px; }
   .plab-screen .plab-creative-welcome h2 { font: var(--plab-label); letter-spacing: 0; }
   .plab-screen .plab-creative-welcome > p:not(.plab-creative-kicker) { font: 400 12px/1.45 var(--font-ui); }
-  .plab-screen .plab-composition-start { width: fit-content; min-height: 0; height: var(--plab-ctl); padding: 0 10px; font: 600 12px/1 var(--font-ui); }
+  .plab-screen .plab-composition-start { width: fit-content; min-height: 0; height: var(--plab-ctl); padding: 0 var(--space-2); font: 600 12px/1 var(--font-ui); }
   .plab-screen .plab-context-heading b,
   .plab-screen .plab-preview-distinction span { font: 500 11px/1.2 var(--font-ui); color: var(--text-mid); }
   .plab-screen .plab-color-stage { gap: 6px; }
@@ -401,13 +401,13 @@
   .plab-screen .plab-color-stops { gap: 5px; }
   .plab-screen .plab-color-editor { padding: 0; border: 0; display: grid; gap: 3px; }
   .plab-screen .plab-color-editor label { min-height: 0; padding: 0; gap: 6px; font: 400 11px/1 var(--font-ui); }
-  .plab-screen .plab-color-editor input[type="color"] { width: 22px; height: 18px; min-width: 22px; min-height: 0; padding: 0; }
+  .plab-screen .plab-color-editor input[type="color"] { width: 22px; height: calc(var(--space-1) * 4.5); min-width: 22px; min-height: 0; padding: 0; }
   .plab-screen .plab-color-order { gap: 2px; }
-  .plab-screen .plab-color-order button { min-width: 0; width: var(--plab-ctl-sm); min-height: 0; height: var(--plab-ctl-sm); padding: 0; font-size: 12px; }
-  .plab-screen .plab-color-order button svg { width: 11px; height: 11px; }
+  .plab-screen .plab-color-order button { min-width: 0; width: var(--plab-ctl-sm); min-height: 0; height: var(--plab-ctl-sm); padding: 0; font-size: var(--text-small); }
+  .plab-screen .plab-color-order button svg { width: var(--space-3); height: var(--space-3); }
   .plab-screen .plab-palette-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-  .plab-screen .plab-palette-choices button { min-height: 0; height: var(--plab-ctl); padding: 0 6px 0 3px; gap: 6px; border-radius: var(--r-sm); }
-  .plab-screen .plab-palette-choices button span { width: 26px; height: 18px; flex: 0 0 auto; border-radius: 2px; }
+  .plab-screen .plab-palette-choices button { min-height: 0; height: var(--plab-ctl); padding: 0 var(--stack-space) 0 var(--space-1); gap: 6px; border-radius: var(--r-sm); }
+  .plab-screen .plab-palette-choices button span { width: 26px; height: calc(var(--space-1) * 4.5); flex: 0 0 auto; border-radius: 2px; }
   .plab-screen .plab-palette-choices button b { font: 500 11px/1 var(--font-ui); }
   .plab-screen .plab-creative-dials { gap: 10px; }
   .plab-screen .plab-pace-control { gap: 3px; }
@@ -417,12 +417,12 @@
   .plab-screen .plab-range-ends small { font: var(--plab-value); color: var(--text-mid); }
   .plab-screen .plab-character-control { margin: 0; }
   .plab-screen .plab-character-control legend { margin-bottom: 4px; }
-  .plab-screen .plab-character-control button { min-height: 0; height: var(--plab-ctl); padding: 0 6px; font: 500 12px/1 var(--font-ui); }
+  .plab-screen .plab-character-control button { min-height: 0; height: var(--plab-ctl); padding: 0 var(--stack-space); font: 500 12px/1 var(--font-ui); }
   .plab-screen .plab-arc-overview { font: 400 11px/1.2 var(--font-ui); }
   .plab-screen .plab-rehearsal,
   .plab-screen .plab-variation-trigger,
   .plab-screen .plab-creative-undo,
-  .plab-screen .plab-save-copy { min-height: 0; height: var(--plab-ctl); padding: 0 10px; font: 500 12px/1 var(--font-ui); }
+  .plab-screen .plab-save-copy { min-height: 0; height: var(--plab-ctl); padding: 0 var(--space-2); font: 500 12px/1 var(--font-ui); }
   .plab-screen .plab-rehearsal { width: fit-content; }
   .plab-screen .plab-journey-details > summary { min-height: var(--plab-ctl); font: 500 12px/1 var(--font-ui); }
 
@@ -442,16 +442,16 @@
   .plab-screen .plab-sheet-footer > .plab-undo-bar {
     flex: 1 0 100%;
     margin: 8px 0 0;
-    padding: 6px 8px;
+    padding: var(--stack-space) var(--space-2);
     font: 400 11px/1.4 var(--font-ui);
   }
-  .plab-screen .plab-undo-bar .btn { min-height: 0; height: var(--plab-ctl-sm); padding: 0 8px; font-size: 11px; }
+  .plab-screen .plab-undo-bar .btn { min-height: 0; height: var(--plab-ctl-sm); padding: 0 var(--space-2); font-size: var(--text-caption); }
   .plab-screen .plab-use-in-project-promoted,
   .plab-screen .plab-actions {
     flex: 0 1 auto;
     flex-wrap: nowrap;
     gap: 6px;
-    min-height: 44px;
+    min-height: var(--control-h-touch);
     margin: 0;
     padding: 0;
     border: 0;
@@ -463,7 +463,7 @@
   .plab-screen .plab-actions .btn {
     min-height: 0;
     height: var(--plab-ctl-lg);
-    padding: 0 10px;
+    padding: 0 var(--space-2);
     font: 600 12px/1 var(--font-ui);
     white-space: nowrap;
   }
@@ -515,12 +515,12 @@
     --plab-stop: 36px;
     --plab-slider: 44px;
   }
-  .plab-screen .plab-toolbar { height: 52px; }
+  .plab-screen .plab-toolbar { height: calc(var(--space-1) * 13); }
   .plab-screen .plab-back,
-  .plab-screen .plab-workflow-step { height: 52px; }
-  .plab-screen .plab-preview-bar { height: 52px; }
+  .plab-screen .plab-workflow-step { height: calc(var(--space-1) * 13); }
+  .plab-screen .plab-preview-bar { height: calc(var(--space-1) * 13); }
   .plab-screen .plab-sheet-footer .plab-use-in-project-promoted,
-  .plab-screen .plab-sheet-footer .plab-actions { min-height: 56px; }
+  .plab-screen .plab-sheet-footer .plab-actions { min-height: calc(var(--space-1) * 14); }
 }
 
 /* ── Phone and narrow windows: Live preview gets its own line ──────────── */
@@ -548,7 +548,7 @@
   }
 
   /* The card verdict is one slim line on a phone, so the lights get the room. */
-  .plab-screen .plab-scroll > .plab-verdict { gap: var(--space-2); padding: 4px var(--space-3); flex-wrap: nowrap; }
+  .plab-screen .plab-scroll > .plab-verdict { gap: var(--space-2); padding: var(--space-1) var(--space-3); flex-wrap: nowrap; }
   .plab-screen .plab-scroll > .plab-verdict p { overflow: hidden; font-size: var(--text-caption); white-space: nowrap; text-overflow: ellipsis; }
-  .plab-screen .plab-scroll > .plab-verdict .plab-verdict-tag { padding: 2px 6px; border-radius: 999px; }
+  .plab-screen .plab-scroll > .plab-verdict .plab-verdict-tag { padding: var(--hair) var(--stack-space); border-radius: 999px; }
 }

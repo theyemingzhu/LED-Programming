@@ -155,3 +155,12 @@ test('an older card is told to need an update, and is sent nothing', async ({ pa
   await expect(foot(page)).toContainText('needs a card update', { timeout: 30000 });
   expect(posts(card, '/api/config')).toHaveLength(0);
 });
+
+test('the Breathe tab is not offered where the light cannot be streamed, and its address opens Looks', async ({ page }) => {
+  await iphone(page);
+  await expect(page.getByTestId('owner-tab-playlists')).toBeVisible();
+  await expect(page.getByTestId('owner-tab-breathe')).toHaveCount(0);
+  await page.evaluate(() => { window.location.hash = '#screen=piece&tab=breathe'; });
+  await expect(page.getByTestId('piece-look-grid')).toBeVisible();
+  await expect(page.getByTestId('owner-breathe')).toHaveCount(0);
+});
