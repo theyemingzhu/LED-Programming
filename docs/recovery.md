@@ -11,7 +11,7 @@ deleted for 30 days. Press Put back. Its history and its customers' copies come
 back with it.
 
 **A project was changed for the worse.** Every save is kept. Open the project's
-menu, then Version history, and restore the version you want.
+menu, then History, and restore the version you want.
 
 **A card broke or was lost.** The project lives online, not on the card.
 1. Put Lightweaver on a new card and join it to the Wi-Fi.
