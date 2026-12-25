@@ -348,7 +348,7 @@
 .card-setup-overlay-safety { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .card-setup-overlay-foot > p { margin: 0; color: var(--text-mid); font-size: var(--text-caption); line-height: 1.4; }
 .card-setup-overlay-foot .btn { min-height: var(--lw-tap, 44px); max-width: 100%; height: auto; white-space: normal; text-align: left; }
-.card-setup-overlay-foot .btn:disabled { cursor: wait; opacity: .42; }
+.card-setup-overlay-foot .btn:disabled { cursor: wait; }
 .card-setup-light-status,
 .card-setup-release-error { grid-column: 1 / -1; }
 .card-setup-release-error { color: var(--danger) !important; }
@@ -790,7 +790,6 @@
 .btn-lg:hover { background: var(--action-fill-hover); }
 .btn-lg.ghost { background: var(--bg-elev); color: var(--text-hi); border: 1px solid var(--border-soft); }
 .btn-lg.ghost:hover { background: var(--bg-elev-2); }
-.btn-lg:disabled { opacity: 0.4; cursor: default; }
 
 /* ============================================================
    PATTERNS & MIXES screen
@@ -1461,6 +1460,7 @@ input[type=range].lw.pm-huerange::-moz-range-thumb { background: var(--pm-hue-th
 .inst-hero h1, .inst-hero h2 { font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
 .inst-hero p { font-size: var(--text-body); color: var(--text-lo); margin-top: var(--space-2); max-width: 560px; line-height: 1.5; }
 .inst-actions { margin-left: auto; display: flex; gap: var(--space-2); }
+@media (max-width: 640px) { .inst-actions { margin-left: 0; flex-wrap: wrap; } }
 .inst-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--space-6); align-items: start; }
 .inst-stack { display: flex; flex-direction: column; gap: var(--space-6); }
 .inst-sec { padding: var(--space-4) var(--space-4); }

@@ -255,7 +255,6 @@
   box-shadow: none;
 }
 .set .btn.ghost-sm:hover { background: var(--bg-elev); border-color: var(--border); color: var(--text-hi); }
-.set .btn:disabled { opacity: 0.45; box-shadow: none; }
 /* the note under an action is a consequence of it, not a caption glued to it */
 .set .set-actions + .hh,
 .set .set-actions + p { margin-top: var(--space-3); }

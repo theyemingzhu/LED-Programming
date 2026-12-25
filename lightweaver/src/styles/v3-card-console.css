@@ -184,7 +184,6 @@
   color: var(--text-mid);
   box-shadow: none;
 }
-.card-workspace-screen .btn:disabled { opacity: 0.45; box-shadow: none; }
 
 /* The Settings panel already carries this language and defines its own
    tokens; it must not inherit the page's button sizing on top of its own. */
