@@ -1063,6 +1063,64 @@ export function createCloudLibraryClient({
     },
   };
 
+  async function restoreStep(step, body) {
+    const result = await send(`restore/${step}`, { method: 'POST', body });
+    if (!isRecord(result.payload)) throw invalidResponse(result.status);
+    return result.payload;
+  }
+  async function restoreCount(step, body) {
+    const result = await restoreStep(step, body);
+    if (!['added', 'present', 'failed'].every(key => Number.isSafeInteger(result[key]))) throw invalidResponse(200);
+    return result;
+  }
+
+  // The full backup in small steps. src/lib/fullBackup.js puts them together.
+  Object.assign(client, {
+    async backupPlan() {
+      const { payload, status } = await send('backup/plan');
+      if (!isRecord(payload) || !Array.isArray(payload.tables)) throw invalidResponse(status);
+      return payload;
+    },
+    async backupRows(table, after) {
+      const { payload, status } = await send('backup/rows', { searchParams: { table, after } });
+      if (!isRecord(payload) || !Array.isArray(payload.rows)) throw invalidResponse(status);
+      return payload;
+    },
+    async backupBodies(after) {
+      const { payload, status } = await send('backup/bodies', { searchParams: { after } });
+      if (!isRecord(payload) || !Array.isArray(payload.bodies) || !Array.isArray(payload.missing)) throw invalidResponse(status);
+      return payload;
+    },
+    async existingProjects(ids) {
+      const { ids: found } = await restoreStep('existing', { ids });
+      if (!Array.isArray(found)) throw invalidResponse(200);
+      return found;
+    },
+    restoreBodies: items => restoreStep('bodies', { items }),
+    restoreProject: input => restoreCount('project', input),
+    restoreAccounts: input => restoreCount('accounts', input),
+    restoreRows: (table, rows) => restoreCount('rows', { table, rows }),
+    restoreAsset: (kind, value) => restoreCount('asset', { kind, value }),
+
+    // Deleted projects, kept for 30 days.
+    async listDeletedProjects() {
+      const { payload, status } = await send('deleted');
+      return resultField(payload, 'projects', value => Array.isArray(value) && value.every(item => (
+        isRecord(item) && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(Date.parse(item.goneAt))
+      )), status);
+    },
+    async putBackDeletedProject(id) {
+      const { payload, status } = await send(`deleted/${encodeURIComponent(id)}/restore`, { method: 'POST', body: {} });
+      if (payload?.restored !== true) throw invalidResponse(status);
+      return payload;
+    },
+    async eraseDeletedProject(id) {
+      const { payload, status } = await send(`deleted/${encodeURIComponent(id)}`, { method: 'DELETE', body: {} });
+      if (payload?.erased !== true) throw invalidResponse(status);
+      return payload;
+    },
+  });
+
   client.session = client.getSession;
   client.exportBackup = client.downloadBackup;
   client.importBackup = client.restoreBackup;

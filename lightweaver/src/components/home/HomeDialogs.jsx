@@ -23,14 +23,14 @@ export function HomeDialogs({ actions, library }) {
         <CloudLibraryDialogPortal dialogRef={deleteDialogRef} initialFocusRef={deleteCancelRef} onClose={closeDelete}>
           <div className="cloud-library-backdrop">
             <section ref={deleteDialogRef} className="cloud-library-dialog" role="dialog" aria-modal="true" aria-labelledby="cloud-delete-title">
-              <span className="cloud-kicker">Owner-only permanent action</span>
-              <h2 id="cloud-delete-title">Delete {deleteTarget.title} permanently?</h2>
-              <p>This removes the archived project and all of its online history. Download a backup first if it may be needed later.</p>
+              <span className="cloud-kicker">Owner-only action</span>
+              <h2 id="cloud-delete-title">Delete {deleteTarget.title}?</h2>
+              <p>It leaves the library with all of its history. You can put it back for 30 days. After that it is gone for good.</p>
               <label htmlFor="cloud-delete-confirmation">Type <strong>{deleteTarget.title}</strong> to confirm</label>
               <input id="cloud-delete-confirmation" className="pm-input" aria-label="Type project title to confirm" value={deleteConfirmation} onChange={event => setDeleteConfirmation(event.target.value)} />
               <div className="set-actions">
                 <button ref={deleteCancelRef} type="button" className="btn" onClick={closeDelete}>Cancel</button>
-                <button type="button" className="btn danger" disabled={deleteConfirmation !== deleteTarget.title} onClick={confirmDelete}>Delete permanently</button>
+                <button type="button" className="btn danger" disabled={deleteConfirmation !== deleteTarget.title} onClick={confirmDelete}>Delete</button>
               </div>
             </section>
           </div>

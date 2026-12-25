@@ -18,7 +18,7 @@ import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../li
 import { PRIVATE_LINK_WARNING } from '../../lib/artworkPlayerLink.js';
 import { pieceCheckGroups, printedDetail } from '../../lib/pieceChecks.js';
 import { readProjectSummary } from '../../lib/projectSummary.js';
-import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { cardIdAtHand, getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { PieceBar, PiecePicture } from '../pieces/PieceProgress.jsx';
 import { usePieceChecks } from '../pieces/usePieceChecks.js';
 import { usePrivateLink } from '../pieces/usePrivateLink.js';
@@ -272,6 +272,8 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
+  // A blank card can be given to a piece too, so a lost card has a replacement.
+  const attachableCardId = cardIdAtHand(cardLink);
   const [editing, setEditing] = useState(false);
   // One open form at a time: { kind: 'place' | 'rename-place' | 'add' | 'artwork', id }
   const [form, setForm] = useState(() => (startForm === 'find' ? { kind: 'find' } : null));
@@ -311,9 +313,9 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   })), [artworks, places]);
 
   if (!signedIn) return null;
-  const offer = attachOffer({ canManage, connectedCardId, artworks, places });
+  const offer = attachOffer({ canManage, connectedCardId: attachableCardId, artworks, places });
   const connectedSeen = seenWhere({ host: cardLink?.host, hostname: cardLink?.card?.hostname, address: cardLink?.card?.address });
-  const connectedUnattached = canAdd && Boolean(connectedCardId) && !artworks.some(artwork => artwork.cardId === connectedCardId.toLowerCase());
+  const connectedUnattached = canAdd && Boolean(attachableCardId) && !artworks.some(artwork => artwork.cardId === attachableCardId.toLowerCase());
   const connectedName = String(cardLink?.readiness?.cardNameSupported === true ? cardLink.readiness.cardName || '' : '').trim();
   const hasAny = places.length > 0 || artworks.length > 0;
   if (!hasAny && !canAdd) return null;
@@ -466,7 +468,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   };
 
   const attachCard = async () => {
-    const offer = attachOffer({ canManage, connectedCardId, artworks, places });
+    const offer = attachOffer({ canManage, connectedCardId: attachableCardId, artworks, places });
     if (!offer || !attachId) return;
     // Where the card is reached right now goes with it, so All together can find the piece from any browser.
     const result = await act('attach', () => library.updateArtwork(attachId, { cardId: offer.cardId, ...connectedSeen }), { closeForm: false });
@@ -514,7 +516,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
           busy={busy === 'found'} onClose={() => setForm(null)} onMake={makeFromCards} />
       )}
-      {canAdd && addRequest && connectedUnattached && addRequest.cardId === connectedCardId.toLowerCase() && (
+      {canAdd && addRequest && connectedUnattached && addRequest.cardId === attachableCardId.toLowerCase() && (
         <AddCardForm request={addRequest} places={places} artworks={artworks} projects={projects}
           defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
           busy={busy === 'found'} onClose={clearAddCardRequest}
@@ -523,7 +525,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
       {connectedUnattached && !offer && !addRequest && (
         <div className="artworks-edit artworks-edit-inline" data-testid="attach-card">
           <span className="artworks-hint">The connected card is not one of your pieces yet.</span>
-          <button type="button" className="btn primary ghost-sm" onClick={() => requestAddCard({ cardId: connectedCardId.toLowerCase(), name: connectedName, ...connectedSeen })}>
+          <button type="button" className="btn primary ghost-sm" onClick={() => requestAddCard({ cardId: attachableCardId.toLowerCase(), name: connectedName, ...connectedSeen })}>
             New piece for this card
           </button>
         </div>
@@ -535,7 +537,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
             <option value="">Choose an artwork</option>
             {offer.options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
-          <button type="button" className="btn primary ghost-sm" disabled={!attachId || busy === 'attach'} onClick={() => void attachCard()}>Attach</button>
+          <button type="button" className="btn primary ghost-sm" disabled={!attachId || busy === 'attach'} onClick={() => void attachCard()}>{offer.options.find(option => option.id === attachId)?.replaces ? 'Replace card' : 'Attach'}</button>
           {!addRequest && (
             <button type="button" className="btn ghost-sm" onClick={() => requestAddCard({ cardId: offer.cardId, name: connectedName, ...connectedSeen })}>New piece for this card</button>
           )}
