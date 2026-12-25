@@ -1,0 +1,117 @@
+/* Stage: the Layout screen dressed for playing live. The canvas is Layout's own
+   (main.body); everything else of Layout steps aside and Stage's parts (.stg)
+   sit round it. Warm dark, olive accents, tokens only (v3-styles.css). */
+.screen .la.la--stage {
+  position: fixed; inset: 0; z-index: var(--z-stage);
+  display: grid; gap: 0; margin: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "sbar sbar sbar" "stools sbody spanel" "sdeck sdeck sdeck";
+  background: var(--bg-canvas); color: var(--text-hi);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.screen .la.la--stage > :not(.body):not(.stg),
+.la.la--stage > [hidden] { display: none; }
+
+/* The canvas: the piece and nothing of the workbench round it. */
+.screen .la.la--stage > .body { grid-area: sbody; position: relative; min-width: 0; min-height: 0; height: auto; background: var(--bg-canvas); }
+.screen .la.la--stage > .body > :not(.stage) { display: none; }
+.screen .la.la--stage > .body > .stage { position: absolute; top: 0; left: 0; right: 0; bottom: var(--space-12); }
+.screen .la.la--stage > .body > .stage > :not(.lw-viewport):not([data-testid="layout-preview-error"]) { display: none; }
+
+/* No artboard, grid or strip guides under the light. */
+.screen .la.la--stage .lw-artboard { display: none; }
+
+.stg-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex: none;
+  min-width: var(--lw-tap); height: var(--lw-tap); padding: 0 var(--space-3);
+  border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-hi);
+  font-size: var(--text-control); cursor: pointer; touch-action: manipulation;
+}
+.stg-btn[aria-pressed='true'] { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
+.stg-btn:disabled { opacity: 0.5; cursor: default; }
+.stg-square { padding: 0; }
+.stg-icon { width: var(--stage-icon); height: var(--stage-icon); flex: none; }
+
+/* The one top row. It never wraps: words give way to icons. */
+.stg-bar {
+  grid-area: sbar; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3); min-width: 0;
+  padding: var(--space-2) var(--space-3); background: var(--bg-panel); border-bottom: 1px solid var(--border-soft);
+}
+.stg-title { flex: none; font-size: var(--text-section); font-weight: 600; }
+.stg-project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-mid); }
+.stg-sources { display: flex; gap: var(--space-2); flex: none; }
+.stg-chip[data-open] { box-shadow: inset 0 -2px 0 var(--accent-hi); }
+.stg-grow { flex: 1; }
+.stg-card { display: inline-flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; white-space: nowrap; color: var(--text-mid); }
+.stg-card-name { overflow: hidden; text-overflow: ellipsis; }
+.stg-card-dot { width: var(--rec-dot); height: var(--rec-dot); flex: none; border-radius: 50%; background: var(--text-faint); }
+.stg-card[data-live] .stg-card-dot { background: var(--accent-hi); }
+.stg-rec-dot { width: var(--rec-dot); height: var(--rec-dot); flex: none; border-radius: 50%; background: var(--danger); }
+.stg-record[aria-pressed='true'] { background: var(--control-fill); border-color: var(--danger); color: var(--text-hi); }
+.stg-time { min-width: 4ch; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.stg-done { border-color: var(--action-edge); background: var(--action-fill); color: var(--action-ink); font-weight: 600; }
+.stg-done:hover { background: var(--action-fill-hover); }
+
+/* Paint's tools, upright. */
+.stg-tools {
+  grid-area: stools; display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
+  min-height: 0; overflow-y: auto; padding: var(--space-2); background: var(--bg-panel); border-right: 1px solid var(--border-soft);
+}
+.stg-brushes { display: flex; flex-direction: column; gap: var(--space-1); }
+.stg-pair { display: grid; grid-template-columns: repeat(2, var(--lw-tap)); gap: var(--space-1); }
+.stg-label { margin-top: var(--space-2); color: var(--text-lo); font-size: var(--text-caption); }
+.stg-dot { width: var(--lw-tap); height: var(--lw-tap); display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.stg-dot i { width: var(--stage-dot); height: var(--stage-dot); border-radius: 50%; border: 2px solid transparent; }
+.stg-dot[aria-pressed='true'] i { border-color: var(--text-hi); box-shadow: 0 0 0 2px var(--accent); }
+.stg-dot:disabled { opacity: 0.5; cursor: default; }
+
+.stg-hint {
+  grid-area: sbody; align-self: end; justify-self: start; z-index: 2; pointer-events: none;
+  display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); color: var(--text-lo); font-size: var(--text-small);
+}
+.stg-say { color: var(--warn); }
+
+.stg-panel {
+  grid-area: spanel; width: var(--stage-panel-w); min-height: 0; overflow-y: auto;
+  padding: var(--space-3); background: var(--bg-panel); border-left: 1px solid var(--border-soft);
+}
+.stg-panel-title { margin: 0 0 var(--space-3); font-size: var(--text-section); font-weight: 600; }
+.stg-panel-card { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-mid); }
+
+/* The deck: a song strip's place, then one pad per comp. */
+.stg-deck { grid-area: sdeck; min-width: 0; padding: var(--space-3); background: var(--bg-panel); border-top: 1px solid var(--border-soft); }
+.stg-deck > [data-testid="stage-song-slot"]:not(:empty) { margin-bottom: var(--space-2); }
+.stg-pads { display: flex; gap: var(--space-3); overflow-x: auto; }
+.stg-pad { width: var(--stage-pad-w); height: var(--stage-pad-h); justify-content: flex-start; gap: var(--space-3); padding: 0 var(--space-3); }
+.stg-pad[aria-pressed='true'] { border-width: 2px; border-color: var(--accent); }
+.stg-pad-art { width: var(--stage-pad-art); height: var(--stage-pad-art); flex: none; overflow: hidden; border-radius: 50%; background: var(--bg-canvas); }
+.stg-pad-words { display: flex; flex-direction: column; min-width: 0; text-align: left; }
+.stg-pad-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.stg-pad-sub { color: var(--text-lo); font-size: var(--text-caption); }
+
+@media (max-width: 1000px) {
+  .stg-bar .stg-chip .stg-word { display: none; }
+  .stg-chip { padding: 0; width: var(--lw-tap); }
+}
+
+/* A phone held upright: tools in a row, the panel under the piece. */
+@media (max-width: 600px) {
+  .screen .la.la--stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "sbar" "sbody" "spanel" "stools" "sdeck";
+  }
+  .stg-bar { gap: var(--space-1); padding: var(--space-1); }
+  .stg-bar .stg-title, .stg-bar .stg-project, .stg-bar .stg-card, .stg-record .stg-word, .stg-record .stg-time { display: none; }
+  .stg-record[aria-pressed='true'] .stg-time { display: inline; }
+  .stg-sources { gap: var(--space-1); }
+  .stg-chip { min-width: 0; width: var(--control-h-sm); }
+  .stg-record, .stg-done { min-width: 0; padding: 0 var(--space-2); }
+  .stg-panel { width: auto; max-height: 30vh; border-left: 0; border-top: 1px solid var(--border-soft); }
+  .stg-tools { flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-top: 1px solid var(--border-soft); }
+  .stg-brushes { flex-direction: row; }
+  .stg-pair { display: flex; }
+  .stg-label { display: none; }
+}

@@ -352,3 +352,9 @@ test('the film and camera windows are part of the Layout address and of no other
   assert.equal(canonicalStudioHash('#screen=layout&film=yes', 'layout'), '#screen=layout');
   assert.equal(canonicalStudioHash('#screen=pattern&film=open', 'pattern'), '#screen=pattern');
 });
+
+test('Stage is part of the Layout address and of no other screen', () => {
+  assert.equal(canonicalStudioHash('#screen=layout&stage=open', 'layout'), '#screen=layout&stage=open');
+  assert.equal(canonicalStudioHash('#screen=pattern&stage=open', 'pattern'), '#screen=pattern');
+  assert.equal(canonicalStudioHash('#screen=layout&stage=yes', 'layout'), '#screen=layout');
+});

@@ -448,6 +448,15 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     else { cancelGlide(); applyView(fit); }
   }, [fitRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Stage borrows the canvas at another size: it notes the camera on the way in
+  // and puts it back on the way out (a fitted view is simply fitted again).
+  const snapshotView = useCallback(() => ({ view: viewRef.current, fitted: viewsEqual(viewRef.current, fitViewRef.current) }), []);
+  const restoreView = useCallback(snapshot => {
+    if (!snapshot) return;
+    cancelGlide();
+    if (snapshot.fitted) resetView(); else applyView(snapshot.view);
+  }, [applyView, cancelGlide, resetView]);
+
   // The canvas box changes size when the dock collapses, the side panel is
   // dragged or the tool strip opens. Off fit, the drawing keeps its screen
   // scale and place; the change is applied before paint so nothing jumps.
@@ -1885,7 +1894,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     selectedPathDecorations,
     // pan/zoom
     zoom, zoomByFactor,
-    zoomStep, zoomActual, zoomToSelection, fitAllGlide,
+    zoomStep, zoomActual, zoomToSelection, snapshotView, restoreView, fitAllGlide,
     panX, panY,
     isPanning,
     spaceRef, spaceHeld, altHeld,

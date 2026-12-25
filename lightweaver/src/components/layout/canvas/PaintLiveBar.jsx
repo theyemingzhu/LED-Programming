@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import { activeGrouping, allLayers, isKaleidoscope, kaleidoscopeSidesOf } from '../../../lib/groupings.js';
-import { FULL_OVERLAYS_SENTENCE, placeTakeCell } from '../../../lib/compGrid.js';
-import { TAKE_COLOURS, addTake, nextTakeIdentity, takePicture } from '../../../lib/paintTake.js';
+import { TAKE_COLOURS } from '../../../lib/paintTake.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useGroupings } from '../hooks/useGroupings.js';
-import { selectOverlay } from '../layers/overlayStore.js';
-import { markGridCell } from '../comps/compsGridStore.js';
+import { useKeepPaintTake } from './useKeepPaintTake.js';
 import {
-  enterPaintLive, exitPaintLive, paintElapsedMs, sayPaint, setPaintBrush, setPaintColour, setPaintFold, startPaintRecording, stopPaintRecording, usePaintLive,
+  enterPaintLive, exitPaintLive, paintElapsedMs, setPaintBrush, setPaintColour, setPaintFold, startPaintRecording, usePaintLive,
 } from './paintLiveStore.js';
 import '../paint-live.css';
 
@@ -47,6 +45,7 @@ export function PaintLiveBar({ strips }) {
   const { projectId } = useProject();
   const [groupings, update] = useGroupings(projectId, strips);
   const grouping = activeGrouping(groupings);
+  const stop = useKeepPaintTake(strips);
   const [elapsed, setElapsed] = useState(0);
   // The fold a session starts with follows the arrangement (its Kaleidoscope's sides).
   useEffect(() => { if (grouping) setPaintFold(defaultPaintFold(grouping)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -61,23 +60,6 @@ export function PaintLiveBar({ strips }) {
     const id = setInterval(() => setElapsed(paintElapsedMs()), 200);
     return () => clearInterval(id);
   }, [paint.recording]);
-
-  const stop = () => {
-    const take = stopPaintRecording();
-    if (!take || !grouping) return;
-    let placed = null;
-    update(current => {
-      const made = addTake(current, { ...take, ...nextTakeIdentity(current) });
-      if (!made.takeId) return current;
-      // The first empty overlay row of the open comp, else a new row; the take is kept either way.
-      placed = placeTakeCell(made.state, grouping.id, { picture: takePicture(made.takeId, take.fold, 0), blend: 'add', amount: 1 });
-      return placed.state;
-    });
-    if (placed?.rowId) {
-      selectOverlay(grouping.id, placed.rowId);
-      markGridCell({ groupingId: grouping.id, columnId: placed.columnId, rowId: placed.rowId });
-    } else if (placed?.full) sayPaint(FULL_OVERLAYS_SENTENCE);
-  };
 
   const visible = strips.filter(Boolean);
   const locked = paint.recording;

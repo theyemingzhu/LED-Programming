@@ -240,6 +240,8 @@ export function canonicalStudioHash(hash, view) {
   if (view !== 'layout' || params.get('film') !== 'open') params.delete('film');
   // `camera=open` is the window that maps the lights from a film (File, Map lights with a camera).
   if (view !== 'layout' || params.get('camera') !== 'open') params.delete('camera');
+  // `stage=open` is the Layout screen's Stage, the full-screen performance view.
+  if (view !== 'layout' || params.get('stage') !== 'open') params.delete('stage');
   // The Card Home update door is a view selection for one visit to Install.
   // Once the owner leaves that section, an ordinary install must resume its
   // saved commissioning stage rather than inherit the earlier update click.

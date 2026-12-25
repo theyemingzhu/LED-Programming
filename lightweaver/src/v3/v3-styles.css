@@ -231,6 +231,14 @@
   --seg-w-wide: 48px;
   --bar-btn-w: 56px;
   --paint-dot: 18px;
+  /* Stage, the performance view (components/stage/stage.css) */
+  --stage-panel-w: 268px;
+  --stage-pad-w: 156px;
+  --stage-pad-h: 84px;
+  --stage-pad-art: 56px;
+  --stage-dot: 26px;
+  --stage-icon: 18px;
+  --z-stage: 900;
   --rec-dot: 8px;
   --guide-hit: 7px;
   --hair: 1px;
