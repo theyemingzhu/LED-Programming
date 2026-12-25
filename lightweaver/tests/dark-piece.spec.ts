@@ -46,12 +46,23 @@ test('dark and silent: restart it, wait, tell the maker with a photo, then it co
   await step(help, 'lit');
   await shot(page, '1-lit');
   await help.getByTestId('dark-dark').click();
-  await expect(help).toContainText('Unplug it. Count to ten.');
+  await step(help, 'cords');
   await expect(help).toContainText('Its plug is low on the right.');
+  await expect(help.getByTestId('dark-count')).toHaveText('Try 1 of 3');
+  await expect(help.locator('[data-picture=cords]')).toBeVisible();
+  await shot(page, '1b-cords');
+  await help.getByTestId('dark-cords-still').click();
+  await expect(help).toContainText('Unplug it. Count to ten.');
   await shot(page, '2-restart');
   await help.getByTestId('dark-plugged').click();
   await step(help, 'waking');
   await shot(page, '3-waking');
+  await help.getByTestId('dark-still').click();
+  await step(help, 'socket');
+  await expect(help.getByTestId('dark-count')).toHaveText('Try 3 of 3');
+  await shot(page, '3b-socket');
+  await help.getByTestId('dark-moved').click();
+  await step(help, 'waking');
   await help.getByTestId('dark-still').click();
   await step(help, 'tell');
   // Nothing has been sent before the press.
@@ -59,11 +70,11 @@ test('dark and silent: restart it, wait, tell the maker with a photo, then it co
   await help.getByTestId('dark-photo-input').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: JPEG });
   await expect(help.getByAltText('Your photo')).toBeVisible();
   await help.getByTestId('dark-note').fill('It flickered first, then went out');
-  await expect(help.getByTestId('dark-with')).toContainText('Dark after restarting its power. Not answering this phone.');
+  await expect(help.getByTestId('dark-with')).toContainText('Dark after restarting its power and trying another socket. Not answering this phone.');
   await shot(page, '5-tell');
   await help.getByTestId('dark-send').click();
   await step(help, 'sent');
-  expect(fixture.darkReports[0]).toMatchObject({ saw: 'dark', answered: false, restarted: true, note: 'It flickered first, then went out', hasPhoto: true });
+  expect(fixture.darkReports[0]).toMatchObject({ saw: 'dark', answered: false, restarted: true, note: 'It flickered first, then went out\nTried another socket.', hasPhoto: true });
   await expect(help).toContainText('Leave Lotus unplugged until you hear back.');
   await shot(page, '6-sent');
   // Opening the piece again shows where it stands, not the first question.
@@ -106,11 +117,21 @@ test('a card that keeps losing power warns the owner, and Not now is remembered'
 test('an answering piece that is dark can still be reported, saying it answers', async ({ page }) => {
   const { fixture, help } = await owner(page);
   await page.getByTestId('piece-is-dark').click();
-  await step(help, 'restart');
+  await step(help, 'cords');
+  await expect(help.getByTestId('dark-count')).toHaveText('Try 1 of 2');
   await help.getByTestId('dark-hot').click();
   await help.getByTestId('dark-send').click();
   await step(help, 'sent');
   expect(fixture.darkReports[0]).toMatchObject({ saw: 'dark', answered: true, restarted: false });
+});
+
+test('an answering piece has power, so another socket is not asked for', async ({ page }) => {
+  const { help } = await owner(page);
+  await page.getByTestId('piece-is-dark').click();
+  await help.getByTestId('dark-cords-still').click();
+  await help.getByTestId('dark-plugged').click();
+  await help.getByTestId('dark-still').click();
+  await step(help, 'tell');
 });
 
 test('the plate opens the path with no account and asks for an email', async ({ page }) => {
@@ -124,10 +145,12 @@ test('the plate opens the path with no account and asks for an email', async ({ 
   });
   await page.goto(`/#screen=help&plate=${PLATE}&name=Lotus`, { waitUntil: 'domcontentloaded' });
   const help = page.getByTestId('dark-help');
-  await step(help, 'restart');
+  await step(help, 'cords');
   await shot(page, '10-plate');
+  await help.getByTestId('dark-cords-still').click();
   await help.getByTestId('dark-plugged').click();
   await help.getByTestId('dark-still').click();
+  await help.getByTestId('dark-no-socket').click();
   await help.getByTestId('dark-email').fill('visitor@example.test');
   await help.getByTestId('dark-send').click();
   await step(help, 'sent');

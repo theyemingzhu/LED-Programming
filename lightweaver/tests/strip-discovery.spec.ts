@@ -776,6 +776,7 @@ test.describe('a blank card whose firmware applies its first config', () => {
   test('a blank card is offered discovery, not the Layout dead end', async ({ page }) => {
     await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page, { routeToDiscovery: false });
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /Needs project/);
     await page.getByTestId('card-link-status').click();
     // A card that needs a project now enters the single Setup flow instead of
     // opening a second connection dialog with overlapping setup actions.

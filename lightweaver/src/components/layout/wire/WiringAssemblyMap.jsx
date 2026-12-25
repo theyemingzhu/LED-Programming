@@ -1,6 +1,12 @@
+import { useLayoutEffect } from 'react';
 import { deriveWiringAssembly } from '../../../lib/wiringAssembly.js';
 
 export function WiringAssemblyMap({ wiring, compiled, strips, physicalScale, onClose }) {
+  // While the map is open, printing shows it and leaves the rest of the page out.
+  useLayoutEffect(() => {
+    document.body.dataset.assemblyMap = '';
+    return () => { delete document.body.dataset.assemblyMap; };
+  }, []);
   const assembly = deriveWiringAssembly({ wiring, compiled, strips, physicalScale });
   if (!assembly.ok) return <section className="lw-assembly-map"><p className="lw-wiring-error">{assembly.errors[0]?.message}</p></section>;
   return (

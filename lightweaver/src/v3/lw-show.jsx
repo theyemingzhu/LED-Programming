@@ -1321,7 +1321,7 @@ function ShowScreen({
                         }}
                       >
                         <span style={{ fontWeight: 600 }}>{track.name}</span>
-                        <span style={{ fontSize: 'var(--text-micro)', fontWeight: 400, lineHeight: 1.4, opacity: on ? 0.85 : 0.75 }}>
+                        <span style={{ fontSize: 'var(--text-micro)', fontWeight: 400, lineHeight: 1.4, opacity: 0.85 }}>
                           {track.description}
                         </span>
                       </button>

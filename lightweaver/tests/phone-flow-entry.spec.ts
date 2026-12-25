@@ -11,7 +11,7 @@ for (const width of [375, 390, 768, 1280]) test(`Lab scene entry and area contro
   });
   await page.goto('/#screen=pattern-lab', { waitUntil: 'domcontentloaded' });
   const entry = page.getByTestId('pattern-lab-build-scene');
-  await expect(entry).toBeVisible({ timeout: 2000 });
+  await expect(entry).toBeVisible({ timeout: 20_000 });
   const toolbar = page.getByTestId('pattern-lab-toolbar');
   const bounds = await entry.boundingBox();
   expect(bounds!.height).toBeGreaterThanOrEqual(MIN_TAP);

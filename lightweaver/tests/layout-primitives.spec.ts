@@ -185,7 +185,7 @@ test('canvas LED count matches the visible layout while starter data is suppress
   await picker.getByLabel('Starting strip LEDs').fill('18');
   await picker.getByRole('button', { name: 'Create line' }).click();
   await expect(ledCount).toHaveText('18');
-  await expect(page.locator('.la-overlay.tl > div').filter({ has: page.locator('.k', { hasText: 'layers' }) }).locator('.v')).toHaveText('0 · 1 strip');
+  await expect(page.getByTestId('canvas-status-chip')).toContainText('18 LEDs · 1 strip');
 });
 
 test('importing artwork clears starter provenance before reload', async ({ page }) => {

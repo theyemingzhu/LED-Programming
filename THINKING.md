@@ -1304,3 +1304,21 @@ are open circles. It is advice (2026-12-02): nothing blocks, dims or saves.
 **Open:** worked out, not measured. Not tried on a real strip. The app's usual 12 mA a
 light is a 12 V figure; the sheet uses 50 mA for 5 V strip, but Card Home and Wiring
 still show the 12 mA range for it.
+
+## 2026-12-25 - Brainwaves choose the colour, the breath moves the light
+
+**Topic:** Adrian wants a Muse headset to change a piece's colours, joined with guided breathing.
+"Listens to" could already feed brainwaves into the sound reactions, but the change was subtle.
+
+**Decision:** Brightness belongs to the breath alone and colour to the state of mind alone. That is
+what makes a large, clear colour change safe. It also gives a full session with no headset.
+Contract: `docs/breathe.md`.
+
+**Rejected, with reasons:**
+- **Turning up the brain input of the sound reactions.** They move brightness, so stronger means
+  closer to flicker.
+- **Fixed thresholds for calm or focus.** Heads and headbands differ. The first 12 seconds of each
+  session are the measure.
+- **Making the headset required.** Adrian has none, and most owners never will.
+
+**Open:** never run on a real headset, card or strip.

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   PATTERN_LAB_WORKER_BUDGETS,
   quantizePatternLabWorkerTime,
@@ -292,6 +293,7 @@ export default function PatternLabPreview({
   onRenderStatus = null,
   selectedStripIds = null,
   onStripSelect = null,
+  liveSlot = null,
 }) {
   const { projectId, compiledWiring, audioBands: liveAudioBands } = useProject() || {};
   const projectIdRef = useRef(projectId);
@@ -714,13 +716,13 @@ export default function PatternLabPreview({
                 : physicalPreview.state === 'stopping'
                   ? live.caption
                 : live.key === 'restored'
-                  ? 'Previous card look restored'
+                  ? "The card's own look is back."
                   : physicalPreview.active && !physicalPreview.delivered
                     ? 'Sending the first frame · waiting for the card…'
                     : liveEnabled ? live.caption : 'Shows your edits on the lights as you make them.';
         const label = liveEnabled ? 'Stop preview' : 'Live preview';
         const liveKey = physicalPreview.state === 'native-look' ? 'native-look' : live.key;
-        return (
+        const liveControls = (
           <div
             className="plab-live-preview plab-live-preview-headline"
             data-state={physicalPreview.state}
@@ -791,6 +793,9 @@ export default function PatternLabPreview({
             </span>
           </div>
         );
+        // The screen hands over a place in its view row; without one (the
+        // preview used on its own) the controls stay over the stage.
+        return liveSlot ? createPortal(liveControls, liveSlot) : liveControls;
       })()}
     </div>
   );

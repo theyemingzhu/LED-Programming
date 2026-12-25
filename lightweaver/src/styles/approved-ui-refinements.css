@@ -10,6 +10,9 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible { outline-color: var(--focus-ring); }
 
+/* Example text in an empty field reads like the hints beside it, not the browser gray. */
+::placeholder { color: var(--text-faint); opacity: 1; }
+
 .btn {
   background: var(--control-fill);
   border-color: var(--control-edge);

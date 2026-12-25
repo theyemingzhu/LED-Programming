@@ -97,6 +97,8 @@ const CameraMap = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(()
 // Two workshop windows (File, Find a dead light and File, Power sheet). Web app only, as above.
 const FaultGuide = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/repair/FaultGuide.jsx'));
 const PowerSheet = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/repair/PowerSheet.jsx'));
+// Guides a breath, with a Muse headband's colours if there is one (File, Breathe with the piece). Web app only, as above.
+const BreatheWindow = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./breathe/BreatheWindow.jsx'));
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
@@ -186,10 +188,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
   const setupRoute = new URLSearchParams(routeHash.slice(1));
   const installerSetup = setupRoute.get('installer') === '1';
-  const { wiring, compiledWiring, updateWiring, standaloneController, projectId, projectLifecycle } = useProject();
+  const { wiring, compiledWiring, updateWiring, setPatchBoard, standaloneController, projectId, projectLifecycle } = useProject();
   // The address says whether the film or the camera window is open, so Back closes it.
   const filmOpen = FilmStudio !== null && setupRoute.get('film') === 'open';
   const cameraOpen = CameraMap !== null && setupRoute.get('camera') === 'open';
+  const breatheOpen = BreatheWindow !== null && setupRoute.get('breathe') === 'open';
   const showWindow = useCallback((name, open) => {
     const next = new URLSearchParams(routeStore.read().slice(1));
     if (open) next.set(name, 'open'); else next.delete(name);
@@ -941,6 +944,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     makeShow: installerSetup ? null : makeShow.choose,
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
     mapLights: CameraMap ? () => showWindow('camera', true) : null,
+    breathe: BreatheWindow ? () => showWindow('breathe', true) : null,
     makeFilm: FilmStudio ? () => showWindow('film', true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
     findFault: FaultGuide ? () => showBench('repair') : null, powerSheet: PowerSheet ? () => showBench('power') : null,
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
@@ -1614,6 +1618,18 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               <strong>Specs</strong>
             </header>
             <div className="la-specs-body">
+              {/* Card Home's "Finish Layout" lands here. An older project waits
+                  for this one confirmation, so it is asked where the owner
+                  arrives, not only on the Wiring tab behind this panel. */}
+              {state.patchBoard?.dataWireCountNeedsReview && (
+                <div className="lw-legacy-confirm" role="alert" data-testid="specs-legacy-confirm">
+                  <span>Check that these pins match your card.</span>
+                  <button type="button" className="btn"
+                          onClick={() => setPatchBoard(current => ({ ...current, dataWireCountNeedsReview: false }))}>
+                    Looks right
+                  </button>
+                </div>
+              )}
               <SelectedStripSpecs
                 sectionFamilies={state.sectionFamilies}
                 strip={selectedSpecsStrip}
@@ -1640,6 +1656,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         <Suspense fallback={null}>
           <FilmStudio state={state} stack={stack} onClose={() => showWindow('film', false)}
                       onOpenBuild={layersAvailable ? () => { showWindow('film', false); openBuild(); } : null}/>
+        </Suspense>
+      )}
+      {breatheOpen && (
+        <Suspense fallback={null}>
+          <BreatheWindow strips={strips} onClose={() => showWindow('breathe', false)}/>
         </Suspense>
       )}
       {cameraOpen && (

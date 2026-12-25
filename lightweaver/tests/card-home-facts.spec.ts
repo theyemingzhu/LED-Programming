@@ -5,6 +5,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION, type CardStateSpec } from './harness/cardStates';
 import { BENCH_DEFAULT_PORT_PIXELS, BENCH_PROJECT_ID } from '../src/lib/benchConfig.js';
+import { openCardSettings } from './helpers/card-home';
 
 async function seedCardAndDraft(page: Page, spec: CardStateSpec, led: Record<string, unknown>, {
   draftPixels = spec.pixels, withBenchPort = false, pairedBuildId = MATRIX_BUILD_ID,
@@ -129,6 +130,7 @@ for (const { buildId, expectedLabel } of [
 test('a card-reported GRB setting is not described as a color check on the strip', async ({ page }) => {
   await seedCardAndDraft(page, cardState('installed-match'), { confirmedColorOrder: '' });
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
 
   await expect(page.getByTestId('fact-color-order')).toContainText('Not confirmed');
   await expect(page.getByTestId('fact-color-order')).not.toContainText(/confirmed on the strip/i);
@@ -205,6 +207,7 @@ test('a local look edit keeps the connected same-project card ready for Save', a
   expect(draft.id).toBe(card.state.projectId);
   expect(draft.devices.standaloneController.playlist.map(entry => entry.patternId)).toEqual(['aurora', 'plasma']);
 
+  await openCardSettings(page);
   await page.getByRole('button', { name: 'Control installed project', exact: true }).click();
   const controls = page.getByRole('dialog', { name: / controls$/ });
   await expect(controls.getByRole('combobox', { name: 'Pattern', exact: true })).toHaveValue(card.playingId());
@@ -246,6 +249,7 @@ test('typing a supply size is reference only and leaves the card with no power l
   const spec = cardState('installed-match');
   const card = await seedCardAndDraft(page, spec, {});
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
 
   const power = page.getByTestId('card-facts').getByTestId('fact-power');
@@ -270,6 +274,7 @@ test('the brightness fader in the row writes the limit', async ({ page }) => {
   const spec = cardState('installed-match');
   await seedCardAndDraft(page, spec, { brightnessLimit: 0.45 });
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
 
   const row = page.getByTestId('fact-brightness');
@@ -311,6 +316,7 @@ for (const width of [1440, 390]) {
     const spec = cardState('installed-match');
     await seedCardAndDraft(page, spec, {});
     await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+    await openCardSettings(page);
     await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
     await page.getByTestId('fact-outputs').locator('summary').click();
     await page.getByTestId('fact-outputs').getByRole('link', { name: 'Open Layout' }).click();
@@ -333,6 +339,7 @@ test('a colour-order key tries that order on the strip and reads it back', async
   const spec = cardState('installed-match');
   const card = await seedCardAndDraft(page, spec, {});
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
 
   const keys = page.getByTestId('fact-color-keys');
@@ -354,6 +361,7 @@ test('Health remembers its last result', async ({ page }) => {
   const spec = cardState('installed-match');
   await seedCardAndDraft(page, spec, {});
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
 
   const health = page.getByTestId('card-checks-recovery');
@@ -506,6 +514,7 @@ test('Card Home names a power limit the card holds and can lift it on the next s
   const spec = { ...cardState('installed-match'), maxMilliamps: 2000, maxMilliampsSource: 'config' } as CardStateSpec;
   await seedCardAndDraft(page, spec, { psuAmps: 4, milliampsPerPixel: 50, brightnessLimit: 0.45 });
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
   const power = page.getByTestId('card-facts').getByTestId('fact-power');
   await expect(power).toContainText('This card holds its lights to 2 A, and Save to card keeps that.');
@@ -524,6 +533,7 @@ test('the Strip colour row switches an older project to screen colour and tries 
   const spec = cardState('installed-match');
   const card = await seedCardAndDraft(page, spec, {});
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
   await page.keyboard.press('Escape');
 

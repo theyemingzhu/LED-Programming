@@ -6,7 +6,7 @@ import { momentName, momentTint } from './timelineColours.js';
 
 import { trackPointer } from './trackPointer.js';
 import { SoundMark } from '../layers/SoundRow.jsx';
-import { groupingReactsToSound } from '../../../lib/soundSpread.js';
+import { compReactsToSound } from '../../../lib/soundSpread.js';
 import { JoinIcon } from './JoinIcons.jsx';
 import { MomentPicture } from './MomentPicture.jsx';
 
@@ -220,7 +220,7 @@ export function MomentsRow({
                        }}
                        onBlur={event => { if (event.currentTarget.dataset.done) return; actions.rename(moment.id, event.currentTarget.value); onRenameDone(); }}/>
               ) : (
-                <span className="tl-moment-name" onDoubleClick={event => { event.stopPropagation(); actions.startRename(moment.id); }}>{name}{moment.type === 'comp' && groupingReactsToSound(arrangements, moment.groupingId) && <SoundMark inline/>}</span>
+                <span className="tl-moment-name" onDoubleClick={event => { event.stopPropagation(); actions.startRename(moment.id); }}>{name}{moment.type === 'comp' && compReactsToSound(arrangements, moment.groupingId, moment.columnId || null) && <SoundMark inline/>}</span>
               )}
               {renamingId !== moment.id && <span className="tl-moment-len" aria-hidden="true">{formatClock(moment.lengthMs)}</span>}
             </span>

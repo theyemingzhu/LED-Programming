@@ -10,6 +10,7 @@
 //                 own page is seen here (adoptCardPlaylist in ownerSet.js).
 //   startTry      "See it on my piece": the made look is streamed. Nothing is
 //                 stored, and the card goes back to its look by itself.
+//   streamToPiece the same for any light: a breathing session uses it (docs/breathe.md).
 //
 // docs/owner-looks.md
 import { ClientLoadError, loadVersionOntoCard, prepareClientLoad } from '../client/clientProjectLoad.js';
@@ -17,7 +18,8 @@ import { connectClient } from '../client/clientTransport.js';
 import { CARD_TRANSPORTS, createTransportAuthority, probeCardTransport } from './cardTransport.js';
 import { FRAME_MS, createPlaySender, defaultCreateTransport, frameHex } from '../client/clientPlay.js';
 import { renderBuiltPattern } from './builtPattern.js';
-import { applyOwnerSet, cardPlaylist, ownerLooks } from './ownerSet.js';
+import { sendToOne } from './placeSession.js';
+import { applyOwnerSet, cardPlaylist, ownerLooks, pieceDifference } from './ownerSet.js';
 import { makeRecipe } from './ownerMake.js';
 
 export const MADE_NEEDS_UPDATE = 'Your piece needs a card update before it can play looks you made. The maker can do that.';
@@ -105,10 +107,31 @@ export async function playPlaylist({ piece, playlist, connect = connectPiece }) 
 }
 
 /**
- * Stream a made look to the piece until stop(). `getMake` is read for every
- * frame, so moving a slider shows at once. Never brighter than the piece is set.
+ * One press from a phone that reaches the piece only through its own page
+ * (pieceWindow.js): whatever is missing on the piece goes on, then `lookId` or
+ * `playlist` plays. The save, and its restart, is left out when nothing changed.
  */
-export async function startTry({ piece, project, getMake, onStop = () => {}, connect = connectPiece, createTransport = defaultCreateTransport }) {
+export async function sendThroughPage({ piece, project, set, lookId = '', playlist = null, newVersion = false, onStep, connect, fetchImpl, wait }) {
+  const same = !newVersion && pieceDifference(ownerLooks(project, set), piece.looks).same;
+  if (!same) {
+    const from = playlist ? { ...piece, playing: true } : lookId ? { ...piece, playing: false, currentLookId: lookId } : piece;
+    const { resumed, sent } = await putLooks({ piece: from, project, set, onStep, connect, wait });
+    if (!resumed) throw new ClientLoadError('not-playing', 'Your looks are on the piece, but it did not start to play. Press once more.');
+    return { sent, saved: true };
+  }
+  onStep('playing');
+  if (playlist) return { sent: await playPlaylist({ piece, playlist, connect }), saved: false };
+  if (lookId && (await sendToOne(piece, { kind: 'look-id', lookId }, { fetchImpl, timeoutMs: 7000 })).status !== 'changed') throw new Error('no answer');
+  return { sent: null, saved: false };
+}
+
+/**
+ * Stream light to the piece until stop(). `getPixels({ zones, seconds })` is asked
+ * for every frame: [r, g, b] for each light in the card's own order; a light it
+ * leaves out is dark. Never brighter than the piece is set (`getBrightness`, read
+ * for every frame). Nothing is stored.
+ */
+export async function streamToPiece({ piece, project, getPixels, getBrightness = () => piece.brightness, onStop = () => {}, connect = connectPiece, createTransport = defaultCreateTransport }) {
   if (piece.brightness === null) throw new ClientLoadError('no-answer', 'Your piece did not say how bright it is. Look again, then try once more.');
   const session = await open(piece, connect);
   const current = await session.request('/api/firmware-info');
@@ -116,17 +139,10 @@ export async function startTry({ piece, project, getMake, onStop = () => {}, con
   const { prepared } = await prepareClientLoad({ project, status: session.status, current, fromStudio: true });
   const { zones, led } = prepared.runtimePackage.config;
   const total = led.pixels;
-  const cap = Math.min(piece.brightness, piece.ceiling ?? 1);
   const began = performance.now();
   const frame = () => {
-    const recipe = makeRecipe(getMake());
-    const pixels = Array.from({ length: total }, () => [0, 0, 0]);
-    for (const zone of zones) {
-      const spots = zone.ranges.flatMap(({ start, count }) => Array.from({ length: count }, (_, i) => start + i));
-      const bytes = renderBuiltPattern(recipe, spots.length, (performance.now() - began) / 1000);
-      spots.forEach((spot, i) => { if (spot < total) pixels[spot] = [bytes[i * 3], bytes[i * 3 + 1], bytes[i * 3 + 2]]; });
-    }
-    return frameHex(pixels, cap);
+    const lit = getPixels({ zones, seconds: (performance.now() - began) / 1000 });
+    return frameHex(Array.from({ length: total }, (_, i) => lit[i] || [0, 0, 0]), Math.min(getBrightness() ?? 0, piece.ceiling ?? 1));
   };
   const sender = createPlaySender({ authority: session.playAuthority, host: session.host, createTransport });
   let stopped = false;
@@ -146,3 +162,18 @@ export async function startTry({ piece, project, getMake, onStop = () => {}, con
   timer = setTimeout(next, FRAME_MS);
   return { stop };
 }
+
+/** See a made look on the piece. `getMake` is read for every frame, so moving a slider shows at once. */
+export const startTry = ({ getMake, ...rest }) => streamToPiece({
+  ...rest,
+  getPixels: ({ zones, seconds }) => {
+    const recipe = makeRecipe(getMake());
+    const pixels = [];
+    for (const zone of zones) {
+      const spots = zone.ranges.flatMap(({ start, count }) => Array.from({ length: count }, (_, i) => start + i));
+      const bytes = renderBuiltPattern(recipe, spots.length, seconds);
+      spots.forEach((spot, i) => { pixels[spot] = [bytes[i * 3], bytes[i * 3 + 1], bytes[i * 3 + 2]]; });
+    }
+    return pixels;
+  },
+});

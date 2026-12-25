@@ -3,7 +3,12 @@ import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../
 import { customSwatches } from '../../../lib/groupings.js';
 import { renderBuiltPatternAt } from '../../../lib/builtPattern.js';
 import { exploreWall } from '../../../lib/exploreGenerator.js';
-import { captureOriginals, closeExplore, dropTile, keepTile, tryTile } from '../../../lib/exploreSession.js';
+import { captureOriginals, closeExplore, dropTile, keepTile, swatchesBefore, tryTile } from '../../../lib/exploreSession.js';
+import { cardBankPreviewId } from '../../../lib/cardBankPatterns.js';
+import { compilePattern, getNormBounds, renderPixelFrame } from '../../../lib/frameEngine.js';
+import { readMood } from '../../../lib/moodReader.js';
+import { moodWall } from '../../../lib/moodWall.js';
+import { MoodField } from './MoodField.jsx';
 import { buildExploreGeometry, fitBox } from './exploreGeometry.js';
 import './explore.css';
 
@@ -16,6 +21,10 @@ import './explore.css';
 // the canvas. Nothing stays in the project unless it was starred (see
 // lib/exploreSession.js): the tries run without history, and closing is one
 // Undo step.
+//
+// A mood in plain words ("candlelit temple at dusk") fills the wall with looks
+// for it instead (lib/moodReader.js, lib/moodWall.js). New wall then shows more
+// for the same words.
 
 const FRAME_MS = 83; // about 12 frames a second
 const COUNT = 15;
@@ -39,12 +48,26 @@ const LOCKS = [
   { id: 'shape', label: 'Shape', title: 'Keep the layers, size and spacing of the pattern you are making relatives of' },
 ];
 
-const gradientOf = recipe => `linear-gradient(90deg, ${recipe.palette.join(', ')})`;
+const gradientOf = tile => `linear-gradient(90deg, ${(tile.palette || tile.recipe.palette).join(', ')})`;
+
+// The colors of a tile's lights at time t, one [r, g, b, ...] list per run. A
+// bank pattern is drawn by the engine the Layout preview uses.
+function tilePainter(tile, geometry) {
+  if (!tile.patternId) return t => geometry.runs.map(run => renderBuiltPatternAt(tile.recipe, run.dots, t));
+  const patternId = cardBankPreviewId(tile.patternId, tile.stops);
+  const activeFn = compilePattern(patternId);
+  const { box } = geometry;
+  const normBounds = getNormBounds([{ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }]);
+  const strips = geometry.runs.map((run, i) => ({ id: `run${i}`, pts: run.dots }));
+  return t => renderPixelFrame({ t, strips, patternId, activeFn, normBounds }).stripFrames.map(frame => frame.leds.flatMap(led => [led.r, led.g, led.b]));
+}
+
 const reduceMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // One tile's picture: the artwork's lights as dots, the scope's lights coloured
 // by the tile's recipe. It draws when the wall's clock ticks.
-function TileCanvas({ recipe, geometry, subscribe }) {
+function TileCanvas({ tile, geometry, subscribe }) {
+  const paint = useMemo(() => tilePainter(tile, geometry), [tile, geometry]);
   const canvasRef = useRef(null);
   const sizeRef = useRef({ w: 0, h: 0, dpr: 1 });
   const dimRef = useRef('');
@@ -64,14 +87,15 @@ function TileCanvas({ recipe, geometry, subscribe }) {
       ctx.beginPath(); ctx.arc(dot.x * scale + ox, dot.y * scale + oy, radius * 0.8, 0, 6.2832); ctx.fill();
     }
     ctx.globalAlpha = 1;
-    for (const run of geometry.runs) {
-      const bytes = renderBuiltPatternAt(recipe, run.dots, t);
+    const colors = paint(t);
+    geometry.runs.forEach((run, at) => {
+      const bytes = colors[at];
       run.dots.forEach((dot, i) => {
         ctx.fillStyle = `rgb(${bytes[i * 3]} ${bytes[i * 3 + 1]} ${bytes[i * 3 + 2]})`;
         ctx.beginPath(); ctx.arc(dot.x * scale + ox, dot.y * scale + oy, radius, 0, 6.2832); ctx.fill();
       });
-    }
-  }, [recipe, geometry]);
+    });
+  }, [paint, geometry]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -100,21 +124,28 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
   const [locks, setLocks] = useState({ colour: false, motion: false, shape: false });
   const [parent, setParent] = useState(scope.parent?.recipe ? scope.parent : null); // { recipe, name } the wall is relatives of, or null (the Builder or a coded swatch can start it)
   const [seed, setSeed] = useState(() => (Date.now() % 100000) + 1);
+  const [mood, setMood] = useState(null); // { read, turn }: the described mood the wall answers, or null
   const [triedId, setTriedId] = useState(null);
   const [keptIds, setKeptIds] = useState(() => new Set());
   const [cols, setCols] = useState(5);
   const rootRef = useRef(null);
   const pressRef = useRef(null); // where a press on a picture began, so a drag does not also count as a try
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
-  const recordingOnly = isCardLinkConnected(cardLink) && Boolean(cardLink?.readiness) && !cardPlaysRecipes(cardLink.readiness.capabilities);
+  const capabilities = (isCardLinkConnected(cardLink) && cardLink?.readiness?.capabilities) || null;
+  const recordingOnly = isCardLinkConnected(cardLink) && Boolean(cardLink?.readiness) && !cardPlaysRecipes(capabilities);
 
   // The session: what the scope played before, and every tile touched.
-  const session = useRef({ originals: captureOriginals(grouping, targets), tiles: new Map(), visited: new Set(), tried: null, kept: new Set(), done: false });
+  const session = useRef({ originals: captureOriginals(grouping, targets), tiles: new Map(), visited: new Set(), tried: null, kept: new Set(), before: swatchesBefore(groupings), done: false });
   const latest = useRef({});
   latest.current = { update, groupingId, groupings, targets };
 
   const takenNames = useMemo(() => customSwatches(groupings).map(swatch => swatch.name), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const wall = useMemo(() => exploreWall({ parent: parent?.recipe || null, seed, wildness, locks, count: COUNT, takenNames }), [parent, seed, wildness, locks, takenNames]);
+  // A card's answer can arrive as a new object with the same words in it; the wall only follows what it uses.
+  const cardCan = capabilities ? JSON.stringify({ patternBank: capabilities.patternBank, lookPalette: capabilities.lookPalette }) : '';
+  const wall = useMemo(() => (mood && !parent
+    ? moodWall(mood.read, { turn: mood.turn, wildness, count: COUNT, takenNames, capabilities: cardCan ? JSON.parse(cardCan) : null })
+    : exploreWall({ parent: parent?.recipe || null, seed, wildness, locks, count: COUNT, takenNames })
+  ), [mood, parent, seed, wildness, locks, takenNames, cardCan]);
 
   // One clock for every tile, about 12 frames a second.
   const subscribers = useRef(new Set());
@@ -159,7 +190,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
     setTriedId(tile.id);
     latest.current.update(current => {
       let next = current;
-      if (previous && previous !== tile.id && !s.kept.has(previous)) next = dropTile(next, previous);
+      if (previous && previous !== tile.id && !s.kept.has(previous)) next = dropTile(next, previous, s.before);
       return tryTile(next, groupingId, targets, tile).state;
     }, { history: false });
   };
@@ -170,7 +201,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
     if (s.kept.has(tile.id)) {
       s.kept.delete(tile.id);
       // A starred tile that is playing stays until another is tried; otherwise its swatch goes.
-      if (s.tried !== tile.id) latest.current.update(current => dropTile(current, tile.id), { history: false });
+      if (s.tried !== tile.id) latest.current.update(current => dropTile(current, tile.id, s.before), { history: false });
     } else {
       s.kept.add(tile.id);
       latest.current.update(current => keepTile(current, tile).state, { history: false });
@@ -183,7 +214,16 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
     setSeed(nextSeed);
   };
   const moreLike = tile => makeWall({ recipe: tile.recipe, name: tile.name }, seed + 1);
+  // Words the reader knows give a wall for them; it says so and changes nothing when it knows none.
+  const describe = text => {
+    const read = readMood(text);
+    if (!read) return null;
+    setParent(null);
+    setMood({ read, turn: 0 });
+    return read;
+  };
   const newWall = () => {
+    if (mood && !parent) { setMood({ ...mood, turn: mood.turn + 1 }); return; }
     const s = session.current;
     const base = parent || (s.tried && s.tiles.get(s.tried) ? { recipe: s.tiles.get(s.tried).recipe, name: s.tiles.get(s.tried).name } : null);
     makeWall(base, seed + 1);
@@ -202,7 +242,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
     s.done = true;
     const { update: write, groupingId: id, targets: scoped } = latest.current;
     const visited = [...s.visited];
-    write(current => closeExplore(current, id, s.originals, { visited, kept: [], tried: null }), { history: false });
+    write(current => closeExplore(current, id, s.originals, { visited, kept: [], tried: null, before: s.before }), { history: false });
     if (!s.kept.size) return;
     write(current => {
       let next = current;
@@ -304,7 +344,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
               <span key={tile.id} className={`xp-keep${triedId === tile.id ? ' is-tried' : ''}`} data-testid="explore-kept-chip">
                 <button type="button" className="xp-keep-try" data-testid="explore-kept-try" aria-label={`Try ${tile.name}`} title={`Try ${tile.name}`}
                         {...carry(tile)} onClick={pressed(() => tryOn(tile))}>
-                  <span className="xp-chip" aria-hidden="true" style={{ background: gradientOf(tile.recipe) }}/>
+                  <span className="xp-chip" aria-hidden="true" style={{ background: gradientOf(tile) }}/>
                   <span className="xp-keep-name">{tile.name}</span>
                 </button>
                 <button type="button" className="xp-icon xp-small xp-star" data-testid="explore-kept-star" aria-pressed="true" aria-label={`Remove ${tile.name} from swatches`}
@@ -329,6 +369,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
         </label>
         <button type="button" className="xp-icon" data-testid="explore-new" aria-label="New wall" title="New wall" onClick={newWall}>{Icon.fresh}</button>
       </div>
+      <MoodField onDescribe={describe} showing={Boolean(mood) && !parent}/>
       {recordingOnly && <p className="xp-note" data-testid="explore-recording-note">This card plays kept patterns as a 20 second recording. Update the card to play them live.</p>}
       <div className="xp-grid" data-testid="explore-grid">
         {wall.map(tile => {
@@ -337,14 +378,14 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
           return (
             <div key={tile.id} className={`xp-tile${tried ? ' is-tried' : ''}`} data-testid="explore-tile" data-tried={tried ? 'true' : undefined}>
               <button type="button" className="xp-pic" data-testid="explore-try" aria-label={`Try ${tile.name}`} aria-pressed={tried} title={`Try ${tile.name}`}
-                      {...carry(tile)} onClick={pressed(() => tryOn(tile))} onDoubleClick={onEditTile ? () => editTile(tile) : undefined}>
-                <TileCanvas recipe={tile.recipe} geometry={geometry} subscribe={subscribe}/>
+                      {...carry(tile)} onClick={pressed(() => tryOn(tile))} onDoubleClick={onEditTile && !tile.patternId ? () => editTile(tile) : undefined}>
+                <TileCanvas tile={tile} geometry={geometry} subscribe={subscribe}/>
               </button>
               <div className="xp-foot">
-                <span className="xp-chip" aria-hidden="true" style={{ background: gradientOf(tile.recipe) }}/>
+                <span className="xp-chip" aria-hidden="true" style={{ background: gradientOf(tile) }}/>
                 <span className="xp-name" data-testid="explore-name" title={tile.name}>{tile.name}</span>
                 <button type="button" className="xp-icon xp-small" data-testid="explore-similar" aria-label={`More like ${tile.name}`} title="More like this" onClick={() => moreLike(tile)}>{Icon.similar}</button>
-                {onEditTile && <button type="button" className="xp-icon xp-small" data-testid="explore-open-builder" aria-label={`Edit ${tile.name} in the Builder`} title="Edit in Builder" onClick={() => editTile(tile)}>{Icon.edit}</button>}
+                {onEditTile && !tile.patternId && <button type="button" className="xp-icon xp-small" data-testid="explore-open-builder" aria-label={`Edit ${tile.name} in the Builder`} title="Edit in Builder" onClick={() => editTile(tile)}>{Icon.edit}</button>}
                 <button type="button" className="xp-icon xp-small xp-star" data-testid="explore-star" aria-label={kept ? `Remove ${tile.name} from swatches` : `Keep ${tile.name} as a swatch`}
                         aria-pressed={kept} title={kept ? 'Kept as a swatch. Press to remove it' : 'Keep as a swatch'} onClick={() => toggleStar(tile)}>{Icon.star}</button>
               </div>

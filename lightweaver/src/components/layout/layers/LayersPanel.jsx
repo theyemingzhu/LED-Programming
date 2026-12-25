@@ -13,7 +13,7 @@ import {
 import { galleryPaceAll, galleryPaceSentence } from '../../../lib/galleryPaceAll.js';
 import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
-import { playlistContainsComp, withCompInController } from '../../../lib/cardPlaylist.js';
+import { entryPlaysComp, withCompInController } from '../../../lib/cardPlaylist.js';
 import { arrangementCardFit } from '../../../lib/cardArrangement.js';
 import { cardRoomNotice, cardWiringCapabilities } from '../../../lib/cardCapabilityEvidence.js';
 import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
@@ -21,7 +21,7 @@ import { mirrorNeedsFlip } from '../../../lib/mirrorDirection.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
-import { exploreTargets } from '../../../lib/exploreSession.js';
+import { exploreTargets, keepTile } from '../../../lib/exploreSession.js';
 import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
 import { placedFitStrips, placedLookFromSwatch, loopTileSwatches, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
@@ -33,7 +33,7 @@ import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayP
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
-import { addColumn } from '../../../lib/compColumns.js';
+import { activeColumnId, addColumn, hasColumns } from '../../../lib/compColumns.js';
 import { OVERLAY_OPTIONS_EVENT, selectOverlay, selectedOverlayIn, setOverlayDrawer, setOverlayTrial, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
@@ -335,16 +335,18 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const [kalMenu, setKalMenu] = useState(null); // { layerId, x, y } while a Kaleidoscope's tag menu is open
   // A comp is the open arrangement played from the playlist, by reference: the
   // entry holds only the arrangement's id, so tuning it here tunes the comp.
-  const inPlaylist = playlistContainsComp(playlistEntries, grouping.id);
+  // With several comps it is the open one, not the arrangement's first.
+  const openCompId = hasColumns(grouping) ? activeColumnId(grouping) : null;
+  const inPlaylist = (playlistEntries || []).some(entry => entryPlaysComp(entry, grouping, openCompId));
   // Tells the Timeline to show where a comp is (it opens, selects and scrolls to it).
-  const revealInTimeline = groupingId => window.setTimeout(() => window.dispatchEvent(new CustomEvent('lw:timeline-reveal', { detail: { groupingId } })), 0);
+  const revealInTimeline = (groupingId, columnId = null) => window.setTimeout(() => window.dispatchEvent(new CustomEvent('lw:timeline-reveal', { detail: { groupingId, columnId } })), 0);
   // Moments of this comp that hold layer changes: taking the comp out would lose them, so it asks first.
   const momentsWithChanges = (Array.isArray(playlistEntries) ? playlistEntries : [])
-    .filter(entry => entry?.type === 'comp' && entry.groupingId === grouping.id && Array.isArray(entry.changes) && entry.changes.length).length;
+    .filter(entry => entryPlaysComp(entry, grouping, openCompId) && Array.isArray(entry.changes) && entry.changes.length).length;
   const applyCompToggle = () => {
     setMenu(null);
-    setStandaloneController(previous => withCompInController(previous, grouping, !inPlaylist, { groupingIds: arrangements.map(item => item.id) }));
-    if (!inPlaylist) revealInTimeline(grouping.id);
+    setStandaloneController(previous => withCompInController(previous, grouping, !inPlaylist, { groupingIds: arrangements.map(item => item.id), columnId: openCompId }));
+    if (!inPlaylist) revealInTimeline(grouping.id, openCompId);
   };
   const toggleComp = () => {
     if (inPlaylist && momentsWithChanges) { setMenu(menu === 'takeout' ? null : 'takeout'); return; }
@@ -1517,9 +1519,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
   // An Explore tile dropped from the wall: kept as a swatch and played in one step.
   const dropTile = (tile, event) => {
-    const made = addBuiltSwatch(groupings, tile.recipe, tile.name);
+    const made = keepTile(groupings, tile);
     if (!made.swatchId) return;
-    const prepare = state => addBuiltSwatch(state, tile.recipe, tile.name).state;
+    const prepare = state => keepTile(state, tile).state;
     const element = document.elementFromPoint(event.clientX, event.clientY);
     if (element?.closest?.('[data-timeline-drop]')) {
       update(prepare);
@@ -1636,7 +1638,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // One lift for a pattern swatch and a placed swatch alike: `item` is
   // { swatchId, label, placed }, where `placed` is the placed swatch or null.
   const liftHandlers = item => {
-    const gradientOf = () => (item.placed ? item.placed.gradient : item.recipe ? '' : gradientOfSwatch(item.swatchId));
+    const gradientOf = () => (item.placed ? item.placed.gradient : item.tile ? '' : gradientOfSwatch(item.swatchId));
     // A comp tab, an overlay (or a placed picture), an Explore tile and a pattern swatch all lift the same way.
     const kind = item.groupingId ? 'comp' : item.overlayId || item.placed ? 'overlay' : 'swatch';
     // An overlay row lifts like a placed swatch (item.overlayId names it).
@@ -1667,7 +1669,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       onPointerDown: event => {
         if (event.button !== 0) return;
         swatchPending.current?.hold?.stop();
-        const pending = { swatchId: item.swatchId, label: item.label, placed: item.placed, overlayId: item.overlayId || null, groupingId: item.groupingId || null, tile: item.recipe ? { recipe: item.recipe, name: item.name || item.label } : null, startX: event.clientX, startY: event.clientY, active: false, cancelled: false, pointerId: event.pointerId, element: event.currentTarget, hold: null };
+        const pending = { swatchId: item.swatchId, label: item.label, placed: item.placed, overlayId: item.overlayId || null, groupingId: item.groupingId || null, tile: item.tile || null, startX: event.clientX, startY: event.clientY, active: false, cancelled: false, pointerId: event.pointerId, element: event.currentTarget, hold: null };
         swatchPending.current = pending;
         // A mouse or pen keeps the pointer from the press on: a swatch is
         // small, and a quick drag leaves it before it has moved far enough
@@ -2579,7 +2581,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {explore && exploreSlot && createPortal(
         <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
                      closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}
-                     tileDrag={tile => liftHandlers({ recipe: tile.recipe, name: tile.name, label: tile.name, swatchId: `tile:${tile.id}`, placed: null })}/>,
+                     tileDrag={tile => liftHandlers({ tile, label: tile.name, swatchId: `tile:${tile.id}`, placed: null })}/>,
         exploreSlot,
       )}
       {optionsTarget && (

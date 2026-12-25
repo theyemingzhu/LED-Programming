@@ -1,0 +1,28 @@
+/* Breathing sessions: in Layout's window and on an owner's piece. Tokens only. */
+.brt-canvas { display: block; inline-size: 100%; block-size: 100%; background: var(--light-well); }
+.brt .brt-main { background: var(--light-well); }
+.brt .flm-foot .btn { justify-content: center; min-block-size: var(--control-h); }
+.brt-card { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev); }
+.brt-card h3 { margin: 0; color: var(--text-hi); font-size: var(--text-section); font-weight: 600; }
+.brt-body p { margin: 0; color: var(--text-mid); font-size: var(--text-small); line-height: var(--leading-body); }
+.brt-choice { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-1); }
+.brt-choice:has(small) { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-12) * 2.4), 1fr)); }
+.brt-body .owner-actions .btn { flex: 1 1 auto; justify-content: center; min-block-size: var(--control-h-touch); }
+.brt-choice button { display: grid; align-content: center; gap: 0; min-block-size: var(--control-h); padding: var(--space-1) var(--space-2); border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-mid); font: inherit; font-size: var(--text-small); text-align: center; cursor: pointer; }
+.brt-choice button:hover:not(:disabled) { background: var(--control-hover); color: var(--text-hi); }
+.brt-choice button[aria-pressed='true'] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.brt-choice button[aria-pressed='true'] span { font-weight: 600; }
+.brt-choice button:disabled { cursor: default; opacity: 0.55; }
+.brt-choice small { font-size: var(--text-caption); }
+@media (pointer: coarse) { .brt-choice button { min-block-size: var(--control-h-touch); } }
+
+.brt-now { display: grid; gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev); }
+.brt-now .brt-word { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); color: var(--text-hi); font-size: var(--text-page-title); }
+.brt-word strong { font-weight: 500; }
+.brt-word span, .brt-now .brt-left { color: var(--text-lo); font-variant-numeric: tabular-nums; }
+.brt-minds { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.brt-minds li { display: grid; grid-template-columns: calc(var(--space-12) + var(--space-2)) minmax(0, 1fr); align-items: center; gap: var(--space-2); color: var(--text-mid); font-size: var(--text-small); }
+.brt-minds li[data-lead] { color: var(--text-hi); font-weight: 600; }
+.brt-minds i { block-size: var(--space-2); overflow: hidden; border-radius: var(--r-md); background: var(--bg-elev-2); }
+.brt-minds i::before { content: ''; display: block; block-size: 100%; border-radius: inherit; background: var(--mind); transform: scaleX(var(--share)); transform-origin: left; transition: transform 0.4s linear; }
+.piece-remote-stage .brt-canvas { position: absolute; inset: 0; }

@@ -149,7 +149,7 @@ test('a card whose firmware cannot report its installed project explains itself 
   await arriveWithEditIntent(page, status);
 
   const alert = page.locator('.card-commissioning [role="alert"], [role="alert"]').first();
-  await expect(alert).toContainText(/does not report which project is installed/i, { timeout: 20_000 });
+  await expect(alert).toContainText(/does not identify the installed project/i, { timeout: 20_000 });
 
   const settled = counts.status;
   await page.waitForTimeout(2_000);

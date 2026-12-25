@@ -178,3 +178,53 @@ test('a press that moves far is a drag and does not try the tile', async ({ page
   await pic.click();
   await expect(page.getByTestId('explore-tile').nth(2)).toHaveAttribute('data-tried', 'true');
 });
+
+test('a described mood fills the wall with looks for it, and a look from the pattern banks can be used', async ({ page }) => {
+  await openExplore(page);
+  await page.getByTestId('pattern-explore').click();
+  const names = async () => page.getByTestId('explore-name').allInnerTexts();
+  const first = await names();
+
+  // Words it does not know change nothing and say so.
+  await page.getByTestId('explore-mood-text').fill('zorbing');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('explore-mood-read')).toContainText('None of those words are known yet');
+  expect(await names()).toEqual(first);
+
+  await page.getByTestId('explore-mood-text').fill('candlelit temple at dusk');
+  await page.getByTestId('explore-mood-go').click();
+  await expect(page.getByTestId('explore-mood-read')).toHaveText('Read as: candlelit, temple, dusk.');
+  await expect(page.getByTestId('explore-tile')).toHaveCount(15);
+  await expect(page.getByTestId('explore-tile').filter({ hasText: 'Temple lattice' })).toHaveCount(1);
+  const wall = await names();
+  await page.getByTestId('explore-new').click();
+  await expect.poll(async () => JSON.stringify(await names())).not.toBe(JSON.stringify(wall));
+  await page.getByTestId('explore-mood-go').click();
+  await expect.poll(names).toEqual(wall);
+
+  // The picture is lit.
+  const tile = page.getByTestId('explore-tile').filter({ hasText: 'Temple lattice' });
+  await expect.poll(() => tile.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let warm = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 120 && data[i] > data[i + 2] * 1.5) warm += 1;
+    return warm;
+  })).toBeGreaterThan(20);
+
+  await tile.getByTestId('explore-try').click();
+  await page.getByTestId('explore-use').click();
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(1);
+  await expect(page.getByTestId('pattern-name')).toHaveText(/Temple lattice/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(0);
+});
+
+test('an example fills the field, and more like this starts from a tile of the mood', async ({ page }) => {
+  await openExplore(page);
+  await page.getByTestId('pattern-explore').click();
+  await page.getByTestId('explore-mood-example').first().click();
+  await expect(page.getByTestId('explore-mood-text')).toHaveValue('candlelit temple at dusk');
+  await page.getByTestId('explore-tile').first().getByTestId('explore-similar').click();
+  await expect(page.getByTestId('explore')).toHaveAttribute('data-parent', /.+/);
+  await expect(page.getByTestId('explore-tile')).toHaveCount(15);
+});

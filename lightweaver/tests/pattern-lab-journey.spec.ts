@@ -11,7 +11,7 @@ import { test, expect } from '@playwright/test';
 // still lets its own controls be operated.
 
 async function openLab(page: any) {
-  await page.goto('/#screen=pattern-lab', { waitUntil: 'domcontentloaded' });
+  await page.goto('/#screen=pattern-lab&patternId=aurora', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Pattern Lab' })).toBeVisible();
 }
 
@@ -24,7 +24,7 @@ test('only the open step shows its controls, and the closed ones say what they a
   const choose = page.getByTestId('pattern-lab-step-choose');
   const sculpt = page.getByTestId('pattern-lab-step-sculpt');
 
-  // Choose is the step the Lab opens on.
+  // Choose is the step the Lab opens a pattern on.
   await expect(choose).toHaveAttribute('data-active', 'true');
   await expect(choose.locator('.plab-compact-step-body')).toBeVisible();
   await expect(sculpt.locator('.plab-compact-step-body')).toBeHidden();

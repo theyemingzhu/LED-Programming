@@ -6,6 +6,7 @@ import { cardState, MATRIX_BUILD_ID, MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MA
 import { createPracticeCard } from './harness/practiceTiming';
 import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
 import { installReplacementFixture } from './harness/replacementFixture';
+import { openCardSettings } from './helpers/card-home';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
@@ -90,6 +91,7 @@ test('Recovery for an exact connected card returns to its controls without recon
   await card.install(page);
   await startStudio(page, baseURL!, true);
   await expect(page.getByTestId('installed-control-open')).toBeEnabled();
+  await openCardSettings(page);
   await page.getByRole('button', { name: 'Recovery', exact: true }).click();
   const recovery = page.getByRole('region', { name: 'Reconnect and inspect' });
   await expect(recovery.getByRole('status')).toContainText('Card connected');
@@ -201,7 +203,7 @@ test('a returning worker reaches Card without the layout editor, then opens Layo
   expect(attempts).toBe(0);
   await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
   await expect(page.getByTestId('project-name-edit')).toBeVisible();
-  await expect(page.getByTestId('layout-specs-trigger')).toBeVisible();
+  await expect(page.getByTestId('layout-stage')).toBeVisible();
   await expect.poll(() => attempts).toBe(1);
   await page.unrouteAll({ behavior: 'wait' });
 });
@@ -916,6 +918,7 @@ test('Studio disconnect stays disconnected through reload and can find the same 
   const installed = [card.state.projectId, card.state.projectRevision, card.state.projectFingerprint];
   const before = card.requests.length;
 
+  await openCardSettings(page);
   const changeWiring = page.getByTestId('fact-outputs').getByRole('link', { name: 'Change wiring', exact: true });
   await changeWiring.click();
   await page.getByTestId('card-setup-close').click();
@@ -969,6 +972,7 @@ for (const missingAck of [false, true]) test(`Studio disconnect releases the HTT
   expect(saved.cardId).toBe(card.state.cardId);
   const before = card.requests.length;
 
+  await openCardSettings(page);
   await page.getByTestId('fact-outputs').getByRole('link', { name: 'Change wiring', exact: true }).click();
   await page.getByTestId('card-setup-disconnect').click();
   await expect(page.getByTestId('card-setup-overlay')).toHaveCount(0);

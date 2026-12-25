@@ -26,7 +26,8 @@ export const swatchLabel = (arrangements, swatchId) => {
 
 // Along a timeline, a row of colours reads as time passing. So a block is one calm colour,
 // the middle of what it plays, and the palette itself stays in a small chip beside the name.
-const calm = colour => `color-mix(in oklab, ${colour} 52%, var(--bg-elev))`;
+// Its lightness stays inside the theme's range, so the name on it can always be read.
+const calm = colour => `oklch(from color-mix(in oklab, ${colour} 52%, var(--bg-elev)) clamp(var(--clip-l-min), l, var(--clip-l-max)) c h)`;
 const middle = colours => colours[Math.floor(colours.length / 2)];
 export const swatchTint = (arrangements, swatchId) => {
   const colour = middle(swatchColours(arrangements, swatchId));
