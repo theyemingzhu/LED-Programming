@@ -1,0 +1,554 @@
+/* Pattern Lab as a workbench (laptop and larger).
+ *
+ * One scale for the whole page: 12 px labels, 11 px values, 26 px controls,
+ * 30 px panel rows. The page had grown three sizes of everything, three rows
+ * of bars above the lights and two bars lying over the side panel's own
+ * content. This sheet is the single place that sets the laptop layout:
+ *
+ *   toolbar (44)   back · title · steps ........ card verdict · Build a look
+ *   panel (300)    Choose / Edit / Evolve as stacked rows, one open at a time,
+ *                  then Layers, card check, saved drafts; actions in one row
+ *   stage          name bar (32) · the lights · view row (36) with Edit area,
+ *                  Piece/Strip, and Live preview (no longer over the lights)
+ *
+ * Phones keep the sheet layout in pattern-lab.css; only the Live preview row
+ * at the foot of this file applies to them.
+ */
+
+/* ── Every width ────────────────────────────────────────────────────── */
+/* Reading order of the panel: the three steps, the color journey (which is
+   the Edit step for a journey), then Layers, the card check and drafts.
+   Layers is written inside the pattern block in the markup, so the block
+   is flattened and each part is given its place. */
+.plab-screen #plab-pattern-select,
+.plab-screen .plab-control-body { display: contents; }
+.plab-screen .plab-source-control { order: 0; }
+.plab-screen .plab-sculpt-control { order: 1; }
+.plab-screen .plab-creative { order: 2; }
+.plab-screen .plab-working-copy-error { order: 2; }
+.plab-screen .plab-evolution { order: 3; }
+.plab-screen .plab-layers { order: 4; }
+.plab-screen .plab-runtime-tools { order: 5; }
+.plab-screen .plab-import-errors { order: 6; }
+.plab-screen .plab-private-library { order: 7; }
+
+@media (min-width: 901px) {
+  .plab-screen {
+    --plab-row: 32px;
+    --plab-ctl: 26px;
+    --plab-ctl-sm: 24px;
+    --plab-ctl-lg: 28px;
+    --plab-ribbon: 36px;
+    --plab-stop: 20px;
+    --plab-slider: 16px;
+    --plab-pad: 12px;
+    --plab-label: 600 12px/1.2 var(--font-ui);
+    --plab-value: 500 11px/1.2 var(--font-mono);
+  }
+
+  /* ── Toolbar: one 44 px row ─────────────────────────────────────────── */
+  .plab-screen .plab-toolbar {
+    height: 44px;
+    padding: 0 var(--space-2) 0 0;
+    gap: 0;
+    background: var(--plab-panel);
+  }
+  .plab-screen .plab-back {
+    order: 0;
+    height: 44px;
+    margin: 0;
+    padding: 0 10px 0 8px;
+    border: 0;
+    border-right: 1px solid var(--border-hair);
+    border-radius: 0;
+    font: 500 12px/1 var(--font-ui);
+    color: var(--text-mid);
+  }
+  .plab-screen .plab-back:hover { color: var(--text-hi); background: var(--bg-elev); }
+  .plab-screen .plab-toolbar-identity {
+    order: 1;
+    flex: 0 0 auto;
+    gap: 6px;
+    padding: 0 14px 0 12px;
+  }
+  .plab-screen .plab-toolbar-mark { display: none; }
+  .plab-screen .plab-toolbar h1 {
+    font: 600 13px/1 var(--font-ui);
+    letter-spacing: 0;
+  }
+  .plab-screen .plab-workflow {
+    order: 2;
+    align-self: stretch;
+    margin: 0;
+    gap: 0;
+  }
+  .plab-screen .plab-workflow-step {
+    position: relative;
+    height: 44px;
+    min-height: 36px;
+    gap: 6px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .plab-screen .plab-workflow-step:hover { background: var(--bg-elev); }
+  .plab-screen .plab-workflow-step[aria-current="step"] { background: transparent; color: var(--text-hi); }
+  /* An inset line, not a pseudo-element: ::after is the step's tooltip. */
+  .plab-screen .plab-workflow-step[aria-current="step"] { box-shadow: inset 0 -2px 0 var(--accent); }
+  .plab-screen .plab-workflow-step:focus-visible { outline-offset: -2px; }
+  .plab-screen .plab-workflow-label {
+    font: 500 12px/1 var(--font-ui);
+    letter-spacing: 0;
+  }
+  .plab-screen .plab-workflow-step[aria-current="step"] .plab-workflow-label { font-weight: 600; }
+  .plab-screen .plab-step-icon,
+  .plab-screen .plab-step-icon svg { width: 15px; height: 15px; }
+
+  /* The verdict is a tag and a sentence at the right of the toolbar. */
+  .plab-screen .plab-toolbar > .plab-verdict {
+    order: 3;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-left: auto;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .plab-screen .plab-toolbar > .plab-verdict p {
+    order: 0;
+    overflow: hidden;
+    margin: 0;
+    font: 400 12px/1.2 var(--font-ui);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .plab-screen .plab-toolbar > .plab-verdict .plab-verdict-tag {
+    order: 1;
+    padding: 3px 7px;
+    border-radius: 999px;
+    font: 600 11px/1 var(--font-ui);
+  }
+  .plab-screen .plab-build-scene {
+    order: 4;
+    min-height: 0;
+    height: var(--control-h);
+    padding: 0 10px;
+    font: 500 12px/1 var(--font-ui);
+  }
+
+  /* The verdict now lives in the toolbar, so the page is two rows again. */
+  .plab-screen .plab-scroll:has(.plab-verdict) { grid-template-rows: auto minmax(0, 1fr); }
+
+  /* ── Columns ────────────────────────────────────────────────────────── */
+  .plab-screen .plab-workspace { grid-template-columns: 300px minmax(0, 1fr); }
+  .plab-screen .plab-workspace > .plab-controls {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    overflow: hidden;
+    border-right: 1px solid var(--border-soft);
+  }
+  .plab-screen .plab-workspace > .plab-preview {
+    grid-column: 2;
+    grid-row: 1;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    border-right: 0;
+  }
+  .plab-screen .plab-workspace > .plab-preview:has(.plab-listen-note) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+
+  /* ── Name bar above the lights ──────────────────────────────────────── */
+  .plab-screen .plab-preview-bar {
+    min-height: 0;
+    height: 32px;
+    padding: 0 6px 0 10px;
+    gap: 8px;
+  }
+  .plab-screen .plab-draft-name {
+    height: var(--plab-ctl-sm);
+    min-height: 0;
+    padding: 0 6px;
+    font: 600 13px/1 var(--font-ui);
+  }
+  .plab-screen .plab-preview-meta { gap: 6px; }
+  .plab-screen .plab-preview-status { font: 400 11px/1 var(--font-ui); color: var(--text-lo); }
+  .plab-screen .plab-play,
+  .plab-screen .plab-listen {
+    min-width: 0;
+    min-height: 0;
+    height: var(--plab-ctl-sm);
+    padding: 0 9px;
+    font: 500 12px/1 var(--font-ui);
+  }
+  .plab-screen .plab-play { min-width: 58px; }
+  .plab-screen .plab-listen svg { width: 13px; height: 13px; }
+
+  /* ── View row under the lights ──────────────────────────────────────── */
+  .plab-screen .plab-view-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-height: 36px;
+    padding: 5px 8px;
+    background: var(--plab-panel);
+  }
+  .plab-screen .plab-edit-area { gap: 6px; font: 500 11px/1 var(--font-ui); color: var(--text-mid); }
+  .plab-screen .plab-edit-area select {
+    min-width: 132px;
+    min-height: 0;
+    height: var(--plab-ctl);
+    padding: 0 22px 0 8px;
+    border-radius: var(--r-sm);
+    font: 500 12px/1 var(--font-ui);
+  }
+  .plab-screen .plab-views {
+    flex: 0 0 auto;
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-sm);
+    background: none;
+    overflow: hidden;
+  }
+  .plab-screen .plab-views button {
+    flex: 0 0 auto;
+    min-width: 58px;
+    min-height: 0;
+    height: var(--plab-ctl-sm);
+    padding: 0 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-mid);
+    font: 500 12px/1 var(--font-ui);
+  }
+  .plab-screen .plab-views button + button { border-left: 1px solid var(--border-soft); }
+  .plab-screen .plab-views button.on { background: var(--bg-elev); color: var(--text-hi); font-weight: 600; }
+  .plab-screen .plab-target-warning { flex: 1 0 100%; order: 9; padding: 4px 8px; }
+
+  /* Live preview: in the view row, right-hand side, one line. */
+  .plab-screen .plab-live-slot { flex: 1 1 260px; min-width: 0; display: flex; justify-content: flex-end; }
+  .plab-screen .plab-live-slot .plab-live-preview.plab-live-preview-headline {
+    position: static;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    flex-direction: row-reverse;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px 10px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .plab-screen .plab-live-slot .plab-live-preview-row { gap: 6px; flex: 0 0 auto; }
+  .plab-screen .plab-live-slot .plab-live-preview-action,
+  .plab-screen .plab-live-slot .plab-strip-calibration button {
+    min-height: 0;
+    height: var(--plab-ctl);
+    padding: 0 10px;
+    font: 500 12px/1 var(--font-ui);
+  }
+  .plab-screen .plab-live-slot .plab-live-preview-action { font-weight: 600; }
+  .plab-screen .plab-live-slot .plab-live-preview.plab-live-preview-headline > span {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font: 400 11px/1.3 var(--font-ui);
+    color: var(--text-lo);
+    text-align: right;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .plab-screen .plab-live-slot .plab-strip-gains { flex-wrap: nowrap; }
+
+  /* ── Side panel ─────────────────────────────────────────────────────── */
+  /* The panel's own title row said "Pattern inspector · Draft" and nothing
+     else; the toolbar already says where you are. */
+  .plab-screen .plab-controls > .plab-control-heading { display: none; }
+  .plab-screen .plab-sheet-scroll { scrollbar-width: thin; }
+
+  .plab-screen .plab-compact-step-heading {
+    position: sticky;
+    z-index: 4;
+    min-height: var(--plab-row);
+    height: var(--plab-row);
+    padding: 0 var(--plab-pad);
+    gap: 8px;
+    background: var(--plab-panel, var(--bg-panel));
+  }
+  .plab-screen [data-workflow-step="0"] > .plab-compact-step-heading { top: 0; }
+  .plab-screen [data-workflow-step="1"] > .plab-compact-step-heading { top: var(--plab-row); }
+  .plab-screen [data-workflow-step="2"] > .plab-compact-step-heading { top: calc(var(--plab-row) * 2); }
+  .plab-screen .plab-control-section.plab-compact-step[data-active="true"] { border-bottom-color: var(--border-soft); }
+  .plab-screen .plab-control-section.plab-compact-step[data-active="true"] .plab-compact-step-heading {
+    border-bottom-color: var(--border-soft);
+    background: color-mix(in srgb, var(--accent) 9%, var(--plab-panel, var(--bg-panel)));
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .plab-screen .plab-compact-step-heading h2 { font: var(--plab-label); letter-spacing: 0; }
+  .plab-screen .plab-step-summary { font: var(--plab-value); letter-spacing: 0; color: var(--text-mid); text-transform: capitalize; }
+  .plab-screen .plab-evolution-toggle { font: 500 11px/1 var(--font-ui); min-height: 0; }
+  .plab-screen .plab-compact-step-body { padding: 10px var(--plab-pad) 12px; }
+  .plab-screen .plab-control-section.plab-compact-step[data-active="true"] > .plab-compact-step-body {
+    max-height: min(52vh, 560px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  /* Choose: a dense wall of swatches, three across. */
+  .plab-screen .plab-source-field { padding-block: 8px 10px; }
+  .plab-screen .plab-tile-browser { gap: 8px; margin-top: 0; }
+  .plab-screen .plab-tile-search input {
+    min-height: 0;
+    height: var(--plab-ctl);
+    padding: 0 8px;
+    font: 400 12px/1 var(--font-ui);
+  }
+  .plab-screen .plab-tile-shelves { gap: 10px; }
+  .plab-screen .plab-tile-shelf-title { margin-bottom: 5px; font: 500 11px/1.2 var(--font-ui); color: var(--text-mid); letter-spacing: 0; }
+  .plab-screen .plab-tile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .plab-screen .plab-tile { min-height: 0; gap: 0; border-radius: var(--r-sm); }
+  .plab-screen .plab-tile-swatch { height: 40px; }
+  .plab-screen .plab-tile-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    padding: 0;
+    margin: 4px 5px 5px;
+    overflow: hidden;
+    font: 500 11px/1.2 var(--font-ui);
+  }
+  .plab-screen .plab-tile-badge { top: 3px; right: 3px; width: 14px; height: 14px; min-width: 0; }
+  .plab-screen .plab-tile-badge svg { width: 9px; height: 9px; }
+
+  /* Edit: label and value on one line, a thin slider under it. The sentence
+     that explains each slider is its tooltip. */
+  .plab-screen .plab-piece-color { margin: 0 0 10px; padding: 0; border: 0; background: none; }
+  .plab-screen .plab-macros { gap: 10px; }
+  .plab-screen .plab-macro { gap: 3px; }
+  .plab-screen .plab-macro-label strong { font: 500 12px/1.2 var(--font-ui); color: var(--text-hi); }
+  .plab-screen .plab-macro-label output { font: var(--plab-value); color: var(--text-mid); }
+  .plab-screen .plab-macro > small { display: none; }
+  .plab-screen .plab-macro input[type="range"] { height: var(--plab-slider); min-height: 0; margin: 0; }
+  .plab-screen .plab-generator-controls,
+  .plab-screen .plab-knob-panel { margin-top: 12px; padding-top: 10px; gap: 10px; }
+  .plab-screen .plab-generator-controls-heading { font: 500 11px/1.2 var(--font-ui); color: var(--text-mid); }
+
+  /* Layers, card check and saved drafts: one row each until opened. */
+  .plab-screen .plab-layers { padding: 0 var(--plab-pad); border-top: 0; border-bottom: 1px solid var(--border-soft); }
+  .plab-screen .plab-layers-heading { min-height: var(--plab-row); }
+  .plab-screen .plab-layers-toggle { min-height: 0; height: var(--plab-row); gap: 8px; font: var(--plab-label); }
+  .plab-screen .plab-layers-toggle small { font: var(--plab-value); }
+  .plab-screen .plab-layers-heading > .btn { min-height: 0; height: var(--plab-ctl-sm); padding: 0 8px; font: 500 11px/1 var(--font-ui); }
+  .plab-screen .plab-layers-body { padding: 2px 0 10px; gap: 6px; }
+  .plab-screen .plab-layer-entry,
+  .plab-screen .plab-layer-base { border-radius: var(--r-sm); }
+  .plab-screen .plab-layer-row { min-height: 32px; padding: 4px 8px; font-size: 12px; }
+
+  .plab-screen .plab-runtime-tools { padding: 0; border-bottom: 1px solid var(--border-soft); }
+  .plab-screen .plab-runtime-tools > summary {
+    min-height: var(--plab-row);
+    display: flex;
+    align-items: center;
+    padding: 0 var(--plab-pad);
+    font: var(--plab-label);
+    color: var(--text-hi);
+  }
+  .plab-screen .plab-runtime-tools-body { padding: 4px var(--plab-pad) 12px; gap: 10px; font-size: 12px; }
+  .plab-screen .plab-runtime-tools-body :is(h2, h3, h4, strong) { font: var(--plab-label); letter-spacing: 0; }
+  .plab-screen .plab-runtime-tools-body :is(section, .plab-export, .plab-diagnostics) { margin: 0; padding-inline: 0; }
+  .plab-screen .plab-runtime-tools-body p { margin: 0; font: 400 12px/1.45 var(--font-ui); }
+  .plab-screen .plab-runtime-tools-body .btn { min-height: 0; height: var(--plab-ctl); padding: 0 10px; font: 500 12px/1 var(--font-ui); }
+  .plab-screen .plab-runtime-tools-body summary { min-height: var(--plab-ctl); font: 500 12px/1 var(--font-ui); }
+
+  .plab-screen .plab-private-library { padding: 0 var(--plab-pad) 10px; border-bottom: 0; }
+  .plab-screen .plab-library-heading { min-height: var(--plab-row); margin: 0; align-items: center; }
+  .plab-screen .plab-library-heading .plab-section-index { display: none; }
+  .plab-screen .plab-library-heading h2 { font: var(--plab-label); letter-spacing: 0; }
+  .plab-screen .plab-library-heading > span { font: var(--plab-value); color: var(--text-mid); }
+  .plab-screen .plab-private-library > p { margin: 0 0 4px; font: 400 11px/1.4 var(--font-ui); color: var(--text-lo); }
+  .plab-screen .plab-private-library li.plab-draft-row > button:first-child { min-height: 32px; padding: 4px 8px; }
+
+  /* Colour journey: the ribbon is a control, not a poster. */
+  .plab-screen .plab-creative { gap: 10px; padding: 10px var(--plab-pad) 12px; border-bottom: 1px solid var(--border-soft); }
+  .plab-screen .plab-creative-intro { align-items: center; }
+  /* Folded: the journey's title row reads as one more step row. */
+  .plab-screen .plab-creative[data-active="false"] { padding-block: 0; cursor: pointer; }
+  .plab-screen .plab-creative[data-active="false"] > :not(.plab-creative-intro) { display: none; }
+  .plab-screen .plab-creative[data-active="false"] .plab-creative-intro { min-height: var(--plab-row); }
+  .plab-screen .plab-creative[data-active="false"] .plab-creative-kicker { display: none; }
+  .plab-screen .plab-creative[data-active="true"] { box-shadow: inset 2px 0 0 var(--accent); }
+  .plab-screen .plab-preview-distinction { min-height: 0; padding: 0; border: 0; background: none; }
+  .plab-screen .plab-creative-intro h2 { font: var(--plab-label); letter-spacing: 0; }
+  .plab-screen .plab-creative-kicker { font: 400 11px/1.2 var(--font-ui); color: var(--text-lo); }
+  .plab-screen .plab-creative-save-state { font: 400 11px/1.2 var(--font-ui); }
+  .plab-screen .plab-creative-welcome { gap: 6px; }
+  .plab-screen .plab-creative-welcome h2 { font: var(--plab-label); letter-spacing: 0; }
+  .plab-screen .plab-creative-welcome > p:not(.plab-creative-kicker) { font: 400 12px/1.45 var(--font-ui); }
+  .plab-screen .plab-composition-start { width: fit-content; min-height: 0; height: var(--plab-ctl); padding: 0 10px; font: 600 12px/1 var(--font-ui); }
+  .plab-screen .plab-context-heading b,
+  .plab-screen .plab-preview-distinction span { font: 500 11px/1.2 var(--font-ui); color: var(--text-mid); }
+  .plab-screen .plab-color-stage { gap: 6px; }
+  .plab-screen .plab-color-ribbon { height: var(--plab-ribbon); min-height: 0; border-radius: var(--r-sm); }
+  .plab-screen .plab-color-stop { width: var(--plab-stop); height: var(--plab-stop); min-width: 0; min-height: 0; border-width: 2px; }
+  .plab-screen .plab-color-stops { gap: 5px; }
+  .plab-screen .plab-color-editor { padding: 0; border: 0; display: grid; gap: 3px; }
+  .plab-screen .plab-color-editor label { min-height: 0; padding: 0; gap: 6px; font: 400 11px/1 var(--font-ui); }
+  .plab-screen .plab-color-editor input[type="color"] { width: 22px; height: 18px; min-width: 22px; min-height: 0; padding: 0; }
+  .plab-screen .plab-color-order { gap: 2px; }
+  .plab-screen .plab-color-order button { min-width: 0; width: var(--plab-ctl-sm); min-height: 0; height: var(--plab-ctl-sm); padding: 0; font-size: 12px; }
+  .plab-screen .plab-color-order button svg { width: 11px; height: 11px; }
+  .plab-screen .plab-palette-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .plab-screen .plab-palette-choices button { min-height: 0; height: var(--plab-ctl); padding: 0 6px 0 3px; gap: 6px; border-radius: var(--r-sm); }
+  .plab-screen .plab-palette-choices button span { width: 26px; height: 18px; flex: 0 0 auto; border-radius: 2px; }
+  .plab-screen .plab-palette-choices button b { font: 500 11px/1 var(--font-ui); }
+  .plab-screen .plab-creative-dials { gap: 10px; }
+  .plab-screen .plab-pace-control { gap: 3px; }
+  .plab-screen .plab-pace-control b,
+  .plab-screen .plab-character-control legend { font: 500 12px/1.2 var(--font-ui); color: var(--text-hi); }
+  .plab-screen .plab-pace-control small,
+  .plab-screen .plab-range-ends small { font: var(--plab-value); color: var(--text-mid); }
+  .plab-screen .plab-character-control { margin: 0; }
+  .plab-screen .plab-character-control legend { margin-bottom: 4px; }
+  .plab-screen .plab-character-control button { min-height: 0; height: var(--plab-ctl); padding: 0 6px; font: 500 12px/1 var(--font-ui); }
+  .plab-screen .plab-arc-overview { font: 400 11px/1.2 var(--font-ui); }
+  .plab-screen .plab-rehearsal,
+  .plab-screen .plab-variation-trigger,
+  .plab-screen .plab-creative-undo,
+  .plab-screen .plab-save-copy { min-height: 0; height: var(--plab-ctl); padding: 0 10px; font: 500 12px/1 var(--font-ui); }
+  .plab-screen .plab-rehearsal { width: fit-content; }
+  .plab-screen .plab-journey-details > summary { min-height: var(--plab-ctl); font: 500 12px/1 var(--font-ui); }
+
+  /* ── Actions: one row at the foot of the panel, never over its content ─ */
+  .plab-screen .plab-sheet-footer {
+    position: static;
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+    padding: 0 var(--plab-pad);
+    border-top: 1px solid var(--border-soft);
+    background: var(--plab-panel, var(--bg-panel));
+  }
+  .plab-screen .plab-sheet-footer > .plab-save-status,
+  .plab-screen .plab-sheet-footer > .plab-undo-bar {
+    flex: 1 0 100%;
+    margin: 8px 0 0;
+    padding: 6px 8px;
+    font: 400 11px/1.4 var(--font-ui);
+  }
+  .plab-screen .plab-undo-bar .btn { min-height: 0; height: var(--plab-ctl-sm); padding: 0 8px; font-size: 11px; }
+  .plab-screen .plab-use-in-project-promoted,
+  .plab-screen .plab-actions {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .plab-screen .plab-actions { flex: 1 1 auto; }
+  .plab-screen .plab-use-in-project-promoted .btn,
+  .plab-screen .plab-actions .btn {
+    min-height: 0;
+    height: var(--plab-ctl-lg);
+    padding: 0 10px;
+    font: 600 12px/1 var(--font-ui);
+    white-space: nowrap;
+  }
+  .plab-screen .plab-actions > .btn { font-weight: 500; }
+  /* "What happens?" and "Recipe files" keep their names for screen readers
+     and tooltips; on the row they are a ? and a ⋯. */
+  .plab-screen .plab-footer-help > summary,
+  .plab-screen .plab-recipe-files > summary {
+    width: var(--plab-ctl-sm);
+    height: var(--plab-ctl-sm);
+    min-height: 0;
+    justify-content: center;
+    border: 1px solid var(--border-soft);
+    border-radius: 50%;
+    font-size: 0;
+    list-style: none;
+  }
+  .plab-screen .plab-footer-help > summary::-webkit-details-marker,
+  .plab-screen .plab-recipe-files > summary::-webkit-details-marker { display: none; }
+  .plab-screen .plab-footer-help > summary::before { content: "?"; font: 600 12px/1 var(--font-ui); }
+  .plab-screen .plab-recipe-files > summary::before { content: "⋯"; font: 600 14px/1 var(--font-ui); }
+  .plab-screen .plab-footer-help > summary:hover,
+  .plab-screen .plab-recipe-files > summary:hover { color: var(--text-hi); border-color: var(--text-mid); }
+  .plab-screen .plab-footer-help > p { right: auto; left: 0; }
+  .plab-screen .plab-recipe-files .btn { height: var(--plab-ctl-lg); }
+
+  /* Studio's notices dock at the bottom left, which here is the panel's
+     action row. While the Lab is open they dock over the corner of the
+     stage instead, above the view row, so Add to Looks is never covered. */
+  body:has(.plab-screen) .lw-notice-layer {
+    left: calc(var(--lw-rail) + 300px + 14px);
+    bottom: calc(var(--lw-statusbar-h, 32px) + 36px + 12px);
+  }
+
+  /* ── The journey under the lights (Evolve) ──────────────────────────── */
+  .plab-screen .plab-workspace:has(.plab-journey) > .plab-journey { grid-column: 2; grid-row: 2; border-right: 0; }
+}
+
+
+/* A touch screen at laptop width (an iPad on its side) keeps this layout but
+   gets finger-sized controls, the same 44 px the rest of Studio uses there. */
+@media (min-width: 901px) and (pointer: coarse) {
+  .plab-screen {
+    --plab-row: 44px;
+    --plab-ctl: 44px;
+    --plab-ctl-sm: 44px;
+    --plab-ctl-lg: 44px;
+    --plab-ribbon: 52px;
+    --plab-stop: 36px;
+    --plab-slider: 44px;
+  }
+  .plab-screen .plab-toolbar { height: 52px; }
+  .plab-screen .plab-back,
+  .plab-screen .plab-workflow-step { height: 52px; }
+  .plab-screen .plab-preview-bar { height: 52px; }
+  .plab-screen .plab-sheet-footer .plab-use-in-project-promoted,
+  .plab-screen .plab-sheet-footer .plab-actions { min-height: 56px; }
+}
+
+/* ── Phone and narrow windows: Live preview gets its own line ──────────── */
+@media (max-width: 900px) {
+  .plab-screen .plab-live-slot { grid-column: 1 / -1; min-width: 0; }
+  .plab-screen .plab-live-slot:empty { display: none; }
+  .plab-screen .plab-live-slot .plab-live-preview.plab-live-preview-headline {
+    position: static;
+    width: auto;
+    max-width: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .plab-screen .plab-live-slot .plab-live-preview.plab-live-preview-headline > span {
+    flex: 1 1 120px;
+    min-width: 0;
+    font-size: var(--text-micro);
+  }
+
+  /* The card verdict is one slim line on a phone, so the lights get the room. */
+  .plab-screen .plab-scroll > .plab-verdict { gap: var(--space-2); padding: 4px var(--space-3); flex-wrap: nowrap; }
+  .plab-screen .plab-scroll > .plab-verdict p { overflow: hidden; font-size: var(--text-caption); white-space: nowrap; text-overflow: ellipsis; }
+  .plab-screen .plab-scroll > .plab-verdict .plab-verdict-tag { padding: 2px 6px; border-radius: 999px; }
+}
