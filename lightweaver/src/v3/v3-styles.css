@@ -266,6 +266,8 @@
   --on-plate: oklch(0.925 0.014 90);        /* names on a dark plate over light, the same in both themes */
   --owner-w: 960px;           /* the widest an owner's screen gets */
   --light-well: oklch(0.118 0.008 64);      /* what light is shown on, the same in both themes */
+  --light-day: oklch(0.900 0.075 85);       /* a drawn light in the daytime, and gone to ember, the same in both themes */
+  --light-ember: oklch(0.640 0.170 45);
   --live-on-plate: oklch(0.790 0.125 72);
   --on-plate-soft: oklch(0.780 0.014 85);
   --wall-daylight: oklch(0.42 0.01 70);   /* the room light the wood is seen by when no LED is on it */
