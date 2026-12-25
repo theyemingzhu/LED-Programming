@@ -212,10 +212,10 @@ test('five sections fit without nested scrolling and the square bank shows more 
   expect(listBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height);
   expect(Math.abs(listBox.x - previewBox.x)).toBeLessThanOrEqual(12);
   const firstCard = page.locator('.pm-cards .pmcard').first();
-  // Compact tiles: the ring picture over its name, nothing else on the tile.
+  // The pattern on the piece's own lines, large enough to read, over its name, nothing else on the tile.
   const tile = (await firstCard.boundingBox())!;
   const swatch = (await firstCard.locator('.pmcard-led').boundingBox())!;
-  expect(tile.height).toBeLessThanOrEqual(100);
+  expect(tile.height).toBeLessThanOrEqual(130);
   expect(Math.abs(swatch.width - tile.width)).toBeLessThanOrEqual(2);
   await expect(firstCard.locator('.pmcard-index')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('patterns-square-desktop.png') });
