@@ -82,7 +82,7 @@ test('first evening: from the link to a piece that plays a look of their own', a
   await page.getByTestId('owner-tab-make').click();
   await page.getByTestId('make-colors-peacock').click();
   await page.getByTestId('make-movement-mist').click();
-  await page.getByTestId('make-keep').evaluate(el => el.scrollIntoView({ block: 'end' }));
+  await page.getByTestId('make-keep').evaluate(el => el.scrollIntoView({ block: 'center' }));
   await step(page, 'make-look', [page.getByTestId('make-movements'), page.getByTestId('make-keep')]);
   await page.getByTestId('make-keep').click();
   const save = page.getByTestId('save-card');
