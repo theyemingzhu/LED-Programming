@@ -54,7 +54,7 @@ export function adaptPattern(patternOrId) {
     // sound it answers to (drives the Patterns "Listen" control).
     ...(pattern?.requiresCapability ? { requiresCapability: pattern.requiresCapability } : {}),
     // A signature look is also filed under its mood (Warm, Water...).
-    ...(pattern?.mood ? { mood: pattern.mood } : {}),
+    ...(pattern?.mood ? { mood: pattern.mood, group: pattern.group } : {}),
     // The warm patterns need patternBank 3, the signature looks 4, not just any patternBank.
     ...(pattern?.requiresCapabilityLevel ? { requiresCapabilityLevel: pattern.requiresCapabilityLevel } : {}),
     ...(pattern?.listens ? { listens: pattern.listens } : {}),

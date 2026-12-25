@@ -205,6 +205,8 @@
   --pl-tile-h: 84px;
   --pl-tile-led-h: 56px;
   --pl-tile-min-w: 96px;
+  --pl-tile-shape-h: 124px;   /* a tile that shows the piece, and the picture in it */
+  --pl-tile-shape-led-h: 98px;
   --pl-field-h: 28px;
   --pl-chip-h: 26px;
   --pl-dock-w: 320px;
@@ -255,6 +257,15 @@
   --live-on-plate: oklch(0.790 0.125 72);
   --on-plate-soft: oklch(0.780 0.014 85);
   --wall-daylight: oklch(0.42 0.01 70);   /* the room light the wood is seen by when no LED is on it */
+  /* Patterns' carved piece (lib/carvedPiece.js): the same walnut in light and dark. */
+  --carved-wall: #0a0a07;
+  --carved-tile: #050403;
+  --carved-wood-hi: #3a2416;
+  --carved-wood-lo: #22130b;
+  --carved-rim: rgba(150, 104, 66, 0.45);
+  --carved-channel: #050302;
+  --carved-shade: rgba(6, 3, 1, 0.75);
+  --carved-edge: rgba(160, 112, 72, 0.25);
   --guide: oklch(0.780 0.110 205);
   /* The front door (components/front): a stranger's first page. Always dark, in both themes. */
   --front-bg: oklch(0.158 0.008 68);
