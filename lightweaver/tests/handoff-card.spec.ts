@@ -81,7 +81,7 @@ test('an owner prints a handoff card whose QR decodes to the private link', asyn
   const result = jsQR(new Uint8ClampedArray(decoded.data), decoded.side, decoded.side);
   expect(result?.data).toBeTruthy();
   const link = new URL(result!.data);
-  expect(link.origin).toBe('https://light.mandalacodes.com');
+  expect(link.origin).toBe('https://led.mandalacodes.com');
   const fragment = new URLSearchParams(link.hash.slice(1));
   expect(fragment.get('link')).toBe(token);
   expect(fragment.get('host')).toBe('192.168.18.70');
@@ -125,7 +125,7 @@ test('a plate is printed when the artwork has one, and a reprint needs no new li
   const card = page.getByTestId('handoff-card');
   await expect(card).toBeVisible();
   await expect(card.getByTestId('handoff-plate')).toHaveText('Plate AR-ABCDEFGH');
-  await expect(card).toContainText('This card opens the player. To load new versions, make a new private link.');
+  await expect(card).toContainText('This card opens the lights. To load new versions, make a new private link.');
   await expect(card).toContainText('Signed in? led.mandalacodes.com, Your pieces');
   expect(await card.innerText()).not.toContain('—');
   // No link was made for the reprint.
@@ -133,7 +133,7 @@ test('a plate is printed when the artwork has one, and a reprint needs no new li
 
   const result = jsQR(new Uint8ClampedArray((await decodeQr(page)).data), 600, 600);
   const link = new URL(result!.data);
-  expect(link.origin).toBe('https://light.mandalacodes.com');
+  expect(link.origin).toBe('https://led.mandalacodes.com');
   const fragment = new URLSearchParams(link.hash.slice(1));
   expect(fragment.get('link')).toBeNull();
   expect(fragment.get('host')).toBe('192.168.18.70');

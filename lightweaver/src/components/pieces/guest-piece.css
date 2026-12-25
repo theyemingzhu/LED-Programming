@@ -1,0 +1,7 @@
+/* A piece before anyone has signed in, and the card that keeps a made look. */
+.owner-tabs > button { padding: 0; border-width: 0 0 2px; background: none; font-family: inherit; cursor: pointer; }
+.guest-note { margin: var(--space-3) 0 0; color: var(--text-mid); font-size: var(--text-small); text-align: center; }
+.guest-foot { display: flex; justify-content: center; margin-top: auto; padding: var(--space-3); }
+.piece-help > a.guide-quiet, .piece-remote-head > a.guide-quiet { display: inline-flex; align-items: center; text-decoration: none; }
+.save-card-picture { inline-size: min(11rem, 60%); aspect-ratio: 1; margin-inline: auto; }
+.save-card-picture canvas { display: block; inline-size: 100%; block-size: 100%; }

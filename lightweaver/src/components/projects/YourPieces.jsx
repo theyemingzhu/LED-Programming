@@ -11,21 +11,19 @@ import { PlacePanel } from './PlacePanel.jsx';
 import { OwnerGuide } from '../pieces/OwnerGuide.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
 import { OwnerHelpLine } from '../pieces/OwnerHelpLine.jsx';
-import { directProbingBlocked } from '../../lib/cardPicker.js';
+import { readGuestPiece } from '../../lib/guestPiece.js';
 import { guidePointer } from '../../lib/guidePointer.js';
 import { GUIDE_WELCOME, firstPieceWithCard, landingPiece, markGuideSeen, readGuideSeen, welcomeButton } from '../../lib/ownerGuide.js';
 import { GuideArt } from '../pieces/guideArt.jsx';
+import GuestPiece from '../pieces/GuestPiece.jsx';
 import OwnerSignIn from '../pieces/OwnerSignIn.jsx';
+import { probingBlocked } from '../pieces/pieceBrowser.js';
 import { PrivacyHelpLink } from '../pieces/PrivacyHelpLink.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './pieces-phone.css';
 
 // The same condition the Projects dialog uses: two or more pieces of a place
 // that have a card.
-const TEST_SERVER = import.meta.env?.VITE_LW_TEST_SERVER === '1';
-// Tests run on http, where the real check never fires; they set the same flag the piece remote reads.
-const probingBlocked = () => (TEST_SERVER && typeof globalThis.__lwProbingBlocked === 'boolean' ? globalThis.__lwProbingBlocked : directProbingBlocked());
-
 const canTogether = inPlace => inPlace.filter(artwork => artwork.cardId).length >= 2;
 
 // A piece opened by itself (the link names it, or it is the only one) is opened
@@ -36,7 +34,11 @@ let landingSpent = false;
 // Keep the original invitation while checking the account. A network
 // failure is not a reason to route to a new, unrelated Studio project.
 export default function YourPieces() {
-  const { session, retrySession } = useCloudLibrary();
+  const { session, retrySession, activeProjects } = useCloudLibrary();
+  const routeStore = useMemo(() => createStudioRouteStore(window), []);
+  const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, () => '');
+  // The printed card and the private link say where the piece is: its lights come before any sign-in.
+  const guest = readGuestPiece(hash);
   if (session.status === 'loading') return (
     <main className="screen open-lights" data-testid="your-pieces-loading" aria-busy="true">
       <p className="open-lights-loading" role="status">Checking sign-in…</p>
@@ -52,7 +54,9 @@ export default function YourPieces() {
       </section>
     </main>
   );
-  if (session.status === 'unauthenticated') return <OwnerSignIn />;
+  if (session.status === 'unauthenticated') return guest && !guest.signIn ? <GuestPiece key={guest.cardId} guest={guest} /> : <OwnerSignIn />;
+  // An account that works in Studio follows the same link to see what an owner sees.
+  if (guest && (session.role !== 'customer' || activeProjects?.length > 0)) return <GuestPiece key={guest.cardId} guest={guest} as="maker" />;
   return <PiecesList />;
 }
 
@@ -84,8 +88,10 @@ function PiecesList() {
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
   const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, () => '');
   const named = readPiecesHash(hash);
+  const guest = readGuestPiece(hash);
   const isNamed = artwork => Boolean((named.artworkId && artwork.id === named.artworkId)
-    || (!named.artworkId && named.plate && artwork.registryCode === named.plate));
+    || (!named.artworkId && named.plate && artwork.registryCode === named.plate)
+    || (guest && artwork.cardId === guest.cardId));
   const namedId = artworks.find(isNamed)?.id || '';
   useEffect(() => {
     if (!namedId) return;
@@ -132,7 +138,7 @@ function PiecesList() {
 
   // Light first: a link that names a piece, or an account with one piece that has a card,
   // goes straight to that piece's player. No list and no welcome card first.
-  const landing = library.artworksLoaded && !landingSpent
+  const landing = library.artworksLoaded && !landingSpent && (!guest || artworks.some(isNamed))
     ? landingPiece({ named: artworks.find(isNamed) || null, pieces: ordered, unseen })
     : null;
   const [landingBusy, setLandingBusy] = useState(false);
@@ -164,6 +170,8 @@ function PiecesList() {
     if (!first) { markSeen(); setWelcomeGone(true); return; }
     void open(first);
   };
+  // The link says where a piece is and this account does not have it: its lights still play.
+  if (guest && library.artworksLoaded && !artworks.some(isNamed)) return <GuestPiece key={guest.cardId} guest={guest} as="other" />;
   const dismissWelcome = () => { markSeen(); setWelcomeGone(true); };
 
   return (

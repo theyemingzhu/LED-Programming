@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { artworkPlayerLink } from '../../lib/artworkPlayerLink.js';
-import { pieceOpenPlayerUrl } from '../../lib/pieceLinks.js';
+import { pieceGuestUrl } from '../../lib/guestPiece.js';
 
 // The private link of one piece and the printed card that carries it. The link
 // is read when the page or editor opens and after a press, never on a timer.
@@ -61,8 +61,8 @@ export function usePrivateLink({ library, artwork, cards, allowed }) {
   // The code on the card carries the private link, which is only known when it
   // is made. An existing link is replaced, after the same confirmation.
   // With no fresh link on screen, a card can still be reprinted when the
-  // player's token-free link is known: it opens the player but cannot load.
-  const reprint = fresh ? '' : pieceOpenPlayerUrl(artwork);
+  // piece's address is known: it opens the lights but cannot load versions.
+  const reprint = fresh ? '' : pieceGuestUrl(artwork);
   const openCard = async ({ preferLink = false } = {}) => {
     const makeFirst = !fresh && (!reprint || (preferLink && link === null));
     if (!makeFirst || await make()) setCardOpen(true);

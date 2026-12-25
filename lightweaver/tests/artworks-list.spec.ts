@@ -220,7 +220,7 @@ test('an owner makes a private link for the phone, copies it once, and turns it 
   const field = row.getByLabel('Private link');
   const url = await field.inputValue();
   const made = new URL(url);
-  expect(made.origin).toBe('https://light.mandalacodes.com');
+  expect(made.origin).toBe('https://led.mandalacodes.com');
   expect(made.search).toBe('');
   const fragment = new URLSearchParams(made.hash.slice(1));
   expect(fragment.get('host')).toBe('192.168.18.70');

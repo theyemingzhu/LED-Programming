@@ -52,8 +52,8 @@
       "id": "led:journey:first-evening",
       "person": "led:person:owner",
       "want": "I want to light up my piece on its first evening",
-      "start": "The piece is out of its box, and you have the link that came with it.",
-      "done": "It plays the look you chose, on your own Wi-Fi.",
+      "start": "The piece is out of its box, with the card that came in it.",
+      "done": "It plays a look you made, on your own Wi-Fi.",
       "screens": "screens/first-evening",
       "steps": [
         {
@@ -70,55 +70,9 @@
         },
         {
           "id": "open-link",
-          "title": "Open your link",
-          "line": "The link that came with your piece opens this page on your phone.",
+          "title": "Scan the code",
+          "line": "The code on the printed card opens your piece’s page. A link from the maker opens the same one. Your piece has never met your Wi-Fi, so that comes first.",
           "screen": "open-link.jpg",
-          "icon": "",
-          "marks": [
-            {
-              "n": 1,
-              "text": "Type the email your piece is registered to."
-            },
-            {
-              "n": 2,
-              "text": "Press this. A code is on its way to that email."
-            }
-          ],
-          "link": "https://led.mandalacodes.com/#screen=pieces",
-          "parts": [
-            "led:part:sign-in"
-          ]
-        },
-        {
-          "id": "enter-code",
-          "title": "Type the code",
-          "line": "Your email has a message with six numbers.",
-          "screen": "enter-code.jpg",
-          "icon": "",
-          "marks": [
-            {
-              "n": 1,
-              "text": "Type the six numbers here."
-            },
-            {
-              "n": 2,
-              "text": "Press this and your piece opens."
-            },
-            {
-              "n": 3,
-              "text": "Nothing came? Wait a minute, then press this."
-            }
-          ],
-          "link": "",
-          "parts": [
-            "led:part:sign-in"
-          ]
-        },
-        {
-          "id": "new-home",
-          "title": "Give it your Wi-Fi",
-          "line": "Your piece has never met your Wi-Fi, so this is done once.",
-          "screen": "new-home.jpg",
           "icon": "",
           "marks": [
             {
@@ -132,8 +86,8 @@
           ],
           "link": "",
           "parts": [
-            "led:part:looks",
-            "led:part:wifi-steps"
+            "led:part:printed-card",
+            "led:part:piece-lights"
           ]
         },
         {
@@ -199,7 +153,7 @@
           "link": "",
           "parts": [
             "led:part:wifi-steps",
-            "led:part:looks"
+            "led:part:piece-lights"
           ]
         },
         {
@@ -214,9 +168,9 @@
               "text": "Press this and look at your wall."
             }
           ],
-          "link": "https://led.mandalacodes.com/#screen=pieces",
+          "link": "",
           "parts": [
-            "led:part:looks",
+            "led:part:piece-lights",
             "led:part:piece"
           ]
         },
@@ -233,14 +187,109 @@
             },
             {
               "n": 2,
-              "text": "Add looks, make your own, or build a playlist."
+              "text": "Slide to make it brighter or softer."
             },
             {
               "n": 3,
-              "text": "Slide to make it brighter or softer."
+              "text": "Press this to make a look of your own."
             }
           ],
-          "link": "https://led.mandalacodes.com/#screen=pieces",
+          "link": "",
+          "parts": [
+            "led:part:piece-lights",
+            "led:part:piece"
+          ]
+        },
+        {
+          "id": "make-look",
+          "title": "Make your own",
+          "line": "Pick colors and how they move. The picture at the top shows it as you choose.",
+          "screen": "make-look.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "How the light moves."
+            },
+            {
+              "n": 2,
+              "text": "Press this when you like it."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:piece-lights",
+            "led:part:make"
+          ]
+        },
+        {
+          "id": "keep-look",
+          "title": "Say who it belongs to",
+          "line": "This is the only time you are asked for an email. It keeps your look and opens the rest of your piece.",
+          "screen": "keep-look.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "Type the email your piece is registered to."
+            },
+            {
+              "n": 2,
+              "text": "Press this. A code is on its way to that email."
+            },
+            {
+              "n": 3,
+              "text": "Press this to go on playing without keeping it."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:sign-in",
+            "led:part:make"
+          ]
+        },
+        {
+          "id": "enter-code",
+          "title": "Type the code",
+          "line": "Your email has a message with six numbers.",
+          "screen": "enter-code.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "Type the six numbers here."
+            },
+            {
+              "n": 2,
+              "text": "Press this and your look is yours."
+            },
+            {
+              "n": 3,
+              "text": "Nothing came? Wait a minute, then press this."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:sign-in"
+          ]
+        },
+        {
+          "id": "put-on",
+          "title": "Put it on the piece",
+          "line": "Your piece takes about 15 seconds to restart, then plays your look.",
+          "screen": "put-on.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "The look you made."
+            },
+            {
+              "n": 2,
+              "text": "Press this and look at your wall."
+            }
+          ],
+          "link": "",
           "parts": [
             "led:part:looks",
             "led:part:piece"
@@ -291,8 +340,27 @@
         "led:person:owner"
       ],
       "touches": [
-        "led:part:phone-player",
+        "led:part:piece-lights",
         "led:part:piece-page"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "way-in"
+    },
+    {
+      "id": "led:part:piece-lights",
+      "name": "Your piece’s page",
+      "kind": "page",
+      "for": "Opens from the printed card or the maker’s link, with no sign in. Turn on the lights, choose a look, make one.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece",
+        "led:part:wifi-steps",
+        "led:part:make",
+        "led:part:sign-in",
+        "led:part:phone-player",
+        "led:part:dark-help"
       ],
       "pillar": "led:pillar:yours-to-play",
       "group": "way-in"
@@ -521,7 +589,7 @@
       "id": "led:part:phone-player",
       "name": "Phone player",
       "kind": "page",
-      "for": "Opens from the code on the printed card, with no sign in. Choose a look and brightness.",
+      "for": "More controls for a piece, with no sign in: speed, color and new versions. Opens from your piece’s page.",
       "people": [
         "led:person:owner"
       ],
