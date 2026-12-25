@@ -714,7 +714,7 @@ export default function PatternLabPreview({
                 : physicalPreview.state === 'stopping'
                   ? live.caption
                 : live.key === 'restored'
-                  ? 'Previous card look restored'
+                  ? "The card's own look is back."
                   : physicalPreview.active && !physicalPreview.delivered
                     ? 'Sending the first frame · waiting for the card…'
                     : liveEnabled ? live.caption : 'Shows your edits on the lights as you make them.';

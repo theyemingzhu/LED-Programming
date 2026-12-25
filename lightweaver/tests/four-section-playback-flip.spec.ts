@@ -8,19 +8,25 @@ async function expectDataDirection(page: Page, stripId: string, first: number, s
   const arrow = marker.getByTestId('strip-data-arrow');
   const point = (index: number) => page.getByTestId(`strip-led-${stripId}-${index}`).locator('circle').first()
     .evaluate(dot => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]);
-  await expect(marker).toBeVisible();
-  await expect(marker).toContainText('LED 1');
-  await expect(arrow).toBeVisible();
-  const [x, y] = await point(first);
-  const [nextX, nextY] = await point(second);
-  await expect(marker).toHaveAttribute('transform', `translate(${x} ${y})`);
-  const direction = await arrow.evaluate(node => {
-    const matrix = (node as unknown as SVGGElement).transform.baseVal.consolidate()!.matrix;
-    return [matrix.a, matrix.b];
-  });
-  const distance = Math.hypot(nextX - x, nextY - y);
-  expect(direction[0]).toBeCloseTo((nextX - x) / distance);
-  expect(direction[1]).toBeCloseTo((nextY - y) / distance);
+  // The LED 1 mark shows while the strip is pointed at, or a tool for it is open.
+  await expect(async () => {
+    const dot = (await page.getByTestId(`strip-led-${stripId}-${second}`).boundingBox())!;
+    await page.mouse.move(dot.x + dot.width / 2 - 3, dot.y + dot.height / 2);
+    await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+    await expect(marker).toBeVisible({ timeout: 1000 });
+    await expect(marker).toContainText('LED 1', { timeout: 1000 });
+    await expect(arrow).toBeVisible({ timeout: 1000 });
+    const [x, y] = await point(first);
+    const [nextX, nextY] = await point(second);
+    await expect(marker).toHaveAttribute('transform', `translate(${x} ${y})`, { timeout: 1000 });
+    const direction = await arrow.evaluate(node => {
+      const matrix = (node as unknown as SVGGElement).transform.baseVal.consolidate()!.matrix;
+      return [matrix.a, matrix.b];
+    });
+    const distance = Math.hypot(nextX - x, nextY - y);
+    expect(direction[0]).toBeCloseTo((nextX - x) / distance);
+    expect(direction[1]).toBeCloseTo((nextY - y) / distance);
+  }).toPass({ timeout: 15_000 });
 }
 
 test('four sections keep independent effects while Draw flips only the chosen run', async ({ page }) => {
@@ -99,20 +105,16 @@ test('four sections keep independent effects while Draw flips only the chosen ru
   await rows.nth(1).locator('.layer-name').click();
   await expect(flip).toHaveAttribute('aria-pressed', 'true');
   await expectDataDirection(page, ids[1], 9, 8);
+  // The LED 1 mark follows a mouse, so on a phone the button itself says which way it runs.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(flip).toBeVisible();
-  await expectDataDirection(page, ids[1], 9, 8);
-  const label = await page.getByTestId('first-led-marker').locator('rect').boundingBox();
-  expect(label).not.toBeNull();
-  expect(label!.x).toBeGreaterThanOrEqual(0);
-  expect(label!.x + label!.width).toBeLessThanOrEqual(390);
   await flip.scrollIntoViewIfNeeded();
   if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/part-2-flipped-phone.png` });
   await flip.click();
-  await expectDataDirection(page, ids[1], 0, 1);
+  await expect(flip).toHaveAttribute('aria-pressed', 'false');
   if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/part-2-forward-phone.png` });
   await flip.click();
-  await expectDataDirection(page, ids[1], 9, 8);
+  await expect(flip).toHaveAttribute('aria-pressed', 'true');
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const index of [0, 2, 3]) await flipPart(index);
   await expect.poll(directions).toEqual(reversed);

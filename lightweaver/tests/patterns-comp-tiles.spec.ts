@@ -71,3 +71,34 @@ test('the open comp offers Feel and Sound and marks reacting rows', async ({ pag
     await expect(pane.getByTestId('sound-row')).toBeVisible();
   }
 });
+
+test('every comp of one arrangement has its own tile, and opens, plays and joins the Timeline as itself', async ({ page }) => {
+  await seed(page);
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
+    const [first] = project.layout.groupings.groupings;
+    project.layout.groupings.groupings = [{
+      ...first, name: 'Rings', columnId: 'c1', overlayRows: [],
+      columns: [
+        { id: 'c1', name: 'Night', looks: { 'g1-l': { swatchId: 's1' } }, stripLooks: {}, cells: {} },
+        { id: 'c2', name: 'Dawn', looks: { 'g1-l': { swatchId: 'ocean' } }, stripLooks: {}, cells: {} },
+      ],
+    }];
+    const text = JSON.stringify(project);
+    localStorage.setItem('lw_autosave_v3', text);
+    localStorage.setItem('lw_autosave_v3_backup', text);
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  const tiles = page.getByTestId('comp-chip');
+  await expect(tiles).toHaveCount(2);
+  const dawn = tiles.filter({ hasText: 'Dawn' });
+  await dawn.getByTestId('comp-add-to-playlist').click();
+  await expect(dawn.getByTestId('comp-remove-from-playlist')).toHaveText('In Timeline');
+  await expect(tiles.filter({ hasText: 'Night' }).getByTestId('comp-add-to-playlist')).toHaveText('Add to Timeline');
+  await expect.poll(async () => (await saved(page))?.devices?.standaloneController?.playlist?.map((entry: any) => entry.columnId)).toEqual(['c2']);
+  await dawn.getByRole('button', { name: /Preview the comp Dawn/ }).click();
+  await expect(dawn).toHaveClass(/is-active/);
+  await expect(page.getByLabel(/Comp Dawn animated LED preview/)).toBeVisible();
+  await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.columnId).toBe('c2');
+});

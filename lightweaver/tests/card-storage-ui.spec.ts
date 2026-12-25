@@ -108,16 +108,20 @@ async function prepareCardHomeInstall(page, cardId: string) {
 test('Settings renders an oversized project and reports exact capacity on save', async ({ page }) => {
   const project = makeOversizedProject();
   capacityErrorForProject(project);
-  const expectedPayloadBytes = 14_374;
   const capacityBytes = 3_968;
-  const excess = (expectedPayloadBytes - capacityBytes).toLocaleString('en-US');
   const requests: { url: string; method: string }[] = [];
   page.on('request', request => requests.push({ url: request.url(), method: request.method() }));
 
   await gotoSavedProject(page, project, 'settings');
   await expect(page.getByRole('heading', { name: 'Hardware settings', level: 1 })).toBeVisible();
   // Hardware settings reports capacity. The writing control is on Card Setup.
-  await expect(page.getByTestId('card-storage-room')).toHaveText(`Over the card's room by ${excess} bytes; remove a look or a section`);
+  const room = page.getByTestId('card-storage-room');
+  await expect(room).toHaveText(/^Over the card's room by [\d,]+ bytes; remove a look or a section$/);
+  // The number shown here has to be the number the save refuses with below.
+  // It is read, not pinned: every new field the card learns changes it.
+  const excess = Number((await room.innerText()).replace(/\D/g, ''));
+  expect(excess).toBeGreaterThan(10_000);
+  const expectedPayloadBytes = capacityBytes + excess;
 
   const requestsBefore = requests.length;
   await page.goto('/#screen=card&section=setup&task=install-project&next=patterns');
@@ -215,6 +219,10 @@ test('Patterns Save to card preserves exact capacity feedback', async ({ page })
   await gotoSavedProject(page, project, 'patterns');
   await bindCardToOpenProject();
 
+  // The card already holds this project, so the button first says so. Any edit
+  // makes it an offer to save.
+  await expect(page.getByRole('button', { name: 'On the card', exact: true })).toBeVisible();
+  await page.locator('[data-pattern-id]').nth(3).click();
   await page.getByRole('button', { name: 'Save to card', exact: true }).click();
   await expect(page.getByText(
     /Card configuration is \d+ bytes, exceeding the 3968-byte flash storage limit\./,

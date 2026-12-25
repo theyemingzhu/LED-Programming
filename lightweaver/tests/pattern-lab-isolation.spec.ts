@@ -249,18 +249,14 @@ test('compact project actions never overlap project identity at constrained widt
     const actions = page.locator('.top-right');
     const projectName = page.locator('.crumb .proj');
     await expect(projectName).toBeVisible();
-    if (viewport.width > 360) await expect(page.locator('.brand .name')).toBeVisible();
+    // The logo alone stands for the name at every width, so the project keeps the room.
+    await expect(page.locator('.brand .name')).toBeHidden();
 
     for (const id of ['topbar-account']) {
       const action = page.getByTestId(id);
       await expect(action).toBeVisible();
       expect((await action.boundingBox())!.height)
         .toBeGreaterThanOrEqual(viewport.width <= 640 ? MIN_TAP : viewport.width <= 720 ? 44 : DESKTOP_TAP);
-    }
-
-    if (viewport.width <= 360) {
-      await expect(page.getByRole('img', { name: 'Lightweaver' })).toBeVisible();
-      await expect(page.locator('.brand .name')).toBeHidden();
     }
 
     const [projectBox, actionsBox, horizontalOverflow] = await Promise.all([

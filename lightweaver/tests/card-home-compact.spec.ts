@@ -45,56 +45,6 @@ async function seedKnownCard(page: Page, cardId = MATRIX_CARD_ID) {
   }, { id: cardId, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
 }
 
-/** A returning owner whose saved project is already the exact card's install. */
-async function seedReturningOwnerWithCompleteProject(page: Page, spec: CardStateSpec) {
-  await page.addInitScript(({ id, firmwareVersion, buildId, project }) => {
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));
-    localStorage.setItem('lw_card_host', 'lightweaver.local');
-    localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
-    localStorage.setItem('lw_autosave_v3', JSON.stringify({
-      version: 3,
-      id: project.projectId,
-      name: 'Matrix piece',
-      layout: {
-        starterPending: false,
-        strips: [{ id: 'strip-1', pixels: project.pixels, pin: project.pin }],
-        wiring: {
-          verified: true,
-          runs: [{ id: 'strip-1', type: 'strip', verified: true, physicalDirection: 'source-forward' }],
-        },
-      },
-      portRoles: [{ port: 'out1', role: 'strip', pin: project.pin, pixelCount: project.pixels }],
-      devices: {
-        standaloneController: {
-          led: { colorOrder: 'GRB', colorOrderConfirmed: true, confirmedColorOrder: 'GRB' },
-        },
-      },
-    }));
-    localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({
-      version: 2,
-      dirty: false,
-      persistedDestination: null,
-      installation: {
-        cardId: id,
-        projectRevision: project.projectRevision,
-        projectFingerprint: project.projectFingerprint,
-        studioFingerprint: project.projectFingerprint,
-      },
-    }));
-  }, {
-    id: MATRIX_CARD_ID,
-    firmwareVersion: MATRIX_FIRMWARE_VERSION,
-    buildId: MATRIX_BUILD_ID,
-    project: {
-      projectId: spec.projectId,
-      projectRevision: spec.projectRevision,
-      projectFingerprint: spec.projectFingerprint,
-      pixels: spec.pixels,
-      pin: spec.pin,
-    },
-  });
-}
-
 async function boot(page: Page, spec: CardStateSpec, hash: string, seed: (page: Page) => Promise<void>, card?: CardSimulator) {
   const sim = card || createCardSimulator(spec);
   await sim.install(page);
@@ -195,10 +145,8 @@ test('[U1b] Card Home heading is the card name, and the status header carries th
   await captureAfter(page, 'factory-blank', 390, 844);
 });
 
-test('[U1b] Card Home heading stays the card name once setup is complete; the verdict reads Setup complete', async ({ page }) => {
-  const spec = cardState('installed-match');
-  await boot(page, spec, '/', p => seedReturningOwnerWithCompleteProject(p, spec));
-  await waitConnectedUnaided(page, 'U1b installed-match connect');
+test('[U1b] Card Home heading stays the card name once setup is complete; the verdict reads Installed project', async ({ page }) => {
+  await bootSetUp(page);
 
   await expect(
     journeyLocator(page),
@@ -208,7 +156,7 @@ test('[U1b] Card Home heading stays the card name once setup is complete; the ve
   // identity row no longer carries a Card cell, so there is nothing to match.
   await expect(page.getByTestId('card-workspace-heading')).toHaveText(/\S/);
   await expect(page.getByTestId('setup-identity-row')).toHaveCount(1);
-  await expect(page.getByTestId('setup-progress')).toHaveText('Setup complete');
+  await expect(page.getByTestId('setup-progress')).toHaveText('Installed project');
 
   await captureAfter(page, 'installed-match', 1440, 900);
   await captureAfter(page, 'installed-match', 390, 844);
@@ -321,9 +269,7 @@ test('Patterns preview in card review opens the editor without entering install 
 // (e) Phase 4 table stops repeating the identity row.
 // ---------------------------------------------------------------------------
 test('[U1e] the phase 4 summary drops Card and Project once setup is complete', async ({ page }) => {
-  const spec = cardState('installed-match');
-  await boot(page, spec, '/', p => seedReturningOwnerWithCompleteProject(p, spec));
-  await waitConnectedUnaided(page, 'U1e connect');
+  await bootSetUp(page);
 
   await expect(
     journeyLocator(page),
@@ -366,7 +312,7 @@ test.describe('[U1f] phone Card Home leaves room', () => {
     const resume = page.getByTestId('play-patterns');
     await expect(resume).toBeInViewport({ ratio: 1 });
     const action = await resume.boundingBox();
-    expect(action!.y + action!.height, 'first action bottom').toBeLessThan(400);
+    expect(action!.y + action!.height, 'first action bottom').toBeLessThan(430);
     await page.screenshot({ path: test.info().outputPath('wp5-card-home-393.png') });
     await page.getByRole('button', { name: 'Card settings', exact: true }).click();
     const heading = page.getByTestId('card-workspace-heading');

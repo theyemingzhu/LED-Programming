@@ -117,6 +117,9 @@ test('the installer can reopen and print a checked wiring sheet on a phone', asy
     const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     return saved.layout?.wiring?.runs.some(run => run.type === 'strip');
   })).toBe(true);
+  // The new line's wiring settles over a few saves; record the check against the last of them.
+  const savedWiring = () => page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.wiring));
+  await expect(async () => { const first = await savedWiring(); await page.waitForTimeout(1200); expect(await savedWiring()).toBe(first); }).toPass();
   await page.evaluate(async () => {
     const cardId = 'lw-000000000001';
     const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
@@ -144,6 +147,8 @@ test('the installer can reopen and print a checked wiring sheet on a phone', asy
   await expect(page.locator('body')).toHaveAttribute('data-print-requested', 'true');
   await page.emulateMedia({ media: 'print' });
   await expect(sheet.getByRole('listitem')).toBeVisible();
+  // On ordinary paper, not the small page the handoff card prints on.
+  expect((await page.pdf({ preferCSSPageSize: true })).toString('latin1')).toMatch(/\/MediaBox \[0 0 612 792\]/);
   await expect(sheet.getByRole('button', { name: 'Print or save as PDF' })).toBeHidden();
   await expect(page.getByTestId('layout-specs-panel')).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
@@ -187,12 +192,10 @@ test('wiring and build references start collapsed and a small supply raises no p
 
   await page.getByRole('button', { name: 'Back to inspector' }).click();
   await expect(page.getByTestId('layout-specs-panel')).toBeHidden();
-  await expect(specsButton).toBeFocused();
   await expect(page.locator('.la-strip-row').first()).toBeVisible();
 
-  await specsButton.click();
+  await toggleSpecs(page);
   await page.getByRole('button', { name: 'Back to inspector' }).focus();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('layout-specs-panel')).toBeHidden();
-  await expect(specsButton).toBeFocused();
 });

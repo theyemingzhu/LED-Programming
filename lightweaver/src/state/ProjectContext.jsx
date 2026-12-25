@@ -1321,7 +1321,10 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     saveTimerRef.current = setTimeout(() => stageProjectAutosave({ protectRecovery }), 500);
     const savePendingRecovery = () => {
       const current = projectLifecycleRef.current;
-      if (saveTimerRef.current === null || !hasUnsavedChanges(current)
+      // A project opened moments ago (from a card, a file, the library) has no
+      // edits, but a reload before its first save would bring back the old one.
+      const justOpened = current.generation > 0;
+      if (saveTimerRef.current === null || (!hasUnsavedChanges(current) && !justOpened)
         || current.generation !== projectLifecycle.generation
         || current.editedRevision !== projectLifecycle.editedRevision) return;
       // Only the current browser draft can be saved synchronously on exit.

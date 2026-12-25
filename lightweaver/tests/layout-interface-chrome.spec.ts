@@ -24,6 +24,8 @@ test('Layout chrome uses compact UI type and keeps explanations out of the worki
   });
   expect(digitWidths).toBe(1);
 
+  // The canvas names a strip while it is pointed at.
+  await page.locator('.lw-strip-dot').first().hover();
   const canvasName = page.locator('.lw-strip-label-name').first();
   await expect(canvasName).toBeVisible();
   expect(await canvasName.evaluate(element => getComputedStyle(element).fontFamily)).toContain('Hanken Grotesk');

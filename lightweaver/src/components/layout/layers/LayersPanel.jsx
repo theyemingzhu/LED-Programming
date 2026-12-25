@@ -13,7 +13,7 @@ import {
 import { galleryPaceAll, galleryPaceSentence } from '../../../lib/galleryPaceAll.js';
 import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
-import { playlistContainsComp, withCompInController } from '../../../lib/cardPlaylist.js';
+import { entryPlaysComp, withCompInController } from '../../../lib/cardPlaylist.js';
 import { arrangementCardFit } from '../../../lib/cardArrangement.js';
 import { cardRoomNotice, cardWiringCapabilities } from '../../../lib/cardCapabilityEvidence.js';
 import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
@@ -33,7 +33,7 @@ import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayP
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
-import { addColumn } from '../../../lib/compColumns.js';
+import { activeColumnId, addColumn, hasColumns } from '../../../lib/compColumns.js';
 import { OVERLAY_OPTIONS_EVENT, selectOverlay, selectedOverlayIn, setOverlayDrawer, setOverlayTrial, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
@@ -335,16 +335,18 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const [kalMenu, setKalMenu] = useState(null); // { layerId, x, y } while a Kaleidoscope's tag menu is open
   // A comp is the open arrangement played from the playlist, by reference: the
   // entry holds only the arrangement's id, so tuning it here tunes the comp.
-  const inPlaylist = playlistContainsComp(playlistEntries, grouping.id);
+  // With several comps it is the open one, not the arrangement's first.
+  const openCompId = hasColumns(grouping) ? activeColumnId(grouping) : null;
+  const inPlaylist = (playlistEntries || []).some(entry => entryPlaysComp(entry, grouping, openCompId));
   // Tells the Timeline to show where a comp is (it opens, selects and scrolls to it).
-  const revealInTimeline = groupingId => window.setTimeout(() => window.dispatchEvent(new CustomEvent('lw:timeline-reveal', { detail: { groupingId } })), 0);
+  const revealInTimeline = (groupingId, columnId = null) => window.setTimeout(() => window.dispatchEvent(new CustomEvent('lw:timeline-reveal', { detail: { groupingId, columnId } })), 0);
   // Moments of this comp that hold layer changes: taking the comp out would lose them, so it asks first.
   const momentsWithChanges = (Array.isArray(playlistEntries) ? playlistEntries : [])
-    .filter(entry => entry?.type === 'comp' && entry.groupingId === grouping.id && Array.isArray(entry.changes) && entry.changes.length).length;
+    .filter(entry => entryPlaysComp(entry, grouping, openCompId) && Array.isArray(entry.changes) && entry.changes.length).length;
   const applyCompToggle = () => {
     setMenu(null);
-    setStandaloneController(previous => withCompInController(previous, grouping, !inPlaylist, { groupingIds: arrangements.map(item => item.id) }));
-    if (!inPlaylist) revealInTimeline(grouping.id);
+    setStandaloneController(previous => withCompInController(previous, grouping, !inPlaylist, { groupingIds: arrangements.map(item => item.id), columnId: openCompId }));
+    if (!inPlaylist) revealInTimeline(grouping.id, openCompId);
   };
   const toggleComp = () => {
     if (inPlaylist && momentsWithChanges) { setMenu(menu === 'takeout' ? null : 'takeout'); return; }

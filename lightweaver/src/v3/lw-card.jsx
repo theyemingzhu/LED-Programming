@@ -1338,7 +1338,9 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     && cardLifecycle?.exactCard && cardLifecycle.projectIdRelationship === 'same'
     && (canPlay || cardLifecycle.state === 'attention-required');
   const [settingsFor, setSettingsFor] = useState('');
-  const playbackKey = playbackHome ? JSON.stringify([installed.cardId, installed.bootId, installed.projectId]) : '';
+  // Not the start-up id: most settings restart the card, and that must not
+  // close Card settings under the owner who just changed one.
+  const playbackKey = playbackHome ? JSON.stringify([installed.cardId, installed.projectId]) : '';
   const showPlayback = playbackHome && settingsFor !== playbackKey;
   const toggleSettings = show => {
     setSettingsFor(show ? playbackKey : '');

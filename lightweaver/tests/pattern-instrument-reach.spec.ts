@@ -1,16 +1,16 @@
 import { test, expect } from './studioTest';
 
-test('Speed stays on screen after scrolling the pattern grid', async ({ page }) => {
+test('phone: the piece stays in view while the pattern grid scrolls, and Tune leads to Speed', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   const speed = page.getByTestId('look-speed-slider');
   await expect(speed).toBeVisible();
   await page.locator('.pm-cards').evaluate((node) => { node.scrollIntoView({ block: 'end' }); });
   await page.mouse.wheel(0, 800);
-  const box = await speed.boundingBox();
-  expect(box, 'Speed slider must remain in the viewport').toBeTruthy();
-  expect(box.y + box.height).toBeGreaterThan(0);
-  expect(box.y).toBeLessThan(844);
+  await expect(page.getByTestId('pattern-project-preview')).toBeInViewport();
+  await page.locator('.pm-cards').evaluate((node) => { node.closest('main')?.scrollTo(0, 0); node.ownerDocument.scrollingElement?.scrollTo(0, 0); });
+  await page.getByRole('button', { name: 'Tune', exact: true }).or(page.getByRole('link', { name: 'Tune', exact: true })).first().click();
+  await expect(speed).toBeInViewport();
 });
 
 test('desktop: Color pane stays while the grid scrolls', async ({ page }) => {

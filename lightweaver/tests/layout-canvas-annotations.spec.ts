@@ -62,8 +62,7 @@ test('callout labels hold their size on screen while the drawing zooms', async (
   await expect(label).toBeVisible();
   const atFit = await screenFontPx(label);
 
-  const zoomIn = page.getByRole('button', { name: /zoom in/i });
-  for (let i = 0; i < 6; i += 1) await zoomIn.first().click();
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('Control+Equal');
   await page.waitForTimeout(400);
 
   const zoomed = await screenFontPx(label);
