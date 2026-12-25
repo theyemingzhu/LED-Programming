@@ -90,6 +90,8 @@ import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } f
 
 // The film window (File, Make a film). It is for the web app: the card's own copy of Studio leaves it out.
 const FilmStudio = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/film/FilmStudio.jsx'));
+// Finds the lights in a film of the piece (File, Map lights with a camera). Web app only, as above.
+const CameraMap = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/camera/CameraMap.jsx'));
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
@@ -192,11 +194,12 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const setupRoute = new URLSearchParams(routeHash.slice(1));
   const installerSetup = setupRoute.get('installer') === '1';
   const { wiring, compiledWiring, updateWiring, standaloneController, projectId, projectLifecycle } = useProject();
-  // The address says whether the film window is open, so Back closes it.
+  // The address says whether the film or the camera window is open, so Back closes it.
   const filmOpen = FilmStudio !== null && setupRoute.get('film') === 'open';
-  const showFilm = useCallback(open => {
+  const cameraOpen = CameraMap !== null && setupRoute.get('camera') === 'open';
+  const showWindow = useCallback((name, open) => {
     const next = new URLSearchParams(routeStore.read().slice(1));
-    if (open) next.set('film', 'open'); else next.delete('film');
+    if (open) next.set(name, 'open'); else next.delete(name);
     if (open) routeStore.push(`#${next}`); else routeStore.replace(`#${next}`);
   }, [routeStore]);
   const installedOnCard = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
@@ -933,7 +936,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     importArtwork: () => fileRef.current?.click(),
     makeShow: installerSetup ? null : makeShow.choose,
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
-    makeFilm: FilmStudio ? () => showFilm(true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
+    mapLights: CameraMap ? () => showWindow('camera', true) : null,
+    makeFilm: FilmStudio ? () => showWindow('film', true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
     canDelete: mode === 'draw', overlaySelected,
@@ -1533,7 +1537,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
-                                                 build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked} onMakeFilm={FilmStudio ? () => showFilm(true) : null}/> } : null}
+                                                 build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked} onMakeFilm={FilmStudio ? () => showWindow('film', true) : null}/> } : null}
                                                  sideCollapse={!phone && !sideRail.on ? { onToggle: () => sideRail.setCollapsed(true) } : null}
                                                  toolsAvailable={toolStrip}
                                                  onMode={chooseLayersMode}
@@ -1620,8 +1624,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       </div>{/* .la */}
       {filmOpen && (
         <Suspense fallback={null}>
-          <FilmStudio state={state} stack={stack} onClose={() => showFilm(false)}
-                      onOpenBuild={layersAvailable ? () => { showFilm(false); openBuild(); } : null}/>
+          <FilmStudio state={state} stack={stack} onClose={() => showWindow('film', false)}
+                      onOpenBuild={layersAvailable ? () => { showWindow('film', false); openBuild(); } : null}/>
+        </Suspense>
+      )}
+      {cameraOpen && (
+        <Suspense fallback={null}>
+          <CameraMap state={state} onClose={() => showWindow('camera', false)} onPlaced={fitAllGlide}/>
         </Suspense>
       )}
     </div>
