@@ -149,12 +149,12 @@ test('a reaction without a sound state, or at rest, changes nothing', () => {
 test('a pulse rests dim and reaches full brightness on a bass hit', () => {
   const look = { react: reactBytes('pulse') };
   const rest = applyLookColorModifiers(warm(), 0, look, { quick: [0, 0, 0], slow: [0, 0, 0], presence: 1 });
-  assert.equal(rest[0].r, (200 * (1 + 140)) >> 8);
+  assert.equal(rest[0].r, (200 * (1 + 64)) >> 8);
   assert.deepEqual(rest[1], { r: 0, g: 0, b: 0 });
   assert.deepEqual(applyLookColorModifiers(warm(), 0, look, hot), warm());
 });
 
-test('bloom turns the colours and sparkle pales them, both without changing brightness', () => {
+test('bloom turns the colours and sparkle pales them, at full sound', () => {
   const bloom = applyLookColorModifiers([{ r: 255, g: 0, b: 0 }], 0, { react: reactBytes('bloom') }, hot)[0];
   assert.ok(bloom.g > 100 || bloom.b > 100, 'red turned toward another colour');
   const sparkle = applyLookColorModifiers([{ r: 255, g: 0, b: 0 }], 0, { react: reactBytes('sparkle') }, hot)[0];
@@ -166,7 +166,7 @@ test('the reaction scales brightness after breathe', () => {
   const look = { ...feelFields('breathe'), react: reactBytes('pulse') };
   const base = applyLookColorModifiers([{ r: 200, g: 200, b: 200 }], 4000, feelFields('breathe'))[0];
   const both = applyLookColorModifiers([{ r: 200, g: 200, b: 200 }], 4000, look, { quick: [0, 0, 0], slow: [0, 0, 0], presence: 1 })[0];
-  assert.equal(both.r, (base.r * (1 + 140)) >> 8);
+  assert.equal(both.r, (base.r * (1 + 64)) >> 8);
 });
 
 test('the Layout mapping applies a reaction only when it is given sound', () => {
@@ -178,5 +178,5 @@ test('the Layout mapping applies a reaction only when it is given sound', () => 
   });
   const quiet = { quick: [0, 0, 0], slow: [0, 0, 0], presence: 1 };
   assert.deepEqual(mapLayoutPatternFrame(frameOf(), options(null)).get('s1').leds[0], { r: 200, g: 100, b: 40 });
-  assert.equal(mapLayoutPatternFrame(frameOf(), options(quiet)).get('s1').leds[0].r, (200 * 141) >> 8);
+  assert.equal(mapLayoutPatternFrame(frameOf(), options(quiet)).get('s1').leds[0].r, (200 * 65) >> 8);
 });

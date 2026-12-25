@@ -47,7 +47,7 @@ const baseName = swatch => (swatch.custom ? swatch.name : (getCardPatternById(sw
 // The reaction where only `band` glows. The bass one is the ready-made Pulse.
 export function bandReaction(band) {
   if (band === 'bass') return 'pulse';
-  return { quiet: 55, slow: false, bass: none(), mid: none(), high: none(), [band]: { to: 'glow', amount: 100 } };
+  return { quiet: 25, slow: false, bass: none(), mid: none(), high: none(), [band]: { to: 'glow', amount: 100 } };
 }
 
 // The layers that play their own look and are not mirrors (a mirror copies).

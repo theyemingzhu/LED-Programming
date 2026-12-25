@@ -20,6 +20,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/day-light.patch"
       }
+    },
+    {
+      "id": "sound-motion",
+      "what": "Pieces answer music the strong way on their own: drums travel out from the middle, each melody note lights a petal, voices climb as color and high notes spark, with Studio closed.",
+      "why": "It changes what cards do, so it waits for a run on a real card and for Adrian's yes to a card update. Until then the website sends today's cards a simpler, stronger form.",
+      "added": "2026-12-25",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/sound-motion.patch"
+      }
     }
   ]
 }

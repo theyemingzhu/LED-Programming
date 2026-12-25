@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { updateSwatch } from '../../../lib/groupings.js';
-import { REACTIONS, SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysReactions, normalizeReact } from '../../../lib/soundReaction.js';
+import { REACTIONS, SOUND_MOTION_UPDATE_MESSAGE, SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysMotion, cardPlaysReactions, normalizeReact } from '../../../lib/soundReaction.js';
 import { soundSource, testSoundName } from '../../../lib/soundSourceControl.js';
 import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
@@ -99,6 +99,10 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
   const needsUpdate = Boolean(react) && connected && Boolean(cardLink?.readiness)
     && !cardPlaysReactions(cardLink.readiness.capabilities);
 
+  // Not a fault, so it stays in the row's hover words and takes no space.
+  const simpler = typeof react === 'string' && connected && Boolean(cardLink?.readiness) && !needsUpdate
+    && !cardPlaysMotion(cardLink.readiness.capabilities);
+
   return (
     <div className={bare ? 'ptn-feel ptn-feel-bare' : 'ptn-flow ptn-feel'} data-testid="sound-row" role="group" aria-label="Sound">
       <div className="ptn-flow-row">
@@ -119,7 +123,8 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
             </button>
           )}
         </div>
-        <span className="ptn-flow-now ptn-sound-now" data-testid="sound-now">{current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
+        <span className="ptn-flow-now ptn-sound-now" data-testid="sound-now"
+              title={simpler ? SOUND_MOTION_UPDATE_MESSAGE : undefined}>{current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
         {(!bare || tools) && (
           <div className="ptn-sound-tools">
             {on && <SoundMeter kick={KICK_INPUTS.includes(source.mode)}/>}

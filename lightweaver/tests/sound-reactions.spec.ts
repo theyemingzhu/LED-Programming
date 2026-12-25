@@ -60,7 +60,7 @@ test('Sound: the row shows for a swatch, Pulse presses and marks only the layers
   await expect(row).toBeVisible();
   expect((await row.locator('.ptn-flow-row').boundingBox())!.height).toBeLessThanOrEqual(32);
   await expect(page.getByTestId('sound-off')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('sound-pulse')).toHaveAttribute('aria-label', 'Pulse. Brightness follows the bass.');
+  await expect(page.getByTestId('sound-pulse')).toHaveAttribute('aria-label', 'Pulse. Bass pushes the light out from the middle.');
   await expect(page.getByTestId('sound-mark')).toHaveCount(0);
 
   await page.getByTestId('sound-pulse').click();
@@ -132,7 +132,7 @@ test('Sound: Swatch options shows the three links and editing one turns the row 
   await expect.poll(async () => (await swatchRecord(page, 'warm-white'))?.react).toBe('sparkle');
 });
 
-test('Sound: with the Beat test sound a reacting layer breathes with the beat and a plain layer does not', async ({ page }) => {
+test('Sound: with the Beat test sound the beat pushes light out from the middle and a plain layer holds still', async ({ page }) => {
   await openFence(page);
   await page.getByTitle('Turn the light preview on or off').click();
   await page.getByTestId('layer-row-l1').click();
@@ -144,17 +144,22 @@ test('Sound: with the Beat test sound a reacting layer breathes with the beat an
   await expect(page.getByTestId('sound-test')).toHaveAttribute('data-test-kind', 'beat');
   // The reaction fades in over about a second and a half; read after that.
   await page.waitForTimeout(2000);
+  // Bar 4 is nearest the middle of the piece, Bar 1 is at its edge.
   const reacting: number[] = [];
+  const edge: number[] = [];
   const plain: number[] = [];
   const start = Date.now();
   while (Date.now() - start < 3500) {
-    reacting.push(mean(await brightness(page, 'strip-1')));
+    reacting.push(mean(await brightness(page, 'strip-4')));
+    edge.push(mean(await brightness(page, 'strip-1')));
     plain.push(mean(await brightness(page, 'strip-5')));
     await page.waitForTimeout(60);
   }
   // How far brightness swings, as a ratio of its dimmest reading.
   const swing = (values: number[]) => Math.max(...values) / Math.max(1, Math.min(...values));
   expect(restingReact).toBeGreaterThan(0);
-  expect(swing(reacting)).toBeGreaterThan(1.25);
+  expect(swing(reacting)).toBeGreaterThan(1.6);
+  // The light reaches the edge only for a moment of each beat.
+  expect(mean(reacting)).toBeGreaterThan(mean(edge) * 1.3);
   expect(swing(plain)).toBeLessThan(1.05);
 });

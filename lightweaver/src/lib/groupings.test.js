@@ -1419,10 +1419,10 @@ test('a reaction is kept through normalisation and copies, and an unknown one is
   assert.deepEqual(read.swatches.plasma, { patternId: 'plasma', speed: 2, brightness: 1, hueShift: 0 });
 });
 
-test('resolveLook hands the reaction on as 11 card bytes, and only when it reacts', () => {
+test('resolveLook hands the reaction on as its card bytes, and only when it reacts', () => {
   assert.equal('react' in resolveLook(fresh(), 'plasma'), false);
   const state = updateSwatch(fresh(), 'plasma', { react: 'pulse' });
-  assert.deepEqual(resolveLook(state, 'plasma').react, [140, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(resolveLook(state, 'plasma').react, [64, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
 });
 
 test('renaming a strip renames the layer seeded for it alone, and nothing else', () => {
