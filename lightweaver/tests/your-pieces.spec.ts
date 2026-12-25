@@ -276,6 +276,7 @@ async function guideCustomer(page: Page, { pieces = 'one', unseen = true, rememb
   return { fixture, card };
 }
 
+const GUIDE_TILES = ['Play with the light', 'Add new looks', 'Make your own', 'Make a playlist', 'New Wi-Fi', 'Changes and updates', 'It’s dark', 'Part of it is dark', 'My phone can’t find it', 'Put it back as it arrived'];
 const pointerStep = (page: Page) => page.evaluate(() => window.sessionStorage.getItem('lightweaver.guidePointer.v1') || '');
 const noSideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
@@ -398,7 +399,7 @@ test('Got it ends a pointer, and leaving the screen ends it too', async ({ page 
   await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
 });
 
-test('the Guide button opens a menu of drawn tiles: five for one piece, six for a place with two', async ({ page }) => {
+test('the Guide button opens a menu in three parts: enjoy, set up, fix', async ({ page }) => {
   await guideCustomer(page, { pieces: 'one', unseen: false });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
@@ -407,7 +408,7 @@ test('the Guide button opens a menu of drawn tiles: five for one piece, six for 
   await expect(guide).toHaveAttribute('data-guide-view', 'menu');
   await expect(guide.getByRole('heading', { name: 'Guide' })).toBeVisible();
   const tiles = guide.getByTestId('owner-guide-tiles').getByRole('button');
-  await expect(tiles).toHaveText(['Play with the light', 'Make your own', 'Make a playlist', 'Changes and updates', 'New Wi-Fi']);
+  await expect(tiles).toHaveText(GUIDE_TILES);
   await expect(guide.getByRole('tab')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(guide).toHaveCount(0);
@@ -418,7 +419,7 @@ test('a place with two pieces that have a card adds the All together tile', asyn
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('your-pieces-guide').click();
   const tiles = page.getByTestId('owner-guide-tiles').getByRole('button');
-  await expect(tiles).toHaveText(['Play with the light', 'Make your own', 'Make a playlist', 'All together', 'Changes and updates', 'New Wi-Fi']);
+  await expect(tiles).toHaveText([...GUIDE_TILES.slice(0, 4), 'All together', ...GUIDE_TILES.slice(4)]);
 });
 
 test('the All together tile closes the menu and points at the All together button, then at Look on all', async ({ page }) => {
@@ -578,6 +579,10 @@ test('phone 390 px: every guide card fits without sideways scrolling, with its o
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
   await guide.getByTestId('owner-guide-tile-wifi').click();
+  // Two pieces: the guide asks which one first.
+  await expect(guide).toHaveAttribute('data-guide-view', 'which');
+  await fits();
+  await guide.getByTestId('owner-guide-which').getByRole('button', { name: /Lotus/ }).click();
   for (let index = 0; index < 5; index += 1) {
     await fits();
     await expect(guide.getByTestId('owner-guide-next')).toBeInViewport();

@@ -5,6 +5,7 @@ import {
   stripSourceKey,
   nextStripId,
   sampleStripPixels,
+  svgPathLength,
   layerArtworkMarkup,
   measureSubPaths,
 } from '../../../lib/layoutGeometry.js';
@@ -270,6 +271,16 @@ export function useLayoutArtwork(ctx, { getLedCount }) {
     return { ok: true };
   };
 
+  // Moves strips onto lines measured from a film (File, Map lights with a camera): `paths` is
+  // { stripId: pathData }. Everything but the drawing stays, and one Undo takes it all back.
+  const placeStripsOnFilm = paths => {
+    pushLayoutHistory();
+    setStrips(strips.map(strip => {
+      const pathData = paths[strip.id];
+      return pathData ? stripOnPath(strip, { pathData, svgLength: svgPathLength(pathData) }, sampleStripPixels(pathData, strip.pixelCount, strip.reversed)) : strip;
+    }));
+  };
+
   // The owner has seen this strip on its line: it is no longer a guess to check.
   const confirmStripPlaced = stripId => {
     if (!strips.some(item => item.id === stripId && item.traceCheck)) return;
@@ -501,7 +512,7 @@ export function useLayoutArtwork(ctx, { getLedCount }) {
     addStrip,
     addSubPathStrip,
     addSelectedPathsAsStrips,
-    placeStripOnPath, traceStripsOntoArtwork, confirmStripPlaced,
+    placeStripOnPath, placeStripsOnFilm, traceStripsOntoArtwork, confirmStripPlaced,
     addAllStrips, svgWiringIssue, layerToWood, layerToLights,
     renameLayer,
     renameSubPath,

@@ -3,7 +3,8 @@ import { openMenu } from './menus';
 
 // The commands that left the top bar (2026-12-23): zoom lives in the readout at the
 // bottom of the canvas, Specs is File > Installation info, Preferences is in the
-// File menu. Narrow windows keep Layout's older toolbar row with its own buttons.
+// File menu. Narrow windows have
+// Zoom out, Zoom in and Fit board in the corner of the canvas.
 const desk = (page: Page) => (page.viewportSize()?.width ?? 1280) > 900;
 
 async function view(page: Page, item: string, button: string) {
@@ -13,7 +14,7 @@ async function view(page: Page, item: string, button: string) {
 }
 export const zoomIn = (page: Page) => view(page, 'view-zoom-in', 'Zoom in');
 export const zoomOut = (page: Page) => view(page, 'view-zoom-out', 'Zoom out');
-export const fitAll = (page: Page) => view(page, 'view-fit', 'Fit all');
+export const fitAll = (page: Page) => view(page, 'view-fit', 'Fit board');
 
 export async function toggleSpecs(page: Page) {
   await page.getByTestId('layout-check-and-install').waitFor({ state: 'attached' });

@@ -14,7 +14,8 @@ import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, prev
 import { cardPickupKey } from '../lib/cardPickup.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
-import { tileShapePoints, tileShapeHash } from '../lib/patternTileShape.js';
+import { tilePiece } from '../lib/carvedTile.js';
+import { PieceCaption, readStageView, writeStageView } from './PieceCaption.jsx';
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -681,12 +682,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // rendering choice, not two sets of artwork. Remembered per browser
     // because it is a preference about how you read the bank, not a property
     // of the project.
-    const tileShapePts = useMemo(
-      () => tileShapePoints(projectPreviewStrip?.pts, { offIndexes: projectPreviewStrip?.offIndexes }),
+    const pieceOnTiles = useMemo(
+      () => tilePiece(projectPreviewStrip?.pts, { offIndexes: projectPreviewStrip?.offIndexes }),
       [projectPreviewStrip],
     );
-    const tileShapeKey = useMemo(() => tileShapeHash(tileShapePts), [tileShapePts]);
-    const hasPlacedLights = tileShapePts.length > 0;
+    const hasPlacedLights = Boolean(pieceOnTiles);
+    // The large picture: the piece as carved wood, or its single lights.
+    const [stageView, setStageView] = useState(readStageView);
     const [storedLedMode, setStoredLedMode] = useState(() => {
       // An explicit choice is remembered. With none, tiles follow the piece:
       // its own shape when lights are placed, else the gradient the board draws.
@@ -1645,6 +1647,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }
       return true;
     });
+    // The signature collection is short and shown in its groups, so it comes whole.
+    const shownCount = cat === 'signature' ? filtered.length : visibleCount;
     // Page in the next block when the reader ARRIVES at the end of the list —
     // not merely whenever we happen to be observing while already there.
     //
@@ -3517,6 +3521,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       selectCard(p);
     };
 
+    // The pattern in the large picture, and the one before or after it in the library.
+    const playingId = layersMode ? targetPatternId : selId;
+    const stepPattern = by => {
+      const at = filtered.findIndex(p => p.id === playingId);
+      pickTile(filtered[at < 0 ? 0 : (at + by + filtered.length) % filtered.length]);
+    };
+
     const canDropPattern = (event, target) => target?.kind === 'section'
       && !handoffInvalid && !editingColorJourney
       && event.dataTransfer.types.includes(PATTERN_DRAG_TYPE);
@@ -4324,6 +4335,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <PatternPreview
                           strips={visiblePatternPreviewSegments}
                           compactRibbon={previewMode === 'strip'}
+                          carved={stageView === 'wood'}
                           dimmedStripIds={dimmedPreviewSegmentIds}
                           hidden={{}}
                           symmetry={layoutSymmetry}
@@ -4367,6 +4379,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     {previewFocusId && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 &&
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
+                  {previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 && <PieceCaption
+                    name={layersMode ? patternNameFor(playingId) : selectedDisplayLabel}
+                    text={(REAL_PATTERN_BY_ID.get(playingId) || customPatternById.get(playingId))?.desc}
+                    view={stageView} onView={view => setStageView(writeStageView(view))}
+                    onStep={filtered.length > 1 ? stepPattern : null}
+                  />}
                 </div>
 
                   <div className={`pm-section-register${sectionCount >= 9 ? ' is-dense' : ''}`}>
@@ -4628,7 +4646,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     <div className="chips">
                       {PATTERN_CATS.filter(c => c.id !== 'mix').map((c) => <button key={c.id} className={"chip" + (cat === c.id ? " on" : "")} onClick={() => setCat(c.id)}>{c.label}</button>)}
                     </div>
-                    <span className="pt-count">{Math.min(visibleCount, filtered.length)} of {filtered.length} shown</span>
+                    <span className="pt-count">{Math.min(shownCount, filtered.length)} of {filtered.length} shown</span>
                   </div>
                   </div>
                   {/* This refusal now floats (see the 'pattern-gate-notice'
@@ -4636,7 +4654,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       so it no longer needs scrolling into view when the hero
                       status is off-screen — it is always visible. */}
                   <div className={`pm-cards${tileShape === 'square' ? ' is-square' : ''}`}>
-                     {filtered.slice(0, visibleCount).map((p, index) => {
+                     {filtered.slice(0, shownCount).map((p, index) => {
                        const cardInPlaylist = inPlaylist(p);
                        const savedMix = p.mix ? findSavedLook(p.id) : null;
                        const mixPairs = Object.entries(savedMix?.sectionLooks || {}).map(([id, sectionLook]) => {
@@ -4652,8 +4670,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                          : savedMix?.projectOnly
                            ? 'Lab design · open in Lab for the full design'
                            : (mixPairs.length ? mixPairs.slice(0, 2).join(' · ') : `${patternNameFor(savedMix?.defaultLook?.patternId)} on all sections`);
-                       return (
-                    <div key={`${p.mix ? 'mix' : 'pattern'}:${p.id}`} className="pmcard-wrap">
+                       return (<React.Fragment key={`${p.mix ? 'mix' : 'pattern'}:${p.id}`}>
+                    {cat === 'signature' && p.group && p.group !== filtered[index - 1]?.group && <h3 className="pm-cards-group">{p.group}</h3>}
+                    <div className="pmcard-wrap">
                       <button
                         type="button"
                         className={"pmcard" + ((layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId) ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
@@ -4682,7 +4701,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <div className="pmcard-led" data-led-mode={ledMode}
                              onMouseEnter={() => setHoverTileId(p.id)} onMouseLeave={() => setHoverTileId(id => (id === p.id ? '' : id))}>
                           {ledMode === 'shape'
-                            ? <PatternShapeTile patternId={p.id} palette={p.pal} points={tileShapePts} geometryHash={tileShapeKey} live={p.id === selId || p.id === hoverTileId} fallback={<LedRow pal={p.pal} n={11} mode="gradient" />} />
+                            ? <PatternShapeTile patternId={p.id} palette={p.pal} piece={pieceOnTiles} live={p.id === playingId || p.id === hoverTileId} fallback={<LedRow pal={p.pal} n={11} mode="gradient" />} />
                             : <LedRow pal={p.pal} n={11} mode={ledMode} />}
                         </div>
                         <div className="pmcard-row">
@@ -4712,14 +4731,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           </span>
                         </button>}
                     </div>
-                      );
+                    </React.Fragment>);
                     })}
                     {!filtered.length && <p style={{ color: "var(--text-faint)", fontSize: 13, gridColumn: "1 / -1", padding: 20 }}>No chip patterns match this search.</p>}
                     {/* The sentinel lives inside the scrolling grid, so reaching
                         the end of the patterns is what brings it into view. Left
                         outside, it sat permanently on screen under the grid and
                         scrolling never loaded more. */}
-                    {filtered.length > visibleCount &&
+                    {filtered.length > shownCount &&
                       <div className="pm-showmore" ref={patternSentinelRef} data-testid="patterns-sentinel">
                         <button type="button" className="btn ghost-sm" data-testid="patterns-show-more" onClick={() => setVisibleCount((c) => c + PATTERN_PAGE)}>
                           Show {Math.min(PATTERN_PAGE, filtered.length - visibleCount)} more

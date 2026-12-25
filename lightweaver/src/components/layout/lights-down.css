@@ -14,6 +14,7 @@
 .la--lights-down .la-svg-wire-port { opacity: 0; transition: opacity 900ms ease; }
 .la--lights-down .body::before { opacity: 0.6; transition-duration: 900ms; }
 .la--lights-down .body g[filter="url(#lw-light-glow)"] { filter: url(#lw-light-glow) brightness(1.25); }
+.la--lights-down .body [data-led-lights="glow"] { filter: brightness(1.25); }
 @media (prefers-reduced-motion: reduce) {
   .la .side, .la .la-tool-strip, .la .toolbar, .la .tl, .la .dotgrid, .la-workspace-toolbar,
   .la .la-side-resize, .la .lw-zoom-menu, .la .la-overlay, .la .body::before, .la--lights-down .body::before,

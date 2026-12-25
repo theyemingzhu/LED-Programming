@@ -54,6 +54,23 @@ onmessage = ({data}) => {
 };
 ${dialect !== 'modern' ? '})();' : ''}`;
 
+// The reply crosses the page's own thread, so a page busy drawing a large piece
+// used to be blamed on the pattern: the light stopped although the frame was
+// ready. The deadline therefore counts turns the page actually had. An endless
+// pattern never blocks the page (it runs in a worker), so it is still stopped
+// after the same deadline on a page that is keeping up.
+const DEADLINE_TURNS = 10;
+function startDeadline(deadlineMs, onExpired) {
+  let turns = 0;
+  const timer = setInterval(() => {
+    turns += 1;
+    if (turns < DEADLINE_TURNS) return;
+    clearInterval(timer);
+    onExpired();
+  }, deadlineMs / DEADLINE_TURNS);
+  return () => clearInterval(timer);
+}
+
 /** One outstanding frame per owner. No execution fallback is permitted. */
 export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern' } = {}) {
   if (dialect !== 'modern' && dialect !== 'mapper') throw new Error('Unsupported pattern dialect.');
@@ -69,7 +86,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
   function fail(error) {
     cancelStartup?.(error); cancelStartup = null;
     const current = pending; pending = null;
-    if (current) { clearTimeout(current.timer); current.reject(error); }
+    if (current) { current.stopDeadline(); current.reject(error); }
     teardown();
   }
   function initialize() {
@@ -94,7 +111,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
         if (data.pixels instanceof Uint8Array && data.pixels.length === current.length
           && data.pixels.buffer instanceof ArrayBuffer && data.pixels.byteOffset === 0
           && data.pixels.byteLength === data.pixels.buffer.byteLength) {
-          pending = null; clearTimeout(current.timer); current.resolve(data.pixels);
+          pending = null; current.stopDeadline(); current.resolve(data.pixels);
         } else {
           fail(new Error(typeof data?.error === 'string' ? data.error.slice(0, 300) : 'Invalid pattern frame reply.'));
         }
@@ -116,8 +133,8 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
       if (sourcesKey === null) { port.postMessage({ type: 'start', runtime: workerSource }); sourcesKey = key; }
       return new Promise((resolve, reject) => {
         const id = ++serial;
-        const timer = setTimeout(() => fail(new Error('Pattern execution deadline exceeded.')), deadlineMs);
-        pending = { id, length: samples.length * 3, resolve, reject, timer };
+        const stopDeadline = startDeadline(deadlineMs, () => fail(new Error('Pattern execution deadline exceeded.')));
+        pending = { id, length: samples.length * 3, resolve, reject, stopDeadline };
         // Bootstrap's fixed sample-count metadata stays compatible; all pixel
         // argument data travels as bounded buffers rather than nested arrays.
         port.postMessage({ type: 'render', job: { id, ...packet, samples: { length: packet.sampleCount } } },

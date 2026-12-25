@@ -113,8 +113,8 @@
 .la .lw-status-bar .lw-zoom-menu-list { right: auto; left: 0; }
 
 /* Light step (top bar Light button, view only): the chips follow it too. */
-.la .body[data-led-level="low"] [data-strip-chips] { filter: brightness(0.75); }
-.la .body[data-led-level="high"] [data-strip-chips] { filter: brightness(1.25) saturate(1.1); }
+.la .body[data-led-level="low"] :is([data-strip-chips], [data-led-lights="chips"]) { filter: brightness(0.75); }
+.la .body[data-led-level="high"] :is([data-strip-chips], [data-led-lights="chips"]) { filter: brightness(1.25) saturate(1.1); }
 
 /* The Light button: three tiny bars after the word show the step, Off, 1, 2 or 3.
    The button keeps one width at every step so nothing beside it moves. */

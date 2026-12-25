@@ -240,7 +240,7 @@ export function CardInstallAction({
           the ladder's last phase description, so "Start LED check" read as
           that phase's button and was not. It is its own thing and says so.
           In the status row it is one door among three and needs no heading. */}
-      {showSummaryLine && <p className="lww-flow-message" data-testid="card-save-summary">{saveDifference}. Saving the project in Studio to this card can interrupt playback. Required light checks still run.</p>}
+      {showSummaryLine && <p className="lww-flow-message lww-save-summary" data-testid="card-save-summary">{saveDifference}. Saving the project in Studio to this card can interrupt playback. Required light checks still run.</p>}
       {!compact && !firstSaveOnly && !landsOnDifference && <h2 className="lww-flow-heading">Check and install on this card</h2>}
       {compact && needsLayoutFinish ? (
         <>

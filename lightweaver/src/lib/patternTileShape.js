@@ -76,9 +76,9 @@ function compiled(codeId) {
   return fnCache.get(codeId);
 }
 
-// Dot colours for one pattern at time t on the tile points. Returns null when
-// the pattern has no runnable code (callers then draw the strip).
-export function renderTileShapeColors({ patternId, palette, points, t = TILE_SHAPE_STILL_SECONDS }) {
+// The lights of one pattern at time t on the tile points, as { r, g, b }. Returns null
+// when the pattern has no runnable code (callers then draw the strip).
+export function renderTileShapePixels({ patternId, palette, points, t = TILE_SHAPE_STILL_SECONDS }) {
   const codeId = resolvePreviewPatternId(patternId);
   if (!codeId || !points?.length) return null;
   const fn = compiled(codeId);
@@ -90,10 +90,12 @@ export function renderTileShapeColors({ patternId, palette, points, t = TILE_SHA
     activeFn: fn,
     paletteNorm: normalizePalette(palette),
   });
-  return points.map((_, i) => {
-    const c = frame.pixels[i] || { r: 0, g: 0, b: 0 };
-    return `rgb(${c.r},${c.g},${c.b})`;
-  });
+  return points.map((_, i) => frame.pixels[i] || { r: 0, g: 0, b: 0 });
+}
+
+// The same as CSS colours.
+export function renderTileShapeColors(options) {
+  return renderTileShapePixels(options)?.map(c => `rgb(${c.r},${c.g},${c.b})`) || null;
 }
 
 // One cached still: [{ x, y, color }] for the tile, or null with no code.
