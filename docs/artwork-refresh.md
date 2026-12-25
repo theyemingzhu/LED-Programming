@@ -61,7 +61,9 @@ half is parked.
   `0014`). One live link per artwork.
 - **Where the token lives.** In the link's fragment: `https://light.mandalacodes.com/#link=<token>`
   or, with the card's address, `#host=...&cardId=...&name=...&link=<token>`. A
-  fragment never reaches a server. The player sends the token to the website
+  fragment never reaches a server. A new link that knows the card's address opens
+  the piece's own page first (docs/owner-looks.md, "Before signing in"), and its
+  "More controls" opens the player with the same link. The player sends the token to the website
   only in an `Authorization: Bearer` header, never in a query string or a path.
 - **Routes on the website (public, in `_routes.json`).** `GET /api/piece/version`
   (name, published and installed version), `GET /api/piece/project` (the

@@ -1,0 +1,605 @@
+{
+  "foundation": {
+    "purpose": {
+      "text": "Lightweaver makes light move through an artwork.",
+      "source": "README.md"
+    },
+    "pillars": [
+      {
+        "id": "led:pillar:fits-the-artwork",
+        "title": "The light fits the artwork",
+        "words": "The light is drawn onto the shape of the piece, from its geometry to how it moves.",
+        "source": "PRODUCT.md, Product direction"
+      },
+      {
+        "id": "led:pillar:plays-by-itself",
+        "title": "It plays by itself",
+        "words": "A small controller inside the piece keeps the show. No phone and no internet are needed.",
+        "source": "README.md"
+      },
+      {
+        "id": "led:pillar:yours-to-play",
+        "title": "It is yours to play with",
+        "words": "Add looks, make your own and put them in playlists. The piece as it arrived is always one press away.",
+        "source": "docs/owner-looks.md"
+      }
+    ],
+    "principles": [
+      {
+        "id": "led:principle:no-touch",
+        "title": "Nothing needs a touch on the piece",
+        "words": "Once it hangs on a wall, everything is done from a phone or a computer.",
+        "source": "THINKING.md, 23 November 2026"
+      },
+      {
+        "id": "led:principle:quiet-at-home",
+        "title": "It is quiet in your home",
+        "words": "The piece never contacts the internet by itself. Something new arrives only when a person presses for it.",
+        "source": "THINKING.md, 12 December 2026"
+      }
+    ]
+  },
+  "people": [
+    {
+      "id": "led:person:owner",
+      "name": "Someone who lives with a piece",
+      "wants": "I want it to light up and play what I like.",
+      "arrives": "A link that came with the piece"
+    }
+  ],
+  "journeys": [
+    {
+      "id": "led:journey:first-evening",
+      "person": "led:person:owner",
+      "want": "I want to light up my piece on its first evening",
+      "start": "The piece is out of its box, with the card that came in it.",
+      "done": "It plays a look you made, on your own Wi-Fi.",
+      "screens": "screens/first-evening",
+      "steps": [
+        {
+          "id": "plug-in",
+          "title": "Plug it in",
+          "line": "It lights up by itself. Give it a minute.",
+          "screen": "",
+          "icon": "plug",
+          "marks": [],
+          "link": "",
+          "parts": [
+            "led:part:piece"
+          ]
+        },
+        {
+          "id": "open-link",
+          "title": "Scan the code",
+          "line": "The code on the printed card opens your piece’s page. A link from the maker opens the same one. Your piece has never met your Wi-Fi, so that comes first.",
+          "screen": "open-link.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "Press this to see how, one picture at a time."
+            },
+            {
+              "n": 2,
+              "text": "Press this if someone has already done it."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:printed-card",
+            "led:part:piece-lights"
+          ]
+        },
+        {
+          "id": "join-piece",
+          "title": "Join the piece’s own network",
+          "line": "Open the Wi-Fi settings on your phone. Your piece is in the list, with no password.",
+          "screen": "join-piece.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "The name to look for. Yours ends in its own four letters and numbers."
+            },
+            {
+              "n": 2,
+              "text": "Come back and press this once you have joined."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:wifi-steps",
+            "led:part:piece-page"
+          ]
+        },
+        {
+          "id": "choose-wifi",
+          "title": "Choose your home Wi-Fi",
+          "line": "The piece opens a page of its own. Press Change network there, and pick your Wi-Fi.",
+          "screen": "choose-wifi.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "Pick your home Wi-Fi and type its password. The piece uses 2.4 GHz networks, not 5 GHz."
+            },
+            {
+              "n": 2,
+              "text": "Press this for the last picture."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:wifi-steps",
+            "led:part:piece-page"
+          ]
+        },
+        {
+          "id": "find-piece",
+          "title": "Let your phone find it",
+          "line": "Put your phone back on your home Wi-Fi. Now you are both on the same one.",
+          "screen": "find-piece.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "The last thing to press on the piece’s own page."
+            },
+            {
+              "n": 2,
+              "text": "Press this and your phone looks for the piece. If your browser asks, choose Allow."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:wifi-steps",
+            "led:part:piece-lights"
+          ]
+        },
+        {
+          "id": "first-light",
+          "title": "Turn on the lights",
+          "line": "Your phone has found it. The next press plays on the real piece.",
+          "screen": "first-light.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "Press this and look at your wall."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:piece-lights",
+            "led:part:piece"
+          ]
+        },
+        {
+          "id": "choose-look",
+          "title": "Choose how it glows",
+          "line": "Each picture is a look, which is one way for the light to move. Tap one and the piece changes.",
+          "screen": "choose-look.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "The look that is playing now."
+            },
+            {
+              "n": 2,
+              "text": "Slide to make it brighter or softer."
+            },
+            {
+              "n": 3,
+              "text": "Press this to make a look of your own."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:piece-lights",
+            "led:part:piece"
+          ]
+        },
+        {
+          "id": "make-look",
+          "title": "Make your own",
+          "line": "Pick colors and how they move. The picture at the top shows it as you choose.",
+          "screen": "make-look.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "How the light moves."
+            },
+            {
+              "n": 2,
+              "text": "Press this when you like it."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:piece-lights",
+            "led:part:make"
+          ]
+        },
+        {
+          "id": "keep-look",
+          "title": "Say who it belongs to",
+          "line": "This is the only time you are asked for an email. It keeps your look and opens the rest of your piece.",
+          "screen": "keep-look.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "Type the email your piece is registered to."
+            },
+            {
+              "n": 2,
+              "text": "Press this. A code is on its way to that email."
+            },
+            {
+              "n": 3,
+              "text": "Press this to go on playing without keeping it."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:sign-in",
+            "led:part:make"
+          ]
+        },
+        {
+          "id": "enter-code",
+          "title": "Type the code",
+          "line": "Your email has a message with six numbers.",
+          "screen": "enter-code.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "Type the six numbers here."
+            },
+            {
+              "n": 2,
+              "text": "Press this and your look is yours."
+            },
+            {
+              "n": 3,
+              "text": "Nothing came? Wait a minute, then press this."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:sign-in"
+          ]
+        },
+        {
+          "id": "put-on",
+          "title": "Put it on the piece",
+          "line": "Your piece takes about 15 seconds to restart, then plays your look.",
+          "screen": "put-on.jpg",
+          "icon": "",
+          "marks": [
+            {
+              "n": 1,
+              "text": "The look you made."
+            },
+            {
+              "n": 2,
+              "text": "Press this and look at your wall."
+            }
+          ],
+          "link": "",
+          "parts": [
+            "led:part:looks",
+            "led:part:piece"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "way-in",
+      "name": "How you arrive"
+    },
+    {
+      "id": "every-day",
+      "name": "Every day"
+    },
+    {
+      "id": "care",
+      "name": "Settings and help"
+    },
+    {
+      "id": "object",
+      "name": "The piece itself"
+    }
+  ],
+  "parts": [
+    {
+      "id": "led:part:piece",
+      "name": "The piece",
+      "kind": "item",
+      "for": "The artwork with its lights, and the small controller inside that plays them.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece-page"
+      ],
+      "pillar": "led:pillar:plays-by-itself",
+      "group": "object"
+    },
+    {
+      "id": "led:part:printed-card",
+      "name": "The printed card",
+      "kind": "item",
+      "for": "Comes in the box. Three steps, and a code to scan that opens the phone player.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece-lights",
+        "led:part:piece-page"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "way-in"
+    },
+    {
+      "id": "led:part:piece-lights",
+      "name": "Your piece’s page",
+      "kind": "page",
+      "for": "Opens from the printed card or the maker’s link, with no sign in. Turn on the lights, choose a look, make one.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece",
+        "led:part:wifi-steps",
+        "led:part:make",
+        "led:part:sign-in",
+        "led:part:phone-player",
+        "led:part:dark-help"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "way-in"
+    },
+    {
+      "id": "led:part:sign-in",
+      "name": "Sign in",
+      "kind": "page",
+      "for": "Opens your piece with your email and a code. No password.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:your-pieces",
+        "led:part:looks"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "way-in"
+    },
+    {
+      "id": "led:part:your-pieces",
+      "name": "Your pieces",
+      "kind": "page",
+      "for": "The list, when you have more than one piece.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:looks",
+        "led:part:guide",
+        "led:part:together",
+        "led:part:phone-player",
+        "led:part:settings"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "way-in"
+    },
+    {
+      "id": "led:part:looks",
+      "name": "Looks",
+      "kind": "page",
+      "for": "Choose what plays, how bright it is, and turn it off or on.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece",
+        "led:part:add-looks",
+        "led:part:make",
+        "led:part:playlists",
+        "led:part:day",
+        "led:part:breathe",
+        "led:part:settings",
+        "led:part:guide",
+        "led:part:wifi-steps",
+        "led:part:dark-help"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "every-day"
+    },
+    {
+      "id": "led:part:add-looks",
+      "name": "Add looks",
+      "kind": "feature",
+      "for": "More looks to keep: candles, water, night sky and others.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "every-day"
+    },
+    {
+      "id": "led:part:make",
+      "name": "Make your own",
+      "kind": "feature",
+      "for": "Pick colors, movement, pace and size, and keep the look you made.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "every-day"
+    },
+    {
+      "id": "led:part:playlists",
+      "name": "Playlists",
+      "kind": "feature",
+      "for": "Looks in an order, each for as long as you like, melting into the next.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "every-day"
+    },
+    {
+      "id": "led:part:day",
+      "name": "Day",
+      "kind": "feature",
+      "for": "Soft by day, bright from dusk, a low ember late at night. Shows on pieces that can do it.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece"
+      ],
+      "pillar": "led:pillar:plays-by-itself",
+      "group": "every-day"
+    },
+    {
+      "id": "led:part:breathe",
+      "name": "Breathe",
+      "kind": "feature",
+      "for": "The light rises and falls with a slow breath you can follow.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "every-day"
+    },
+    {
+      "id": "led:part:together",
+      "name": "All together",
+      "kind": "feature",
+      "for": "Plays several pieces in one home as one.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "every-day"
+    },
+    {
+      "id": "led:part:guide",
+      "name": "Guide",
+      "kind": "feature",
+      "for": "Short picture steps that lead to the real button.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:looks",
+        "led:part:make",
+        "led:part:playlists",
+        "led:part:together",
+        "led:part:wifi-steps",
+        "led:part:settings",
+        "led:part:dark-help"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "care"
+    },
+    {
+      "id": "led:part:wifi-steps",
+      "name": "Wi-Fi steps",
+      "kind": "feature",
+      "for": "Five pictures that put a piece on your Wi-Fi, the first time or after you change it.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece-page",
+        "led:part:looks"
+      ],
+      "pillar": "led:pillar:plays-by-itself",
+      "group": "care"
+    },
+    {
+      "id": "led:part:settings",
+      "name": "Piece settings",
+      "kind": "page",
+      "for": "Shows whether the piece is connected, and checks for a new version when you press.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece",
+        "led:part:looks",
+        "led:part:wifi-steps",
+        "led:part:your-pieces"
+      ],
+      "pillar": "led:pillar:plays-by-itself",
+      "group": "care"
+    },
+    {
+      "id": "led:part:dark-help",
+      "name": "Help when it is dark",
+      "kind": "feature",
+      "for": "A few questions that find what is wrong, and a way to tell the maker.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:wifi-steps"
+      ],
+      "pillar": "led:pillar:plays-by-itself",
+      "group": "care"
+    },
+    {
+      "id": "led:part:piece-page",
+      "name": "The piece’s own page",
+      "kind": "page",
+      "for": "A small page that lives inside the piece. It works with no internet, and it is where Wi-Fi is changed.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece"
+      ],
+      "pillar": "led:pillar:plays-by-itself",
+      "group": "object"
+    },
+    {
+      "id": "led:part:phone-player",
+      "name": "Phone player",
+      "kind": "page",
+      "for": "More controls for a piece, with no sign in: speed, color and new versions. Opens from your piece’s page.",
+      "people": [
+        "led:person:owner"
+      ],
+      "touches": [
+        "led:part:piece",
+        "led:part:wifi-steps",
+        "led:part:your-pieces"
+      ],
+      "pillar": "led:pillar:yours-to-play",
+      "group": "way-in"
+    }
+  ]
+}

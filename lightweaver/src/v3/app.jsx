@@ -19,6 +19,7 @@ import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { BrandMark } from '../components/ui/BrandMark.jsx';
+import { guestPieceGate, guestSignInHash, readGuestPiece } from '../lib/guestPiece.js';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
 import PlateHelp from '../components/pieces/PlateHelp.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
@@ -1191,7 +1192,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // hash and the session, so no second record of the screen exists.
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
-  const inviteGate = inviteSignInGate(cloudLibrary.session, routeHash);
+  const inviteGate = inviteSignInGate(cloudLibrary.session, routeHash) || guestPieceGate(cloudLibrary.session, routeHash, customerHome);
   const inviteGateRef = useRef(inviteGate);
   inviteGateRef.current = inviteGate;
   const viewOpts = () => viewOptions(artworkReadOnlyRef.current, customerHomeRef.current, inviteGateRef.current);
@@ -1752,6 +1753,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       return;
     }
     const current = routeStore.read();
+    // Help for a dark piece is a page beside Studio, not one of its screens.
+    if (readHelpHash(current)) return;
     routeStore.replace(canonicalStudioHash(current, studioViewFromHash(current, viewOpts())));
   }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly, customerHome, inviteGate, cloudLibrary.librarySettled]);
 
@@ -3910,7 +3913,12 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         onOpenSwitcherItem={openHomeItem}
         onOpenFile={onOpenFile}
         onPreferences={() => openCardSection('preferences')}
-        onAccount={() => inviteGate ? setSignIn({ from: 'studio', outcome: null }) : openHome('account')}
+        onAccount={() => {
+          if (!inviteGate || cloudLibrary.session.status === 'authenticated') openHome('account');
+          // From a piece's lights, signing in is the owner's own card, and Back returns to the lights.
+          else if (readGuestPiece(routeHash)) window.location.hash = guestSignInHash(routeHash);
+          else setSignIn({ from: 'studio', outcome: null });
+        }}
         onReturnOnline={returnToOnlineStudio ? () => goBackOnline() : undefined}
         returningOnline={returningOnline}
         customerHome={customerHome || inviteGate}

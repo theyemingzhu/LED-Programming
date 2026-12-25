@@ -9,7 +9,7 @@ export default function OwnerAway({ name, step, note, look, sends, looks, pageHr
         <div className="owner-away-more" data-testid="piece-status" data-blocked="yes">
           <a className="guide-quiet" data-testid="piece-open-card" href={pageHref} target="_blank" rel="noopener" onClick={onPage}>Brightness and off</a>
           <button type="button" className="guide-quiet" data-testid="piece-new-wifi" onClick={onNewWifi}>{GUIDE_SAME_WIFI.quiet}</button>
-          <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={onDark}>Is it dark?</button>
+          {onDark && <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={onDark}>Is it dark?</button>}
         </div>
       )}
       {(sends || step || note) && (

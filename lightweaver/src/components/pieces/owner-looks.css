@@ -13,9 +13,9 @@
 .piece-remote .piece-stage-name .owner-live { color: var(--live-on-plate); }
 
 .owner-tabs { flex: 0 0 auto; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--border-hair); background: var(--bg-panel); }
-.owner-tabs a { display: grid; place-items: center; min-height: var(--control-h-touch); border-bottom: 2px solid transparent; color: var(--text-mid); font-size: var(--text-body); font-weight: 500; text-decoration: none; }
-.owner-tabs a:hover { color: var(--text-hi); }
-.owner-tabs a[aria-current] { border-bottom-color: var(--accent); color: var(--text-hi); font-weight: 600; }
+.owner-tabs :is(a, button) { display: grid; place-items: center; min-height: var(--control-h-touch); border-bottom: 2px solid transparent; color: var(--text-mid); font-size: var(--text-body); font-weight: 500; text-decoration: none; }
+.owner-tabs :is(a, button):hover { color: var(--text-hi); }
+.owner-tabs :is(a, button)[aria-current] { border-bottom-color: var(--accent); color: var(--text-hi); font-weight: 600; }
 
 .owner-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); }
 .piece-remote > .owner-head { padding: var(--space-2) var(--space-3) 0; }
