@@ -5,7 +5,7 @@ import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION } from './harness/cardStates';
 
 test('a slow card reads as being checked, not as not connected', async ({ page }) => {
-  test.setTimeout(100_000);
+  test.setTimeout(180_000);
   const card = createCardSimulator(cardState('playing'));
   await card.install(page);
   await page.addInitScript(({ id, firmwareVersion, buildId }) => {
@@ -20,12 +20,14 @@ test('a slow card reads as being checked, not as not connected', async ({ page }
   });
   await expect.poll(link, { timeout: 15000 }).toMatch(/^connected-/);
 
-  // A late reply alone no longer drops the connection, so the card also goes quiet for a while.
+  // A late reply alone no longer drops the connection, so the card also goes quiet long
+  // enough to miss two of Studio's checks, which are 20 s apart.
   card.setReplyDelay(6000);
-  card.silenceFor(35_000);
+  card.silenceFor(60_000);
   const seen: string[] = [];
   const falseAlarms: string[] = [];
-  for (let i = 0; i < 80; i += 1) {
+  for (let i = 0; i < 160; i += 1) {
+    if (seen.filter(state => /^(revalidating|reconnecting)/.test(state)).length >= 10) break;
     const state = await link();
     seen.push(state);
     if (/^(revalidating|reconnecting)/.test(state) && await page.getByText('Not connected', { exact: true }).count()) falseAlarms.push(state);

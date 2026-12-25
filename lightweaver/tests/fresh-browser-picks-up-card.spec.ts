@@ -57,7 +57,7 @@ test('a starter holding unsaved owner work is not replaced by the card project',
 
   card.goOnline();
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 25000 });
+  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 25000 });
   await page.waitForTimeout(5000);
   const after = await autosave();
   expect(after?.id, 'the card project replaced unsaved owner work').toBe(starterId);

@@ -9,10 +9,10 @@ async function freshLayout(page: any) {
 test('Layout hover help paints in front of the artboard without sidebar clipping', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await freshLayout(page);
-  await page.locator('.la-tool-strip').getByRole('button', { name: 'Selection', exact: true }).hover();
+  await page.locator('.la-tool-strip').getByRole('button').first().hover();
 
   const tip = page.getByRole('tooltip');
-  await expect(tip).toContainText('Selection');
+  await expect(tip).toContainText('Move tools');
   const tipBox = await tip.boundingBox();
   if (!tipBox) throw new Error('Layout hover help has no visible bounds');
   // A tool's name sits whole inside the window, beside its button.

@@ -1147,12 +1147,20 @@ const DISABLED_OFFLINE_UPDATE_STATE = Object.freeze({ status: 'disabled', regist
 const STUDIO_FRESHNESS_EDIT_IDLE_MS = 5_000;
 const subscribeDisabledOfflineUpdate = () => () => {};
 
+// The note of which card this project was last saved to is written after the
+// save it records. It is not part of the work, so a scene install never counts it.
+function withoutCardNote(project) {
+  if (!project?.cardBinding) return project;
+  const { cardBinding: _note, ...work } = project;
+  return work;
+}
+
 // Every value this project's installation fingerprint may legitimately take for
 // the connected card (cardProjectFingerprintVariants). Scene playback projects
 // hash their whole content, which no card capability changes.
 function studioInstallationFingerprints(project, link) {
   return project?.expressionScenes?.playbackSceneId
-    ? [sha256Canonical(project)]
+    ? [...new Set([sha256Canonical(withoutCardNote(project)), sha256Canonical(project)])]
     : studioFingerprintsForCard(project, link);
 }
 
@@ -3043,8 +3051,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         cardEvidence,
       };
       plan = projectPlayback
-        ? prepareProjectPlaybackDelivery(snapshot, options)
-        : prepareExpressionSceneDelivery(snapshot, { ...options, sceneId: requestedSceneId });
+        ? prepareProjectPlaybackDelivery(withoutCardNote(snapshot), options)
+        : prepareExpressionSceneDelivery(withoutCardNote(snapshot), { ...options, sceneId: requestedSceneId });
     } catch (error) {
       const reason = error?.reason || 'preflight-unavailable';
       return { ok: false, reason, message: sceneDeliveryFailureMessage(reason), error };
@@ -3155,7 +3163,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     }
     if (projectLifecycle.editedRevision !== pending.targetRevision) return;
     const current = serializeProject();
-    if (sha256Canonical(current) !== pending.planHash) {
+    if (sha256Canonical(withoutCardNote(current)) !== pending.planHash) {
       setPendingExpressionInstallCommit(null);
       return;
     }

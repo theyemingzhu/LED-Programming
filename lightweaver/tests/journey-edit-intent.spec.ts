@@ -59,101 +59,13 @@
 //      it), so only `pixelCount` moves.
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { createCardSimulator } from './harness/cardSimulator';
+import { openCardSettings } from './helpers/card-home';
+import { createCardSimulator, seedWiringDivergedProject } from './harness/cardSimulator';
 import {
-  cardState,
-  MATRIX_CARD_ID,
-  MATRIX_FIRMWARE_VERSION,
-  MATRIX_BUILD_ID,
   MATRIX_HOST,
 } from './harness/cardStates';
 
 const CONNECT_BUDGET_MS = 15000;
-const INSTALL_ROUTE = '/#screen=card&section=setup&task=install-project';
-
-/**
- * Boots Studio's own default project directly on the install screen, marks
- * it verified/locked/color-confirmed exactly the way
- * journey-ownership.spec.ts's `readyInstallProject` does, and reloads so the
- * mutated copy — with `portRoles` properly derived from the now-verified
- * wiring — is what the app actually runs on. Copied rather than imported:
- * per that file's own header, spec files in this suite copy each other's
- * fixture recipes instead of importing them.
- */
-async function readyInstallProject(page: Page, edit?: (project: Record<string, any>) => void) {
-  await page.goto(INSTALL_ROUTE, { waitUntil: 'domcontentloaded' });
-  await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('lw_autosave_v3'))), {
-    timeout: CONNECT_BUDGET_MS,
-  }).toBe(true);
-  await page.waitForTimeout(600);
-  const project = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
-  project.layout.wiring.verified = true;
-  project.layout.wiring.locked = true;
-  project.layout.wiring.runs.forEach((run: Record<string, any>) => { run.verified = true; });
-  const led = project.devices.standaloneController.led;
-  led.colorOrder = led.colorOrder || 'GRB';
-  led.colorOrderConfirmed = true;
-  led.confirmedColorOrder = led.colorOrder;
-  edit?.(project);
-  await page.addInitScript(value => localStorage.setItem('lw_autosave_v3', value), JSON.stringify(project));
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('commissioning-step')).toBeVisible({ timeout: CONNECT_BUDGET_MS });
-  await expect(page.getByTestId('layout-send-to-card')).toBeVisible({ timeout: CONNECT_BUDGET_MS });
-  await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: CONNECT_BUDGET_MS });
-  return project;
-}
-
-/**
- * The fixture this file's two tests share: Studio's own default project,
- * relabelled to the card's project id, one output marked `role: 'strip'` so
- * `adoptWiringFromCard` treats the piece as already described, and the
- * second strip's pixel count rebalanced so the TOTAL matches the card's
- * (`deriveCardLifecycle` checks length before identity) while the structure
- * still genuinely differs — then the card-identity keys and the ticket's
- * exact lifecycle seed (`dirty: true, installation: null`, a wiring edit
- * that invalidated the install entirely) layered on top for the caller's own
- * final navigation.
- */
-async function seedWiringDivergedProject(page: Page) {
-  const spec = cardState('installed-match');
-  await readyInstallProject(page, project => {
-    project.id = spec.projectId;
-    project.name = 'Test Strip';
-    const strips = project.layout.strips;
-    const currentTotal = strips.reduce((sum: number, strip: Record<string, any>) => sum + (strip.pixelCount || 0), 0);
-    const delta = currentTotal - spec.pixels;
-    strips[1].pixelCount = Math.max(1, strips[1].pixelCount - delta);
-    project.portRoles = (project.portRoles || []).map((entry: Record<string, any>) => (
-      entry.pin === 16 ? { ...entry, role: 'strip', pixelCount: spec.pixels, controlKind: '' } : entry
-    ));
-  });
-  await page.addInitScript(({ id, firmwareVersion, buildId }) => {
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));
-    localStorage.setItem('lw_card_host', 'lightweaver.local');
-    localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
-    // The install-screen bootstrap above left a resumable commissioning flow
-    // behind in sessionStorage (it never clicked Install or Cancel) — and
-    // app.jsx's route reconciler forces the URL back to the install route for
-    // as long as `installActiveRef` reads one, which stomped every attempt to
-    // navigate to Patterns before this was found. This owner has already
-    // finished setup once and is returning to edit; nothing here should still
-    // look mid-commissioning.
-    sessionStorage.removeItem('lw_card_commissioning_active_v2');
-    localStorage.removeItem('lw_card_commissioning_registry_v2');
-    localStorage.removeItem('lw_card_commissioning_registry_v2_backup');
-    // The wiring edit invalidated the installation entirely — no verified
-    // record survives it. This is the ticket's exact seed, not an
-    // approximation: `dirty: true, installation: null`.
-    localStorage.setItem('lw_project_lifecycle_v1', JSON.stringify({
-      generation: 2,
-      editedRevision: 2,
-      installedRevision: 1,
-      dirty: true,
-      installation: null,
-    }));
-  }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
-  return spec;
-}
 
 async function linkState(page: Page): Promise<string> {
   return page.evaluate(async () => {
@@ -228,6 +140,7 @@ test('[J18-bare] the same drifted card, visited bare, still shows the ladder\'s 
     'a bare visit to a drifted card must still surface the honest diagnosis',
   ).toHaveCount(1, { timeout: CONNECT_BUDGET_MS });
 
+  await openCardSettings(page);
   await expect(page.locator('[data-journey-task="load-matching-project"]'))
     .toBeVisible();
 });

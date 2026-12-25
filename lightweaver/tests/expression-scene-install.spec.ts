@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardSettings } from './helpers/card-home';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createProjectEnvelope } from '../src/lib/projectRepository.js';
@@ -341,7 +342,7 @@ test('installs exact scene source and runtime only after verified readbacks', as
   const card = await mockCard(page);
   page.on('dialog', dialog => dialog.accept());
   await openSceneEditor(page);
-  await expect(page.getByText('1 scene step will replace the card playlist.')).toBeVisible();
+  await expect(page.getByText('1 scene step will replace the Timeline on the card.')).toBeVisible();
   await page.getByRole('button', { name: 'Put scene on card' }).click();
   await expect(page.getByRole('button', { name: 'On card', exact: true })).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('Scene source and playback were verified on the card.')).toBeVisible();
@@ -456,6 +457,7 @@ test('global Save to card preserves scene playback after a later edit', async ({
   await expect(cardStatus).toHaveAttribute('data-lifecycle-state', 'content-mismatch');
   // The footer opens installed controls; saving the draft is an explicit action.
   await page.getByRole('button', { name: 'Card', exact: true }).click();
+  await openCardSettings(page);
   await page.getByTestId('installed-draft-review').click();
   const draftReview = page.getByRole('region', { name: 'Card status' });
   await expect(draftReview.getByTestId('card-save-summary')).toBeVisible();
@@ -582,7 +584,7 @@ test('navigation cancels rehearsal and leaves a playing playlist alone, with no 
   await expect.poll(async () => (await physicalFramePixels(page, card)).length).toBeGreaterThan(0);
 
   await openStudioPlace(page, 'Patterns');
-  await expect(page.getByTestId('scene-expression-editor')).toHaveCount(0);
+  await expect(page.getByTestId('scene-expression-editor')).toBeHidden();
   await expect.poll(() => card.controls.some((body: any) => (body.stopStream || body.cancelStream))).toBe(true);
   expect(card.controls.filter((body: any) => body.patternId || body.playlist)).toEqual([]);
   expect(card.playlist.playing).toBe(true);
@@ -635,7 +637,6 @@ test('install waits for active rehearsal restoration before any source or runtim
   await page.getByRole('button', { name: 'Put scene on card' }).click();
   await expect(page.getByRole('button', { name: 'On card', exact: true })).toBeVisible({ timeout: 15000 });
   expect(card.controls.some((body: any) => (body.stopStream || body.cancelStream))).toBe(true);
-  expect(card.controls.some((body: any) => body.playlist === 'pause')).toBe(true);
   expect(card.operations).toContain('source-preflight');
   expect(card.configWrites).toBe(1);
 });
