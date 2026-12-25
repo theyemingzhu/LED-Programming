@@ -21,6 +21,20 @@ function stillOnCard(job) {
     && link.card?.id === job.cardId && mayRecordConnection(job.session, link);
 }
 
+// A first save restarts the card, and its link can still be checking the card
+// again when the save is confirmed. Wait for that answer before recording.
+const LINK_SETTLE_MS = 45000;
+
+function whenCardAnswers(run) {
+  const answered = () => ['connected-direct', 'connected-bridge'].includes(getCardLinkState().state);
+  if (answered()) { run(); return; }
+  let unsubscribe = () => {};
+  let timer = 0;
+  const finish = () => { clearTimeout(timer); unsubscribe(); run(); };
+  timer = setTimeout(finish, LINK_SETTLE_MS);
+  unsubscribe = subscribeCardLink(() => { if (answered()) finish(); });
+}
+
 // After a card save is confirmed, record the version online. Every success path
 // of CardPushControl calls the one function this returns, so the rule lives
 // here once. It never throws and never touches the card save's own result: a
@@ -112,7 +126,8 @@ export function useArtworkSend() {
     if (plan.kind === 'send' && artwork.registryCode) {
       try { light = artworkLightFrom({ standaloneController: controller, activePatternId: activeId }) || undefined; } catch { light = undefined; }
     }
-    void run({ artwork, plan, marker, cardId, light, isCurrentArtwork, session: lib.session });
+    const job = { artwork, plan, marker, cardId, light, isCurrentArtwork, session: lib.session };
+    whenCardAnswers(() => void run(job));
   }, [isCurrentArtwork, run]);
 }
 

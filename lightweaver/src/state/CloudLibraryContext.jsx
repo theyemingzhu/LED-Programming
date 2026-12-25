@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createCloudLibraryClient, CloudLibraryError } from '../lib/cloudLibraryClient.js';
 import { announceAccountChange, BEFORE_ACCOUNT_CHANGE, watchAccountChanges } from '../lib/studioAccountEvents.js';
 import { canonicalLibraryBackupFileName, isLibraryBackup } from '../lib/libraryBackup.js';
+import { isFullBackup, noteFullBackup, readFullBackup, restoreFullBackup } from '../lib/fullBackup.js';
 import { downloadJsonFile, downloadTextFile } from '../lib/downloadFile.js';
 import { canonicalProjectFileName } from '../lib/projectFiles.js';
 import { createProjectId, migrateProject } from '../lib/projectModel.js';
@@ -2282,6 +2283,32 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, refreshProjects, setActiveRemote]);
 
+  // Deleted projects wait 30 days. A change here also changes the library list.
+  const listDeletedProjects = useCallback(async () => {
+    const authToken = captureAuthenticatedSession();
+    if (!authToken) return [];
+    try {
+      const projects = await client.listDeletedProjects();
+      return authenticatedSessionIsCurrent(authToken) ? projects : [];
+    } catch (error) {
+      if (authenticatedSessionIsCurrent(authToken)) handleLibraryError(error);
+      return [];
+    }
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError]);
+  const changeDeletedProject = useCallback(async (project, change) => {
+    const authToken = captureAuthenticatedSession();
+    if (!authToken) return { ok: false, reason: 'stale-session' };
+    try {
+      await (change === 'put-back' ? client.putBackDeletedProject(project.id) : client.eraseDeletedProject(project.id));
+      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
+      await refreshProjects();
+      return { ok: true };
+    } catch (error) {
+      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
+      return { ok: false, error: handleLibraryError(error) };
+    }
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, refreshProjects]);
+
   const listHistory = useCallback(async project => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return [];
@@ -2395,27 +2422,30 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   const exportMaster = useCallback(async () => {
     const authToken = captureAuthenticatedSession();
-    if (!authToken) return false;
+    if (!authToken) return { ok: false, reason: 'cancelled' };
     try {
-      const blob = await client.downloadBackup();
-      if (!authenticatedSessionIsCurrent(authToken)) return false;
-      return downloadTextFile(canonicalLibraryBackupFileName(new Date()), await blob.text(), {
+      const backup = await readFullBackup(client);
+      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'cancelled' };
+      const saved = await downloadTextFile(canonicalLibraryBackupFileName(new Date()), JSON.stringify(backup), {
         type: 'application/json',
         preferPicker: false,
       });
+      if (!saved) return { ok: false, error: { message: 'This browser could not save the backup file. Try again.' } };
+      noteFullBackup();
+      return { ok: true, missing: backup.missing.length };
     } catch (error) {
-      if (!authenticatedSessionIsCurrent(authToken)) return false;
-      handleLibraryError(error);
-      return false;
+      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'cancelled' };
+      return { ok: false, error: handleLibraryError(error) };
     }
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError]);
 
   const restoreMaster = useCallback(async candidate => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return { ok: false, reason: 'stale-session' };
-    if (!isLibraryBackup(candidate)) return { ok: false, reason: 'invalid' };
+    const full = isFullBackup(candidate);
+    if (!full && !isLibraryBackup(candidate)) return { ok: false, reason: 'invalid' };
     try {
-      const summary = await client.restoreBackup(candidate);
+      const summary = full ? await restoreFullBackup(client, candidate) : await client.restoreBackup(candidate);
       if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
       const [, assetsResult] = await Promise.all([
         refreshProjects(),
@@ -2424,7 +2454,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       if (!assetsResult?.ok) {
         return { ok: false, reason: assetsResult?.reason || 'asset-refresh', error: assetsResult?.error };
       }
-      return { ok: true, summary };
+      return { ok: true, full, summary };
     } catch (error) {
       if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
       const normalized = handleLibraryError(error);
@@ -2877,13 +2907,15 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     importProject,
     exportMaster,
     restoreMaster,
+    listDeletedProjects,
+    changeDeletedProject,
     resolveWorkspaceAssetConflict,
     claimBrowserProjects,
     resolveConflict,
   }), [
     accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
-    exportMaster, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
+    exportMaster, listDeletedProjects, changeDeletedProject, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
     listAccessLinks, createAccessLink, cancelAccessLink,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,

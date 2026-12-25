@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { cardIdAtHand, getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { projectAccountLabel } from '../../lib/projectAccountLabel.js';
 import { studioRoleLabel } from '../../lib/studioAccess.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
@@ -33,7 +33,8 @@ export function HomeStatus({ onOpenCards, showSignIn = true, compactName = false
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const online = useOnline();
-  const card = connectedCardOf(cardLink);
+  const blankId = cardIdAtHand(cardLink);
+  const card = connectedCardOf(cardLink) || (blankId ? { id: blankId, label: `${blankId}, nothing on it yet` } : null);
   const { session } = library;
   const signedIn = session.status === 'authenticated';
   const role = studioRoleLabel(session);
