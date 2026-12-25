@@ -18,4 +18,4 @@
 .cam-clock.is-done strong { color: var(--ok); }
 .cam-count { margin: 0; color: var(--text-hi); }
 .cam-count strong { font-size: var(--text-section); }
-.cam-dot { display: inline-block; inline-size: var(--space-2); block-size: var(--space-2); margin-inline-end: var(--space-2); border-radius: 50%; background: #f0b45a; }
+.cam-dot { display: inline-block; inline-size: var(--space-2); block-size: var(--space-2); margin-inline-end: var(--space-2); border-radius: 50%; background: var(--film-guess); }

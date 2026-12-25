@@ -28,13 +28,13 @@ const PROBLEMS = {
 
 // A phone in front of a ring of coloured lights.
 function Drawing() {
-  const colours = ['#d8553f', '#58a05c', '#4f78d6'];
+  const colours = ['var(--film-red)', 'var(--film-green)', 'var(--film-blue)'];
   return (
     <svg className="cam-drawing" viewBox="0 0 220 120" aria-hidden="true">
-      {Array.from({ length: 18 }, (_, i) => { const a = i / 18 * 2 * Math.PI; return <circle key={i} cx={62 + 40 * Math.cos(a)} cy={60 + 40 * Math.sin(a)} r="4" fill={colours[(i * 5 + (i >> 1)) % 3]}/>; })}
+      {Array.from({ length: 18 }, (_, i) => { const a = i / 18 * 2 * Math.PI; return <circle key={i} cx={62 + 40 * Math.cos(a)} cy={60 + 40 * Math.sin(a)} r="4" style={{ fill: colours[(i * 5 + (i >> 1)) % 3] }}/>; })}
       <path d="M170 24 112 44M170 96 112 76" stroke="currentColor" strokeWidth="1" strokeDasharray="3 4" opacity="0.5"/>
       <rect x="170" y="20" width="36" height="80" rx="7" fill="none" stroke="currentColor" strokeWidth="2"/>
-      {Array.from({ length: 12 }, (_, i) => { const a = i / 12 * 2 * Math.PI; return <circle key={i} cx={188 + 10 * Math.cos(a)} cy={60 + 10 * Math.sin(a)} r="1.5" fill={colours[(i * 5 + (i >> 1)) % 3]}/>; })}
+      {Array.from({ length: 12 }, (_, i) => { const a = i / 12 * 2 * Math.PI; return <circle key={i} cx={188 + 10 * Math.cos(a)} cy={60 + 10 * Math.sin(a)} r="1.5" style={{ fill: colours[(i * 5 + (i >> 1)) % 3] }}/>; })}
     </svg>
   );
 }
@@ -50,9 +50,12 @@ function Found({ result }) {
     canvas.width = still.width * zoom;
     canvas.height = still.height * zoom;
     const pen = canvas.getContext('2d');
+    const styles = getComputedStyle(canvas);
+    const tone = name => styles.getPropertyValue(name).trim();
+    const [seen, workedOut] = [tone('--film-found'), tone('--film-guess')];
     pen.scale(zoom, zoom);
     pen.drawImage(still, 0, 0);
-    pen.fillStyle = 'rgb(0 0 0 / 0.35)';
+    pen.fillStyle = tone('--film-dim');
     pen.fillRect(0, 0, still.width, still.height);
     for (const { points } of strips) {
       const spots = points.map(p => apply(onFilm, p));
@@ -61,7 +64,7 @@ function Found({ result }) {
       spots.forEach((p, i) => {
         pen.beginPath();
         pen.arc(p.x, p.y, points[i].found ? r : r * 0.6, 0, 7);
-        if (points[i].found) { pen.strokeStyle = '#9be08a'; pen.lineWidth = Math.max(1.2, r * 0.35); pen.stroke(); } else { pen.fillStyle = '#f0b45a'; pen.fill(); }
+        if (points[i].found) { pen.strokeStyle = seen; pen.lineWidth = Math.max(1.2, r * 0.35); pen.stroke(); } else { pen.fillStyle = workedOut; pen.fill(); }
       });
     }
   }, [result]);
