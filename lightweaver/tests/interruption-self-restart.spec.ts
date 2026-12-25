@@ -31,7 +31,7 @@ async function studioKnowsBoot(page, bootId: string) {
 test('idle on Card Home, the card restarts by itself: no failure wording, and Studio picks up the new boot', async ({ page }) => {
   practice = realPracticeCard(cardState('playing'));
   await bootConnected(page, practice, { hash: '#screen=card' });
-  await expect(page.getByText('Connected').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(3_000);
   const heldBefore = holds(practice.card);
   await startWordsLog(page);

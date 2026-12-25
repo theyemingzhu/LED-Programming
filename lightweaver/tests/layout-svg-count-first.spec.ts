@@ -220,5 +220,7 @@ test('imported strips can be named, wired, and sequenced as individual section c
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
+  // On a phone the Timeline scrolls inside its own sheet; the step is one scroll away and whole.
+  await page.getByTestId('timeline-section-cue').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('timeline-section-cue')).toBeInViewport({ ratio: 1 });
 });

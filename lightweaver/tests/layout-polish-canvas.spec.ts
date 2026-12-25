@@ -16,6 +16,8 @@ async function openTwoLines(page: Page) {
   await page.getByTestId('layout-add-strip-chooser').getByRole('button', { name: 'Line', exact: true }).click();
   await expect(page.locator('[data-strip-path]')).toHaveCount(2);
   await expect(page.locator('.lw-viewport svg')).toBeVisible();
+  // The drawing tools live in Arrange; Wiring has its own set.
+  await page.getByRole('tab', { name: 'Arrange' }).or(page.getByRole('button', { name: 'Arrange', exact: true })).first().click();
 }
 
 const svgOf = (page: Page) => page.locator('.lw-viewport svg');

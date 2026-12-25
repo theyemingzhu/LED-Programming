@@ -365,7 +365,7 @@ test('Advanced mapping inserts and removes a zero-address cable jump without cha
   await expect(page.getByRole('button', { name: 'Add a cable jump' })).toBeDisabled();
 });
 
-test('Card install leaves a missing run untouched; Layout owns reconciliation', async ({ page }) => {
+test('opening a project gives a strip that lost its wiring a place again', async ({ page }) => {
   await seedDefaultCircles(page, { mode: 'draw' });
   const project = await saveProject(page);
   const missingRunId = project.layout.wiring.runs.find((run: any) => run.type === 'strip' && run.source.stripId === 'default-inner-circle').id;
@@ -373,24 +373,18 @@ test('Card install leaves a missing run untouched; Layout owns reconciliation', 
   project.layout.wiring.outputs.forEach((output: any) => {
     output.runIds = output.runIds.filter((runId: string) => runId !== missingRunId);
   });
-  const missingWiring = structuredClone(project.layout.wiring);
   await page.addInitScript(value => localStorage.setItem('lw_autosave_v3', value), JSON.stringify(project));
   await page.goto('/?fixture=missing-run#screen=layout&mode=wire', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('layout-send-to-card')).toHaveCount(0);
-  await expect(page.getByTestId('layout-finish-reason')).toContainText('Every strip needs a GPIO');
-  await expect(page.getByTestId('layout-finish-before-save')).toHaveText('Finish Layout');
-
-  const unchanged = await saveProject(page);
-  expect(unchanged.layout.wiring).toEqual(missingWiring);
-
-  await finishLayoutFromCard(page);
+  // Every strip has a pin and a place in the order again, so the save is offered.
+  await expect(page.getByTestId('layout-send-to-card')).toBeVisible();
+  await expect(page.getByTestId('layout-finish-before-save')).toHaveCount(0);
   const repaired = await saveProject(page);
   const repairedRun = repaired.layout.wiring.runs.find((run: any) => run.type === 'strip' && run.source.stripId === 'default-inner-circle');
   expect(repairedRun).toBeTruthy();
   expect(repaired.layout.wiring.outputs[0].runIds).toContain(repairedRun.id);
 });
 
-test('Layout reattaches an orphaned strip run without duplicating it or looping back from Card install', async ({ page }) => {
+test('opening a project reattaches an orphaned strip run without duplicating it', async ({ page }) => {
   await seedDefaultCircles(page, { mode: 'draw' });
   const project = await saveProject(page);
   const orphanRun = project.layout.wiring.runs.find((run: any) => run.type === 'strip' && run.source.stripId === 'default-inner-circle');
@@ -398,22 +392,15 @@ test('Layout reattaches an orphaned strip run without duplicating it or looping 
     output.runIds = output.runIds.filter((runId: string) => runId !== orphanRun.id);
   });
   if (project.layout.patchBoard) project.layout.patchBoard.dataWireCountNeedsReview = false;
-  const orphanedWiring = structuredClone(project.layout.wiring);
   await page.addInitScript(value => localStorage.setItem('lw_autosave_v3', value), JSON.stringify(project));
   await page.goto('/?fixture=orphan-run#screen=layout&mode=wire', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('layout-send-to-card')).toHaveCount(0);
-  await expect(page.getByTestId('layout-finish-reason')).toContainText('Every strip needs a GPIO');
-  await expect(page.getByTestId('layout-finish-before-save')).toHaveText('Finish Layout');
-  expect((await saveProject(page)).layout.wiring).toEqual(orphanedWiring);
-
-  await finishLayoutFromCard(page);
+  await expect.poll(async () => (await saveProject(page)).layout.wiring.outputs[0].runIds).toContain(orphanRun.id);
   const repaired = await saveProject(page);
   const matchingRuns = repaired.layout.wiring.runs.filter((run: any) => run.type === 'strip' && run.source.stripId === 'default-inner-circle');
   expect(matchingRuns).toHaveLength(1);
   expect(matchingRuns[0].id).toBe(orphanRun.id);
   expect(repaired.layout.wiring.outputs[0].runIds).toContain(orphanRun.id);
 
-  await switchMode(page, 'wire');
   await expect(page.getByTestId('layout-send-to-card')).toBeVisible();
   await expect(page.getByTestId('start-led-check')).toHaveCount(0);
   await expect(page.getByTestId('layout-finish-before-save')).toHaveCount(0);
@@ -448,8 +435,8 @@ test('legacy wire-count review is confirmed in Draw and clears the Wire warning'
 
   // Draw: the legacy banner confirms the derived GPIO assignments.
   await finishLayoutFromCard(page);
-  const banner = page.getByTestId('legacy-gpio-confirm');
-  await expect(banner).toContainText("Older project. Confirm each strip's GPIO looks right.");
+  const banner = page.getByTestId('specs-legacy-confirm');
+  await expect(banner).toContainText('Check that these pins match your card.');
   await banner.getByRole('button', { name: 'Looks right' }).click();
   await expect(banner).toHaveCount(0);
 
@@ -511,16 +498,16 @@ test('Test & Install keeps normal wiring controls out of its reduced surface', a
   await expect(page.getByLabel('Output A GPIO')).toHaveCount(0);
 });
 
-test('incomplete Test & Install plans return to the canonical Wire editor', async ({ page }) => {
+test('an output that lost all its strips gets them back when the project opens', async ({ page }) => {
   await seedDefaultCircles(page, { mode: 'wire' });
   const project = await saveProject(page);
   project.layout.wiring.outputs[0].runIds = [];
   await page.evaluate(value => localStorage.setItem('lw_autosave_v3', value), JSON.stringify(project));
   await page.reload({ waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByTestId('layout-send-to-card')).toHaveCount(0);
-  await expect(page.getByTestId('layout-finish-reason')).toContainText('Every strip needs a GPIO');
-  await finishLayoutFromCard(page);
+  await expect(page.getByTestId('layout-send-to-card')).toBeVisible();
+  await expect(page.getByTestId('layout-finish-before-save')).toHaveCount(0);
+  expect((await saveProject(page)).layout.wiring.outputs[0].runIds).toHaveLength(2);
 });
 
 test('assigning a second GPIO in Wire updates hardware pin conflicts', async ({ page }) => {

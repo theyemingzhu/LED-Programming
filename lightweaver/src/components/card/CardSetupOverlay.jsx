@@ -104,10 +104,14 @@ export function CardSetupOverlay({
           : document.querySelector(contextId ? `[data-testid="${CSS.escape(contextId)}"]` : 'main');
         const reopened = openerSelector && currentContext?.querySelector(openerSelector);
         const fallback = currentContext?.querySelector('a[href="#screen=discovery"]');
-        const target = [reopened, fallback].find(canRestoreFocus);
+        // The link sat in Card settings, which the short Card Home has folded
+        // away since: the way back in is the next best place.
+        const settingsDoor = document.querySelector('main button[aria-controls="card-settings"]');
+        const target = [reopened, fallback, settingsDoor].find(canRestoreFocus);
         if (target) target.focus();
         else {
-          const heading = document.querySelector('main h1');
+          const heading = [...document.querySelectorAll('main h1')].find(canRestoreFocus)
+            || document.querySelector('main h1');
           heading?.setAttribute('tabindex', '-1');
           heading?.focus();
         }

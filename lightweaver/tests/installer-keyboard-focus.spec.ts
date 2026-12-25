@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { installReplacementFixture } from './harness/replacementFixture';
+import { openCardSettings } from './helpers/card-home';
 
 test.use({ viewport: { width: 390, height: 667 }, isMobile: true, hasTouch: true });
 
@@ -16,6 +17,7 @@ async function cardHome(page: Page) {
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Connect this card', exact: true }).press('Enter');
   await page.goto('/#screen=card&section=overview');
+  await openCardSettings(page);
   return fixture;
 }
 
@@ -72,7 +74,10 @@ test('ordinary light check starts on the chooser, wraps Tab, and returns to Chan
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expectRestoredFocus(page, origin);
+  // Pairing finished meanwhile, so the short Card Home replaced the settings the
+  // link was in. Focus lands on the way back to it.
+  await expect(origin).toHaveCount(0);
+  await expectRestoredFocus(page, page.getByRole('button', { name: 'Card settings', exact: true }));
 });
 
 test('pairing completion preserves focus when the user has moved to a dialog action', async ({ page }) => {
@@ -201,6 +206,7 @@ for (const name of ['Change wiring', 'Replace GPIO 38']) {
     await expect(page).toHaveURL(/screen=layout/);
     expect(await openedFrom!.evaluate(element => element.isConnected)).toBe(false);
     await rail.getByRole('button', { name: 'Card', exact: true }).press('Enter');
+    await openCardSettings(page);
     await expect(origin).toBeVisible();
 
     await dock.getByRole('button', { name: 'Restore', exact: true }).press('Enter');
@@ -270,7 +276,7 @@ for (const width of [1440, 390]) {
     await expect(dialog.getByRole('heading', { name: 'Configured pins', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expectRestoredFocus(page, origin);
+    await expectRestoredFocus(page, page.getByRole('button', { name: 'Card settings', exact: true }));
     expect(card.requests.filter(request => request.method === 'POST' && request.path.startsWith('/api/wiring/'))).toEqual([]);
   });
 }

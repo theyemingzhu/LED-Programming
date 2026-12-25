@@ -260,8 +260,9 @@ test('giving up while the lights are live restores the piece and says so', async
   // a look the card plays on its own, so the artwork keeps moving.
   await expect.poll(() => controls.filter(body => body.cancelStream && !body.patternId).length, { timeout: 20_000 })
     .toBe(1);
-  await expect.poll(() => controls.some(body => body.patternId === 'aurora' && body.zone === 'all'), { timeout: 20_000 })
-    .toBe(true);
+  // Letting go of the stream is enough: the card goes back to its own look, and
+  // Studio must not choose one for it.
+  expect(controls.filter(body => body.patternId || body.zone)).toEqual([]);
 
   // And the screen never lets him believe the pattern is still playing.
   const live = page.locator('.plab-live-preview');

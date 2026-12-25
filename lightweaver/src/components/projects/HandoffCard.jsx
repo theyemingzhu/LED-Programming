@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
 import { setupNetworkSsidForCardId } from '../../lib/cardIdentity.js';
@@ -50,8 +50,16 @@ export function QrSvg({ text, label }) {
 // phone player with the private link, and plain steps for the buyer. The QR is
 // made here in the browser; nothing about the link leaves the page.
 export function HandoffCard({ artwork, placeName, link, reprint = false, onPrinted, onClose }) {
+  // Printing shows this card and nothing else, but only while it is open:
+  // the wiring sheet and the assembly map print from the same page.
+  useLayoutEffect(() => {
+    document.body.dataset.handoffOpen = '';
+    return () => { delete document.body.dataset.handoffOpen; };
+  }, []);
   return createPortal(
     <div className="handoff-overlay" role="dialog" aria-modal="true" aria-label={`Handoff card for ${artwork.name}`} data-testid="handoff-card">
+      {/* Here, not in the style sheet: there it would shrink every other page Studio prints to A6. */}
+      <style>{'@page { size: 105mm 148mm; margin: 0; }'}</style>
       <div className="handoff-bar">
         <button type="button" className="btn primary ghost-sm" onClick={() => { window.print(); onPrinted?.(); }}>Print</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Close</button>

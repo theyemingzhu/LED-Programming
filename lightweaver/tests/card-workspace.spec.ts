@@ -614,7 +614,7 @@ test('a card that kept its WiFi through the flash never shows the hotspot step',
   await expect(commissioning).not.toContainText('The clean installation reset Wi-Fi');
 
   // The owner keeps an escape if their eyes disagree with the serial evidence.
-  await page.getByRole('button', { name: /No . the card is showing Lightweaver-EEFF/ }).click();
+  await page.getByRole('button', { name: /No: the card is showing Lightweaver-EEFF/ }).click();
   await expect(page.getByRole('button', { name: 'I\u2019ve joined Lightweaver-EEFF', exact: true })).toBeVisible();
 });
 

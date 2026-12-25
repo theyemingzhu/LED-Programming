@@ -84,6 +84,7 @@ export async function installReplacementFixture(page: Page, {
 export async function openReplacementDiscovery(page: Page) {
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByTestId('setup-identity-lights').click();
   await page.getByTestId('setup-lights-action').click();
   await page.getByTestId('discovery-plan').waitFor();

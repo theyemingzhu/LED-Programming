@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
 
 const ART = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 300">
   <g id="branch" data-name="Branch"><path d="M 100 120 C 180 18 210 220 350 105" fill="none" stroke="white"/></g>
@@ -14,7 +13,7 @@ async function openWithStrips(page: import('@playwright/test').Page, hash: strin
   await page.evaluate(h => { window.location.hash = h; }, hash);
 }
 
-test('the installer guide is one short row and the Layers panel stays available', async ({ page }) => {
+test('the installer guide is one short row and the Layers panel stays available', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWithStrips(page, '#screen=layout&mode=draw&installer=1');
   const guide = page.getByTestId('layout-installer-guide');
@@ -30,9 +29,8 @@ test('the installer guide is one short row and the Layers panel stays available'
   await expect(page.getByRole('group', { name: 'GPIO 16' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^One LED more on / })).toBeVisible();
   await expect(guide.getByRole('link', { name: 'Count LEDs' })).toHaveAttribute('href', /screen=discovery&installer=1/);
-  mkdirSync('/mnt/project-files/fix-round-1203/', { recursive: true });
   await page.getByTestId('mode-arrange').click();
-  await page.screenshot({ path: '/mnt/project-files/fix-round-1203/installer-guide-after.png' });
+  await page.screenshot({ path: testInfo.outputPath('installer-guide.png') });
 });
 
 test('closing the guide drops installer=1 from the route and keeps the screen', async ({ page }) => {
