@@ -6,6 +6,7 @@ import { takeFadeLabel } from '../../../lib/performTake.js';
 
 const icon = (name, size = 16) => <LwIcon name={name} size={size}/>;
 const Icon = {
+  more: <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.8" cy="8" r="1.4"/></svg>,
   chevron: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>,
   record: <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle className="tl-rec-ring" cx="8" cy="8" r="6.3" fill="none" stroke="currentColor"/><circle className="tl-rec-dot" cx="8" cy="8" r="3.7"/></svg>,
 };
@@ -35,10 +36,12 @@ function MiniStrip({ moments, arrangements, onOpen, nowId, share }) {
 }
 
 // The title bar: the one row that stays when the Timeline is closed.
+// `compact` is a touch screen without room for all of it: the play controls stay
+// and the rest is in the More menu (TimelineMore.jsx).
 export function TimelineHeader({
   open, onToggle, engaged, onLeave, playing, onPlay, onPrev, onNext, displayMs, totalMs, loopOne, onLoop, end, onEnd,
   onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, cardWaits = 0, onCardMenu, hasMoments, onOpen,
-  perform = null, nowId = null,
+  perform = null, nowId = null, compact = false, onMore = null, moreOpen = false,
 }) {
   const phase = perform?.phase || 'idle';
   const recording = phase === 'recording';
@@ -61,22 +64,22 @@ export function TimelineHeader({
           className: `tl-btn tl-rec${recording ? ' is-recording' : ''}${armed ? ' is-armed' : ''}${perform.full ? ' is-full' : ''}`,
         }, Icon.record)}
         {perform.countLabel && <b className="tl-rec-count" data-testid="timeline-take-count" title="Close to what the card holds">{perform.countLabel}</b>}
-        <button type="button" className="tl-fade-chip" data-testid="timeline-fade-chip" onClick={perform.onFade}
+        {!compact && <button type="button" className="tl-fade-chip" data-testid="timeline-fade-chip" onClick={perform.onFade}
                 aria-label={`Fade for each click: ${takeFadeLabel(perform.fadeMs)}`} title={`Every click fades in over ${takeFadeLabel(perform.fadeMs)}. Press to change.`}>
           {icon('crossfade', 14)}<span>{takeFadeLabel(perform.fadeMs)}</span>
-        </button>
-        {perform.canTidy && !recording && button({ 'aria-label': 'Tidy the take', title: 'Snap the take to 5 seconds', 'data-testid': 'timeline-tidy', onClick: perform.onTidy }, icon('magnet'))}
-        {perform.canUndo && !recording && button({ 'aria-label': 'Undo the take', title: 'Undo the last take step', 'data-testid': 'timeline-take-undo', onClick: perform.onUndo }, icon('undo'))}
+        </button>}
+        {!compact && perform.canTidy && !recording && button({ 'aria-label': 'Tidy the take', title: 'Snap the take to 5 seconds', 'data-testid': 'timeline-tidy', onClick: perform.onTidy }, icon('magnet'))}
+        {!compact && perform.canUndo && !recording && button({ 'aria-label': 'Undo the take', title: 'Undo the last take step', 'data-testid': 'timeline-take-undo', onClick: perform.onUndo }, icon('undo'))}
       </span>}
-      {open && <span className="tl-group">
+      {open && !compact && <span className="tl-group">
         {button({ 'aria-label': 'Loop this Moment', title: loopOne ? 'Looping the selected Moment. Press to play on through.' : 'Loop the selected Moment', 'aria-pressed': loopOne, 'data-testid': 'timeline-loop', onClick: onLoop, className: `tl-btn${loopOne ? ' is-on' : ''}` }, icon('loopOne'))}
         {button({ 'aria-label': `At the end: ${END_STATES[end].label}`, title: `${END_STATES[end].hint}. Press to change.`, 'data-testid': 'timeline-end', 'data-end': end, onClick: onEnd }, icon(END_ICON[end] || 'endRepeat'))}
       </span>}
-      <span className="tl-group">
+      {(open || !compact) && <span className="tl-group">
         {open && button({ 'aria-label': 'Add a Moment', title: 'Add a Moment', 'aria-haspopup': 'menu', 'data-testid': 'timeline-add', onClick: onAdd, disabled: recording }, icon('plus'))}
-        {open && <SectionCueButton/>}
-        {button({ 'aria-label': 'Make a timeline for me', title: 'Make a timeline for me', 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(makeOpen), 'data-testid': 'timeline-make', onClick: onMake, disabled: recording }, icon('wand'))}
-      </span>
+        {open && !compact && <SectionCueButton/>}
+        {!compact && button({ 'aria-label': 'Make a timeline for me', title: 'Make a timeline for me', 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(makeOpen), 'data-testid': 'timeline-make', onClick: onMake, disabled: recording }, icon('wand'))}
+      </span>}
       {!open && <MiniStrip moments={moments} arrangements={arrangements} onOpen={onOpen}
                              nowId={nowId} share={totalMs > 0 ? Math.min(1, displayMs / totalMs) : 0}/>}
       {open && <span className="pnl-fill tl-fill"/>}
@@ -85,11 +88,12 @@ export function TimelineHeader({
                style={{ '--fill': `${zoom}%` }} onChange={event => onZoom(Number(event.target.value))}/>
         {button({ 'aria-label': 'Fit the whole show', title: 'Fit the whole show', 'data-testid': 'timeline-zoom-fit', disabled: zoom === 0, onClick: () => onZoom(0) }, icon('fitWidth'))}
       </span>}
-      {engaged && (
+      {engaged && !compact && (
         <button type="button" className="tl-btn tl-eye is-on" aria-pressed="true" aria-label="Showing on the canvas. Stop showing the Timeline" data-testid="timeline-engaged"
                 title="The canvas shows the Timeline. Press to go back to editing (Escape)." onClick={onLeave}>{icon('eye')}</button>
       )}
-      {cardLabel && (
+      {compact && button({ 'aria-label': 'More', title: 'More for the Timeline', 'aria-haspopup': 'menu', 'aria-expanded': moreOpen, 'data-testid': 'timeline-more', className: 'tl-btn tl-more-bar', onClick: onMore }, Icon.more)}
+      {cardLabel && !compact && (
         <button type="button" className={`tl-card${cardLabel === 'On the card' ? ' is-on' : ''}`} aria-haspopup="menu"
                 aria-label={cardLabel === 'Card' ? 'Card playback options for this timeline' : undefined}
                 title="Timeline playback on the card" data-testid="timeline-card" onClick={onCardMenu}>

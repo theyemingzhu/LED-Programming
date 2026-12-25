@@ -456,6 +456,8 @@ export function LayoutCanvas({
     const onGestureStart = event => { event.preventDefault(); lastScale = 1; };
     const onGestureChange = event => {
       event.preventDefault();
+      // On a touch screen the two fingers are already followed (useTouchNavigation).
+      if (viewport.hasAttribute('data-two-fingers')) return;
       const scale = Number(event.scale);
       if (!Number.isFinite(scale) || scale <= 0) return;
       const step = scale / lastScale;

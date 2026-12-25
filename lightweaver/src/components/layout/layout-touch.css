@@ -1,0 +1,117 @@
+/* Layout by touch: a phone, and a tablet held either way. Everything here is
+   behind (pointer: coarse) or a phone's width, so a desktop with a mouse is
+   untouched. Kept last in LayoutScreen.jsx, over the rules it changes. */
+
+/* The canvas takes every finger: one works the tool, two move and zoom
+   (hooks/useTouchNavigation.js). The page never scrolls or zooms under it. */
+.la .lw-viewport, .la .lw-viewport svg { touch-action: none; }
+.la .lw-viewport { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* ---- one row of tools: phones, and tablets held upright ---- */
+.la .toolbar.la-workspace-toolbar--compact {
+  --row-btn: var(--control-h);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-2);
+}
+.la .la-workspace-toolbar--compact .la-create-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  gap: var(--hair);
+}
+.la .la-workspace-toolbar--compact .la-view-tools { flex: none; gap: var(--hair); }
+.la .la-workspace-toolbar--compact .tb-group { gap: var(--hair); }
+.la .la-workspace-toolbar--compact .la-create-tools > .tb-btn,
+.la .la-workspace-toolbar--compact .tb-btn {
+  flex: none;
+  min-height: var(--row-btn);
+  height: var(--row-btn);
+}
+.la .la-workspace-toolbar--compact .tb-btn.icon {
+  justify-content: center;
+  width: var(--row-btn);
+  min-width: var(--row-btn);
+  padding: 0;
+}
+.la .la-workspace-toolbar--compact .la-preview-tools { gap: var(--space-1); }
+.la .la-workspace-toolbar--compact .la-toolbar-end { margin-inline-start: 0; }
+.la .la-workspace-toolbar--compact .la-preview-tools .tb-btn.icon > svg { display: block; }
+
+@media (max-width: 600px) {
+  .la .la-workspace-toolbar--compact .la-preview-trigger {
+    margin-inline-start: auto;
+    padding-inline: var(--space-2);
+  }
+}
+@media (max-width: 379px) {
+  .la .toolbar.la-workspace-toolbar--compact { gap: 0; padding-inline: 0; }
+  .la .la-workspace-toolbar--compact .la-create-tools .tb-btn { padding-inline: 0; }
+  .la .la-workspace-toolbar--compact .la-preview-trigger { padding-inline: var(--space-1); }
+}
+
+/* A tablet held upright: Play and Light stay in the row instead of behind Preview. */
+@media (min-width: 601px) and (max-width: 740px) and (pointer: coarse) {
+  .la .la-workspace-toolbar--compact .la-preview-trigger,
+  .la .la-workspace-toolbar--compact .la-preview-backdrop { display: none; }
+  .la .la-workspace-toolbar--compact .la-preview-tools {
+    display: flex;
+    position: static;
+    flex-wrap: nowrap;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .la .la-workspace-toolbar--compact .la-preview-tools .tb-btn > svg { display: block; }
+}
+
+/* Upright, the Timeline runs under the panel too, so it is wide enough to be a
+   timeline and not a list. */
+@media (min-width: 601px) and (max-width: 900px) and (pointer: coarse) {
+  .la { grid-template-areas: "tool tool" "body side" "time time"; }
+}
+
+/* ---- a tablet on its side: the tool strip is as wide as its buttons ---- */
+@media (min-width: 901px) and (pointer: coarse) {
+  .la, .la-rail-tools { --strip-btn: calc(var(--space-1) * 9.5); }
+  .la .la-tool-strip--strip { width: calc(var(--strip-btn) + var(--space-1)); overflow: hidden auto; scrollbar-width: none; }
+  .la.la--strip .body { margin-inline-start: calc(var(--strip-btn) + var(--space-1)); }
+  .la .la-tool-strip--float { width: calc(var(--strip-btn) + var(--space-2)); overflow: hidden auto; }
+  :is(.la, .la-rail-tools) .la-tool-strip .tb-btn {
+    width: var(--strip-btn);
+    min-width: var(--strip-btn);
+    height: var(--strip-btn);
+    min-height: var(--strip-btn);
+  }
+  .la-tool-strip .la-tool-strip-grip { min-width: 0; min-height: calc(var(--space-1) * 5); }
+  :is(.la, .la-rail-tools) .la-tool-strip .la-tool-strip-close { opacity: 1; }
+}
+@media (pointer: coarse) {
+  /* Three tabs and two buttons share the panel's width: the word matters more than its picture. */
+  .lyr-modes .arr-wire-icon { display: none; }
+  .lyr-modes .side-collapse { width: calc(var(--space-1) * 9); min-width: 0; margin-inline: 0; }
+  .lyr-modes .arr-wire-tab { min-width: 0; padding-inline: var(--space-1); }
+  .la .la-tool-corner { min-width: 0; min-height: 0; }
+  .dock-panel :is(.arr-tabs, .arr-tab) { height: calc(var(--space-1) * 9); min-height: 0; }
+  /* The tools under a panel share its width, so the last one never falls off the edge. */
+  :is(.la, .dock-panel) .ptn-foot { gap: 0; padding-inline: var(--space-1); }
+  :is(.la, .dock-panel) .ptn-foot .pnl-fill { display: none; }
+  :is(.la, .dock-panel) .ptn-foot .ptn-tool { flex: 1 1 0; width: auto; min-width: 0; }
+  /* The eye on the wire bar keeps the bar thin; its reach is wider than it looks. */
+  .la .wb-eye { position: relative; min-width: 0; min-height: 0; }
+  .la .wb-eye::before { content: ''; position: absolute; inset: calc(var(--space-3) * -1); }
+}
+
+/* ---- a phone on its side: hardly any height, so everything gives some up ---- */
+@media (height <= 500px) and (pointer: coarse) {
+  .la .toolbar.la-workspace-toolbar { padding-block: var(--hair); }
+  /* While the Timeline is open the canvas keeps the height its measuring bars take. */
+  .la .tl.is-open { max-height: min(var(--tl-h), 42vh); }
+  .la:has(> .la-bottom > .tl.is-open) .body { --lw-cb-h: 0px; --lw-ruler: 0px; --lw-sb-h: 0px; }
+  .la:has(> .la-bottom > .tl.is-open) .body > :is(.lw-control-slot, .lw-ruler, .lw-ruler-corner, .lw-status-bar) { display: none; }
+  .la .tl.is-open[data-sized] { height: min(var(--tl-h), 42vh); }
+}

@@ -98,6 +98,19 @@
 .pd-switch.on i { background: var(--control-selected); border-color: var(--control-selected-edge); }
 .pd-switch.on i::after { transform: translateX(calc(var(--pl-switch-w) - var(--pl-switch-h))); background: var(--control-selected-ink); }
 
+/* A tablet: Motion, Color and Sound side by side under the piece. */
+@media (min-width: 761px) and (max-width: 1100px) and (pointer: coarse) {
+  .pm.pm-workspace.pm-studio[data-layers] .pm-aside.is-comp { display: block; }
+  .pm.pm-workspace.pm-studio[data-layers] .pd { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--space-2); }
+  .pd-colour { flex-wrap: wrap; }
+  .pl-comps { max-height: none; }
+}
+/* By touch the choices share their row instead of running past its end. */
+@media (pointer: coarse) {
+  .pd .ptn-flow-choices { display: flex; flex: 1 1 auto; min-width: 0; }
+  .pd .ptn-flow-choice { flex: 1 1 0; min-width: 0; padding-inline: 0; }
+}
+
 /* ── Phone: the columns stack ───────────────────────────────────────────── */
 @media (max-width: 760px) {
   .pm.pm-workspace.pm-studio[data-layers] .pm-piece-col { order: -1; }

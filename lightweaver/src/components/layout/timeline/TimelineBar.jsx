@@ -28,6 +28,9 @@ import { LayerRows, NoLayersRow } from './LayerRows.jsx';
 import { BrightnessRow } from './BrightnessRow.jsx';
 import { SpeedRow } from './SpeedRow.jsx';
 import { MomentList } from './MomentList.jsx';
+import { SectionCueMenu } from './SectionCueButton.jsx';
+import { TimelineMoreMenu } from './TimelineMore.jsx';
+import { TOUCH_QUERY, useMediaMatch } from '../../../lib/useMediaMatch.js';
 import { AddMenu, ChangeMenu, JoinPopover, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
 import { TIMELINE_PLAY_EVENT, openMakeShow } from '../show/useMakeShow.js';
 import { MakeTimeline } from './MakeTimeline.jsx';
@@ -55,6 +58,8 @@ const OPEN_KEY = 'lw_timeline_open';
 const TALL_HEIGHT = 340;
 const SIZE_KEY_STEP = 16;
 const NARROW_PX = 600;
+// Finger-sized buttons need this much for the whole bar.
+const TOUCH_BAR_PX = 1040;
 
 // Only one of the Comps sheet and the Timeline's layer rows is open at a time; the sheet wins at start.
 const readOpen = () => { try { return window.localStorage.getItem(OPEN_KEY) === '1' && !isCompsGridOpen(); } catch { return false; } };
@@ -75,7 +80,7 @@ const noLayersSentence = (moment, arrangements) => {
  * row; open it draws the playlist in time. While engaged (playing, scrubbed or
  * a Moment selected) the canvas shows the timeline's picture at the playhead.
  */
-export function TimelineBar({ state }) {
+export function TimelineBar({ state, onOpenChange = null }) {
   const store = useTimelineStore();
   const { timeline, arrangements, timing } = store;
   const { projectLifecycle, strips, compiledWiring } = useProject();
@@ -108,6 +113,7 @@ export function TimelineBar({ state }) {
   const [loopOne, setLoopOne] = useState(false);
   const [making, setMaking] = useState(false);
   const varySeed = useRef(0);
+  const pinchRef = useRef(0); // how far apart two fingers were at the last touch
 
   // #screen=layout&time=open opens it tall.
   // The Play entry asks again with `lw:timeline-open` when the route already names it.
@@ -125,6 +131,7 @@ export function TimelineBar({ state }) {
     return () => names.forEach(name => window.removeEventListener(name, name === 'lw:timeline-open' ? openTall : onRoute));
   }, []);
   useEffect(() => { remember(OPEN_KEY, open ? '1' : '0'); }, [open]);
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
   // One grid at a time: opening the Timeline folds the Comps sheet, and the sheet folds the Timeline.
   const sheetOpen = useCompsGridOpen();
   useEffect(() => { if (open) setCompsGridOpen(false); }, [open]);
@@ -138,6 +145,8 @@ export function TimelineBar({ state }) {
     return () => watch.disconnect();
   }, []);
   const narrow = width > 0 && width < NARROW_PX;
+  const touch = useMediaMatch(TOUCH_QUERY);
+  const compact = touch && width < TOUCH_BAR_PX;
 
   // --- the selected Moment, the clock, the zoom -----------------------------
   const selected = moments.find(moment => moment.id === selectedId) || null;
@@ -225,6 +234,9 @@ export function TimelineBar({ state }) {
     const index = moments.findIndex(moment => ms >= moment.startMs && ms < moment.startMs + moment.lengthMs);
     if (index >= 0 && moments[index].id !== selectedId) { setSelectedId(moments[index].id); setSelectedChangeId(null); }
   };
+
+  const toggleLoop = () => { if (!loopOne && !selected && hasMoments) setSelectedId(moments[0].id); setLoopOne(value => !value); };
+  const nextFade = () => store.setFadeMs(nextTakeFadeMs(timing.fadeMs));
 
   // A comp chosen by hand takes the canvas back from the Timeline (timelineEngagement.js).
   const releaseRef = useRef(null);
@@ -397,17 +409,34 @@ export function TimelineBar({ state }) {
   useEffect(() => {
     const node = bodyRef.current;
     if (!open || !node) return undefined;
+    const zoomTo = (clientX, factor, whole) => {
+      const box = node.getBoundingClientRect();
+      const next = zoomAround({ pxPerSecond, scrollLeft: node.scrollLeft, anchorX: clientX - box.left - GUTTER_PX, factor });
+      const step = Math.max(0, Math.min(100, ((next.pxPerSecond / fit) - 1) / 31 * 100));
+      setZoomStep(whole ? Math.round(step) : step);
+      requestAnimationFrame(() => { node.scrollLeft = next.scrollLeft; });
+    };
     const wheel = event => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      const box = node.getBoundingClientRect();
-      const next = zoomAround({ pxPerSecond, scrollLeft: node.scrollLeft, anchorX: event.clientX - box.left - GUTTER_PX, factor: event.deltaY < 0 ? 1.15 : 1 / 1.15 });
-      const step = Math.max(0, Math.min(100, Math.round(((next.pxPerSecond / fit) - 1) / 31 * 100)));
-      setZoomStep(step);
-      requestAnimationFrame(() => { node.scrollLeft = next.scrollLeft; });
+      zoomTo(event.clientX, event.deltaY < 0 ? 1.15 : 1 / 1.15, true);
+    };
+    // Two fingers spread the time out; one finger scrolls it.
+    const pinch = event => {
+      if (event.touches.length !== 2) { pinchRef.current = 0; return; }
+      event.preventDefault();
+      const [a, b] = event.touches;
+      const distance = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
+      if (pinchRef.current && event.type === 'touchmove') zoomTo((a.clientX + b.clientX) / 2, distance / pinchRef.current, false);
+      pinchRef.current = distance;
     };
     node.addEventListener('wheel', wheel, { passive: false });
-    return () => node.removeEventListener('wheel', wheel);
+    const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'];
+    touches.forEach(name => node.addEventListener(name, pinch, { passive: false }));
+    return () => {
+      node.removeEventListener('wheel', wheel);
+      touches.forEach(name => node.removeEventListener(name, pinch));
+    };
   }, [open, pxPerSecond, fit]);
 
   // --- the card ---------------------------------------------------------------
@@ -452,7 +481,7 @@ export function TimelineBar({ state }) {
 
   const bodyHeightVar = open ? { '--tl-h': `${height ?? fitMax}px` } : undefined;
   return (
-    <section ref={rootRef} className={`tl${open ? ' is-open' : ''}${narrow ? ' is-narrow' : ''}`} style={bodyHeightVar} data-testid="timeline"
+    <section ref={rootRef} className={`tl${open ? ' is-open' : ''}${narrow ? ' is-narrow' : ''}${compact ? ' is-compact' : ''}`} style={bodyHeightVar} data-testid="timeline"
              data-sized={open && height != null ? 'true' : undefined} data-open={open ? 'true' : 'false'} data-engaged={engaged ? 'true' : 'false'} data-recording={recording ? 'true' : undefined} aria-label="Timeline"
              data-timeline-drop={open ? undefined : 'bar'}>
       <div className="tl-resize" role="separator" aria-orientation="horizontal" aria-label="Resize the Timeline" tabIndex={0}
@@ -464,16 +493,17 @@ export function TimelineBar({ state }) {
         onPrev={() => { const t = previousMomentTime(moments, shownMs); scrub(t); }}
         onNext={() => scrub(nextMomentTime(moments, shownMs))}
         displayMs={shownMs} totalMs={timeline.lengthMs}
-        loopOne={loopOne} onLoop={() => { if (!loopOne && !selected && hasMoments) setSelectedId(moments[0].id); setLoopOne(value => !value); }}
+        loopOne={loopOne} onLoop={toggleLoop}
         end={end} onEnd={() => store.setEnd(nextEnd(end))}
         onAdd={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'add', x: box.left, y: box.bottom }); }}
         zoom={zoomStep} onZoom={setZoomStep}
         moments={moments} arrangements={arrangements} cardLabel={cardLabel} cardWaits={cardSentences.length} hasMoments={hasMoments}
         onCardMenu={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'card', x: box.left - 120, y: box.bottom }); }}
-        onMake={() => setMaking(value => !value)} makeOpen={making}
+        onMake={() => setMaking(value => !value)} makeOpen={making} compact={compact} moreOpen={menu?.kind === 'more'}
+        onMore={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'more', x: box.right - 200, y: box.bottom }); }}
         onOpen={() => setOpen(true)} nowId={nowMoment?.id || null}
         perform={{
-          phase: perform.phase, onRecord, fadeMs: timing.fadeMs, onFade: () => store.setFadeMs(nextTakeFadeMs(timing.fadeMs)),
+          phase: perform.phase, onRecord, fadeMs: timing.fadeMs, onFade: nextFade,
           countLabel: takeCountLabel(recording && perform.counts ? perform.counts : takeCounts(store.playlist)), full: Boolean(perform.sentence),
           canTidy: Boolean(perform.last?.takeIds?.length), onTidy: tidyLastTake, canUndo: perform.undo.length > 0, onUndo: undoTake,
         }}/>
@@ -528,6 +558,14 @@ export function TimelineBar({ state }) {
           )}
         </div>
       )}
+      {menu?.kind === 'more' && (
+        <TimelineMoreMenu at={menu} onClose={() => setMenu(open => (open?.kind === 'more' ? null : open))}
+                          loopOne={loopOne} onLoop={toggleLoop} end={end} onEnd={store.setEnd} hasMoments={hasMoments} recording={recording}
+                          engaged={engaged && hasMoments} onLeave={disengage} cardWaits={cardSentences.length}
+                          onCue={() => setMenu({ ...menu, kind: 'cue' })} onCard={() => setMenu({ ...menu, kind: 'card' })} onMake={() => setMaking(true)}
+                          perform={{ fadeMs: timing.fadeMs, onFade: nextFade, canTidy: Boolean(perform.last?.takeIds?.length), onTidy: tidyLastTake, canUndo: perform.undo.length > 0, onUndo: undoTake }}/>
+      )}
+      {menu?.kind === 'cue' && <SectionCueMenu at={menu} onClose={() => setMenu(null)}/>}
       {menu?.kind === 'add' && <AddMenu at={menu} library={store.library} onAdd={source => { store.addMoment(source, null); }} onClose={() => setMenu(null)}/>}
       {menu?.kind === 'moment' && menuMoment && (
         <MomentMenu at={menu} name={momentName(menuMoment, arrangements)} fadeKind={menuMoment.fadeKind} fadeDir={menuMoment.fadeDir}
