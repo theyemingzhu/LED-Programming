@@ -14,6 +14,7 @@ import { CAMERAS } from '../../../lib/film/filmShots.js';
 import {
   LENGTHS, SHAPES, TITLE_MAX, WALLS, WOODS, filmBytes, filmShape, filmSize, readFilm, writeFilm,
 } from '../../../lib/film/filmPlan.js';
+import { useWindowKeys } from './useWindowKeys.js';
 import { useFilmPlayer } from './useFilmPlayer.js';
 import './film.css';
 
@@ -208,26 +209,7 @@ export default function FilmStudio({ state, stack, onClose, onOpenBuild = null }
 
   // --- the window -----------------------------------------------------------------------
   const rootRef = useRef(null);
-  const closeRef = useRef(null);
-  closeRef.current = () => { if (saving) stopRef.current?.abort(); else onClose(); };
-  useEffect(() => {
-    const root = rootRef.current;
-    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    root.focus();
-    // Keys pressed here never reach the canvas behind, where Delete removes strips.
-    const onKey = event => {
-      event.stopPropagation();
-      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); return; }
-      if (event.key !== 'Tab') return;
-      const stops = [...root.querySelectorAll('button:not(:disabled), input:not(:disabled)')].filter(node => node.offsetParent !== null);
-      const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
-      if (document.activeElement !== edge && !(event.shiftKey && document.activeElement === root)) return;
-      event.preventDefault();
-      (event.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
-    };
-    root.addEventListener('keydown', onKey);
-    return () => { root.removeEventListener('keydown', onKey); if (back?.isConnected) back.focus(); };
-  }, []);
+  const close = useWindowKeys(rootRef, () => { if (saving) stopRef.current?.abort(); else onClose(); });
 
   const ready = player.status === 'ready' && piece;
   const tooLarge = film.sharp && Math.max(size.width, size.height) > player.largest();
@@ -239,7 +221,7 @@ export default function FilmStudio({ state, stack, onClose, onOpenBuild = null }
       <header className="flm-head">
         <h2 id="flm-title">Make a film</h2>
         {named && <span className="flm-name">{named}</span>}
-        <button type="button" className="btn" data-testid="film-close" onClick={() => closeRef.current()}>Close</button>
+        <button type="button" className="btn" data-testid="film-close" onClick={close}>Close</button>
       </header>
 
       <div className="flm-main">
