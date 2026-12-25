@@ -43,6 +43,20 @@
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-pl:not(.on) { opacity: 0; }
 .pm.pm-workspace.pm-studio .pm-cards .pmcard-wrap:hover .pmcard-pl, .pm.pm-workspace.pm-studio .pm-cards .pmcard-pl:focus-visible { opacity: 1; }
 
+/* A tile that shows the piece: the picture is most of it, and the light is not greyed. */
+.pm.pm-workspace.pm-studio .pm-cards .pmcard:has([data-led-mode="shape"]) { height: var(--pl-tile-shape-h); }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-led[data-led-mode="shape"] { height: var(--pl-tile-shape-led-h); }
+.pm.pm-workspace.pm-studio .pm-cards > .pm-cards-group { grid-column: 1 / -1; margin: 0; padding: var(--space-3) 0 var(--space-1); font: 600 var(--text-control)/1.2 var(--font-ui); color: var(--text-hi); }
+.pm.pm-workspace.pm-studio .pm-cards > .pm-cards-group:first-child { padding-top: 0; }
+
+/* ── Under the piece: what is playing ───────────────────────────────────── */
+.pl-caption { display: flex; align-items: center; gap: var(--space-1); flex: none; min-width: 0; padding: var(--space-1) var(--space-2); }
+.pl-caption-words { flex: 1 1 0; min-width: 0; margin-right: var(--space-2); }
+.pl-caption h2 { margin: 0; font: 600 var(--text-title)/1.25 var(--font-ui); color: var(--text-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-caption p { margin: 0; font: 400 var(--text-control)/1.35 var(--font-ui); color: var(--text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-caption [data-testid="pattern-stage-lights"] svg { fill: currentColor; stroke: none; }
+.pl-caption .is-next svg { transform: scaleX(-1); }
+
 /* ── The page bar's target chip ─────────────────────────────────────────── */
 .pl-target { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .pl-target-comp { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--pl-field-h); padding: 0 var(--space-2); border: var(--comp-amber-line) solid var(--live); border-radius: var(--r-md); background: var(--bg-canvas); min-width: 0; }
@@ -117,4 +131,9 @@
   .pm.pm-workspace.pm-studio[data-layers] .pm-library-col { border-right: 0; padding-right: 0; }
   .pm.pm-workspace.pm-studio[data-layers] .pm-aside { border-left: 0; }
   .pm.pm-workspace.pm-studio .pm-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* The list has to stay on the first screen, so the caption sits in the picture's empty corners. */
+  .pl-caption { position: relative; z-index: 1; margin-top: calc(-1 * (var(--lw-tap) + 2 * var(--space-1))); pointer-events: none; }
+  .pl-caption button { pointer-events: auto; }
+  .pl-caption h2 { max-width: 28vw; color: var(--on-plate); font-size: var(--text-control); white-space: normal; }
+  .pl-caption p { display: none; }
 }
