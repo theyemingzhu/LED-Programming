@@ -552,3 +552,179 @@
   .plab-screen .plab-scroll > .plab-verdict p { overflow: hidden; font-size: var(--text-caption); white-space: nowrap; text-overflow: ellipsis; }
   .plab-screen .plab-scroll > .plab-verdict .plab-verdict-tag { padding: var(--hair) var(--stack-space); border-radius: 999px; }
 }
+
+/* ── Phone: the same workbench, stacked ────────────────────────────────────
+   One row of named steps, the lights, one view row, and a sheet whose first
+   row is its grabber. Every control keeps the 44 px finger size. */
+@media (max-width: 640px) {
+  /* Without its own heading row the sheet needs less height at rest, and
+     the lights get what it gives up. */
+  .app .plab-screen,
+  .plab-screen {
+    --plab-sheet-peek: min(30dvh, calc(var(--lw-tap, 44px) * 5.5));
+  }
+
+  /* Steps are named tabs, as on the laptop, with the current one underlined. */
+  .plab-screen .plab-toolbar {
+    height: var(--lw-tap, 44px);
+    padding-right: 0;
+    min-height: 0;
+    gap: var(--space-1);
+    padding: 0 var(--space-2) 0 0;
+  }
+  .plab-screen .plab-toolbar-identity { order: -2; margin-left: var(--space-2); }
+  .plab-screen .plab-toolbar .plab-workflow {
+    order: -1;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0;
+    margin: 0;
+  }
+  .plab-screen .plab-workflow-step {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    height: var(--lw-tap, 44px);
+    padding-inline: var(--space-1);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-mid);
+  }
+  .plab-screen .plab-workflow-step > svg { display: none; }
+  .plab-screen .plab-workflow-step .plab-workflow-label,
+  .plab-screen .plab-workflow-step:last-child .plab-workflow-label {
+    display: inline;
+    max-width: none;
+    overflow: visible;
+    font-size: var(--text-caption);
+    white-space: nowrap;
+  }
+  .plab-screen .plab-workflow-step[aria-current="step"] {
+    color: var(--text-hi);
+    box-shadow: inset 0 calc(var(--hair) * -2) 0 var(--accent);
+  }
+  .plab-screen .plab-workflow-step[aria-current="step"] .plab-workflow-label { font-weight: 600; }
+  .plab-screen .plab-build-scene {
+    min-height: 0;
+    height: var(--lw-tap, 44px);
+    margin-left: 0;
+    border-color: transparent;
+    border-left-color: var(--border-soft);
+    border-radius: 0;
+    padding: 0 var(--space-2);
+    font-size: var(--text-caption);
+    white-space: nowrap;
+  }
+
+  /* View row: area, Piece or Strip, then the live switches on one line. */
+  .plab-screen .plab-view-controls { gap: var(--space-1); padding: var(--space-1) var(--space-2); }
+
+  /* The sheet's first row is its grabber; Close sits in that row. */
+  .plab-screen .plab-control-heading {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    right: var(--space-1);
+    min-height: 0;
+    height: var(--lw-tap, 44px);
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  /* The sheet is already named "Pattern Lab controls" for screen readers. */
+  .plab-screen .plab-control-heading > span { display: none; }
+  .plab-screen .plab-control-heading .plab-drawer-close {
+    border-color: transparent;
+    background: none;
+    color: var(--text-mid);
+    font-size: var(--text-caption);
+  }
+
+  /* Color journey: a slimmer ribbon, so pace and character show sooner. */
+  .plab-screen .plab-color-ribbon { height: var(--lw-tap, 44px); min-height: 0; border-radius: var(--r-sm); }
+
+  /* Actions: one row at every sheet height, Add to Looks always in reach. */
+  .plab-screen .plab-sheet-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+    padding: var(--space-1) var(--space-3) calc(var(--space-1) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border-soft);
+    background: var(--plab-panel, var(--bg-panel));
+  }
+  .plab-screen .plab-sheet-footer > .plab-save-status,
+  .plab-screen .plab-sheet-footer > .plab-undo-bar { flex: 1 1 100%; min-width: 0; max-width: 100%; margin: 0; }
+  .plab-screen .plab-sheet-footer > .plab-undo-bar > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plab-screen[data-sheet-detent] .plab-sheet-footer .plab-use-in-project-promoted,
+  .plab-screen[data-sheet-detent] .plab-sheet-footer .plab-actions {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+    min-width: 0;
+    min-height: var(--lw-tap, 44px);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .plab-screen[data-sheet-detent] .plab-sheet-footer .plab-actions { flex: 1 1 auto; }
+  .plab-screen[data-sheet-detent] .plab-sheet-footer .btn {
+    flex: 0 0 auto;
+    min-height: var(--lw-tap, 44px);
+    padding-inline: var(--space-3);
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .plab-screen[data-sheet-detent] .plab-sheet-footer .plab-action-file { display: inline-flex; }
+  /* "What happens?" and "Recipe files" keep their names for screen readers;
+     on the row they are a ? and a ⋯, each a full finger wide. */
+  .plab-screen .plab-footer-help > summary,
+  .plab-screen .plab-recipe-files > summary {
+    flex: 0 0 auto;
+    width: var(--lw-tap, 44px);
+    min-width: var(--lw-tap, 44px);
+    height: var(--lw-tap, 44px);
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    font-size: 0;
+    list-style: none;
+  }
+  .plab-screen .plab-footer-help > summary::-webkit-details-marker,
+  .plab-screen .plab-recipe-files > summary::-webkit-details-marker { display: none; }
+  .plab-screen .plab-footer-help > summary::before,
+  .plab-screen .plab-recipe-files > summary::before {
+    width: calc(var(--space-1) * 7);
+    height: calc(var(--space-1) * 7);
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-soft);
+    border-radius: 50%;
+    color: var(--text-mid);
+    font-size: var(--text-small);
+    font-weight: 600;
+  }
+  .plab-screen .plab-footer-help > summary::before { content: "?"; }
+  .plab-screen .plab-recipe-files > summary::before { content: "⋯"; }
+  /* Their pop-ups span the sheet, so neither can hang off the screen edge. */
+  .plab-screen .plab-sheet-footer { position: relative; }
+  .plab-screen .plab-footer-help,
+  .plab-screen .plab-recipe-files { position: static; }
+  .plab-screen .plab-footer-help > p,
+  .plab-screen .plab-recipe-files > div {
+    right: var(--space-3);
+    left: var(--space-3);
+    width: auto;
+  }
+  .plab-screen .plab-actions > .plab-recipe-files { margin-left: auto; }
+}
