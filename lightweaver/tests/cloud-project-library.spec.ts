@@ -1757,7 +1757,7 @@ test('customer saves and restores their assigned draft without access to shared-
   await expect(page.getByText('Other sculpture', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Editing your draft')).toBeVisible();
   const libraryPanel = page.getByTestId('project-library-panel');
-  for (const name of ['Create online project', 'Rename', 'Duplicate', 'Export', 'Archive', 'Import project', 'Download master backup', 'Restore master backup', 'Review drafts']) {
+  for (const name of ['Create online project', 'Rename', 'Duplicate', 'Export', 'Archive', 'Import project', 'Download full backup', 'Restore from a backup', 'Review drafts']) {
     await expect(libraryPanel.getByRole('button', { name, exact: true })).toHaveCount(0);
   }
   expect(fixture.assetRequestCount).toBe(0);
@@ -2722,7 +2722,7 @@ test('never offers worker delete and requires an owner to type an archived proje
   await worker.install(page);
   await openLibrary(page);
   await page.getByRole('button', { name: 'Archived', exact: true }).click();
-  expect(await projectActionsOf(page.getByTestId('cloud-project-row'))).not.toContain('Delete permanently');
+  expect(await projectActionsOf(page.getByTestId('cloud-project-row'))).not.toContain('Delete');
   const workerDeleteStatus = await page.evaluate(async id => fetch(`/api/library/projects/${id}`, { method: 'DELETE' }).then(response => response.status), workerArchive.id);
   expect(workerDeleteStatus).toBe(403);
 
@@ -2733,12 +2733,12 @@ test('never offers worker delete and requires an owner to type an archived proje
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openLibrary(page);
   await page.getByRole('button', { name: 'Archived', exact: true }).click();
-  await chooseProjectAction(page, 'Delete permanently');
-  const dialog = page.getByRole('dialog', { name: 'Delete Owner archive permanently?' });
+  await chooseProjectAction(page, 'Delete');
+  const dialog = page.getByRole('dialog', { name: 'Delete Owner archive?' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
   await dialog.getByLabel('Type project title to confirm').fill('Owner archive');
-  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByText('Owner archive', { exact: true })).toHaveCount(0);
 });
 
@@ -2775,14 +2775,14 @@ test('history and delete dialogs trap focus, close on Escape, isolate the backgr
   const deleteRow = page.getByTestId('cloud-project-row').filter({ hasText: 'Delete focus' });
   const deleteTrigger = deleteRow.getByRole('button', { name: /^More for / });
   await studioRoot.evaluate(element => element.setAttribute('aria-hidden', 'false'));
-  await chooseProjectAction(deleteRow, 'Delete permanently');
-  const deleteDialog = page.getByRole('dialog', { name: 'Delete Delete focus permanently?' });
+  await chooseProjectAction(deleteRow, 'Delete');
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete Delete focus?' });
   await expect(deleteDialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await expect(page.locator('body > [data-cloud-library-dialog-root]')).toHaveCount(1);
   await expect(studioRoot).toHaveAttribute('aria-hidden', 'true');
   expect(await studioRoot.evaluate(element => element.inert)).toBe(true);
   await deleteDialog.getByLabel('Type project title to confirm').fill('Delete focus');
-  await deleteDialog.getByRole('button', { name: 'Delete permanently' }).focus();
+  await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(deleteDialog.getByLabel('Type project title to confirm')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -2903,7 +2903,7 @@ test('claims browser projects and supports individual and master import/export',
 
   const masterDownload = page.waitForEvent('download');
   await page.getByTestId('cloud-library-backups').locator('summary').click();
-  await page.getByRole('button', { name: 'Download master backup' }).click();
+  await page.getByRole('button', { name: 'Download full backup' }).click();
   expect((await masterDownload).suggestedFilename()).toMatch(/^\d{4}-\d{2}-\d{2}-lightweaver-master\.lw-library\.json$/);
 
   const restorePath = path.join(temp, 'restore.lw-library.json');
@@ -2946,9 +2946,9 @@ test('claims browser projects and supports individual and master import/export',
   await expect(page.getByText('Project files must be 2 MB or smaller.')).toBeVisible();
 
   const oversizedBackupPath = path.join(temp, 'oversized.lw-library.json');
-  fs.writeFileSync(oversizedBackupPath, Buffer.alloc(8 * 1024 * 1024 + 1, 0x20));
+  fs.writeFileSync(oversizedBackupPath, fs.readFileSync(restorePath, 'utf8').padEnd(8 * 1024 * 1024 + 1));
   await page.setInputFiles('[data-testid="cloud-master-restore"]', oversizedBackupPath);
-  await expect(page.getByText('Master backups must be 8 MB or smaller.')).toBeVisible();
+  await expect(page.getByText('This older backup is over 8 MB, which is too large to restore.')).toBeVisible();
 });
 
 test('reports a master restore failure when refreshed assets cannot be read and preserves valid local assets', async ({ page }) => {
