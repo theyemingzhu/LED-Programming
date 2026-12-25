@@ -19,10 +19,12 @@
 .handoff-signed-in { margin: 0; font-size: 3mm; }
 .handoff-support { margin: auto 0 0; padding-top: 1.5mm; font-weight: 600; }
 
-@page { size: 105mm 148mm; margin: 0; }
+/* Named, so the small card does not set the paper of the other sheets that print from here. */
+@page handoff { size: 105mm 148mm; margin: 0; }
 @media print {
-  body > *:not(.handoff-overlay) { display: none !important; }
+  /* Only while the card is open: other sheets print from here too. */
+  body:has(> .handoff-overlay) > :not(.handoff-overlay) { display: none !important; }
   .handoff-overlay { position: static; overflow: visible; background: white; }
   .handoff-bar { display: none; }
-  .handoff-page { margin: 0; break-after: page; page-break-after: always; box-shadow: none; }
+  .handoff-page { page: handoff; margin: 0; break-after: page; page-break-after: always; box-shadow: none; }
 }

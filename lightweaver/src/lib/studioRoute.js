@@ -238,6 +238,8 @@ export function canonicalStudioHash(hash, view) {
   else if (view !== 'layout' || params.get('time') !== 'open') params.delete('time');
   // `film=open` is the Layout screen's film window (File, Make a film).
   if (view !== 'layout' || params.get('film') !== 'open') params.delete('film');
+  // `bench=repair` and `bench=power` are the Layout screen's workshop windows (File menu).
+  if (view !== 'layout' || !['repair', 'power'].includes(params.get('bench'))) params.delete('bench');
   // The Card Home update door is a view selection for one visit to Install.
   // Once the owner leaves that section, an ordinary install must resume its
   // saved commissioning stage rather than inherit the earlier update click.

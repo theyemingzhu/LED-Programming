@@ -350,3 +350,10 @@ test('the film window is part of the Layout address and of no other screen', () 
   assert.equal(canonicalStudioHash('#screen=layout&film=yes', 'layout'), '#screen=layout');
   assert.equal(canonicalStudioHash('#screen=pattern&film=open', 'pattern'), '#screen=pattern');
 });
+
+test('the two workshop windows are part of the Layout address and of no other screen', () => {
+  assert.equal(canonicalStudioHash('#screen=layout&bench=repair', 'layout'), '#screen=layout&bench=repair');
+  assert.equal(canonicalStudioHash('#screen=layout&bench=power', 'layout'), '#screen=layout&bench=power');
+  assert.equal(canonicalStudioHash('#screen=layout&bench=other', 'layout'), '#screen=layout');
+  assert.equal(canonicalStudioHash('#screen=pattern&bench=power', 'pattern'), '#screen=pattern');
+});

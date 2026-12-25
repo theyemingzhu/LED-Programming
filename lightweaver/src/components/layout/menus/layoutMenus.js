@@ -64,6 +64,7 @@ export function layoutMenus(c) {
       { sep: true },
       { id: 'file-install', label: 'Save to card…', disabled: !c.canInstall, run: c.install },
       ...(c.makeFilm ? [{ id: 'file-film', label: 'Make a film…', disabled: !c.canFilm, run: c.makeFilm }] : []),
+      ...(c.findFault ? [{ sep: true }, { id: 'file-find-fault', label: 'Find a dead light…', run: c.findFault }, { id: 'file-power-sheet', label: 'Power sheet…', run: c.powerSheet }] : []),
       { id: 'file-info', label: 'Installation info', attention: c.infoAttention, disabled: !c.canInfo, run: c.info },
       { sep: true },
       { id: 'file-preferences', label: 'Preferences…', run: c.openPreferences },
