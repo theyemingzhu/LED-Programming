@@ -1,3 +1,7 @@
+// Every light of every frame goes through this file, so it is compiled for speed;
+// the rest of the firmware keeps the framework's default, which is for size.
+#pragma GCC optimize("O2")
+
 #include "LightweaverPatterns.h"
 #include "LightweaverColorJourney.h"
 #include "LightweaverPatternBank.h"

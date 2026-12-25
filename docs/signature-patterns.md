@@ -5,9 +5,18 @@ honeycomb, slow fireworks, growth rings, a rose window. In Studio they are the
 **Signature** group on Patterns and the first section of the Swatches panel.
 
 Status: Studio plays them since build 3481. The card plays them itself from card
-software 1.9.0. A test build ran nine of them on the bench card (41 lights, no
-position table) at its normal 28 frames a second, 37 to 61 microseconds a light,
-so a piece of more than about 600 lights may slow down. That is an estimate.
+software 1.9.0. Speed, measured on
+the bench card on 2026-12-25 with four of the heavier looks (the card's own limit
+is 30 pictures a second; the extra lights were set, not wired):
+
+| Lights | 1.9.0 | 1.9.1 |
+| --- | --- | --- |
+| 600 on one line | 22 to 25 | 27 to 29 |
+| 1,000 on one line (the wire is the limit) | 14 to 16 | 19 to 20 |
+| 1,000 over four lines | 18 to 22 | 26 to 29 |
+
+`pio run -e pattern-speed` builds the tool that times every pattern on a card
+(`firmware/lightweaver-controller/bench/pattern_speed.cpp`).
 
 ## What is new against banks 2 and 3
 
