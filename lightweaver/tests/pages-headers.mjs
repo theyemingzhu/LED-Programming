@@ -34,6 +34,10 @@ for (const directive of ['script-src', 'connect-src']) {
   assert.ok(!sources.includes("'unsafe-inline'"), `${directive} must not allow inline code`);
 }
 
+// A video or a song the owner drops into Studio plays from a blob: address. Without
+// media-src the browser falls back to default-src and refuses it on the live site only.
+assert.deepEqual(cspDirective('media-src'), ["'self'", 'blob:'], 'dropped videos and songs must be allowed to play');
+
 // index.html's classic inline script (the open-from-file fallback) ships
 // byte-for-byte through Vite, so it is allowed by its exact hash. Editing that
 // script changes the hash: update public/_headers with the value printed here.
