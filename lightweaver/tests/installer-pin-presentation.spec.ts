@@ -41,7 +41,7 @@ async function openScan(page: Page, {
   await page.goto('/#screen=card&section=setup');
   await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
   if (installed) {
-    await expect(page.getByTestId('card-installed-home')).toBeVisible();
+    await expect(page.getByTestId('card-playback-home')).toBeVisible();
     await page.evaluate(pin => {
       window.location.hash = pin === null ? 'screen=discovery' : `screen=discovery&installer=1&pin=${pin}`;
     }, preferredPin);

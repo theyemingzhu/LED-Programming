@@ -47,3 +47,24 @@ test('Advanced removes one reflection point or all of them, with undo', async ({
   await expect(page.getByTestId('sadv-reflection').locator('.sadv-part')).toHaveCount(4);
   await expect.poll(() => points(page)).toEqual(original);
 });
+
+// The number boxes used to push the row past the window, so the last controls could not be reached.
+for (const width of [1280, 1440]) {
+  test(`every Advanced strip control stays inside a ${width} px window`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route(/^http:\/\/(lightweaver\.local|192\.168\.4\.1)(:\d+)?\//, route => route.fulfill({ status: 503, body: '{}' }));
+    await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+    await page.getByTestId('mode-arrange').click();
+    await page.locator('.lyr-scroll [data-testid^="layer-strip-"]').first().click();
+    const fold = page.getByTestId('strip-advanced-fold');
+    if (await fold.getAttribute('aria-expanded') !== 'true') await fold.click();
+    await expect(page.locator('.sadv-controls').first()).toBeVisible();
+    const outside = await page.locator('.sadv-controls').locator('button, input, select').evaluateAll(controls => controls
+      .map(control => ({ label: control.getAttribute('aria-label') || control.textContent, right: control.getBoundingClientRect().right }))
+      .filter(control => control.right > window.innerWidth));
+    expect(outside).toEqual([]);
+  });
+}

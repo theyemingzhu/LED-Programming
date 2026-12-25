@@ -90,7 +90,7 @@ for (const [viewport, size] of Object.entries({ desktop: { width: 1280, height: 
       test(`${path} Stop restores a named look with different zone pattern IDs`, async ({ page }, info) => {
         const preview = await openPreview(page, path);
         await preview.stop();
-        await expect(preview.note).toContainText(path === 'Pattern Lab' ? 'Previous card look restored' : "The card's own look is back.");
+        await expect(preview.note).toContainText("The card's own look is back.");
         await attachEvidence(page, info, preview);
         expect(await preview.status()).toMatchObject({
           currentLookId: namedLook, streaming: false, lwOutput: { sourceClass: 'local' },
@@ -115,7 +115,7 @@ test('Layout Stop preserves the bench-shaped unsynced Fire look at its live 0.91
 test('Pattern Lab native Stop reselects Fire and puts all five live brightness values back', async ({ page }, info) => {
   const preview = await openPreview(page, 'Pattern Lab', 'bench', true);
   await preview.stop();
-  await expect(preview.note).toContainText('Previous card look restored');
+  await expect(preview.note).toContainText("The card's own look is back.");
   await attachEvidence(page, info, preview);
   expect(preview.commands()).toContainEqual({ syncZones: false, patternId: 'fire' });
   expect(preview.commands()).toEqual(expect.arrayContaining(benchZones.map(zone =>
@@ -131,7 +131,7 @@ test('Pattern Lab switching native to streamed restores the look from before Liv
   await closeControls(page);
   await expect.poll(() => preview.card.frames.length).toBeGreaterThan(0);
   await preview.stop();
-  await expect(preview.note).toContainText('Previous card look restored');
+  await expect(preview.note).toContainText("The card's own look is back.");
   await attachEvidence(page, info, preview);
   expect(preview.commands()).toContainEqual({ patternId: 'fire', syncZones: false });
   expect(preview.commands().at(-1)).toEqual({ cancelStream: true });
@@ -142,7 +142,7 @@ test('Pattern Lab switching native to streamed restores the look from before Liv
 test('Pattern Lab native Stop replays genuine mixed playback by zone', async ({ page }, info) => {
   const preview = await openPreview(page, 'Pattern Lab', 'mixed', true);
   await preview.stop();
-  await expect(preview.note).toContainText('Previous card look restored');
+  await expect(preview.note).toContainText("The card's own look is back.");
   await attachEvidence(page, info, preview);
   expect(preview.commands()).toEqual(zones.map(zone =>
     expect.objectContaining({ zone: zone.id, patternId: zone.patternId, syncZones: false })));
@@ -164,7 +164,8 @@ test('Pattern Lab Stop leaves a newer manual card selection in place', async ({ 
   const preview = await openPreview(page, 'Pattern Lab', 'bench');
   await preview.card.handleBridge('control', { patternId: 'aurora', cancelStream: true });
   await preview.stop();
-  await expect(preview.note).toContainText('newer playback was left in place');
+  // The card plays the look that was picked on it. Studio only lets go.
+  await expect(preview.note).toContainText("The card's own look is back.");
   await attachEvidence(page, info, preview);
   const [manual, ...studio] = preview.commands();
   expect(manual).toEqual({ patternId: 'aurora', cancelStream: true });

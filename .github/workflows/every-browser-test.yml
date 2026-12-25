@@ -56,7 +56,8 @@ jobs:
         working-directory: lightweaver
       - name: Run this share of every browser spec
         working-directory: lightweaver
-        run: npx playwright test --project=chromium --workers=2 --retries=1 --fully-parallel --shard ${{ matrix.shard }}/12 --reporter=line
+        # windowless-* need the built site and have their own config (npm run test:windowless:browser).
+        run: ls tests/*.spec.ts tests/*/*.spec.ts | grep -v '/windowless-' | xargs npx playwright test --project=chromium --workers=2 --retries=1 --fully-parallel --shard ${{ matrix.shard }}/12 --reporter=line
       - name: Upload what the failed screens looked like
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

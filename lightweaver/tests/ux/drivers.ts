@@ -156,7 +156,7 @@ export async function driveChangeCount(page: Page, j: Journey, card: { state: { 
   await expect(page.getByTestId('play-patterns')).toBeVisible({ timeout: 20_000 });
   await j.land('Card Home, connected');
   await j.press(page.getByRole('button', { name: 'Card settings', exact: true }), 'Card settings');
-  await expect(page.getByTestId('card-installed-home')).toBeVisible();
+  await expect(page.getByTestId('card-playback-home')).toBeVisible();
   const row = page.getByTestId('fact-lights');
   const stepper = row.getByTestId('fact-lights-stepper');
   if (await shown(stepper)) {
@@ -221,7 +221,7 @@ export async function driveRename(page: Page, j: Journey, card: { state: { proje
   await expect(page.getByTestId('play-patterns')).toBeVisible({ timeout: 20_000 });
   await j.land('Card Home, connected');
   await j.press(page.getByRole('button', { name: 'Card settings', exact: true }), 'Card settings');
-  await expect(page.getByTestId('card-installed-home')).toBeVisible();
+  await expect(page.getByTestId('card-playback-home')).toBeVisible();
   const edit = page.getByTestId('setup-project-name-edit');
   if (!(await shown(edit))) await j.press(page.getByRole('button', { name: 'Review checks', exact: true }), 'Review checks');
   await j.press(edit, 'Tap the project name');

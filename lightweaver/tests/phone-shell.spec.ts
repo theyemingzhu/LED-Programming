@@ -21,7 +21,7 @@ const rect = (page: Page, selector: string) => page.locator(selector).first().ev
 
 async function openInstalled(page: Page) {
   await bootSetUp(page);
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 20_000 });
 }
 
 /** Every visible control whose centre is under a notice. */

@@ -55,7 +55,7 @@ test.describe(`${W}px`, () => {
   test('card home, patterns, playlist, layout', async ({ page }) => {
     test.setTimeout(120_000);
     await bootSetUp(page);
-    await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 20_000 });
     await measure(page, 'card-home');
     for (const s of ['pattern', 'playlist', 'layout']) {
       await page.evaluate(h => { location.hash = h; }, `#screen=${s}`);
