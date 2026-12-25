@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { clearStageLight } from '../../lib/stageLight.js';
 import './stage.css';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { activeGrouping } from '../../lib/groupings.js';
@@ -11,6 +12,8 @@ import { exitPaintLive, getPaintLive, startPaintRecording, usePaintLive } from '
 import { StageTopBar } from './StageTopBar.jsx';
 import { StageTools } from './StageTools.jsx';
 import { StagePads } from './StagePads.jsx';
+import { StageSong } from './StageSong.jsx';
+import { closeSong, pickSongLook } from './songStore.js';
 import { stagePanels } from './StageSourcePanels.js';
 
 // Stage: Layout seen as an instrument, for playing a lit piece live. The canvas
@@ -27,6 +30,8 @@ export function Stage({ state, liveFrameRef, onEnter, onDone }) {
   const grouping = activeGrouping(groupings);
   const [sources, dispatch] = useReducer(reduceStageSources, undefined, initialStageSources);
   const keepTake = useKeepPaintTake(shown);
+  const musicMeter = useRef(null);
+  const meters = useMemo(() => ({ music: musicMeter }), []);
 
   const live = useRef({});
   live.current = { onEnter, onDone, keepTake };
@@ -38,6 +43,9 @@ export function Stage({ state, liveFrameRef, onEnter, onDone }) {
       // Leaving by any door keeps a take that is still recording.
       if (getPaintLive().recording) live.current.keepTake();
       if (!painting) exitPaintLive();
+      // Nothing of Stage keeps sounding or lighting the piece once it is closed.
+      closeSong();
+      clearStageLight();
       restore?.();
     };
   }, []);
@@ -68,7 +76,7 @@ export function Stage({ state, liveFrameRef, onEnter, onDone }) {
     <>
       <StageTopBar projectName={projectName} sources={sources} onSource={id => dispatch({ type: 'toggle', id })}
                    recording={paint.recording} canRecord={shown.length > 0}
-                   onRecord={() => (paint.recording ? keepTake() : startPaintRecording(shown))} onDone={done}/>
+                   onRecord={() => (paint.recording ? keepTake() : startPaintRecording(shown))} onDone={done} meters={meters}/>
       <StageTools paint={paint}/>
       <div className="stg stg-hint">
         {say && <span className="stg-say" role="status" data-testid="stage-say">{say}</span>}
@@ -80,15 +88,18 @@ export function Stage({ state, liveFrameRef, onEnter, onDone }) {
           return (
             <div key={source.id} className="stg-panel-body" hidden={sources.panel !== source.id}>
               {Panel
-                ? <Panel active={sources.on[source.id]} strips={shown} projectId={projectId}/>
+                ? <Panel active={sources.on[source.id]} strips={shown} projectId={projectId} meters={meters}/>
                 : <><h2 className="stg-panel-title">{source.name}</h2><div className="stg-panel-card">This part is being built.</div></>}
             </div>
           );
         })}
       </aside>
       <footer className="stg stg-deck">
-        <div data-testid="stage-song-slot"/>
-        <StagePads groupings={groupings} update={update} strips={shown} viewBox={state.viewBox} liveFrameRef={liveFrameRef}/>
+        <div data-testid="stage-song-slot">
+          <StageSong grouping={grouping} update={update} musicOn={sources.on.music} onNeedMusic={() => dispatch({ type: 'toggle', id: 'music' })}/>
+        </div>
+        <StagePads groupings={groupings} update={update} strips={shown} viewBox={state.viewBox} liveFrameRef={liveFrameRef}
+                   onPick={columnId => pickSongLook(columnId, grouping, update)}/>
       </footer>
     </>
   );

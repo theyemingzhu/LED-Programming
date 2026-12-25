@@ -40,7 +40,7 @@ test('Stage opens from Layout, plays comps and paint, and Done puts Layout back'
   // A source chip shows its panel; a second tap turns it off.
   await page.getByTestId('stage-source-music').click();
   await expect(page.getByTestId('stage-panel')).toBeVisible();
-  await expect(page.getByTestId('stage-panel')).toContainText('This part is being built.');
+  await expect(page.getByTestId('stage-music-drums')).toBeVisible();
   await page.getByTestId('stage-source-room').click();
   await expect(page.getByTestId('stage-say')).toHaveText('Music was switched off, because Room listens to the same microphone.');
   await expect(page.getByTestId('stage-source-music')).toHaveAttribute('aria-pressed', 'false');

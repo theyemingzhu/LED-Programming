@@ -10,7 +10,11 @@ const lit = frame => [...(frame?.values() || [])].some(strip => strip?.leds?.som
 
 // One big pad per comp of the open arrangement (the columns of the Comps grid).
 // A tap plays that comp, exactly as a click on its chip in the grid does.
-export function StagePads({ groupings, update, strips, viewBox, liveFrameRef }) {
+/** Play a comp in Stage. Pads and the song strip both switch through here. */
+export const playPad = (update, grouping, columnId) => playComp(update, grouping, columnId);
+
+// `onPick(columnId)` may take a tap for itself (the song strip, giving a part its look).
+export function StagePads({ groupings, update, strips, viewBox, liveFrameRef, onPick = null }) {
   const grouping = activeGrouping(groupings);
   const columns = useMemo(() => columnsOf(grouping), [grouping]);
   const frames = useCompFrames({ groupings, groupingId: grouping?.id, columns, strips, enabled: Boolean(grouping), fps: 8 });
@@ -31,7 +35,7 @@ export function StagePads({ groupings, update, strips, viewBox, liveFrameRef }) 
         const playing = column.id === openId;
         return (
           <button key={column.id} type="button" className="stg-btn stg-pad" data-testid={`stage-pad-${index + 1}`} aria-pressed={playing}
-                  title={playing ? `${column.name} is playing` : `Play ${column.name}`} onClick={() => playComp(update, grouping, column.id)}>
+                  title={playing ? `${column.name} is playing` : `Play ${column.name}`} onClick={() => { if (!onPick?.(column.id)) playPad(update, grouping, column.id); }}>
             <span className="stg-pad-art"><PieceCanvas strips={strips} frame={pictureOf(column.id)} viewBox={viewBox} round={round} tight label=""/></span>
             <span className="stg-pad-words">
               <span className="stg-pad-name">{column.name}</span>

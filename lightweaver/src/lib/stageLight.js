@@ -53,25 +53,13 @@ export function stagePlaces(points) {
   });
 }
 
-/**
- * The frame with Stage's light on it. `pixels` is [[r, g, b], ...] 0..255 and is
- * not changed; the same array comes back when no source has anything to say.
- */
-export function applyStageLight(pixels, places, nowMs) {
-  if (!stageLightActive() || !Array.isArray(pixels) || !pixels.length) return pixels;
-  let out = pixels;
-  const own = () => { if (out === pixels) out = pixels.map(rgb => [rgb[0], rgb[1], rgb[2]]); return out; };
+// Ask every source once: what it adds this frame and how far it dims.
+function collectStageLight(count, places, nowMs) {
+  const layers = [];
   for (const { render, mode } of lights.values()) {
     let extra = null;
     try { extra = render(places, nowMs); } catch { extra = null; /* one broken source must not stop the lights */ }
-    if (!Array.isArray(extra) || extra.length !== pixels.length) continue;
-    const frame = own();
-    for (let i = 0; i < frame.length; i += 1) {
-      const add = extra[i];
-      if (!add) continue;
-      if (mode === 'replace') { frame[i][0] = clamp(add[0]); frame[i][1] = clamp(add[1]); frame[i][2] = clamp(add[2]); }
-      else { frame[i][0] = clamp(frame[i][0] + add[0]); frame[i][1] = clamp(frame[i][1] + add[1]); frame[i][2] = clamp(frame[i][2] + add[2]); }
-    }
+    if (Array.isArray(extra) && extra.length === count) layers.push({ extra, mode });
   }
   let share = 1;
   for (const level of dims.values()) {
@@ -79,6 +67,75 @@ export function applyStageLight(pixels, places, nowMs) {
     try { value = Number(level(nowMs)); } catch { value = 1; }
     if (Number.isFinite(value)) share *= Math.max(0, Math.min(1, value));
   }
-  if (share < 1) { const frame = own(); for (const rgb of frame) { rgb[0] *= share; rgb[1] *= share; rgb[2] *= share; } }
+  return { layers, share };
+}
+
+function paintStage(pixels, { layers, share }) {
+  if (!layers.length && share >= 1) return pixels;
+  const frame = pixels.map(rgb => [rgb[0], rgb[1], rgb[2]]);
+  for (const { extra, mode } of layers) {
+    for (let i = 0; i < frame.length; i += 1) {
+      const add = extra[i];
+      if (!add) continue;
+      if (mode === 'replace') { frame[i][0] = clamp(add[0]); frame[i][1] = clamp(add[1]); frame[i][2] = clamp(add[2]); }
+      else { frame[i][0] = clamp(frame[i][0] + add[0]); frame[i][1] = clamp(frame[i][1] + add[1]); frame[i][2] = clamp(frame[i][2] + add[2]); }
+    }
+  }
+  if (share < 1) for (const rgb of frame) { rgb[0] *= share; rgb[1] *= share; rgb[2] *= share; }
+  return frame;
+}
+
+/**
+ * The frame with Stage's light on it. `pixels` is [[r, g, b], ...] 0..255 and is
+ * not changed; the same array comes back when no source has anything to say.
+ */
+export function applyStageLight(pixels, places, nowMs) {
+  if (!stageLightActive() || !Array.isArray(pixels) || !pixels.length) return pixels;
+  return paintStage(pixels, collectStageLight(pixels.length, places, nowMs));
+}
+
+const rgbOf = led => (led ? [Number(led.r ?? led.avgR) || 0, Number(led.g ?? led.avgG) || 0, Number(led.b ?? led.avgB) || 0] : [0, 0, 0]);
+
+/**
+ * The same for the Layout canvas's own frame: a Map of strip id to { leds, stripLeds? }.
+ * `strips` are the lights in the order `places` was measured. `stripLeds` (raw values
+ * for the strip itself) gets the same light as `leds`, from one asking of the sources.
+ */
+export function applyStageLightToFrame(byStrip, strips, places, nowMs) {
+  if (!stageLightActive() || !Array.isArray(strips)) return byStrip;
+  const read = byStrip && typeof byStrip.get === 'function' ? id => byStrip.get(id) : () => null;
+  const flat = [];
+  const onStrip = [];
+  let raw = false;
+  for (const strip of strips) {
+    const under = read(strip.id);
+    if (under?.stripLeds) raw = true;
+    const count = strip.pixels?.length || 0;
+    for (let i = 0; i < count; i += 1) {
+      flat.push(rgbOf(under?.leds?.[i]));
+      onStrip.push(rgbOf((under?.stripLeds || under?.leds)?.[i]));
+    }
+  }
+  if (!flat.length) return byStrip;
+  const collected = collectStageLight(flat.length, places, nowMs);
+  const shown = paintStage(flat, collected);
+  if (shown === flat) return byStrip;
+  const sent = raw ? paintStage(onStrip, collected) : null;
+  const out = new Map(byStrip || []);
+  let at = 0;
+  for (const strip of strips) {
+    const under = read(strip.id);
+    const count = strip.pixels?.length || 0;
+    const write = (frame, leds) => Array.from({ length: count }, (_, i) => {
+      const rgb = frame[at + i];
+      return { ...(leds?.[i] || null), r: Math.round(rgb[0]), g: Math.round(rgb[1]), b: Math.round(rgb[2]) };
+    });
+    out.set(strip.id, {
+      ...(under || null),
+      leds: write(shown, under?.leds),
+      ...(under?.stripLeds ? { stripLeds: write(sent, under.stripLeds) } : null),
+    });
+    at += count;
+  }
   return out;
 }

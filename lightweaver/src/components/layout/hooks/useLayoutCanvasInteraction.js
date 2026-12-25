@@ -457,6 +457,24 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     if (snapshot.fitted) resetView(); else applyView(snapshot.view);
   }, [applyView, cancelGlide, resetView]);
 
+  // Stage frames the lights themselves, not the artboard: `fraction` of the
+  // canvas's tighter side, whatever the artboard's shape.
+  const fitPiece = useCallback((fraction = 0.86) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    const bounds = stripContentBounds(strips);
+    if (!rect?.width || !rect.height || !bounds || Math.max(bounds.width, bounds.height) <= 0) return;
+    const base = parsedVb(viewBox);
+    const scale = fraction * Math.min(rect.width / Math.max(bounds.width, 1e-6), rect.height / Math.max(bounds.height, 1e-6));
+    const fit = {
+      zoom: scale / Math.min(rect.width / base.w, rect.height / base.h),
+      panX: bounds.x + bounds.width / 2 - (base.x + base.w / 2),
+      panY: bounds.y + bounds.height / 2 - (base.y + base.h / 2),
+    };
+    cancelGlide();
+    fitViewRef.current = fit;
+    applyView(fit);
+  }, [strips, viewBox, applyView, cancelGlide]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The canvas box changes size when the dock collapses, the side panel is
   // dragged or the tool strip opens. Off fit, the drawing keeps its screen
   // scale and place; the change is applied before paint so nothing jumps.
@@ -1894,7 +1912,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     selectedPathDecorations,
     // pan/zoom
     zoom, zoomByFactor,
-    zoomStep, zoomActual, zoomToSelection, snapshotView, restoreView, fitAllGlide,
+    zoomStep, zoomActual, zoomToSelection, snapshotView, restoreView, fitAllGlide, fitPiece,
     panX, panY,
     isPanning,
     spaceRef, spaceHeld, altHeld,

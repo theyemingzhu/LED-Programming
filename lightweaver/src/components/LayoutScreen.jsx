@@ -497,7 +497,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     effectiveShowLight, glowStdDev,
     drawMode, setDrawMode, waypoints, ghostPt, setGhostPt,
     ghostD,
-    zoom, zoomByFactor, isPanning, spaceRef, resetView,
+    zoom, zoomByFactor, isPanning, spaceRef, resetView, fitPiece,
     tool, setTool, spaceHeld, altHeld, guides, note, dismissNote, panelsHidden,
     smartGuides, toggleSmartGuides, togglePanels, showEverything,
     fitAllGlide, zoomActual, zoomToSelection,
@@ -1065,7 +1065,22 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   // The way out runs renders later, so it must call the toggles of that later render.
   const stageToggles = useRef(null);
-  stageToggles.current = { togglePreviewPlaying, toggleShowLight };
+  stageToggles.current = { togglePreviewPlaying, toggleShowLight, fitPiece };
+  // In Stage the piece fills the room it has, and keeps doing so as the panel
+  // opens, the window turns or the drawing arrives.
+  const stageDrawing = stageOpen ? strips.map(strip => `${strip.id}:${strip.pixels?.length || 0}`).join('|') : '';
+  useEffect(() => {
+    if (!stageOpen) return undefined;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => stageToggles.current.fitPiece(0.86));
+    };
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    if (svgRef.current) observer?.observe(svgRef.current);
+    fit();
+    return () => { cancelAnimationFrame(frame); observer?.disconnect(); };
+  }, [stageOpen, stageDrawing, viewBox]); // eslint-disable-line react-hooks/exhaustive-deps
   // Stage takes the canvas as Arrange has it, playing, with nothing picked and
   // no tool in hand. What it changed is put back on the way out.
   const enterStage = () => {
@@ -1082,8 +1097,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (layersAvailable && (layersMode !== 'arrange' || sideTab !== 'layers')) chooseLayersMode('arrange');
     if (!previewPlaying) togglePreviewPlaying();
     if (!showLight) toggleShowLight();
-    // Fit once the canvas has its Stage size.
-    stageViewFrame.current = requestAnimationFrame(() => { stageViewFrame.current = requestAnimationFrame(resetView); });
     return () => {
       cancelAnimationFrame(stageViewFrame.current);
       setTool(before.tool);

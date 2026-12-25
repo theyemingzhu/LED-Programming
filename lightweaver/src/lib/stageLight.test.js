@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyStageLight, clearStageLight, setStageDim, setStageLight, stageLightActive, stagePlaces } from './stageLight.js';
+import { applyStageLight, applyStageLightToFrame, clearStageLight, setStageDim, setStageLight, stageLightActive, stagePlaces } from './stageLight.js';
 
 const px = () => [[10, 20, 30], [200, 200, 200]];
 
@@ -43,4 +43,20 @@ test('places are measured from the middle of the piece', () => {
   assert.equal(places[0].r, 1);
   assert.equal(places[1].x, 1);
   assert.deepEqual(stagePlaces([]), []);
+});
+
+test('the canvas frame takes one asking of each source, on screen and on the strip alike', () => {
+  clearStageLight();
+  const strips = [{ id: 'a', pixels: [{ x: 0, y: 0 }] }, { id: 'b', pixels: [{ x: 1, y: 0 }] }];
+  const byStrip = new Map([['a', { leds: [{ r: 10, g: 0, b: 0 }], stripLeds: [{ r: 4, g: 0, b: 0 }] }]]);
+  assert.equal(applyStageLightToFrame(byStrip, strips, [], 0), byStrip);
+  let asked = 0;
+  setStageLight('music', () => { asked += 1; return [[5, 0, 0], [0, 7, 0]]; });
+  const out = applyStageLightToFrame(byStrip, strips, [], 0);
+  assert.equal(asked, 1);
+  assert.equal(out.get('a').leds[0].r, 15);
+  assert.equal(out.get('a').stripLeds[0].r, 9);
+  assert.equal(out.get('b').leds[0].g, 7);
+  assert.equal(byStrip.get('a').leds[0].r, 10);
+  clearStageLight();
 });

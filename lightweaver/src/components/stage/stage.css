@@ -20,6 +20,9 @@
 .screen .la.la--stage > .body > .stage { position: absolute; top: 0; left: 0; right: 0; bottom: var(--space-12); }
 .screen .la.la--stage > .body > .stage > :not(.lw-viewport):not([data-testid="layout-preview-error"]) { display: none; }
 
+/* Paint's fold lines show only while a finger is down. */
+.screen .la.la--stage .lw-paint-live:not(:has(.lw-paint-finger)) .lw-paint-fold { display: none; }
+
 /* No artboard, grid or strip guides under the light. */
 .screen .la.la--stage .lw-artboard { display: none; }
 
@@ -43,6 +46,11 @@
 .stg-project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-mid); }
 .stg-sources { display: flex; gap: var(--space-2); flex: none; }
 .stg-chip[data-open] { box-shadow: inset 0 -2px 0 var(--accent-hi); }
+/* Music's little level meter on its chip: three bars, levels in --a --b --c. */
+.stg-bars { --a: 0; --b: 0; --c: 0; display: inline-flex; align-items: flex-end; gap: var(--space-1); height: var(--space-3); }
+.stg-bars i { width: var(--space-1); background: currentColor; height: calc(var(--space-3) * (0.25 + 0.75 * var(--a))); }
+.stg-bars i:nth-child(2) { height: calc(var(--space-3) * (0.25 + 0.75 * var(--b))); }
+.stg-bars i:nth-child(3) { height: calc(var(--space-3) * (0.25 + 0.75 * var(--c))); }
 .stg-grow { flex: 1; }
 .stg-card { display: inline-flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; white-space: nowrap; color: var(--text-mid); }
 .stg-card-name { overflow: hidden; text-overflow: ellipsis; }
@@ -92,7 +100,7 @@
 .stg-pad-sub { color: var(--text-lo); font-size: var(--text-caption); }
 
 @media (max-width: 1000px) {
-  .stg-bar .stg-chip .stg-word { display: none; }
+  .stg-bar .stg-chip .stg-word, .stg-bar .stg-bars { display: none; }
   .stg-chip { padding: 0; width: var(--lw-tap); }
 }
 

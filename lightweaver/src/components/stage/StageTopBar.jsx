@@ -37,7 +37,7 @@ function CardState() {
   );
 }
 
-export function StageTopBar({ projectName, sources, onSource, recording, canRecord, onRecord, onDone }) {
+export function StageTopBar({ projectName, sources, onSource, recording, canRecord, onRecord, onDone, meters = null }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!recording) { setElapsed(0); return undefined; }
@@ -54,6 +54,7 @@ export function StageTopBar({ projectName, sources, onSource, recording, canReco
                   aria-pressed={sources.on[source.id]} data-open={sources.panel === source.id || undefined}
                   aria-label={source.name} title={SOURCE_TITLES[source.id]} onClick={() => onSource(source.id)}>
             <StageIcon name={source.id}/><span className="stg-word">{source.name}</span>
+            {sources.on[source.id] && meters?.[source.id] && <span className="stg-bars" ref={meters[source.id]} aria-hidden="true"><i/><i/><i/></span>}
           </button>
         ))}
       </span>
