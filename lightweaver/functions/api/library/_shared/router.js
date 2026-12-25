@@ -920,6 +920,37 @@ export async function handleLibraryRequest({
       return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
     }
 
+    // The full backup, its restore and recently deleted projects. docs/recovery.md
+    if (segments.length === 2 && segments[0] === 'backup') {
+      if (method !== 'GET') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      const query = new URL(request.url).searchParams;
+      const after = Number(query.get('after') || 0);
+      if (!Number.isSafeInteger(after) || after < 0) throw new LibraryValidationError('invalid_request', 'The backup page is not valid.');
+      if (segments[1] === 'plan') return jsonResponse(store.recovery.backupPlan({ identity }));
+      if (segments[1] === 'rows') return jsonResponse(await store.recovery.backupRows({ table: query.get('table') || '', after, identity }));
+      if (segments[1] === 'bodies') return jsonResponse(await store.recovery.backupBodies({ after, identity }));
+    }
+
+    if (segments.length === 2 && segments[0] === 'restore') {
+      const step = {
+        existing: 'existingProjects', bodies: 'restoreBodies', project: 'restoreProject', accounts: 'restoreAccounts', rows: 'restoreRows', asset: 'restoreAsset',
+      }[segments[1]];
+      if (step) {
+        if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        const body = await readJson(request, Math.max(maxBackupBytes, DEFAULT_MAX_BACKUP_BYTES));
+        return jsonResponse(await store.recovery[step]({ ...body, identity: mutationContext(identity, requestId).actor, idempotencyKey: requestId }));
+      }
+    }
+
+    if (segments[0] === 'deleted' && segments.length <= 3) {
+      if (segments.length === 1 && method === 'GET') return jsonResponse(await store.recovery.listDeleted({ identity }));
+      if (segments.length === 2 && method === 'DELETE') return jsonResponse(await store.recovery.eraseDeletedNow({ id: segments[1], identity }));
+      if (segments.length === 3 && segments[2] === 'restore' && method === 'POST') {
+        return jsonResponse(await store.recovery.putBackDeleted({ id: segments[1], identity }));
+      }
+      return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+    }
+
     if (segments.length === 1 && segments[0] === 'backup') {
       if (identity.role === 'customer') {
         return errorResponse(403, 'forbidden', 'Customers cannot export the shared library.', requestId);

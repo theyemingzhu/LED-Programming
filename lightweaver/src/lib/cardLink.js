@@ -944,6 +944,17 @@ export function isCardLinkConnected(state = {}) {
 
 export { isCardTransportConnected };
 
+// The id of the card Studio is talking to, also when it is blank. For naming
+// the card and choosing its piece online, never for sending it anything: a new
+// card that replaces a lost one is blank until its project is saved to it.
+export function cardIdAtHand(state = {}) {
+  const id = String(state?.card?.id || state?.readiness?.cardId || '');
+  if (isCardLinkConnected(state)) return id;
+  const blank = isCardTransportConnected(state) && state.cardBlank === true && !state.missedPings
+    && !state.requiresStableRevalidation && state.readiness?.cardId === id;
+  return blank ? id : '';
+}
+
 // Plain, friendly copy for the footer — the audience is a visual artist.
 export function cardLinkReasonText(reason = '') {
   switch (reason) {
