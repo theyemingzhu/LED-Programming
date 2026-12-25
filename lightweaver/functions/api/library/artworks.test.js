@@ -276,6 +276,16 @@ test('artworks: update changes name, place and card, and null clears the card', 
   assert.equal(stolen.status, 409);
   assert.equal(stolen.body.error.code, 'card_in_use');
   assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: CARD_A })).status, 200);
+
+  // A broken card is replaced: the piece keeps what was sent, and nothing says
+  // the new card already holds it.
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 })).status, 200);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, { installedRevision: 1, firmwareVersion: '1.8.1', buildNumber: 3424 })).status, 200);
+  const same = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { name: 'Hall', cardId: CARD_A });
+  assert.equal(same.body.artwork.installedRevision, 1);
+  const replaced = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: 'lw-0123456789ab' });
+  assert.equal(replaced.body.artwork.publishedRevision, 1);
+  for (const field of ['installedRevision', 'installedAt', 'firmwareVersion', 'buildNumber', 'seenAt']) assert.equal(replaced.body.artwork[field], null, field);
   const cleared = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: null });
   assert.equal(cleared.body.artwork.cardId, null);
   // The freed card can now belong to someone else.

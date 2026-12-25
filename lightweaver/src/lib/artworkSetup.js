@@ -26,23 +26,32 @@ export function normalizeCardId(text) {
   return { ok: true, value };
 }
 
-// Artworks with no card, as { id, label }, label "Place: Piece", in list order.
-export function artworksWithoutCard(artworks, places) {
+// Artworks as { id, label }, label "Place: Piece", in list order.
+function artworkOptions(artworks, places) {
   const order = new Map(places.map((place, index) => [place.id, index]));
   const names = new Map(places.map(place => [place.id, place.name]));
-  return artworks
-    .filter(artwork => !artwork.cardId)
+  return [...artworks]
     .sort((a, b) => (order.get(a.placeId) ?? 0) - (order.get(b.placeId) ?? 0) || a.position - b.position || a.name.localeCompare(b.name))
     .map(artwork => ({ id: artwork.id, label: names.get(artwork.placeId) ? `${names.get(artwork.placeId)}: ${artwork.name}` : artwork.name }));
 }
 
+export function artworksWithoutCard(artworks, places) {
+  return artworkOptions(artworks.filter(artwork => !artwork.cardId), places);
+}
+
 // The attach line shows for a manager connected to a card that no artwork holds,
-// when at least one artwork still has no card.
+// when there is an artwork to give it to. One without a card comes first. One
+// that has a card can take this one in its place, after its own card broke or
+// was lost: the piece keeps its looks, plate, link and people.
 export function attachOffer({ role, canManage = role === 'owner', connectedCardId, artworks, places }) {
   if (!canManage || !connectedCardId) return null;
   const card = connectedCardId.toLowerCase();
   if (artworks.some(artwork => artwork.cardId === card)) return null;
-  const options = artworksWithoutCard(artworks, places);
+  const options = [
+    ...artworksWithoutCard(artworks, places),
+    ...artworkOptions(artworks.filter(artwork => artwork.cardId), places)
+      .map(option => ({ ...option, label: `${option.label} (replace its card)`, replaces: true })),
+  ];
   return options.length ? { cardId: card, options } : null;
 }
 

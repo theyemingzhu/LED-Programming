@@ -2,6 +2,8 @@ import { canManageStudio } from '../../../../src/lib/studioAccess.js';
 import { publicOwnerSet } from './ownerSets.js';
 import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { createLibraryBackup } from './backup.js';
+import { contentDetails } from './content.js';
+import { createRecovery } from './recovery.js';
 import { publicLinkFromRow } from './artworkLinks.js';
 import {
   ACCOUNT_CARD_LIMIT,
@@ -58,22 +60,6 @@ export class LibraryStoreError extends Error {
 
 function fail(code, message, status) {
   throw new LibraryStoreError(code, message, status);
-}
-
-function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-async function contentDetails(value) {
-  const text = canonicalJson(value);
-  const encoded = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest('SHA-256', encoded);
-  const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  return { hash, bytes: encoded.byteLength, text };
 }
 
 function publicProject(row, { redactAudit = false } = {}) {
@@ -218,13 +204,6 @@ export function createD1R2LibraryStore(env, options = {}) {
       } catch {
         // Orphans are private and unreachable. A later maintenance pass may remove them.
       }
-    }
-  }
-
-  async function deleteObjectsRequired(keys) {
-    for (let index = 0; index < keys.length; index += 1000) {
-      const chunk = keys.slice(index, index + 1000);
-      await bucket.delete(chunk.length === 1 ? chunk[0] : chunk);
     }
   }
 
@@ -655,18 +634,14 @@ export function createD1R2LibraryStore(env, options = {}) {
     const keepsSharedCopies = deletingOfficial && Boolean(await db.prepare(`
       SELECT 1 AS found FROM projects WHERE draft_of_project_id = ? AND share_id IS NOT NULL
     `).bind(id).first());
-    const { results: revisions } = await db.prepare(keepsSharedCopies ? `
-      SELECT DISTINCT r.object_key FROM project_revisions r
-      JOIN projects p ON p.id = r.project_id
-      WHERE p.draft_of_project_id = ? AND p.share_id IS NULL
-    ` : deletingOfficial ? `
-      SELECT DISTINCT r.object_key FROM project_revisions r
-      JOIN projects p ON p.id = r.project_id
-      WHERE p.id = ? OR p.draft_of_project_id = ?
-    ` : `
-      SELECT DISTINCT object_key FROM project_revisions WHERE project_id = ?
-    `).bind(...(keepsSharedCopies ? [id] : deletingOfficial ? [id, id] : [id])).all();
-    await deleteObjectsRequired(revisions.map(row => row.object_key));
+    // The rows go, the documents stay for 30 days, and a note of both lets the
+    // project be put back. docs/recovery.md
+    const { results: removed } = await db.prepare(deletingOfficial
+      ? 'SELECT id FROM projects WHERE id = ?1 OR (draft_of_project_id = ?1 AND share_id IS NULL)'
+      : 'SELECT id FROM projects WHERE id = ?1').bind(id).all();
+    await recovery.keepDeleted({
+      id, title: deletion.title, deletedAt: deletion.deleted_at, projectIds: removed.map(row => row.id),
+    });
     if (keepsSharedCopies) {
       await db.batch([
         db.prepare(`
@@ -1178,6 +1153,8 @@ export function createD1R2LibraryStore(env, options = {}) {
       assetsCreated: normalized.workspaceAssets.length,
     };
   }
+
+  const recovery = createRecovery({ db, bucket, maxBytes, timestamp, readBody, readAsset, writeAsset });
 
   async function activeCustomerAccount(id) {
     const account = typeof id === 'string' && id
@@ -1968,6 +1945,9 @@ export function createD1R2LibraryStore(env, options = {}) {
     if (next.registryCode !== (current.registry_code ?? null)) await requirePlateFree(next.registryCode, id);
     // A different project starts with nothing sent and nothing installed.
     const projectChanged = next.projectId !== current.project_id;
+    // A different card holds nothing yet, whatever the card before it held.
+    const cardChanged = next.cardId !== current.card_id;
+    const nothingInstalled = projectChanged || cardChanged ? 1 : 0;
     const updatedAt = timestamp();
     const attemptId = crypto.randomUUID();
     await artworkBatch([
@@ -1990,14 +1970,18 @@ export function createD1R2LibraryStore(env, options = {}) {
           published_by = CASE WHEN ? THEN NULL ELSE published_by END,
           installed_revision = CASE WHEN ? THEN NULL ELSE installed_revision END,
           installed_at = CASE WHEN ? THEN NULL ELSE installed_at END,
+          firmware_version = CASE WHEN ? THEN NULL ELSE firmware_version END,
+          build_number = CASE WHEN ? THEN NULL ELSE build_number END,
+          seen_at = CASE WHEN ? THEN NULL ELSE seen_at END,
           updated_at = ?
         WHERE id = ?
       `).bind(
         next.name, next.placeId, next.projectId, next.cardId, next.position, next.registryCode, next.plugNote,
-        next.cardId ? changes.cardHostname ?? null : null, next.cardId !== current.card_id ? 1 : 0,
-        next.cardId ? changes.cardAddress ?? null : null, next.cardId !== current.card_id ? 1 : 0,
+        next.cardId ? changes.cardHostname ?? null : null, cardChanged ? 1 : 0,
+        next.cardId ? changes.cardAddress ?? null : null, cardChanged ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
-        projectChanged ? 1 : 0, projectChanged ? 1 : 0,
+        nothingInstalled, nothingInstalled,
+        cardChanged ? 1 : 0, cardChanged ? 1 : 0, cardChanged ? 1 : 0,
         updatedAt, id,
       ),
     ], { attemptId, idempotencyKey, recheck: async () => {
@@ -2545,6 +2529,7 @@ export function createD1R2LibraryStore(env, options = {}) {
     writeAsset,
     exportBackup,
     importBackup,
+    recovery,
     assignCustomerProject,
     unassignCustomerProject,
     listCustomerAssignments,

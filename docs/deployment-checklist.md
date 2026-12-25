@@ -226,7 +226,8 @@ The resource/binding procedure remains in
 
 Do not use a Pages rollback as a database rollback. Expanded D1 schema and
 private R2 revisions remain in place; roll back only to code compatible with
-that schema, or follow the explicit backup/Time Travel incident procedure.
+that schema, or follow the explicit backup/Time Travel incident procedure
+([recovery.md](recovery.md)).
 
 The manifest `buildId` and provenance source revision must identify the exact
 source compiled by the protected workflow. Do not copy a local binary over the

@@ -1138,6 +1138,8 @@ export function createMemoryLibraryStore(seed = {}) {
     if (next.cardId !== record.cardId) {
       record.cardHostname = null;
       record.cardAddress = null;
+      // A different card holds nothing yet, whatever the card before it held.
+      for (const field of ['installedRevision', 'installedAt', 'firmwareVersion', 'buildNumber', 'seenAt']) record[field] = null;
     }
     // Where the card was seen, sent with the change, is kept after the clear above.
     if (next.cardId && changes.cardHostname !== undefined) record.cardHostname = changes.cardHostname;
