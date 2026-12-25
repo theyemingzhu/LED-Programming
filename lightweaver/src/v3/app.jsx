@@ -907,7 +907,7 @@ function FirmwareStatusControl({ status, installedBuildId, releaseBuildId, relea
     releaseBuildId ? `Signed release revision ${releaseBuildId}.` : `Signed release unavailable: ${releaseError || 'unknown'}.`,
   ].join(' ');
   const common = {
-    className: `sb-firmware is-${status.state}`,
+    className: `sb-firmware sb-card-firmware is-${status.state}`,
     'data-testid': 'footer-firmware-status',
     'data-state': status.state,
     title: details,

@@ -31,6 +31,7 @@ import {
   pathIntersectsRect,
   sampleStripPixels,
 } from '../../../lib/layoutGeometry.js';
+import { useTouchNavigation } from './useTouchNavigation.js';
 import {
   GLIDE_MS,
   constrainMove,
@@ -52,12 +53,12 @@ import { isInstalledApp } from '../../../lib/installApp.js';
 import { isClosedPathData } from '../../../lib/pathClosure.js';
 import { flattenPenPath, penPathCurves, polylinePathData } from '../../../lib/penCurve.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
-import { useIsolatedLayoutFrame } from './useIsolatedLayoutFrame.js';
+import { usePlayingLayoutFrame } from './useIsolatedLayoutFrame.js';
+import { readTimelineEngagement } from '../timeline/timelineEngagement.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { resolvedActiveGrouping } from '../../../lib/groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets } from '../../../lib/sectionLookModel.js';
 import { getSwatchTrial, subscribeSwatchTrial, withSwatchTrial } from '../../../lib/swatchTrial.js';
-import { PREVIEW_FRAME_MS } from '../../../lib/previewVisuals.js';
 import { layoutFrameInputs, layoutFrameStrips, layoutPerStripPalettes, layoutPreviewSegments, layoutRenderSegments } from '../../../lib/layoutFrameInputs.js';
 import { useGroupings } from './useGroupings.js';
 import { removeSelectedOverlay } from '../layers/overlayStore.js';
@@ -100,6 +101,8 @@ const SNAP_SCREEN_PX = 6;
 // Measured gaps show for neighbours up to this far away on screen.
 const GAP_SCREEN_PX = 240;
 const NUDGE_MERGE_MS = 800;
+// How far a finger may slide before a press on a strip becomes a move.
+const TOUCH_SLOP_PX = 6;
 const PASTE_STEP = 10;
 
 const BOUNDING_BOX_KEY = 'lw_layout_bounding_box_v1';
@@ -135,6 +138,9 @@ function measureSelectedPathDecoration(pathData) {
 // keyboard shortcuts, hover state, preview toggles, and every derived
 // visualisation memo the <svg> tree renders. Cross-hook mutators arrive via
 // `deps` from the composer (no hook reaches into another's internals).
+// The Timeline's picture replaces the plain preview while it has one.
+const timelineCoversCanvas = () => Boolean(readTimelineEngagement().frame);
+
 export function useLayoutCanvasInteraction(ctx, deps) {
   const { wiring, compiledWiring, patchBoard, sectionTargets, layoutSymmetry, sidesMirrored } = useProject();
   const symmetry = layoutSymmetry || null;
@@ -177,7 +183,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const [showLeds, setShowLeds]     = useState(true);
   const [glowMode, setGlowMode]     = useState('dots');
   const [lightMenuOpen, setLightMenuOpen] = useState(false);   // Light disclosure popover
-  const [previewTime, setPreviewTime] = useState(0);
   // Play / Pause is the clock of the Light preview, not a second preview:
   // Light decides whether the canvas shows the pattern's colours, and the
   // clock decides whether they move. Turning Light on plays, as it always
@@ -185,26 +190,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // shows a still frame and Play still plays on request.
   const [previewPaused, setPreviewPaused] = useState(false);
   const previewPlaying = showLight && glowMode !== 'dots' && !previewPaused;
-  const previewTimeRef = useRef(0);
-  previewTimeRef.current = previewTime;
-  useEffect(() => {
-    if (!previewPlaying) return undefined;
-    let frame = 0;
-    let previous = 0;
-    let origin = null;
-    const resumeAt = previewTimeRef.current;
-    const tick = now => {
-      // Resume where the pause left off rather than jumping ahead.
-      if (origin === null) origin = now / 1000 - resumeAt;
-      if (now - previous >= PREVIEW_FRAME_MS) {
-        setPreviewTime(now / 1000 - origin);
-        previous = now;
-      }
-      frame = window.requestAnimationFrame(tick);
-    };
-    frame = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(frame);
-  }, [previewPlaying]);
   // Dots draw each strip in its own colour, so lighting the preview moves
   // the glow off dots; otherwise Light (and Play) would change nothing.
   const enableLightPreview = useCallback(() => {
@@ -504,6 +489,12 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     setZoom(nextZoom);
   }, [zoom, panX, panY, viewBox, svgRef, cancelGlide]);
 
+  // Two fingers move and zoom the artwork (a Hand drag in progress ends first).
+  useTouchNavigation({
+    vpRef, svgRef, viewBox, viewRef, applyView, cancelGlide,
+    onBegin: () => { isPanningRef.current = false; setIsPanning(false); },
+  });
+
   // Keyboard zoom: Illustrator's steps, around the middle of the canvas.
   const zoomStep = useCallback(direction => {
     const base = headingView();
@@ -584,6 +575,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   }, [projectRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Strip move (drag on canvas) ────────────────────────────────────────────
+  const undoRef = useRef(doUndo);
+  undoRef.current = doUndo;
   const startStripMove = useCallback((event, strip) => {
     if (event.button !== 0 || drawMode || !svgRef.current) return;
     // The Hand, the Zoom tool and a held Space take the press for the canvas,
@@ -607,6 +600,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     event.stopPropagation();
     const ids = selectedStripIds.includes(strip.id) ? selectedStripIds : [strip.id];
     const idSet = new Set(ids);
+    const isTouch = event.pointerType === 'touch';
     const startPoint = svgPt(svgRef.current, event.clientX, event.clientY);
     const startStrips = strips.filter(s => idSet.has(s.id)).map(s => ({
       ...s,
@@ -649,6 +643,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       // Ignore a click-sized motion only until a drag begins. Afterward a
       // return to the origin must restore the starting geometry.
       if (!drag.historyPushed && Math.hypot(dx, dy) <= 1.5) return stripsRef.current;
+      // A finger wobbles more than a mouse, so a tap that selects must not nudge the strip.
+      if (!drag.historyPushed && isTouch && Math.hypot(clientX - event.clientX, clientY - event.clientY) < TOUCH_SLOP_PX) return stripsRef.current;
       stripDragSuppressClickRef.current = true;
       // Alt drags a copy: the originals stay where they were and the copies,
       // made on the first real movement, are what follows the pointer. One
@@ -723,12 +719,18 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     const onUp = (upEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       if (stripDragFrameRef.current) {
         cancelAnimationFrame(stripDragFrameRef.current);
         stripDragFrameRef.current = 0;
       }
-      const finalPoint = stripDragPointRef.current ?? pointOf(upEvent);
-      applyStripDragPoint(finalPoint.clientX, finalPoint.clientY, true, finalPoint);
+      if (upEvent.type === 'pointercancel') {
+        // The system or a second finger took over: the strips go back where they were.
+        if (stripDragRef.current?.historyPushed) undoRef.current?.();
+      } else {
+        const finalPoint = stripDragPointRef.current ?? pointOf(upEvent);
+        applyStripDragPoint(finalPoint.clientX, finalPoint.clientY, true, finalPoint);
+      }
       stripDragPointRef.current = null;
       stripDragRef.current = null;
       setMovingStripIds([]);
@@ -739,6 +741,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     event.currentTarget?.setPointerCapture?.(event.pointerId);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   }, [mode, tool, drawMode, selectedStripIds, strips, layers, editCounts, hidden, svgText, viewBox, density, pushLayoutHistory, toggleStripSel, selectStrip, selectStrips]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Selection box and rotate ───────────────────────────────────────────────
@@ -865,9 +868,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       const about = pivot || { x: box.cx, y: box.cy };
       startSelectionRotate({ button: 0, ...down, preventDefault() {}, stopPropagation() {} }, { ...box, cx: about.x, cy: about.y });
     };
-    const onUp = () => {
+    const onUp = upEvent => {
       cleanup();
-      if (!turning) setPivot({ x: downPoint.x, y: downPoint.y });
+      if (!turning && upEvent.type !== 'pointercancel') setPivot({ x: downPoint.x, y: downPoint.y });
     };
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
@@ -1513,8 +1516,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     });
   }, [previewSegments, patchBoard, wiring, compiledWiring, sidesMirrored, hardware, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
-  const { frame: layoutPatternFrame, error: layoutPreviewError, retry: retryLayoutPreview } = useIsolatedLayoutFrame(
-    frameInputs, showLight ? previewTime : 8.75, previewTime,
+  const { store: layoutFrameStore, error: layoutPreviewError, retry: retryLayoutPreview } = usePlayingLayoutFrame(
+    frameInputs, { playing: previewPlaying, lit: showLight, covered: timelineCoversCanvas },
   );
 
   const stripSamples = useMemo(() => {
@@ -1734,10 +1737,13 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         const onWinUp = (ev) => {
           window.removeEventListener('pointermove', onWinMove);
           window.removeEventListener('pointerup', onWinUp);
+          window.removeEventListener('pointercancel', onWinUp);
+          if (ev.type === 'pointercancel') { rubberBandRef.current = null; setRubberBand(null); return; }
           lassoFinishRef.current?.(ev);
         };
         window.addEventListener('pointermove', onWinMove);
         window.addEventListener('pointerup', onWinUp);
+        window.addEventListener('pointercancel', onWinUp);
       }
     }
   };
@@ -1915,7 +1921,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     handleWheel,
     // viz
     isEditingGesture,
-    layoutPatternFrame, layoutPreviewError, retryLayoutPreview, buildFrameInputsFor,
+    layoutFrameStore, layoutPreviewError, retryLayoutPreview, buildFrameInputsFor,
     stripSamples,
     stripArrows,
     visibleWirePathCanvasSegments,

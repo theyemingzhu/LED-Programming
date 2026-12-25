@@ -19,9 +19,15 @@ export const MAX_CARD_WORDS = 16;
 
 // The drawings that exist (components/pieces/guideArt.jsx draws exactly these).
 export const GUIDE_ART_IDS = [
-  'welcome', 'look', 'together', 'updates', 'wifi', 'computer',
+  'welcome', 'look', 'wifi', 'computer',
   'wifi-wait', 'wifi-join', 'wifi-page', 'wifi-choose', 'wifi-done',
-  'sign-in', 'code', 'find', 'same-wifi', 'make', 'playlist',
+  'sign-in', 'code', 'find', 'same-wifi',
+];
+
+// The pictures lit with real looks (components/pieces/GuidePicture.jsx draws exactly these).
+export const GUIDE_PICTURE_IDS = [
+  'look', 'add', 'make', 'playlist', 'together', 'updates', 'wifi', 'dark', 'part', 'find', 'original',
+  'add-open', 'add-pick', 'put', 'colors', 'movement', 'wall', 'keep', 'start', 'order', 'time', 'blend', 'play', 'edit',
 ];
 
 export const GUIDE_WELCOME = {
@@ -107,15 +113,73 @@ export function welcomeButton(piece) {
   return piece?.name ? `Open ${piece.name}` : GUIDE_WELCOME.noPieceButton;
 }
 
-// What each tile does. `needs` says what the account must have for it to show.
-export const GUIDE_TILES = [
-  { id: 'look', label: 'Play with the light', art: 'look', needs: 'piece' },
-  { id: 'make', label: 'Make your own', art: 'make', needs: 'piece-reached' },
-  { id: 'playlists', label: 'Make a playlist', art: 'playlist', needs: 'piece-reached' },
-  { id: 'together', label: 'All together', art: 'together', needs: 'together' },
-  { id: 'updates', label: 'Changes and updates', art: 'updates', needs: 'piece-or-blocked' },
-  { id: 'wifi', label: 'New Wi-Fi', art: 'wifi', needs: '' },
+// What each tile does. `needs` says what the account must have for it to show,
+// `picture` is what it looks like, `group` the part of the guide it is in, and
+// `one` that it is about one piece, so someone with several says which.
+export const GUIDE_GROUPS = [
+  { id: 'enjoy', name: 'Enjoy it' },
+  { id: 'setup', name: 'Set it up' },
+  { id: 'fix', name: 'Fix it' },
 ];
+export const GUIDE_TILES = [
+  { id: 'look', group: 'enjoy', label: 'Play with the light', picture: 'look', needs: 'piece', one: true },
+  { id: 'add', group: 'enjoy', label: 'Add new looks', picture: 'add', needs: 'piece-reached', one: true },
+  { id: 'make', group: 'enjoy', label: 'Make your own', picture: 'make', needs: 'piece-reached', one: true },
+  { id: 'playlists', group: 'enjoy', label: 'Make a playlist', picture: 'playlist', needs: 'piece-reached', one: true },
+  { id: 'together', group: 'enjoy', label: 'All together', picture: 'together', needs: 'together' },
+  { id: 'wifi', group: 'setup', label: 'New Wi-Fi', picture: 'wifi', needs: '', one: true },
+  { id: 'updates', group: 'setup', label: 'Changes and updates', picture: 'updates', needs: 'piece-or-blocked', one: true },
+  { id: 'dark', group: 'fix', label: 'It\u2019s dark', picture: 'dark', needs: 'piece', one: true },
+  { id: 'part', group: 'fix', label: 'Part of it is dark', picture: 'part', needs: 'piece', one: true },
+  { id: 'find', group: 'fix', label: 'My phone can\u2019t find it', picture: 'find', needs: 'piece-away', one: true },
+  { id: 'original', group: 'fix', label: 'Put it back as it arrived', picture: 'original', needs: 'piece-reached', one: true },
+];
+
+// The picture guides. Each card is one real step: its picture, a few words, and
+// Show me, which goes to the control itself (`pointer`, lib/guidePointer.js).
+const PUT_STEP = { picture: 'put', headline: 'Put it on your piece.', line: 'It restarts. About 15 seconds.' };
+export const GUIDE_WALKS = {
+  add: [
+    { pointer: 'add-open', picture: 'add-open', headline: 'Open Add looks.', line: 'Candles, water, night sky and more.' },
+    { pointer: 'add-pick', picture: 'add-pick', headline: 'Tap one to see it.', line: 'Press Add to keep it.' },
+    { pointer: 'add-put', ...PUT_STEP },
+  ],
+  make: [
+    { pointer: 'make-colors', picture: 'colors', headline: 'Pick your colors.', line: 'A ready set, or two of your own.' },
+    { pointer: 'make-move', picture: 'movement', headline: 'Choose how it moves.', line: 'Pace and size are just below.' },
+    { pointer: 'make-try', picture: 'wall', headline: 'See it on the wall.', line: 'Nothing is kept while you try.' },
+    { pointer: 'make-keep', picture: 'keep', headline: 'Keep it.', line: 'Give it a name. It joins your looks.' },
+    { pointer: 'make-put', ...PUT_STEP },
+  ],
+  playlists: [
+    { pointer: 'playlist-start', picture: 'start', headline: 'Start a playlist.', line: 'It begins with a few of your looks.' },
+    { pointer: 'playlist-order', picture: 'order', headline: 'Put them in order.', line: 'Drag a look by its handle.' },
+    { pointer: 'playlist-time', picture: 'time', headline: 'Choose how long.', line: 'Each look stays 30 seconds to an hour.' },
+    { pointer: 'playlist-blend', picture: 'blend', headline: 'Let them blend.', line: 'Crossfade melts one look into the next.' },
+    { pointer: 'playlist-play', picture: 'play', headline: 'Press Play.', line: 'It keeps going with no phone near.' },
+  ],
+  original: [
+    { pointer: 'original-edit', picture: 'edit', headline: 'Press Edit.', line: 'It sits above your looks.' },
+    { pointer: 'original-back', picture: 'original', headline: 'Put back as it arrived.', line: 'The maker\u2019s looks return. The ones you added go.' },
+  ],
+};
+export const GUIDE_SHOW = 'Show me';
+export const GUIDE_WHICH = 'Which piece?';
+
+// Put it back, on a piece nobody has changed.
+export const GUIDE_UNCHANGED = { picture: 'look', headline: 'It is as it arrived.', line: 'There is nothing to put back.', button: 'Got it' };
+
+// Where Show me starts: the step's own control, or the first step when what the
+// step works on is not there yet (no playlist to put in order, nothing new to
+// put on the piece, looks not open for editing).
+export function walkStart(walk, pointer, { hasList = false, listsFull = false, hasNew = false, editing = false } = {}) {
+  const first = GUIDE_WALKS[walk][0].pointer;
+  if (pointer === first) return walk === 'playlists' && listsFull && hasList ? 'playlist-order' : first;
+  if (pointer.endsWith('-put')) return hasNew ? pointer : first;
+  if (walk === 'playlists') return hasList ? pointer : first;
+  if (walk === 'original') return editing ? pointer : first;
+  return pointer;
+}
 
 export const GUIDE_COMPUTER = {
   art: 'computer',
@@ -155,12 +219,14 @@ export function hasTogetherPlace(pieces) {
 }
 
 // The tiles that apply: `pieces` are the account's artworks, `blocked` is an
-// iPhone, an iPad or Safari, where the website cannot reach a piece.
-export function guideTiles({ pieces = [], blocked = false } = {}) {
+// iPhone, an iPad or Safari, where the website cannot reach a piece, and
+// `onPiece` that the guide is open on a piece that answered.
+export function guideTiles({ pieces = [], blocked = false, onPiece = false } = {}) {
   const withCard = Boolean(firstPieceWithCard(pieces));
   const together = hasTogetherPlace(pieces);
   return GUIDE_TILES.filter(tile => {
     if (tile.needs === 'piece') return withCard;
+    if (tile.needs === 'piece-away') return withCard && !onPiece;
     if (tile.needs === 'piece-reached') return withCard && !blocked;
     if (tile.needs === 'together') return together;
     if (tile.needs === 'piece-or-blocked') return withCard || blocked;
@@ -171,7 +237,8 @@ export function guideTiles({ pieces = [], blocked = false } = {}) {
 // Every card of the guide, for the word-count rule.
 export function allGuideCards() {
   return [
-    GUIDE_WELCOME, GUIDE_COMPUTER, ...GUIDE_WIFI_STEPS,
+    GUIDE_WELCOME, GUIDE_COMPUTER, ...GUIDE_WIFI_STEPS, ...Object.values(GUIDE_WALKS).flat(), GUIDE_UNCHANGED,
+    { headline: GUIDE_WHICH, line: '' }, { headline: GUIDE_SHOW, line: '' }, ...GUIDE_GROUPS.map(group => ({ headline: group.name, line: '' })),
     ...Object.values(helpWords('Lotus')), GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, guideNewHome('Lotus'), GUIDE_NOT_YET, { ...GUIDE_SAME_WIFI, line: GUIDE_SAME_WIFI.lineDenied },
     { headline: GUIDE_FIRST_LIGHT.button, line: '' }, { headline: GUIDE_MORE.button, line: '' }, ...GUIDE_TILES.map(tile => ({ headline: tile.label, line: '' })),
   ];

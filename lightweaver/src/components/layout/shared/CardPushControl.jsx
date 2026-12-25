@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { saveCardBackupAfterInstall, useOpenCardProject } from '../../../v3/CardPickup.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
@@ -1138,6 +1138,15 @@ export function CardPushControl({
     testAfterStageRef.current = '';
     void startWiringTest();
   }, [wiringCandidate, wiringTestState]);
+  // The boxes around a light check step back while it is open (v3-card-console.css).
+  const lightCheckRef = useRef(null);
+  const lightCheckOpen = Boolean(installerSetup && wiringCandidate && !finishingWiring);
+  useLayoutEffect(() => {
+    if (!lightCheckOpen) return undefined;
+    const boxes = ['.lw-mod-status', '.lw-draftdiff'].map(box => lightCheckRef.current?.closest(box)).filter(Boolean);
+    boxes.forEach(box => box.setAttribute('data-light-check', ''));
+    return () => boxes.forEach(box => box.removeAttribute('data-light-check'));
+  }, [lightCheckOpen]);
   const autoStartedRef = useRef(false);
   useEffect(() => {
     if (!autoStart || disabled || autoStartedRef.current) return;
@@ -1266,7 +1275,7 @@ export function CardPushControl({
         </div>
       )}
       {wiringCandidate && !finishingWiring && (
-        <section className="lw-wiring-candidate" aria-label="Wiring safety check" data-installer-setup={installerSetup || undefined}>
+        <section ref={lightCheckRef} className="lw-wiring-candidate" aria-label="Wiring safety check" data-installer-setup={installerSetup || undefined}>
           {/* This is the SECOND time the owner is asked to look at the lights,
               and it is not Studio repeating itself: the card is holding its
               previous working wiring and will put it back on its own unless a

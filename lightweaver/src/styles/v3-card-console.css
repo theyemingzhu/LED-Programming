@@ -340,9 +340,10 @@
 
 /* The installer has already started the light test. Give the decision and
    its restore button the narrow column on desktop as well as on phones.
-   Another Save or a draft comparison here pushes both choices off screen. */
-.card-workspace-screen .lw-mod-status:has(.lw-wiring-candidate[data-installer-setup]) > :not(.lw-mod-todo),
-.card-workspace-screen .lw-draftdiff:has(.lw-wiring-candidate[data-installer-setup]) > :not(.la-card-push) {
+   Another Save or a draft comparison here pushes both choices off screen.
+   CardPushControl marks the two boxes: see tests/style-has-scope.test.mjs. */
+.card-workspace-screen .lw-mod-status[data-light-check] > :not(.lw-mod-todo),
+.card-workspace-screen .lw-draftdiff[data-light-check] > :not(.la-card-push) {
   display: none;
 }
 @media (max-width: 600px) {
@@ -1112,14 +1113,14 @@
   .card-workspace-screen .card-workspace-header.is-home .card-tools-nav { flex: 0 0 auto; margin-left: auto; gap: var(--space-1); }
   /* A healthy connection is already in the app status line; any warning keeps its chip. */
   .card-workspace-screen .card-workspace-chip:has(.lw-chip-dot.is-live) { display: none; }
-  .card-workspace-screen .card-workspace-header.is-home .lw-setup-chip:has(.lw-chip-dot.is-live) {
+  .card-workspace-screen .card-workspace-header.is-home .lw-setup-chip.is-live {
     width: 36px;
     min-height: 36px;
     padding: 0;
     justify-content: center;
     gap: 0;
   }
-  .card-workspace-screen .card-workspace-header.is-home .lw-setup-chip:has(.lw-chip-dot.is-live) > :not(.lw-chip-dot) {
+  .card-workspace-screen .card-workspace-header.is-home .lw-setup-chip.is-live > :not(.lw-chip-dot) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1153,7 +1154,8 @@
    had their own title size, back-button place and content width. Now: the
    back control leads the title line, the title is the page title size, and
    the header and the page share one left edge. */
-.card-workspace-screen .card-workspace-body:has(> .card-workspace-header.is-sub) > * { width: min(var(--card-subpage-width, 960px), 100%); }
+.card-workspace-screen .card-workspace-body > .card-workspace-header.is-sub,
+.card-workspace-screen .card-workspace-body > .card-workspace-header.is-sub ~ * { width: min(var(--card-subpage-width, 960px), 100%); }
 .card-workspace-screen .card-workspace-header.is-sub {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
   gap: var(--space-2) var(--space-3); margin-bottom: var(--space-4);
