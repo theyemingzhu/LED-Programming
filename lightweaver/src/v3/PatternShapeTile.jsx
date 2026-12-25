@@ -16,7 +16,7 @@ export default function PatternShapeTile({ patternId, palette, piece, live = fal
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
     const look = { patternId, palette: colors.split(',') };
-    let frame = 0; let last = 0; let began = 0; let seen = false; let giveBack = () => {};
+    let frame = 0; let last = 0; let began = 0; let seen = typeof IntersectionObserver === 'undefined'; let giveBack = () => {};
     const still = () => { if (canvas.width > 1 && !paintTile(ctx, look, piece, fullMoment(look, piece))) setRuns(false); };
     const move = now => {
       frame = requestAnimationFrame(move);
@@ -36,14 +36,15 @@ export default function PatternShapeTile({ patternId, palette, piece, live = fal
       canvas.height = Math.round(box.height * density);
       if (seen) start();
     });
-    const watch = new IntersectionObserver(([entry]) => {
+    // With nothing to tell which tiles are on screen, every tile is drawn.
+    const watch = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
       seen = entry.isIntersecting;
       if (seen) start();
       else { giveBack(); cancelAnimationFrame(frame); frame = 0; }
     }, { rootMargin: '200px' });
     size.observe(canvas);
-    watch.observe(canvas);
-    return () => { giveBack(); cancelAnimationFrame(frame); size.disconnect(); watch.disconnect(); };
+    watch?.observe(canvas);
+    return () => { giveBack(); cancelAnimationFrame(frame); size.disconnect(); watch?.disconnect(); };
   }, [patternId, colors, piece, live]);
   return runs ? <canvas ref={ref} className="pmcard-shape" data-testid="pattern-tile-shape" aria-hidden="true" /> : fallback;
 }
