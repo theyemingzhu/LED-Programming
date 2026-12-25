@@ -74,3 +74,22 @@
 .xp-foot { gap: 0; }
 .xp-foot .xp-chip { margin-right: var(--space-1); }
 @media (pointer: coarse) { .xp-foot .xp-small { width: var(--control-h); } }
+
+/* Describe a mood: one line over the wall. The examples give way before the field does. */
+.xp-mood { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); flex: none; margin: 0; padding: var(--space-3) var(--space-3) 0; }
+.xp-mood-input {
+  flex: 0 1 380px; min-width: 200px; box-sizing: border-box; height: var(--control-h); padding: 0 var(--space-3);
+  border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-hi); font: inherit;
+}
+.xp-mood-input::placeholder { color: var(--text-lo); opacity: 1; }
+.xp-mood-input:hover { border-color: var(--text-lo); }
+.xp-mood-input:focus-visible, .xp-mood-try:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.xp-mood-go { flex: none; height: var(--control-h); }
+.xp-mood-read { flex: 1 1 200px; min-width: 0; color: var(--text-mid); font-size: var(--text-small); }
+.xp-mood-tries { display: flex; flex: 1 1 200px; flex-wrap: wrap; gap: var(--space-2); height: var(--control-h-sm); min-width: 0; overflow: hidden; }
+.xp-mood-try {
+  flex: none; height: var(--control-h-sm); padding: 0 var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md);
+  background: transparent; color: var(--text-mid); font-size: var(--text-small); white-space: nowrap; cursor: pointer;
+}
+.xp-mood-try:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+@media (max-width: 640px) { .xp-mood-input { flex: 1 1 160px; min-width: 0; font-size: var(--text-title); } }

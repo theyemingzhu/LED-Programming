@@ -372,11 +372,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               <div className="sec-h"><span className="t">Flash options</span><span className="line" /></div>
               <div className="card opt-grid">
                 <span className="k">Address</span>
-                <input className="num-input" style={{ width: 110, textAlign: "left" }} value={addr} onChange={(e) => setAddr(e.target.value)} />
+                <input className="num-input" aria-label="Flash address" style={{ width: 110, textAlign: "left" }} value={addr} onChange={(e) => setAddr(e.target.value)} />
                 <span className="k">Erase all</span>
                 <label className="ex-check" style={{ margin: 0 }}>
                   <input type="checkbox" checked={erase} onChange={() => { setErase((x) => !x); setEraseConfirmed(false); }} />
-                  <span className={"ex-toggle" + (erase ? " on" : "")} />
                   <span className="hint">Wipes the chip first. Takes ~15 s. Factory firmware flashes at {DEFAULT_LIGHTWEAVER_FACTORY_FLASH_ADDRESS}; app-only replacements usually flash at {DEFAULT_WLED_APP_FLASH_ADDRESS} with this off.</span>
                 </label>
                 {erase && (
@@ -400,7 +399,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
             <div>
               <div className="sec-h"><span className="t">Log</span><span className="m">{Math.round(progress * 100)}%</span><span className="line" /></div>
-              <textarea ref={logRef} className="fl-log" readOnly value={log} placeholder="Connect the card to begin…" />
+              <textarea ref={logRef} className="fl-log" aria-label="Serial log" readOnly value={log} placeholder="Connect the card to begin…" />
             </div>
             </div>
           </div>

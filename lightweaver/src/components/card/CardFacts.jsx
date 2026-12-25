@@ -451,6 +451,7 @@ export function CardFacts({
             label="Color"
             hint={colorConfirmed ? 'Last confirmed on the strip' : 'Not confirmed. Try an order, then Check colors.'}
             hintTone={colorConfirmed ? '' : 'warn'}
+            wrapHint={!colorConfirmed}
             testId="fact-color-order"
             note={colorStatus.text ? <p role="status" className={`hh lw-fact-note${colorStatus.kind === 'err' ? ' is-warn' : ''}`} data-testid="fact-color-status">{colorStatus.text}</p> : null}
             action={<button type="button" className="lw-ibtn" aria-label="Check colors" title="Check colors" onClick={onCheckColors}><Icon.Colors /></button>}

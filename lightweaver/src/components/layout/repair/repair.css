@@ -1,0 +1,85 @@
+/* Find a dead light: the piece on the left, one question on the right. */
+.rpr, .pws { position: fixed; inset: 0; z-index: 110; display: grid; background: var(--bg-app); color: var(--text-mid); font-size: var(--text-body); outline: none; }
+.rpr { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) calc(var(--space-1) * 96); }
+.rpr-head { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border-soft); background: var(--bg-panel); }
+.rpr-head h2 { margin: 0; margin-inline-end: auto; color: var(--text-hi); font-size: var(--text-section); font-weight: 600; }
+.rpr-picture { display: grid; place-items: center; min-width: 0; min-height: 0; padding: var(--space-6); background: var(--bg-canvas); }
+.pln { display: block; inline-size: 100%; block-size: 100%; min-height: 0; }
+.pln-art path { fill: none; stroke: var(--border); stroke-width: 1; }
+.rpr-empty { max-inline-size: 40ch; margin: auto; text-align: center; }
+.rpr-led.is-white { fill: white; }
+.rpr-led.is-blue { fill: dodgerblue; }
+.rpr-led.is-dim { fill: var(--text-lo); opacity: 0.35; }
+.rpr-led.is-pick { cursor: pointer; }
+[data-theme="daylight"] .rpr-picture { background: var(--text-hi); }
+[data-theme="daylight"] .rpr-picture .pln-art path { stroke: var(--text-lo); }
+.rpr-ring { fill: none; stroke: var(--warn); stroke-width: 3; vector-effect: non-scaling-stroke; }
+
+.rpr-side { display: flex; flex-direction: column; min-height: 0; border-inline-start: 1px solid var(--border-soft); background: var(--bg-panel); }
+.rpr-step { flex: 1; min-height: 0; padding: var(--space-6) var(--space-4); overflow-y: auto; }
+.rpr-step h3 { margin: 0 0 var(--space-2); color: var(--text-hi); font-size: var(--text-section); font-weight: 600; text-wrap: balance; outline: none; }
+.rpr-step p { margin: 0 0 var(--space-4); line-height: var(--leading-body); }
+.rpr-choices { display: grid; gap: var(--space-2); margin-block-start: var(--space-3); }
+.rpr-choice { display: grid; gap: 2px; padding: var(--space-3); border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-mid); font: inherit; text-align: start; cursor: pointer; }
+.rpr-choice strong { color: var(--text-hi); font-weight: 600; }
+.rpr-choice span { font-size: var(--text-small); }
+.rpr-choice:hover:not(:disabled) { background: var(--control-hover); }
+.rpr-choice:disabled { opacity: 0.55; cursor: default; }
+.rpr-answers { display: grid; gap: var(--space-2); }
+.rpr-answers .btn { min-block-size: var(--control-h-touch); justify-content: center; }
+.rpr-step .rpr-quiet { margin-block: var(--space-3) 0; color: var(--text-lo); font-size: var(--text-small); }
+.rpr-do { display: grid; gap: var(--space-3); margin: 0 0 var(--space-6); padding-inline-start: var(--space-6); list-style: decimal; color: var(--text-hi); line-height: var(--leading-body); }
+.rpr-foot { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-soft); }
+.rpr-lights { margin: 0; font-size: var(--text-small); }
+.rpr-lights.is-live { color: var(--ok); }
+.rpr-lights.is-refused { color: var(--warn); }
+
+/* The power sheet: white paper on the desk, and only the paper when it prints. */
+.pws { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.pws-desk { display: grid; justify-items: center; align-content: start; padding: var(--space-6) var(--space-4); overflow: auto; background: var(--bg-canvas); }
+.pws-page { box-sizing: border-box; display: grid; gap: var(--space-4); inline-size: min(210mm, 100%); padding: min(5vw, 14mm); background: white; color: black; font-size: var(--text-body); line-height: var(--leading-body); }
+.pws-page :is(h1, h2, p, ul, figure) { margin: 0; }
+.pws-page h1 { font-size: 1.8em; font-weight: 600; }
+.pws-page h2 { margin-block-end: var(--space-1); font-size: 1em; font-weight: 600; }
+.pws-page figure .pln { max-block-size: 118mm; }
+.pws-page figcaption { color: dimgray; text-align: center; }
+.pws-page .pln-art path { stroke: lightgray; }
+.pws-strip { fill: none; stroke: gray; stroke-width: 3; stroke-linejoin: round; }
+.pws-strip.is-twin { stroke-dasharray: 6 3; }
+.pws-mark line { stroke: black; stroke-width: 1.2; }
+.pws-mark circle { fill: black; stroke: black; stroke-width: 1.5; }
+.pws-mark text { fill: white; font-weight: 600; }
+.pws-mark.is-extra circle:not(.pws-dot) { fill: white; }
+.pws-mark.is-extra text { fill: black; }
+.pws-do { font-size: 1.15em; }
+.pws-page table { inline-size: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pws-page :is(th, td) { padding: 0.4em 0.6em 0.4em 0; border-block-end: 1px solid lightgray; text-align: start; }
+.pws-page th { color: dimgray; font-weight: 500; }
+.pws-page tr { break-inside: avoid; }
+.pws-key { display: inline-grid; place-items: center; min-inline-size: 1.8em; block-size: 1.8em; border: 1.5px solid black; border-radius: 1em; background: black; color: white; font-size: 0.85em; font-weight: 600; print-color-adjust: exact; }
+.pws-key.is-extra { background: white; color: black; }
+.pws-notes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
+.pws-notes section { break-inside: avoid; }
+.pws-notes ul { padding-inline-start: var(--space-4); }
+.pws-notes p { margin-block-start: var(--space-2); }
+
+@media (max-width: 900px) {
+  .rpr { grid-template: auto minmax(0, 38dvh) minmax(0, 1fr) / minmax(0, 1fr); }
+  .rpr-picture { padding: var(--space-3); }
+  .rpr-side { border-inline-start: 0; border-top: 1px solid var(--border-soft); }
+}
+@media (max-width: 600px) {
+  .pws-desk { padding: 0; }
+  .pws-notes { grid-template-columns: 1fr; }
+  .rpr-head { flex-wrap: wrap; }
+}
+@media print {
+  @page power { margin: 12mm; }
+  body[data-power-sheet-open] > :not(.pws) { display: none !important; }
+  body[data-power-sheet-open] { display: block !important; min-height: auto; height: auto; overflow: visible !important; background: white; }
+  .pws { position: static; display: block; background: white; }
+  .pws, .pws * { visibility: visible !important; }
+  .pws .rpr-head { display: none; }
+  .pws-desk { display: block; padding: 0; overflow: visible; background: white; }
+  .pws-page { page: power; inline-size: auto; padding: 0; print-color-adjust: exact; }
+}

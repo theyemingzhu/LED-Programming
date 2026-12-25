@@ -99,6 +99,9 @@ const FilmStudio = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy((
 const Stage = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./stage/Stage.jsx').then(module => ({ default: module.Stage })));
 // Finds the lights in a film of the piece (File, Map lights with a camera). Web app only, as above.
 const CameraMap = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/camera/CameraMap.jsx'));
+// Two workshop windows (File, Find a dead light and File, Power sheet). Web app only, as above.
+const FaultGuide = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/repair/FaultGuide.jsx'));
+const PowerSheet = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/repair/PowerSheet.jsx'));
 // Guides a breath, with a Muse headband's colours if there is one (File, Breathe with the piece). Web app only, as above.
 const BreatheWindow = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./breathe/BreatheWindow.jsx'));
 
@@ -203,6 +206,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const stageOpen = Stage !== null && !installerSetup && setupRoute.get('stage') === 'open';
   const stageViewFrame = useRef(0);
   const openStage = Stage && !installerSetup ? () => showWindow('stage', true) : null;
+  // `bench` names the open workshop window: 'repair' or 'power'.
+  const bench = FaultGuide !== null ? setupRoute.get('bench') : null;
+  const showBench = useCallback(name => {
+    const next = new URLSearchParams(routeStore.read().slice(1));
+    if (name) next.set('bench', name); else next.delete('bench');
+    if (name) routeStore.push(`#${next}`); else routeStore.replace(`#${next}`);
+  }, [routeStore]);
   const installedOnCard = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
   const endInstallerGuide = useCallback(() => {
     const next = new URLSearchParams(routeStore.read().slice(1));
@@ -945,6 +955,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     mapLights: CameraMap ? () => showWindow('camera', true) : null,
     breathe: BreatheWindow ? () => showWindow('breathe', true) : null,
     makeFilm: FilmStudio ? () => showWindow('film', true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
+    findFault: FaultGuide ? () => showBench('repair') : null, powerSheet: PowerSheet ? () => showBench('power') : null,
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
     canDelete: mode === 'draw', overlaySelected,
@@ -1716,6 +1727,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {cameraOpen && (
         <Suspense fallback={null}>
           <CameraMap state={state} onClose={() => showWindow('camera', false)} onPlaced={fitAllGlide}/>
+        </Suspense>
+      )}
+      {bench && (
+        <Suspense fallback={null}>
+          {bench === 'power'
+            ? <PowerSheet state={state} onClose={() => showBench(null)}/>
+            : <FaultGuide state={state} onClose={() => showBench(null)} onOpenPower={() => showBench('power')}/>}
         </Suspense>
       )}
     </div>

@@ -18,7 +18,8 @@ import { connectClient } from '../client/clientTransport.js';
 import { CARD_TRANSPORTS, createTransportAuthority, probeCardTransport } from './cardTransport.js';
 import { FRAME_MS, createPlaySender, defaultCreateTransport, frameHex } from '../client/clientPlay.js';
 import { renderBuiltPattern } from './builtPattern.js';
-import { applyOwnerSet, cardPlaylist, ownerLooks } from './ownerSet.js';
+import { sendToOne } from './placeSession.js';
+import { applyOwnerSet, cardPlaylist, ownerLooks, pieceDifference } from './ownerSet.js';
 import { makeRecipe } from './ownerMake.js';
 
 export const MADE_NEEDS_UPDATE = 'Your piece needs a card update before it can play looks you made. The maker can do that.';
@@ -103,6 +104,25 @@ export async function heldPlaylist({ piece, connect = connectPiece }) {
 
 export async function playPlaylist({ piece, playlist, connect = connectPiece }) {
   return sendPlaylist(await open(piece, connect), playlist);
+}
+
+/**
+ * One press from a phone that reaches the piece only through its own page
+ * (pieceWindow.js): whatever is missing on the piece goes on, then `lookId` or
+ * `playlist` plays. The save, and its restart, is left out when nothing changed.
+ */
+export async function sendThroughPage({ piece, project, set, lookId = '', playlist = null, newVersion = false, onStep, connect, fetchImpl, wait }) {
+  const same = !newVersion && pieceDifference(ownerLooks(project, set), piece.looks).same;
+  if (!same) {
+    const from = playlist ? { ...piece, playing: true } : lookId ? { ...piece, playing: false, currentLookId: lookId } : piece;
+    const { resumed, sent } = await putLooks({ piece: from, project, set, onStep, connect, wait });
+    if (!resumed) throw new ClientLoadError('not-playing', 'Your looks are on the piece, but it did not start to play. Press once more.');
+    return { sent, saved: true };
+  }
+  onStep('playing');
+  if (playlist) return { sent: await playPlaylist({ piece, playlist, connect }), saved: false };
+  if (lookId && (await sendToOne(piece, { kind: 'look-id', lookId }, { fetchImpl, timeoutMs: 7000 })).status !== 'changed') throw new Error('no answer');
+  return { sent: null, saved: false };
 }
 
 /**

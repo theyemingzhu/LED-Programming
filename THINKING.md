@@ -1283,6 +1283,28 @@ matching Cloudflare's own window. Guide: `docs/recovery.md`.
 tried on the live library or a real card. The art site's registry was not part
 of this drill.
 
+## 2026-12-25 - Finding a dead light by asking, and a sheet for feeding power
+
+**Topic:** A dark strip on a finished piece was found by poking at it, and where to
+add power was worked out by hand. Guide: `docs/repair-and-power.md`.
+
+**Decision:** Two windows in Layout's File menu. "Find a dead light" shows half of a
+strip in white and asks if all of it is on; each answer halves what is left. "Power
+sheet" is one printed page with numbered feed points, worked out from the wiring.
+Feeds that most looks need are solid; the ones only an often all-white piece needs
+are open circles. It is advice (2026-12-02): nothing blocks, dims or saves.
+
+**Rejected, with reasons:**
+- **Reading the fault from the card.** The data line runs one way. A card cannot know
+  that a light is dead, so a person has to look.
+- **One spacing rule ("every 5 m").** It is wrong for 5 V strip and for dense strip.
+- **Sizing only for all white.** Adrian hardly ever runs that, and it asks for wires
+  most pieces never need.
+
+**Open:** worked out, not measured. Not tried on a real strip. The app's usual 12 mA a
+light is a 12 V figure; the sheet uses 50 mA for 5 V strip, but Card Home and Wiring
+still show the 12 mA range for it.
+
 ## 2026-12-25 - Brainwaves choose the colour, the breath moves the light
 
 **Topic:** Adrian wants a Muse headset to change a piece's colours, joined with guided breathing.

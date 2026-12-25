@@ -342,7 +342,7 @@
   .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-facts-grid { display: block; }
   .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-facts-col { border: 0; }
   /* Explanation lives in each control's title; only warnings keep their words. */
-  .card-workspace-screen .card-workspace-body.is-page .lw-facts .hh:not(.is-warn):not([role]):not(:has(button, a, input)),
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .hh:not(.is-warn):not([role]):not(:has(button, a, input)):not(.lw-fact-v > .hh),
   .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-fact-note:not(.is-warn):not([role]):not(:has(button, a, input)) { display: none; }
   .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-fact .kk {
     font-family: var(--font-ui); font-size: var(--text-small); letter-spacing: 0; text-transform: none; color: var(--text-mid);

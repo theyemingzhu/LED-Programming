@@ -77,7 +77,7 @@ body.is-tl-resizing, body.is-tl-resizing * { cursor: row-resize !important; user
 .tl-disclose.is-open svg { transform: none; }
 .tl-time { flex: none; min-width: calc(var(--space-1) * 22); padding: 0 var(--space-1) 0 var(--space-2); color: var(--text-lo); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tl-time b { color: var(--text-hi); font-size: var(--text-body); font-weight: 600; }
-.tl-time i { font-style: normal; }
+.tl-time i { color: var(--text-mid); font-style: normal; }
 .tl-fill { flex: 1; min-width: 0; }
 .tl-zoom { display: inline-flex; align-items: center; gap: var(--space-1); flex: 0 1 auto; min-width: 0; margin-right: var(--space-1); --range-well: color-mix(in oklch, var(--text-hi) 20%, var(--panel-band)); }
 .tl-zoom input.lw { flex: 0 1 auto; width: calc(var(--space-1) * 21); min-width: calc(var(--space-1) * 8); }
@@ -154,7 +154,7 @@ body.is-tl-resizing, body.is-tl-resizing * { cursor: row-resize !important; user
 /* The piece itself, close in, on the dark it is seen in. */
 .tl-moment-pic { flex: none; block-size: calc(var(--space-1) * 9); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-md); background: color-mix(in oklch, black 92%, white); }
 .tl-moment-name { pointer-events: auto; font-weight: 600; font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; }
-.tl-moment-len { flex: none; color: color-mix(in oklch, var(--text-hi) 72%, transparent); font-variant-numeric: tabular-nums; font-size: var(--text-caption); }
+.tl-moment-len { flex: none; color: color-mix(in oklch, var(--text-hi) 86%, transparent); font-variant-numeric: tabular-nums; font-size: var(--text-caption); }
 /* The words show only when the clip has room to hold them whole (data-words, set in
    MomentsRow): the time goes first, then the name, never a stray letter. */
 .tl-moment[data-words="name"] .tl-moment-len { display: none; }
