@@ -152,6 +152,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     playing: status?.playlist?.playing === true,
     // The card's Off switch, apart from brightness.
     blackout: zones?.blackout === true || (zones?.zones?.length > 0 && zones.zones.every(item => item?.blackout === true)),
+    // What a piece that follows the day is doing now (lib/dayLight.js), on a card that can.
+    day: status?.day && typeof status.day === 'object' ? status.day : null,
     // The card's own playlist block, so the piece view can say what is playing and for how long.
     playlist: status?.playlist && typeof status.playlist === 'object' ? status.playlist : null,
   };

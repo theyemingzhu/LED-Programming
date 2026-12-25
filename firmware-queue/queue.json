@@ -20,6 +20,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/sound-motion.patch"
       }
+    },
+    {
+      "id": "day-light",
+      "what": "A piece follows the day by itself: soft, bright from dusk, a low ember late at night, with an optional clock part.",
+      "why": "It changes the card's own software, and a card update needs Adrian's yes.",
+      "added": "2026-12-25",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/day-light.patch"
+      }
     }
   ]
 }

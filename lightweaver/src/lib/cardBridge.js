@@ -37,6 +37,7 @@ const PRIVILEGED_BRIDGE_TYPES = new Set([
   'config',
   'client-playlist',
   'client-pattern',
+  'day',
   'control',
   'reboot',
   'recover-lights',

@@ -2,6 +2,7 @@ import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning }
 import { connectCardTransport } from '../lib/cardTransport.js';
 import { acquireCardBridgeFromGesture, adoptDiscoveredCardBridgeIdentity, getCardBridgeState, sendCardBridgeRequest, cardBridgeFeatureGap } from '../lib/cardBridge.js';
 import { normalizeCardCustomerControls } from '../lib/cardCustomerControls.js';
+import { deviceTime, needsTime } from '../lib/dayLight.js';
 import { normalizeClientPlaylist, validateClientStatus } from './clientModel.js';
 
 const bridgeTypes = { '/api/status': 'status', '/api/zones': 'zones', '/api/patterns': 'patterns', '/api/control': 'control', '/api/firmware-info': 'firmware-info' };
@@ -32,6 +33,8 @@ export async function connectClient(host, { bridge = false, expectedCardId = '',
         if (gap) throw new Error('Your lights need an update before timelines can be edited here.');
         return sendCardBridgeRequest('client-playlist', { method: options.method || 'GET', ...(options.body ? { body: options.body } : {}) }, { host });
       }
+      // A card that can follow the day relays it (capability dayLight ships with the relay).
+      if (path === '/api/day') return sendCardBridgeRequest('day', { method: options.method || 'GET', ...(options.body ? { body: options.body } : {}) }, { host });
       // The one project write. The card page relays it only when the card advertises clientProjectLoad.
       if (path === '/api/config' && options.method === 'POST') return sendCardBridgeRequest('config', options.body || {}, { host, timeoutMs: CONFIG_WRITE_TIMEOUT_MS });
       const type = bridgeTypes[path];
@@ -100,6 +103,11 @@ export async function connectClient(host, { bridge = false, expectedCardId = '',
     const result = await request(path, { method: 'POST', body });
     if (result?.ok !== true || result.cardId !== identity.cardId) throw new Error(result?.error || 'The card did not confirm that change.');
     return result;
+  };
+  // The person's phone knows the time; a piece that follows the day and has lost it takes it from here.
+  session.keepTime = async status => {
+    if (!(Number(status?.capabilities?.dayLight) >= 1) || !status.day?.on || !needsTime(status.day)) return;
+    try { await session.write('/api/day', { time: deviceTime(), expectedCardId: identity.cardId }); } catch { /* the next visit tries again */ }
   };
   return session;
 }

@@ -3,6 +3,7 @@
 // when a person presses Look again. It talks to the cards directly over the
 // local network (lib/placeSession.js); nothing here runs on a timer, and the
 // website is not involved. Contract: docs/artwork-refresh.md, section 2.
+import { keepTime } from '../../lib/pieceDay.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { IconClose, IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.jsx';
@@ -136,6 +137,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
       : optionsRef.current);
     if (!live.current || mine !== generation.current) return;
     setPieces(found);
+    found.forEach(piece => { void keepTime({ piece }); });
     setSlider(averageBrightness(found));
     setFinding(false);
     if (found.some(piece => piece.reachable)) setSentence('');

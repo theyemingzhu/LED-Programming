@@ -150,6 +150,34 @@
   .owner-put { padding-inline: max(var(--space-4), calc((100% - var(--owner-w)) / 2 + var(--space-3))); }
 }
 
+/* Day: the light of the piece from morning to morning, then its three parts. */
+.day-sheet { --day-warm: var(--light-day); --day-ember: var(--light-ember); }
+.day-sheet[data-off] .day-well { opacity: 0.4; }
+.day-well { position: relative; background: var(--light-well); }
+.day-picture { display: block; width: 100%; height: calc(var(--space-12) * 2); }
+.day-picture line { stroke: var(--on-plate-soft); stroke-width: 1; }
+.day-picture .day-now { stroke-dasharray: 2 3; }
+.day-picture .day-at { stroke: var(--on-plate); stroke-width: 2; }
+/* The whole picture is the slider; the knob shows where it stands. */
+.day-knob { position: absolute; bottom: var(--space-2); width: var(--space-4); height: var(--space-4); margin-left: calc(-1 * var(--space-2)); border-radius: 50%; background: var(--on-plate); box-shadow: 0 0 0 2px var(--light-well); pointer-events: none; }
+.day-scrub { position: absolute; inset: 0; width: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.day-well:has(.day-scrub:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.day-scrub:disabled { cursor: default; }
+.day-hour { margin: 0; padding: var(--space-2) var(--space-3); color: var(--text-mid); font-size: var(--text-small); }
+.day-row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-touch); padding: var(--space-1) var(--space-3); border-top: 1px solid var(--border-hair); }
+.day-row .owner-row-name { flex: 1 1 auto; }
+.day-time { padding: 0 var(--space-2); color-scheme: dark; }
+:root[data-theme="daylight"] .day-time { color-scheme: light; }
+.day-level { padding: 0 var(--space-2); }
+.day-sun { min-height: var(--control-h); padding: 0 var(--space-2); }
+.day-sun-time { color: var(--text-hi); font-size: var(--text-body); white-space: nowrap; }
+.owner-head input.day-switch { appearance: none; position: relative; flex: 0 0 auto; width: var(--space-12); height: var(--space-6); min-height: 0; margin: 0; padding: 0; border: 1px solid var(--control-edge); border-radius: var(--space-3); background: var(--control-fill); cursor: pointer; }
+.owner-head input.day-switch::before { content: ''; position: absolute; top: 50%; left: var(--space-1); width: var(--space-4); height: var(--space-4); margin: 0; border: 0; border-radius: 50%; background: var(--text-mid); clip-path: none; opacity: 1; transform: translateY(-50%); transition: left 160ms ease-out; }
+.owner-head input.day-switch:checked { border-color: var(--action-edge); background: var(--action-fill); }
+.owner-head input.day-switch:checked::before { left: calc(100% - var(--space-4) - var(--space-1)); background: var(--action-ink); }
+.owner-head input.day-switch::after { display: none; }
+@media (prefers-reduced-motion: reduce) { .owner-head input.day-switch::before { transition: none; } }
+
 /* On an iPhone, where one press carries everything to the piece. */
 .owner-away { padding-block: var(--space-3) max(var(--space-3), env(safe-area-inset-bottom)); }
 .owner-away-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); padding: var(--space-4) 0; }
