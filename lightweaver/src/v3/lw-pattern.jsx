@@ -1738,7 +1738,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     const scheduleLivePreview = useCallback((nextLook, target = selectedTarget, delayMs = 0, {
       bridgeAuthority = null, expectedControlPatch = null, browseClick = false,
-      afterRestart = null, verifyBeforeResend = false, automaticRetry = false,
+      afterRestart = null, previousHost = '', verifyBeforeResend = false, automaticRetry = false,
     } = {}) => {
       const hasCurrentAuthority = () => {
         if (currentPatternPreviewAccess() !== 'ready') return false;
@@ -1841,7 +1841,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           if (!restore.dirty) await restore.capturing;
           if (sequence !== livePreviewSeq.current || !hasCurrentAuthority()) return;
           if (afterRestart) {
-            const authority = afterRestart() && bindRestartPreview(getCardLinkState(), cardHost);
+            const authority = afterRestart() && bindRestartPreview(getCardLinkState(), cardHost, { previousHost });
             if (!authority) {
               if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
               dispatchPreviewAction({ type: 'reset' });
@@ -2710,6 +2710,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           });
         return;
       }
+      // The link can move to the card's other address just before this screen
+      // redraws with it. Send only once both name the same address.
+      if (action === 'check' && getCardLinkState().host !== cardHost) return;
       setRestartPick(null);
       if (action === 'unavailable') {
         setStatusKind('err');
@@ -2718,10 +2721,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }
       const checkedBoot = getCardLinkState().validatedBootId;
       if (action === 'preview' || action === 'check') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
-        browseClick: true, verifyBeforeResend: action === 'check',
+        browseClick: true, verifyBeforeResend: action === 'check', previousHost: restartPick.plan.host,
         afterRestart: () => decision() === action && getCardLinkState().validatedBootId === checkedBoot,
       });
-    }, [restartPick, restoringCardConnection, cardLink, active, projectId, projectLifecycle.generation, selectedTarget, look,
+    }, [restartPick, restoringCardConnection, cardLink, cardHost, active, projectId, projectLifecycle.generation, selectedTarget, look,
       cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview, cancelRestartPick]);
     // A save can finish after the next pattern is already on screen.
     // Limit its confirmation to the exact draft that was sent.

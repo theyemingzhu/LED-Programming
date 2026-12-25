@@ -99,6 +99,42 @@ inline float bankHash3(int32_t a, int32_t b, int32_t s) {
 }
 inline float bankFade(float x) { return x * x * (3.0f - 2.0f * x); }
 inline float bankClamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+// The library's floor, sine and arc tangent are the slowest steps a light can
+// take on the ESP32-S3 (each is a call of many instructions, and a division is
+// too). These do the same in a few, close enough that no channel moves by more
+// than a step. bankFloor is for values inside the int32 range, which every
+// per-light value is.
+inline float bankFloor(float v) {
+  const float whole = static_cast<float>(static_cast<int32_t>(v));
+  return whole > v ? whole - 1.0f : whole;
+}
+// The sine of `turns` whole turns (error under 0.00001).
+inline float bankSinTurn(float turns) {
+  float x = turns - bankFloor(turns + 0.5f);
+  if (x > 0.25f) x = 0.5f - x;
+  else if (x < -0.25f) x = -0.5f - x;
+  const float t = x * 6.2831853f, q = t * t;
+  return t * (1.0f + q * (-0.16666667f + q * (0.0083333333f + q * (-0.00019841270f + q * 0.0000027557319f))));
+}
+inline float bankCosTurn(float turns) { return bankSinTurn(turns + 0.25f); }
+// atan2(y, x) in turns, -0.5 to 0.5 (error under 0.00001 of a turn).
+inline float bankAngleTurn(float y, float x) {
+  const float ax = x < 0.0f ? -x : x, ay = y < 0.0f ? -y : y;
+  const bool steep = ay > ax;
+  const float big = steep ? ay : ax;
+  if (big <= 0.0f) return 0.0f;
+  const float a = (steep ? ax : ay) / big, q = a * a;
+  float t = 0.15915494f * a * (0.99997726f + q * (-0.33262347f + q * (0.19354346f + q * (-0.11643287f +
+            q * (0.05265332f + q * -0.01172120f)))));
+  if (steep) t = 0.25f - t;
+  if (x < 0.0f) t = 0.5f - t;
+  return y < 0.0f ? -t : t;
+}
+// bankSmooth with 1 / (hi - lo) worked out beforehand.
+inline float bankSmoothBy(float lo, float by, float v) {
+  const float q = bankClamp((v - lo) * by, 0.0f, 1.0f);
+  return q * q * (3.0f - 2.0f * q);
+}
 inline float bankSmooth(float lo, float hi, float v) {
   const float q = bankClamp((v - lo) / (hi - lo), 0.0f, 1.0f);
   return q * q * (3.0f - 2.0f * q);
@@ -241,16 +277,16 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
     float v = 0.0f, c = -1.0f;
     if (L.kind == kBankField) {
       const float x = uu * L.scale + f.xf;
-      const float cx = std::floor(x);
+      const float cx = bankFloor(x);
       v = bankNoise2(static_cast<int32_t>(cx) + f.xi, x - cx, f.yi, f.yf);
       if (L.flags & kBankOct2) {
         const float x2 = uu * L.scale * 2.0f + f.xf2;
-        const float cx2 = std::floor(x2);
+        const float cx2 = bankFloor(x2);
         v = (v * 2.0f + bankNoise2(static_cast<int32_t>(cx2) + f.xi2, x2 - cx2, f.yi2, f.yf2)) / 3.0f;
       }
     } else if (L.kind == kBankWaves) {
-      v = 0.5f + 0.25f * std::sin(6.2831853f * (uu * L.scale + f.p1)) +
-          0.25f * std::sin(6.2831853f * (uu * L.aux + f.p2));
+      v = 0.5f + 0.25f * bankSinTurn(uu * L.scale + f.p1) +
+          0.25f * bankSinTurn(uu * L.aux + f.p2);
     } else if (L.kind == kBankSparks) {
       int g = static_cast<int>(bankHash3(pixel, 0, seed + 1) * 8.0f);
       if (g > 7) g = 7;
@@ -258,7 +294,7 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
       float ph = f.sparkF[g] + bankHash3(pixel, 0, seed + 2);
       if (ph >= 1.0f) { ph -= 1.0f; ki += 1; }
       if (bankHash3(pixel, ki, seed + 101) < L.aux) {
-        const float e = std::sin(3.14159265f * ph);
+        const float e = bankSinTurn(0.5f * ph);
         v = e * e * (0.5f + 0.5f * bankHash3(pixel, ki, seed + 202));
         c = bankHash3(pixel, ki, seed + 303);
       } else {
@@ -282,7 +318,7 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
     } else if (L.kind == kBankCells) {
       const float fy = bankFade(f.yf);
       const float x = uu * L.scale + 0.0001f;
-      const float cellF = std::floor(x);
+      const float cellF = bankFloor(x);
       const int32_t cell = static_cast<int32_t>(cellF);
       const float fx = x - cellF;
       const float ca = bankLattice(cell * 7 + 1, f.yi), ga = bankLattice(cell * 7 + 2, f.yi);
@@ -292,7 +328,7 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
       v = (L.aux > 0.0f ? bankSmooth(0.0f, L.aux, e) : 1.0f) * (0.35f + 0.65f * glow);
     } else if (L.kind == kBankFlames) {
       const float x = uu * L.scale + 0.0001f;
-      const float cellF = std::floor(x);
+      const float cellF = bankFloor(x);
       const int32_t cell = static_cast<int32_t>(cellF);
       const float fx = x - cellF;
       float raw = 0.0f, last = 0.0f;
@@ -326,12 +362,12 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
     const uint8_t (*colours)[3] = recoloured ? palette : p.palette;
     const int count = recoloured ? paletteCount : p.paletteCount;
     if (L.flags & kBankWrap) {
-      const float q = (position - std::floor(position)) * count;
-      const float whole = std::floor(q);
+      const float q = (position - bankFloor(position)) * count;
+      const float whole = bankFloor(q);
       fr = q - whole; lo = static_cast<int>(whole) % count; hi = (lo + 1) % count;
     } else {
       const float q = bankClamp(position, 0.0f, 1.0f) * (count - 1);
-      const float whole = std::floor(q);
+      const float whole = bankFloor(q);
       lo = static_cast<int>(whole); if (lo > count - 1) lo = count - 1;
       fr = q - whole; hi = lo + 1 > count - 1 ? count - 1 : lo + 1;
     }
@@ -355,7 +391,7 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
     }
   }
   auto byte = [](float value) -> uint8_t {
-    const float rounded = std::floor(value + 0.5f);
+    const float rounded = bankFloor(value + 0.5f);
     return static_cast<uint8_t>(rounded < 0.0f ? 0.0f : rounded > 255.0f ? 255.0f : rounded);
   };
   return BankRgb{byte(R), byte(G), byte(B)};

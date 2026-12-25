@@ -91,17 +91,22 @@ function evaluatePendingPreview(pick, { link, paired, projectId, generation, act
     || (link.expectedCard?.id && link.expectedCard.id !== plan.cardId)
     || (link.discoveredCard?.id && link.discoveredCard.id !== plan.cardId)
     || link.state === 'disconnected' || link.transport === 'bridge'
-    || (link.host && link.host !== plan.host) || link.state === 'connected-bridge') return 'cancel';
+    || (!checkFirst && link.host && link.host !== plan.host) || link.state === 'connected-bridge') return 'cancel';
   const live = link.readiness;
   if (playbackOccupied(live) || (live?.cardId && live.cardId !== plan.cardId)) return 'cancel';
   if (link.state !== 'connected-direct' || !live) return 'wait';
   if (checkFirst ? live === plan.previousReading : !verifiedBoot || live.bootId === plan.bootId) return 'wait';
   if (!live.bootId || link.validatedBootId !== live.bootId
     || (!checkFirst && (live.bootId !== verifiedBoot || live.currentPatternId !== plan.savedPattern))
-    || live.cardId !== plan.cardId || link.card?.id !== plan.cardId || link.host !== plan.host
+    || live.cardId !== plan.cardId || link.card?.id !== plan.cardId || !link.host
     || live.buildId !== plan.buildId || live.firmwareVersion !== plan.firmwareVersion
     || live.projectId !== plan.projectId || live.projectRevision !== plan.projectRevision
     || live.projectFingerprint !== plan.projectFingerprint) return 'cancel';
+  // After a silence Studio can reach the same card at its other address
+  // (lightweaver.local, then its number). A changed address is not another
+  // card when the fresh reading names the same card, project and start-up.
+  // If the card also restarted, ask for the tap again instead of guessing.
+  if (link.host !== plan.host && live.bootId !== plan.bootId) return 'unavailable';
   if (!ready || live.playbackReady !== true || live.commandReady !== true) return 'wait';
   return checkFirst ? 'check' : 'preview';
 }
@@ -109,15 +114,18 @@ function evaluatePendingPreview(pick, { link, paired, projectId, generation, act
 // After previewAfterSave confirms a direct connection, bind the command
 // to that exact status. A pre-save authority might still name the old boot.
 // Never replace a different card's connection or open another address.
+// previousHost is the address the tap was first sent to: once the link has
+// moved, the same card's authority there is spent and may be replaced.
 export function bindRestartPreview(link, host, {
+  previousHost = '',
   current = getActiveCardTransportAuthority, activate = activateCardTransport,
 } = {}) {
   if (link?.state !== 'connected-direct' || link.host !== host || !link.card?.id
     || !link.validatedBootId || link.readiness?.bootId !== link.validatedBootId) return null;
   let authority = current();
-  if (authority && (authority.host !== host || authority.transport !== CARD_TRANSPORTS.DIRECT
+  if (authority && ((authority.host !== host && authority.host !== previousHost) || authority.transport !== CARD_TRANSPORTS.DIRECT
     || authority.cardId !== link.card.id)) return null;
-  if (!authority || authority.bootId !== link.validatedBootId || authority.operationGeneration !== link.operationGeneration) {
+  if (!authority || authority.host !== host || authority.bootId !== link.validatedBootId || authority.operationGeneration !== link.operationGeneration) {
     authority = activate({ connected: true, host, readiness: link.readiness, card: link.card }, {
       expectedCardId: link.card.id, expectedPersistedCardId: link.card.id, acknowledge: false,
     });
