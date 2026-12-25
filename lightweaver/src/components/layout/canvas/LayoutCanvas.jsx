@@ -13,10 +13,7 @@ import {
 } from '../../../lib/layoutGeometry.js';
 import { reflectionEditorPoints } from '../../../lib/reflectionEdit.js';
 import {
-  activeLedCoreAlpha,
-  ledCssColor,
   ledLight,
-  restingLedAlpha,
 } from '../../../lib/previewVisuals.js';
 import { LightCone } from '../shared/InspectorPrimitives.jsx';
 import { WiringCordOverlay } from '../wire/WiringCordOverlay.jsx';
@@ -52,7 +49,12 @@ import { useCompsView } from '../comps/compsGridStore.js';
 import { pieceShape } from '../../../lib/pieceShape.js';
 import { FlowOverlay, useFlowCanvas } from './FlowOverlay.jsx';
 import { SvgJumperLines, SvgWirePorts } from './SvgLayerWiringOverlay.jsx';
-import { LedStyleStrip, piecePitch, readLedStyle } from './LedStyles.jsx';
+import { useFrameStore } from '../hooks/frameStore.js';
+import { useTimelinePicture } from '../timeline/timelineEngagement.js';
+import { LedStyleStrip, StripEndMarks, hasMarkerLight, piecePitch, readLedStyle } from './LedStyles.jsx';
+import { LED_DOTS_READABLE, LedDots } from './LedDots.jsx';
+import { AmbientLight, ChipLights } from './LedCanvas.jsx';
+import { CANVAS_LIGHTS_MIN_LEDS, canvasLightsSupported } from './ledCanvas.js';
 import { AddStripReadout } from './AddStripTray.jsx';
 import './symmetry-offer.css';
 import './canvas-polish.css';
@@ -66,22 +68,8 @@ import '../symmetry-by-eye.css';
 import { ARTBOARD_EVENT, readArtboardShown } from '../../../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, ledPreviewLevel, readLedPreviewLevel } from '../../../lib/ledPreviewLevel.js';
 
-// Under a placed look, an LED outside the frame (or between bands) is dark:
-// a plain grey dot, not the strip's own warm colour, which would read as lit.
-// A pick target may not reach past the midpoint to a neighbouring LED, so the
-// light an owner sees is the light they hit. Sparse strips keep the full reach.
-function ledPickRadius(pixels, i, reach, floor) {
-  let gap = Infinity;
-  for (const j of [i - 1, i + 1]) {
-    const o = pixels[j];
-    if (o) gap = Math.min(gap, Math.hypot(o.x - pixels[i].x, o.y - pixels[i].y));
-  }
-  return Math.min(reach, Math.max(floor, gap / 2));
-}
-
 // The line of a strip whose lights are all dark.
 const DARK_LINE = 'var(--border)';
-const PLACED_DARK_LED = 'oklch(46% 0.008 75)';
 
 // How long the run along a strip stays mounted after a pattern lands on it.
 const LANDED_RUN_MS = 700;
@@ -205,9 +193,11 @@ export function LayoutCanvas({
   const axisLine = useMemo(() => symmetryAxisLine(symmetry, hardware.filter(strip => !hidden[strip.id])), [symmetry, hardware, hidden]);
   const {
     effectiveShowLight: lightShown, effectiveGlowMode, glowStdDev,
-    showLeds: ledsShown, layoutPatternFrame: patternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+    showLeds: ledsShown, frameStore, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
     patternDrop = null, patternLanded = null, wiringMarker = null,
   } = lightPreview;
+  const plainFrame = useFrameStore(frameStore);
+  const patternFrame = useTimelinePicture() || plainFrame;
   // A pattern that just landed shows for LANDED_RUN_MS, then its token is spent.
   const [spentLandToken, setSpentLandToken] = useState(null);
   // How bright the LEDs look on the canvas (view only; the card is not changed).
@@ -312,7 +302,12 @@ export function LayoutCanvas({
   } = wire;
   // A trial switch between three ways of drawing the pixels (LedStyles.jsx).
   const [ledStyle] = useState(readLedStyle);
-  const ledSpacing = useMemo(() => piecePitch(strips.filter(strip => !hidden[strip.id])), [strips, hidden]);
+  const shownStrips = useMemo(() => strips.filter(strip => !hidden[strip.id]), [strips, hidden]);
+  const ledSpacing = useMemo(() => piecePitch(shownStrips), [shownStrips]);
+  // A large piece paints its light on bitmaps (LedCanvas.jsx): same picture, far less for the browser to do.
+  const canvasLights = useMemo(() => ledStyle === 'chip' && canvasLightsSupported()
+    && shownStrips.reduce((sum, strip) => sum + (strip.pixels?.length || 0), 0) >= CANVAS_LIGHTS_MIN_LEDS, [ledStyle, shownStrips]);
+  const markedStrips = useMemo(() => (canvasLights && wiringMarker ? shownStrips.filter(strip => hasMarkerLight(wiringMarker.get(strip.id))) : []), [canvasLights, wiringMarker, shownStrips]);
   function restingColor(stripId, ledIndex) {
     if (stripTints instanceof Map && stripTints.has(stripId)) return stripTints.get(stripId);
     const routes = gpioColors.stripColors.get(stripId);
@@ -481,6 +476,9 @@ export function LayoutCanvas({
   // Light keeps its on-screen size once zoomed in past the fit, so close up the LEDs stay
   // the thing you see instead of drowning in a wash that grows with the zoom.
   const lightPx = Math.min(vbScale, annotationScale * LIGHT_SCREEN_PX);
+  // What a lit strip throws around itself, when nothing else is colouring the lights.
+  const ambientShown = effectiveShowLight && !litActive && !wallView;
+  const roundLitStrips = useMemo(() => shownStrips.filter(strip => stripFacingAngle(strip) === null), [shownStrips]);
   const showLedDots = Boolean((showLeds || firstLedPicker || kaleidoscopeEditor) && !isEditingGesture);
   const selectedStripIdSet = useMemo(() => new Set(selectedStripIds), [selectedStripIds]);
   // A selected strip is drawn in its layer's colour (the bar on its Layers row). Strips of
@@ -940,7 +938,15 @@ export function LayoutCanvas({
               ))}
 
             {/* ── Light visualization ── */}
-            {effectiveShowLight && !litActive && !wallView && (
+            {ambientShown && canvasLights && <>
+              <AmbientLight name="wash" data-testid="layout-light-wash" strips={roundLitStrips} samples={stripSamples} frame={layoutPatternFrame}
+                            area={labelBounds} scale={annotationScale} radius={lightPx * 30} blur={lightPx * 14}
+                            strength={Math.min(1, 0.11 * ledGlow)} detail={1 / 6}/>
+              <AmbientLight name="glow" strips={roundLitStrips} samples={stripSamples} frame={layoutPatternFrame}
+                            area={labelBounds} scale={annotationScale} radius={lightPx * 13} blur={lightPx * 4}
+                            strength={Math.min(1, 0.2 * ledGlow)} detail={1 / 3}/>
+            </>}
+            {ambientShown && !canvasLights && (
               <g filter="url(#lw-light-wash)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-wash">
                 {strips.map(s => !hidden[s.id] && stripFacingAngle(s) === null && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
@@ -949,7 +955,7 @@ export function LayoutCanvas({
                 }))}
               </g>
             )}
-            {effectiveShowLight && !litActive && !wallView && (
+            {ambientShown && !canvasLights && (
               <g filter="url(#lw-light-glow)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }}>
                 {strips.map(s => !hidden[s.id] && stripFacingAngle(s) === null && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
@@ -1270,95 +1276,32 @@ export function LayoutCanvas({
                 ) : null;
               })}
 
-            {/* ── LED dots — dim hardware at rest, bright only when pattern is lit ── */}
-            {showLedDots && strips.filter(s => !hidden[s.id]).map(s => (
-              effectiveGlowMode === 'dots' ? (
-                <g key={s.id + '-dots'} opacity={ledStyle ? 0 : undefined} style={{ pointerEvents: firstLedPicker?.stripId === s.id || kaleidoscopeEditor?.stripId === s.id ? 'all' : 'none' }}>
-                  {s.pixels.map((px, i) => {
-                    const ledFrame = layoutPatternFrame.get(s.id)?.leds?.[i];
-                    const selected = selectedStripIdSet.has(s.id);
-                    const ledColor = effectiveShowLight
-                      ? ledCssColor(ledFrame, litActive ? PLACED_DARK_LED : (s.color || 'oklch(58% 0.04 70)'))
-                      : restingColor(s.id, i);
-                    // Keep unlit LEDs clearly visible so the strip's pixels are countable at rest.
-                    const shellOpacity = Math.max(selected ? 0.95 : 0.62, restingLedAlpha(ledFrame, { selected }));
-                    const coreOpacity = activeLedCoreAlpha(ledFrame, { selected });
-                    return (
-                    <g key={i} data-testid={`strip-led-${s.id}-${i}`}
-                       style={{ cursor: firstLedPicker?.stripId === s.id || kaleidoscopeEditor?.mode === 'pick' ? 'crosshair' : undefined }}
-                       onPointerDown={event => {
-                         if (firstLedPicker?.stripId !== s.id && !(kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) return;
-                         event.preventDefault();
-                         event.stopPropagation();
-                         if (firstLedPicker?.stripId === s.id) onFirstLedPick(s.id, i);
-                         else onKaleidoscopeLedPick(s.id, i);
-                       }}>
-                      <circle cx={px.x} cy={px.y}
-                              r={selected ? selectedDotRadius : annotationScale * 5}
-                              fill={ledColor} opacity={shellOpacity}
-                              stroke="oklch(22% 0.025 60 / 0.9)"
-                              strokeWidth={annotationScale * (selected ? 1.3 : 1)}/>
-                      {coreOpacity > 0 && (
-                        <circle cx={px.x} cy={px.y}
-                                r={annotationScale * (selected ? 3.2 : 2.7)}
-                                fill={ledColor} opacity={coreOpacity}/>
-                      )}
-                      {(firstLedPicker?.stripId === s.id || (kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) && <circle cx={px.x} cy={px.y} r={ledPickRadius(s.pixels, i, vbScale * 20, vbScale * 2.2)}
-                                                                  fill="transparent" pointerEvents="all"/>}
-                    </g>
-                    );
-                  })}
-                </g>
-              ) : (
-                <g key={s.id + '-dots'} opacity={ledStyle ? 0 : undefined}>
-                <g filter="url(#lw-led-bloom)" style={{ pointerEvents: firstLedPicker?.stripId === s.id || kaleidoscopeEditor?.stripId === s.id ? 'all' : 'none' }}>
-                  {s.pixels.map((px, i) => {
-                    const ledFrame = layoutPatternFrame.get(s.id)?.leds?.[i];
-                    const selected = selectedStripIdSet.has(s.id);
-                    const ledColor = effectiveShowLight
-                      ? ledCssColor(ledFrame, litActive ? PLACED_DARK_LED : (s.color || 'oklch(58% 0.04 70)'))
-                      : restingColor(s.id, i);
-                    const coreOpacity = activeLedCoreAlpha(ledFrame, { selected });
-                    const restOpacity = Math.max(selected ? 0.8 : 0.5, restingLedAlpha(ledFrame, { selected }));
-                    return (
-                    <g key={i} data-testid={`strip-led-${s.id}-${i}`}
-                       style={{ cursor: firstLedPicker?.stripId === s.id || kaleidoscopeEditor?.mode === 'pick' ? 'crosshair' : undefined }}
-                       onPointerDown={event => {
-                         if (firstLedPicker?.stripId !== s.id && !(kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) return;
-                         event.preventDefault();
-                         event.stopPropagation();
-                         if (firstLedPicker?.stripId === s.id) onFirstLedPick(s.id, i);
-                         else onKaleidoscopeLedPick(s.id, i);
-                       }}>
-                      <circle cx={px.x} cy={px.y}
-                              r={Math.max(vbScale * 2.2, annotationScale * 4)}
-                              fill={ledColor}
-                              opacity={Math.max(coreOpacity * (effectiveGlowMode === 'outward' ? 0.58 : 0.74), restOpacity)}/>
-                      {(firstLedPicker?.stripId === s.id || (kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) && <circle cx={px.x} cy={px.y} r={ledPickRadius(s.pixels, i, vbScale * 20, vbScale * 2.2)}
-                                                                  fill="transparent" pointerEvents="all"/>}
-                    </g>
-                    );
-                  })}
-                </g>
-                {/* Layout is where pixels are placed and counted: with the light
-                    on, every pixel keeps a crisp centre over its glow. */}
-                {effectiveShowLight && <g style={{ pointerEvents: 'none' }} data-testid={`strip-led-cores-${s.id}`}>
-                  {s.pixels.map((px, i) => (
-                    <circle key={i} cx={px.x} cy={px.y} r={annotationScale * 2.4}
-                            fill={ledCssColor(layoutPatternFrame.get(s.id)?.leds?.[i], litActive ? PLACED_DARK_LED : (s.color || 'oklch(58% 0.04 70)'))}
-                            stroke="oklch(16% 0.018 60 / 0.85)" strokeWidth={annotationScale * 0.7}/>
-                  ))}
-                </g>}
-                </g>
-              )
+            {/* ── What a tap lands on while an LED is being picked (LedDots.jsx) ── */}
+            {showLedDots && strips.filter(s => !hidden[s.id] && (LED_DOTS_READABLE || firstLedPicker?.stripId === s.id || kaleidoscopeEditor?.stripId === s.id)).map(s => (
+              <LedDots key={s.id + '-dots'} strip={s} leds={layoutPatternFrame.get(s.id)?.leds} selected={selectedStripIdSet.has(s.id)}
+                       lit={effectiveShowLight} litActive={litActive} glowMode={effectiveGlowMode} restingColor={restingColor}
+                       scale={annotationScale} vbScale={vbScale} selectedRadius={selectedDotRadius}
+                       firstLedPicker={firstLedPicker} onFirstLedPick={onFirstLedPick}
+                       kaleidoscopeEditor={kaleidoscopeEditor} onKaleidoscopeLedPick={onKaleidoscopeLedPick}/>
             ))}
 
-            {ledStyle && showLedDots && !wallView && strips.filter(s => !hidden[s.id]).map(s => (
-              <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} piece={ledSpacing} scale={annotationScale}
-                             tint={restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
-                             stripId={s.id} marker={wiringMarker?.get(s.id) || null} numbers={wireMarks}
-                             lights={s.pixels.map((_, i) => (effectiveShowLight ? ledLight(layoutPatternFrame.get(s.id)?.leds?.[i]) : null))}/>
-            ))}
+            {ledStyle && showLedDots && !wallView && shownStrips.map(s => {
+              const leds = effectiveShowLight ? layoutPatternFrame.get(s.id)?.leds : null;
+              const marker = wiringMarker?.get(s.id) || null;
+              return (
+                <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} piece={ledSpacing} scale={annotationScale}
+                               tint={restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
+                               stripId={s.id} marker={marker} numbers={wireMarks}
+                               lightsElsewhere={canvasLights} lit={Boolean(leds?.some(Boolean))} leds={canvasLights ? null : leds}/>
+              );
+            })}
+            {canvasLights && showLedDots && !wallView && (effectiveShowLight || markedStrips.length > 0) && <>
+              <ChipLights strips={shownStrips} frame={effectiveShowLight ? layoutPatternFrame : null} markers={markedStrips.length ? wiringMarker : null}
+                          area={labelBounds} piece={ledSpacing} scale={annotationScale}/>
+              {markedStrips.map(s => (
+                <StripEndMarks key={s.id + '-ends'} pixels={s.pixels} marker={wiringMarker.get(s.id)} piece={ledSpacing} scale={annotationScale}/>
+              ))}
+            </>}
 
             {kaleidoscopeEditor && !isEditingGesture && (() => {
               const strip = strips.find(item => item.id === kaleidoscopeEditor.stripId);

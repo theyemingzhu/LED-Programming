@@ -34,7 +34,7 @@ import { ShowOffer, ShowTrying } from './layout/show/ShowCards.jsx';
 import { useMakeShow } from './layout/show/useMakeShow.js';
 import './layout/show/show.css';
 import { CompsGrid } from './layout/comps/CompsGrid.jsx';
-import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
+import { useTimelineEngagementState } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
 import { useGroupings } from './layout/hooks/useGroupings.js';
 import { selectedOverlayIn, useSelectedOverlay } from './layout/layers/overlayStore.js';
@@ -181,10 +181,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const state = useLayoutState();
   const phone = usePhoneWidth();
   // While the Timeline is engaged its picture replaces the plain preview (and is what Live sends).
-  const timelineView = useTimelineEngagement();
+  // Only whether it is engaged is read here; the pictures go straight to the canvas.
+  const timelineView = useTimelineEngagementState();
   // Paint live is a tool: its options replace the Control bar's (layout/canvas/PaintLiveBar.jsx).
   const paintLive = usePaintLive();
-  const timelineFrame = timelineView.engaged ? timelineView.frame : null;
   // The URL is the only store of the installer guide: read it live and end the
   // guide by rewriting it through the route store (never a second flag).
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
@@ -501,7 +501,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     stripEndHandles, endDrag, startStripEndDrag,
     handleSvgMouseDown, handleSvgClick, handleSvgDblClick, handleSvgMouseMove,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
-    isEditingGesture, layoutPatternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+    isEditingGesture, layoutFrameStore, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
     visibleWirePathCanvasSegments, wireRouteJumps, wireCutMarkers,
     // import
     dragOver, fileRef,
@@ -968,7 +968,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     selection: { selStripId, selectedStripIds, selLayer, pathSel, selectedPathDecorations, existingStrip },
     lightPreview: {
       effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6,
-      showLeds, layoutPatternFrame: timelineFrame || layoutPatternFrame,
+      showLeds, frameStore: layoutFrameStore,
       layoutPreviewError: timelineView.engaged ? timelineView.error : layoutPreviewError,
       retryLayoutPreview: timelineView.engaged ? timelineView.retry : retryLayoutPreview,
       stripSamples, stripArrows,

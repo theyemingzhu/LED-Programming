@@ -52,12 +52,12 @@ import { isInstalledApp } from '../../../lib/installApp.js';
 import { isClosedPathData } from '../../../lib/pathClosure.js';
 import { flattenPenPath, penPathCurves, polylinePathData } from '../../../lib/penCurve.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
-import { useIsolatedLayoutFrame } from './useIsolatedLayoutFrame.js';
+import { usePlayingLayoutFrame } from './useIsolatedLayoutFrame.js';
+import { readTimelineEngagement } from '../timeline/timelineEngagement.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { resolvedActiveGrouping } from '../../../lib/groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets } from '../../../lib/sectionLookModel.js';
 import { getSwatchTrial, subscribeSwatchTrial, withSwatchTrial } from '../../../lib/swatchTrial.js';
-import { PREVIEW_FRAME_MS } from '../../../lib/previewVisuals.js';
 import { layoutFrameInputs, layoutFrameStrips, layoutPerStripPalettes, layoutPreviewSegments, layoutRenderSegments } from '../../../lib/layoutFrameInputs.js';
 import { useGroupings } from './useGroupings.js';
 import { removeSelectedOverlay } from '../layers/overlayStore.js';
@@ -135,6 +135,9 @@ function measureSelectedPathDecoration(pathData) {
 // keyboard shortcuts, hover state, preview toggles, and every derived
 // visualisation memo the <svg> tree renders. Cross-hook mutators arrive via
 // `deps` from the composer (no hook reaches into another's internals).
+// The Timeline's picture replaces the plain preview while it has one.
+const timelineCoversCanvas = () => Boolean(readTimelineEngagement().frame);
+
 export function useLayoutCanvasInteraction(ctx, deps) {
   const { wiring, compiledWiring, patchBoard, sectionTargets, layoutSymmetry, sidesMirrored } = useProject();
   const symmetry = layoutSymmetry || null;
@@ -177,7 +180,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const [showLeds, setShowLeds]     = useState(true);
   const [glowMode, setGlowMode]     = useState('dots');
   const [lightMenuOpen, setLightMenuOpen] = useState(false);   // Light disclosure popover
-  const [previewTime, setPreviewTime] = useState(0);
   // Play / Pause is the clock of the Light preview, not a second preview:
   // Light decides whether the canvas shows the pattern's colours, and the
   // clock decides whether they move. Turning Light on plays, as it always
@@ -185,26 +187,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // shows a still frame and Play still plays on request.
   const [previewPaused, setPreviewPaused] = useState(false);
   const previewPlaying = showLight && glowMode !== 'dots' && !previewPaused;
-  const previewTimeRef = useRef(0);
-  previewTimeRef.current = previewTime;
-  useEffect(() => {
-    if (!previewPlaying) return undefined;
-    let frame = 0;
-    let previous = 0;
-    let origin = null;
-    const resumeAt = previewTimeRef.current;
-    const tick = now => {
-      // Resume where the pause left off rather than jumping ahead.
-      if (origin === null) origin = now / 1000 - resumeAt;
-      if (now - previous >= PREVIEW_FRAME_MS) {
-        setPreviewTime(now / 1000 - origin);
-        previous = now;
-      }
-      frame = window.requestAnimationFrame(tick);
-    };
-    frame = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(frame);
-  }, [previewPlaying]);
   // Dots draw each strip in its own colour, so lighting the preview moves
   // the glow off dots; otherwise Light (and Play) would change nothing.
   const enableLightPreview = useCallback(() => {
@@ -1513,8 +1495,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     });
   }, [previewSegments, patchBoard, wiring, compiledWiring, sidesMirrored, hardware, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
-  const { frame: layoutPatternFrame, error: layoutPreviewError, retry: retryLayoutPreview } = useIsolatedLayoutFrame(
-    frameInputs, showLight ? previewTime : 8.75, previewTime,
+  const { store: layoutFrameStore, error: layoutPreviewError, retry: retryLayoutPreview } = usePlayingLayoutFrame(
+    frameInputs, { playing: previewPlaying, lit: showLight, covered: timelineCoversCanvas },
   );
 
   const stripSamples = useMemo(() => {
@@ -1915,7 +1897,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     handleWheel,
     // viz
     isEditingGesture,
-    layoutPatternFrame, layoutPreviewError, retryLayoutPreview, buildFrameInputsFor,
+    layoutFrameStore, layoutPreviewError, retryLayoutPreview, buildFrameInputsFor,
     stripSamples,
     stripArrows,
     visibleWirePathCanvasSegments,
