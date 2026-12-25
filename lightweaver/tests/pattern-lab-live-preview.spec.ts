@@ -114,7 +114,7 @@ test('library-only gradient still uses Preview on Lights frames and Stop restore
   expect(await page.evaluate(() => window.__patternLabFrames.every(frame => JSON.parse(frame).lwPhysical === 1))).toBe(true);
 
   await page.getByRole('button', { name: 'Stop preview' }).click();
-  await expect(page.locator('.plab-live-preview [role="status"]')).toContainText('Previous card look restored');
+  await expect(page.locator('.plab-live-preview [role="status"]')).toContainText("The card's own look is back.");
   expect(controls.some(body => body.cancelStream && !body.patternId)).toBe(true);
   expect(controls.some(body => body.patternId === 'aurora')).toBe(false);
 });

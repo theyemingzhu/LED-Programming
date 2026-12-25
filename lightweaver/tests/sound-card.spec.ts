@@ -140,7 +140,7 @@ test('Save to card writes the reaction table and the zone index for a capable ca
   const posts = card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
   expect(posts).toHaveLength(1);
   const config = posts[0].body as Record<string, any>;
-  expect(config.reactions).toEqual([[140, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]]);
+  expect(config.reactions).toEqual([[64, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]]);
   const zones = config.zones as Record<string, any>[];
   expect(zones.find(zone => zone.id === 'layer-l1')?.react).toBe(1);
   expect(zones.find(zone => zone.id === 'layer-l2')).not.toHaveProperty('react');

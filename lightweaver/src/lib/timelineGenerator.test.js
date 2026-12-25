@@ -232,3 +232,11 @@ test('calm and drift leave out sources marked not calm; lively keeps them', () =
   const lively = Array.from({ length: 8 }, (_, seed) => generateTimeline({ character: 'lively', patterns: flashy, seed }).playlist).flat();
   assert.ok(lively.some(entry => entry.patternId === 'strobe'));
 });
+
+test('comps of one arrangement are separate sources and each Moment plays the comp it is named for', () => {
+  const columns = [{ id: 'g1', columnId: 'c1', name: 'Rings › Night', colours: ['#2040ff'] }, { id: 'g1', columnId: 'c2', name: 'Rings › Dawn', colours: ['#ff8020'] }];
+  const { playlist } = generateTimeline({ character: 'calm', comps: columns, savedLooks: [], patterns: [], swatches, seed: 1 });
+  assert.deepEqual([...new Set(playlist.map(entry => entry.columnId))].sort(), ['c1', 'c2']);
+  for (const entry of playlist) assert.match(entry.label, entry.columnId === 'c1' ? /Night/ : /Dawn/);
+  playlist.forEach((entry, i) => i && assert.notEqual(entry.columnId, playlist[i - 1].columnId));
+});

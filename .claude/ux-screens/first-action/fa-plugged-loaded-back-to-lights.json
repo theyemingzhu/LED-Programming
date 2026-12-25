@@ -1,0 +1,17 @@
+{
+  "step": "fa-plugged-loaded-back-to-lights",
+  "heading": "Lightweaver card · matrix",
+  "firstHeading": "Card settings",
+  "firstButton": "Control installed project",
+  "firstPrimary": "Control installed project",
+  "primaryCount": 1,
+  "primaryLabels": [
+    "Control installed project"
+  ],
+  "journeyTask": "open-patterns",
+  "journeyComplete": "true",
+  "project": "",
+  "installed": "",
+  "lightsPhaseOpen": false,
+  "reviewLightsVisible": true
+}

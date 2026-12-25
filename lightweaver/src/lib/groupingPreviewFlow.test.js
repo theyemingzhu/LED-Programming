@@ -137,7 +137,7 @@ test('visualLook.react is present for a layer, a flowing layer, a strip with its
     return applyGroupingToPreviewSegments(base, resolveGrouping(reactive(state), activeGrouping(state)));
   };
   const look = { patternId: 'plasma', speed: 1, brightness: 1, hueShift: 0 };
-  const reacts = segment => Array.isArray(segment.visualLook?.react) && segment.visualLook.react.length === 11;
+  const reacts = segment => Array.isArray(segment.visualLook?.react) && segment.visualLook.react.length === 12;
 
   const layered = build((state, gid) => {
     const made = addLayer(state, gid, { name: 'L', refs: ['strip:s1', 'strip:s2'] });

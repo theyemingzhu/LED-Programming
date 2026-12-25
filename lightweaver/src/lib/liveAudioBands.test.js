@@ -141,13 +141,13 @@ test('bands are throttled to about 30 a second even when frames arrive at 60', a
     assert.ok(gap >= 1000 / LIVE_AUDIO_MAX_HZ - 3, `gap ${gap} ms is about one 30 Hz period or more`);
   }
   for (const { bands } of rig.emitted) {
-    assert.deepEqual(Object.keys(bands).sort(), ['bass', 'energy', 'hi', 'mid']);
-    for (const level of Object.values(bands)) assert.ok(level >= 0 && level <= 1);
+    assert.deepEqual(Object.keys(bands).sort(), ['bass', 'energy', 'hi', 'mid', 'note']);
+    for (const level of [bands.bass, bands.mid, bands.hi, bands.energy]) assert.ok(level >= 0 && level <= 1);
   }
   engine.stop();
 });
 
-test('a loud analyser reaches the bands through the tuned Show features', async () => {
+test('a loud analyser reaches the bands from the first moment', async () => {
   const rig = makeRig({ fill: 255 });
   const engine = rig.engine();
   await engine.start();

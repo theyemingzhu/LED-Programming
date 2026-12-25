@@ -1,0 +1,68 @@
+name: Every browser test
+
+# Runs EVERY Studio browser spec, sharded, and reports all failures.
+#
+# Why this exists: Branch tests runs a chosen list of specs so a pull request
+# stays quick. More than half of the spec files (196 of 321 on 2026-12-25) are
+# not on that list, and the weekly launch check runs its suites one after
+# another and stops at the first red one, so it never reached them. Tests and
+# the features they protect went stale for weeks and nobody was told.
+#
+# It gates nothing. A red run means a feature or its test broke since the last
+# run: fix it, or move the spec into the pull request list if it keeps breaking.
+# A pull request runs it only when it changes this file; run it by hand
+# (workflow_dispatch) on a branch that touches many screens.
+on:
+  schedule:
+    - cron: '17 3 * * 1,4'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/every-browser-test.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: every-browser-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    name: every browser test (${{ matrix.shard }}/12)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: lightweaver/package-lock.json
+      - run: npm ci
+        working-directory: lightweaver
+      - run: node scripts/ensure-rollup-native.mjs
+        working-directory: lightweaver
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
+        working-directory: lightweaver
+      - name: Run this share of every browser spec
+        working-directory: lightweaver
+        # windowless-* need the built site and have their own config (npm run test:windowless:browser).
+        run: ls tests/*.spec.ts tests/*/*.spec.ts | grep -v '/windowless-' | xargs npx playwright test --project=chromium --workers=2 --retries=1 --fully-parallel --shard ${{ matrix.shard }}/12 --reporter=line
+      - name: Upload what the failed screens looked like
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: every-browser-failure-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: lightweaver/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

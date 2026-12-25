@@ -110,3 +110,38 @@ test('an explicit link transport overrides the page-protocol default', async () 
   });
   assert.deepEqual(relayed, [['clear-project', { confirm: CLEAR_PROJECT_CONFIRM_TOKEN }]]);
 });
+
+const abort = () => Object.assign(new Error('signal is aborted without reason'), { name: 'AbortError' });
+
+test('a lost reply is settled by asking the card, not reported as a failure', async () => {
+  let posts = 0;
+  const response = await clearCardProject({
+    host: 'lightweaver.local', direct: true, guardImpl: async () => null, waitImpl: async () => {},
+    fetchImpl: async () => { posts += 1; throw abort(); },
+    readStatusImpl: async () => ({ projectId: '', knownGoodProject: false }),
+  });
+  assert.equal(response.ok, true);
+  assert.equal(posts, 1);
+});
+
+test('a card that still holds the setup after a lost reply is asked again', async () => {
+  let posts = 0;
+  const response = await clearCardProject({
+    host: 'lightweaver.local', direct: true, guardImpl: async () => null, waitImpl: async () => {},
+    fetchImpl: async () => { posts += 1; if (posts === 1) throw abort(); return okResponse(); },
+    readStatusImpl: async () => ({ projectId: 'lightweaver-bench-discovery-v1', knownGoodProject: false }),
+  });
+  assert.equal(response.ok, true);
+  assert.equal(posts, 2);
+});
+
+test('a card that never answers gets a plain sentence, never the browser\u2019s own words', async () => {
+  await assert.rejects(
+    clearCardProject({
+      host: 'lightweaver.local', direct: true, guardImpl: async () => null, waitImpl: async () => {},
+      fetchImpl: async () => { throw abort(); },
+      readStatusImpl: async () => { throw abort(); },
+    }),
+    error => error instanceof ClearProjectError && error.reason === 'unconfirmed' && /did not confirm the clear/.test(error.message),
+  );
+});

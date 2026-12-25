@@ -170,14 +170,14 @@ import { groupSectionRows, sectionRegisterScale } from '../lib/sectionHierarchy.
 import { LookArtwork } from '../components/patterns/LookArtwork.jsx';
 import { useGroupings } from '../components/layout/hooks/useGroupings.js';
 import { groupingReactsToSound } from '../lib/soundSpread.js';
-import { CompShelf, compPreviewSegments, playingArrangements } from './lw-pattern-comps.jsx';
+import { CompShelf, compPreviewSegments, openComp, playingComps } from './lw-pattern-comps.jsx';
 import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
 import { createGpioColors } from '../components/layout/shared/gpioColors.js';
 import { CompsGrid } from '../components/layout/comps/CompsGrid.jsx';
 import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
 import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
 import { gridLayerRows, layerCell } from '../lib/compGrid.js';
-import { activeGrouping, selectGrouping, swatchOf } from '../lib/groupings.js';
+import { activeGrouping, swatchOf } from '../lib/groupings.js';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
 import { swatchColours } from '../components/layout/timeline/timelineColours.js';
 import './patterns-workspace.css';
@@ -1425,7 +1425,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : null, [patternPreviewSegments, previewFocusId]);
     const previewNeedsLab = editingColorJourney || editingProjectOnly || editingLayered;
     const previewTargetName = comp
-      ? `Comp ${arrangements.groupings.find(grouping => grouping.id === compId)?.name || ''}`.trim()
+      ? `Comp ${compNameOpen}`.trim()
       : previewMode === 'piece'
       ? 'Whole piece'
       : (visiblePatternPreviewSegments[0]?.label || 'LED strip');
@@ -4547,7 +4547,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                  <div className={`pm-browse ${libraryTab === 'patterns' ? 'is-pattern-library' : 'is-stack-library'}`} data-testid="pattern-library" ref={bankRef} tabIndex={-1} inert={handoffInvalid ? '' : undefined} onKeyDown={event => { if (event.key === 'Escape' && bankOriginRef.current) { sectionRowRefs.current.get(bankOriginRef.current)?.focus(); bankOriginRef.current = null; } }}>
                   {/* Saved looks sit beside Patterns as one compact pair of chips; both stay reachable. */}
                   <div className="project-stack-library-head">
-                    <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingArrangements(arrangements).length} patternsLabel="Patterns" />
+                    <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingComps(arrangements).length} patternsLabel="Patterns" />
                     {libraryTab === 'stacks' && newLookButton()}
                   </div>
                   {expandedStackId === null && (scratchError || /could not|wait for|error/i.test(lookSaveState)) && <p className="project-stack-launch-error" role="alert">{scratchError || lookSaveState}</p>}
@@ -4556,7 +4556,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>
                     <CompShelf groupings={arrangements} update={updateArrangements}
                                standaloneController={standaloneController} setStandaloneController={setStandaloneController}
-                               selectedId={compId} onSelect={id => { if (id) updateArrangements(current => selectGrouping(current, id)); }} segments={patternPreviewSegments} viewBox={viewBox}
+                               selectedId={compId} onSelect={(id, columnId) => { if (id) updateArrangements(current => openComp(current, id, columnId)); }} segments={patternPreviewSegments} viewBox={viewBox}
                                previewOptions={compPreviewOptions} stripName={id => strips.find(strip => strip.id === id)?.name || id}/>
                     <div className="project-stack-shelf">
                       {savedLooks.filter(saved => saved.label.toLowerCase().includes(stackSearch.toLowerCase())).map(saved => {

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   REACTIONS, DEFAULT_REACTION, isReactionId, normalizeReact, reactRecipe, reactBytes, reactFromBytes, sameReact,
-  createSoundState, reactionEffect, testSoundLevels, TEST_SOUNDS, indexReactions, cardPlaysReactions,
+  createSoundState, reactionEffect, testSoundLevels, TEST_SOUNDS, indexReactions, cardPlaysReactions, cardPlaysMotion, motionStyleOf,
   SOUND_REACTIONS_UPDATE_MESSAGE,
 } from './soundReaction.js';
 
@@ -45,12 +45,12 @@ describe('ready-made reactions', () => {
   });
   it('gives the contract bytes for every ready-made reaction', () => {
     assert.equal(reactBytes('off'), null);
-    assert.deepEqual(reactBytes('pulse'), [140, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
-    assert.deepEqual(reactBytes('kick'), [77, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
-    assert.deepEqual(reactBytes('swell'), [166, 1, 84, 84, 84, 0, 0, 0, 0, 0, 0]);
-    assert.deepEqual(reactBytes('bloom'), [255, 1, 0, 0, 0, 0, 255, 0, 0, 0, 0]);
-    assert.deepEqual(reactBytes('sparkle'), [255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]);
-    assert.deepEqual(reactBytes('full'), [153, 0, 255, 0, 0, 0, 171, 0, 0, 0, 171]);
+    assert.deepEqual(reactBytes('pulse'), [64, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert.deepEqual(reactBytes('kick'), [38, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+    assert.deepEqual(reactBytes('swell'), [64, 1, 115, 115, 115, 0, 0, 0, 0, 0, 0, 3]);
+    assert.deepEqual(reactBytes('bloom'), [115, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 4]);
+    assert.deepEqual(reactBytes('sparkle'), [128, 0, 0, 0, 255, 0, 0, 0, 0, 0, 255, 5]);
+    assert.deepEqual(reactBytes('full'), [51, 0, 255, 102, 0, 0, 255, 0, 0, 0, 255, 6]);
   });
   it('normalizes ids and custom objects', () => {
     assert.equal(normalizeReact('off'), null);
@@ -64,13 +64,16 @@ describe('ready-made reactions', () => {
   it('turns an id into a custom recipe and back into bytes', () => {
     assert.equal(reactRecipe('off'), null);
     assert.deepEqual(reactRecipe('pulse').bass, { to: 'glow', amount: 100 });
-    assert.deepEqual(reactBytes(reactRecipe('full')), reactBytes('full'));
+    // A custom copy of a ready-made one is the whole-zone kind: no movement byte.
+    assert.equal(reactBytes(reactRecipe('full')).length, 11);
+    assert.equal(motionStyleOf(reactBytes(reactRecipe('full'))), 0);
+    assert.equal(motionStyleOf(reactBytes('full')), 6);
     assert.deepEqual(reactBytes({ quiet: 50, slow: true, bass: { to: 'white', amount: 20 } }), [128, 1, 0, 0, 0, 0, 0, 0, 51, 0, 0]);
     assert.deepEqual(reactBytes(reactFromBytes(reactBytes('full'))), reactBytes('full'));
     assert.equal(sameReact(reactFromBytes(reactBytes('sparkle')), 'sparkle'), true);
   });
   it('compares reactions by what they do', () => {
-    assert.equal(sameReact('pulse', reactRecipe('pulse')), true);
+    assert.equal(sameReact('pulse', reactRecipe('pulse')), false, 'the custom copy does not move');
     assert.equal(sameReact('pulse', 'swell'), false);
     assert.equal(sameReact('off', null), true);
     assert.equal(sameReact('off', 'pulse'), false);
@@ -112,13 +115,13 @@ describe('reactionEffect', () => {
     assert.equal(reactionEffect(null, state([1, 1, 1], [1, 1, 1], 1)), null);
   });
   it('pulse rests at its quiet level and reaches full on a bass hit', () => {
-    assert.equal(reactionEffect(reactBytes('pulse'), state([0, 0, 0], [0, 0, 0], 1)).brightScale, 140);
+    assert.equal(reactionEffect(reactBytes('pulse'), state([0, 0, 0], [0, 0, 0], 1)).brightScale, 64);
     assert.equal(reactionEffect(reactBytes('pulse'), state([1, 0, 0], [0, 0, 0], 1)).brightScale, 255);
-    assert.equal(reactionEffect(reactBytes('pulse'), state([0, 0, 0], [0, 0, 0], 0.5)).brightScale, Math.round((1 + (140 / 255 - 1) * 0.5) * 255));
+    assert.equal(reactionEffect(reactBytes('pulse'), state([0, 0, 0], [0, 0, 0], 0.5)).brightScale, Math.round((1 + (64 / 255 - 1) * 0.5) * 255));
   });
   it('bloom turns colour and sparkle desaturates, slow reads the slow follower', () => {
-    assert.deepEqual(reactionEffect(reactBytes('bloom'), state([0, 0, 0], [0, 1, 0], 1)), { brightScale: 255, hueShift: 42, satScale: 1 });
-    assert.equal(reactionEffect(reactBytes('bloom'), state([0, 1, 0], [0, 0, 0], 1)).hueShift, 0);
+    assert.deepEqual(reactionEffect(reactBytes('bloom'), state([0, 1, 0], [0, 0, 0], 1)), { brightScale: 255, hueShift: 42, satScale: 1 });
+    assert.equal(reactionEffect(reactBytes('swell'), state([1, 1, 1], [0, 0, 0], 1)).brightScale, 64, 'slow does not read the quick levels');
     assert.ok(Math.abs((reactionEffect(reactBytes('sparkle'), state([0, 0, 1], [0, 0, 0], 1)).satScale) - (0.4)) < 1e-6);
   });
 });
@@ -143,7 +146,8 @@ describe('card save helper', () => {
     const a = reactBytes('pulse');
     const b = reactBytes('bloom');
     const { lists, reactions } = indexReactions([[{ id: 'x', react: a }, { id: 'y' }], [{ id: 'z', react: b }, { id: 'w', react: a }]]);
-    assert.deepEqual(reactions, [a, b]);
+    assert.deepEqual(reactions, [a.slice(0, 11), b.slice(0, 11)], 'a card that cannot move the sound gets eleven bytes');
+    assert.deepEqual(indexReactions([[{ id: 'x', react: a }]], { motion: true }).reactions, [a]);
     assert.deepEqual(lists[0], [{ id: 'x', react: 1 }, { id: 'y' }]);
     assert.deepEqual(lists[1], [{ id: 'z', react: 2 }, { id: 'w', react: 1 }]);
     const nine = Array.from({ length: 9 }, (_, i) => ({ id: `n${i}`, react: [i, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0] }));
@@ -153,6 +157,8 @@ describe('card save helper', () => {
   });
   it('gates on the capability', () => {
     assert.equal(cardPlaysReactions({ soundReactions: 1 }), true);
+    assert.equal(cardPlaysMotion({ soundReactions: 1 }), false);
+    assert.equal(cardPlaysMotion({ soundReactions: 2 }), true);
     assert.equal(cardPlaysReactions({}), false);
     assert.equal(cardPlaysReactions(null), false);
     assert.equal(SOUND_REACTIONS_UPDATE_MESSAGE, 'Update this card to react to sound.');

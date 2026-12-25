@@ -8,7 +8,7 @@
 //
 // Source shapes (the caller resolves names and colours, so this file needs no
 // palettes of its own):
-//   comps       { id, name, colours?: string[], layers?: [{ layerId, swatchId? }], open?: boolean }
+//   comps       { id, columnId? (a comp of that arrangement), name, colours?: string[], layers?: [{ layerId, swatchId? }], open?: boolean }
 //   savedLooks  { id, name, colours? }
 //   patterns    { id, name, colours? }
 //   swatches    { id, name?, colours? }   what a layer change can switch to
@@ -86,12 +86,16 @@ const hueGap = (a, b) => {
 function sourcePool({ comps = [], savedLooks = [], patterns = [] }, character = 'calm') {
   const pool = [];
   const fits = source => character === 'lively' || source?.calm !== false;
-  for (const comp of comps) if (comp?.id && fits(comp) && makeCompPlaylistItem({ id: comp.id, name: comp.name })) pool.push({ tier: 0, kind: 'comp', ...comp });
+  for (const comp of comps) if (comp?.id && fits(comp) && compItem(comp)) pool.push({ tier: 0, kind: 'comp', ...comp });
   for (const look of savedLooks) if (look?.id && fits(look) && makeComboPlaylistItem({ id: look.id, label: look.name })) pool.push({ tier: 1, kind: 'look', ...look });
   for (const pattern of patterns) if (pattern?.id && fits(pattern) && makePatternPlaylistItem(pattern.id)) pool.push({ tier: 2, kind: 'pattern', ...pattern });
   return pool;
 }
-const keyOf = source => `${source.kind}:${source.id}`;
+// Two comps of one arrangement are two sources: they share its id, not its light.
+const keyOf = source => `${source.kind}:${source.id}${source.columnId ? `#${source.columnId}` : ''}`;
+const compItem = source => makeCompPlaylistItem({
+  id: source.id, name: source.name, ...(source.columnId ? { columns: [{ id: source.columnId, name: source.name }] } : {}),
+}, source.columnId || null);
 
 // `count` sources, best tier first, each tier in a seeded order; a short pool is cycled.
 function pickSources(pool, count, random) {
@@ -139,7 +143,7 @@ const freshId = (used, base) => {
 };
 
 function entryFor(source, used, index) {
-  const item = source.kind === 'comp' ? makeCompPlaylistItem({ id: source.id, name: source.name })
+  const item = source.kind === 'comp' ? compItem(source)
     : source.kind === 'look' ? makeComboPlaylistItem({ id: source.id, label: source.name })
       : makePatternPlaylistItem(source.id);
   if (!item) return null;

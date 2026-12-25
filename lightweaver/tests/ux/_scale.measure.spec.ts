@@ -32,7 +32,7 @@ async function audit(page: Page, name: string) {
 test('scale', async ({ page }) => {
   test.setTimeout(180000);
   await bootSetUp(page);
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 20000 });
   await audit(page, 'card-home');
   await page.locator('.app > .screen details > summary').evaluateAll(s => s.forEach(x => (x.parentElement as HTMLDetailsElement).open = true));
   await audit(page, 'card-home-open');

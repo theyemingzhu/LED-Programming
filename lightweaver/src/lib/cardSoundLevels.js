@@ -14,7 +14,13 @@
  *
  * Latest wins: only the newest levels are ever sent, never a queue, and a send
  * still in flight is never overtaken by a second one.
+ *
+ * Today's cards turn a level straight into the brightness of a whole zone, so every
+ * level is first kept from rising more than three times a second (flashGuard.js).
+ * A card that guards itself (`guard: false`) gets the levels as they are.
  */
+
+import { createLevelsGuard } from './flashGuard.js';
 
 export const SOUND_LEVELS_BRIDGE_HZ = 30;
 export const SOUND_LEVELS_HTTP_HZ = 10;
@@ -46,11 +52,14 @@ export function createSoundLevelsPump({
   transport = 'bridge',
   send,
   onError = () => {},
+  guard = true,
+  now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   setInterval: setTimer = globalThis.setInterval?.bind(globalThis),
   clearInterval: clearTimer = globalThis.clearInterval?.bind(globalThis),
 } = {}) {
   const hz = transport === 'http' ? SOUND_LEVELS_HTTP_HZ : SOUND_LEVELS_BRIDGE_HZ;
   const intervalMs = Math.round(1000 / hz);
+  const steady = guard ? createLevelsGuard() : levels => levels;
   let latest = [0, 0, 0];
   let timer = null;
   let inFlight = false;
@@ -73,7 +82,7 @@ export function createSoundLevelsPump({
     transport,
     intervalMs,
     /** Record the newest levels. Sent on the next tick; older ones are dropped. */
-    push(bands) { latest = levelsFromBands(bands); },
+    push(bands) { latest = levelsFromBands(steady(bands, now())); },
     start() {
       if (timer !== null) return;
       reportedError = false;

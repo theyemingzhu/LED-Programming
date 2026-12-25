@@ -831,7 +831,7 @@ test('rejects malformed worker frames and retains the last valid mapped frame', 
   await expect(preview).toHaveAttribute('data-worker-state', 'frame');
 });
 
-test('terminates every worker and clears queued rendering when the preview unmounts', async ({ page }) => {
+test('stops rendering while another room is open', async ({ page }) => {
   await page.addInitScript(() => {
     const NativeWorker = window.Worker;
     const lifecycle = { created: 0, terminated: 0, renderPosts: 0 };
@@ -860,17 +860,18 @@ test('terminates every worker and clears queued rendering when the preview unmou
   await expect(page.getByTestId('pattern-lab-mapped-preview')).toHaveAttribute('data-worker-state', 'frame');
   await page.getByRole('slider', { name: 'Color', exact: true }).fill('61');
   await page.evaluate(() => { window.location.hash = 'screen=pattern'; });
-  await expect(page.getByTestId('pattern-lab-screen')).toHaveCount(0);
+  // Studio keeps the Lab ready behind the other rooms on purpose; it must not keep working there.
+  await expect(page.getByTestId('pattern-lab-screen')).toBeHidden();
+  await page.waitForTimeout(500);
   const atUnmount = await page.evaluate(() => ({
     ...(window as typeof window & { __LW_PATTERN_LAB_WORKER_LIFECYCLE__: Record<string, number> })
       .__LW_PATTERN_LAB_WORKER_LIFECYCLE__,
   }));
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1500);
   const afterWait = await page.evaluate(() => ({
     ...(window as typeof window & { __LW_PATTERN_LAB_WORKER_LIFECYCLE__: Record<string, number> })
       .__LW_PATTERN_LAB_WORKER_LIFECYCLE__,
   }));
-  expect(atUnmount.terminated).toBe(atUnmount.created);
   expect(afterWait.renderPosts).toBe(atUnmount.renderPosts);
 });
 

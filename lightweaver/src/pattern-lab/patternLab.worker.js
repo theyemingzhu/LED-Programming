@@ -254,7 +254,7 @@ async function renderRequest(requestId, payload) {
     // Let the existing renderer turn transformed symmetry progress into a full
     // run index. A sampled side length would round to a different LED.
     for (const strip of sampled) {
-      strip.run = sideContexts?.get(strip.id)?.full || { before: 0, length: geometry.visiblePixelCount };
+      strip.run = sideContexts?.get(strip.id)?.full || { before: 0, length: geometry.visiblePixelCount, countOnly: true };
     }
   }
   const activeFn = isColorJourney

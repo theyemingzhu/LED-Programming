@@ -577,6 +577,17 @@ export function playlistContainsComp(playlist = [], groupingId = '', columnId = 
     .some(item => item?.type === 'comp' && item.groupingId === groupingId && (columnId == null || (item.columnId || null) === columnId));
 }
 
+// Does this entry play the comp `columnId` of `grouping`? An entry with no
+// column, or with one that is gone, plays the first comp, as the card does.
+// With no `columnId` any comp of the arrangement counts.
+export function entryPlaysComp(entry, grouping, columnId = null) {
+  if (entry?.type !== 'comp' || !grouping || entry.groupingId !== grouping.id) return false;
+  const columns = Array.isArray(grouping.columns) ? grouping.columns : [];
+  if (columnId == null || !columns.length) return true;
+  const played = columns.some(column => column.id === entry.columnId) ? entry.columnId : columns[0].id;
+  return played === columnId;
+}
+
 export function playlistContainsSequence(playlist = [], assetId = '') {
   const id = sanitizeId(assetId);
   return (Array.isArray(playlist) ? playlist : [])
@@ -634,7 +645,7 @@ export function makeCompPlaylistItem(grouping = {}, columnId = null) {
     type: 'comp',
     groupingId,
     ...(column ? { columnId: column.id } : {}),
-    label: String((column && grouping.columns.length > 1 ? `${grouping.name} ${column.name}`.trim() : grouping.name) || titleFromId(sanitizeId(groupingId))),
+    label: String((column && grouping.columns.length > 1 && column.name !== grouping.name ? `${grouping.name} ${column.name}`.trim() : grouping.name) || titleFromId(sanitizeId(groupingId))),
     enabled: true,
     dwellSeconds: DEFAULT_PLAYLIST_DWELL_SECONDS,
     createdAt: Date.now(),
@@ -644,16 +655,17 @@ export function makeCompPlaylistItem(grouping = {}, columnId = null) {
 // The standalone controller with a comp for `grouping` added to (present) or
 // taken out of (not present) its playlist. The untouched default patterns are
 // not an authored playlist, so the first comp starts a new one. The dial cycle
-// follows, as every playlist write does. Same object when nothing changes.
-export function withCompInController(controller, grouping, present, { groupingIds = null } = {}) {
+// follows, as every playlist write does. Same object when nothing changes. With
+// a `columnId` only that comp of the arrangement is added or taken out.
+export function withCompInController(controller, grouping, present, { groupingIds = null, columnId = null } = {}) {
   const current = controller || {};
-  const has = playlistContainsComp(current.playlist, grouping?.id);
+  const has = (Array.isArray(current.playlist) ? current.playlist : []).some(entry => entryPlaysComp(entry, grouping, columnId));
   if (Boolean(present) === has) return controller;
   const base = isImplicitDefaultPatternPlaylist(current.playlist) ? [] : (Array.isArray(current.playlist) ? current.playlist : []);
-  const item = present ? makeCompPlaylistItem(grouping) : null;
+  const item = present ? makeCompPlaylistItem(grouping, columnId) : null;
   if (present && !item) return controller;
   const next = normalizeCardPlaylist(
-    present ? [...base, item] : base.filter(entry => !(entry?.type === 'comp' && entry.groupingId === grouping.id)),
+    present ? [...base, item] : base.filter(entry => !entryPlaysComp(entry, grouping, columnId)),
     { allowEmpty: true, groupingIds, savedLooks: current.looks, sequenceAssets: current.sequenceAssets },
   );
   return {
