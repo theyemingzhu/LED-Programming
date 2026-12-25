@@ -6,6 +6,7 @@ import { cardHearsSound, cardLevelsSender, createSoundLevelsPump } from '../lib/
 import { currentSoundLevels, sampleSound } from '../lib/soundLevelStore.js';
 import { soundSource } from '../lib/soundSourceControl.js';
 import { claimCardSoundPump } from '../lib/soundPumpClaim.js';
+import { cardPlaysMotion } from '../lib/soundReaction.js';
 
 /**
  * Mount once in Layout. While a sound source (microphone or test sound) is on
@@ -20,6 +21,7 @@ export default function useCardSoundPump() {
   const capabilities = cardLink?.readiness?.capabilities;
   const connected = isCardLinkConnected(cardLink);
   const hears = cardHearsSound(capabilities && typeof capabilities === 'object' ? capabilities : null);
+  const guard = !cardPlaysMotion(capabilities);
   const transport = cardLink?.transport === 'bridge' ? 'bridge' : 'http';
   const host = cardLink?.host || '';
   const pumping = source.mode !== 'off' && connected && hears;
@@ -38,7 +40,7 @@ export default function useCardSoundPump() {
         return authority.request(path, init);
       },
     });
-    const pump = createSoundLevelsPump({ transport, send });
+    const pump = createSoundLevelsPump({ transport, send, guard });
     pump.start();
     // The pump sends the newest levels on its own clock; this keeps them fresh.
     const feed = globalThis.setInterval(() => {
@@ -46,7 +48,7 @@ export default function useCardSoundPump() {
       pump.push(currentSoundLevels());
     }, 30);
     return () => { globalThis.clearInterval(feed); pump.stop(); release(); };
-  }, [pumping, transport, host]);
+  }, [pumping, transport, host, guard]);
 
   // Leaving Layout lets go of the microphone and rests the reaction.
   useEffect(() => () => soundSource.release(), []);

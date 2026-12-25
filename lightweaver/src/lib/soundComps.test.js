@@ -111,7 +111,7 @@ test('a restore on a card that plays reactions writes them back; other cards get
   const state = comp('pulse');
   const full = { soundReactions: 1, lookZoneSets: 1, layerFlow: 1, layerRecipes: 1, layerArrangements: 1, sideReflections: 1 };
   const kept = runtimePackageFromSnapshot(snapshot(state), {}, full).config;
-  assert.deepEqual(kept.reactions, [reactBytes('pulse')]);
+  assert.deepEqual(kept.reactions, [reactBytes('pulse').slice(0, 11)]);
   assert.equal(kept.zones.find(zone => zone.label === 'Left').react, 1);
   // Only the reaction part is passed: the rebuilt config equals one made with just that capability.
   const justReactions = runtimePackageFromSnapshot(snapshot(state), {}, { soundReactions: 1 }).config;
@@ -191,7 +191,7 @@ test('an LED count save keeps the reactions when the project carries its arrange
     cardCapabilities: { soundReactions: 1 },
   };
   const withArrangements = buildCardRuntimePackageFromProject(projectForTypedLedCount({ ...project, groupings: state })).config;
-  assert.deepEqual(withArrangements.reactions, [reactBytes('pulse')]);
+  assert.deepEqual(withArrangements.reactions, [reactBytes('pulse').slice(0, 11)]);
   const without = buildCardRuntimePackageFromProject(projectForTypedLedCount(project)).config;
   assert.equal(JSON.stringify(without).includes('react'), false);
 });

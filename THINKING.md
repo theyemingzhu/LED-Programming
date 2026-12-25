@@ -1282,3 +1282,26 @@ matching Cloudflare's own window. Guide: `docs/recovery.md`.
 **Open:** the backup is still a button press; nothing makes one by itself. Not
 tried on the live library or a real card. The art site's registry was not part
 of this drill.
+
+## 2026-12-25 - Sound moves across the piece instead of pumping it
+
+**Topic:** Adrian: "sound responsivity can be much, much higher." Measured first: the
+delay was fine. Voices and high notes hardly counted beside the bass, and all six
+reactions were one brightness for the whole piece.
+
+**Decision:** Each part of the sound gets its own range, and every light answers from
+where it sits: drums from the middle, a melody note on one petal, voices climbing as
+colour, high notes as sparks. One guard keeps every rise to three a second. Contract:
+`docs/sound-motion.md`.
+
+**Rejected, with reasons:**
+- **Turning the old reactions up.** They would still all look alike, and stronger
+  whole-piece pumping is exactly the flashing that can harm people.
+- **Letting music change the speed.** Speed jumps look like faults, and the pattern
+  clock is shared.
+- **Making custom reactions move too.** They are a table of links a person set by
+  hand; changing what they mean would change saved work.
+
+**Open:** not tried with a real microphone, real music or real lights. The card's own
+version is written and parked, its numbers match Studio's, but it has not been compiled
+for the card or timed on one.

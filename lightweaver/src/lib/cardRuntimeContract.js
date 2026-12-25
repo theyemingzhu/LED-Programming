@@ -2,6 +2,7 @@ import { normalizeStoredNativeColorJourney } from './colorJourneyNative.js';
 import { normalizeShapeNativeRecipe } from './shapePatternNative.js';
 import { CARD_PATTERN_BANK, WARM_FADE_PATTERN_ID } from './cardPatternBank.js';
 import { configPlaysSignature } from './cardBankPatterns.js';
+import { configMovesWithSound } from './soundReaction.js';
 import { CARD_HARDWARE_CONTRACT, CARD_LEGACY_TABLE_LIMITS, assertCardTableCapacity, normalizeCardLedType } from './cardHardwareContract.js';
 import { chainPixelOffsets, chainRowIds } from './patchBoard.js';
 import { normalizeBreatheSettings } from './breatheEnvelope.js';
@@ -381,11 +382,12 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     // zones name one by 1-based `palette`. Only for a card that reports
     // `lookPalette` (the project compile decides).
     ...(palettes.length ? { palettes } : {}),
-    // Which LED position table shape and signature looks read (uploaded to
+    // Which LED position table shape looks, signature looks and moving sound read (uploaded to
     // /positions/<sha>.lwpos first). Emitted only beside such a look, so every
     // other config is byte-identical to before.
     ...(shapeMap && (looks.some(look => look.nativeRecipe?.kind === 'shape')
-      || configPlaysSignature({ looks, zones, zoneSets, timeline: config.timeline })) ? { shapeMap } : {}),
+      || configPlaysSignature({ looks, zones, zoneSets, timeline: config.timeline })
+      || configMovesWithSound({ reactions })) ? { shapeMap } : {}),
     ...(Object.hasOwn(config, 'kaleidoscopeMappings') && kaleidoscopeMappings.length
       ? { kaleidoscopeMappings }
       : {}),
@@ -1067,13 +1069,14 @@ function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS, react
   })).filter(zone => zone.id && zone.patternId);
 }
 
-// The root `reactions` table: at most 8 recipes, each exactly 11 whole bytes.
+// The root `reactions` table: at most 8 recipes of 11 whole bytes, or 12 with the
+// movement style a `soundReactions: 2` card reads.
 function normalizeReactions(value) {
   if (!Array.isArray(value)) return [];
   return value
-    .filter(recipe => Array.isArray(recipe) && recipe.length === 11)
+    .filter(recipe => Array.isArray(recipe) && (recipe.length === 11 || recipe.length === 12))
     .slice(0, 8)
-    .map(recipe => recipe.map((byte, at) => clampInt(byte, 0, 0, at === 1 ? 1 : 255)));
+    .map(recipe => recipe.map((byte, at) => clampInt(byte, 0, 0, at === 1 ? 1 : at === 11 ? 6 : 255)));
 }
 
 // The root `palettes` table: at most 8 sets of 2 to 6 whole [r, g, b] stops.

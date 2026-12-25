@@ -4,7 +4,7 @@ import { CARD_HARDWARE_CAPABILITIES, DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DE
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns, withCardPatternBank } from './cardPatternBank.js';
-import { cardPlaysReactions, indexReactions } from './soundReaction.js';
+import { cardPlaysMotion, cardPlaysReactions, indexReactions } from './soundReaction.js';
 import { planCardEvolve } from './evolve.js';
 import { cardPlaysLookPalettes, planCardPalettes } from './lookPalette.js';
 import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, retargetKaleidoscopeMappings, zoneLooksFromZones, zonesGeometryKey } from './cardArrangement.js';
@@ -353,6 +353,7 @@ function buildCardRuntimePackage({
   // A look that reads where each light sits brings the position table with it.
   const readsPlaces = runtimeConfigReadsPlaces({
     looks: palettePlan.looks, zones: palettePlan.zones, zoneSets: zoneSetPlan?.zoneSets, timeline: palettePlan.timeline,
+    reactions: reactionPlan.reactions,
   });
   const shapeRef = readsPlaces ? shapeMapRef(shapeMap) : null;
   const runtimePackage = makeCardRuntimePackage({
@@ -423,7 +424,7 @@ export function planCardReactions({ runtimeZones, looks, capabilities }) {
       reactions: [],
     };
   }
-  const { lists, reactions } = indexReactions([runtimeZones, ...looks.map(look => look.zones)]);
+  const { lists, reactions } = indexReactions([runtimeZones, ...looks.map(look => look.zones)], { motion: cardPlaysMotion(capabilities) });
   return {
     zones: lists[0],
     looks: looks.map((look, at) => (Array.isArray(look.zones) ? { ...look, zones: lists[at + 1] } : look)),

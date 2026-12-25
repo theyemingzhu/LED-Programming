@@ -2,6 +2,7 @@ import { PALETTE_DEFAULT } from '../data.js';
 import { expandPatchBoard, normalizePatchBoard } from './patchBoard.js';
 import { applyLookColorModifiers } from './previewColorModifiers.js';
 import { normalizeReact } from './soundReaction.js';
+import { motionPlaces } from './soundMotion.js';
 import { compileWiring, playbackSourceIndices } from './wiringCompiler.js';
 import { applyPreviewMirrors, sideFlippedByRule } from './mirrorFrame.js';
 import { bankPreviewPatternId, getCardPatternById } from './cardPatternBank.js';
@@ -228,11 +229,13 @@ export const segmentsReactToSound = (segments = []) => (segments || [])
   .some(segment => normalizeReact(segment?.visualLook?.react) !== null);
 
 export function applyPatternPreviewSegmentLooks(pixels = [], segments = [], tMs = 0, { symmetry = null, sidesMirrored = true, sound = null } = {}) {
+  const places = sound?.motion?.presence > 0
+    ? motionPlaces((segments || []).map(segment => ({ pixels: segment?.pixels?.length ? segment.pixels : segment?.pts }))) : [];
   let offset = 0;
-  for (const segment of segments || []) {
+  for (const [at, segment] of (segments || []).entries()) {
     const count = segment?.pixels?.length || segment?.pts?.length || 0;
     if (count > 0) {
-      applyLookColorModifiers(pixels.slice(offset, offset + count), tMs, segment.visualLook || {}, sound);
+      applyLookColorModifiers(pixels.slice(offset, offset + count), tMs, segment.visualLook || {}, sound, places[at]);
     }
     offset += count;
   }

@@ -22,7 +22,8 @@
 
 import { evolveHue } from './evolve.js';
 import { resolveBreatheScale } from './breatheEnvelope.js';
-import { reactionEffect } from './soundReaction.js';
+import { motionStyleOf, reactionEffect } from './soundReaction.js';
+import { motionAt, motionValue } from './soundMotion.js';
 
 export const LW_DEFAULT_CUSTOM_HUE = 32;
 export const LW_DEFAULT_CUSTOM_SATURATION = 230;
@@ -133,9 +134,11 @@ function clampInt(value, fallback, min, max) {
  *
  * `sound` (optional, a sound state from soundReaction.js) lets a look's `react`
  * bytes add a hue turn, a saturation cut and a brightness scale after Breathe.
- * Without it, or with no presence, the result is exactly what it was.
+ * Without it, or with no presence, the result is exactly what it was. `places`
+ * (soundMotion.js motionPlaces, one for each pixel) lets a ready-made reaction move
+ * across the piece; without places it plays its older whole-zone form.
  */
-export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null) {
+export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null, places = null) {
   const customHue = clampInt(look.customHue, LW_DEFAULT_CUSTOM_HUE, 0, 255);
   const customSaturation = clampInt(look.customSaturation, LW_DEFAULT_CUSTOM_SATURATION, 0, 255);
   const advHueShift = clampInt(look.hueShift, 0, -128, 128);
@@ -148,7 +151,8 @@ export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null) {
   }
   if (look.evolve === true) hueShift += evolveHue(tMs);
 
-  const reaction = look.react && sound ? reactionEffect(look.react, sound) : null;
+  const style = sound?.motion && places ? motionStyleOf(look.react) : 0;
+  const reaction = look.react && sound && !style ? reactionEffect(look.react, sound) : null;
   if (reaction) hueShift += reaction.hueShift;
 
   const shiftsHue = hueShift !== 0;
@@ -156,7 +160,7 @@ export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null) {
   let breatheScale = resolveBreatheScale(tMs, look);
   if (reaction && reaction.brightScale < 255) breatheScale = breatheScale >= 255 ? reaction.brightScale : scale8(breatheScale, reaction.brightScale);
 
-  if (!shiftsHue && !changesSaturation && breatheScale >= 255) return pixels;
+  if (!shiftsHue && !changesSaturation && breatheScale >= 255) return style ? applyMotion(pixels, style, sound.motion, places) : pixels;
 
   for (const px of pixels) {
     if (!(px.r || px.g || px.b)) continue;
@@ -180,6 +184,50 @@ export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null) {
       px.b = scale8(px.b, breatheScale);
     }
   }
+  return style ? applyMotion(pixels, style, sound.motion, places) : pixels;
+}
+
+// Sound moving across the piece, over the finished look. The brightest light of the
+// look now is the ceiling, so nothing here makes a piece draw more than its look can.
+const lightOf = ({ r, g, b }) => 0.21 * r * r + 0.72 * g * g + 0.07 * b * b;
+const motionScale = (px, light, ceiling) => {
+  const top = Math.max(px.r, px.g, px.b);
+  const k = motionValue(top, light, ceiling) / top;
+  return { r: px.r * k, g: px.g * k, b: px.b * k };
+};
+const SPARK_TINT = [1, 0.94, 0.84];
+function applyMotion(pixels, style, motion, places) {
+  if (!(motion.presence > 0)) return pixels;
+  let ceiling = 0;
+  for (const px of pixels) if (px) ceiling = Math.max(ceiling, px.r || 0, px.g || 0, px.b || 0);
+  if (!ceiling) return pixels;
+  pixels.forEach((px, at) => {
+    if (!px || !places[at]) return;
+    const { light, hue, rich, spark } = motionAt(style, motion, places[at]);
+    let [r, g, b] = [px.r, px.g, px.b];
+    if (r || g || b) {
+      const hsv = rgbToHsv255(r, g, b);
+      if (hue || rich) {
+        hsv.h = wrapHue(hsv.h + hue);
+        hsv.s = Math.round(hsv.s + (255 - hsv.s) * rich);
+      }
+      hsv.v = Math.round(motionValue(hsv.v, light, ceiling));
+      const asked = hue || rich ? lightOf(motionScale(px, light, ceiling)) : 0;
+      ({ r, g, b } = hsv2rgbSpectrum(hsv.h, hsv.s, hsv.v));
+      // A turned colour is never brighter to the eye than the same light unturned:
+      // otherwise a swing past yellow or green would read as a flash of its own.
+      const got = asked ? lightOf({ r, g, b }) : 0;
+      if (got > asked) { const down = Math.sqrt(asked / got); r *= down; g *= down; b *= down; }
+    }
+    if (spark > 0) {
+      r += (ceiling * SPARK_TINT[0] - r) * spark;
+      g += (ceiling * SPARK_TINT[1] - g) * spark;
+      b += (ceiling * SPARK_TINT[2] - b) * spark;
+    }
+    px.r = clamp8(Math.round(px.r + (r - px.r) * motion.presence));
+    px.g = clamp8(Math.round(px.g + (g - px.g) * motion.presence));
+    px.b = clamp8(Math.round(px.b + (b - px.b) * motion.presence));
+  });
   return pixels;
 }
 

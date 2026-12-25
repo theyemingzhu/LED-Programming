@@ -1,0 +1,1038 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverFlashGuard.h b/firmware/lightweaver-controller/src/LightweaverFlashGuard.h
+new file mode 100644
+index 0000000..c56a8c1
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverFlashGuard.h
+@@ -0,0 +1,50 @@
++#pragma once
++
++// Keeps one level from making the lights flash more than three times a second
++// (more can trigger seizures). A rise of more than kFlashDelta may begin only
++// kFlashGapMs after the last one began; until then the level is held just above
++// the low it came from. Falls are never held. Studio's twin: lib/flashGuard.js.
++
++#include <cstdint>
++
++namespace lightweaver {
++
++constexpr uint32_t kFlashGapMs = 340;
++constexpr float kFlashDelta = 0.08f;
++
++struct FlashGuard {
++  float value = 0.0f;
++  float low = 0.0f;
++  float peak = 0.0f;
++  bool rising = false;
++  bool rose = false;  // a rise has ever begun
++  uint32_t lastRise = 0;
++
++  float step(float goal, uint32_t nowMs) {
++    if (!(goal > 0.0f)) goal = 0.0f;
++    if (goal > 1.0f) goal = 1.0f;
++    if (rising) {
++      if (goal > peak) {
++        peak = goal;
++      } else if (goal < peak - kFlashDelta) {
++        rising = false;
++        low = goal;
++      }
++      value = goal;
++    } else if (goal - low <= kFlashDelta) {
++      value = goal;
++      if (goal < low) low = goal;
++    } else if (!rose || nowMs - lastRise >= kFlashGapMs) {  // wrap-safe
++      rising = true;
++      rose = true;
++      lastRise = nowMs;
++      peak = goal;
++      value = goal;
++    } else {
++      value = low + kFlashDelta;
++    }
++    return value;
++  }
++};
++
++}  // namespace lightweaver
+diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+index 4711b39..2ca9c08 100644
+--- a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+@@ -4,6 +4,7 @@
+ #include "LightweaverShapeMap.h"
+ #include "LightweaverShapePatterns.h"
+ #include "LightweaverSoundLevels.h"
++#include "LightweaverSoundMotion.h"
+ 
+ #include <cmath>
+ #include "LightweaverBreathe.h"
+@@ -209,6 +210,57 @@ void applyGlobalColorModifiers(CRGB* leds, uint16_t totalPixels, uint32_t now, c
+   }
+ }
+ 
++// How bright a colour looks, not how large its numbers are.
++static inline float seenLight(float r, float g, float b) {
++  return 0.21f * r * r + 0.72f * g * g + 0.07f * b * b;
++}
++
++// The twin of applyMotion in Studio's lib/previewColorModifiers.js.
++void applySoundMotion(CRGB* leds, uint16_t start, uint16_t count, uint16_t totalPixels,
++                      uint8_t style, uint8_t ceiling) {
++  const lightweaver::SoundMotionState& motion = lightweaver::soundMotion();
++  if (!leds || ceiling == 0 || !(motion.presence > 0.0f)) return;
++  const lightweaver::MotionPlaces& places = lightweaver::motionPlaces();
++  for (uint16_t i = 0; i < count; i++) {
++    CRGB& led = leds[start + i];
++    const lightweaver::MotionEffect effect = lightweaver::motionAt(
++        style, motion, places.at(static_cast<uint16_t>(start + i), totalPixels));
++    float r = led.r, g = led.g, b = led.b;
++    if (led.r || led.g || led.b) {
++      LwExactHsv hsv = rgbToExactHsv(led);
++      const float top = hsv.value;
++      const float value = lightweaver::motionValue(top, effect.light, ceiling);
++      const bool turned = effect.hue != 0 || effect.rich > 0.0f;
++      if (turned) {
++        hsv.hue = static_cast<uint8_t>(int(hsv.hue) + effect.hue);  // wraps round the wheel
++        hsv.saturation = static_cast<uint8_t>(hsv.saturation + (255 - hsv.saturation) * effect.rich + 0.5f);
++      }
++      hsv.value = static_cast<uint8_t>(value + 0.5f);
++      const CRGB color = exactHsvToRgb(hsv);
++      r = color.r; g = color.g; b = color.b;
++      if (turned) {
++        // A turned colour is never brighter to the eye than the same light
++        // unturned, or a swing past yellow would read as a flash of its own.
++        const float k = value / top;
++        const float asked = seenLight(led.r * k, led.g * k, led.b * k);
++        const float got = seenLight(r, g, b);
++        if (got > asked) {
++          const float down = sqrtf(asked / got);
++          r *= down; g *= down; b *= down;
++        }
++      }
++    }
++    if (effect.spark > 0.0f) {
++      r += (ceiling - r) * effect.spark;
++      g += (ceiling * 0.94f - g) * effect.spark;
++      b += (ceiling * 0.84f - b) * effect.spark;
++    }
++    led.r = static_cast<uint8_t>(led.r + (r - led.r) * motion.presence + 0.5f);
++    led.g = static_cast<uint8_t>(led.g + (g - led.g) * motion.presence + 0.5f);
++    led.b = static_cast<uint8_t>(led.b + (b - led.b) * motion.presence + 0.5f);
++  }
++}
++
+ static inline uint8_t hash8(uint16_t value, uint16_t salt = 0) {
+   uint16_t x = value;
+   x ^= salt * 109u;
+diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.h b/firmware/lightweaver-controller/src/LightweaverPatterns.h
+index bbdef8e..c9ea66b 100644
+--- a/firmware/lightweaver-controller/src/LightweaverPatterns.h
++++ b/firmware/lightweaver-controller/src/LightweaverPatterns.h
+@@ -72,6 +72,12 @@ bool isBuiltInPatternId(const String& patternId);
+ bool isPatternBankPattern(const String& patternId);
+ // The colours a bank pattern or a stored recipe is made of. 0 when it has none of its own.
+ uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity);
++// Sound moving across the piece, over a zone's finished pixels: `count` lights
++// from logical light `start`. `ceiling` is the brightest channel the zone shows,
++// which nothing here goes above. A no-op while nobody is making sound.
++void applySoundMotion(CRGB* leds, uint16_t start, uint16_t count, uint16_t totalPixels,
++                      uint8_t style, uint8_t ceiling);
++
+ bool renderNativeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* leds,
+                         uint16_t totalPixels, uint32_t now,
+                         const PatternModifiers& mods,
+diff --git a/firmware/lightweaver-controller/src/LightweaverSoundLevels.h b/firmware/lightweaver-controller/src/LightweaverSoundLevels.h
+index a57464a..14a94a3 100644
+--- a/firmware/lightweaver-controller/src/LightweaverSoundLevels.h
++++ b/firmware/lightweaver-controller/src/LightweaverSoundLevels.h
+@@ -17,6 +17,9 @@
+ //    often tick() is called.
+ //  - a level that has fallen under 5% with a zero target snaps to 0, so
+ //    "silent" is exactly zero about 0.9 s after the last packet.
++//  - each band passes a flash guard first, so nothing that follows these levels
++//    can pump the whole piece more than three times a second. goal() is the
++//    level as it arrived, for reactions that move across the piece.
+ //  - bands never reach a clock: they only scale brightness and size in the
+ //    shape renderer (ShapeFrame is a function of time and params alone).
+ 
+@@ -24,6 +27,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ 
++#include "LightweaverFlashGuard.h"
+ #include "LightweaverShapePatterns.h"
+ 
+ namespace lightweaver {
+@@ -46,6 +50,7 @@ struct SoundLevels {
+   float micTarget[3] = {0, 0, 0};
+   uint32_t lastMicMs = 0;
+   bool micHeard = false;
++  FlashGuard guards[3];
+ 
+   void acceptMic(uint8_t bass, uint8_t mid, uint8_t hi, uint32_t nowMs) {
+     micTarget[0] = bass / 255.0f;
+@@ -76,19 +81,24 @@ struct SoundLevels {
+     heard = true;
+   }
+ 
++  // What the freshest source asks of one band now: 0 when nobody is listening.
++  float goal(int band, uint32_t nowMs) const {
++    if (studioFresh(nowMs)) return target[band];
++    return micFresh(nowMs) ? micTarget[band] : 0.0f;
++  }
++
+   // Advance to nowMs (call once per rendered frame) and return the bands.
+   ShapeBands tick(uint32_t nowMs) {
+     const uint32_t dtMs = ticked ? nowMs - lastTickMs : 0;  // wrap-safe
+     lastTickMs = nowMs;
+     ticked = true;
+-    const bool studio = studioFresh(nowMs);
+-    const bool mic = !studio && micFresh(nowMs);
+     for (int band = 0; band < 3; band++) {
+-      const float goal = studio ? target[band] : (mic ? micTarget[band] : 0.0f);
+-      const float tau = goal > level[band] ? kSoundLevelsAttackMs : kSoundLevelsReleaseMs;
++      const float wanted = goal(band, nowMs);
++      const float eased = guards[band].step(wanted, nowMs);
++      const float tau = eased > level[band] ? kSoundLevelsAttackMs : kSoundLevelsReleaseMs;
+       const float alpha = 1.0f - std::exp(-static_cast<float>(dtMs) / tau);
+-      level[band] += (goal - level[band]) * alpha;
+-      if (goal == 0.0f && level[band] < kSoundLevelsSilenceFloor) level[band] = 0.0f;
++      level[band] += (eased - level[band]) * alpha;
++      if (wanted == 0.0f && level[band] < kSoundLevelsSilenceFloor) level[band] = 0.0f;
+       if (level[band] > 1.0f) level[band] = 1.0f;
+     }
+     return ShapeBands{level[0], level[1], level[2]};
+diff --git a/firmware/lightweaver-controller/src/LightweaverSoundMotion.h b/firmware/lightweaver-controller/src/LightweaverSoundMotion.h
+new file mode 100644
+index 0000000..4b3ae02
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverSoundMotion.h
+@@ -0,0 +1,431 @@
++#pragma once
++
++// Sound that moves across the piece (capability soundReactions 2): every light
++// answers from where it sits. Bass travels out from the middle, voices climb and
++// turn the colour, high notes spark, and each melody note lights one petal.
++//
++// The twin of Studio's lib/soundMotion.js, which explains the choices. The two
++// share the numbers in lib/soundMotion.golden.json, checked by
++// tests/sound-motion.mjs. Arduino-free. Like every sound reaction it changes how
++// much, never how fast: no pattern clock is read or written.
++//
++// The card hears three levels and no note names, so notes step round the petals.
++
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++
++#include "LightweaverFlashGuard.h"
++#include "LightweaverShapeMap.h"
++
++namespace lightweaver {
++
++// The twelfth byte of a reaction. 0 is a reaction without movement.
++enum SoundMotionStyle : uint8_t {
++  kMotionNone = 0, kMotionPulse = 1, kMotionKick = 2, kMotionSwell = 3,
++  kMotionBloom = 4, kMotionSparkle = 5, kMotionFull = 6,
++};
++constexpr uint8_t LW_MOTION_STYLE_MAX = kMotionFull;
++
++constexpr int kMotionWaves = 4;
++constexpr float kMotionWaveLifeMs = 1100.0f;
++constexpr float kMotionWaveCrossMs = 620.0f;
++constexpr int kMotionSparks = 5;
++constexpr float kMotionSparkLifeMs = 420.0f;
++constexpr uint32_t kMotionSparkGapMs = 110;
++constexpr int kMotionHistory = 20;
++constexpr float kMotionHistoryStepMs = 40.0f;
++constexpr float kMotionClimbMs = 640.0f;
++constexpr float kMotionVoiceHueSteps = -110.0f;
++constexpr int kMotionNotes = 6;
++constexpr float kMotionNoteLifeMs = 1700.0f;
++constexpr uint32_t kMotionNoteGapMs = 150;
++constexpr int kMotionPetals = 8;
++constexpr uint32_t kMotionMaxDtMs = 250;
++constexpr float kMotionNeutralLight = 0.7f;
++
++inline float motionClamp(float value) { return value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f; }
++inline float motionSmooth(float value) {
++  const float x = motionClamp(value);
++  return x * x * (3.0f - 2.0f * x);
++}
++inline float motionFract(float value) { return value - std::floor(value); }
++// Rounds a half up, as Studio does.
++inline int motionRound(float value) { return static_cast<int>(std::floor(value + 0.5f)); }
++
++// Says when a level jumps: up by `rise` from its last low, at most every `gapMs`.
++struct SoundJump {
++  float rise;
++  uint32_t gapMs;
++  float low = 0.0f;
++  float peak = 0.0f;
++  bool armed = true;
++  bool fired = false;
++  uint32_t last = 0;
++
++  SoundJump(float riseBy, uint32_t gap) : rise(riseBy), gapMs(gap) {}
++
++  float step(float level, uint32_t nowMs) {
++    if (!armed) {
++      if (level > peak) peak = level;
++      if (level < peak - rise * 0.5f) {
++        armed = true;
++        low = level;
++      }
++      return 0.0f;
++    }
++    if (level < low) low = level;
++    if (level - low < rise || (fired && nowMs - last < gapMs)) return 0.0f;
++    armed = false;
++    fired = true;
++    peak = level;
++    last = nowMs;
++    return motionClamp(0.55f + (level - low) * 0.5f);
++  }
++};
++
++// One thing that began at a moment and fades: a wave, a spark or a note.
++struct MotionEvent {
++  float age = 0.0f;
++  float strength = 0.0f;
++  uint16_t seed = 0;   // sparks
++  uint8_t petal = 0;   // notes
++  float tint = 0.0f;   // notes, 0..11
++};
++
++// Newest first; the oldest drops off when it is full.
++template <int Size>
++struct MotionEvents {
++  MotionEvent items[Size];
++  int count = 0;
++
++  void age(float dtMs, float lifeMs) {
++    int kept = 0;
++    for (int i = 0; i < count; i++) {
++      items[i].age += dtMs;
++      if (items[i].age < lifeMs) items[kept++] = items[i];
++    }
++    count = kept;
++  }
++  void add(const MotionEvent& event) {
++    if (count < Size) count++;
++    for (int i = count - 1; i > 0; i--) items[i] = items[i - 1];
++    items[0] = event;
++  }
++};
++
++struct SoundMotionState {
++  float presence = 0.0f, bass = 0.0f, voice = 0.0f, high = 0.0f, room = 0.0f, fill = 0.0f, tone = 0.0f;
++  float sinceStep = 0.0f;
++  float history[kMotionHistory] = {};  // newest first
++  float tones[kMotionHistory] = {};
++  MotionEvents<kMotionWaves> waves;
++  MotionEvents<kMotionSparks> sparks;
++  MotionEvents<kMotionNotes> notes;
++  FlashGuard bassGuard, voiceGuard;
++  SoundJump bassJump{0.3f, kFlashGapMs}, voiceJump{0.2f, kMotionNoteGapMs}, highJump{0.16f, kMotionSparkGapMs};
++  uint16_t seed = 0;
++  uint8_t petal = 0;
++  bool noteSeen = false;
++  uint32_t lastNoteMs = 0;
++  bool petalSeen[kMotionPetals] = {};
++  uint32_t petalMs[kMotionPetals] = {};
++  bool ticked = false;
++  uint32_t lastMs = 0;
++
++  static float follow(float from, float to, float dtMs, float riseMs, float fallMs) {
++    return from + (to - from) * (1.0f - std::exp(-dtMs / (to > from ? riseMs : fallMs)));
++  }
++
++  // Once per rendered frame, with the levels as they arrive (0..1, not smoothed).
++  void tick(uint32_t nowMs, const float raw[3], bool alive) {
++    uint32_t elapsed = ticked ? nowMs - lastMs : 0;  // wrap-safe
++    if (elapsed > kMotionMaxDtMs) elapsed = kMotionMaxDtMs;
++    lastMs = nowMs;
++    ticked = true;
++    const float dt = static_cast<float>(elapsed);
++    const float b = motionClamp(raw[0]), m = motionClamp(raw[1]), h = motionClamp(raw[2]);
++    bass = follow(bass, bassGuard.step(b, nowMs), dt, 20.0f, 170.0f);
++    voice = follow(voice, voiceGuard.step(m, nowMs), dt, 90.0f, 420.0f);
++    high = follow(high, h, dt, 10.0f, 120.0f);
++    float loudest = b * 0.8f;
++    if (m > loudest) loudest = m;
++    if (h * 0.7f > loudest) loudest = h * 0.7f;
++    room = follow(room, loudest, dt, 700.0f, 2600.0f);
++    fill = follow(fill, motionClamp(bass * 0.45f + voice * 0.5f + high * 0.3f), dt, 260.0f, 800.0f);
++    presence = motionClamp(presence + (alive ? dt : -dt) / 1200.0f);
++
++    waves.age(dt, kMotionWaveLifeMs);
++    const float hit = bassJump.step(b, nowMs);
++    if (hit > 0.0f) {
++      MotionEvent wave;
++      wave.strength = hit;
++      waves.add(wave);
++    }
++
++    sparks.age(dt, kMotionSparkLifeMs);
++    const float glint = highJump.step(h, nowMs);
++    if (glint > 0.0f) {
++      MotionEvent spark;
++      spark.strength = glint;
++      spark.seed = ++seed;
++      sparks.add(spark);
++    }
++
++    notes.age(dt, kMotionNoteLifeMs);
++    const float sung = voiceJump.step(m, nowMs);
++    if (sung > 0.0f && (!noteSeen || nowMs - lastNoteMs >= kMotionNoteGapMs)) {
++      const uint8_t next = static_cast<uint8_t>((petal + 3) % kMotionPetals);
++      if (!petalSeen[next] || nowMs - petalMs[next] >= kFlashGapMs) {
++        petal = next;
++        petalSeen[next] = true;
++        petalMs[next] = nowMs;
++        noteSeen = true;
++        lastNoteMs = nowMs;
++        MotionEvent note;
++        note.strength = motionClamp(0.45f + m * 0.55f);
++        note.petal = petal;
++        note.tint = petal * 1.5f;
++        notes.add(note);
++      }
++    }
++
++    tone = follow(tone, notes.count ? 0.2f + 0.8f * notes.items[0].tint / 11.0f : 0.5f, dt, 160.0f, 160.0f);
++    sinceStep += dt;
++    while (sinceStep >= kMotionHistoryStepMs) {
++      sinceStep -= kMotionHistoryStepMs;
++      for (int i = kMotionHistory - 1; i > 0; i--) {
++        history[i] = history[i - 1];
++        tones[i] = tones[i - 1];
++      }
++      history[0] = voice;
++      tones[0] = tone;
++    }
++  }
++};
++
++inline SoundMotionState& soundMotion() {
++  static SoundMotionState state;
++  return state;
++}
++
++// Where a light sits: u 0 in the middle to 1 farthest out, v 0 at the bottom to
++// 1 at the top, a 0..1 around, and its number in the piece.
++struct MotionPlace {
++  float u = 0.0f, v = 0.0f, a = 0.0f;
++  uint32_t index = 0;
++};
++
++struct MotionEffect {
++  float light = kMotionNeutralLight;  // 0.7 leaves the look as it is
++  int hue = 0;        // steps of 256
++  float rich = 0.0f;  // more saturation
++  float spark = 0.0f; // toward white
++};
++
++inline bool motionSparkPicks(uint32_t index, uint32_t seed, float share) {
++  uint32_t x = ((index + 1u) * 0x9E3779B1u) ^ ((seed + 7u) * 0x85EBCA6Bu);
++  x = (x ^ (x >> 15)) * 0x2C1B3C6Du;
++  x ^= x >> 13;
++  return static_cast<float>(x & 0xffffu) < share * 65536.0f;
++}
++
++inline float motionWaveAt(const SoundMotionState& motion, float u) {
++  float light = 0.0f;
++  for (int i = 0; i < motion.waves.count; i++) {
++    const MotionEvent& wave = motion.waves.items[i];
++    const float behind = wave.age / kMotionWaveCrossMs * 1.15f - u;
++    if (behind < -0.1f || behind > 0.75f) continue;
++    const float shape = behind < 0.0f ? 1.0f + behind / 0.1f : 1.0f - behind / 0.75f;
++    const float here = shape * shape * wave.strength * (1.0f - 0.45f * wave.age / kMotionWaveLifeMs);
++    if (here > light) light = here;
++  }
++  return light;
++}
++
++inline float motionClimbAt(const SoundMotionState& motion, const float* list, float v) {
++  float at = (v * kMotionClimbMs + motion.sinceStep) / kMotionHistoryStepMs;
++  if (at < 0.0f) at = 0.0f;
++  int index = static_cast<int>(at);
++  if (index > kMotionHistory - 2) index = kMotionHistory - 2;
++  float part = at - index;
++  if (part > 1.0f) part = 1.0f;
++  return list[index] * (1.0f - part) + list[index + 1] * part;
++}
++
++inline float motionSparkAt(const SoundMotionState& motion, uint32_t index, float more) {
++  float light = 0.0f;
++  for (int i = 0; i < motion.sparks.count; i++) {
++    const MotionEvent& spark = motion.sparks.items[i];
++    if (!motionSparkPicks(index, spark.seed, (0.02f + 0.04f * spark.strength) * more)) continue;
++    const float left = 1.0f - spark.age / kMotionSparkLifeMs;
++    const float here = left * left * (0.5f + 0.5f * spark.strength);
++    if (here > light) light = here;
++  }
++  return light;
++}
++
++inline float motionNoteAt(const SoundMotionState& motion, const MotionPlace& place, float& tint) {
++  float light = 0.0f;
++  tint = 0.0f;
++  const float outer = motionClamp((place.u - 0.38f) / 0.2f);
++  if (outer <= 0.0f) return light;
++  for (int i = 0; i < motion.notes.count; i++) {
++    const MotionEvent& note = motion.notes.items[i];
++    const float offset = motionFract(place.a - static_cast<float>(note.petal) / kMotionPetals + 0.5f) - 0.5f;
++    const float away = motionClamp((0.62f - std::fabs(offset) * kMotionPetals) / 0.24f);
++    if (away <= 0.0f) continue;
++    const float left = 1.0f - note.age / kMotionNoteLifeMs;
++    const float start = note.age < 40.0f ? note.age / 40.0f : 1.0f;
++    const float here = away * start * left * (0.4f + 0.6f * left) * note.strength * outer;
++    if (here > light) {
++      light = here;
++      tint = note.tint;
++    }
++  }
++  return light;
++}
++
++inline MotionEffect motionAt(uint8_t style, const SoundMotionState& motion, const MotionPlace& place) {
++  MotionEffect out;
++  const float awake = motionSmooth(motion.room / 0.35f);
++  const float rest = 0.5f + (0.13f - 0.5f) * awake;
++  switch (style) {
++    case kMotionPulse: {
++      const float edge = motion.bass * 1.3f - place.u;
++      out.light = rest + (1.0f - rest) * motionSmooth(0.25f + edge / 0.4f) * motionClamp(motion.bass * 4.0f);
++      out.hue = motionRound(22.0f * motionClamp(1.0f - std::fabs(edge) / 0.3f) * motionClamp(motion.bass * 2.0f));
++      break;
++    }
++    case kMotionKick:
++      out.light = rest + (1.0f - rest) * motionWaveAt(motion, place.u);
++      break;
++    case kMotionSwell:
++      out.light = rest + (1.0f - rest) * motionSmooth(0.5f + (motion.fill * 1.2f - 0.12f - place.v) / 0.26f) * awake;
++      break;
++    case kMotionBloom: {
++      const float voice = motionClimbAt(motion, motion.history, place.v);
++      out.light = rest + 0.12f + (0.88f - rest) * voice;
++      out.hue = motionRound(kMotionVoiceHueSteps * voice * motionClimbAt(motion, motion.tones, place.v));
++      out.rich = 0.5f * voice;
++      break;
++    }
++    case kMotionSparkle:
++      out.light = 0.5f - 0.18f * awake;
++      out.spark = motionSparkAt(motion, place.index, 1.0f);
++      break;
++    case kMotionFull: {
++      const float wave = motionClamp(motionWaveAt(motion, place.u) * 1.35f) * motionClamp((0.66f - place.u) / 0.2f);
++      float tint = 0.0f;
++      const float note = motionNoteAt(motion, place, tint);
++      const float floorLight = rest + 0.1f * awake;
++      out.light = floorLight + (1.0f - floorLight) * (wave > note ? wave : note);
++      out.hue = motionRound(static_cast<float>(motionRound(14.0f - tint * 10.0f)) * motionClamp(note * 2.5f));
++      out.rich = 0.6f * note;
++      out.spark = motionSparkAt(motion, place.index, place.u > 0.7f ? 1.6f : 0.4f);
++      break;
++    }
++    default: break;
++  }
++  return out;
++}
++
++// A light's value (0..255) after `light`: dimmed under 0.7, lifted toward the
++// look's own brightest light above it, never past it.
++inline float motionValue(float value, float light, float ceiling) {
++  if (light <= kMotionNeutralLight) return value * light / kMotionNeutralLight;
++  const float gap = ceiling > value ? ceiling - value : 0.0f;
++  return value + gap * 0.8f * (light - kMotionNeutralLight) / (1.0f - kMotionNeutralLight);
++}
++
++// Where every light of the piece sits, worked out once from the position table
++// (y grows downward there) and kept until the table changes. With no table, or no
++// memory for the answer, the piece is one line that runs along itself.
++struct MotionPlaces {
++  struct Packed { uint16_t u, v, a; };
++  Packed* packed = nullptr;
++  uint16_t count = 0;
++  char sha[65] = {};
++  uint32_t layoutKey = 0;
++
++  static uint16_t pack(float value) { return static_cast<uint16_t>(motionClamp(value) * 65535.0f + 0.5f); }
++
++  void clear() {
++    std::free(packed);
++    packed = nullptr;
++    count = 0;
++  }
++
++  // Cheap when nothing changed. Call before drawing a frame that moves. A table
++  // is known by its content (sha) and the wiring it was flipped for.
++  void refresh(const ShapeMapState& table) {
++    const ShapePixel* pixels = table.pixels;
++    const uint16_t pixelCount = pixels ? table.count : 0;
++    if (pixelCount == seenCount && layoutKey == table.layoutKey && std::strcmp(sha, table.sha) == 0) return;
++    seenCount = pixelCount;
++    layoutKey = table.layoutKey;
++    std::memcpy(sha, table.sha, sizeof(sha));
++    clear();
++    if (pixels == nullptr || pixelCount == 0) return;
++    float x0 = 2.0f, x1 = -1.0f, y0 = 2.0f, y1 = -1.0f;
++    for (uint16_t i = 0; i < pixelCount; i++) {
++      if (!shapePixelActive(pixels[i])) continue;
++      if (pixels[i].x < x0) x0 = pixels[i].x;
++      if (pixels[i].x > x1) x1 = pixels[i].x;
++      if (pixels[i].y < y0) y0 = pixels[i].y;
++      if (pixels[i].y > y1) y1 = pixels[i].y;
++    }
++    if (x1 < x0) return;  // no light has a place
++    packed = static_cast<Packed*>(std::malloc(sizeof(Packed) * pixelCount));
++    if (packed == nullptr) return;
++    count = pixelCount;
++    const float cx = (x0 + x1) / 2.0f, cy = (y0 + y1) / 2.0f;
++    float far = 1e-6f;
++    for (uint16_t i = 0; i < pixelCount; i++) {
++      if (!shapePixelActive(pixels[i])) continue;
++      const float reach = std::hypot(pixels[i].x - cx, pixels[i].y - cy);
++      if (reach > far) far = reach;
++    }
++    const bool flat = y1 - y0 < (x1 - x0) * 0.05f;
++    const float width = x1 - x0 > 1e-6f ? x1 - x0 : 1e-6f;
++    const float height = y1 - y0 > 1e-6f ? y1 - y0 : 1e-6f;
++    for (uint16_t i = 0; i < pixelCount; i++) {
++      if (!shapePixelActive(pixels[i])) {
++        packed[i] = Packed{pack(0.5f), pack(0.5f), 0};
++        continue;
++      }
++      const float dx = pixels[i].x - cx, dy = cy - pixels[i].y;
++      const float v = flat ? (pixels[i].x - x0) / width : (y1 - pixels[i].y) / height;
++      const float a = flat ? v : motionFract(std::atan2(dy, dx) / 6.28318530718f);
++      packed[i] = Packed{pack(std::hypot(dx, dy) / far), pack(v), pack(a)};
++    }
++  }
++
++  MotionPlace at(uint16_t index, uint16_t total) const {
++    MotionPlace place;
++    place.index = index;
++    if (packed != nullptr && index < count) {
++      place.u = packed[index].u / 65535.0f;
++      place.v = packed[index].v / 65535.0f;
++      place.a = packed[index].a / 65535.0f;
++      return place;
++    }
++    const float along = total > 1 ? static_cast<float>(index) / (total - 1) : 0.0f;
++    place.u = std::fabs(along * 2.0f - 1.0f);
++    place.v = along;
++    place.a = along;
++    return place;
++  }
++
++ private:
++  uint16_t seenCount = 0;
++};
++
++inline MotionPlaces& motionPlaces() {
++  static MotionPlaces places;
++  return places;
++}
++
++}  // namespace lightweaver
+diff --git a/firmware/lightweaver-controller/src/LightweaverSoundReaction.h b/firmware/lightweaver-controller/src/LightweaverSoundReaction.h
+index 41fa8f7..38f04c7 100644
+--- a/firmware/lightweaver-controller/src/LightweaverSoundReaction.h
++++ b/firmware/lightweaver-controller/src/LightweaverSoundReaction.h
+@@ -10,8 +10,11 @@
+ // shares number for number (tolerance 1 unit of 255); see
+ // docs/sound-reactions-card.md.
+ //
+-// One recipe is 11 whole numbers 0..255:
+-//   [quiet, slow, glowB, glowM, glowH, colourB, colourM, colourH, whiteB, whiteM, whiteH]
++// One recipe is 11 whole numbers 0..255, or 12:
++//   [quiet, slow, glowB, glowM, glowH, colourB, colourM, colourH, whiteB, whiteM, whiteH, movement]
++// `movement` (1..6, LightweaverSoundMotion.h) makes the sound travel across the
++// piece. Such a reaction is drawn by applySoundMotion after the zone's pattern,
++// so its first 11 numbers, which an older card plays, are left alone here.
+ //
+ // Shared state (one for the whole card, not per zone):
+ //   quick[i]  = SoundLevels::tick's output, already smoothed (60 ms up, 200 ms
+@@ -26,12 +29,14 @@
+ #include <cstdint>
+ 
+ #include "LightweaverShapePatterns.h"
++#include "LightweaverSoundMotion.h"
+ 
+ namespace lightweaver {
+ 
+-constexpr uint8_t LW_SOUND_REACTIONS_VERSION = 1;
++constexpr uint8_t LW_SOUND_REACTIONS_VERSION = 2;
+ constexpr uint8_t LW_MAX_REACTIONS = 8;
+-constexpr uint8_t LW_REACTION_RECIPE_BYTES = 11;
++constexpr uint8_t LW_REACTION_RECIPE_BYTES = 12;
++constexpr uint8_t LW_REACTION_PLAIN_BYTES = 11;  // a reaction without movement
+ 
+ constexpr float kReactionSlowRiseMs = 400.0f;
+ constexpr float kReactionSlowFallMs = 2000.0f;
+@@ -45,6 +50,7 @@ enum ReactionByte : uint8_t {
+   kReactGlow = 2,    // 2..4: bass, mid, hi
+   kReactColour = 5,  // 5..7
+   kReactWhite = 8,   // 8..10
++  kReactMotion = 11,
+ };
+ 
+ struct SoundReactionEffect {
+@@ -92,7 +98,7 @@ inline SoundReactionEffect soundReactionEffect(const uint8_t recipe[LW_REACTION_
+                                                const float quick[3], const float slow[3],
+                                                float presence) {
+   SoundReactionEffect none;
+-  if (recipe == nullptr || !(presence > 0.0f)) return none;
++  if (recipe == nullptr || recipe[kReactMotion] || !(presence > 0.0f)) return none;
+   if (presence > 1.0f) presence = 1.0f;
+   const float* level = recipe[kReactSlow] ? slow : quick;
+   float glow = 0.0f, colour = 0.0f, white = 0.0f;
+@@ -121,20 +127,26 @@ inline SoundReactionEffect soundReactionEffect(const uint8_t recipe[LW_REACTION_
+   return effect;
+ }
+ 
+-// A recipe is exactly 11 whole numbers, each 0..255. `values` carries one
++// How many numbers a recipe is written back with, so a save reads back as sent.
++inline uint8_t soundReactionBytes(const uint8_t recipe[LW_REACTION_RECIPE_BYTES]) {
++  return recipe[kReactMotion] ? LW_REACTION_RECIPE_BYTES : LW_REACTION_PLAIN_BYTES;
++}
++
++// A recipe is 11 or 12 whole numbers, each 0..255. `values` carries one
+ // double per element; a non-number element is passed as NaN. Anything else
+ // fills `out` with zeros (the "none" recipe) and returns false.
+ inline bool soundReactionRecipeFromNumbers(const double* values, size_t count,
+                                            uint8_t out[LW_REACTION_RECIPE_BYTES]) {
+   for (size_t i = 0; i < LW_REACTION_RECIPE_BYTES; i++) out[i] = 0;
+-  if (values == nullptr || count != LW_REACTION_RECIPE_BYTES) return false;
+-  uint8_t parsed[LW_REACTION_RECIPE_BYTES];
+-  for (size_t i = 0; i < LW_REACTION_RECIPE_BYTES; i++) {
++  if (values == nullptr || (count != LW_REACTION_PLAIN_BYTES && count != LW_REACTION_RECIPE_BYTES)) return false;
++  uint8_t parsed[LW_REACTION_RECIPE_BYTES] = {};
++  for (size_t i = 0; i < count; i++) {
+     const double v = values[i];
+     if (!(v >= 0.0 && v <= 255.0) || v != std::floor(v)) return false;
+     parsed[i] = static_cast<uint8_t>(v);
+   }
+   if (parsed[kReactSlow] > 1) return false;  // slow is 0 or 1
++  if (parsed[kReactMotion] > LW_MOTION_STYLE_MAX) return false;
+   for (size_t i = 0; i < LW_REACTION_RECIPE_BYTES; i++) out[i] = parsed[i];
+   return true;
+ }
+diff --git a/firmware/lightweaver-controller/src/main.cpp b/firmware/lightweaver-controller/src/main.cpp
+index a2ae987..b0eee49 100644
+--- a/firmware/lightweaver-controller/src/main.cpp
++++ b/firmware/lightweaver-controller/src/main.cpp
+@@ -35,6 +35,8 @@
+ #include "LightweaverMic.h"
+ #include "LightweaverSoundLevels.h"
+ #include "LightweaverSoundReaction.h"
++#include "LightweaverSoundMotion.h"
++#include "LightweaverShapeMap.h"
+ #include "LightweaverEvolve.h"
+ #include "LightweaverOwnerCapability.h"
+ #include "LightweaverExactWritePolicy.h"
+@@ -1809,6 +1811,30 @@ static lightweaver::SoundReactionEffect zoneReactionEffect(uint8_t zoneIndex) {
+       runtimeConfig.reactions[index - 1], state.quick, state.slow, state.presence);
+ }
+ 
++// A reaction with movement, drawn over the zone's finished pixels.
++static void applyZoneSoundMotion(const ZoneConfig& zone, uint8_t zoneIndex) {
++  if (zoneIndex >= LW_MAX_ZONES || zone.blackout) return;
++  const uint8_t index = activeZoneReact[zoneIndex];
++  if (index == 0 || index > runtimeConfig.reactionCount) return;
++  const uint8_t style = runtimeConfig.reactions[index - 1][lightweaver::kReactMotion];
++  if (style == lightweaver::kMotionNone) return;
++  uint8_t ceiling = 0;
++  for (uint8_t r = 0; r < zone.rangeCount; r++) {
++    const PixelRange& range = zone.ranges[r];
++    if (!lwZoneRangeUsable(range, totalPixels)) continue;
++    for (uint16_t i = 0; i < range.count; i++) {
++      const CRGB& led = leds[range.start + i];
++      ceiling = max(ceiling, max(led.r, max(led.g, led.b)));
++    }
++  }
++  lightweaver::motionPlaces().refresh(lightweaver::shapeMapState());
++  for (uint8_t r = 0; r < zone.rangeCount; r++) {
++    const PixelRange& range = zone.ranges[r];
++    if (!lwZoneRangeUsable(range, totalPixels)) continue;
++    applySoundMotion(leds, range.start, range.count, totalPixels, style, ceiling);
++  }
++}
++
+ // Zone sets: make runtimeConfig.zones hold the arrangement this look plays.
+ // Runs only while a look starts, after the cross-fade has taken the output to
+ // its floor, so no frame is ever drawn half in one arrangement and half in
+@@ -2253,6 +2279,8 @@ bool renderCurrentLook(bool force) {
+     // twice) and are alive exactly while a sound source exists.
+     const lightweaver::SoundLevels& sound = lightweaver::soundLevels();
+     lightweaver::soundReaction().tick(now, sound.current(), sound.studioFresh(now) || sound.micFresh(now));
++    const float heard[3] = {sound.goal(0, now), sound.goal(1, now), sound.goal(2, now)};
++    lightweaver::soundMotion().tick(now, heard, sound.studioFresh(now) || sound.micFresh(now));
+   }
+ 
+   // Two passes: every zone that plays its own pattern first, then every
+@@ -2267,7 +2295,9 @@ bool renderCurrentLook(bool force) {
+     // A source-only zone (layer arrangements) only names pixels other zones
+     // draw; drawing it would paint over them.
+     if (lwZoneSourceOnly(runtimeConfig.zones[i])) continue;
+-    if (renderZone(runtimeConfig.zones[i], i, now, speedScale)) anyRendered = true;
++    if (!renderZone(runtimeConfig.zones[i], i, now, speedScale)) continue;
++    applyZoneSoundMotion(runtimeConfig.zones[i], i);
++    anyRendered = true;
+   }
+   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
+     if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR) continue;
+@@ -5057,7 +5087,8 @@ String runtimeZonesJson() {
+     JsonArray table = doc["reactions"].to<JsonArray>();
+     for (uint8_t r = 0; r < runtimeConfig.reactionCount; r++) {
+       JsonArray recipe = table.add<JsonArray>();
+-      for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) recipe.add(runtimeConfig.reactions[r][b]);
++      const uint8_t bytes = lightweaver::soundReactionBytes(runtimeConfig.reactions[r]);
++      for (uint8_t b = 0; b < bytes; b++) recipe.add(runtimeConfig.reactions[r][b]);
+     }
+   }
+   JsonArray arr = doc["zones"].to<JsonArray>();
+diff --git a/firmware/lightweaver-controller/tests/sound-motion.cpp b/firmware/lightweaver-controller/tests/sound-motion.cpp
+new file mode 100644
+index 0000000..ddd91fd
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/sound-motion.cpp
+@@ -0,0 +1,62 @@
++// Host driver for LightweaverSoundMotion.h and LightweaverFlashGuard.h.
++//   T ms bass mid hi alive          -> "presence"
++//   A style u v a index             -> "light hue rich spark"
++//   P n x0 y0 x1 y1 ...             -> "u v a" for each light (x -1: no place)
++//   L index total                   -> "u v a" of a piece with no table
++//   G ms goal                       -> guarded level
++
++#include <cstdio>
++#include <iostream>
++#include <sstream>
++#include <string>
++#include <vector>
++
++#include "LightweaverSoundMotion.h"
++
++using namespace lightweaver;
++
++int main() {
++  SoundMotionState motion;
++  FlashGuard guard;
++  std::string line;
++  uint32_t tables = 0;
++  while (std::getline(std::cin, line)) {
++    std::istringstream in(line);
++    std::string op;
++    in >> op;
++    if (op == "T") {
++      uint32_t ms; float raw[3]; int alive;
++      in >> ms >> raw[0] >> raw[1] >> raw[2] >> alive;
++      motion.tick(ms, raw, alive != 0);
++      std::printf("%.6f\n", motion.presence);
++    } else if (op == "A") {
++      int style; MotionPlace place;
++      in >> style >> place.u >> place.v >> place.a >> place.index;
++      const MotionEffect e = motionAt(static_cast<uint8_t>(style), motion, place);
++      std::printf("%.6f %d %.6f %.6f\n", e.light, e.hue, e.rich, e.spark);
++    } else if (op == "P") {
++      int count; in >> count;
++      std::vector<ShapePixel> pixels(count);
++      for (ShapePixel& pixel : pixels) { in >> pixel.x >> pixel.y; pixel.r = pixel.a = 0; }
++      ShapeMapState table;
++      table.pixels = pixels.data();
++      table.count = static_cast<uint16_t>(count);
++      table.layoutKey = ++tables;
++      motionPlaces().refresh(table);
++      for (int i = 0; i < count; i++) {
++        const MotionPlace p = motionPlaces().at(static_cast<uint16_t>(i), static_cast<uint16_t>(count));
++        std::printf("%s%.6f %.6f %.6f", i ? " " : "", p.u, p.v, p.a);
++      }
++      std::printf("\n");
++    } else if (op == "L") {
++      int index, total; in >> index >> total;
++      const MotionPlace p = MotionPlaces{}.at(static_cast<uint16_t>(index), static_cast<uint16_t>(total));
++      std::printf("%.6f %.6f %.6f\n", p.u, p.v, p.a);
++    } else if (op == "G") {
++      uint32_t ms; float goal;
++      in >> ms >> goal;
++      std::printf("%.6f\n", guard.step(goal, ms));
++    }
++  }
++  return 0;
++}
+diff --git a/firmware/lightweaver-controller/tests/sound-motion.mjs b/firmware/lightweaver-controller/tests/sound-motion.mjs
+new file mode 100644
+index 0000000..4e607b1
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/sound-motion.mjs
+@@ -0,0 +1,82 @@
++// Sound that moves across the piece: the card's arithmetic against Studio's
++// (lib/soundMotion.js), through the shared golden numbers and live.
++
++import assert from 'node:assert/strict';
++import { execFileSync } from 'node:child_process';
++import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
++import os from 'node:os';
++import { resolve } from 'node:path';
++
++const here = import.meta.dirname;
++const root = resolve(here, '..');
++const studio = resolve(root, '../../lightweaver/src/lib');
++const { motionPlaces } = await import(resolve(studio, 'soundMotion.js'));
++const { createFlashGuard } = await import(resolve(studio, 'flashGuard.js'));
++const golden = JSON.parse(readFileSync(resolve(studio, 'soundMotion.golden.json'), 'utf8'));
++
++const temp = mkdtempSync(resolve(os.tmpdir(), 'lw-sound-motion-'));
++try {
++  const binary = resolve(temp, 'sound-motion');
++  execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', resolve(root, 'src'),
++    resolve(root, 'src/LightweaverShapePatterns.cpp'), resolve(here, 'sound-motion.cpp'), '-o', binary],
++  { stdio: 'inherit' });
++  const run = lines => execFileSync(binary, { input: `${lines.join('\n')}\n` }).toString().trim().split('\n')
++    .map(line => line.split(' ').map(Number));
++  let checked = 0;
++
++  // --- the golden song, light by light --------------------------------------
++  const lines = [];
++  const wants = [];
++  golden.frames.forEach((frame, i) => {
++    lines.push(`T ${i * golden.step} ${frame.levels.join(' ')} 1`);
++    wants.push(null);
++    frame.out?.forEach((spots, style) => spots.forEach((want, at) => {
++      const spot = golden.spots[at];
++      lines.push(`A ${style + 1} ${spot.u} ${spot.v} ${spot.a} ${spot.index}`);
++      wants.push({ want, name: `frame ${i}, movement ${style + 1}, light ${at}` });
++    }));
++  });
++  run(lines).forEach((got, i) => {
++    if (!wants[i]) return;
++    const { want, name } = wants[i];
++    [0.004, 1, 0.004, 0.004].forEach((slack, part) => {
++      assert.ok(Math.abs(got[part] - want[part]) <= slack, `${name}: ${got} against ${want}`);
++    });
++    checked++;
++  });
++
++  // --- where the lights sit -------------------------------------------------
++  const pieces = [
++    Array.from({ length: 40 }, (_, i) => ({ x: 0.5 + 0.5 * Math.cos(i * 0.7) * (i / 40), y: 0.4 + 0.4 * Math.sin(i * 0.7) * (i / 40) })),
++    Array.from({ length: 12 }, (_, i) => ({ x: i / 11, y: 0.02 * (i % 2) })), // a flat line
++  ];
++  for (const piece of pieces) {
++    const got = run([`P ${piece.length} ${piece.map(({ x, y }) => `${x} ${y}`).join(' ')}`])[0];
++    motionPlaces([{ pixels: piece }])[0].forEach((want, i) => {
++      const turn = Math.abs(got[i * 3 + 2] - want.a);
++      assert.ok(Math.abs(got[i * 3] - want.u) < 1e-3 && Math.abs(got[i * 3 + 1] - want.v) < 1e-3
++        && (Math.min(turn, 1 - turn) < 1e-3 || want.u < 1e-3), `light ${i}: ${got.slice(i * 3, i * 3 + 3)} against ${JSON.stringify(want)}`);
++      checked++;
++    });
++  }
++  assert.deepEqual(run(['P 2 -1 -1 -1 -1'])[0], [1, 0, 0, 1, 1, 1], 'no light has a place: one line');
++  motionPlaces([{ pixels: Array(5).fill({}) }])[0].forEach((want, i) => {
++    assert.deepEqual(run([`L ${i} 5`])[0], [want.u, want.v, want.a]);
++    checked++;
++  });
++
++  // --- the flash guard ------------------------------------------------------
++  let seed = 7;
++  const goals = Array.from({ length: 600 }, () => { seed = (seed * 16807) % 2147483647; return Number((seed / 2147483647).toFixed(4)); });
++  const guard = createFlashGuard();
++  run(goals.map((goal, i) => `G ${i * 20} ${goal}`)).forEach(([got], i) => {
++    assert.ok(Math.abs(got - guard.step(goals[i], i * 20)) < 1e-4, `guard at ${i * 20} ms`);
++  });
++  checked += goals.length;
++  console.log(`sound-motion host cases: ${checked} passed`);
++} finally {
++  rmSync(temp, { recursive: true, force: true });
++}
++
++const code = readFileSync(resolve(root, 'src/LightweaverSoundMotion.h'), 'utf8').replace(/\/\/[^\n]*/g, '');
++assert.doesNotMatch(code, /speed|patternClock/i, 'sound never touches a pattern clock');
+diff --git a/firmware/lightweaver-controller/tests/sound-reaction.mjs b/firmware/lightweaver-controller/tests/sound-reaction.mjs
+index 562bede..1cb7c14 100644
+--- a/firmware/lightweaver-controller/tests/sound-reaction.mjs
++++ b/firmware/lightweaver-controller/tests/sound-reaction.mjs
+@@ -49,6 +49,9 @@ export function referenceEffect(bytes, quick, slow, presence) {
+   return { bright, hue: Math.round(42 * c * presence), sat: 1 - 0.6 * w * presence };
+ }
+ 
++// The card holds twelve numbers; a reaction without movement leaves the last at 0.
++const wide = bytes => (bytes.length === 11 ? [...bytes, 0] : bytes);
++
+ const LEVELS = [
+   { name: 'loud bass', levels: [1, 0.2, 0.1], presence: 1 },
+   { name: 'mixed', levels: [0.5, 0.6, 0.7], presence: 1 },
+@@ -86,7 +89,7 @@ try {
+   let checked = 0;
+ 
+   // --- effects at fixed levels ---------------------------------------------
+-  const out = run(CASES.map((c) => `E ${c.bytes.join(' ')} ${c.levels.join(' ')} ${c.slowLevels.join(' ')} ${c.presence}`));
++  const out = run(CASES.map((c) => `E ${wide(c.bytes).join(' ')} ${c.levels.join(' ')} ${c.slowLevels.join(' ')} ${c.presence}`));
+   CASES.forEach((c, i) => {
+     const [bright, hue, sat] = out[i].split(' ').map(Number);
+     const want = c.expect ?? referenceEffect(c.bytes, c.levels, c.slowLevels, c.presence);
+@@ -98,7 +101,7 @@ try {
+   });
+ 
+   // Spot values worked by hand from the contract.
+-  const spot = (bytes, q, s, p) => run([`E ${bytes.join(' ')} ${q.join(' ')} ${s.join(' ')} ${p}`])[0].split(' ').map(Number);
++  const spot = (bytes, q, s, p) => run([`E ${wide(bytes).join(' ')} ${q.join(' ')} ${s.join(' ')} ${p}`])[0].split(' ').map(Number);
+   // pulse at full bass: quiet 140/255, glow 1 -> B = 1 -> 255, no hue, no white.
+   assert.deepEqual(spot(RECIPES.pulse, [1, 0, 0], [0, 0, 0], 1), [255, 0, 1]);
+   // pulse with no bass: B = 140/255 -> 140.
+@@ -141,10 +144,13 @@ try {
+ 
+   // --- recipe parse ---------------------------------------------------------
+   const parse = (...values) => run([`R ${values.join(' ')}`])[0];
+-  assert.equal(parse(...RECIPES.full), `ok ${RECIPES.full.join(' ')}`);
+-  const bad = 'bad 0 0 0 0 0 0 0 0 0 0 0';
++  assert.equal(parse(...RECIPES.full), `ok ${wide(RECIPES.full).join(' ')}`);
++  const bad = 'bad 0 0 0 0 0 0 0 0 0 0 0 0';
+   assert.equal(parse(...RECIPES.full.slice(0, 10)), bad, 'ten numbers');
+-  assert.equal(parse(...RECIPES.full, 0), bad, 'twelve numbers');
++  assert.equal(parse(...RECIPES.full, 6), `ok ${[...RECIPES.full, 6].join(' ')}`, 'twelve: a movement');
++  assert.equal(parse(...RECIPES.full, 7), bad, 'a movement this card does not have');
++  assert.equal(parse(...RECIPES.full, 0, 0), bad, 'thirteen numbers');
++  assert.deepEqual(spot([...RECIPES.pulse, 1], [1, 1, 1], [1, 1, 1], 1), [255, 0, 1], 'a movement leaves the whole-zone pass alone');
+   assert.equal(parse(), bad, 'empty');
+   assert.equal(parse(...RECIPES.full.map((v, i) => (i === 3 ? 256 : v))), bad, '256');
+   assert.equal(parse(...RECIPES.full.map((v, i) => (i === 3 ? -1 : v))), bad, 'negative');
+@@ -155,7 +161,7 @@ try {
+ 
+   // Every shipped recipe parses to exactly its own bytes, which is what the
+   // readout (/api/zones `reactions`) writes back out: save then read round-trips.
+-  for (const bytes of Object.values(RECIPES)) assert.equal(parse(...bytes), `ok ${bytes.join(' ')}`);
++  for (const bytes of Object.values(RECIPES)) assert.equal(parse(...bytes), `ok ${wide(bytes).join(' ')}`);
+   checked += Object.keys(RECIPES).length;
+ 
+   // --- zone index -----------------------------------------------------------
+@@ -184,6 +190,9 @@ const types = read('src/LightweaverTypes.h');
+ 
+ assert.equal((main.match(/soundLevels\(\)\.tick\(/g) ?? []).length, 1, 'SoundLevels still ticks once per frame');
+ assert.equal((main.match(/soundReaction\(\)\.tick\(/g) ?? []).length, 1, 'the reaction ticks once per frame');
++assert.equal((main.match(/soundMotion\(\)\.tick\(/g) ?? []).length, 1, 'the movement ticks once per frame');
++assert.match(main, /if \(!renderZone\(runtimeConfig\.zones\[i\], i, now, speedScale\)\) continue;\s*applyZoneSoundMotion\(runtimeConfig\.zones\[i\], i\);/,
++  'movement goes over the finished zone, before mirrors copy it');
+ assert.match(main, /soundLevels\(\)\.tick\(now\);\s*\{[^}]*?soundReaction\(\)\.tick\(now, sound\.current\(\), sound\.studioFresh\(now\) \|\| sound\.micFresh\(now\)\)/,
+   'the reaction follows the single SoundLevels tick');
+ assert.match(main, /mods\.reactBrightScale = reaction\.brightScale;[\s\S]*?mods\.reactHueShift[\s\S]*?mods\.reactSatScale/);
+@@ -214,7 +223,7 @@ assert.doesNotMatch(zone, /react/i, 'ZoneConfig is unchanged');
+ // (LightweaverStorage.cpp and main.cpp need the ESP32 toolchain, so these are
+ // source pins, not a host parse of the config.)
+ const zonesJson = main.slice(main.indexOf('String runtimeZonesJson()'));
+-assert.match(zonesJson, /if \(runtimeConfig\.reactionCount > 0\) \{[\s\S]*?doc\["reactions"\]\.to<JsonArray>\(\)[\s\S]*?recipe\.add\(runtimeConfig\.reactions\[r\]\[b\]\)/,
++assert.match(zonesJson, /if \(runtimeConfig\.reactionCount > 0\) \{[\s\S]*?doc\["reactions"\]\.to<JsonArray>\(\)[\s\S]*?bytes = lightweaver::soundReactionBytes\(runtimeConfig\.reactions\[r\]\);[\s\S]*?recipe\.add\(runtimeConfig\.reactions\[r\]\[b\]\)/,
+   'root table only when it has entries');
+ assert.match(zonesJson, /if \(activeZoneSet == 0 && runtimeConfig\.zoneReact\[i\] != 0\) obj\["react"\] = runtimeConfig\.zoneReact\[i\];/,
+   'zone react only when set, and only for the project zones');
+@@ -249,3 +258,6 @@ assert.doesNotMatch(applyZones, /React/, 'applyToZones leaves reactions alone');
+ const recovery = main.slice(main.indexOf('selectLookTuning("");\n  \n  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneReact'));
+ assert.match(recovery, /activeZoneReact\[i\] = 0;/);
+ console.log('sound-reaction wiring pins passed');
++
++// The reactions that move across the piece run with this test.
++await import('./sound-motion.mjs');

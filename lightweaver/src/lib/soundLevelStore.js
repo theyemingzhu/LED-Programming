@@ -2,6 +2,8 @@
 // microphone (or a silent test sound) writes here, the preview samples here.
 // One shared sound state serves the whole preview, as one serves the whole card.
 
+import { createLevelsGuard } from './flashGuard.js';
+import { createSoundMotion } from './soundMotion.js';
 import { createSoundState, testSoundLevels } from './soundReaction.js';
 
 const ZERO = Object.freeze({ bass: 0, mid: 0, hi: 0 });
@@ -9,6 +11,10 @@ let source = { kind: null, testKind: null };
 let micLevels = { ...ZERO };
 let shown = { ...ZERO };
 let sound = createSoundState();
+let motion = createSoundMotion();
+// A whole-zone reaction follows levels that never rise more than three times a
+// second; the moving ones guard themselves (soundMotion.js).
+let guard = createLevelsGuard();
 let lastMs = null;
 let lastResult = null;
 const listeners = new Set();
@@ -29,7 +35,7 @@ export function setSoundSource({ kind = null, testKind = null } = {}) {
 }
 
 export function pushSoundLevels(levels) {
-  micLevels = { bass: Number(levels?.bass) || 0, mid: Number(levels?.mid) || 0, hi: Number(levels?.hi) || 0 };
+  micLevels = { bass: Number(levels?.bass) || 0, mid: Number(levels?.mid) || 0, hi: Number(levels?.hi) || 0, ...(Number.isInteger(levels?.note) ? { note: levels.note } : {}) };
 }
 
 // Tick the shared state once per distinct nowMs; same nowMs gives the same result.
@@ -38,7 +44,8 @@ export function sampleSound(nowMs) {
   shown = source.kind === 'test' ? testSoundLevels(source.testKind, nowMs / 1000)
     : source.kind === 'mic' ? micLevels : { ...ZERO };
   lastMs = nowMs;
-  lastResult = { ...sound.tick(nowMs, shown, source.kind !== null), levels: { ...shown } };
+  const alive = source.kind !== null;
+  lastResult = { ...sound.tick(nowMs, guard(shown, nowMs), alive), motion: motion.tick(nowMs, shown, alive), levels: { ...shown } };
   return lastResult;
 }
 
@@ -54,6 +61,8 @@ export function resetSoundStore() {
   micLevels = { ...ZERO };
   shown = { ...ZERO };
   sound = createSoundState();
+  motion = createSoundMotion();
+  guard = createLevelsGuard();
   lastMs = null;
   lastResult = null;
   listeners.clear();
