@@ -6,18 +6,20 @@ import { useEffect, useRef } from 'react';
 export function HomeMenu({ open, onClose, anchorRef, label, items, className = '', fixed = false }) {
   const menuRef = useRef(null);
 
+  // Focus moves in at once, not on the next frame: until it does, a quick
+  // Escape lands on the button and closes the whole Home screen.
+  useEffect(() => {
+    if (open) menuRef.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus();
+  }, [open]);
+
   useEffect(() => {
     if (!open) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      menuRef.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus();
-    });
     const onPointerDown = event => {
       if (menuRef.current?.contains(event.target) || anchorRef?.current?.contains(event.target)) return;
       onClose(false);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
-      window.cancelAnimationFrame(frame);
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [open, onClose, anchorRef]);

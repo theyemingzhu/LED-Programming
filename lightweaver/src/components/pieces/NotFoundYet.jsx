@@ -37,7 +37,7 @@ export function NotFoundYet({ tried = '', checking = false, onLook, onSteps, onA
           </form>
         ) : <button type="button" className="guide-quiet" data-testid="piece-has-number" onClick={() => setTyping(true)}>{GUIDE_NOT_YET.number}</button>}
         {typing && steps}
-        <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={onDark}>Is it dark?</button>
+        {onDark && <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={onDark}>Is it dark?</button>}
       </div>
     </section>
   );

@@ -1395,3 +1395,27 @@ makes every look answer through the sound engine for as long as Stage is open
 **Open:** never run on a real iPad, card, microphone or song. Following the room
 with no screen near needs the card's microphone, which is not wired. The
 three-rises guard is per source, not over the joined frame.
+
+## 2026-12-25 - One way in for an owner, and the light comes first
+
+**Topic:** An owner met two different first evenings: the printed card opened the
+phone player with no sign-in, and the maker's link asked for an email before
+anyone could touch the light. Adrian chose one path, glow first, with an email
+asked for only when someone keeps a look they made. He saw a clickable draft and
+said "Yeah, ship this."
+
+**Decision:** The printed card and new private links open one page on the Studio
+site. It finds the piece on the home Wi-Fi, turns it on and plays its looks with no
+account. Keeping a made look asks for the email. Contract: `docs/owner-looks.md`,
+"Before signing in".
+
+**Rejected, with reasons:**
+- **A new public route that says what a piece looks like.** It would let the real
+  shape be drawn before sign-in, but anyone could then ask the website about any
+  plate. A plain ring is drawn instead.
+- **Changing where old cards and links go.** They are printed and sent already; they
+  keep opening the phone player.
+- **Playing an unkept look on the wall.** It would need the piece to restart twice.
+
+**Open:** not walked with a real piece or a real iPhone. The art site's "Open the
+lights" link carries only the plate, so it still asks for the email first.

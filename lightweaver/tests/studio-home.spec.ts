@@ -117,6 +117,12 @@ test('opening a project from its card closes Home and leaves the owner on the sa
 });
 
 test('the more menu renames and duplicates a browser project, and Escape closes only the menu', async ({ page }) => {
+  // A slow machine draws its next frame late. The menu must already have the keyboard by then.
+  await page.addInitScript(() => {
+    const draw = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => window.setTimeout(() => draw(callback), 400) as unknown as number;
+    window.cancelAnimationFrame = id => window.clearTimeout(id);
+  });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await seedBrowserProjects(page, ['Amber Canopy']);
   await page.getByTestId('topbar-brand').click();
