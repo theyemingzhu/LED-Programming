@@ -4,9 +4,10 @@
 honeycomb, slow fireworks, growth rings, a rose window. In Studio they are the
 **Signature** group on Patterns and the first section of the Swatches panel.
 
-Status: Studio plays them now. The card side is built and host tested, and waits
-in `firmware-queue/` as `signature-patterns`. Not compiled for the ESP32 and not
-seen on LEDs.
+Status: Studio plays them since build 3481. The card plays them itself from card
+software 1.9.0. A test build ran nine of them on the bench card (41 lights, no
+position table) at its normal 28 frames a second, 37 to 61 microseconds a light,
+so a piece of more than about 600 lights may slow down. That is an estimate.
 
 ## What is new against banks 2 and 3
 

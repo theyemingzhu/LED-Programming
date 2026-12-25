@@ -122,6 +122,9 @@ struct ShapeMapState {
   uint16_t count = 0;
   char sha[65] = {};
   uint32_t layoutKey = 0;
+  // How much of the 0..1 box the artwork fills (its longer side is 1).
+  float spanX = 1.0f;
+  float spanY = 1.0f;
   // Set when the config changed or a table file was just committed; the loader
   // service clears it after one attempt.
   bool needsLoad = false;
@@ -143,6 +146,14 @@ inline void shapeMapSwap(ShapePixel* pixels, uint16_t count, const char* sha, ui
   state.layoutKey = layoutKey;
   std::memset(state.sha, 0, sizeof(state.sha));
   if (pixels && sha) std::strncpy(state.sha, sha, 64);
+  float right = -1.0f, bottom = -1.0f;
+  for (uint16_t index = 0; index < state.count; index++) {
+    if (!shapePixelActive(pixels[index])) continue;
+    if (pixels[index].x > right) right = pixels[index].x;
+    if (pixels[index].y > bottom) bottom = pixels[index].y;
+  }
+  state.spanX = right < 0.0f ? 1.0f : right;
+  state.spanY = bottom < 0.0f ? 1.0f : bottom;
   std::free(old);
 }
 

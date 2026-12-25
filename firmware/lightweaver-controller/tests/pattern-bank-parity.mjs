@@ -21,6 +21,7 @@ const studio = resolve(root, '../../lightweaver');
 const load = path => import(pathToFileURL(resolve(studio, path)).href);
 const { compile, evalPixel } = await load('src/lib/patterns.js');
 const { BANK2_PATTERNS, PATTERN_BANK_VERSION, bank2PatternCode, bank2PreviewSettleSeconds } = await load('src/lib/cardPatternBank2.js');
+const { SIGNATURE_BANK_VERSION } = await load('src/lib/signaturePatterns.js');
 const { patternBankTableSource } = await load('scripts/generate-pattern-bank-table.mjs');
 
 // The generated table is the one this Studio source gives.
@@ -32,7 +33,8 @@ for (const file of ['src/main.cpp', 'src/LightweaverStorage.cpp']) {
   assert.match(readFileSync(resolve(root, file), 'utf8'), /doc\["capabilities"\]\["patternBank"\] = LW_PATTERN_BANK_CAPABILITY;/, file);
 }
 assert.match(readFileSync(resolve(root, 'src/LightweaverZoneSymmetry.h'), 'utf8'),
-  new RegExp(`LW_PATTERN_BANK_CAPABILITY = ${PATTERN_BANK_VERSION};`));
+  new RegExp(`LW_PATTERN_BANK_CAPABILITY = ${SIGNATURE_BANK_VERSION};`));
+assert.ok(SIGNATURE_BANK_VERSION > PATTERN_BANK_VERSION);
 
 const MAX_DIFF = 8;
 const WITHIN = 2;
