@@ -25,7 +25,7 @@ import { HomeNav } from './HomeNav.jsx';
 import { HomeStatus, connectedCardOf } from './HomeStatus.jsx';
 import { HomeGallery } from './HomeGallery.jsx';
 import { HomeDialogs, HomeDraftReview, HomeSharePanel } from './HomeDialogs.jsx';
-import { HomeOnlineFooter, HomeSignedOut, HomeSyncNotices } from './HomeOnline.jsx';
+import { HomeOnlineFooter, HomeRecentlyDeleted, HomeSignedOut, HomeSyncNotices } from './HomeOnline.jsx';
 import { useHomeItems } from './useHomeItems.js';
 import { useHomeActions } from './useHomeActions.js';
 import { describeAssociation } from './homeEvents.js';
@@ -434,7 +434,7 @@ export function HomeScreen({
     body = (
       <>
         <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
-        {showArchived && !library.session.projectListUnavailable && <>{toolbar}{gallery}{notices}</>}
+        {showArchived && !library.session.projectListUnavailable && <>{toolbar}{gallery}{notices}<HomeRecentlyDeleted library={library} actions={actions} /></>}
       </>
     );
   } else if (page === 'artworks') {

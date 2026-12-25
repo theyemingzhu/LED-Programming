@@ -1472,6 +1472,7 @@ export class LibraryFixture {
           if (body.cardId !== undefined && body.cardId !== artwork.cardId) {
             artwork.cardHostname = null;
             artwork.cardAddress = null;
+            artwork.installedRevision = null;
           }
           Object.assign(artwork, body);
           await json(route, { artwork: this.artworkAnswer(artwork) });
@@ -1484,37 +1485,30 @@ export class LibraryFixture {
           return;
         }
       }
+      if (segments[0] === 'deleted' && segments.length === 1 && method === 'GET') {
+        await json(route, { projects: [] });
+        return;
+      }
       if (segments[0] === 'backup' && method === 'GET') {
         if (this.role === 'customer') {
           await json(route, { error: { code: 'forbidden', message: 'Customers cannot export the shared library.' } }, 403);
           return;
         }
-        await json(route, {
-          format: 'lightweaver.library-backup',
-          version: 1,
-          exportedAt: '2026-08-01T09:00:00.000Z',
-          projects: [...this.projects.values()].map(item => ({
-            id: item.id,
-            title: item.title,
-            archived: item.archived,
-            currentRevision: item.revision,
-            revisions: item.revisions.map(revision => ({
-              revision: revision.revision,
-              archived: revision.archived,
-              createdAt: revision.createdAt,
-              document: revision.document,
-            })),
-          })),
-          workspaceAssets: [...this.assets.values()].map(asset => ({
-            kind: asset.kind,
-            currentRevision: asset.revision,
-            revisions: asset.revisions.map(revision => ({
-              revision: revision.revision,
-              createdAt: revision.createdAt,
-              value: structuredClone(revision.value),
-            })),
-          })),
-        });
+        // The full backup, in the steps src/lib/fullBackup.js reads.
+        const versions = [...this.projects.values()].flatMap(item => item.revisions.map(revision => ({ item, revision, hash: `${item.id}-${revision.revision}` })));
+        const table = new URL(request.url()).searchParams.get('table');
+        if (segments[1] === 'plan') {
+          await json(route, { format: 'lightweaver.library-backup', version: 2, exportedAt: '2026-08-01T09:00:00.000Z', scope: 'studio', tables: ['projects', 'project_revisions'] });
+        } else if (segments[1] === 'bodies') {
+          await json(route, { bodies: versions.map(({ revision, hash }) => ({ hash, body: revision.document })), missing: [], next: null });
+        } else {
+          await json(route, {
+            rows: table === 'projects'
+              ? [...this.projects.values()].map(item => ({ id: item.id, title: item.title, current_revision: item.revision }))
+              : versions.map(({ item, revision, hash }) => ({ project_id: item.id, revision: revision.revision, content_hash: hash })),
+            next: null,
+          });
+        }
         return;
       }
       if (segments[0] === 'restore' && method === 'POST') {
@@ -1523,6 +1517,10 @@ export class LibraryFixture {
           return;
         }
         const backup = request.postDataJSON();
+        if (segments[1]) {
+          await json(route, { error: { code: 'not_found', message: 'The full restore runs in recovery-drill.spec.ts, on the real routes.' } }, 404);
+          return;
+        }
         for (const item of backup.projects || []) {
           const source = item.revisions.find((revision: any) => revision.revision === item.currentRevision);
           this.seed(`${item.title} (restored)`, { archived: item.archived, revisions: [source.document] });

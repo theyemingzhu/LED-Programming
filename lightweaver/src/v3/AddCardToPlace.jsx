@@ -3,7 +3,7 @@
 // the Artworks list on a ready form, and "Not now", remembered for this card in
 // this browser. It writes nothing itself and runs nothing on a timer.
 import { useState, useSyncExternalStore } from 'react';
-import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { cardIdAtHand, getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import { cardHomeAddOffer, seenWhere } from '../lib/artworkSetup.js';
 import { readCardNotNow, requestAddCard, writeCardNotNow } from '../lib/artworkAddRequest.js';
 import { requestProjectsPanel } from '../components/home/homeEvents.js';
@@ -12,7 +12,7 @@ import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 export function AddCardToPlace() {
   const library = useOptionalCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
-  const cardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '').toLowerCase() : '';
+  const cardId = cardIdAtHand(cardLink).toLowerCase();
   // Bumped when "Not now" is pressed, so the row re-reads what the browser holds.
   const [, setDismissals] = useState(0);
 
