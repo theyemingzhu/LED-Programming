@@ -46,6 +46,10 @@ import { createStudioRouteStore, ownerGuideFromHash, ownerGuideHash, ownerHash, 
 import GlowTile from './GlowTile.jsx';
 import OwnerAway from './OwnerAway.jsx';
 import { LooksAdd, LooksEdit, LooksGrid, LooksHead } from './OwnerLooks.jsx';
+import BreatheStage from '../breathe/BreatheStage.jsx';
+import { useBreatheChoices } from '../breathe/BreatheParts.jsx';
+import { START_CHOICES, useBreathe } from '../breathe/useBreathe.js';
+import OwnerBreathe from './OwnerBreathe.jsx';
 import OwnerMake from './OwnerMake.jsx';
 import OwnerPlaylists from './OwnerPlaylists.jsx';
 import { Back, Gear } from './ownerParts.jsx';
@@ -56,7 +60,7 @@ import './owner-looks.css';
 const route = createStudioRouteStore(window);
 // The pointer steps this screen can show.
 const POINTER_STEPS = ['look', 'brightness', ...Object.values(GUIDE_PATHS).flat()];
-const TABS = [['', 'Looks'], ['make', 'Make'], ['playlists', 'Playlists']];
+const TABS = [['', 'Looks'], ['make', 'Make'], ['playlists', 'Playlists'], ['breathe', 'Breathe']];
 const STEP_WORDS = {
   opening: 'Opening your piece', checking: 'Checking your piece', writing: 'Sending your looks', restarting: 'Your piece is restarting. About 15 seconds.',
   verifying: 'Making sure it worked', playing: 'Sending your playlist',
@@ -81,7 +85,7 @@ const pageIsSecure = () => (TEST_SERVER && typeof globalThis.__lwSecure === 'boo
 export default function PieceRemote({ secure = pageIsSecure(), permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
   const readOnly = useReadOnlyArtwork();
-  const { strips, serializeProject } = useProject();
+  const { strips, serializeProject, compiledWiring } = useProject();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connected = isCardLinkConnected(cardLink)
     ? { cardId: String(cardLink?.card?.id || cardLink?.readiness?.cardId || ''), host: cardLink?.host || '' }
@@ -116,7 +120,10 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const [slider, setSlider] = useState(null);
   // The owner's own looks and playlists, and the tab the address names.
   const hash = useSyncExternalStore(route.subscribe, route.read);
-  const tab = studioTabFromHash(hash, 'piece');
+  // Breathe streams light, which the piece's own page cannot carry for a blocked browser.
+  const tabs = blocked ? TABS.filter(([id]) => id !== 'breathe') : TABS;
+  const askedTab = studioTabFromHash(hash, 'piece');
+  const tab = blocked && askedTab === 'breathe' ? '' : askedTab;
   const itemId = ownerItemFromHash(hash);
   const guide = ownerGuideFromHash(hash);
   const owner = useOwnerSet(artwork?.id || '', library);
@@ -125,6 +132,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const [preview, setPreview] = useState(null);
   const [making, setMaking] = useState(null);
   const [trying, setTrying] = useState(false);
+  const [breatheChoices, setBreatheChoices] = useBreatheChoices(START_CHOICES);
+  const breathe = useBreathe(breatheChoices);
   const [putting, setPutting] = useState('');
   const [putNote, setPutNote] = useState('');
   const puttingRef = useRef(false);
@@ -505,6 +514,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const busy = sending || Boolean(putting);
 
   const open = away || (reachable && !intro && !helping);
+  const breathing = open && tab === 'breathe';
 
   if (!artwork) {
     return (
@@ -532,13 +542,14 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       </header>
 
       {!helping && <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
-        {shapes.stage.length > 0
+        {shapes.stage.length > 0 && breathing ? <BreatheStage points={shapes.stage} frameRef={breathe.frameRef} /> : shapes.stage.length > 0
           ? <GlowTile look={stage?.draw || drawPattern(SHAPE_ONLY_LOOK)} points={shapes.stage} live={Boolean(stage) && (!missing || away) && !(off && stage === selected)}
             dim={!stage || (missing && !away) || (off && stage === selected)} margin={0.14} className="piece-stage-glow" />
           : <span className="piece-stage-empty" aria-hidden="true" />}
         {(!missing || away) && !prePrompt && (
           <div className="piece-stage-words">
-            {open && stage && (
+            {open && breathing && <p className="piece-stage-name" data-testid="piece-stage-name"><strong>Breathe</strong>{trying && <span className="owner-live">On your piece</span>}</p>}
+            {open && stage && !breathing && (
               <p className="piece-stage-name" data-testid="piece-stage-name">
                 <strong>{stage.name}</strong>
                 {trying || (stage.selected && !off) ? <span className="owner-live">{trying ? 'On your piece' : 'Playing'}</span> : !off && <span>Preview</span>}
@@ -554,7 +565,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
 
       {open && (
         <nav className="owner-tabs" aria-label="Your piece">
-          {TABS.map(([id, label]) => (
+          {tabs.map(([id, label]) => (
             <a key={label} href={ownerHash(id)} data-testid={`owner-tab-${id || 'looks'}`} aria-current={(tab === 'add' ? '' : tab) === id ? 'page' : undefined}>{label}</a>
           ))}
         </nav>
@@ -643,6 +654,9 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         <OwnerMake {...{ project, set, change, itemId, busy, away }} piece={piece || lastHeld} name={artwork.name} points={shapes.tile} onStage={setMaking} onTrying={setTrying}
           onKept={id => { nextPreview.current = away ? id : ''; window.location.hash = ownerHash(); }} />
       )}
+      {breathing && (
+        <OwnerBreathe {...{ breathe, piece, project, compiledWiring, strips, busy }} name={artwork.name} choices={breatheChoices} onChoices={setBreatheChoices} onTrying={setTrying} />
+      )}
       {open && tab === 'playlists' && owner.ready && (
         <OwnerPlaylists {...{ project, set, change, drawOf, itemId, busy }} points={shapes.tile} playingId={piece?.playing ? set.playing : null}
           pieceName={artwork.name} onPlay={list => void play(list)} />
@@ -652,7 +666,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         <div className="piece-help">
           {tab === ''
             ? <button type="button" className="guide-quiet" data-testid="piece-guide" onClick={() => setGuideView('menu')}>Guide</button>
-            : <button type="button" className="guide-quiet" data-testid="piece-show-how" onClick={() => openWalk(tab)}>Show me how</button>}
+            : tab !== 'breathe' && <button type="button" className="guide-quiet" data-testid="piece-show-how" onClick={() => openWalk(tab)}>Show me how</button>}
           {tab === '' && !off && <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>}
         </div>
       )}
