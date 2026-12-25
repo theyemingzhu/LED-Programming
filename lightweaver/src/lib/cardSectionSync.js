@@ -245,7 +245,7 @@ export function cardSectionDifference(sectionTargets = [], zonesPayload = null) 
     return { known: false, held: [], missing: sections, extra: [] };
   }
   const cardZones = zonesPayload.zones
-    .map(zone => ({ zoneId: String(zone?.id || ''), label: String(zone?.label || zone?.id || ''), ranges: zone?.ranges }))
+    .map(zone => ({ zoneId: String(zone?.id || ''), label: String(zone?.label || zone?.id || ''), ranges: zone?.ranges, mirrorOf: String(zone?.mirrorOf || '') }))
     .filter(zone => zone.zoneId);
   const cardById = new Map(cardZones.map(zone => [zone.zoneId, zone]));
   const projectIds = new Set(sections.map(section => section.zoneId));
@@ -255,7 +255,9 @@ export function cardSectionDifference(sectionTargets = [], zonesPayload = null) 
     known: true,
     held: sections.filter(matches),
     missing: sections.filter(section => !matches(section)),
-    extra: cardZones.filter(zone => !projectIds.has(zone.zoneId)),
+    // Mirrored sides are one section here and a zone each on the card, so a copy
+    // of a section the project has is not an extra one.
+    extra: cardZones.filter(zone => !projectIds.has(zone.zoneId) && !projectIds.has(zone.mirrorOf)),
   };
 }
 

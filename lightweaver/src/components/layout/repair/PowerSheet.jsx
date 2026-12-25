@@ -47,8 +47,8 @@ export default function PowerSheet({ state, onClose }) {
   const close = useWindowKeys(rootRef, onClose);
   // Printing shows this sheet and nothing else, but only while it is open.
   useLayoutEffect(() => {
-    document.body.dataset.powerSheetOpen = '';
-    return () => { delete document.body.dataset.powerSheetOpen; };
+    document.documentElement.dataset.powerSheetOpen = '';
+    return () => { delete document.documentElement.dataset.powerSheetOpen; };
   }, []);
 
   const main = plan?.feeds.filter(feed => feed.needed) || [];
