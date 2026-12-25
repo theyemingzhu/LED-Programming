@@ -14,7 +14,7 @@ test('an untouched starter offers no save over an installed card', async ({ page
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 20000 });
   await expect(page.getByTestId('installed-control-open')).toBeVisible();
   // No assertion on "Open installed project": a fresh browser now picks up
   // the card project by itself (fresh-browser-picks-up-card.spec.ts), after

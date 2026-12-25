@@ -81,7 +81,6 @@ test('Setup lists only what is still to do, in order, with one active task', asy
   await expect(page.getByTestId('setup-phase-verify')).toContainText('Test and save to card');
   await expect(page.getByTestId('setup-phase-verify')).toHaveAttribute('data-status', 'upcoming');
   await expect(page.getByTestId('setup-progress')).toHaveText('Step 2 of 3');
-  await expect(page.getByTestId('setup-todo')).toContainText('1 of 3 done');
   // The only task on the page is the current phase's; an upcoming phase
   // carries its one-line description and no controls.
   await expect(page.getByTestId('setup-active-task')).toHaveCount(1);

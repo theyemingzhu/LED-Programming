@@ -1,0 +1,17 @@
+{
+  "step": "fa-unplugged",
+  "heading": "Start Lightweaver",
+  "firstHeading": "Start here",
+  "firstButton": "Find my card",
+  "firstPrimary": "Find my card",
+  "primaryCount": 1,
+  "primaryLabels": [
+    "Find my card"
+  ],
+  "journeyTask": "connect-card",
+  "journeyComplete": "false",
+  "project": "",
+  "installed": "",
+  "lightsPhaseOpen": false,
+  "reviewLightsVisible": false
+}

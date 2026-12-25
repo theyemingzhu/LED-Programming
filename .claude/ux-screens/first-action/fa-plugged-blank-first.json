@@ -1,0 +1,17 @@
+{
+  "step": "fa-plugged-blank-first",
+  "heading": "lightweaver.local",
+  "firstHeading": "Connect to your card",
+  "firstButton": "Connect this card",
+  "firstPrimary": "Connect this card",
+  "primaryCount": 1,
+  "primaryLabels": [
+    "Connect this card"
+  ],
+  "journeyTask": "pair-card",
+  "journeyComplete": "false",
+  "project": "",
+  "installed": "",
+  "lightsPhaseOpen": true,
+  "reviewLightsVisible": false
+}

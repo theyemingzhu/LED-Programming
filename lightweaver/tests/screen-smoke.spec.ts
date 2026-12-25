@@ -515,7 +515,7 @@ test('background direct discovery stays unpaired until an explicit one-tap pair'
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
   // A reachable-but-unpaired card is actionable, never green "Connected".
   await expect(page.getByTestId('card-link-status')).not.toHaveAccessibleName(/Connected/);
-  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Found . pair/);
+  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Found, pair/);
 
   // The owner's one tap on "Found, pair" is the explicit pair
   // (simpler-journeys C5): no dialog, no "Use this card instead".
@@ -1076,7 +1076,7 @@ test('flash screen is reachable for public chip setup', async ({ page }) => {
 
   await expect(page.getByText('Technician diagnostics', { exact: true })).toBeVisible();
   await expect(page.getByText('USB connection', { exact: true })).toBeVisible();
-  await expect(page.getByText('Studio enters the serial loader automatically.')).toBeVisible();
+  await expect(page.getByText('Select the card’s serial port in Studio.')).toBeVisible();
   await expect(page.locator('.technician-disclosure')).not.toContainText(/hold BOOT|press RESET|bootloader mode/i);
   await expect(page.getByText('Lightweaver firmware', { exact: true })).toBeVisible();
   await expect(page.getByText('Fetch latest WLED')).toHaveCount(0);
@@ -1090,8 +1090,8 @@ test('installer screen gives a worker the full chip setup checklist', async ({ p
   await page.reload({ waitUntil: 'domcontentloaded' });
 
   await expect(page.getByRole('heading', { name: 'Worker install' })).toBeVisible();
-  await expect(page.getByText('Use Chrome or Edge on a laptop')).toBeVisible();
-  await expect(page.getByText('Studio enters the serial loader automatically.')).toBeVisible();
+  await expect(page.getByText('Use Chrome or Edge on a computer.')).toBeVisible();
+  await expect(page.getByText('Select the card’s serial port in Studio.')).toBeVisible();
   await expect(page.locator('main')).not.toContainText(/hold BOOT|tap RESET|enter bootloader mode/i);
   await expect(page.locator('.inst-wire', { hasText: 'Dial A' })).toContainText('GPIO 4');
   await expect(page.locator('.inst-wire', { hasText: 'Dial press' })).toContainText('GPIO 6');

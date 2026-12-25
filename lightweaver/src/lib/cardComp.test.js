@@ -12,7 +12,9 @@ import {
   buildCardPlaylistConfig,
   makeCompPlaylistItem,
   normalizeCardPlaylist,
+  entryPlaysComp,
   playlistContainsComp,
+  withCompInController,
 } from './cardPlaylist.js';
 import { arrangementUseCounts, entryArrangementId, renamePlaylistComps, repointPlaylistArrangement } from './playlistArrangements.js';
 import { activeGrouping, addBlankGrouping, addLayer, normalizeGroupings, removeGrouping, setLayerLook, setLayerMirror, updateSwatch } from './groupings.js';
@@ -191,4 +193,15 @@ test('preview parity: the colours Layout previews for an arrangement are the com
   assert.equal(left.patternId, card.patternId);
   assert.equal(left.speed, card.speed);
   assert.equal(left.brightness, card.brightness);
+});
+
+test('with several comps, the one named is added and taken out, never the arrangement\'s first', () => {
+  const grouping = { id: 'g1', name: 'Rings', columns: [{ id: 'c1', name: 'Night' }, { id: 'c2', name: 'Dawn' }] };
+  const added = withCompInController({ playlist: [comp('g1')] }, grouping, true, { groupingIds: ['g1'], columnId: 'c2' });
+  assert.deepEqual(added.playlist.map(item => item.columnId || null), [null, 'c2']);
+  assert.equal(entryPlaysComp(added.playlist[0], grouping, 'c1'), true, 'an entry with no comp plays the first');
+  assert.equal(entryPlaysComp(added.playlist[0], grouping, 'c2'), false);
+  assert.equal(entryPlaysComp({ ...added.playlist[1], columnId: 'gone' }, grouping, 'c1'), true, 'a comp that is gone plays the first');
+  const taken = withCompInController(added, grouping, false, { groupingIds: ['g1'], columnId: 'c1' });
+  assert.deepEqual(taken.playlist.map(item => item.columnId || null), ['c2']);
 });

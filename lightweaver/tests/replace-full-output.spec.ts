@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { installReplacementFixture, openReplacementDiscovery } from './harness/replacementFixture';
+import { openCardSettings } from './helpers/card-home';
 
 test('four occupied slots block a fifth addition but offer a direct replacement', async ({ page }) => {
   const { card } = await installReplacementFixture(page, { timing: 'real' });
@@ -180,6 +181,7 @@ test.describe('phone from Card Home', () => {
 
     const overlay = page.getByTestId('card-setup-overlay');
     const slots = overlay.getByTestId('replacement-slots');
+    await openCardSettings(page);
     await link.tap();
     await expect(page.getByRole('combobox', { name: 'New pin' })).toHaveValue('17');
     expect(writes()).toEqual([]);

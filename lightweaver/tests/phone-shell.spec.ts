@@ -10,6 +10,7 @@ import { guardRealCard } from './ux/journeyRecorder';
 import { bootSetUp } from './ux/journeySeed';
 import { findStrip, settleEndCheck, stopRunAt } from './ux/drivers';
 import { DESKTOP_TAP, PHONE_TAP, TOUCH_TAP } from './harness/tapSize';
+import { openCardSettings } from './helpers/card-home';
 
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
@@ -21,7 +22,7 @@ const rect = (page: Page, selector: string) => page.locator(selector).first().ev
 
 async function openInstalled(page: Page) {
   await bootSetUp(page);
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 20_000 });
 }
 
 /** Every visible control whose centre is under a notice. */
@@ -101,6 +102,8 @@ test.describe('phone 390', () => {
 
   test('the footer is one status line under the top bar, build numbers still visible', async ({ page }) => {
     await openInstalled(page);
+    // The short Card Home shows three large doors and no build numbers; the full page is behind Card settings.
+    await openCardSettings(page);
     const top = await rect(page, '.topbar');
     const bar = await rect(page, '.status-bar');
     expect(Math.abs(bar.y - top.bottom)).toBeLessThanOrEqual(1);
@@ -175,6 +178,8 @@ test.describe('phone 390, one scale', () => {
 
   test('buttons are 36px tall, not the 44px desktop size', async ({ page }) => {
     await openInstalled(page);
+    // The short Card Home shows three large doors and no build numbers; the full page is behind Card settings.
+    await openCardSettings(page);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lw-tap').trim())).toBe(`${PHONE_TAP}px`);
     const heights = await buttonHeights(page);
     expect(heights.length).toBeGreaterThan(0);

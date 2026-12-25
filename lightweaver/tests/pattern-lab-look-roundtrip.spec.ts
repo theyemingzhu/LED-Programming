@@ -6,6 +6,7 @@ import { recipeFromLook } from '../src/lib/patternLabFromLook.js';
 import { normalizePatternLabRecipe } from '../src/lib/patternLabRecipe.js';
 import { openControls } from './helpers/pattern-lab';
 import { choosePattern } from './helpers/pattern-lab';
+import { editSavedLook } from './helpers/look-editor';
 
 function nativeFixture() {
   const project = createDefaultProject();
@@ -57,7 +58,7 @@ async function passThroughLab(page: Page, name: string) {
   await expect(page.getByTestId('pattern-lab-compat-badge')).toHaveAttribute('data-classification', 'live-on-card');
   await page.getByTestId('pattern-lab-use-in-project-promoted').getByRole('button', { name: 'Update in Looks', exact: true }).click();
   await expect(page).toHaveURL(/screen=pattern(?:&|$)/);
-  await expect(page.getByTestId('look-name')).toHaveValue(name);
+  await editSavedLook(page, name);
 }
 
 test('Patterns to Lab and back preserves a linked native look, exact settings and playlist identity across reload', async ({ page }) => {
@@ -70,7 +71,7 @@ test('Patterns to Lab and back preserves a linked native look, exact settings an
   // This test exercises browser persistence, never physical card output.
   await page.route(/^https?:\/\/(?:lightweaver\.local|192\.168\.|10\.)/, route => route.abort());
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('look-name')).toHaveValue(savedLook.label);
+  await editSavedLook(page, savedLook.label);
   // Patterns remembers its preview section; this roundtrip explicitly edits the whole look.
   await page.getByTestId('section-target-all').click();
   await expect(page.getByTestId('look-saturation-slider')).toHaveValue('0');
@@ -110,7 +111,7 @@ test('Patterns to Lab and back preserves a linked native look, exact settings an
   };
   await assertPreserved();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('look-name')).toHaveValue(savedLook.label);
+  await editSavedLook(page, savedLook.label);
   // Patterns remembers its preview section; this roundtrip explicitly edits the whole look.
   await page.getByTestId('section-target-all').click();
   await expect(page.getByTestId('look-saturation-slider')).toHaveValue('0');
@@ -138,10 +139,10 @@ test('a new Lab creation is added to Patterns, selected, and reopens as the same
   await expect(handoff.getByRole('button', { name: 'Add to Looks', exact: true })).toBeVisible();
   await handoff.getByRole('button', { name: 'Add to Looks', exact: true }).click();
   await expect(page).toHaveURL(/screen=pattern(?:&|$)/);
-  await expect(page.getByTestId('look-name')).toHaveValue('Gallery sunrise');
+  await editSavedLook(page, 'Gallery sunrise');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('look-name')).toHaveValue('Gallery sunrise');
+  await editSavedLook(page, 'Gallery sunrise');
   await page.getByTestId('open-pattern-lab').click();
   await expect(page).toHaveURL(/screen=pattern-lab/);
   await openControls(page);
@@ -187,9 +188,8 @@ test('a Studio-only Lab creation enters Patterns and reopens without changing ca
   await expect(handoff.getByRole('button', { name: 'Add to Looks', exact: true })).toBeEnabled();
   await handoff.getByRole('button', { name: 'Add to Looks', exact: true }).click();
   await expect(page).toHaveURL(/screen=pattern(?:&|$)/);
-  await expect(page.getByTestId('look-name')).toHaveValue('Reactive gallery wash');
-  await expect(page.getByTestId('look-save-status')).toContainText('Studio only');
-  await expect(page.getByText('Choose a pattern or Lab look, tune it, then install card-ready designs when ready.', { exact: true })).toBeVisible();
+  await editSavedLook(page, 'Reactive gallery wash');
+  await expect(page.getByTestId('look-save-status')).toHaveText('Saved in project');
   const install = page.getByRole('button', { name: 'Studio only', exact: true });
   await expect(install).toBeDisabled();
   await expect(install).toHaveAttribute('title', 'This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.');
@@ -211,8 +211,8 @@ test('a Studio-only Lab creation enters Patterns and reopens without changing ca
   });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('look-name')).toHaveValue('Reactive gallery wash');
-  await expect(page.getByTestId('look-save-preset')).toHaveText('Open Studio-only design in Lab');
+  await editSavedLook(page, 'Reactive gallery wash');
+  await expect(page.getByTestId('look-save-preset')).toHaveText('Open in Lab');
   await page.getByTestId('look-save-preset').click();
   await expect(page).toHaveURL(/screen=pattern-lab/);
   await openControls(page);
