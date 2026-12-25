@@ -57,9 +57,9 @@ export function roomForView(view) {
 // One extra route key, `tab`, for a room whose tabs split one screen:
 // Looks › Stacks lives on the Patterns screen. Absent tab means the screen's
 // first tab (Choose), so existing links are unchanged.
-// An owner's piece has a few beside its looks (components/pieces/PieceRemote.jsx),
+// An owner's piece has more beside its looks (components/pieces/PieceRemote.jsx),
 // so the phone's Back button steps out of them one at a time.
-const ROUTE_TABS = Object.freeze({ pattern: ['stacks'], piece: ['add', 'make', 'playlists', 'breathe'] });
+const ROUTE_TABS = Object.freeze({ pattern: ['stacks'], piece: ['add', 'make', 'playlists', 'day', 'breathe'] });
 const isRouteTab = (view, tab) => Boolean(tab) && (ROUTE_TABS[view] || []).includes(tab);
 
 // The Show › Scenes tab was retired on 16 Dec 2026: its scenes become

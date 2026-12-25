@@ -1,0 +1,1312 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverClientPolicy.h b/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
+index 5905123..d5eee97 100644
+--- a/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
++++ b/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
+@@ -15,6 +15,8 @@ inline bool clientHttpRouteAllowed(const char* method, const char* uri) {
+   // The phone player may write a project: POST /api/config and its preflight, never a read.
+   if (!strcmp(uri, "/api/config")) return !strcmp(method, "POST") || !strcmp(method, "OPTIONS");
+   if (!strcmp(method, "OPTIONS")) return clientHttpRouteAllowed("GET", uri) || clientHttpRouteAllowed("POST", uri);
++  // The day (docs/day-light.md): a phone hands the time, and may set the day.
++  if (!strcmp(uri, "/api/day")) return !strcmp(method, "GET") || !strcmp(method, "POST");
+   // Sound levels are three bytes kept for 300 ms and never stored, so the phone page may send them.
+   if (!strcmp(method, "POST")) return !strcmp(uri, "/api/sound/levels") || !strcmp(uri, "/api/control") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern") || clientStreamRouteAllowed(uri);
+   return !strcmp(method, "GET") && (!strcmp(uri, "/api/status") || !strcmp(uri, "/api/patterns") ||
+diff --git a/firmware/lightweaver-controller/src/LightweaverDay.cpp b/firmware/lightweaver-controller/src/LightweaverDay.cpp
+new file mode 100644
+index 0000000..9394594
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverDay.cpp
+@@ -0,0 +1,295 @@
++#include "LightweaverDay.h"
++
++#include <Preferences.h>
++#include <Wire.h>
++#include <sys/time.h>
++#include <time.h>
++
++#include "LightweaverDayLight.h"
++
++using namespace lightweaver;
++
++namespace {
++
++// Its own key, like the card's name: a project save, a clear or a card update
++// leaves the day alone. Only a factory reset removes it.
++constexpr const char* kNamespace = "lightweaver";
++constexpr const char* kKey = "dayLight";
++constexpr uint8_t kChipAddress = 0x68;
++constexpr uint32_t kPreviewMs = 20000;
++
++DayStore store;
++bool dayGiven = false;  // an owner has set a day on this card
++bool chipFound = false;
++bool held = false;
++uint8_t heldPart = 0;
++int previewMinute = -1;
++uint32_t previewUntilMs = 0;
++uint32_t lastTickMs = 0;
++double levelNow = 1.0;
++double emberNow = 0.0;
++bool settled = false;  // false until the first tick, which takes the light as it is
++
++int64_t clockNow() {
++  const int64_t epoch = int64_t(time(nullptr));
++  return dayEpochFits(epoch) && store.offsets.count ? epoch : 0;
++}
++
++struct Moment { int offset; double minutes; int evening; DayLight light; };
++Moment momentAt(int64_t epoch, int previewAt = -1) {
++  // The sun is looked up once a minute, not every frame.
++  static int64_t eveningMinute = -1;
++  static DayStore eveningFor;
++  static int evening = 0;
++  Moment m{};
++  m.offset = dayOffsetAt(store.offsets, epoch);
++  if (eveningMinute != epoch / 60 || memcmp(&eveningFor, &store, sizeof store)) {
++    evening = dayEveningAt(store.plan, epoch, m.offset);
++    eveningMinute = epoch / 60;
++    memcpy(&eveningFor, &store, sizeof store);
++  }
++  m.evening = evening;
++  m.minutes = previewAt >= 0 ? double(previewAt)
++      : double((epoch + int64_t(m.offset) * 60) % 86400) / 60.0;
++  m.light = dayLightAt(store.plan, m.minutes, evening);
++  return m;
++}
++
++bool saveStore(const DayStore& next, bool given) {
++  if (given == dayGiven && !memcmp(&next, &store, sizeof next)) return true;
++  Preferences prefs;
++  if (!prefs.begin(kNamespace, false)) return false;
++  const bool ok = prefs.putBytes(kKey, &next, sizeof next) == sizeof next;
++  prefs.end();
++  if (ok) { memcpy(&store, &next, sizeof store); dayGiven = given; }
++  return ok;
++}
++
++bool pinTaken(const RuntimeConfig& config, int pin) {
++  for (uint8_t i = 0; i < config.outputCount && i < LW_MAX_OUTPUTS; i++)
++    if (config.outputs[i].enabled && config.outputs[i].pin == pin) return true;
++  const ControlsConfig& c = config.controls;
++  const int used[] = {c.encoderA, c.encoderB, c.encoderPress, c.encoderPressAlt,
++                      c.previous, c.next, c.blackout, c.brightness, c.statusLed};
++  for (int other : used) if (other == pin) return true;
++  return false;
++}
++
++bool chipRegisters(uint8_t first, uint8_t* into, uint8_t count) {
++  Wire.beginTransmission(kChipAddress);
++  Wire.write(first);
++  if (Wire.endTransmission() != 0 || Wire.requestFrom(int(kChipAddress), int(count)) != count) return false;
++  for (uint8_t i = 0; i < count; i++) into[i] = uint8_t(Wire.read());
++  return true;
++}
++int64_t chipRead() {
++  uint8_t reg[7], status = 0;
++  if (!chipRegisters(0x0F, &status, 1) || !chipRegisters(0x00, reg, 7)) return 0;
++  // Bit 7: the clock stopped at some point (a flat or missing coin cell).
++  return (status & 0x80) ? 0 : dayEpochFromChip(reg);
++}
++void chipWrite(int64_t epoch) {
++  uint8_t reg[7], status = 0;
++  dayChipFromEpoch(epoch, reg);
++  Wire.beginTransmission(kChipAddress);
++  Wire.write(uint8_t(0x00));
++  Wire.write(reg, sizeof reg);
++  if (Wire.endTransmission() != 0 || !chipRegisters(0x0F, &status, 1)) return;
++  Wire.beginTransmission(kChipAddress);
++  Wire.write(uint8_t(0x0F));
++  Wire.write(uint8_t(status & 0x7F));
++  Wire.endTransmission();
++}
++
++void setClock(int64_t epoch) {
++  timeval tv{};
++  tv.tv_sec = time_t(epoch);
++  settimeofday(&tv, nullptr);
++}
++
++void addReport(JsonObject report) {
++  const int64_t epoch = clockNow();
++  const bool on = dayGiven && store.plan.on;
++  report["on"] = on;
++  report["known"] = epoch != 0;
++  report["held"] = on && epoch != 0 && held;
++  report["chip"] = chipFound;
++  if (!epoch) return;
++  const Moment m = momentAt(epoch);
++  report["epoch"] = epoch;
++  report["offset"] = m.offset;
++  report["part"] = dayPartName(m.light.part);
++  report["light"] = dayLevel(store.plan.level[m.light.part]).name;
++  report["nextAt"] = m.light.nextAt;
++  report["level"] = on && !held ? m.light.level : 1.0;
++  report["ember"] = on && !held ? m.light.ember : 0.0;
++}
++
++bool readPlan(JsonObjectConst from, DayPlan& plan) {
++  plan = DayPlan{};
++  plan.on = from["on"].is<bool>() && from["on"].as<bool>();
++  for (uint8_t i = 0; i < 3; i++) {
++    JsonObjectConst part = from[dayPartName(i)].as<JsonObjectConst>();
++    const int level = dayLevelFromName(part["level"].as<const char*>());
++    if (!part["at"].is<int16_t>() || level < 0) return false;
++    plan.at[i] = part["at"].as<int16_t>();
++    plan.level[i] = uint8_t(level);
++  }
++  JsonObjectConst place = from["place"].as<JsonObjectConst>();
++  if (place["lat"].is<int16_t>() && place["lon"].is<int16_t>()) {
++    plan.hasPlace = 1;
++    plan.lat = place["lat"].as<int16_t>();
++    plan.lon = place["lon"].as<int16_t>();
++  }
++  plan.sun = plan.hasPlace && from["evening"]["sun"].is<bool>() && from["evening"]["sun"].as<bool>();
++  return dayPlanFits(plan);
++}
++
++bool readTime(JsonObjectConst from, int64_t& epoch, DayOffsets& offsets) {
++  if (!from["epoch"].is<int64_t>() || !dayEpochFits(from["epoch"].as<int64_t>())) return false;
++  epoch = from["epoch"].as<int64_t>();
++  JsonArrayConst list = from["offsets"].as<JsonArrayConst>();
++  if (list.size() < 1 || list.size() > kDayMaxOffsets) return false;
++  offsets = DayOffsets{};
++  for (JsonArrayConst entry : list) {
++    if (entry.size() != 2 || !entry[0].is<int64_t>() || !entry[1].is<int16_t>()) return false;
++    offsets.from[offsets.count] = entry[0].as<int64_t>();
++    offsets.minutes[offsets.count++] = entry[1].as<int16_t>();
++  }
++  return dayOffsetsFit(offsets);
++}
++
++}  // namespace
++
++void lightweaverDayBegin(const RuntimeConfig& config) {
++  Preferences prefs;
++  if (prefs.begin(kNamespace, true)) {
++    DayStore saved;
++    if (prefs.isKey(kKey) && prefs.getBytesLength(kKey) == sizeof saved &&
++        prefs.getBytes(kKey, &saved, sizeof saved) == sizeof saved && dayPlanFits(saved.plan) &&
++        (saved.offsets.count == 0 || dayOffsetsFit(saved.offsets))) {
++      memcpy(&store, &saved, sizeof store);
++      dayGiven = true;
++    }
++    prefs.end();
++  }
++  if (pinTaken(config, LW_CLOCK_SDA_PIN) || pinTaken(config, LW_CLOCK_SCL_PIN)) return;
++  Wire.begin(int(LW_CLOCK_SDA_PIN), int(LW_CLOCK_SCL_PIN), 100000U);
++  Wire.beginTransmission(kChipAddress);
++  chipFound = Wire.endTransmission() == 0;
++  if (!chipFound) {
++    Wire.end();  // nothing wired: hand the pins back
++    return;
++  }
++  // The part keeps the better time, also over a restart that kept the card's own.
++  const int64_t epoch = chipRead();
++  if (epoch) setClock(epoch);
++}
++
++void lightweaverDayTick(uint32_t nowMs) {
++  const double seconds = settled ? double(nowMs - lastTickMs) / 1000.0 : 0.0;
++  if (settled && seconds < 0.03) return;
++  lastTickMs = nowMs;
++  const bool previewing = previewMinute >= 0 && int32_t(previewUntilMs - nowMs) > 0;
++  if (!previewing) previewMinute = -1;
++  double level = 1.0, ember = 0.0;
++  const int64_t epoch = clockNow();
++  if (epoch && dayGiven && (store.plan.on || previewing)) {
++    const Moment m = momentAt(epoch, previewing ? previewMinute : -1);
++    if (held && !previewing && m.light.part != heldPart) held = false;
++    if (!held || previewing) { level = m.light.level; ember = m.light.ember; }
++  }
++  if (!settled) {
++    // At power-on the light starts where it belongs, with no flash of full light at night.
++    levelNow = level;
++    emberNow = ember;
++    settled = true;
++    return;
++  }
++  const double most = seconds * (previewing ? 2.0 : level > levelNow ? 1.0 : 0.25);
++  levelNow = daySlew(levelNow, level, most);
++  emberNow = daySlew(emberNow, ember, seconds * (previewing ? 2.0 : 0.5));
++}
++
++float lightweaverDayLevel() { return float(levelNow); }
++uint16_t lightweaverDayEmberWeight() { return uint16_t(emberNow * 256.0 + 0.5); }
++
++void lightweaverDayHold() {
++  const int64_t epoch = clockNow();
++  previewMinute = -1;
++  if (!epoch || !dayGiven || !store.plan.on) return;
++  heldPart = momentAt(epoch).light.part;
++  held = true;
++}
++
++void lightweaverDayReport(JsonDocument& doc) {
++  doc["capabilities"]["dayLight"] = kDayLightVersion;
++  addReport(doc["day"].to<JsonObject>());
++}
++
++void lightweaverDayRead(JsonDocument& out) {
++  if (dayGiven) {
++    JsonObject day = out["day"].to<JsonObject>();
++    day["on"] = store.plan.on != 0;
++    for (uint8_t i = 0; i < 3; i++) {
++      day[dayPartName(i)]["at"] = int(store.plan.at[i]);
++      day[dayPartName(i)]["level"] = dayLevel(store.plan.level[i]).name;
++    }
++    day["evening"]["sun"] = store.plan.sun != 0;
++    if (store.plan.hasPlace) {
++      day["place"]["lat"] = int(store.plan.lat);
++      day["place"]["lon"] = int(store.plan.lon);
++    } else {
++      day["place"] = nullptr;
++    }
++  } else {
++    out["day"] = nullptr;
++  }
++  addReport(out["report"].to<JsonObject>());
++}
++
++bool lightweaverDayWrite(JsonObjectConst body, String& message) {
++  DayStore next;
++  memcpy(&next, &store, sizeof next);
++  bool given = dayGiven;
++  int64_t epoch = 0;
++  if (!body["time"].isNull() && !readTime(body["time"].as<JsonObjectConst>(), epoch, next.offsets)) {
++    message = "time does not fit";
++    return false;
++  }
++  if (!body["day"].isNull()) {
++    if (!readPlan(body["day"].as<JsonObjectConst>(), next.plan)) {
++      message = "day does not fit";
++      return false;
++    }
++    given = true;
++  }
++  if (body["on"].is<bool>()) {  // the switch on the card's own page
++    next.plan.on = body["on"].as<bool>();
++    given = true;
++  }
++  const bool planChanged = given != dayGiven || memcmp(&next.plan, &store.plan, sizeof next.plan);
++  // The time alone is not worth a write to flash on a card nobody gave a day.
++  if (given ? !saveStore(next, true) : false) {
++    message = "the card could not save the day";
++    return false;
++  }
++  if (!given) memcpy(&store, &next, sizeof store);
++  if (epoch) {
++    const bool wasKnown = clockNow() != 0;
++    const int64_t drift = epoch - int64_t(time(nullptr));
++    setClock(epoch);
++    if (chipFound && (!wasKnown || drift > 1 || drift < -1)) chipWrite(epoch);
++  }
++  if (planChanged || body["follow"].as<bool>()) held = false;
++  if (body["previewAt"].is<int16_t>()) {
++    const int minute = body["previewAt"].as<int16_t>();
++    if (minute >= 0 && minute < kDayMinutes) {
++      previewMinute = minute;
++      previewUntilMs = millis() + kPreviewMs;
++    }
++  } else if (planChanged || body["follow"].as<bool>()) {
++    previewMinute = -1;
++  }
++  return true;
++}
+diff --git a/firmware/lightweaver-controller/src/LightweaverDay.h b/firmware/lightweaver-controller/src/LightweaverDay.h
+new file mode 100644
+index 0000000..72464ce
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverDay.h
+@@ -0,0 +1,27 @@
++#pragma once
++// The card follows the day by itself: its clock, the day an owner set, and what
++// that makes of the light right now. docs/day-light.md
++#include <Arduino.h>
++#include <ArduinoJson.h>
++
++#include "LightweaverTypes.h"
++
++// The optional clock part (DS3231, 3.3 V). These two pins are free on the card:
++// no LED output, control, SD or microphone uses them.
++constexpr uint8_t LW_CLOCK_SDA_PIN = 1;
++constexpr uint8_t LW_CLOCK_SCL_PIN = 14;
++
++void lightweaverDayBegin(const RuntimeConfig& config);
++void lightweaverDayTick(uint32_t nowMs);
++/** Share of the owner's brightness, 0..1. Only ever lowers. */
++float lightweaverDayLevel();
++/** How far the colors go to ember, 0..256. */
++uint16_t lightweaverDayEmberWeight();
++/** A person changed the light by hand: leave it so until the next part of the day. */
++void lightweaverDayHold();
++/** Adds capabilities.dayLight and `day` to a status document. */
++void lightweaverDayReport(JsonDocument& doc);
++/** GET /api/day: the day as it is set, and the report. */
++void lightweaverDayRead(JsonDocument& out);
++/** POST /api/day, any of { time, day, on, previewAt, follow }. Nothing changes unless all of it fits. */
++bool lightweaverDayWrite(JsonObjectConst body, String& message);
+diff --git a/firmware/lightweaver-controller/src/LightweaverDayLight.h b/firmware/lightweaver-controller/src/LightweaverDayLight.h
+new file mode 100644
+index 0000000..3e8fb8c
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverDayLight.h
+@@ -0,0 +1,205 @@
++#pragma once
++// The light of a day, as pure sums: soft in the daytime, bright from dusk, a low
++// ember late at night. The same sums as lightweaver/src/lib/dayLight.js, which
++// draws the picture an owner sets it by; tests/day-light.mjs runs both and
++// compares them. Contract: docs/day-light.md.
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++
++namespace lightweaver {
++
++constexpr uint8_t kDayLightVersion = 1;  // capabilities.dayLight
++constexpr int kDayMinutes = 1440;
++constexpr int kDayFadeMinutes = 30;
++constexpr int kDayGapMinutes = 60;
++constexpr uint8_t kDayMaxOffsets = 7;
++// A clock that has never been set reads 1970, so any date before this is no time.
++constexpr int64_t kDayFirstEpoch = 1767225600LL;  // 2026-01-01
++constexpr int64_t kDayLastEpoch = 4102444800LL;   // 2100-01-01
++
++enum DayLevelId : uint8_t { DAY_OFF = 0, DAY_EMBER = 1, DAY_SOFT = 2, DAY_BRIGHT = 3, DAY_LEVEL_COUNT = 4 };
++struct DayLevel { const char* name; double level; double ember; };
++inline const DayLevel& dayLevel(uint8_t id) {
++  static const DayLevel levels[DAY_LEVEL_COUNT] = {
++      {"off", 0.0, 0.0}, {"ember", 0.15, 1.0}, {"soft", 0.45, 0.0}, {"bright", 1.0, 0.0}};
++  return levels[id < DAY_LEVEL_COUNT ? id : uint8_t(DAY_BRIGHT)];
++}
++inline int dayLevelFromName(const char* name) {
++  for (uint8_t id = 0; name && id < DAY_LEVEL_COUNT; id++)
++    if (!strcmp(name, dayLevel(id).name)) return id;
++  return -1;
++}
++inline const char* dayPartName(uint8_t part) {
++  return part == 0 ? "morning" : part == 1 ? "evening" : "night";
++}
++
++// Stored in flash byte for byte, so it is packed and versioned.
++#pragma pack(push, 1)
++struct DayPlan {
++  uint8_t version = kDayLightVersion;
++  uint8_t on = 0;
++  int16_t at[3] = {7 * 60, 18 * 60, 22 * 60 + 30};  // morning, evening, night
++  uint8_t level[3] = {DAY_SOFT, DAY_BRIGHT, DAY_EMBER};
++  uint8_t sun = 0;       // the evening starts at sunset
++  uint8_t hasPlace = 0;  // whole degrees, for the sunset only
++  int16_t lat = 0;
++  int16_t lon = 0;
++};
++// The clock's distance from UTC and every known change of it, oldest first.
++struct DayOffsets {
++  uint8_t count = 0;
++  int64_t from[kDayMaxOffsets] = {};
++  int16_t minutes[kDayMaxOffsets] = {};
++};
++struct DayStore {
++  DayPlan plan;
++  DayOffsets offsets;
++};
++#pragma pack(pop)
++
++inline int dayWrap(int minutes) { return ((minutes % kDayMinutes) + kDayMinutes) % kDayMinutes; }
++inline int dayMinutesUntil(int from, int to) { return dayWrap(to - from); }
++
++/** In order, each at least an hour after the one before. */
++inline bool dayPlanFits(const DayPlan& plan) {
++  if (plan.version != kDayLightVersion || (plan.sun && !plan.hasPlace)) return false;
++  if (plan.lat < -90 || plan.lat > 90 || plan.lon < -180 || plan.lon > 180) return false;
++  int sum = 0;
++  for (int i = 0; i < 3; i++) {
++    if (plan.at[i] < 0 || plan.at[i] >= kDayMinutes || plan.level[i] >= DAY_LEVEL_COUNT) return false;
++    const int gap = dayMinutesUntil(plan.at[i], plan.at[(i + 1) % 3]);
++    if (gap < kDayGapMinutes) return false;
++    sum += gap;
++  }
++  return sum == kDayMinutes;
++}
++inline bool dayOffsetsFit(const DayOffsets& offsets) {
++  if (offsets.count < 1 || offsets.count > kDayMaxOffsets) return false;
++  for (uint8_t i = 0; i < offsets.count; i++) {
++    if (offsets.minutes[i] < -900 || offsets.minutes[i] > 900) return false;
++    if (i && offsets.from[i] <= offsets.from[i - 1]) return false;
++  }
++  return true;
++}
++inline bool dayEpochFits(int64_t epoch) { return epoch >= kDayFirstEpoch && epoch < kDayLastEpoch; }
++
++inline int dayOffsetAt(const DayOffsets& offsets, int64_t epoch) {
++  int minutes = offsets.count ? offsets.minutes[0] : 0;
++  for (uint8_t i = 0; i < offsets.count; i++)
++    if (epoch >= offsets.from[i]) minutes = offsets.minutes[i];
++  return minutes;
++}
++
++/** Minutes after UTC midnight that the sun sets; false where it does not set that day. */
++inline bool daySunsetUtc(int64_t epoch, int lat, int lon, double& minutes) {
++  const double pi = 3.14159265358979323846;
++  const double rad = pi / 180.0;
++  const double days = double(epoch / 86400 - 10957);
++  const double turn = 2.0 * pi * (std::fmod(days, 365.2425) + 0.5) / 365.2425;
++  const double equation = 229.18 * (0.000075 + 0.001868 * std::cos(turn) - 0.032077 * std::sin(turn)
++      - 0.014615 * std::cos(2 * turn) - 0.040849 * std::sin(2 * turn));
++  const double tilt = 0.006918 - 0.399912 * std::cos(turn) + 0.070257 * std::sin(turn)
++      - 0.006758 * std::cos(2 * turn) + 0.000907 * std::sin(2 * turn)
++      - 0.002697 * std::cos(3 * turn) + 0.00148 * std::sin(3 * turn);
++  const double up = std::cos(90.833 * rad) / (std::cos(lat * rad) * std::cos(tilt)) -
++      std::tan(lat * rad) * std::tan(tilt);
++  if (!(up >= -1.0 && up <= 1.0)) return false;
++  minutes = 720.0 - 4.0 * (lon - std::acos(up) / rad) - equation;
++  return true;
++}
++
++/** When the evening starts that day: the time set, or sunset kept an hour inside its neighbours. */
++inline int dayEveningAt(const DayPlan& plan, int64_t epoch, int offsetMinutes) {
++  if (!plan.sun || !plan.hasPlace) return plan.at[1];
++  const int64_t localMidnight = (epoch + offsetMinutes * 60) / 86400 * 86400 - offsetMinutes * 60;
++  double utc = 0;
++  if (!daySunsetUtc(localMidnight + 43200, plan.lat, plan.lon, utc)) return plan.at[1];
++  const int room = dayMinutesUntil(plan.at[0], plan.at[2]);
++  const int wanted = dayMinutesUntil(plan.at[0], dayWrap(int(std::floor(utc + offsetMinutes + 0.5))));
++  // Outside its own stretch of the day, it goes to whichever end is nearer.
++  int kept = wanted < room ? wanted : (wanted - room < kDayMinutes - wanted ? room : 0);
++  if (kept < kDayGapMinutes) kept = kDayGapMinutes;
++  if (kept > room - kDayGapMinutes) kept = room - kDayGapMinutes;
++  return dayWrap(plan.at[0] + kept);
++}
++
++struct DayLight { uint8_t part; double level; double ember; int nextAt; };
++
++/** The light at a time of day in minutes (may be a fraction). */
++inline DayLight dayLightAt(const DayPlan& plan, double minutes, int evening) {
++  const int starts[3] = {plan.at[0], evening, plan.at[2]};
++  uint8_t part = 0;
++  double since = kDayMinutes;
++  for (uint8_t i = 0; i < 3; i++) {
++    double past = std::fmod(minutes - starts[i], double(kDayMinutes));
++    if (past < 0) past += kDayMinutes;
++    if (past < since) { since = past; part = i; }
++  }
++  const DayLevel& now = dayLevel(plan.level[part]);
++  const DayLevel& before = dayLevel(plan.level[(part + 2) % 3]);
++  const double t = since < kDayFadeMinutes ? since / kDayFadeMinutes : 1.0;
++  const double eased = t * t * (3.0 - 2.0 * t);
++  return {part, before.level + (now.level - before.level) * eased,
++          before.ember + (now.ember - before.ember) * eased, starts[(part + 1) % 3]};
++}
++
++/** One light turned toward ember, weight 0..256. Its movement stays; it never draws more than it did. */
++inline void dayEmber(uint8_t& r, uint8_t& g, uint8_t& b, uint16_t weight) {
++  if (weight == 0) return;
++  const uint32_t top = r > g ? (r > b ? r : b) : (g > b ? g : b);
++  const uint32_t total = (uint32_t(r) + g + b) * 255U / 367U;
++  const uint32_t v = top < total ? top : total;
++  const uint32_t keep = 256U - weight;
++  r = uint8_t((r * keep + v * weight) >> 8);
++  g = uint8_t((g * keep + v * 92U / 255U * weight) >> 8);
++  b = uint8_t((b * keep + v * 20U / 255U * weight) >> 8);
++}
++
++/** Move the light in use toward the light asked for, so a change never jumps. */
++inline double daySlew(double from, double to, double most) {
++  if (to > from + most) return from + most;
++  if (to < from - most) return from - most;
++  return to;
++}
++
++// ---- the calendar the clock part (DS3231) counts in, always UTC ----
++inline int64_t dayEpochFromCivil(int year, int month, int day, int hour, int minute, int second) {
++  year -= month <= 2;
++  const int era = year / 400;
++  const int yoe = year - era * 400;
++  const int doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
++  const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
++  return (int64_t(era) * 146097 + doe - 719468) * 86400 + hour * 3600 + minute * 60 + second;
++}
++/** Registers 0..6 to an epoch, 0 when they are not a date this century. */
++inline int64_t dayEpochFromChip(const uint8_t (&reg)[7]) {
++  const auto bcd = [](uint8_t v) { return (v >> 4) * 10 + (v & 15); };
++  const int second = bcd(reg[0] & 0x7f), minute = bcd(reg[1] & 0x7f), hour = bcd(reg[2] & 0x3f);
++  const int date = bcd(reg[4] & 0x3f), month = bcd(reg[5] & 0x1f), year = 2000 + bcd(reg[6]);
++  if ((reg[2] & 0x40) || second > 59 || minute > 59 || hour > 23 || date < 1 || date > 31 || month < 1 || month > 12) return 0;
++  const int64_t epoch = dayEpochFromCivil(year, month, date, hour, minute, second);
++  return dayEpochFits(epoch) ? epoch : 0;
++}
++inline void dayChipFromEpoch(int64_t epoch, uint8_t (&reg)[7]) {
++  const auto bcd = [](int v) { return uint8_t((v / 10) << 4 | (v % 10)); };
++  const int64_t days = epoch / 86400;
++  const int rest = int(epoch % 86400);
++  const int64_t z = days + 719468;
++  const int64_t era = z / 146097;
++  const int doe = int(z - era * 146097);
++  const int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
++  const int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
++  const int mp = (5 * doy + 2) / 153;
++  const int month = mp < 10 ? mp + 3 : mp - 9;
++  const int year = int(era * 400) + yoe + (month <= 2);
++  reg[0] = bcd(rest % 60);
++  reg[1] = bcd(rest / 60 % 60);
++  reg[2] = bcd(rest / 3600);
++  reg[3] = uint8_t((days + 4) % 7 + 1);
++  reg[4] = bcd(doy - (153 * mp + 2) / 5 + 1);
++  reg[5] = bcd(month);
++  reg[6] = bcd(year % 100);
++}
++
++}  // namespace lightweaver
+diff --git a/firmware/lightweaver-controller/src/LightweaverOutputPolicy.h b/firmware/lightweaver-controller/src/LightweaverOutputPolicy.h
+index 62b8d1a..52ac24c 100644
+--- a/firmware/lightweaver-controller/src/LightweaverOutputPolicy.h
++++ b/firmware/lightweaver-controller/src/LightweaverOutputPolicy.h
+@@ -18,6 +18,8 @@ struct OutputBrightnessInputs {
+   // The Timeline brightness line (level / 100). Applied to the card's own
+   // looks only, and only ever lowers: a value above 1 is read as 1.
+   float timelineLevel = 1.0f;
++  // The time of day (LightweaverDayLight.h). The card's own looks only, only lowers.
++  float dayLevel = 1.0f;
+ };
+ 
+ // A Timeline brightness level (5..100) as the factor composeOutputBrightness
+@@ -44,7 +46,8 @@ inline uint16_t composeOutputBrightness16(
+   if (source == OUTPUT_LOCAL) {
+     scale *= clampOutputUnit(input.lookBrightness) *
+              clampOutputUnit(input.fadeScale) *
+-             clampOutputUnit(input.timelineLevel);
++             clampOutputUnit(input.timelineLevel) *
++             clampOutputUnit(input.dayLevel);
+   }
+ 
+   return static_cast<uint16_t>(std::lround(clampOutputUnit(scale) * 65535.0f));
+diff --git a/firmware/lightweaver-controller/src/LightweaverStorage.cpp b/firmware/lightweaver-controller/src/LightweaverStorage.cpp
+index 019569a..32afa1e 100644
+--- a/firmware/lightweaver-controller/src/LightweaverStorage.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverStorage.cpp
+@@ -25,6 +25,7 @@
+ #include "LightweaverLookModePolicy.h"
+ #include "LightweaverWifiChannelPolicy.h"
+ #include "LightweaverCardNamePolicy.h"
++#include "LightweaverDay.h"
+ #include "LightweaverProjectStore.h"
+ #include "LightweaverConfigFileStore.h"
+ #include "LightweaverConfigValidation.h"
+@@ -4828,6 +4829,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
+   doc["capabilities"]["clientSoundLevels"] = 1;
+   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
+   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
++  lightweaverDayReport(doc);
+   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
+   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
+   doc["capabilities"]["powerSavesDirectly"] = 1;
+diff --git a/firmware/lightweaver-controller/src/LightweaverVisitorDay.h b/firmware/lightweaver-controller/src/LightweaverVisitorDay.h
+new file mode 100644
+index 0000000..0286f92
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverVisitorDay.h
+@@ -0,0 +1,20 @@
++#pragma once
++// The day on the card's own page (LightweaverWeb.cpp handleRoot): one switch, and
++// what the piece is doing now. Opening the page also hands the card the time when
++// it has lost it. The times themselves are set on the website. docs/day-light.md
++#include <Arduino.h>
++
++static const char LW_VISITOR_DAY_HTML[] PROGMEM = R"LWPL(
++<div class='bright' id='day-row'><span class='lbl'>Follow the day</span><span class='val' id='day-now' style='flex:1;font-family:inherit'></span><button class='switch' id='day-btn' type='button' role='switch' aria-label='Follow the day' aria-checked='false' disabled><span class='switch-track'><span class='switch-knob'></span></span></button></div>
++)LWPL";
++
++static const char LW_VISITOR_DAY_JS[] PROGMEM = R"LWPL(
++let dayOn=false,dayCard='',dayAsked=0;
++const dayOffset=ms=>-new Date(ms).getTimezoneOffset();
++const dayTime=()=>{const now=Date.now(),list=[[0,dayOffset(now)]];let from=now;for(let d=1;d<=1098&&list.length<7;d++){const to=now+d*864e5,was=list[list.length-1][1];if(dayOffset(to)!==was){let lo=from,hi=to;while(hi-lo>1000){const mid=(lo+hi)/2;if(dayOffset(mid)===was)lo=mid;else hi=mid}list.push([Math.round(hi/6e4)*60,dayOffset(to)])}from=to}return{epoch:Math.round(now/1000),offsets:list}};
++const dayClock=m=>new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZone:'UTC'}).format(new Date(m*6e4));
++const dayShow=r=>{if(!r)return;dayOn=r.on===true;const b=$('day-btn');b.disabled=!dayCard;b.classList.toggle('on',dayOn);b.setAttribute('aria-checked',dayOn?'true':'false');const words={off:'Resting',ember:'A low ember',soft:'Soft',bright:'Bright'};$('day-now').textContent=!dayOn||!r.known?'':(r.held?'As you set it':words[r.light]||'')+' until '+dayClock(r.nextAt)};
++const daySend=async body=>{const a=await post('/api/day',{...body,time:dayTime(),expectedCardId:dayCard});if(!a||a.ok!==true)throw new Error((a&&a.error)||'The card did not answer.');dayShow(a.report)};
++const dayStatus=s=>{const r=s&&s.day;if(!r)return;dayCard=s.cardId||'';dayShow(r);const off=!r.known||Math.abs(r.epoch-Date.now()/1000)>20||r.offset!==dayOffset(Date.now());if(r.on&&off&&dayCard&&Date.now()-dayAsked>6e4){dayAsked=Date.now();daySend({}).catch(()=>{})}};
++$('day-btn').onclick=async()=>{const on=!dayOn;$('day-btn').disabled=true;try{await daySend({on});clearControlError('day')}catch(e){$('day-btn').disabled=false;showControlError(e.message,()=>$('day-btn').onclick(),'day')}};
++)LWPL";
+diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+index a4e28a2..a0f1baf 100644
+--- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+@@ -21,6 +21,7 @@
+ #include "LightweaverOwnerCapability.h"
+ #include "LightweaverExactWritePolicy.h"
+ #include "LightweaverCardNamePolicy.h"
++#include "LightweaverDay.h"
+ #include "LightweaverHttpFrameStream.h"
+ #include "LightweaverFrameSourcePolicy.h"
+ #include "LightweaverFirmwareUpdate.h"
+@@ -36,6 +37,7 @@
+ #include "LightweaverPatterns.h"
+ #include "LightweaverPageText.h"
+ #include "LightweaverVisitorPlaylist.h"
++#include "LightweaverVisitorDay.h"
+ #include <WiFi.h>
+ #include <ESPmDNS.h>
+ #include <DNSServer.h>
+@@ -385,7 +387,7 @@ void sendCors() {
+   const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
+       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
+       server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info" ||
+-      server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
++      server.uri() == "/api/day" || server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
+   if (corsOriginAllowed(origin) || (origin == "https://light.mandalacodes.com" && clientRoute)) {
+     server.sendHeader("Access-Control-Allow-Origin", origin);
+     server.sendHeader("Vary", "Origin");
+@@ -687,10 +689,11 @@ String studioBridgeScript() {
+                 "try{let response=null;const lwClientLoad=ev.origin==='https://light.mandalacodes.com'&&m.type==='config';if(lwClientLoad&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','client opener mismatch');"
+                   "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
+                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
+-                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
++                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels','day'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
+                     "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','playlistGoto','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
+                   "}"
+                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
++                  "else if(m.type==='day'){const p=m.payload||{};if(p.method==='GET')response=await get('/api/day');else if(p.method==='POST')response=await post('/api/day',p.body||{});else throw lwBridgeError('invalid-payload','day method required')}"
+                   "else if(m.type==='client-playlist'){const p=m.payload||{};if(p.method==='GET')response=await get('/api/client-playlist');else if(p.method==='POST')response=await post('/api/client-playlist',p.body||{});else throw lwBridgeError('invalid-payload','playlist method required')}"
+                   "else "
+                   "if(m.type==='status'||m.type==='ping'){response=await get('/api/status')}"
+@@ -1034,6 +1037,7 @@ void handleRoot() {
+             "<div class='section-row' id='section-row'></div>"
+             "<div class='grid' id='grid'></div>");
+   page += FPSTR(LW_VISITOR_PLAYLIST_HTML);
++  page += FPSTR(LW_VISITOR_DAY_HTML);
+   page += F("<div class='foot'>"
+               "<div class='lights-row'>"
+                 "<span class='lights-name'>Lights</span>"
+@@ -1261,9 +1265,10 @@ void handleRoot() {
+             "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
+             // The same 1Hz status poll also clears the AP-fallback WiFi warning
+             // banner if the background rejoin succeeds while the page is open.
+-            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
++            "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s);plStatus(s);dayStatus(s);const ww=$('wifi-warn');if(ww&&s.wifi&&s.wifi.transport==='station')ww.remove()}catch(_){}};"
+             );
+   page += FPSTR(LW_VISITOR_PLAYLIST_JS);
++  page += FPSTR(LW_VISITOR_DAY_JS);
+   page += F("pollStream();setInterval(pollStream,1000);"
+             "</script></body></html>");
+ 
+@@ -3079,6 +3084,7 @@ void handleControlPost() {
+   cancelRequest.cancelAsked = cancelStreamAsked;
+   cancelRequest.studioDriving = runtimeStudioStreaming();
+   cancelRequest.fromStudio = controlFromStudio;
++  if (controlChangesLook || hasControlField(doc, "lookTuning")) lightweaverDayHold();
+   cancelRequest.cancelOnly = !controlChangesLook;
+   cancelRequest.changesLook = controlChangesLook;
+   const StreamCancelDecision cancelDecision = decideStreamCancel(cancelRequest);
+@@ -3543,6 +3549,41 @@ void handleCardNamePost() {
+   server.send(200, "application/json", body);
+ }
+ 
++// The time of day (docs/day-light.md). Kept on the card, written at once, no
++// restart and no touch. The card asks nobody for the time: a person's own phone
++// or computer hands it over here when they open the piece.
++void sendDay() {
++  JsonDocument out(lwPsramJsonAllocator());
++  out["ok"] = true;
++  out["cardId"] = runtimeCardId();
++  lightweaverDayRead(out);
++  sendJsonDocument(200, out);
++}
++void handleDayGet() {
++  sendCors();
++  sendDay();
++}
++void handleDayPost() {
++  sendCors();
++  JsonDocument doc(lwPsramJsonAllocator());
++  if (!server.hasArg("plain") || server.arg("plain").length() > 1024 ||
++      deserializeJson(doc, server.arg("plain")) || !doc.is<JsonObject>()) {
++    server.send(400, "application/json", "{\"ok\":false,\"error\":\"a day must be a JSON object\"}");
++    return;
++  }
++  if (doc["expectedCardId"].as<String>() != runtimeCardId()) {
++    server.send(409, "application/json", "{\"ok\":false,\"error\":\"another card\"}");
++    return;
++  }
++  String message;
++  if (!lightweaverDayWrite(doc.as<JsonObjectConst>(), message)) {
++    server.send(message.startsWith("the card") ? 500 : 400, "application/json",
++                String("{\"ok\":false,\"error\":\"") + message + "\"}");
++    return;
++  }
++  sendDay();
++}
++
+ // Clear the saved project WITHOUT touching WiFi or the owner's rename — the
+ // "clear temporary setup" Studio offers on a bench-discovery card (findings
+ // 2026-08-06 #1/#5b). Same confirmation-token shape as handleFactoryReset so
+@@ -4805,6 +4846,9 @@ void setupLightweaverWeb(RuntimeConfig& config, ErrorCode& errorCode, uint16_t&
+   server.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
+   server.on("/api/reset-wifi", HTTP_OPTIONS, handleOptions);
+   server.on("/api/reset-wifi", HTTP_POST, handleResetWifi);
++  server.on("/api/day", HTTP_OPTIONS, handleOptions);
++  server.on("/api/day", HTTP_GET, handleDayGet);
++  server.on("/api/day", HTTP_POST, handleDayPost);
+   server.on("/api/card-name", HTTP_OPTIONS, handleOptions);
+   server.on("/api/card-name", HTTP_POST, handleCardNamePost);
+   server.on("/api/clear-project", HTTP_OPTIONS, handleOptions);
+diff --git a/firmware/lightweaver-controller/src/main.cpp b/firmware/lightweaver-controller/src/main.cpp
+index a2ae987..ce520e0 100644
+--- a/firmware/lightweaver-controller/src/main.cpp
++++ b/firmware/lightweaver-controller/src/main.cpp
+@@ -39,6 +39,8 @@
+ #include "LightweaverOwnerCapability.h"
+ #include "LightweaverExactWritePolicy.h"
+ #include "LightweaverCardNamePolicy.h"
++#include "LightweaverDay.h"
++#include "LightweaverDayLight.h"
+ #include "LightweaverVersionStamp.h"
+ #include <Preferences.h>
+ #include <esp_task_wdt.h>
+@@ -674,6 +676,10 @@ void setup() {
+     // when no LED output or control uses its pins. Nothing wired reports
+     // "absent" and the card plays as before.
+     lightweaverMicBegin(runtimeConfig);
++    // The day an owner set, and the clock part when one is wired. The first tick
++    // comes before the first frame, so a restart at night starts low.
++    lightweaverDayBegin(runtimeConfig);
++    lightweaverDayTick(millis());
+     // Power-on Timeline autostart (firmware 1.6.0): an enabled playlist with a
+     // playable Moment plays by itself after a restart. This changes the 1.5.0
+     // behaviour (a playlist waited for play) on purpose. Never in safe mode,
+@@ -801,6 +807,7 @@ void loop() {
+   handleLightweaverWeb();
+   handleLightweaverFirmwareBootHealth();
+   lightweaverShapeMapService(runtimeConfig);
++  lightweaverDayTick(millis());
+   // A web request can arm recovery inside handleLightweaverWeb(). Re-read the
+   // deadline in this same loop tick so no stale stream/error/AP frame can
+   // overwrite the recovery frame before the user sees it.
+@@ -1455,6 +1462,7 @@ void handleControlEvent(ControlEventType event) {
+     if (eventIndex < 6) controlEventCounts[eventIndex]++;
+     lastControlEvent = event;
+     lastControlEventAt = millis();
++    lightweaverDayHold();
+   }
+   if (event == CONTROL_NEXT_LOOK) {
+     // While a Moment plays, the button goes to the next Moment and the
+@@ -2536,8 +2544,11 @@ void copyLogicalToPhysicalLeds(OutputSourceClass sourceClass) {
+   const bool studioPhysicalFrame = sourceClass == OUTPUT_EXTERNAL &&
+       (frameSourceActive() == FRAME_STUDIO_PHYSICAL ||
+        frameSourceActive() == FRAME_HTTP_PHYSICAL);
++  // Late at night the card's own looks turn to ember; streamed light never does.
++  const uint16_t emberWeight = sourceClass == OUTPUT_LOCAL ? lightweaverDayEmberWeight() : 0;
+   copyCanvasToPhysicalOutputs(physicalLeds, leds, limit, outputs, outputCount,
+-      sequencePhysicalFrame || studioPhysicalFrame, [&](const CRGB& color) {
++      sequencePhysicalFrame || studioPhysicalFrame, [&](CRGB color) {
++        lightweaver::dayEmber(color.r, color.g, color.b, emberWeight);
+         return outputColorPipeline.transform(color, ledColorOrderCode);
+       });
+ }
+@@ -2561,14 +2572,17 @@ uint8_t computeBrightnessByte() {
+ }
+ 
+ uint16_t computeBrightness16() {
++  const bool recoveryBypass = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0;
+   OutputBrightnessInputs input{};
+   input.brightnessLimit = brightnessLimit;
+   input.lookBrightness = timelineMixedLookBrightness(
+       (lookCount ? runtimeLookBrightness[currentLookIndex] : 0.35f) * liveLookTuning.brightnessScale);
+   // The Timeline brightness line: only lowers, and only the card's own looks.
+   input.timelineLevel = timelineOutputLevel();
++  // The time of day, the same way. Recovery shows its light in full.
++  input.dayLevel = recoveryBypass ? 1.0f : lightweaverDayLevel();
+   input.fadeScale = fadeScale;
+-  input.knob = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0 ? 1.0f : readBrightnessKnob();
++  input.knob = recoveryBypass ? 1.0f : readBrightnessKnob();
+   input.manualBrightness = manualBrightness;
+   input.blackedOut = blackedOut;
+   return composeOutputBrightness16(
+@@ -3379,6 +3393,7 @@ String runtimeFirmwareInfo() {
+   doc["capabilities"]["clientSoundLevels"] = 1;
+   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
+   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
++  lightweaverDayReport(doc);
+   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
+   // Carry on, playlistGoto and power-on play (docs/timeline.md).
+   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
+@@ -4918,6 +4933,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
+   if (visibleBrightness > 1.0f) visibleBrightness = 1.0f;
+   if (!isWhiteTestRecovery && brightnessLimit < 0.65f) brightnessLimit = 0.65f;
+ 
++  lightweaverDayHold();
+   recoveryPatternId = id;
+   recoveryHoldUntilMs = millis() + 5000;
+   recoveryBrightnessBypassUntilMs = millis() + 5000;
+diff --git a/firmware/lightweaver-controller/tests/client-playlist-contract.mjs b/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
+index 7709312..cf8b4b6 100644
+--- a/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
++++ b/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
+@@ -42,7 +42,7 @@ await send('client-pattern', { method: 'POST', body: patternBody });
+ assert.deepEqual(calls.at(-1), ['POST', '/api/client-pattern', patternBody]);
+ // Sound levels (capability clientSoundLevels): the one relay this origin gained. The
+ // relay itself is the Studio one (pinned in sound-levels.mjs); here only the gate.
+-assert.match(script, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'(?:,'config')?,'levels'(?:,'config')?\]\.includes\(m\.type\)/,
++assert.match(script, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'(?:,'config')?,'levels'(?:,'day')?(?:,'config')?\]\.includes\(m\.type\)/,
+   'client bridge allowlist is the old list plus levels (and config when client-project-load is in the tree)');
+ const sentBefore = calls.length;
+ await send('levels', { levels: [1, 2, 3] });
+diff --git a/firmware/lightweaver-controller/tests/client-route-policy.mjs b/firmware/lightweaver-controller/tests/client-route-policy.mjs
+index b3d7390..80ae34b 100644
+--- a/firmware/lightweaver-controller/tests/client-route-policy.mjs
++++ b/firmware/lightweaver-controller/tests/client-route-policy.mjs
+@@ -11,11 +11,11 @@ try {
+   const bin = resolve(temp, 'policy');
+   execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', resolve(root, 'src'),
+     resolve(root, 'tests/client-route-policy.cpp'), '-o', bin], { stdio: 'inherit' });
+-  const GET = ['/api/status', '/api/patterns', '/api/zones', '/api/firmware-info', '/api/client-playlist', '/api/client-pattern'];
++  const GET = ['/api/status', '/api/patterns', '/api/zones', '/api/firmware-info', '/api/client-playlist', '/api/client-pattern', '/api/day'];
+   // The queued client-project-load change also opens POST /api/config for this
+   // origin (capability clientProjectLoad). When it is in the tree, it is allowed.
+   const withConfig = /"\/api\/config"/.test(readFileSync(resolve(root, 'src/LightweaverClientPolicy.h'), 'utf8'));
+-  const POST = ['/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : []),
++  const POST = ['/api/day', '/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : []),
+     // Play with light (capability clientFrameStream): the owner permission and the frame stream.
+     '/api/owner/capability', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop'];
+   const probes = [...(withConfig ? [] : ['/api/config']), '/api/frame', '/api/sound', '/api/sound/levels/', '/api/sound/levelz', '/api/exact/v1/sound/levels',
+@@ -35,7 +35,7 @@ try {
+ const web = readFileSync(resolve(root, 'src/LightweaverWeb.cpp'), 'utf8');
+ const cors = web.slice(web.indexOf('const bool clientRoute ='), web.indexOf('if (corsOriginAllowed(origin) ||'));
+ assert.deepEqual([...cors.matchAll(/"(\/api\/[^"]+)"/g)].map((m) => m[1]).filter((uri) => uri !== '/api/config').sort(),
+-  ['/api/client-pattern', '/api/client-playlist', '/api/control', '/api/firmware-info', '/api/patterns', '/api/sound/levels', '/api/status', '/api/zones']);
++  ['/api/client-pattern', '/api/client-playlist', '/api/control', '/api/day', '/api/firmware-info', '/api/patterns', '/api/sound/levels', '/api/status', '/api/zones']);
+ for (const file of ['src/main.cpp', 'src/LightweaverStorage.cpp'])
+   assert.match(readFileSync(resolve(root, file), 'utf8'), /doc\["capabilities"\]\["clientSoundLevels"\] = 1;/, file);
+ console.log('client route policy passed');
+diff --git a/firmware/lightweaver-controller/tests/day-behavior.cpp b/firmware/lightweaver-controller/tests/day-behavior.cpp
+new file mode 100644
+index 0000000..3ac8aea
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/day-behavior.cpp
+@@ -0,0 +1,79 @@
++// A week in the life of a card that follows the day, run on the real LightweaverDay.cpp.
++#include <cassert>
++#include <cmath>
++#include <cstdio>
++#include <limits>
++#include "Arduino.h"
++#include "ArduinoJson.h"
++Board board;
++#include "../src/LightweaverDay.cpp"
++
++static RuntimeConfig config;
++static const int64_t kNoon = 1798203600;  // 2026-12-25 13:00 UTC, 7 AM in Austin
++static int64_t at(int hour, int minute = 0) { return kNoon - 7 * 3600 + hour * 3600 + minute * 60; }
++
++static void wake() {  // what a start does to the module's own state
++  store = DayStore{}; dayGiven = held = settled = chipFound = false; previewMinute = -1; levelNow = 1; emberNow = 0;
++  lightweaverDayBegin(config);
++  lightweaverDayTick(board.ms);
++}
++static void run(int seconds) {
++  for (int i = 0; i < seconds * 20; i++) { board.ms += 50; if (i % 20 == 19 && board.clock) board.clock++; lightweaverDayTick(board.ms); }
++}
++static bool near(double a, double b) { return std::fabs(a - b) < 0.02; }
++static bool light(double level, double ember) { return near(lightweaverDayLevel(), level) && near(lightweaverDayEmberWeight() / 256.0, ember); }
++static JsonDocument timeBody(int64_t epoch) {
++  JsonDocument body; body["time"]["epoch"] = epoch; body["time"]["offsets"] = {{0, -360}, {1805011200, -300}}; return body;
++}
++static JsonDocument dayBody(int64_t epoch, int eveningAt = 1080) {
++  JsonDocument body = timeBody(epoch); JsonObject day = body["day"];
++  day["on"] = true;
++  day["morning"]["at"] = 420; day["morning"]["level"] = "soft";
++  day["evening"]["at"] = eveningAt; day["evening"]["level"] = "bright"; day["evening"]["sun"] = false;
++  day["night"]["at"] = 1350; day["night"]["level"] = "ember";
++  return body;
++}
++static bool send(JsonDocument body) { String message; return lightweaverDayWrite(body, message); }
++static JsonVariantConst report() { static JsonDocument doc; doc = JsonDocument(); lightweaverDayReport(doc); return JsonVariantConst(doc)["day"]; }
++
++int main() {
++  // A card nobody gave a day plays as it always did, and the time alone is not written to flash.
++  wake(); assert(light(1, 0)); assert(!report()["on"].as<bool>());
++  assert(send(timeBody(at(23)))); run(5); assert(light(1, 0)); assert(board.flashWrites == 0);
++  // Given a day at 11:30 PM it goes down slowly, never in a jump.
++  assert(send(dayBody(at(23, 30)))); assert(board.flashWrites == 1);
++  run(1); assert(lightweaverDayLevel() > 0.7); run(6); assert(light(0.15, 1));
++  assert(send(dayBody(board.clock))); assert(board.flashWrites == 1 && "the same day is not written twice");
++  // A hand on the piece wins until the next part of the day.
++  lightweaverDayHold(); run(3); assert(light(1, 0)); assert(report()["held"].as<bool>());
++  board.clock = at(31, 45); run(5); assert(light(0.45, 0)); assert(!report()["held"].as<bool>());
++  lightweaverDayHold(); run(3); assert(light(1, 0));
++  JsonDocument follow; follow["follow"] = true; assert(send(follow)); run(4); assert(light(0.45, 0));
++  // A look at another hour lasts 20 seconds.
++  JsonDocument preview; preview["previewAt"] = 1420; assert(send(preview)); run(2); assert(light(0.15, 1)); run(24); assert(light(0.45, 0));
++  // The clocks change by themselves.
++  board.clock = 1805011200 - 60; assert(report()["offset"].as<int64_t>() == -360);
++  board.clock = 1805011200; assert(report()["offset"].as<int64_t>() == -300);
++  // A restart keeps the time: at night it starts low, with no flash.
++  board.clock = at(48 + 2); wake(); assert(light(0.15, 1)); run(3); assert(light(0.15, 1));
++  // A power cut loses it: the saved look at its usual brightness, and it says so.
++  board.clock = 0; wake(); run(3); assert(light(1, 0)); assert(report()["on"].as<bool>() && !report()["known"].as<bool>());
++  lightweaverDayHold(); assert(!report()["held"].as<bool>());
++  // The next phone to open the page puts it right, with no flash write.
++  const int writes = board.flashWrites; assert(send(timeBody(at(48 + 3)))); run(8); assert(light(0.15, 1)); assert(board.flashWrites == writes);
++  // Nothing half-applied: a day that does not fit changes neither the day nor the clock.
++  const int64_t before = board.clock; assert(!send(dayBody(at(100), 430))); assert(board.clock == before);
++  JsonDocument wrong = timeBody(5); assert(!send(wrong)); assert(board.clock == before);
++  // Switched off on the card's own page, it plays as always.
++  JsonDocument off; off["on"] = false; assert(send(off)); run(3); assert(light(1, 0));
++  JsonDocument on; on["on"] = true; assert(send(on)); run(8); assert(light(0.15, 1));
++  // With the clock part: it is set by a phone, and a power cut no longer matters.
++  board.chipWired = true; board.chip[0x0F] = 0x80; wake(); assert(report()["chip"].as<bool>());
++  assert(send(timeBody(at(48 + 4)))); assert(board.chipWrites > 0 && !(board.chip[0x0F] & 0x80));
++  board.clock = 0; wake(); assert(board.clock == at(48 + 4)); assert(light(0.15, 1));
++  // A flat coin cell is not trusted.
++  board.chip[0x0F] = 0x80; board.clock = 0; wake(); assert(!report()["known"].as<bool>());
++  // An LED output on one of its pins: the part is never asked.
++  config.outputCount = 1; config.outputs[0].enabled = true; config.outputs[0].pin = LW_CLOCK_SDA_PIN; wake(); assert(!report()["chip"].as<bool>());
++  std::puts("day-behavior ok");
++}
+diff --git a/firmware/lightweaver-controller/tests/day-host/Arduino.h b/firmware/lightweaver-controller/tests/day-host/Arduino.h
+new file mode 100644
+index 0000000..7df656d
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/day-host/Arduino.h
+@@ -0,0 +1,26 @@
++#pragma once
++// Just enough of the board to run LightweaverDay.cpp on a computer, with a clock,
++// a flash and a clock part that the test owns. The computer's own clock is never touched.
++#include <cstdint>
++#include <cstring>
++#include <map>
++#include <string>
++#include <vector>
++#include <sys/time.h>
++#include <time.h>
++struct Board {
++  uint32_t ms = 0;
++  int64_t clock = 0;                   // what time() answers; 0 after a power cut
++  std::map<std::string, std::vector<uint8_t>> flash;
++  int flashWrites = 0;
++  bool chipWired = false;
++  uint8_t chip[16] = {};
++  int chipWrites = 0;
++};
++extern Board board;
++inline uint32_t millis() { return board.ms; }
++inline time_t hostTime() { return time_t(board.clock); }
++inline int hostSetTime(const timeval* tv) { board.clock = tv->tv_sec; return 0; }
++#define time(x) hostTime()
++#define settimeofday(tv, tz) hostSetTime(tv)
++using String = std::string;
+diff --git a/firmware/lightweaver-controller/tests/day-host/ArduinoJson.h b/firmware/lightweaver-controller/tests/day-host/ArduinoJson.h
+new file mode 100644
+index 0000000..b17b3f1
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/day-host/ArduinoJson.h
+@@ -0,0 +1,65 @@
++#pragma once
++// The few parts of ArduinoJson that LightweaverDay.cpp uses, over a small tree.
++#include "Arduino.h"
++#include <memory>
++#include <type_traits>
++struct Node {
++  enum Kind { Null, Bool, Whole, Real, Text, Object, Array } kind = Null;
++  bool flag = false; int64_t whole = 0; double real = 0; std::string text;
++  std::map<std::string, std::shared_ptr<Node>> fields; std::vector<std::shared_ptr<Node>> items;
++};
++struct JsonVariantConst;
++using JsonObjectConst = JsonVariantConst;
++using JsonArrayConst = JsonVariantConst;
++struct JsonVariantConst {
++  std::shared_ptr<Node> node = std::make_shared<Node>();
++  JsonVariantConst() = default;
++  JsonVariantConst(std::shared_ptr<Node> from) : node(std::move(from)) {}
++  JsonVariantConst operator[](const char* key) const {
++    const auto found = node->fields.find(key);
++    return found == node->fields.end() ? JsonVariantConst() : JsonVariantConst(found->second);
++  }
++  JsonVariantConst operator[](int i) const { return node->items[size_t(i)]; }
++  bool isNull() const { return node->kind == Node::Null; }
++  size_t size() const { return node->items.size(); }
++  struct It { const JsonVariantConst* of; size_t i; JsonVariantConst operator*() const { return (*of)[int(i)]; } It& operator++() { i++; return *this; } bool operator!=(const It& o) const { return i != o.i; } };
++  It begin() const { return {this, 0}; }
++  It end() const { return {this, size()}; }
++  template <class T> bool is() const {
++    if constexpr (std::is_same_v<T, bool>) return node->kind == Node::Bool;
++    else return node->kind == Node::Whole && node->whole >= std::numeric_limits<T>::min() && node->whole <= std::numeric_limits<T>::max();
++  }
++  template <class T> T as() const {
++    if constexpr (std::is_same_v<T, JsonVariantConst>) return *this;
++    else if constexpr (std::is_same_v<T, bool>) return node->flag;
++    else if constexpr (std::is_same_v<T, const char*>) return node->kind == Node::Text ? node->text.c_str() : nullptr;
++    else return T(node->whole);
++  }
++};
++struct JsonObject {
++  std::shared_ptr<Node> node = std::make_shared<Node>();
++  JsonObject operator[](const char* key) {
++    node->kind = Node::Object;
++    auto& slot = node->fields[key];
++    if (!slot) slot = std::make_shared<Node>();
++    return {slot};
++  }
++  template <class T> JsonObject to() { *node = Node{}; node->kind = Node::Object; return *this; }
++  void operator=(bool v) { node->kind = Node::Bool; node->flag = v; }
++  void operator=(int v) { node->kind = Node::Whole; node->whole = v; }
++  void operator=(uint8_t v) { *this = int(v); }
++  void operator=(int64_t v) { node->kind = Node::Whole; node->whole = v; }
++  void operator=(double v) { node->kind = Node::Real; node->real = v; }
++  void operator=(const char* v) { node->kind = Node::Text; node->text = v; }
++  void operator=(std::nullptr_t) { *node = Node{}; }
++  void operator=(std::initializer_list<std::pair<int64_t, int>> pairs) {
++    node->kind = Node::Array;
++    for (const auto& pair : pairs) {
++      auto entry = std::make_shared<Node>(); entry->kind = Node::Array;
++      for (int64_t v : {pair.first, int64_t(pair.second)}) { auto n = std::make_shared<Node>(); n->kind = Node::Whole; n->whole = v; entry->items.push_back(n); }
++      node->items.push_back(entry);
++    }
++  }
++  operator JsonVariantConst() const { return JsonVariantConst(node); }
++};
++using JsonDocument = JsonObject;
+diff --git a/firmware/lightweaver-controller/tests/day-host/Preferences.h b/firmware/lightweaver-controller/tests/day-host/Preferences.h
+new file mode 100644
+index 0000000..1338a53
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/day-host/Preferences.h
+@@ -0,0 +1,15 @@
++#pragma once
++#include "Arduino.h"
++struct Preferences {
++  bool begin(const char*, bool) { return true; }
++  void end() {}
++  bool isKey(const char* key) { return board.flash.count(key) != 0; }
++  size_t getBytesLength(const char* key) { return board.flash[key].size(); }
++  size_t getBytes(const char* key, void* into, size_t size) { memcpy(into, board.flash[key].data(), size); return size; }
++  size_t putBytes(const char* key, const void* from, size_t size) {
++    const uint8_t* bytes = static_cast<const uint8_t*>(from);
++    board.flash[key].assign(bytes, bytes + size);
++    board.flashWrites++;
++    return size;
++  }
++};
+diff --git a/firmware/lightweaver-controller/tests/day-host/Wire.h b/firmware/lightweaver-controller/tests/day-host/Wire.h
+new file mode 100644
+index 0000000..6d71b60
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/day-host/Wire.h
+@@ -0,0 +1,23 @@
++#pragma once
++#include "Arduino.h"
++// A DS3231: the first byte written says which register, the rest go in from there.
++struct FakeWire {
++  std::vector<uint8_t> sent;
++  uint8_t at = 0;
++  void begin(int, int, uint32_t) {}
++  void end() {}
++  void beginTransmission(uint8_t) { sent.clear(); }
++  void write(uint8_t value) { sent.push_back(value); }
++  void write(const uint8_t* from, size_t count) { sent.insert(sent.end(), from, from + count); }
++  int endTransmission() {
++    if (!board.chipWired) return 2;
++    if (sent.empty()) return 0;
++    at = sent[0];
++    for (size_t i = 1; i < sent.size(); i++) board.chip[at++] = sent[i];
++    if (sent.size() > 1) board.chipWrites++;
++    return 0;
++  }
++  int requestFrom(int, int count) { return board.chipWired ? count : 0; }
++  int read() { return board.chip[at++]; }
++};
++inline FakeWire Wire;
+diff --git a/firmware/lightweaver-controller/tests/day-light.cpp b/firmware/lightweaver-controller/tests/day-light.cpp
+new file mode 100644
+index 0000000..7a7f97c
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/day-light.cpp
+@@ -0,0 +1,34 @@
++// Host driver for LightweaverDayLight.h: one case per line in, one answer per line out.
++#include <cstdio>
++#include <iostream>
++#include <string>
++#include "LightweaverDayLight.h"
++using namespace lightweaver;
++int main() {
++  std::string kind;
++  while (std::cin >> kind) {
++    if (kind == "light") {
++      DayPlan p; int level[3], sun; double minutes; long long epoch; int offset, lat, lon;
++      std::cin >> p.at[0] >> level[0] >> p.at[1] >> level[1] >> p.at[2] >> level[2] >> sun >> lat >> lon >> epoch >> offset >> minutes;
++      for (int i = 0; i < 3; i++) p.level[i] = uint8_t(level[i]);
++      p.sun = uint8_t(sun); p.hasPlace = 1; p.lat = int16_t(lat); p.lon = int16_t(lon);
++      const int evening = dayEveningAt(p, epoch, offset);
++      const DayLight l = dayLightAt(p, minutes, evening);
++      std::printf("%d %d %d %.9f %.9f %d\n", dayPlanFits(p) ? 1 : 0, evening, l.part, l.level, l.ember, l.nextAt);
++    } else if (kind == "ember") {
++      int r, g, b, w; std::cin >> r >> g >> b >> w;
++      uint8_t x = uint8_t(r), y = uint8_t(g), z = uint8_t(b);
++      dayEmber(x, y, z, uint16_t(w));
++      std::printf("%d %d %d\n", x, y, z);
++    } else if (kind == "chip") {
++      long long epoch; std::cin >> epoch;
++      uint8_t reg[7]; dayChipFromEpoch(epoch, reg);
++      std::printf("%lld %02x %02x %02x %02x %02x %02x %02x\n", (long long)dayEpochFromChip(reg), reg[0], reg[1], reg[2], reg[3], reg[4], reg[5], reg[6]);
++    } else if (kind == "offset") {
++      DayOffsets o; int count; long long epoch; std::cin >> epoch >> count;
++      o.count = uint8_t(count);
++      for (int i = 0; i < count; i++) { long long from; int m; std::cin >> from >> m; o.from[i] = from; o.minutes[i] = int16_t(m); }
++      std::printf("%d %d\n", dayOffsetsFit(o) ? 1 : 0, dayOffsetAt(o, epoch));
++    }
++  }
++}
+diff --git a/firmware/lightweaver-controller/tests/day-light.mjs b/firmware/lightweaver-controller/tests/day-light.mjs
+new file mode 100644
+index 0000000..af35c44
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/day-light.mjs
+@@ -0,0 +1,96 @@
++// The card follows the day (docs/day-light.md): the sums on the card are the sums
++// Studio draws the day with, and the card source uses them where it should.
++import assert from 'node:assert/strict';
++import { execFileSync } from 'node:child_process';
++import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
++import os from 'node:os';
++import { join, resolve } from 'node:path';
++import { DAY_PARTS, dayFits, dayLightAt, emberPixel, eveningAt, offsetAt } from '../../../lightweaver/src/lib/dayLight.js';
++
++const root = resolve(import.meta.dirname, '..');
++const read = name => readFileSync(resolve(root, 'src', name), 'utf8');
++const LEVELS = ['off', 'ember', 'soft', 'bright'];
++
++// A repeatable run of numbers, so a failure can be run again.
++let seed = 20261225;
++const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
++const whole = (low, high) => low + Math.floor(random() * (high - low + 1));
++
++const lines = []; const checks = [];
++const ask = (line, check) => { lines.push(line); checks.push(check); };
++for (let i = 0; i < 6000; i += 1) {
++  const at = i % 3 ? [whole(300, 600), whole(900, 1200), whole(1290, 1439)] : [whole(0, 1439), whole(0, 1439), whole(0, 1439)];
++  const level = at.map(() => whole(0, 3));
++  const [lat, lon, offset] = [whole(-90, 90), whole(-180, 180), whole(-48, 56) * 15];
++  const epoch = whole(1767225600, 1767225600 + 20 * 366 * 86400);
++  const sun = random() < 0.7;
++  const minutes = whole(0, 14399) / 10;
++  const day = { on: true, place: { lat, lon } };
++  DAY_PARTS.forEach((part, k) => { day[part] = { at: at[k], level: LEVELS[level[k]] }; });
++  day.evening.sun = sun;
++  const fits = dayFits(day);
++  ask(`light ${at[0]} ${level[0]} ${at[1]} ${level[1]} ${at[2]} ${level[2]} ${sun ? 1 : 0} ${lat} ${lon} ${epoch} ${offset} ${minutes}`, out => {
++    assert.equal(out[0], fits ? 1 : 0, `fits: ${at}`);
++    if (!fits) return;
++    const evening = eveningAt(day, epoch, offset);
++    const now = dayLightAt(day, minutes, evening);
++    assert.deepEqual([out[1], out[2], out[5]], [evening, DAY_PARTS.indexOf(now.part), now.nextAt], JSON.stringify({ day, epoch, offset, minutes }));
++    assert.ok(Math.abs(out[3] - now.level) < 1e-6 && Math.abs(out[4] - now.ember) < 1e-6);
++  });
++}
++for (let i = 0; i < 4000; i += 1) {
++  const color = [whole(0, 255), whole(0, 255), whole(0, 255)];
++  const weight = i % 5 ? whole(0, 256) : 256;
++  ask(`ember ${color.join(' ')} ${weight}`, out => {
++    assert.deepEqual(out, emberPixel(color, weight / 256), `${color} at ${weight}`);
++    assert.ok(out.reduce((a, b) => a + b) <= color.reduce((a, b) => a + b), 'ember never asks for more power');
++  });
++}
++const twoDigits = value => String(value).padStart(2, '0');
++for (let i = 0; i < 2000; i += 1) {
++  const epoch = i ? whole(1767225600, 4102444799) : Date.UTC(2028, 1, 29, 23, 59, 59) / 1000;
++  ask(`chip ${epoch}`, (out, raw) => {
++    const at = new Date(epoch * 1000);
++    assert.equal(raw, [epoch, ...[at.getUTCSeconds(), at.getUTCMinutes(), at.getUTCHours(), at.getUTCDay() + 1, at.getUTCDate(), at.getUTCMonth() + 1, at.getUTCFullYear() % 100].map(twoDigits)].join(' '));
++  });
++}
++const offsets = [[0, -360], [1773561600, -300], [1793606400, -360]];
++for (const epoch of [1770000000, 1773561599, 1773561600, 1793606399, 1793606400, 1900000000]) {
++  ask(`offset ${epoch} 3 ${offsets.flat().join(' ')}`, out => assert.deepEqual(out, [1, offsetAt(offsets, epoch)]));
++}
++ask('offset 1770000000 2 5 60 5 0', out => assert.equal(out[0], 0, 'out of order is refused'));
++
++const temp = mkdtempSync(join(os.tmpdir(), 'lightweaver-day-'));
++try {
++  const binary = join(temp, 'day');
++  execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', resolve(root, 'src'), resolve(root, 'tests/day-light.cpp'), '-o', binary], { stdio: 'inherit' });
++  const answers = execFileSync(binary, { input: `${lines.join('\n')}\n`, maxBuffer: 1 << 26 }).toString().trim().split('\n');
++  assert.equal(answers.length, checks.length);
++  answers.forEach((raw, i) => checks[i](raw.split(' ').map(Number), raw));
++  // The real LightweaverDay.cpp through nights, restarts, power cuts and a clock part.
++  const life = join(temp, 'life');
++  execFileSync('c++', ['-std=c++17', '-I', resolve(root, 'tests/day-host'), '-I', resolve(root, 'tests/host-stubs'), '-I', resolve(root, 'src'), resolve(root, 'tests/day-behavior.cpp'), '-o', life], { stdio: 'inherit' });
++  execFileSync(life, { stdio: 'inherit' });
++} finally { rmSync(temp, { recursive: true, force: true }); }
++
++const main = read('main.cpp'); const web = read('LightweaverWeb.cpp'); const day = read('LightweaverDay.cpp');
++// Only the card's own looks follow the day; streamed light is shown as it is sent.
++assert.match(read('LightweaverOutputPolicy.h'), /if \(source == OUTPUT_LOCAL\) \{[\s\S]*?input\.dayLevel\);\s*\}/);
++assert.match(main, /emberWeight = sourceClass == OUTPUT_LOCAL \? lightweaverDayEmberWeight\(\) : 0;/);
++assert.match(main, /input\.dayLevel = recoveryBypass \? 1\.0f : lightweaverDayLevel\(\);/);
++// Started on the normal-play branch only: the blank-card beacon and safe discovery drive every pin.
++assert.match(main, /lightweaverMicBegin\(runtimeConfig\);[\s\S]{0,260}lightweaverDayBegin\(runtimeConfig\);\s*lightweaverDayTick\(millis\(\)\);/);
++assert.equal(main.split('lightweaverDayBegin(').length - 1, 1);
++// A hand on the piece wins until the next part of the day: a control, a button, the dial, Recover lights.
++assert.match(web, /if \(controlChangesLook \|\| hasControlField\(doc, "lookTuning"\)\) lightweaverDayHold\(\);/);
++assert.equal(main.split('lightweaverDayHold();').length - 1, 2);
++// Its own key, written only when something changed, never by a project save.
++assert.match(day, /if \(given == dayGiven && !memcmp\(&next, &store, sizeof next\)\) return true;/);
++// The card asks nobody for the time.
++for (const source of [main, web, day]) assert.doesNotMatch(source, /configTime|configTzTime|sntp_|NTPClient/);
++// The clock part never takes a pin that is used, and an absent one hands them back.
++assert.match(day, /if \(pinTaken\(config, LW_CLOCK_SDA_PIN\) \|\| pinTaken\(config, LW_CLOCK_SCL_PIN\)\) return;/);
++assert.match(day, /if \(!chipFound\) \{\s*Wire\.end\(\);/);
++for (const file of ['main.cpp', 'LightweaverStorage.cpp']) assert.match(read(file), /lightweaverDayReport\(doc\);/, file);
++assert.match(web, /doc\["expectedCardId"\]\.as<String>\(\) != runtimeCardId\(\)\) \{\s*server\.send\(409, "application\/json", "\{\\"ok\\":false,\\"error\\":\\"another card\\"\}"\);/);
++console.log(`day-light: ${checks.length} cases match Studio`);
+diff --git a/firmware/lightweaver-controller/tests/output-policy.cpp b/firmware/lightweaver-controller/tests/output-policy.cpp
+index e8be5fa..43bf639 100644
+--- a/firmware/lightweaver-controller/tests/output-policy.cpp
++++ b/firmware/lightweaver-controller/tests/output-policy.cpp
+@@ -38,6 +38,12 @@ int main() {
+   assert(timelineLevelFactor(200) == 1.0f);
+   input.timelineLevel = 1.0f;
+ 
++  // The time of day, the same way (LightweaverDayLight.h).
++  input.dayLevel = 0.15f;
++  assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 38);
++  assert(composeOutputBrightness(input, OUTPUT_EXTERNAL) == 255);
++  input.dayLevel = 1.0f;
++
+   input.blackedOut = true;
+   assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 0);
+   assert(composeOutputBrightness(input, OUTPUT_EXTERNAL) == 0);
+diff --git a/firmware/lightweaver-controller/tests/output-policy.mjs b/firmware/lightweaver-controller/tests/output-policy.mjs
+index a7fe1df..bf659ca 100644
+--- a/firmware/lightweaver-controller/tests/output-policy.mjs
++++ b/firmware/lightweaver-controller/tests/output-policy.mjs
+@@ -299,3 +299,6 @@ try {
+ } finally {
+   rmSync(tempDir, { force: true, recursive: true });
+ }
++
++// The day is one more factor in this sum, so its own checks run along with it.
++await import('./day-light.mjs');
+diff --git a/firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.cpp b/firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.cpp
+index 1b0159f..3d612e6 100644
+--- a/firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.cpp
++++ b/firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.cpp
+@@ -55,6 +55,9 @@ struct HostColorPipeline {
+ };
+ HostColorPipeline outputColorPipeline;
+ 
++// The day turns colors only (day-light.mjs); it touches no index.
++#include "LightweaverDayLight.h"
++static uint16_t lightweaverDayEmberWeight() { return 0; }
+ #include "extracted-output-clamp.inc"
+ 
+ namespace {
+diff --git a/firmware/lightweaver-controller/tests/sound-levels.mjs b/firmware/lightweaver-controller/tests/sound-levels.mjs
+index 1998a9d..fc3443a 100644
+--- a/firmware/lightweaver-controller/tests/sound-levels.mjs
++++ b/firmware/lightweaver-controller/tests/sound-levels.mjs
+@@ -80,7 +80,7 @@ assert.equal(context.levels({ levels: [1, 2, 3] }).reason, 'relay-send-failed');
+ assert.equal(sent.length, count);
+ assert.match(emittedAll, /else if\(m\.type==='levels'\)\{const sent=lwLevelsSend\(m\.payload\|\|\{\}\)/, 'the bridge answers a levels message');
+ // The light.mandalacodes.com client opener still has its short allowlist.
+-assert.match(emittedAll, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'(?:,'config')?,'levels'(?:,'config')?\]\.includes\(m\.type\)/);
++assert.match(emittedAll, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'(?:,'config')?,'levels'(?:,'day')?(?:,'config')?\]\.includes\(m\.type\)/);
+ 
+ // --- HTTP fallback -----------------------------------------------------------
+ assert.match(web, /constexpr size_t LW_MAX_SOUND_LEVELS_BODY_BYTES = lightweaver::kSoundLevelsHttpMaxBodyBytes;/);

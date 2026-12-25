@@ -1283,6 +1283,32 @@ matching Cloudflare's own window. Guide: `docs/recovery.md`.
 tried on the live library or a real card. The art site's registry was not part
 of this drill.
 
+## 2026-12-25 - A piece that knows the time of day
+
+**Topic:** Adrian picked "It knows the time of day": bright at dusk, a low ember late
+at night. He expected it to need a small clock part.
+
+**Decision:** The part is optional. A card keeps time from its own crystal while it is
+plugged in, also through a restart, so the phone that opens the piece is enough to
+set it. Only a power cut loses the time, and then the piece plays as it always did
+until someone opens its page. With a DS3231 clock part it comes back by itself. The
+day is kept on the card. Contract: `docs/day-light.md`.
+
+**Rejected, with reasons:**
+- **Asking the internet for the time.** The 2026-12-12 rule: the card makes no traffic.
+- **Guessing the time after a power cut** (the last known hour, or a dim middle). A
+  piece that sits dim at noon looks broken, and a guess shown as fact is worse than
+  playing as usual.
+- **A light sensor instead of a clock.** The piece's own light and a lamp in the room
+  would fool it.
+- **Keeping the day in the owner's set on the website.** Changing it would then need a
+  project write and a restart, and the card and website could disagree.
+- **A free curve or a list of times.** Three parts and four lights is a day anyone can
+  set in a minute.
+
+**Open:** not compiled for the ESP32 and not on a card or a strip. How low 15 percent
+looks in a dark room needs eyes.
+
 ## 2026-12-25 - Finding a dead light by asking, and a sheet for feeding power
 
 **Topic:** A dark strip on a finished piece was found by poking at it, and where to

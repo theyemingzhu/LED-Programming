@@ -18,6 +18,7 @@
 // cardLiveControl.js that reject anything less.
 //
 // See docs/card-state-matrix.md.
+import { cleanDay, dayLightAt, eveningAt, offsetAt } from '../../src/lib/dayLight.js';
 import { createHash } from 'node:crypto';
 import { expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
@@ -46,6 +47,19 @@ import { MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID, cardState } f
 //       The next `times` answers to `path` (or any path) arrive `ms` late.
 //   setReplyDelay(ms)   (existing) every reply `ms` late until set back to 0.
 // isRestarting() tells a test whether a planned restart has the card off the air.
+
+/** What a practice card that follows the day holds. `clock` null: it lost power and does not know the time. */
+export type PracticeDay = { day: any; clock: { epoch: number; offsets: [number, number][] } | null; held?: boolean; chip?: boolean; previews?: number[] };
+function practiceDayReport({ day, clock, held = false, chip = false }: PracticeDay) {
+  const on = day?.on === true;
+  if (!clock) return { on, known: false, held: false, chip };
+  const offset = offsetAt(clock.offsets, clock.epoch);
+  const base = { on, known: true, held: on && held, chip, epoch: clock.epoch, offset };
+  if (!day) return base;
+  const minutes = ((clock.epoch / 60 + offset) % 1440 + 1440) % 1440;
+  const now = dayLightAt(day, minutes, eveningAt(day, clock.epoch, offset));
+  return { ...base, part: now.part, light: day[now.part].level, nextAt: now.nextAt, level: held || !on ? 1 : now.level, ember: held || !on ? 0 : now.ember };
+}
 
 export const CARD_HOSTS = ['lightweaver.local', '192.168.4.1', '192.168.18.70'];
 
@@ -553,6 +567,7 @@ function statusBody(state: CardSimulator['state']) {
     // card that advertises capabilities.cardName reports it.
     ...(state.cardNameSupported ? { cardName: state.cardName || '' } : {}),
     ...(state.cardMic ? { mic: state.cardMic } : {}),
+    ...((state as { dayLight?: PracticeDay }).dayLight ? { day: practiceDayReport((state as { dayLight: PracticeDay }).dayLight) } : {}),
     projectId: state.projectId,
     projectRevision: state.projectRevision,
     projectFingerprint: state.projectFingerprint,
@@ -591,6 +606,8 @@ function statusBody(state: CardSimulator['state']) {
         recordedMediaStore: recordedMediaOf(state),
         recordedMediaMaxBytes: recordedMediaOf(state) === 'flash' ? FLASH_MEDIA_MAX_FILE_BYTES : SEQUENCE_MEDIA_MAX_BYTES,
       } : {}),
+      // Opt-in (state.dayLight): a card that follows the day (docs/day-light.md).
+      ...((state as { dayLight?: unknown }).dayLight ? { dayLight: 1 } : {}),
       ...(state.shapePatterns ? { shapePatterns: 1 } : {}),
       ...(state.soundLevels ? { soundLevels: 1 } : {}),
       ...((state as { soundReactions?: boolean }).soundReactions ? { soundReactions: 1 } : {}),
@@ -1595,6 +1612,22 @@ export function createCardSimulator(
           freeHeap: 180000,
           rssi: -52,
         });
+      // The day (firmware LightweaverDay.cpp, docs/day-light.md). A power cut in a spec: dayLight.clock = null.
+      case '/api/day': {
+        const held = (state as { dayLight?: PracticeDay }).dayLight;
+        if (!held) return { body: { ok: false, error: 'not found' }, status: 404 };
+        if (method === 'POST') {
+          const sent = (body || {}) as Record<string, any>;
+          if (sent.expectedCardId !== state.cardId) return { body: { ok: false, error: 'another card' }, status: 409 };
+          const day = sent.day === undefined ? held.day : cleanDay(sent.day);
+          if (!day && sent.day !== undefined) return { body: { ok: false, error: 'day does not fit' }, status: 400 };
+          held.day = typeof sent.on === 'boolean' && day ? { ...day, on: sent.on } : day;
+          if (sent.time) held.clock = { epoch: sent.time.epoch, offsets: sent.time.offsets };
+          if (sent.follow) held.held = false;
+          if (Number.isInteger(sent.previewAt)) held.previews = [...(held.previews || []), sent.previewAt];
+        }
+        return ok({ ok: true, cardId: state.cardId, day: held.day, report: practiceDayReport(held) });
+      }
       // The phone player's playlist route (firmware LightweaverWeb.cpp, docs/client-playlist.md).
       case '/api/client-playlist': {
         const answer = () => ({

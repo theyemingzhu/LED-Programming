@@ -1,17 +1,25 @@
 import { useEffect, useRef } from 'react';
 import { fitPoints, paintGlow } from '../../lib/glowPaint.js';
+import { emberPixel } from '../../lib/dayLight.js';
 import { TILE_SHAPE_STILL_SECONDS, renderTileShapeColors } from '../../lib/patternTileShape.js';
 
 const FRAME_GAP_MS = 40;
+// A light at a sixth of its power looks far brighter than a sixth to the eye.
+const SEEN = 0.55;
 const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 const bytes = color => color.slice(4, -1).split(',').map(Number);
 
 // The piece in its own shape, lit with one look. Still by default; `live` moves
-// it, and only while it is on the screen. `look` is { patternId, palette }.
-export default function GlowTile({ look, points, live = false, dim = false, margin = 0.1, className = '' }) {
+// it, and only while it is on the screen. `look` is { patternId, palette }; `light`
+// is the hour's { level, ember }, for a piece that follows the day.
+export default function GlowTile({ look, points, live = false, dim = false, margin = 0.1, light = null, className = '' }) {
   const ref = useRef(null);
   const { patternId, palette } = look;
   const colors = palette.join();
+  // Read by every frame, so sliding through a day never starts the picture again.
+  const hour = useRef(light);
+  const redraw = useRef(null);
+  hour.current = light;
   useEffect(() => {
     const canvas = ref.current;
     const context = canvas?.getContext('2d');
@@ -21,8 +29,10 @@ export default function GlowTile({ look, points, live = false, dim = false, marg
       if (!width || !height) return;
       const frame = renderTileShapeColors({ patternId, palette: colors.split(','), points, t });
       if (!frame) return;
-      paintGlow(context, placed, frame.map(bytes), { width, height, dim: dim ? 0.35 : 1 });
+      const lit = hour.current;
+      paintGlow(context, placed, lit ? frame.map(color => emberPixel(bytes(color), lit.ember)) : frame.map(bytes), { width, height, dim: dim ? 0.35 : lit ? lit.level ** SEEN : 1 });
     };
+    redraw.current = () => { if (seen) draw(TILE_SHAPE_STILL_SECONDS + (moving ? performance.now() / 1000 : 0)); };
     const moving = live && !dim && !calm();
     const run = now => {
       timer = 0;
@@ -48,5 +58,6 @@ export default function GlowTile({ look, points, live = false, dim = false, marg
     resize.observe(canvas); watch.observe(canvas);
     return () => { cancelAnimationFrame(timer); resize.disconnect(); watch.disconnect(); };
   }, [patternId, colors, points, live, dim, margin]);
+  useEffect(() => { redraw.current?.(); }, [light?.level, light?.ember]);
   return <canvas ref={ref} className={`glow-tile ${className}`} aria-hidden="true" data-pattern={patternId} />;
 }

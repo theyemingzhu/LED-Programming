@@ -28,9 +28,14 @@ function assemble(source, signature, values) {
 /** The page's playlist waits in the firmware queue until the next card update. */
 export const cardPageHasPlaylist = existsSync(new URL('LightweaverVisitorPlaylist.h', SOURCE));
 
+/** The day row on that page, the same way. */
+export const cardPageHasDay = existsSync(new URL('LightweaverVisitorDay.h', SOURCE));
+
 export function cardPage({ pieceName = 'Lotus' } = {}) {
   const web = read('LightweaverWeb.cpp');
-  const header = read('LightweaverVisitorPlaylist.h');
+  // The day row waits in the firmware queue until the next card update.
+  const header = ['LightweaverVisitorPlaylist.h', 'LightweaverVisitorDay.h']
+    .filter(name => existsSync(new URL(name, SOURCE))).map(read).join('\n');
   const raw = name => header.match(new RegExp(`${name}\\[\\] PROGMEM = R"LWPL\\(([\\s\\S]*?)\\)LWPL"`))[1];
   const root = web.slice(web.indexOf('void handleRoot() {')).replace(/  if \(!stationActive && wifiConfigured\) \{[\s\S]*?\n  \}\n/, '');
   const inner = signature => assemble(web, signature, { raw, expression: () => '9' });
