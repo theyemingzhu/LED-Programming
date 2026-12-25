@@ -295,7 +295,7 @@ export function HomeScreen({
   );
 
   // Keep the controls when a filter hides the last result or a library is still loading.
-  const nothingToSearch = !items.length && !narrowed && !query && (signedIn ? library.librarySettled : sessionSettled);
+  const nothingToSearch = !shown.length && !narrowed && (signedIn ? library.librarySettled : sessionSettled);
   const toolbar = nothingToSearch ? null : (
     <div className="home-toolbar" role="search">
       <label className="home-search">
