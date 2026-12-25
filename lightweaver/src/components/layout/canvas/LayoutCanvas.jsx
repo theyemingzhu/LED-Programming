@@ -41,6 +41,7 @@ import { OverlayBar } from './OverlayBar.jsx';
 import { selectOverlay } from '../layers/overlayStore.js';
 import { LIVE_TAKE_ID, ledBounds, takePicture } from '../../../lib/paintTake.js';
 import { paintLiveAt, usePaintLive, usePaintLiveClock } from './paintLiveStore.js';
+import { applyStageLightToFrame, stageLightActive, stagePlaces } from '../../../lib/stageLight.js';
 import { PaintLiveTouch } from './PaintLiveTouch.jsx';
 import { PaintLiveBar } from './PaintLiveBar.jsx';
 import { AllCompsBoards } from '../comps/AllCompsBoards.jsx';
@@ -288,8 +289,21 @@ export function LayoutCanvas({
   const litActive = placedActive || overlayActive || paintOn || Boolean(compStage);
   const effectiveShowLight = litActive || lightShown;
   const showLeds = litActive || ledsShown;
+  // Stage's sources (music, voice, room, breath) go on last, so the screen and the
+  // strip get one frame. Where each light sits is measured once per drawing.
+  const stagePlaceCache = useRef({ strips: null, places: [] });
+  const drawnFrame = compStage || paintFrame || placedFrame || overlayFrame || patternFrame;
+  const stageFrame = useMemo(() => {
+    if (!paintOn || !stageLightActive()) return drawnFrame;
+    const cache = stagePlaceCache.current;
+    if (cache.strips !== paintStrips) {
+      cache.strips = paintStrips;
+      cache.places = stagePlaces(paintStrips.flatMap(strip => strip.pixels || []));
+    }
+    return applyStageLightToFrame(drawnFrame, paintStrips, cache.places, paintNow);
+  }, [paintOn, paintNow, drawnFrame, paintStrips]);
   // A twin shows its source's colours, LED for LED in the same order.
-  const baseFrame = compStage || paintFrame || placedFrame || overlayFrame || patternFrame;
+  const baseFrame = stageFrame;
   const layoutPatternFrame = useMemo(() => withTwinFrames(baseFrame, strips), [baseFrame, strips]);
   // The Arrange "On the lights" stream reads this very frame, so the strip shows what the artwork shows.
   if (liveFrameRef) liveFrameRef.current = layoutPatternFrame;

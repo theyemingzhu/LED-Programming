@@ -240,6 +240,8 @@ export function canonicalStudioHash(hash, view) {
   if (view !== 'layout' || params.get('film') !== 'open') params.delete('film');
   // `camera=open` is the window that maps the lights from a film (File, Map lights with a camera).
   if (view !== 'layout' || params.get('camera') !== 'open') params.delete('camera');
+  // `stage=open` is the Layout screen's Stage, the full-screen performance view.
+  if (view !== 'layout' || params.get('stage') !== 'open') params.delete('stage');
   // `bench=repair` and `bench=power` are the Layout screen's workshop windows (File menu).
   if (view !== 'layout' || !['repair', 'power'].includes(params.get('bench'))) params.delete('bench');
   // `breathe=open` is the window that guides a breath with the piece (File, Breathe with the piece).

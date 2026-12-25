@@ -49,6 +49,12 @@ test('the power sheet opens from File, marks every feed on the piece and prints 
   await expect(page.getByTestId('power-page')).toBeVisible();
   await expect(page.getByTestId('power-print')).toBeHidden();
   await expect(page.locator('.la').first()).toBeHidden();
+  // The paper is white to its edge, and a small piece is one page on both paper sizes.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(255, 255, 255)');
+  for (const format of ['Letter', 'A4']) {
+    const pdf = (await page.pdf({ format, printBackground: true })).toString('latin1');
+    expect(pdf.match(/\/Type\s*\/Page\b/g), format).toHaveLength(1);
+  }
   await page.emulateMedia({ media: 'screen' });
 
   // Keys meant for the canvas behind stay in the window.

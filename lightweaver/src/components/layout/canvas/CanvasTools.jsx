@@ -50,6 +50,15 @@ export function PaintLiveToolButton({ onTool }) {
   );
 }
 
+// Stage (components/stage/): the piece full screen, played live.
+export function StageToolButton({ onOpen }) {
+  return (
+    <button type="button" className="tb-btn icon" data-testid="layout-tool-stage" aria-label="Stage" title="Stage: play the piece live" onClick={onOpen}>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M2 2.500h12M4.500 2.500 2.500 11M11.500 2.500l2 8.500M1.500 13.500h13"/><circle cx="8" cy="8" r="2.200"/></svg>
+    </button>
+  );
+}
+
 const titleOf = item => `${tip(item.register, item.label)}.${item.note}`.replace(/\.$/, '');
 // What the chosen tool does, for the status bar. Join writes its own, step by step.
 export const CANVAS_TOOL_HINTS = Object.fromEntries(Object.values(TOOLS)

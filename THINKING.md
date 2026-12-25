@@ -1371,3 +1371,27 @@ colour, high notes as sparks. One guard keeps every rise to three a second. Cont
 **Open:** not tried with a real microphone, real music or real lights. The card's own
 version is written and parked, its numbers match Studio's, but it has not been compiled
 for the card or timed on one.
+
+## 2026-12-25 - Stage is a view of Layout, and it adds no second sound engine
+
+**Topic:** Adrian asked for standout features: play the piece live from an iPad,
+music by instrument, a look made from a voice, a piece that follows the room.
+He then asked for all of them, joined well, in the look Studio already has.
+
+**Decision:** One full-screen view of Layout called Stage (`#screen=layout&stage=open`,
+View menu and the tool strip). Its five sources are Hands, Music, Voice, Room and
+Breath. Hands is Paint live. The pads are the comps of the open arrangement. Music
+makes every look answer through the sound engine for as long as Stage is open
+(`lib/stageReact.js`) and stores nothing on a look. Contract: `docs/stage.md`.
+
+**Rejected, with reasons:**
+- **A separate Stage screen with its own canvas.** A second copy of the piece
+  would drift from Layout, and the live stream to the card already reads Layout's frame.
+- **Stage drawing its own beat pulse.** Built first, then removed: two pulses on
+  one piece double the brightness changes and step around the one guard that keeps
+  rises to three a second.
+- **Night dimming inside Room.** The clock belongs to the Day tab.
+
+**Open:** never run on a real iPad, card, microphone or song. Following the room
+with no screen near needs the card's microphone, which is not wired. The
+three-rises guard is per source, not over the joined frame.
