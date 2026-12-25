@@ -97,6 +97,9 @@ test('an owner prints a handoff card whose QR decodes to the private link', asyn
   expect(Math.round(box!.width)).toBeGreaterThan(390); // 105 mm at 96 dpi is about 397 px
   expect(Math.round(box!.width)).toBeLessThan(400);
   await fitsA6(page);
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+  expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
+  expect(pdf).toMatch(/\/MediaBox \[0 0 29[78][.\d]* 4(19|20)[.\d]*\]/);
   await expect(card.getByTestId('handoff-plate')).toHaveCount(0);
   await expect(card.getByTestId('handoff-reprint-note')).toHaveCount(0);
   await expect(card).toContainText('Signed in? led.mandalacodes.com, Your pieces');

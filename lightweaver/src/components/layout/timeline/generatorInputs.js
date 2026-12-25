@@ -1,4 +1,6 @@
 import { customSwatches, swatchOf } from '../../../lib/groupings.js';
+import { compChoices } from '../../../lib/compGrid.js';
+import { activeColumnId } from '../../../lib/compColumns.js';
 import { compPlayerLayers } from '../../../lib/timeline.js';
 import { CARD_PATTERN_BANK } from '../../../lib/cardPatternBank.js';
 import { calmSuitable, runtimePatternId } from '../../../lib/patternPace.js';
@@ -19,10 +21,13 @@ const savedLookPlays = look => {
 
 /** What lib/timelineGenerator.js builds from: the project's comps, saved looks, card looks and swatches, with their colours. */
 export function generatorInputs({ arrangements, savedLooks }) {
-  const comps = arrangements.groupings.map(grouping => {
-    const layers = compPlayerLayers(arrangements, grouping.id);
+  // Every comp of every arrangement, as the Add menu lists them.
+  const comps = compChoices(arrangements).map(({ id, columnId = null, name }) => {
+    const layers = compPlayerLayers(arrangements, id, columnId);
+    const grouping = arrangements.groupings.find(item => item.id === id);
     return {
-      id: grouping.id, name: grouping.name || grouping.id, open: grouping.id === arrangements.activeId, layers,
+      id, ...(columnId ? { columnId } : {}), name,
+      open: id === arrangements.activeId && (!columnId || columnId === activeColumnId(grouping)), layers,
       colours: layers.flatMap(layer => (layer.swatchId ? swatchColours(arrangements, layer.swatchId).slice(0, 3) : [])),
       looks: layers.map(layer => swatchLook(arrangements, layer.swatchId)).filter(Boolean),
       ...(layers.some(layer => layer.swatchId && !calmSuitable(swatchLook(arrangements, layer.swatchId)?.patternId)) ? { calm: false } : {}),

@@ -6,6 +6,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION } from './harness/cardStates';
+import { openCardSettings } from './helpers/card-home';
 
 // A real hardware id: the picker's label store only accepts lw-<12 hex>.
 const CARD_ID = 'lw-b0fe81f61b44';
@@ -21,6 +22,7 @@ async function openHome(page: Page, overrides: Record<string, unknown>) {
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, { id: CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
   await expect(page.getByTestId('card-facts')).toBeVisible({ timeout: 20000 });
   return card;
 }

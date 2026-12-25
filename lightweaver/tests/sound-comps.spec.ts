@@ -24,7 +24,7 @@ async function seedTwoComps(page: Page) {
   await picker.getByRole('button', { name: /Create/ }).click();
   await expect(page.getByTestId('mode-arrange')).toBeVisible();
   await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
-  await page.evaluate(() => {
+  const seeded = await page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const ids = project.layout.strips.map((strip: any) => strip.id);
     const comp = (id: string, name: string, swatchId: string) => ({
@@ -36,10 +36,17 @@ async function seedTwoComps(page: Page) {
       swatches: { s1: { patternId: 'gradient', name: 'Gradient pulse', react: 'pulse' } },
       groupings: [comp('g1', 'Pulsing', 's1'), comp('g2', 'Still', 'gradient')],
     };
-    const text = JSON.stringify(project);
+    return JSON.stringify(project);
+  });
+  // Put in place as the next page starts, once: the open page saves its own
+  // project as it closes, and would write over a seed stored now.
+  await page.addInitScript(text => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
     localStorage.setItem('lw_autosave_v3', text);
     localStorage.setItem('lw_autosave_v3_backup', text);
-  });
+  }, seeded);
+  await page.goto('about:blank');
 }
 
 // The whole preview canvas as one number: the mean of every pixel's r + g + b.
@@ -64,7 +71,8 @@ test('a reacting comp shows the sound mark on its tile and Timeline Moment, and 
   await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chips = page.getByTestId('comp-chip');
   await expect(chips).toHaveCount(2);
-  await expect(chips.filter({ hasText: 'Pulsing' }).getByTestId('sound-mark')).toHaveCount(1);
+  // On the tile's name. The open comp also lists its layers below, each with its own mark.
+  await expect(chips.filter({ hasText: 'Pulsing' }).getByRole('button', { name: /Preview the comp/ }).getByTestId('sound-mark')).toHaveCount(1);
   await expect(chips.filter({ hasText: 'Still' }).getByTestId('sound-mark')).toHaveCount(0);
 
   await chips.filter({ hasText: 'Pulsing' }).getByTestId('comp-add-to-playlist').click();
@@ -73,7 +81,8 @@ test('a reacting comp shows the sound mark on its tile and Timeline Moment, and 
 
   await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const rowOf = (name: string) => page.locator('.tl-moment[data-kind="comp"]', { hasText: name });
+  // Both play the one arrangement these comps load as, so its name is on both: the comp tells them apart.
+  const rowOf = (name: string) => page.locator(`.tl-moment[data-moment-id="comp-g1-${name === 'Pulsing' ? 'c1' : 'c2'}"]`);
   await expect(rowOf('Pulsing')).toHaveCount(1);
   await expect(rowOf('Pulsing').getByTestId('sound-mark')).toHaveCount(1);
   await expect(rowOf('Still')).toHaveCount(1);
@@ -111,7 +120,7 @@ test('Listen shows for a reacting comp, the open comp preview follows the microp
 
   await listen.click();
   await expect(listen).toHaveAttribute('aria-pressed', 'true');
-  expect(await trackStates()).toEqual(['live']);
+  await expect.poll(trackStates).toEqual(['live']);
   await page.waitForTimeout(2500);
   const hearing = spread(await sample(page, 3500));
   test.info().annotations.push({ type: 'preview swing', description: `still ${still.toFixed(2)} pulsing quiet ${quiet.toFixed(2)} pulsing listening ${hearing.toFixed(2)}` });
@@ -122,7 +131,7 @@ test('Listen shows for a reacting comp, the open comp preview follows the microp
   // A second press lets go of the one microphone, and the preview rests.
   await listen.click();
   await expect(listen).toHaveAttribute('aria-pressed', 'false');
-  expect(await trackStates()).toEqual(['ended']);
+  await expect.poll(trackStates).toEqual(['ended']);
   await page.waitForTimeout(3000);
   expect(spread(await sample(page, 2000))).toBeLessThan(1);
 

@@ -9,6 +9,7 @@
 import {
   allLayers, duplicateSwatch, playsOwnLook, setLayerLook, swatchOf, swatchUsage, updateSwatch,
 } from './groupings.js';
+import { columnView } from './compColumns.js';
 import { normalizeReact, sameReact } from './soundReaction.js';
 import { getCardPatternById } from './cardPatternBank.js';
 
@@ -124,10 +125,15 @@ export function soundOffForLayers(state, groupingId = state?.activeId) {
 }
 
 // True when any look of the grouping, a layer's or a single strip's own, reacts to sound.
-export const groupingReactsToSound = (state, groupingId = state?.activeId) => {
-  const grouping = state?.groupings?.find(item => item.id === groupingId);
+// Asked of the comp the arrangement shows now.
+export const groupingReactsToSound = (state, groupingId = state?.activeId) => viewReactsToSound(state, state?.groupings?.find(item => item.id === groupingId));
+
+// The same for one comp of it, open or not. No `columnId` means the first, as a Moment plays it.
+export const compReactsToSound = (state, groupingId, columnId = null) => viewReactsToSound(state, columnView(state, groupingId, columnId));
+
+function viewReactsToSound(state, grouping) {
   if (!grouping) return false;
   const reacts = look => Boolean(look?.swatchId) && Boolean(normalizeReact(swatchOf(state, look.swatchId)?.react));
   return allLayers(grouping.layers || []).some(layer => reacts(layer.look))
     || Object.values(grouping.stripLooks || {}).some(reacts);
-};
+}

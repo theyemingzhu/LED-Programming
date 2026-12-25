@@ -5,7 +5,7 @@ async function revealDivideControls(page: any) {
   if (await toggle.count()) await toggle.click();
 }
 
-test('41 LEDs divide into four individually colored Parts with compact labels', async ({ page }) => {
+test('41 LEDs divide into four individually colored Parts with compact labels', async ({ page }, testInfo) => {
   await page.goto('/#screen=layout');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -27,7 +27,7 @@ test('41 LEDs divide into four individually colored Parts with compact labels', 
   await expect(page.locator('[data-testid="selected-strip-badge"]')).toHaveCount(0);
   await expect(page.locator('.lw-strip-callout line')).toHaveCount(0);
   for (const zoomedOut of [false, true]) {
-    if (zoomedOut) for (let i = 0; i < 8; i++) await page.getByRole('button', { name: /zoom out/i }).first().click();
+    if (zoomedOut) for (let i = 0; i < 4; i++) await page.keyboard.press('Control+Minus');
     // Every strip has a small numbered dot; none covers another. Only the selected strip carries a name chip.
     const boxes = await page.locator('.lw-strip-dot circle').evaluateAll(nodes => nodes.map(node => {
       const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };
@@ -47,7 +47,7 @@ test('41 LEDs divide into four individually colored Parts with compact labels', 
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.strips?.map((s: any) => s.pixelCount))).toEqual([11, 10, 10, 10]);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout.strips.map((s: any) => s.name)))
     .toEqual(['Strip 1', 'Strip 2', 'Strip 3', 'Strip 4']);
-  await page.screenshot({ path: '/tmp/lightweaver-strip-identity.png' });
+  await page.screenshot({ path: testInfo.outputPath('strip-identity.png') });
 });
 
 for (const sourceName of ['Untitled Project', 'North arch']) {
