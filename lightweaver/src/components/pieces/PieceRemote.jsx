@@ -26,9 +26,9 @@ import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
 import { notePieceReach } from '../../lib/pieceReach.js';
 import { pieceHostFields } from '../../client/pieceHost.js';
-import { guidePointer } from '../../lib/guidePointer.js';
+import { GUIDE_PATHS, guidePointer } from '../../lib/guidePointer.js';
 import {
-  GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, guideNewHome, markGuideSeen, readGuideSeen,
+  GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, GUIDE_WALKS, guideNewHome, markGuideSeen, readGuideSeen, walkStart,
 } from '../../lib/ownerGuide.js';
 import DarkHelp from './DarkHelp.jsx';
 import { GuidePointer } from './GuidePointer.jsx';
@@ -36,11 +36,11 @@ import { GuideArt } from './guideArt.jsx';
 import { NotFoundYet } from './NotFoundYet.jsx';
 import { OwnerGuide } from './OwnerGuide.jsx';
 import { nowLineFromStatus } from '../../client/playingModel.js';
-import { EMPTY_OWNER_SET, adoptCardPlaylist, changesLooks, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
+import { EMPTY_OWNER_SET, OWNER_LIMITS, adoptCardPlaylist, changesLooks, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
 import { drawLook, drawPattern, glowShapes } from '../../lib/ownerDraw.js';
 import { ClientLoadError } from '../../client/clientProjectLoad.js';
 import { heldPlaylist, pieceSentence, playPlaylist, putLooks } from '../../lib/ownerPiece.js';
-import { createStudioRouteStore, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
+import { createStudioRouteStore, ownerGuideFromHash, ownerGuideHash, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
 import GlowTile from './GlowTile.jsx';
 import { LooksAdd, LooksEdit, LooksGrid, LooksHead } from './OwnerLooks.jsx';
 import OwnerMake from './OwnerMake.jsx';
@@ -51,6 +51,8 @@ import './piece-remote.css';
 import './owner-looks.css';
 
 const route = createStudioRouteStore(window);
+// The pointer steps this screen can show.
+const POINTER_STEPS = ['look', 'brightness', ...Object.values(GUIDE_PATHS).flat()];
 const TABS = [['', 'Looks'], ['make', 'Make'], ['playlists', 'Playlists']];
 const STEP_WORDS = {
   checking: 'Checking your piece', writing: 'Sending your looks', restarting: 'Your piece is restarting. About 15 seconds.',
@@ -113,6 +115,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const hash = useSyncExternalStore(route.subscribe, route.read);
   const tab = studioTabFromHash(hash, 'piece');
   const itemId = ownerItemFromHash(hash);
+  const guide = ownerGuideFromHash(hash);
   const owner = useOwnerSet(artwork?.id || '', library);
   const { set, change } = owner;
   const [editing, setEditing] = useState(false);
@@ -184,7 +187,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   }, [artwork?.id, find]);
 
   const reachable = Boolean(piece?.reachable);
-  useEffect(() => { if (blocked) guidePointer.end(['look', 'brightness']); }, [blocked]);
+  useEffect(() => { if (blocked) guidePointer.end(POINTER_STEPS); }, [blocked]);
   const send = async action => {
     if (sending || puttingRef.current || !piece?.reachable) return false;
     setSending(true);
@@ -241,7 +244,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     }));
   }, [piece, reachable, mine, project, set, drawOf, capabilities]);
   const difference = useMemo(() => (mine && reachable ? pieceDifference(ownerLooks(project, set), piece.looks) : null), [mine, reachable, project, set, piece?.looks]);
-  const canReset = mine || Boolean(set.playing) || (reachable && editing && !pieceDifference(ownerLooks(project, EMPTY_OWNER_SET), piece.looks).same);
+  // Whether there is anything to put back: worked out only where it is asked.
+  const changed = mine || Boolean(set.playing) || (reachable && (editing || guide === 'original') && !pieceDifference(ownerLooks(project, EMPTY_OWNER_SET), piece.looks).same);
   // Another tab, another picture: what was being looked at ends with it.
   useEffect(() => { setPreview(null); setEditing(false); setPutNote(''); }, [tab]);
   useEffect(() => { screenRef.current?.scrollTo?.(0, 0); }, [tab, itemId, editing]);
@@ -311,6 +315,12 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     // Once per start of the card.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [piece?.bootId, piece?.lastCrashReason]);
+  // The guide on the list sends a dark piece here (#screen=piece&guide=dark): start its path once.
+  useEffect(() => {
+    if (guide !== 'dark' && guide !== 'part') return;
+    setHelp(guide === 'dark' ? 'restart' : 'part');
+    route.replace(ownerHash());
+  }, [guide]);
   const notNow = () => { dismissWeakPower(weak?.mark); setWeak(null); setHelp(''); };
   const closeHelp = useCallback(() => setHelp(''), []);
   const sendHelp = async report => {
@@ -338,12 +348,34 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       setFirstLight('played');
     }
   };
+  // A picture guide lies over the tab it is about; the address says which is open.
+  const walk = GUIDE_WALKS[guide] ? guide : '';
+  const openWalk = id => {
+    const at = ['make', 'playlists'].includes(id) ? id : id === 'add' && tab === 'add' ? 'add' : '';
+    window.location.hash = ownerGuideHash(id, at, at === tab ? itemId : '');
+  };
+  const closeWalk = () => { window.location.hash = ownerHash(tab, itemId); };
+  // Show me: the tab the step happens on, then the pointer on the control itself.
+  const showStep = step => {
+    const list = [itemId, set.playing].map(id => set.playlists.find(item => item.id === id)).find(Boolean) || set.playlists[0];
+    const start = walkStart(walk, step.pointer, {
+      hasList: Boolean(list?.entries.length), listsFull: set.playlists.length >= OWNER_LIMITS.playlists, hasNew: Boolean(difference && !difference.same), editing: editing && tab === '',
+    });
+    const to = start === 'add-pick' ? ['add']
+      : start.startsWith('make-') && start !== 'make-put' ? ['make', tab === 'make' ? itemId : '']
+        : start.startsWith('playlist-') ? ['playlists', start === 'playlist-start' ? '' : list.id] : [];
+    if (start === 'add-open' || start === 'original-edit') setEditing(false);
+    guidePointer.start(start);
+    window.location.hash = ownerHash(...to);
+  };
   const chooseTile = choice => {
     setGuideView('');
     if (choice === 'wifi') { setGuideView('wifi'); return; }
     if (choice === 'updates' && blocked) { setGuideView('computer'); return; }
     if (choice === 'look') { window.location.hash = ownerHash(); guidePointer.start('look'); return; }
-    if (choice === 'make' || choice === 'playlists') { window.location.hash = ownerHash(choice); return; }
+    if (choice === 'dark') { setHelp('restart'); return; }
+    if (choice === 'part') { setHelp('part'); return; }
+    if (GUIDE_WALKS[choice]) { openWalk(choice); return; }
     if (choice === 'updates') { guidePointer.start('check'); window.location.hash = '#screen=card&section=overview'; return; }
     if (choice === 'together') { guidePointer.start('together'); window.location.hash = '#screen=pieces'; }
   };
@@ -553,7 +585,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           }} />
       )}
       {open && tab === '' && editing && (
-        <LooksEdit {...{ project, set, change, drawOf, canReset, busy }} points={shapes.tile} onArrived={arrived} />
+        <LooksEdit {...{ project, set, change, drawOf, busy }} canReset={changed} points={shapes.tile} onArrived={arrived} />
       )}
       {open && tab === 'add' && (
         <LooksAdd {...{ project, set, change, capabilities }} points={shapes.tile} previewing={preview?.patternId || ''} onPreview={setPreview} />
@@ -567,8 +599,13 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           pieceName={artwork.name} onPlay={list => void play(list)} />
       )}
 
-      {open && tab === '' && !editing && !off && (
-        <button type="button" className="guide-quiet piece-is-dark" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>
+      {open && !editing && (
+        <div className="piece-help">
+          {tab === ''
+            ? <button type="button" className="guide-quiet" data-testid="piece-guide" onClick={() => setGuideView('menu')}>Guide</button>
+            : <button type="button" className="guide-quiet" data-testid="piece-show-how" onClick={() => openWalk(tab)}>Show me how</button>}
+          {tab === '' && !off && <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>}
+        </div>
       )}
 
       {reachable && !intro && (!helping || helpStart === 'off' && !help) && (
@@ -607,10 +644,13 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       </div>
       </div>
       )}
-      {guideView && <OwnerGuide view={guideView} pieces={guideChoices} blocked={blocked} cardId={artwork.cardId || ''}
+      {walk && open && owner.ready && (
+        <OwnerGuide view={walk} current={artwork} points={shapes.tile} unchanged={walk === 'original' && !changed} onClose={closeWalk} onShow={showStep} />
+      )}
+      {guideView && <OwnerGuide view={guideView} pieces={guideChoices} blocked={blocked} current={artwork} points={shapes.tile} cardId={artwork.cardId || ''}
         finish={{ label: blocked ? 'Done' : `Find ${artwork.name}`, run: () => void findAfterWifi() }} onClose={() => setGuideView('')} onChoose={chooseTile} />}
       {/* The guide's pointer: on the looks, then on brightness. This browser cannot reach a piece: that page has its one button already. */}
-      <GuidePointer steps={['look', 'brightness']} enabled={reachable && !blocked} />
+      <GuidePointer steps={POINTER_STEPS} enabled={reachable && !blocked} />
     </main>
   );
 }

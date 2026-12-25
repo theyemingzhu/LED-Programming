@@ -88,7 +88,7 @@
 .lww-flow:has(.lw-wiring-candidate) > .lww-flow-heading {
   display: none;
 }
-.lww-flow:has(.lw-wiring-candidate[data-installer-setup]) > [data-testid='card-save-summary'] { display: none; }
+.lww-flow:has(.lw-wiring-candidate[data-installer-setup]) > .lww-save-summary { display: none; }
 @media (max-width: 600px) {
   .lw-wiring-candidate[data-installer-setup] .installer-setup-progress { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lw-wiring-candidate[data-installer-setup] .btn { min-height: 44px; }

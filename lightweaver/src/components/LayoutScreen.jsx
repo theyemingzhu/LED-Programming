@@ -20,6 +20,7 @@ import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
 import { WIRING_TOOL_IDS, setWirePref, useWirePrefs } from './layout/wire/wireToolsStore.js';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
+import { TOUCH_QUERY, useMediaMatch } from '../lib/useMediaMatch.js';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
 import { useSideRail } from './layout/layers/dock/SideRail.jsx';
@@ -34,7 +35,7 @@ import { ShowOffer, ShowTrying } from './layout/show/ShowCards.jsx';
 import { useMakeShow } from './layout/show/useMakeShow.js';
 import './layout/show/show.css';
 import { CompsGrid } from './layout/comps/CompsGrid.jsx';
-import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
+import { useTimelineEngagementState } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
 import { useGroupings } from './layout/hooks/useGroupings.js';
 import { selectedOverlayIn, useSelectedOverlay } from './layout/layers/overlayStore.js';
@@ -79,6 +80,7 @@ import { displayStripName } from '../lib/stripLabels.js';
 import './layout/layout-polish.css';
 import './layout/layout-type.css';
 import './layout/canvas/tools-place.css';
+import './layout/layout-touch.css';
 import { MenuBar } from './layout/menus/MenuBar.jsx';
 import { setLayoutMenusActive } from './layout/menus/appMenus.js';
 import { LW } from './icons/lwIcons.jsx';
@@ -90,6 +92,8 @@ import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } f
 
 // The film window (File, Make a film). It is for the web app: the card's own copy of Studio leaves it out.
 const FilmStudio = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/film/FilmStudio.jsx'));
+// Finds the lights in a film of the piece (File, Map lights with a camera). Web app only, as above.
+const CameraMap = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/camera/CameraMap.jsx'));
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
@@ -109,23 +113,11 @@ const PHONE_QUERY = '(max-width: 600px)';
 // the controls move up into the app header; below it the toolbar row stays.
 const TOOLS_OPEN_KEY = 'lw_layout_tools_open_v1';
 const DESKTOP_QUERY = '(min-width: 901px)';
-const HEADER_ROOM_QUERY = '(min-width: 1240px)';
-function useMediaMatch(queryText) {
-  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(queryText).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia(queryText);
-    const onChange = event => setMatches(event.matches);
-    setMatches(query.matches);
-    if (query.addEventListener) query.addEventListener('change', onChange);
-    else query.addListener(onChange);
-    return () => {
-      if (query.removeEventListener) query.removeEventListener('change', onChange);
-      else query.removeListener(onChange);
-    };
-  }, [queryText]);
-  return matches;
-}
+const TABLET_ROW_OMITS = ['hand', 'zoom'];
+// The Selection tool shows a strip's end handles, so a phone does without Direct Selection.
+const PHONE_ROW_OMITS = ['direct', 'hand', 'zoom'];
+// A tablet on its side has the room too: its menus fold into one button (menus/menu-bar.css).
+const HEADER_ROOM_QUERY = '(min-width: 1240px), (min-width: 1000px) and (pointer: coarse)';
 function usePhoneWidth() {
   const phone = useMediaMatch(PHONE_QUERY);
   return phone;
@@ -181,10 +173,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const state = useLayoutState();
   const phone = usePhoneWidth();
   // While the Timeline is engaged its picture replaces the plain preview (and is what Live sends).
-  const timelineView = useTimelineEngagement();
+  // Only whether it is engaged is read here; the pictures go straight to the canvas.
+  const timelineView = useTimelineEngagementState();
   // Paint live is a tool: its options replace the Control bar's (layout/canvas/PaintLiveBar.jsx).
   const paintLive = usePaintLive();
-  const timelineFrame = timelineView.engaged ? timelineView.frame : null;
   // The URL is the only store of the installer guide: read it live and end the
   // guide by rewriting it through the route store (never a second flag).
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
@@ -192,11 +184,12 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const setupRoute = new URLSearchParams(routeHash.slice(1));
   const installerSetup = setupRoute.get('installer') === '1';
   const { wiring, compiledWiring, updateWiring, setPatchBoard, standaloneController, projectId, projectLifecycle } = useProject();
-  // The address says whether the film window is open, so Back closes it.
+  // The address says whether the film or the camera window is open, so Back closes it.
   const filmOpen = FilmStudio !== null && setupRoute.get('film') === 'open';
-  const showFilm = useCallback(open => {
+  const cameraOpen = CameraMap !== null && setupRoute.get('camera') === 'open';
+  const showWindow = useCallback((name, open) => {
     const next = new URLSearchParams(routeStore.read().slice(1));
-    if (open) next.set('film', 'open'); else next.delete('film');
+    if (open) next.set(name, 'open'); else next.delete(name);
     if (open) routeStore.push(`#${next}`); else routeStore.replace(`#${next}`);
   }, [routeStore]);
   const installedOnCard = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
@@ -217,6 +210,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // the app header (a portal into its slot), and no toolbar row.
   const wide = useMediaMatch(DESKTOP_QUERY);
   const toolStrip = wide && !phone && !installerSetup;
+  // On a phone and on a tablet held upright every tool sits in one row of icons.
+  // Two fingers move and zoom the canvas there, so Hand and Zoom are not in it.
+  const touch = useMediaMatch(TOUCH_QUERY);
+  const compactRow = !wide && (phone || touch);
   // The strip can be closed and opened again from the Window menu ("Tools", dock/WindowMenu.jsx), which
   // reads TOOLS_OPEN_KEY and sends the window event 'lw:tools-strip' with detail { open: true | false }.
   const [toolsOpen, setToolsOpenState] = useState(() => {
@@ -501,7 +498,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     stripEndHandles, endDrag, startStripEndDrag,
     handleSvgMouseDown, handleSvgClick, handleSvgDblClick, handleSvgMouseMove,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
-    isEditingGesture, layoutPatternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+    isEditingGesture, layoutFrameStore, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
     visibleWirePathCanvasSegments, wireRouteJumps, wireCutMarkers,
     // import
     dragOver, fileRef,
@@ -933,7 +930,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     importArtwork: () => fileRef.current?.click(),
     makeShow: installerSetup ? null : makeShow.choose,
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
-    makeFilm: FilmStudio ? () => showFilm(true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
+    mapLights: CameraMap ? () => showWindow('camera', true) : null,
+    makeFilm: FilmStudio ? () => showWindow('film', true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
     canDelete: mode === 'draw', overlaySelected,
@@ -968,7 +966,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     selection: { selStripId, selectedStripIds, selLayer, pathSel, selectedPathDecorations, existingStrip },
     lightPreview: {
       effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6,
-      showLeds, layoutPatternFrame: timelineFrame || layoutPatternFrame,
+      showLeds, frameStore: layoutFrameStore,
       layoutPreviewError: timelineView.engaged ? timelineView.error : layoutPreviewError,
       retryLayoutPreview: timelineView.engaged ? timelineView.retry : retryLayoutPreview,
       stripSamples, stripArrows,
@@ -1045,6 +1043,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       handleDragOver, handleDragLeave, handleDrop,
       startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
       togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
+      onZoomBy: compactRow ? zoomByFactor : null,
       onFitBoard: resetView,
       viewOptions, viewItems,
       onNoteUndo: () => { doUndo(); dismissNote(); },
@@ -1300,6 +1299,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {compact ? ICON_SHAPES : 'Shapes'}
     </button>
   );
+  // The Timeline needs the height more than the inspector does: on a phone opening
+  // one folds the other, and closing it brings the inspector back.
+  const foldedForTimeline = useRef(false);
+  const onTimelineOpen = useCallback(open => {
+    if (!phone) return;
+    if (open) setInspectorCollapsed(collapsed => { foldedForTimeline.current = !collapsed; return true; });
+    else if (foldedForTimeline.current) { foldedForTimeline.current = false; setInspectorCollapsed(false); }
+  }, [phone]);
   const historyGroup = (
     <div className="tb-group" role="group" aria-label="Edit history">
       <button type="button" className="tb-btn icon" onClick={doUndo} disabled={layoutHistLen === 0}
@@ -1433,22 +1440,22 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             {saveGroup}
           </div>
         )}
-        {!toolStrip && <div className="toolbar la-workspace-toolbar" onKeyDown={event => {
+        {!toolStrip && <div className={`toolbar la-workspace-toolbar${compactRow ? ' la-workspace-toolbar--compact' : ''}`} onKeyDown={event => {
           if (event.key !== 'Escape' || !previewToolsOpen) return;
           event.stopPropagation();
           setPreviewToolsOpen(false);
           previewTrigger.current?.focus();
         }}>
           <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
-            {importButton(false)}
-            {addStripButton(false)}
-            {drawButton(false)}
-            {shapesButton(false)}
+            {importButton(compactRow && phone)}
+            {addStripButton(compactRow)}
+            {drawButton(compactRow)}
+            {shapesButton(compactRow)}
           </div>
           <div className="la-view-tools">
-            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide} inRow/>
+            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide} inRow omit={compactRow ? (phone ? PHONE_ROW_OMITS : TABLET_ROW_OMITS) : undefined}/>
             {historyGroup}
-            {zoomGroup}
+            {!compactRow && zoomGroup}
           </div>
           <button type="button" className={`tb-btn la-preview-trigger${previewPlaying || previewToolsOpen ? ' active' : ''}`} ref={previewTrigger}
                   aria-expanded={previewToolsOpen} aria-controls="layout-preview-tools"
@@ -1474,7 +1481,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         <div className="la-bottom" data-testid="layout-bottom">
           <div className="ovm-place" ref={setDrawerSlot}/>
           {layersMode === 'arrange' && <CompsGrid state={state}/>}
-          <TimelineBar state={state}/>
+          <TimelineBar state={state} onOpenChange={onTimelineOpen}/>
         </div>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
@@ -1533,7 +1540,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
-                                                 build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked} onMakeFilm={FilmStudio ? () => showFilm(true) : null}/> } : null}
+                                                 build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked} onMakeFilm={FilmStudio ? () => showWindow('film', true) : null}/> } : null}
                                                  sideCollapse={!phone && !sideRail.on ? { onToggle: () => sideRail.setCollapsed(true) } : null}
                                                  toolsAvailable={toolStrip}
                                                  onMode={chooseLayersMode}
@@ -1543,7 +1550,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           <div className={`la-inspector-main${shapesOpen && !state.starterLayoutActive ? ' is-choosing-shape' : ''}`} hidden={specsOpen || showLayers}>
             <DrawModePanel state={state}
                          installerSetup={installerSetup}
-                         showStarterImport={toolStrip || installerSetup}
+                         showStarterImport={toolStrip || compactRow || installerSetup}
                          legacyInspector={legacyDefault}
                          selectionInPanel={selectionInPanel}
                          addChooserOpen={shapesOpen}
@@ -1632,8 +1639,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       </div>{/* .la */}
       {filmOpen && (
         <Suspense fallback={null}>
-          <FilmStudio state={state} stack={stack} onClose={() => showFilm(false)}
-                      onOpenBuild={layersAvailable ? () => { showFilm(false); openBuild(); } : null}/>
+          <FilmStudio state={state} stack={stack} onClose={() => showWindow('film', false)}
+                      onOpenBuild={layersAvailable ? () => { showWindow('film', false); openBuild(); } : null}/>
+        </Suspense>
+      )}
+      {cameraOpen && (
+        <Suspense fallback={null}>
+          <CameraMap state={state} onClose={() => showWindow('camera', false)} onPlaced={fitAllGlide}/>
         </Suspense>
       )}
     </div>

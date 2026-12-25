@@ -231,9 +231,18 @@ export function shownColours({ patternId, palette, look = null }) {
 // from red, dark before bright. Up to `max` stops, the most-shown bands kept.
 // Falls back to the palette.
 const HUE_BANDS = 12;
+// Each set of samples is sorted into bands once: rows and Timeline steps ask again on every draw.
+const stopsOf = new WeakMap();
 export function shownStops({ patternId, palette, look = null, max = 5 }) {
   const lit = litSamples({ patternId, palette, look });
   if (!lit) return fallbackColours(palette, look);
+  let byCount = stopsOf.get(lit);
+  if (!byCount) { byCount = new Map(); stopsOf.set(lit, byCount); }
+  if (!byCount.has(max)) byCount.set(max, colourBands(lit, max));
+  return [...byCount.get(max)];
+}
+
+function colourBands(lit, max) {
   const bands = new Map();
   for (const c of lit) {
     const top = Math.max(c.r, c.g, c.b);

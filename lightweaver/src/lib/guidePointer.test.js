@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GUIDE_POINTER_KEY, GUIDE_POINTER_STEPS, GUIDE_SEQUENCES, createGuidePointerStore, isGuideStep, stepAfter } from './guidePointer.js';
+import { GUIDE_PATHS, GUIDE_POINTER_KEY, GUIDE_POINTER_STEPS, GUIDE_SEQUENCES, createGuidePointerStore, isGuideStep, stepAfter } from './guidePointer.js';
 
 const fakeStorage = () => {
   const data = new Map();
@@ -20,7 +20,7 @@ test('every step names a control, a few words and the event that counts as using
   for (const [id, step] of Object.entries(GUIDE_POINTER_STEPS)) {
     assert.ok(step.target, id);
     assert.ok(step.text.split(/\s+/).length <= 8, id);
-    assert.ok(['click', 'change'].includes(step.use), id);
+    assert.ok(['click', 'change', 'pointerup'].includes(step.use), id);
     assert.ok(step.next === '' || isGuideStep(step.next), id);
     assert.ok(!/—|–/.test(step.text), id);
   }
@@ -98,4 +98,21 @@ test('the bubble stays inside the viewport sideways and falls back to the top wh
 test('only the part of a control inside the viewport is pointed at', () => {
   assert.deepEqual(visiblePart({ top: -20, left: 10, width: 100, height: 100 }, view), { top: 0, left: 10, width: 100, height: 80 });
   assert.equal(visiblePart({ top: 900, left: 10, width: 100, height: 100 }, view), null);
+});
+
+test('a picture guide counts its steps, and Next moves on without using the control', () => {
+  const store = createGuidePointerStore(() => fakeStorage());
+  for (const steps of Object.values(GUIDE_PATHS)) {
+    steps.forEach((id, index) => {
+      const step = GUIDE_POINTER_STEPS[id];
+      assert.deepEqual([step.at, step.of, step.next], [index + 1, steps.length, steps[index + 1] || '']);
+    });
+  }
+  const kept = fakeStorage();
+  const walking = createGuidePointerStore(() => kept);
+  walking.start('playlist-start');
+  walking.skip();
+  assert.equal(walking.read(), 'playlist-order');
+  store.skip();
+  assert.equal(store.read(), '');
 });

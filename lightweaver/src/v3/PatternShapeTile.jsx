@@ -1,43 +1,50 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { TILE_SHAPE_BOX, renderTileShapeColors, tileShapeDots } from '../lib/patternTileShape.js';
+import { useEffect, useRef, useState } from 'react';
+import { fullMoment, paintTile, queueStill } from '../lib/carvedTile.js';
 
-// A bank tile drawn on the piece's own shape. Still by default (one cached
-// frame); `live` runs a rAF loop for this tile only, used for the hovered or
-// selected tile so the bank never animates 100 tiles at once.
-export default function PatternShapeTile({ patternId, palette, points, geometryHash, live = false, fallback = null }) {
-  const dots = useMemo(
-    () => tileShapeDots({ patternId, palette, points, geometryHash }),
-    [patternId, palette, points, geometryHash],
-  );
-  const dotRefs = useRef([]);
+const FRAME_MS = 33;
+const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+
+// A library tile drawn on the piece's own lines. Still by default; `live` moves
+// this tile only, for the hovered or selected one, so the library never animates
+// a hundred tiles at once.
+export default function PatternShapeTile({ patternId, palette, piece, live = false, fallback = null }) {
+  const ref = useRef(null);
+  const [runs, setRuns] = useState(true);
+  const colors = palette.join();
   useEffect(() => {
-    if (!live || !dots) return undefined;
-    let raf = 0;
-    let start = null;
-    const tick = (now) => {
-      if (start === null) start = now;
-      const colors = renderTileShapeColors({ patternId, palette, points, t: (now - start) / 1000 });
-      if (colors) colors.forEach((color, i) => dotRefs.current[i]?.setAttribute('fill', color));
-      raf = requestAnimationFrame(tick);
+    const canvas = ref.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext('2d');
+    const look = { patternId, palette: colors.split(',') };
+    let frame = 0; let last = 0; let began = 0; let seen = typeof IntersectionObserver === 'undefined'; let giveBack = () => {};
+    const still = () => { if (canvas.width > 1 && !paintTile(ctx, look, piece, fullMoment(look, piece))) setRuns(false); };
+    const move = now => {
+      frame = requestAnimationFrame(move);
+      if (now - last < FRAME_MS || document.hidden || canvas.width <= 1) return;
+      began ||= now;
+      last = now;
+      paintTile(ctx, look, piece, fullMoment(look, piece) + (now - began) / 1000);
     };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      dots.forEach((dot, i) => dotRefs.current[i]?.setAttribute('fill', dot.color));
+    const start = () => {
+      giveBack();
+      giveBack = queueStill(still);
+      if (live && !calm() && !frame) frame = requestAnimationFrame(move);
     };
-  }, [live, dots, patternId, palette, points]);
-  if (!dots) return fallback;
-  return (
-    <svg
-      className="pmcard-shape"
-      data-testid="pattern-tile-shape"
-      viewBox={`0 0 ${TILE_SHAPE_BOX.w} ${TILE_SHAPE_BOX.h}`}
-      preserveAspectRatio="xMidYMid meet"
-      aria-hidden="true"
-    >
-      {dots.map((dot, i) => (
-        <circle key={i} ref={(el) => { dotRefs.current[i] = el; }} cx={dot.x} cy={dot.y} r="1.9" fill={dot.color} />
-      ))}
-    </svg>
-  );
+    const size = new ResizeObserver(([{ contentRect: box }]) => {
+      const density = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(box.width * density);
+      canvas.height = Math.round(box.height * density);
+      if (seen) start();
+    });
+    // With nothing to tell which tiles are on screen, every tile is drawn.
+    const watch = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
+      seen = entry.isIntersecting;
+      if (seen) start();
+      else { giveBack(); cancelAnimationFrame(frame); frame = 0; }
+    }, { rootMargin: '200px' });
+    size.observe(canvas);
+    watch?.observe(canvas);
+    return () => { giveBack(); cancelAnimationFrame(frame); size.disconnect(); watch?.disconnect(); };
+  }, [patternId, colors, piece, live]);
+  return runs ? <canvas ref={ref} className="pmcard-shape" data-testid="pattern-tile-shape" aria-hidden="true" /> : fallback;
 }

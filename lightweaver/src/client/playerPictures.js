@@ -2,7 +2,7 @@
 // first paint: the pattern renderer is not part of the first download.
 import { tileShapeDots } from '../lib/patternTileShape.js';
 
-export { default as ShapeTile } from '../v3/PatternShapeTile.jsx';
+export { default as ShapeTile } from './PlayerShapeTile.jsx';
 export * from './playerShape.js';
 
 // What draws one card look: its first zone's pattern in that pattern's colours,
