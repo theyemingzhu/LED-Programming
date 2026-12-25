@@ -19,8 +19,9 @@ test('hash patternId=fire opens Lab named Fire', async ({ page }) => {
   await expect(nameField(page)).toHaveValue('Fire');
 });
 
-test('unknown hash patternId keeps the empty state without crashing', async ({ page }) => {
+test('unknown hash patternId opens a design to work on without crashing', async ({ page }) => {
   await page.goto('/#screen=pattern-lab&patternId=not-a-pattern', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: 'Begin with a pattern' })).toBeVisible();
-  await expect(nameField(page)).toHaveCount(0);
+  await expect(nameField(page)).toHaveValue(/.+/);
+  await expect(nameField(page)).not.toHaveValue(/not-a-pattern/);
+  await expect(page.getByTestId('pattern-lab-mapped-preview')).toHaveAttribute('data-worker-state', 'frame');
 });

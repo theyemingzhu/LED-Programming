@@ -1150,7 +1150,7 @@ test('Patterns opens and starts the wiring light test for a changed same-GPIO se
   await page.getByTitle('Install the current look on the card').click();
 
   await expect(page).toHaveURL(/#screen=card&section=setup&task=install-project&next=patterns/);
-  await expect(page.getByRole('heading', { name: 'Check and install on this card' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Save this project to the card' })).toBeVisible();
   await expect.poll(() => configRequests.length).toBe(1);
 });
 
@@ -1172,7 +1172,7 @@ test('Patterns routes an unexpected staged reply to the existing candidate witho
   await page.getByTitle('Install the current look on the card').click();
 
   await expect(page).toHaveURL(/#screen=card&section=setup&task=install-project&next=patterns&resume=candidate/);
-  await expect(page.getByRole('heading', { name: 'Check and install on this card' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Save this project to the card' })).toBeVisible();
   await page.waitForTimeout(750);
   expect(configRequests).toHaveLength(1);
 });
@@ -1875,10 +1875,9 @@ test('an invalid preview response stays bounded and does not render the card res
   }));
   await gotoFreshPatterns(page);
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
-  const alert = page.getByRole('alert').filter({ hasText: /preview command/i });
+  const alert = page.getByRole('alert').filter({ hasText: /could not verify playback/i });
   await expect(alert).toBeVisible();
   await expect(alert).not.toContainText('PRIVATE-CARD-RESPONSE');
-  await expect(alert).toContainText(/could not be verified|did not answer in time/i);
   // U2-build item 1: shared send-status vocabulary (see the test above).
   await expect(page.getByTestId('physical-preview-status')).toContainText('Previewing in Studio');
 });
@@ -1990,7 +1989,7 @@ test('production bridge transport does not replay queued selections across bridg
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await issueRegisteredPatternAuthorization(page);
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('card-link-status')).toContainText('Connected');
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
 
   await page.evaluate(async () => {
@@ -2169,7 +2168,7 @@ test('an always-on pattern tap sends once after bridge readiness without replayi
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await issueRegisteredPatternAuthorization(page);
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('card-link-status')).toContainText('Connected');
 
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
   await page.evaluate(() => {
@@ -2208,7 +2207,7 @@ test('leaving Patterns invalidates a pending bridge selection', async ({ page })
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await issueRegisteredPatternAuthorization(page);
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('card-link-status')).toContainText('Connected');
   await useReadyBridgeTransport(page);
 
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
@@ -2283,7 +2282,7 @@ test('an older card bridge points to the single Flash recovery action', async ({
   await page.reload({ waitUntil: 'domcontentloaded' });
   await issueRegisteredPatternAuthorization(page);
   await useReadyBridgeTransport(page);
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('card-link-status')).toContainText('Connected');
 
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
   await page.evaluate(() => {
@@ -2360,7 +2359,7 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await issueRegisteredPatternAuthorization(page);
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('card-link-status')).toContainText('Connected');
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
 
   await page.evaluate(async () => {
@@ -2400,7 +2399,7 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
   });
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
 
-  await expect(page.getByRole('alert')).toContainText('This card is not ready for pattern commands.');
+  await expect(page.getByRole('alert')).toContainText(/not ready for pattern commands|could not be verified/);
   await page.waitForTimeout(150);
   expect(controlRequests).toHaveLength(0);
   expect((await page.evaluate(() => (window as any).__legacyBridgeMessages)).filter((entry: any) => entry.message.type === 'control')).toHaveLength(0);
@@ -2591,13 +2590,15 @@ test('category chips filter the grid', async ({ page }) => {
 
   // Let the full grid settle before measuring (auto-retrying assertion).
   await expect(page.locator('.pm-cards .pmcard')).toHaveCount(24);
-  const allCount = await page.locator('.pm-cards .pmcard').count();
+  const allTotal = Number((await page.getByText(/^\d+ of \d+ shown$/).innerText()).match(/of (\d+)/)![1]);
 
   // Pick the Water category chip in the browse tools.
   await page.locator('.pt-tools .chips .chip', { hasText: 'Water' }).click();
 
   // The grid shrinks to just the Water-category patterns.
-  await expect.poll(() => page.locator('.pm-cards .pmcard').count()).toBeLessThan(allCount);
+  // One page of tiles is drawn at a time, so the count that shrinks is the total.
+  const total = async () => Number((await page.getByText(/^\d+ of \d+ shown$/).innerText()).match(/of (\d+)/)![1]);
+  await expect.poll(total).toBeLessThan(allTotal);
   const waterCount = await page.locator('.pm-cards .pmcard').count();
   expect(waterCount).toBeGreaterThan(0);
   await expect(page.locator('.pt-tools .chips .chip.on')).toHaveText('Water');

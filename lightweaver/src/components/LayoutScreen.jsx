@@ -183,7 +183,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
   const setupRoute = new URLSearchParams(routeHash.slice(1));
   const installerSetup = setupRoute.get('installer') === '1';
-  const { wiring, compiledWiring, updateWiring, standaloneController, projectId, projectLifecycle } = useProject();
+  const { wiring, compiledWiring, updateWiring, setPatchBoard, standaloneController, projectId, projectLifecycle } = useProject();
   // The address says whether the film or the camera window is open, so Back closes it.
   const filmOpen = FilmStudio !== null && setupRoute.get('film') === 'open';
   const cameraOpen = CameraMap !== null && setupRoute.get('camera') === 'open';
@@ -1603,6 +1603,18 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               <strong>Specs</strong>
             </header>
             <div className="la-specs-body">
+              {/* Card Home's "Finish Layout" lands here. An older project waits
+                  for this one confirmation, so it is asked where the owner
+                  arrives, not only on the Wiring tab behind this panel. */}
+              {state.patchBoard?.dataWireCountNeedsReview && (
+                <div className="lw-legacy-confirm" role="alert" data-testid="specs-legacy-confirm">
+                  <span>Check that these pins match your card.</span>
+                  <button type="button" className="btn"
+                          onClick={() => setPatchBoard(current => ({ ...current, dataWireCountNeedsReview: false }))}>
+                    Looks right
+                  </button>
+                </div>
+              )}
               <SelectedStripSpecs
                 sectionFamilies={state.sectionFamilies}
                 strip={selectedSpecsStrip}

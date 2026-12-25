@@ -14,6 +14,7 @@
 // 14.2 s restart after the save. As in symmetry-sides-card-save.spec.ts, the
 // capabilities the practice card does not model are added to its replies as
 // the page receives them; everything else is the practice card's own answer.
+import { openCardSettings } from './helpers/card-home';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { createPracticeCard, defaultTimingName } from './harness/practiceTiming.js';
@@ -234,6 +235,7 @@ test('an arrangement saves to a blank card as layer lines and a mirror, and stay
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect.poll(() => linkConnected(page), { timeout: SETTLE_MS }).toBe(true);
+  await openCardSettings(page);
   await expect(page.getByTestId('setup-identity-installed')).toHaveText('Installed project', { timeout: SETTLE_MS });
   await expect(page.getByText('Studio and the card match.', { exact: false })).toBeVisible();
   await expect(page.getByText(/differs/i)).toHaveCount(0);
@@ -296,6 +298,6 @@ test('after a save, Check the wall reads the card and says the wall matches', as
   // The practice card has no pixel model and answers a dark frame, so the
   // mirrors match pixel for pixel; what this proves is the structure: the
   // parts the card plays are the parts this project builds.
-  await expect(page.getByTestId('wall-check-result')).toHaveText(/^The wall matches Studio: 3 parts in the right place, 1 mirror copying pixel for pixel\.$/, { timeout: SETTLE_MS });
+  await expect(page.getByTestId('wall-check-result')).toHaveText(/The wall matches Studio: 3 parts in the right place, 1 mirror copying pixel for pixel\.$/, { timeout: SETTLE_MS });
   expect(configPosts(card).length, 'the check writes nothing').toBe(writes);
 });

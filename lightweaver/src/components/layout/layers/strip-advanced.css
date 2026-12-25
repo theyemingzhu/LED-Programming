@@ -6,7 +6,8 @@
 .sadv-label { color: var(--text-mid); font-size: var(--text-caption); white-space: nowrap; }
 .sadv-row .lopt-input { height: var(--space-6); }
 .sadv-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.sadv-num { width: 62px; flex: none; }
+/* Two classes, so it beats .lopt-input's full width whichever file loads last. */
+.sadv-controls .sadv-num { width: 62px; flex: none; }
 .sadv-unit { color: var(--text-lo); font-size: var(--text-caption); }
 .sadv-icon { width: var(--space-6); height: var(--space-6); }
 .sadv-icon.is-danger:hover:not(:disabled) { color: color-mix(in oklch, var(--danger) 75%, var(--text-hi)); }

@@ -505,8 +505,8 @@
 .lw-assembly-output li strong,.lw-assembly-output li span,.lw-assembly-output li small { display: block; }
 
 @media print {
-  body * { visibility: hidden !important; }
-  .lw-assembly-map,.lw-assembly-map * { visibility: visible !important; }
+  body[data-assembly-map] * { visibility: hidden !important; }
+  body[data-assembly-map] .lw-assembly-map, body[data-assembly-map] .lw-assembly-map * { visibility: visible !important; }
   .lw-assembly-map { position: absolute; inset: 0; width: 100%; margin: 0; padding: 0; border: 0; color: #111; background: #fff; }
   .lw-assembly-actions { display: none !important; }
   .lw-assembly-output { break-after: page; page-break-after: always; }

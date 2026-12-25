@@ -22,9 +22,11 @@ async function openWiring(page: any) {
 test('a fixed switch on top goes between Wiring and Arrange, Wiring first, and no comp is open on Wiring', async ({ page }) => {
   await openWiring(page);
   const modes = page.getByTestId('layers-modes').locator('[role="tab"]');
-  await expect(modes).toHaveCount(2);
+  // Wiring, Arrange, and Build (the wood layers) last.
+  await expect(modes).toHaveCount(3);
   await expect(modes.first()).toHaveAttribute('data-testid', 'mode-wiring');
-  await expect(modes.last()).toHaveAttribute('data-testid', 'mode-arrange-tab');
+  await expect(modes.nth(1)).toHaveAttribute('data-testid', 'mode-arrange-tab');
+  await expect(modes.last()).toHaveAttribute('data-testid', 'mode-build');
   await expect(page.locator('.la-side-switch')).toHaveCount(0);
   await expect(page.locator('[data-testid^="grouping-"][aria-selected="true"]')).toHaveCount(0);
   await expect(page.getByTestId('wiring-titlebar')).toHaveCount(0);

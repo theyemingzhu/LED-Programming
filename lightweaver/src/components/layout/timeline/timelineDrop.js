@@ -189,9 +189,10 @@ export function useTimelineDrops(p) {
       if (id) reveal(id);
     };
     const revealEvent = event => {
-      const { momentId, groupingId, swatchId } = event.detail || {};
+      const { momentId, groupingId, columnId, swatchId } = event.detail || {};
       const list = live.current.moments;
       const found = (momentId && list.find(item => item.id === momentId))
+        || (groupingId && columnId && list.find(item => item.type === 'comp' && item.groupingId === groupingId && item.columnId === columnId))
         || (groupingId && list.find(item => (item.type === 'comp' ? item.groupingId : item.entry?.groupingId) === groupingId))
         || (swatchId && list.find(item => momentsUsingSwatch([item], swatchId).length));
       reveal(found ? found.id : null);
