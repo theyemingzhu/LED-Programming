@@ -9,10 +9,10 @@
   aspect-ratio: 7 / 5;
   overflow: hidden;
   border-radius: var(--r-md);
-  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--warn) 42%, black), color-mix(in srgb, var(--warn) 20%, black) 60%, color-mix(in srgb, var(--warn) 11%, black));
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--lamp) 42%, black), color-mix(in srgb, var(--lamp) 20%, black) 60%, color-mix(in srgb, var(--lamp) 11%, black));
 }
-.piece-picture .project-preview { width: 100%; block-size: 100%; border: 0; background: none; filter: drop-shadow(0 0 1.5px var(--warn)) drop-shadow(0 0 7px var(--warn)); }
-.piece-picture .project-preview g { fill: color-mix(in oklch, var(--warn) 55%, white); }
+.piece-picture .project-preview { width: 100%; block-size: 100%; border: 0; background: none; filter: drop-shadow(0 0 1.5px var(--lamp)) drop-shadow(0 0 7px var(--lamp)); }
+.piece-picture .project-preview g { fill: color-mix(in oklch, var(--lamp) 55%, white); }
 .piece-picture.is-large { aspect-ratio: 1; border-radius: var(--r-lg); }
 
 /* The list's own rules are in ../projects/dark-reports.css; these are only for cards. */

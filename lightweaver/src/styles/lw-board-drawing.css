@@ -92,3 +92,9 @@
 .lw-board-map-with-art > .lw-board-connector li:has(.lw-board-contact[aria-pressed=true])::after {
   background: var(--control-selected-edge);
 }
+
+/* A phone's board is too narrow for the chip name across; print it down the
+   board, as real chips do, instead of breaking it into pieces. */
+@media (max-width: 640px) {
+  .lw-board-art-mark { writing-mode: vertical-rl; white-space: nowrap; overflow-wrap: normal; }
+}

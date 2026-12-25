@@ -79,6 +79,7 @@ import PatternLabJourney from './PatternLabJourney.jsx';
 import PatternLabPreview from './PatternLabPreview.jsx';
 import ColorJourneyComposer from './ColorJourneyComposer.jsx';
 import SceneExpressionEditor from '../scene-expression/SceneExpressionEditor.jsx';
+import { viewBoxAroundLights } from '../lib/layoutGeometry.js';
 import './pattern-lab.css';
 import './pattern-lab-workbench.css';
 
@@ -926,7 +927,9 @@ export default function PatternLabScreen({
   // the preview renders it through exactly the same path as the piece — one
   // renderer, one frame, two arrangements.
   const shownGeometry = useMemo(
-    () => (previewView === 'strip' ? flattenToStripView(geometry) : geometry),
+    () => (previewView === 'strip'
+      ? flattenToStripView(geometry)
+      : { ...geometry, viewBox: viewBoxAroundLights(geometry.viewBox, geometry.strips) }),
     [previewView, geometry],
   );
 

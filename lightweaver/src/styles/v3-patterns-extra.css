@@ -35,6 +35,7 @@
   color: var(--text-faint); font-weight: 600;
   display: flex; align-items: center; gap: var(--space-2);
 }
+@media (pointer: coarse) { .pmx-advanced > summary { min-height: var(--control-h-touch); } }
 .pmx-advanced > summary::-webkit-details-marker { display: none; }
 .pmx-advanced > summary::before { content: "+"; font-family: var(--font-mono); color: var(--accent); }
 .pmx-advanced[open] > summary::before { content: "\2212"; }

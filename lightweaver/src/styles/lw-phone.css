@@ -249,9 +249,9 @@
 
   /* Panels: Card workspace, install and update */
   :is(.app > .screen, .room-pane > .screen) .card-workspace-body { padding: var(--space-2) var(--space-2) var(--space-6); }
-  :is(.app > .screen, .room-pane > .screen) .card,
+  :is(.app > .screen, .room-pane > .screen) .card:not(.set-card),
   :is(.app > .screen, .room-pane > .screen) .install-action-card { padding: var(--space-2) var(--space-3); }
-  :is(.app > .screen, .room-pane > .screen) .lw-mod { padding: var(--space-3); }
+  :is(.app > .screen, .room-pane > .screen) .lw-mod { --lw-mod-pad: var(--space-3); padding: var(--lw-mod-pad); }
   :is(.app > .screen, .room-pane > .screen) .lw-mod-head { padding: var(--space-2) var(--space-3); }
   :is(.app > .screen, .room-pane > .screen) .lw-fact { padding: var(--space-2) var(--space-3); }
   :is(.app > .screen, .room-pane > .screen) details > summary { padding-inline: var(--space-3); }
@@ -284,7 +284,7 @@
   .strip-discovery .strip-discovery-counts input::placeholder { font-size: var(--text-body); }
   .strip-discovery .strip-discovery-grid .strip-discovery-port { min-height: var(--lw-tap); height: auto; padding: var(--space-2); }
   :is(.app > .screen, .room-pane > .screen) .set .set-stat b { font-size: var(--text-section); }
-  :is(.app > .screen, .room-pane > .screen) .lw-setup-identity-door { min-height: 0; gap: 2px; }
+  :is(.app > .screen, .room-pane > .screen) .lw-setup-identity-door:not(.lw-setup-chip) { min-height: 0; gap: 2px; }
 
   /* Card setup sheet */
   .card-setup-overlay h2 { font-size: 16px; }
@@ -301,7 +301,11 @@
     text-overflow: ellipsis;
   }
   :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod-status .lw-mod-head { padding-block: var(--space-1); }
-  :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod { padding: var(--space-2); }
+  :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod { --lw-mod-pad: var(--space-2); }
+  /* The title bar reaches the panel's edges, as it does on a laptop. */
+  :is(.app > .screen, .room-pane > .screen) .lw-mod > .lw-mod-head { margin: calc(-1 * var(--lw-mod-pad)) calc(-1 * var(--lw-mod-pad)) 0; }
+  :is(.app > .screen, .room-pane > .screen) .customer-piece-card .lw-status-body { padding: var(--space-3) var(--space-1) var(--space-1); }
+  :is(.app > .screen, .room-pane > .screen) .lw-setup-journey + .card-overview { margin-top: var(--space-2); }
 }
 
 /* ── One top row (Impeccable pass 2026-12-16) ────────────────

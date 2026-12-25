@@ -261,7 +261,7 @@ export function HomeScreen({
         ? 'No files remembered yet. Save a copy to computer or open a file, and it shows here.'
         : 'No files are remembered in this browser.';
     }
-    if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : 'No projects saved in this browser yet.';
+    if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : 'No projects saved in this browser yet. Start a new project or open a file.';
     if (signedIn && !library.librarySettled && !library.session.projectListUnavailable
       && !library.projects.length && (page === 'online' || page === 'archived')) {
       return <span role="status">Loading online projects…</span>;
@@ -295,8 +295,8 @@ export function HomeScreen({
   );
 
   // Keep the controls when a filter hides the last result or a library is still loading.
-  const emptyGuestLibrary = !items.length && !narrowed && !query && !signedIn && sessionSettled;
-  const toolbar = emptyGuestLibrary ? null : (
+  const nothingToSearch = !shown.length && !narrowed && (signedIn ? library.librarySettled : sessionSettled);
+  const toolbar = nothingToSearch ? null : (
     <div className="home-toolbar" role="search">
       <label className="home-search">
         <span className="sr-only">Search projects</span>

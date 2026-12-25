@@ -184,7 +184,6 @@
   color: var(--text-mid);
   box-shadow: none;
 }
-.card-workspace-screen .btn:disabled { opacity: 0.45; box-shadow: none; }
 
 /* The Settings panel already carries this language and defines its own
    tokens; it must not inherit the page's button sizing on top of its own. */
@@ -503,7 +502,8 @@
 
 /* A customer's card page has no tabs beside the name, so the name is a plain title. */
 .card-workspace-screen .card-workspace-body.lw-setup-body > .card-workspace-header.is-customer { display: flex; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; padding: 0; border: 0; background: none; width: min(640px, 100%); margin-inline: auto; justify-self: center; }
-.card-workspace-screen .card-workspace-header.is-customer h1 { margin: 0; max-width: 100%; padding: 0; background: none; border: 0; font-size: var(--text-page-title); font-weight: 600; }
+.card-workspace-screen .card-workspace-header.is-customer .lw-back { margin-left: calc(-1 * var(--space-1)); }
+.card-workspace-screen .card-workspace-header.is-customer h1 { flex: 0 0 100%; margin: 0; padding: 0; background: none; border: 0; font-size: var(--text-page-title); font-weight: 600; }
 .card-workspace-screen .card-workspace-body.lw-setup-body > .customer-piece-card { width: min(640px, 100%); }
 .card-workspace-screen .customer-piece-card .lw-status-body { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-4); }
 .card-workspace-screen .customer-piece-card .lw-status-body p { margin: 0; color: var(--text-mid); line-height: 1.5; }
@@ -792,8 +792,8 @@
 .lw-card-check .btn-ghost { background: transparent; border-color: transparent; color: var(--text-mid, inherit); text-decoration: underline; }
 .lw-card-link .btn-ghost { background: transparent; border-color: transparent; color: var(--text-mid, inherit); text-decoration: underline; }
 
-.sb-card-project { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 var(--space-2); cursor: pointer; opacity: 0.8; }
-.sb-card-project em { margin-left: var(--space-2); font-style: normal; font-size: 0.85em; opacity: 0.7; }
+.sb-card-project { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 var(--space-2); cursor: pointer; }
+.sb-card-project em { margin-left: var(--space-2); font-style: normal; font-size: 0.85em; }
 
 /* ── Card Home, compact (package A): header row, one Status module ───────
    Declared last so it wins over the earlier four-cell identity strip and the
@@ -915,7 +915,7 @@
 
 /* status module */
 .card-workspace-screen .lw-mod-status .lw-mod-head { padding: var(--space-2) var(--space-4); }
-.card-workspace-screen .lw-mod-status .lw-status-body { display: block; }
+.card-workspace-screen .lw-mod-status:not(.customer-piece-card) .lw-status-body { display: block; }
 .card-workspace-screen .lw-status-grid {
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
