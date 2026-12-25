@@ -1,6 +1,6 @@
 /* Project choices first, then setup and card controls in one scroll area. */
 .card-page-tabs { display: none; }
-.app:has(.card-playback) .status-bar :is([data-testid="footer-firmware-status"], .sb-freshness) { display: none; }
+.app:has(.card-playback) .status-bar :is(.sb-card-firmware, .sb-freshness) { display: none; }
 .card-workspace-screen .card-workspace-body.is-page > :is(.card-workspace-header, .card-settings)[hidden] { display: none; }
 .card-workspace-screen .card-workspace-body.is-page > .card-playback {
   display: grid; place-items: center; min-block-size: 100%; width: 100%; max-width: none;

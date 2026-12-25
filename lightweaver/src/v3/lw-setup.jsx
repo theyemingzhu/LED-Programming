@@ -1486,7 +1486,7 @@ export function SetupScreen({
             <i className="lw-chip-dot" aria-hidden="true" /><span className="lw-sr">Connection </span>Card found
           </span>
         ) : (
-          <button type="button" className="lw-setup-chip lw-setup-identity-door" data-testid="setup-identity-connection" onClick={() => onOpenConnectionCenter?.()}>
+          <button type="button" className={`lw-setup-chip lw-setup-identity-door${exactTransport ? ' is-live' : ''}`} data-testid="setup-identity-connection" onClick={() => onOpenConnectionCenter?.()}>
             <i className={`lw-chip-dot${exactTransport ? ' is-live' : ''}`} aria-hidden="true" />
             <span className="lw-sr">Connection </span><strong>{identityStatus}</strong>
           </button>
