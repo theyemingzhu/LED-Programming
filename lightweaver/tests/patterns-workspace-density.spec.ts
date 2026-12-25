@@ -71,8 +71,18 @@ test('piece paints spatial paths and explicit strip mode paints a solid ribbon',
   const renderedCornerAlpha = () => canvas.evaluate((node: HTMLCanvasElement) =>
     node.getContext('2d')!.getImageData(0, 0, 1, 1).data[3],
   );
-  // The existing spatial renderer uses a translucent base; the ribbon fills
-  // every column from top to bottom. Read pixels, not just the mode label.
+  const brightestOnTopRow = () => canvas.evaluate((node: HTMLCanvasElement) => {
+    const { data } = node.getContext('2d')!.getImageData(0, 0, node.width, 1);
+    let most = 0;
+    for (let i = 0; i < data.length; i += 4) most = Math.max(most, data[i] + data[i + 1] + data[i + 2]);
+    return most;
+  });
+  // The carved piece stands on a dark wall; the single lights use a translucent
+  // base; the ribbon fills every column from top to bottom. Read pixels, not just
+  // the mode label.
+  await expect.poll(renderedCornerAlpha).toBe(255);
+  expect(await brightestOnTopRow()).toBeLessThan(90);
+  await page.getByTestId('pattern-stage-lights').click();
   await expect.poll(renderedCornerAlpha).toBeGreaterThan(0);
   await expect.poll(renderedCornerAlpha, { timeout: 2500 }).toBeLessThan(64);
   await page.getByTestId('section-target-patch-strip-2').click();
@@ -83,6 +93,7 @@ test('piece paints spatial paths and explicit strip mode paints a solid ribbon',
   await page.getByLabel('Preview target').selectOption('patch-strip-2');
   await expect(preview).toHaveAttribute('data-preview-patterns', 'ocean');
   await expect.poll(renderedCornerAlpha).toBe(255);
+  await expect.poll(brightestOnTopRow).toBeGreaterThan(150);
 });
 
 test('four and twelve sections leave a usable pattern bank on desktop and fit a phone', async ({ browser }, testInfo) => {
