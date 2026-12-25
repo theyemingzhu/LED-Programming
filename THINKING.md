@@ -1282,3 +1282,21 @@ matching Cloudflare's own window. Guide: `docs/recovery.md`.
 **Open:** the backup is still a button press; nothing makes one by itself. Not
 tried on the live library or a real card. The art site's registry was not part
 of this drill.
+
+## 2026-12-25 - Brainwaves choose the colour, the breath moves the light
+
+**Topic:** Adrian wants a Muse headset to change a piece's colours, joined with guided breathing.
+"Listens to" could already feed brainwaves into the sound reactions, but the change was subtle.
+
+**Decision:** Brightness belongs to the breath alone and colour to the state of mind alone. That is
+what makes a large, clear colour change safe. It also gives a full session with no headset.
+Contract: `docs/breathe.md`.
+
+**Rejected, with reasons:**
+- **Turning up the brain input of the sound reactions.** They move brightness, so stronger means
+  closer to flicker.
+- **Fixed thresholds for calm or focus.** Heads and headbands differ. The first 12 seconds of each
+  session are the measure.
+- **Making the headset required.** Adrian has none, and most owners never will.
+
+**Open:** never run on a real headset, card or strip.

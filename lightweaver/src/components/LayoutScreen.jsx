@@ -94,6 +94,8 @@ import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } f
 const FilmStudio = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/film/FilmStudio.jsx'));
 // Finds the lights in a film of the piece (File, Map lights with a camera). Web app only, as above.
 const CameraMap = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/camera/CameraMap.jsx'));
+// Guides a breath, with a Muse headband's colours if there is one (File, Breathe with the piece). Web app only, as above.
+const BreatheWindow = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./breathe/BreatheWindow.jsx'));
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
@@ -187,6 +189,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // The address says whether the film or the camera window is open, so Back closes it.
   const filmOpen = FilmStudio !== null && setupRoute.get('film') === 'open';
   const cameraOpen = CameraMap !== null && setupRoute.get('camera') === 'open';
+  const breatheOpen = BreatheWindow !== null && setupRoute.get('breathe') === 'open';
   const showWindow = useCallback((name, open) => {
     const next = new URLSearchParams(routeStore.read().slice(1));
     if (open) next.set(name, 'open'); else next.delete(name);
@@ -931,6 +934,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     makeShow: installerSetup ? null : makeShow.choose,
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
     mapLights: CameraMap ? () => showWindow('camera', true) : null,
+    breathe: BreatheWindow ? () => showWindow('breathe', true) : null,
     makeFilm: FilmStudio ? () => showWindow('film', true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
@@ -1629,6 +1633,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         <Suspense fallback={null}>
           <FilmStudio state={state} stack={stack} onClose={() => showWindow('film', false)}
                       onOpenBuild={layersAvailable ? () => { showWindow('film', false); openBuild(); } : null}/>
+        </Suspense>
+      )}
+      {breatheOpen && (
+        <Suspense fallback={null}>
+          <BreatheWindow strips={strips} onClose={() => showWindow('breathe', false)}/>
         </Suspense>
       )}
       {cameraOpen && (
