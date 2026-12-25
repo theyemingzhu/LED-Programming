@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { getFirstInstallState, setFirstInstallState, subscribeFirstInstallState } from '../../lib/firstInstallState.js';
 import { useProject } from '../../state/ProjectContext.jsx';
+import { useArtworkSend } from '../../state/useArtworkSend.js';
 import { StackSectionLinks } from '../patterns/StackSectionLink.jsx';
 import { pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope } from '../../lib/cardPushClient.js';
 import { connectedCardCapabilities, connectedCardConfigLimitBytes } from '../../lib/cardCapabilityEvidence.js';
@@ -34,6 +35,7 @@ export function BlankCardFirstInstall({ host, transport, board, controller, clas
     projectId, projectName, strips, wiring, compiledWiring,
     projectLifecycle, markProjectInstalled,
   } = useProject();
+  const recordArtworkVersion = useArtworkSend();
   // Shared, so a panel rebuilt while the card restarts keeps it (firstInstallState.js).
   const state = useSyncExternalStore(subscribeFirstInstallState, getFirstInstallState, getFirstInstallState);
   const setState = ({ status, message }) => setFirstInstallState({ status, message });
@@ -126,6 +128,9 @@ export function BlankCardFirstInstall({ host, transport, board, controller, clas
             projectRevision: prepared.config.projectRevision,
             projectFingerprint: prepared.config.projectFingerprint,
           });
+          // The piece this card belongs to now holds this version. Without this
+          // a new card that replaced a lost one read as holding nothing.
+          recordArtworkVersion({ cardId: verification.cardId });
         } finally {
           noteCardRestartSettled();
         }

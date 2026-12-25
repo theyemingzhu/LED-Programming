@@ -703,6 +703,9 @@ test('D1 promotion preserves official identity and permanent delete cleans draft
   assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM projects').first('count'), 0);
   assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM project_revisions').first('count'), 0);
   assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM project_assignments').first('count'), 0);
+  // The documents wait in Recently deleted, and erasing takes every one.
+  assert.equal((await bucket.list({ prefix: 'deleted-projects/' })).objects.length, 1);
+  await store.recovery.eraseDeletedNow({ id: official.id, identity: owner });
   assert.equal((await bucket.list()).objects.length, 0);
 });
 
@@ -937,7 +940,7 @@ test('D1/R2 store implements assets, duplicate, restore, backup/import, deletion
   assert.equal((await bucket.list()).objects.every(object => !object.key.includes('http')), true);
 });
 
-test('permanent delete removes every project and revision row plus every immutable R2 body', async t => {
+test('delete removes every row at once, and erasing removes every immutable R2 body', async t => {
   const { mf, db, bucket } = await localBindings();
   t.after(() => mf.dispose());
   const store = createD1R2LibraryStore({ PROJECTS_DB: db, PROJECT_BLOBS: bucket });
@@ -976,22 +979,25 @@ test('permanent delete removes every project and revision row plus every immutab
       .bind(created.id).first('count'),
     0,
   );
-  assert.equal((await bucket.list({ prefix: `projects/${created.id}/` })).objects.length, 0);
+  assert.equal((await bucket.list({ prefix: `projects/${created.id}/` })).objects.length, 3);
+  await store.recovery.eraseDeletedNow({ id: created.id, identity: actor });
+  assert.equal((await bucket.list()).objects.length, 0);
   assert.ok(await db.prepare(
     'SELECT idempotency_key FROM library_mutations WHERE idempotency_key = ?',
   ).bind('delete-final').first());
 });
 
-test('an R2 deletion failure returns a safe router failure and preserves project metadata', async t => {
+test('a delete that cannot keep its way back returns a safe router failure and preserves project metadata', async t => {
   const { mf, db, bucket } = await localBindings();
   t.after(() => mf.dispose());
   const failingBucket = {
     get: (...args) => bucket.get(...args),
     head: (...args) => bucket.head(...args),
     list: (...args) => bucket.list(...args),
-    put: (...args) => bucket.put(...args),
-    async delete() {
-      throw new Error('private storage failure with secret details');
+    delete: (...args) => bucket.delete(...args),
+    async put(key, ...args) {
+      if (key.startsWith('deleted-projects/')) throw new Error('private storage failure with secret details');
+      return bucket.put(key, ...args);
     },
   };
   const store = createD1R2LibraryStore({ PROJECTS_DB: db, PROJECT_BLOBS: failingBucket });
@@ -1043,15 +1049,19 @@ test('an R2 deletion failure returns a safe router failure and preserves project
   assert.equal(await db.prepare('SELECT id FROM projects WHERE id = ?').bind(created.id).first(), null);
 });
 
-test('a competing same-base delete that loses the tombstone CAS performs zero R2 deletes', async t => {
+test('a competing same-base delete that loses the tombstone CAS never touches R2', async t => {
   const { mf, db, bucket } = await localBindings();
   t.after(() => mf.dispose());
   let deleteCalls = 0;
+  let notes = 0;
   const trackingBucket = {
     get: (...args) => bucket.get(...args),
     head: (...args) => bucket.head(...args),
     list: (...args) => bucket.list(...args),
-    put: (...args) => bucket.put(...args),
+    async put(key, ...args) {
+      if (key.startsWith('deleted-projects/')) notes += 1;
+      return bucket.put(key, ...args);
+    },
     async delete(...args) {
       deleteCalls += 1;
       return bucket.delete(...args);
@@ -1076,7 +1086,8 @@ test('a competing same-base delete that loses the tombstone CAS performs zero R2
   ]);
   assert.deepEqual(settled.map(result => result.status).sort(), ['fulfilled', 'rejected']);
   assert.equal(settled.find(result => result.status === 'rejected').reason.code, 'revision_conflict');
-  assert.equal(deleteCalls, 1);
+  assert.equal(deleteCalls, 0);
+  assert.equal(notes, 1);
 });
 
 test('failed D1 finalization leaves an unserved tombstone that the same delete can safely finish', async t => {
@@ -1106,7 +1117,7 @@ test('failed D1 finalization leaves an unserved tombstone that the same delete c
     actor,
     idempotencyKey: 'finalize-delete',
   }), /injected final D1 failure/);
-  assert.equal((await bucket.list({ prefix: `projects/${created.id}/` })).objects.length, 0);
+  assert.equal((await bucket.list({ prefix: `projects/${created.id}/` })).objects.length, 1);
   const tombstone = await db.prepare(
     'SELECT deleted_at, deletion_idempotency_key FROM projects WHERE id = ?',
   ).bind(created.id).first();
