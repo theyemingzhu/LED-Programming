@@ -39,10 +39,13 @@ import { nowLineFromStatus } from '../../client/playingModel.js';
 import { EMPTY_OWNER_SET, OWNER_LIMITS, adoptCardPlaylist, changesLooks, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
 import { drawLook, drawPattern, glowShapes } from '../../lib/ownerDraw.js';
 import { ClientLoadError } from '../../client/clientProjectLoad.js';
+import { dayStatusWords, timeWords } from '../../lib/dayLight.js';
+import { canFollowDay, keepTime } from '../../lib/pieceDay.js';
 import { heldPlaylist, pieceSentence, playPlaylist, putLooks } from '../../lib/ownerPiece.js';
 import { createStudioRouteStore, ownerGuideFromHash, ownerGuideHash, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
 import GlowTile from './GlowTile.jsx';
 import { LooksAdd, LooksEdit, LooksGrid, LooksHead } from './OwnerLooks.jsx';
+import OwnerDay from './OwnerDay.jsx';
 import OwnerMake from './OwnerMake.jsx';
 import OwnerPlaylists from './OwnerPlaylists.jsx';
 import { Back, Gear } from './ownerParts.jsx';
@@ -54,6 +57,8 @@ const route = createStudioRouteStore(window);
 // The pointer steps this screen can show.
 const POINTER_STEPS = ['look', 'brightness', ...Object.values(GUIDE_PATHS).flat()];
 const TABS = [['', 'Looks'], ['make', 'Make'], ['playlists', 'Playlists']];
+// Only on a card that can follow the day (docs/day-light.md).
+const DAY_TAB = ['day', 'Day'];
 const STEP_WORDS = {
   checking: 'Checking your piece', writing: 'Sending your looks', restarting: 'Your piece is restarting. About 15 seconds.',
   verifying: 'Making sure it worked', playing: 'Sending your playlist',
@@ -122,6 +127,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const [preview, setPreview] = useState(null);
   const [making, setMaking] = useState(null);
   const [trying, setTrying] = useState(false);
+  // The hour being looked at on the Day tab.
+  const [hour, setHour] = useState(null);
   const [putting, setPutting] = useState('');
   const [putNote, setPutNote] = useState('');
   const puttingRef = useRef(false);
@@ -187,6 +194,16 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   }, [artwork?.id, find]);
 
   const reachable = Boolean(piece?.reachable);
+  // A piece that follows the day is handed the time when someone opens it: a power cut loses it.
+  const takeDay = useCallback(day => setPiece(current => (current ? { ...current, day } : current)), []);
+  const dayHour = piece?.day ? `${piece.bootId}/${piece.day.known}/${piece.day.offset}` : '';
+  const pieceRef = useRef(piece);
+  pieceRef.current = piece;
+  useEffect(() => {
+    if (!reachable || !dayHour) return;
+    keepTime({ piece: pieceRef.current }).then(report => { if (report && live.current) takeDay(report); });
+  }, [reachable, dayHour, takeDay]);
+  const followsDay = reachable && canFollowDay(piece.capabilities);
   useEffect(() => { if (blocked) guidePointer.end(POINTER_STEPS); }, [blocked]);
   const send = async action => {
     if (sending || puttingRef.current || !piece?.reachable) return false;
@@ -251,7 +268,9 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   useEffect(() => { screenRef.current?.scrollTo?.(0, 0); }, [tab, itemId, editing]);
   const selected = tiles.find(tile => tile.selected) || null;
   const off = reachable && piece.blackout === true;
-  const status = remoteStatusLine({ finding, piece, sentence });
+  const dayWords = !reachable || off || sentence ? '' : hour ? `At ${timeWords(hour.at)}` : dayStatusWords(piece.day);
+  const status = dayWords || remoteStatusLine({ finding, piece, sentence });
+  const dayNow = (reachable && piece.day?.on && piece.day.known && !piece.day.held ? piece.day : null);
   // One line: the playing Moment and its time left, or the Moment being stayed on. Time left appears when the
   // piece reading carries the card's playlist block (`piece.playlist`); without it the name alone is shown.
   const nowText = reachable ? nowLineFromStatus(
@@ -469,7 +488,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       {!helping && <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
         {shapes.stage.length > 0
           ? <GlowTile look={stage?.draw || drawPattern(SHAPE_ONLY_LOOK)} points={shapes.stage} live={Boolean(stage) && !missing && !(off && stage === selected)}
-            dim={!stage || missing || (off && stage === selected)} margin={0.14} className="piece-stage-glow" />
+            dim={!stage || missing || (off && stage === selected)} margin={0.14} light={hour || (stage && stage === selected ? dayNow : null)} className="piece-stage-glow" />
           : <span className="piece-stage-empty" aria-hidden="true" />}
         {!missing && !prePrompt && (
           <div className="piece-stage-words">
@@ -489,7 +508,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
 
       {open && (
         <nav className="owner-tabs" aria-label="Your piece">
-          {TABS.map(([id, label]) => (
+          {(followsDay ? [...TABS, DAY_TAB] : TABS).map(([id, label]) => (
             <a key={label} href={ownerHash(id)} data-testid={`owner-tab-${id || 'looks'}`} aria-current={(tab === 'add' ? '' : tab) === id ? 'page' : undefined}>{label}</a>
           ))}
         </nav>
@@ -599,7 +618,11 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           pieceName={artwork.name} onPlay={list => void play(list)} />
       )}
 
-      {open && !editing && (
+      {open && tab === 'day' && followsDay && (
+        <OwnerDay key={piece.cardId} {...{ piece, busy }} name={artwork.name} onReport={takeDay} onStage={setHour} />
+      )}
+
+      {open && !editing && tab !== 'day' && (
         <div className="piece-help">
           {tab === ''
             ? <button type="button" className="guide-quiet" data-testid="piece-guide" onClick={() => setGuideView('menu')}>Guide</button>

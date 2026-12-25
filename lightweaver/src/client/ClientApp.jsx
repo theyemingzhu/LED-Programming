@@ -140,6 +140,7 @@ export default function ClientApp() {
       const next = await connected.read();
       if (token !== generation.current) return;
       sessionRef.current = connected; setSession(connected); setData(next);
+      connected.keepTime(next.status);
       targetRef.current = saveClientPairing({ host: cleanHost, cardId: connected.identity.cardId, name: next.status.piece?.name || target.name, link: target.link }, window.localStorage);
       setUseBridge(bridge); setAddId(next.controls.patterns[0]?.id || '');
       if (next.status.capabilities?.clientPlaylist?.version >= 1) {

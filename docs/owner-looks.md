@@ -77,6 +77,11 @@ A made look needs a card with `layerRecipes` (1.5.0 or newer).
 When the maker loads a version from Studio, the card gets the maker's looks. The
 Looks screen then says what is missing, and one press puts the owner's back.
 
+## The day
+
+On a card that can (`capabilities.dayLight`), a fourth tab lets the piece follow the
+day. It is kept on the card and not in the owner's set. docs/day-light.md
+
 ## The guide
 
 The Guide button on Your pieces, and Guide or Show me how on the piece, open one
