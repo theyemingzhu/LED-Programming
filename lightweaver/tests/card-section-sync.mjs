@@ -266,6 +266,12 @@ console.log('card-section-sync tests passed');
   // Card holds two of three (a divide after the last install).
   const partial = { zones: [{ id: 'ring-1', label: 'Ring 1' }, { id: 'ring-2', label: 'Ring 2' }] };
   assert.equal(cardSectionSummary(targets, partial), 'Card holds Ring 1, Ring 2; Save to card to send yours');
+  // Mirrored sides: one section in Studio, one zone for each side on the card.
+  const { zonesFromZonesEnvelope } = await import('../src/lib/cardJourneyEvidence.js');
+  const side = [{ zoneId: 'side-1', kind: 'section', label: 'Side 1' }];
+  const sides = of => ({ zones: zonesFromZonesEnvelope({ zones: [{ id: 'side-1', label: 'Side 1' }, { id: 'side-2', label: 'Side 2', mirrorOf: of }] }) });
+  assert.equal(cardSectionSummary(side, sides('side-1')), '', 'a copy of a held section is not extra');
+  assert.equal(cardSectionSummary(side, sides('side-9')), 'Card has one extra section; Save to card to send yours');
   // A matching single-section project also needs no summary.
   assert.equal(cardSectionSummary(targets.slice(0, 2), { zones: [{ id: 'ring-1', label: 'Ring 1' }] }), '');
 }

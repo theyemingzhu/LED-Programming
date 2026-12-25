@@ -13,8 +13,11 @@ import { planStarterShapes, distributeLedCounts } from '../lib/primitiveStarters
 import { visibleRectFromView } from '../lib/primitiveFit.js';
 import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
 import { exitPaintLive, usePaintLive } from './layout/canvas/paintLiveStore.js';
+import { setAudition, setCompsView } from './layout/comps/compsGridStore.js';
+import { selectOverlay } from './layout/layers/overlayStore.js';
+import { releaseTimeline } from './layout/timeline/timelineEngagement.js';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
-import { CanvasToolButtons, PaintLiveToolButton } from './layout/canvas/CanvasTools.jsx';
+import { CanvasToolButtons, PaintLiveToolButton, StageToolButton } from './layout/canvas/CanvasTools.jsx';
 import { ToolNames } from './layout/shared/ToolNames.jsx';
 import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
 import { WIRING_TOOL_IDS, setWirePref, useWirePrefs } from './layout/wire/wireToolsStore.js';
@@ -92,6 +95,8 @@ import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } f
 
 // The film window (File, Make a film). It is for the web app: the card's own copy of Studio leaves it out.
 const FilmStudio = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/film/FilmStudio.jsx'));
+// Stage, the full-screen performance view. Web app only, as above.
+const Stage = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./stage/Stage.jsx').then(module => ({ default: module.Stage })));
 // Finds the lights in a film of the piece (File, Map lights with a camera). Web app only, as above.
 const CameraMap = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/camera/CameraMap.jsx'));
 // Two workshop windows (File, Find a dead light and File, Power sheet). Web app only, as above.
@@ -198,6 +203,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (open) next.set(name, 'open'); else next.delete(name);
     if (open) routeStore.push(`#${next}`); else routeStore.replace(`#${next}`);
   }, [routeStore]);
+  const stageOpen = Stage !== null && !installerSetup && setupRoute.get('stage') === 'open';
+  const stageViewFrame = useRef(0);
+  const openStage = Stage && !installerSetup ? () => showWindow('stage', true) : null;
   // `bench` names the open workshop window: 'repair' or 'power'.
   const bench = FaultGuide !== null ? setupRoute.get('bench') : null;
   const showBench = useCallback(name => {
@@ -499,7 +507,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     effectiveShowLight, glowStdDev,
     drawMode, setDrawMode, waypoints, ghostPt, setGhostPt,
     ghostD,
-    zoom, zoomByFactor, isPanning, spaceRef, resetView,
+    zoom, zoomByFactor, isPanning, spaceRef, resetView, fitPiece,
     tool, setTool, spaceHeld, altHeld, guides, note, dismissNote, panelsHidden,
     smartGuides, toggleSmartGuides, togglePanels, showEverything,
     fitAllGlide, zoomActual, zoomToSelection,
@@ -934,6 +942,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menuContext = {
     ...viewOptions,
+    openStage,
     wireNumbers: wireNumbersShown, onToggleWireNumbers: layersMode === 'wiring' ? () => setWireNumbersShown(writeWireNumbersShown(!wireNumbersShown)) : null,
     fromBehind, onToggleFromBehind: wiringTools ? () => setWirePref('fromBehind', !fromBehind) : null,
     artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
@@ -1063,6 +1072,51 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       viewOptions, viewItems,
       onNoteUndo: () => { doUndo(); dismissNote(); },
     },
+  };
+
+  // The way out runs renders later, so it must call the toggles of that later render.
+  const stageToggles = useRef(null);
+  stageToggles.current = { togglePreviewPlaying, toggleShowLight, fitPiece };
+  // In Stage the piece fills the room it has, and keeps doing so as the panel
+  // opens, the window turns or the drawing arrives.
+  const stageDrawing = stageOpen ? strips.map(strip => `${strip.id}:${strip.pixels?.length || 0}`).join('|') : '';
+  useEffect(() => {
+    if (!stageOpen) return undefined;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => stageToggles.current.fitPiece(0.86));
+    };
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    if (svgRef.current) observer?.observe(svgRef.current);
+    fit();
+    return () => { cancelAnimationFrame(frame); observer?.disconnect(); };
+  }, [stageOpen, stageDrawing, viewBox]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Stage takes the canvas as Arrange has it, playing, with nothing picked and
+  // no tool in hand. What it changed is put back on the way out.
+  const enterStage = () => {
+    cancelAnimationFrame(stageViewFrame.current);
+    const before = { tool, sideTab, mode: layersMode, playing: previewPlaying, light: showLight, view: state.snapshotView() };
+    state.setDrawMode(false);
+    setTool('select');
+    addStrip.close?.();
+    state.clearLayoutSelection?.();
+    selectOverlay(null);
+    setCompsView('strip');
+    setAudition(null);
+    releaseTimeline();
+    if (layersAvailable && (layersMode !== 'arrange' || sideTab !== 'layers')) chooseLayersMode('arrange');
+    if (!previewPlaying) togglePreviewPlaying();
+    if (!showLight) toggleShowLight();
+    return () => {
+      cancelAnimationFrame(stageViewFrame.current);
+      setTool(before.tool);
+      if (layersAvailable && before.mode !== 'arrange') changeLayersMode(before.mode);
+      if (before.sideTab !== 'layers') setSideTab(before.sideTab);
+      if (!before.playing) stageToggles.current.togglePreviewPlaying();
+      if (!before.light) stageToggles.current.toggleShowLight();
+      stageViewFrame.current = requestAnimationFrame(() => { stageViewFrame.current = requestAnimationFrame(() => state.restoreView(before.view)); });
+    };
   };
 
   const Icon = {
@@ -1392,11 +1446,17 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+      <div className={stageOpen ? `la mode-${mode} la--paint-live la--stage` : `la mode-${mode}${timelineWide && !phone ? ' la--time-wide' : ''}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
            style={!phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
+
+        {stageOpen && (
+          <Suspense fallback={null}>
+            <Stage state={state} liveFrameRef={liveFrameRef} onEnter={enterStage} onDone={() => showWindow('stage', false)}/>
+          </Suspense>
+        )}
 
         <ToolNames/>
         {toolsShown && (() => {
@@ -1420,6 +1480,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
               {addStripButton(true)}
               {layersMode === 'arrange' && <PaintLiveToolButton onTool={setTool}/>}
+              {layersMode === 'arrange' && openStage && <StageToolButton onOpen={openStage}/>}
               {drawButton(true)}
               {shapesButton(true)}
               {importButton(true)}

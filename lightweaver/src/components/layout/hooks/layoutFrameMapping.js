@@ -1,6 +1,7 @@
 import { applySectionPlaybackOrder } from '../../../lib/patternPiecePreview.js';
 import { applyLookColorModifiers } from '../../../lib/previewColorModifiers.js';
 import { motionPlaces } from '../../../lib/soundMotion.js';
+import { withStageReact } from '../../../lib/stageReact.js';
 import { sideFlipped } from '../../../lib/pieceSymmetry.js';
 
 // Geometry and physical order are applied to completed, isolated RGB data only.
@@ -23,7 +24,8 @@ export function mapLayoutPatternFrame(frame, { strips, renderSegments, previewTi
   frame.stripFrames.forEach(stripFrame => {
     const segment = segmentById.get(stripFrame.id);
     if (!segment) return;
-    applyLookColorModifiers(stripFrame.leds, previewTime * 1000, segment.visualLook || {}, sound, placesById.get(segment.id));
+    // Stage's Music makes every look answer sound for this visit (lib/stageReact.js); only a live frame has `sound`.
+    applyLookColorModifiers(stripFrame.leds, previewTime * 1000, sound ? withStageReact(segment.visualLook) : (segment.visualLook || {}), sound, placesById.get(segment.id));
     // Mirrors copy the rendered (logical) colours, before this segment's flips move them.
     const rendered = segment.echo?.length ? stripFrame.leds.map(led => (led ? { ...led } : led)) : null;
     applySectionPlaybackOrder(stripFrame.leds, segment.playbackOrder);

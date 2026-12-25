@@ -211,6 +211,9 @@ test('six sides save to a blank card, are confirmed, and are still the card\'s p
   expect(installation?.projectFingerprint).toBe(card.state.projectFingerprint);
   expect(installation?.projectFingerprint).toBe(config.projectFingerprint);
   // Patterns reads the card's sections back and finds its own.
+  // The line appears only once Patterns trusts the card, a moment after it opens,
+  // so give it that moment before calling it absent.
+  await page.waitForTimeout(5000);
   await expect(page.getByText(/Save to card to send yours/)).toHaveCount(0);
 
   // Reload Studio and reconnect: the card's project is the open one.
