@@ -39,7 +39,7 @@
 /* One card: the light, then its name and Add on one line. */
 .piece-look-grid > .owner-pick { position: relative; }
 .owner-pick .piece-look { width: 100%; }
-.owner-pick .piece-look-name { display: flex; align-items: center; min-height: var(--control-h); padding-right: calc(var(--space-12) + var(--space-6)); text-align: left; }
+.owner-pick .piece-look-name { display: flex; align-items: center; min-height: var(--control-h); padding-right: calc(var(--space-12) + var(--space-8)); white-space: normal; overflow-wrap: anywhere; line-height: 1.2; text-align: left; }
 .owner-pick > .btn, .owner-pick-on { position: absolute; right: var(--space-2); bottom: var(--space-2); }
 .owner-pick > .btn { padding-inline: var(--space-2); gap: var(--space-1); }
 .owner-pick .btn[aria-pressed='true'] { background: none; border-color: transparent; color: var(--control-selected-ink); }

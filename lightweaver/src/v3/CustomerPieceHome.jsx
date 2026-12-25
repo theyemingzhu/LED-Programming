@@ -45,8 +45,8 @@ export function CustomerPieceHome({ onOpenCardControl = null }) {
       <div className="card-workspace">
         <main className="card-workspace-body lw-setup-body">
           <header className="card-workspace-header is-customer">
-            <h1 tabIndex={-1} data-testid="card-workspace-heading" data-home="true">{name}</h1>
             <a className="lw-back" data-testid="customer-back-to-pieces" href={yourPiecesHash({ artworkId: open?.artworkId })}><BackChevron />Back to Your pieces</a>
+            <h1 tabIndex={-1} data-testid="card-workspace-heading" data-home="true">{name}</h1>
           </header>
           <section className="lw-mod lw-mod-status customer-piece-card" aria-label="Your piece">
             <div className="lw-mod-head">

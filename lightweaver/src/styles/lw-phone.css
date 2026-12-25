@@ -304,6 +304,7 @@
   :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod { --lw-mod-pad: var(--space-2); }
   /* The title bar reaches the panel's edges, as it does on a laptop. */
   :is(.app > .screen, .room-pane > .screen) .lw-mod > .lw-mod-head { margin: calc(-1 * var(--lw-mod-pad)) calc(-1 * var(--lw-mod-pad)) 0; }
+  :is(.app > .screen, .room-pane > .screen) .customer-piece-card .lw-status-body { padding: var(--space-3) var(--space-1) var(--space-1); }
   :is(.app > .screen, .room-pane > .screen) .lw-setup-journey + .card-overview { margin-top: var(--space-2); }
 }
 
