@@ -165,8 +165,10 @@ test('first visit, signed in: the piece opens by itself and one press turns on t
   await more.click();
   const menu = page.getByTestId('owner-guide');
   await expect(menu).toHaveAttribute('data-guide-view', 'menu');
-  // From the first light straight to making something: the tile opens the real screen.
+  // From the first light straight to making something: the tile opens the picture steps over the real screen.
   await menu.getByRole('button', { name: 'Make a playlist' }).click();
+  await expect(menu).toHaveAttribute('data-guide-view', 'playlists');
+  await menu.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByTestId('owner-tab-playlists')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('piece-more')).toHaveCount(0);
   // Back to the list and in again: no first-light button the second time.

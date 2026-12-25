@@ -108,11 +108,11 @@ function Playlist({ list, looks, change, points, drawOf, playing, pieceName, onP
             const name = look?.name || 'A look that is gone';
             return (
               <li key={key} className="owner-row" data-order-row={key} data-held={heldId === key ? 'yes' : undefined} data-testid={`playlist-row-${index}`}>
-                <GripButton name={name} {...grip(key)} />
+                <GripButton name={name} data-testid={`playlist-grip-${index}`} {...grip(key)} />
                 {look ? <GlowTile look={drawOf(look)} points={points} className="owner-row-art" /> : <span className="owner-row-art" />}
                 <span className="owner-row-name">{name}</span>
                 <span className="owner-row-actions">
-                  <select className="owner-field owner-time" aria-label={`How long ${name} plays`} value={entry.seconds}
+                  <select className="owner-field owner-time" data-testid={`playlist-time-${index}`} aria-label={`How long ${name} plays`} value={entry.seconds}
                     onChange={event => edit(current => ({ entries: current.entries.map((item, at) => (at === index ? { ...item, seconds: Number(event.target.value) } : item)) }))}>
                     {[...new Set([...TIMES, entry.seconds])].sort((a, b) => a - b).map(seconds => <option key={seconds} value={seconds}>{shortTime(seconds)}</option>)}
                   </select>
