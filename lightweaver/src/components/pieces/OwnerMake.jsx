@@ -84,7 +84,7 @@ export default function OwnerMake({ project, set, change, points, piece, itemId,
       )}
       <div className="owner-make-grid">
         <section className="owner-box">
-          <h3>Colors</h3>
+          <h2>Colors</h2>
           <div className="owner-palettes" role="group" aria-label="Colors" data-testid="make-colors">
             {OWNER_PALETTES.map(palette => (
               <button key={palette.id} type="button" className="owner-palette" aria-pressed={paletteOfMake(make)?.id === palette.id} data-testid={`make-colors-${palette.id}`}
@@ -108,7 +108,7 @@ export default function OwnerMake({ project, set, change, points, piece, itemId,
           )}
         </section>
         <section className="owner-box">
-          <h3>Movement</h3>
+          <h2>Movement</h2>
           <div className="owner-chips owner-chips-wrap" role="group" aria-label="Movement" data-testid="make-movements">
             {OWNER_MOVEMENTS.map(item => (
               <button key={item.id} type="button" className="owner-chip" aria-pressed={make.movement === item.id} data-testid={`make-movement-${item.id}`} onClick={() => set_({ movement: item.id })}>{item.name}</button>
@@ -121,7 +121,7 @@ export default function OwnerMake({ project, set, change, points, piece, itemId,
         </section>
       </div>
       <section className="owner-box">
-        <h3>Name</h3>
+        <h2>Name</h2>
         <NameField value={title} label="Name of this look" testId="make-name" onSave={setName} />
         <div className="owner-actions">
           <button type="button" className="btn primary" data-testid="make-keep" disabled={!plays || full || busy} onClick={() => void keep()}>{editing ? 'Save the change' : 'Keep this look'}</button>

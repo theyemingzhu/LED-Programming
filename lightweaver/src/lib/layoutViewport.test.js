@@ -151,3 +151,11 @@ test('empty content falls back to the artboard fit', () => {
   assert.equal(fit.panX, 0);
   assert.equal(fit.panY, 0);
 });
+
+test('a preview is widened only when lights lie outside the artwork', () => {
+  const inside = [{ pixels: [{ x: 10, y: 10 }, { x: 90, y: 40 }] }];
+  assert.equal(viewport.viewBoxAroundLights('0 0 100 50', inside), '0 0 100 50');
+  assert.equal(viewport.viewBoxAroundLights('0 0 100 50', []), '0 0 100 50');
+  const [x, y, width, height] = viewport.viewBoxAroundLights('0 0 100 50', [{ pixels: [{ x: 10, y: 10 }, { x: 140, y: 40 }] }]).split(' ').map(Number);
+  assert.ok(x < 0 && y < 0 && x + width > 140 && y + height > 50);
+});

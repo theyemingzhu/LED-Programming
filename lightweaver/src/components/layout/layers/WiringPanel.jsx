@@ -835,7 +835,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
             {allHidden ? Icon.eyeOff : Icon.eye}
           </button>
           <button type="button" className="lyr-tab lyr-wire-pinchip" data-no-drag data-wire-pin-opener data-testid={`wire-pin-change-${pin}`} disabled={locked}
-                  style={{ background: schematicStripColor(group.strips[0], gpioColors) }}
+                  style={{ '--tab': schematicStripColor(group.strips[0], gpioColors) }}
                   aria-haspopup="dialog" aria-expanded={changingPin === pin} aria-label={`${pinName(pin)}. Change the pin`}
                   title={locked ? 'Wiring is locked' : `Plugs into pin ${pin}. Click to move these strips to another pin.`}
                   onClick={event => { event.stopPropagation(); setChangingPin(current => (current === pin ? null : pin)); }}>{index + 1}</button>

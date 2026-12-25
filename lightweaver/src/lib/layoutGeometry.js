@@ -542,6 +542,19 @@ export function stripContentBounds(strips) {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
+// A preview's viewBox: the artwork's own, widened only when lights lie outside
+// it, so no light is drawn off the edge of the picture.
+export function viewBoxAroundLights(viewBox, strips) {
+  const bounds = stripContentBounds(strips);
+  if (!bounds) return viewBox;
+  const base = parsedVb(viewBox);
+  const inside = bounds.x >= base.x && bounds.y >= base.y
+    && bounds.x + bounds.width <= base.x + base.w && bounds.y + bounds.height <= base.y + base.h;
+  if (inside) return viewBox;
+  const view = layoutViewBox(viewBox, fitViewToBounds(viewBox, bounds));
+  return `${view.x} ${view.y} ${view.width} ${view.height}`;
+}
+
 // Measure the artwork and strip geometry without screen-sized labels or LED
 // dots. Those overlays move or scale with the camera, so fitting their bounds
 // would make the result depend on the zoom before the fit.

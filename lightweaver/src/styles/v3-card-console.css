@@ -792,8 +792,8 @@
 .lw-card-check .btn-ghost { background: transparent; border-color: transparent; color: var(--text-mid, inherit); text-decoration: underline; }
 .lw-card-link .btn-ghost { background: transparent; border-color: transparent; color: var(--text-mid, inherit); text-decoration: underline; }
 
-.sb-card-project { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 var(--space-2); cursor: pointer; opacity: 0.8; }
-.sb-card-project em { margin-left: var(--space-2); font-style: normal; font-size: 0.85em; opacity: 0.7; }
+.sb-card-project { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 var(--space-2); cursor: pointer; }
+.sb-card-project em { margin-left: var(--space-2); font-style: normal; font-size: 0.85em; }
 
 /* ── Card Home, compact (package A): header row, one Status module ───────
    Declared last so it wins over the earlier four-cell identity strip and the

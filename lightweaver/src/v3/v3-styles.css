@@ -28,6 +28,8 @@
   /* --- warm neutral surfaces (brown-leaning, low chroma; Adrian 2026-12-16: warm, rich, no blues) --- */
   --bg-app:     oklch(0.205 0.010 68);   /* app frame / behind panels */
   --bg-canvas:  oklch(0.140 0.006 68);   /* LED preview and drawing canvas, darkest */
+  --bg-canvas-lit: oklch(0.165 0.006 70); /* the middle of the canvas, softly lit */
+  --clip-l-min: 0; --clip-l-max: 0.43; /* a Timeline clip is never so light or so dark that its name is lost */
   --bg-panel:   oklch(0.248 0.011 68);   /* side panels, bars */
   --bg-elev:    oklch(0.280 0.012 68);   /* inputs, hover wells */
   --bg-elev-2:  oklch(0.312 0.013 68);   /* raised chips, pressed */
@@ -330,6 +332,8 @@
   /* Light gray like Illustrator's light interface, never white: panels mid-light, fields a step lighter. */
   --bg-app: oklch(0.845 0.005 80);
   --bg-canvas: oklch(0.815 0.006 78);
+  --bg-canvas-lit: var(--bg-canvas);
+  --clip-l-min: 0.68; --clip-l-max: 1;
   --bg-panel: oklch(0.885 0.004 80);
   --bg-elev: oklch(0.855 0.005 78);
   --bg-elev-2: oklch(0.815 0.007 75);
@@ -889,7 +893,7 @@ input[type=number]::-webkit-outer-spin-button {
   grid-area: body;
   position: relative;
   background:
-    radial-gradient(circle at center, oklch(0.165 0.006 70) 0%, var(--bg-canvas) 78%);
+    radial-gradient(circle at center, var(--bg-canvas-lit) 0%, var(--bg-canvas) 78%);
   overflow: hidden;
 }
 .dotgrid {
@@ -1748,6 +1752,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 :root[data-shade="medium"]:not([data-theme="daylight"]) {
   --bg-app: oklch(0.285 0.010 68);
   --bg-canvas: oklch(0.215 0.007 68);
+  --bg-canvas-lit: var(--bg-canvas);
   --bg-panel: oklch(0.330 0.010 68);
   --bg-elev: oklch(0.360 0.011 68);
   --bg-elev-2: oklch(0.390 0.012 68);
@@ -1770,6 +1775,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 :root[data-shade="medium"][data-theme="daylight"] {
   --bg-app: oklch(0.745 0.006 80);
   --bg-canvas: oklch(0.715 0.007 78);
+  --bg-canvas-lit: var(--bg-canvas);
   --bg-panel: oklch(0.785 0.005 80);
   --bg-elev: oklch(0.755 0.006 78);
   --bg-elev-2: oklch(0.715 0.008 75);
