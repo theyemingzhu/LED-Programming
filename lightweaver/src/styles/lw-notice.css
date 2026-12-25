@@ -278,3 +278,8 @@
    for the second line in the same permanent way. */
 .lw-field.is-tall { padding-bottom: var(--space-8); }
 .lw-field.is-tall .lw-field-note { white-space: normal; }
+
+/* On a phone the words take the whole width and the button goes under them: a shorter notice. */
+@media (max-width: 600px) {
+  .lw-notice-copy { flex-basis: 100%; }
+}

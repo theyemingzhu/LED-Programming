@@ -51,10 +51,11 @@ export function GuidePointer({ steps, enabled = true, inline = false, store = gu
   // The person used the control: its own event, seen on the way down.
   useEffect(() => {
     if (!stepId) return undefined;
-    const { target, use } = GUIDE_POINTER_STEPS[stepId];
+    const { target, use, inside = '', only = false } = GUIDE_POINTER_STEPS[stepId];
     const onUse = event => {
-      const element = findTarget(target);
-      if (element && event.target instanceof Node && element.contains(event.target)) store.advance(stepId);
+      const element = only ? null : findTarget(target);
+      if (!(event.target instanceof Element)) return;
+      if (element?.contains(event.target) || (inside && event.target.closest(inside))) store.advance(stepId);
     };
     document.addEventListener(use, onUse, true);
     return () => document.removeEventListener(use, onUse, true);
@@ -73,7 +74,7 @@ export function GuidePointer({ steps, enabled = true, inline = false, store = gu
       if (!element) { setBox(null); setPlace(null); return; }
       if (!scrolled) {
         scrolled = true;
-        element.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+        element.scrollIntoView?.({ block: GUIDE_POINTER_STEPS[stepId].of ? 'center' : 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
       }
       const raw = element.getBoundingClientRect();
       const seen = visiblePart({ top: raw.top, left: raw.left, width: raw.width, height: raw.height }, view, RING_ROOM);
@@ -112,8 +113,9 @@ export function GuidePointer({ steps, enabled = true, inline = false, store = gu
       data-ready={box ? 'yes' : 'no'} style={style}>
       <span className="guide-pointer-ring" aria-hidden="true" data-testid="guide-pointer-ring" />
       <div className="guide-pointer-bubble" ref={bubbleRef} data-testid="guide-pointer-bubble">
-        <p role="status" aria-live="polite">{step.text}</p>
-        <button type="button" className="guide-pointer-got" onClick={() => store.end()}>Got it</button>
+        <p role="status" aria-live="polite">{step.of && <span className="guide-pointer-count">{`${step.at} of ${step.of}`}</span>}{step.text}</p>
+        {step.of && step.next && <button type="button" className="guide-pointer-got" data-testid="guide-pointer-next" onClick={() => store.skip()}>Next</button>}
+        <button type="button" className="guide-pointer-got" onClick={() => store.end()}>{step.of && step.next ? 'Stop' : 'Got it'}</button>
       </div>
     </div>
   );

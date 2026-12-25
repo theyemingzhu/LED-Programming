@@ -359,3 +359,42 @@ body.is-tl-resizing, body.is-tl-resizing * { cursor: row-resize !important; user
 /* One colour per block; the palette is a chip beside the pattern's name. */
 .tl-lbar-chip { flex: none; inline-size: calc(var(--space-1) * 4.5); block-size: calc(var(--space-1) * 2); border-radius: var(--r-xs, 2px); box-shadow: 0 0 0 1px color-mix(in oklch, black 45%, transparent); }
 .tl-lbar-name { position: absolute; inset: 0 auto 0 var(--space-2); max-width: calc(100% - var(--space-3)); display: flex; align-items: center; gap: var(--space-2); overflow: hidden; white-space: nowrap; font-size: var(--text-caption); color: var(--text-hi); }
+
+/* ---- by touch: finger-sized, nothing that only shows under a mouse ---- */
+.tl-list-edit { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: var(--space-1) var(--space-2) var(--space-2) calc(var(--space-1) * 14); border-bottom: 1px solid var(--border-hair); background: var(--bg-sel); }
+.tl-seconds { display: inline-flex; align-items: center; gap: var(--space-1); }
+.tl-seconds-name, .tl-seconds-unit { color: var(--text-mid); font-size: var(--text-caption); }
+.tl-seconds-name { min-width: calc(var(--space-1) * 10); }
+.tl-seconds-step { display: grid; place-items: center; width: var(--control-h-sm); min-width: 0; height: var(--control-h-sm); min-height: 0; padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-elev-2); color: var(--text-hi); cursor: pointer; }
+.tl-seconds-step:disabled { opacity: 0.4; cursor: default; }
+.tl-seconds-box { box-sizing: border-box; width: calc(var(--space-1) * 12); min-width: 0; height: var(--control-h-sm); min-height: 0; padding: 0 var(--space-1); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-app); color: var(--text-hi); font-size: var(--text-small); font-variant-numeric: tabular-nums; text-align: center; }
+.tl-seconds-step:focus-visible, .tl-seconds-box:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.tl-handle { align-self: center; }
+@media (pointer: coarse) {
+  .tl { --tl-bar-h: calc(var(--control-h) + var(--space-1)); --tl-btn: var(--control-h); --tl-ruler-h: calc(var(--space-1) * 7); --tl-moments-h: calc(var(--space-1) * 13); --tl-bright-h: calc(var(--space-1) * 12); --tl-speed-h: calc(var(--space-1) * 11); }
+  .tl button { min-width: 0; min-height: 0; }
+  .tl .tl-btn { width: var(--tl-btn); height: var(--tl-btn); }
+  .tl .tl-btn.tl-play { width: calc(var(--tl-btn) - var(--space-1)); height: calc(var(--tl-btn) - var(--space-1)); }
+  .tl.is-compact .tl-bar { overflow: hidden; }
+  .tl.is-compact .tl-group + .tl-group, .tl.is-compact .tl-time + .tl-group { margin-left: 0; padding-left: var(--space-1); }
+  .tl.is-compact .tl-time { min-width: 0; padding-inline: var(--space-1); }
+  /* The name gives way first, so a phone with wider letters never pushes More off the edge. */
+  .tl.is-compact .tl-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl.is-narrow .tl-mini { display: none; }
+  .tl.is-narrow .tl-more-bar { margin-left: auto; }
+  .tl-fade-chip, .tl-card { height: var(--tl-btn); }
+  .tl-resize { top: calc(var(--space-1) * -2); block-size: calc(var(--space-1) * 3); }
+  .tl-body { touch-action: pan-x pan-y; }
+  .tl-ruler, .tl-bright-span, .tl-speed-span, .tl-grip, .tl-clip.is-change { touch-action: none; }
+  /* The edge and the fade of the chosen Moment are wide enough for a finger, and shown. */
+  .tl-moment.is-selected .tl-more { opacity: 1; }
+  .tl-more { width: calc(var(--space-1) * 8); block-size: calc(var(--space-1) * 8); top: calc(50% - var(--space-1) * 4); }
+  .tl-grip-end { width: calc(var(--space-1) * 4); }
+  .tl-moment.is-selected .tl-grip-end { background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--text-hi) 34%, transparent)); opacity: 1; }
+  .tl-moment.is-selected .tl-more { right: calc(var(--space-1) * 4); }
+  .tl-join-grip::before { content: ''; position: absolute; inset: 0 calc(var(--space-1) * -3); }
+  .tl-menu-item { min-height: var(--control-h) !important; }
+  .tl-list-row .tl-more { width: var(--control-h); height: var(--control-h); }
+  .tl-handle { display: grid; place-items: center; align-self: stretch; min-height: var(--control-h); padding: 0 var(--space-3); }
+}
+@media (max-width: 379px) { .tl.is-compact .tl-title { display: none; } }

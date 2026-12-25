@@ -119,36 +119,6 @@ export function LookArt() {
   );
 }
 
-export function TogetherArt() {
-  return (
-    <Art label="Three pieces glowing together, with a ripple spreading from the middle one">
-      {halo => (
-        <>
-          <Piece x={14} y={50} w={48} h={60} lit count={7} halo={halo} />
-          <Piece x={96} y={50} w={48} h={60} lit count={7} delay={0.4} halo={halo} />
-          <Piece x={178} y={50} w={48} h={60} lit count={7} delay={0.8} halo={halo} />
-          <path className="ga-line ga-acc" d="M 152 68 Q 158 80 152 92 M 160 60 Q 170 80 160 100 M 88 68 Q 82 80 88 92 M 80 60 Q 70 80 80 100" />
-        </>
-      )}
-    </Art>
-  );
-}
-
-export function UpdatesArt() {
-  return (
-    <Art label="A new version arriving at a piece">
-      {halo => (
-        <>
-          <rect className="ga-line" x={90} y={6} width={60} height={34} rx="8" />
-          <path className="ga-line ga-faint" d="M 100 18 H 130 M 100 28 H 118" />
-          <path className="ga-line ga-acc" d="M 120 48 V 70 M 111 62 L 120 71 L 129 62" />
-          <Piece x={72} y={84} w={96} h={64} lit count={9} halo={halo} />
-        </>
-      )}
-    </Art>
-  );
-}
-
 export function WifiArt() {
   return (
     <Art label="A piece joining a new Wi-Fi network">
@@ -300,49 +270,10 @@ export function SameWifiArt() {
   );
 }
 
-// ---- what else a piece does ----
-
-export function MakeArt() {
-  return (
-    <Art label="A piece glowing beside a small palette of colours, one of them chosen">
-      {halo => (
-        <>
-          <Piece x={28} y={34} w={96} h={92} lit count={11} halo={halo} />
-          {[0, 1, 2, 3, 4, 5].map(k => {
-            const cx = 158 + (k % 2) * 36;
-            const cy = 48 + Math.floor(k / 2) * 32;
-            return (
-              <g key={k}>
-                <circle className={`ga-line${k === 2 ? ' ga-acc' : ''}`} cx={cx} cy={cy} r="11" />
-                <circle className={k === 2 ? 'ga-led' : 'ga-led-off'} cx={cx} cy={cy} r={k === 2 ? 5 : 3} />
-              </g>
-            );
-          })}
-        </>
-      )}
-    </Art>
-  );
-}
-
-export function PlaylistArt() {
-  return (
-    <Art label="Three looks, one after another, going round">
-      {halo => (
-        <>
-          <Piece x={16} y={40} w={58} h={58} lit count={7} halo={halo} />
-          <Piece x={91} y={40} w={58} h={58} lit={false} count={7} />
-          <Piece x={166} y={40} w={58} h={58} lit={false} count={7} />
-          <path className="ga-line ga-acc" d="M 195 110 V 118 Q 195 130 183 130 H 57 Q 45 130 45 118 V 110 M 38 117 L 45 109 L 52 117" />
-        </>
-      )}
-    </Art>
-  );
-}
-
 const ART = {
-  welcome: WelcomeArt, look: LookArt, together: TogetherArt, updates: UpdatesArt, wifi: WifiArt, computer: ComputerArt,
+  welcome: WelcomeArt, look: LookArt, wifi: WifiArt, computer: ComputerArt,
   'wifi-wait': WifiWaitArt, 'wifi-join': WifiJoinArt, 'wifi-page': WifiPageArt, 'wifi-choose': WifiChooseArt, 'wifi-done': WifiDoneArt,
-  make: MakeArt, playlist: PlaylistArt, 'sign-in': SignInArt, code: CodeArt, find: FindArt, 'same-wifi': SameWifiArt,
+  'sign-in': SignInArt, code: CodeArt, find: FindArt, 'same-wifi': SameWifiArt,
 };
 
 // `network` is the name of the piece's own Wi-Fi, for the drawing that shows it.

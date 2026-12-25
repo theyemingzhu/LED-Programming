@@ -35,18 +35,43 @@
 .guide-quiet[hidden] { display: none; }
 
 /* ---- the menu ---- */
-.guide-menu { width: min(30rem, 100%); }
+.guide-menu { --guide-pad: var(--space-6); width: min(30rem, 100%); }
 .guide-menu-head { display: flex; align-items: center; gap: var(--space-2); }
 .guide-menu-head h2 { flex: 1 1 auto; margin: 0; }
-.guide-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+/* Close stays in reach while the guide scrolls. */
+.guide-menu > .guide-menu-head { position: sticky; top: calc(-1 * var(--guide-pad)); z-index: 1; margin-block: calc(-1 * var(--space-2)); padding-block: var(--space-2); background: inherit; }
+.guide-group { margin-top: var(--space-4); }
+.guide-group h3 { margin: 0 0 var(--space-2); color: var(--text-mid); font-size: var(--text-small); font-weight: 600; }
+.guide-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.guide-tiles > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+.guide-tiles > :first-child:nth-last-child(odd) .guide-picture { aspect-ratio: 5 / 2; }
+.guide-rows { overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev); }
+.guide-group + .guide-group, .guide-menu-head + .guide-rows { margin-top: var(--space-4); }
+.guide-row {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: calc(var(--control-h-touch) + var(--space-4)); padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+  border: 0; border-top: 1px solid var(--border-hair); background: none; color: var(--text-hi); font: inherit; font-size: var(--text-body); font-weight: 500; text-align: left; cursor: pointer;
+}
+.guide-row:first-child { border-top: 0; }
+.guide-row:hover { background: var(--bg-elev-2); }
+.guide-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.guide-row > .guide-picture, .guide-row > .piece-picture { flex: 0 0 calc(var(--space-12) * 1.75); border-radius: var(--r-md); }
+.guide-row > span:not(.guide-picture, .piece-picture) { flex: 1 1 auto; min-width: 0; }
+.guide-row > svg { flex: none; color: var(--text-lo); }
 .guide-tile {
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-2) var(--space-3);
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-3);
   border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev); color: var(--text-hi);
   font: inherit; font-size: var(--text-body); font-weight: 500; text-align: center; cursor: pointer;
 }
 .guide-tile:hover { background: var(--bg-elev-2); border-color: var(--border); }
 .guide-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.guide-tile > span[aria-hidden] { display: block; width: 100%; }
+
+/* ---- a picture guide ---- */
+.guide-walk { width: min(30rem, 100%); }
+.guide-walk .guide-card-copy { min-height: calc(var(--space-12) + var(--space-4)); }
+.guide-walk .guide-card-copy h2 { font-size: var(--text-page-title); }
+.guide-walk-name { flex: 1 1 auto; margin: 0; color: var(--text-mid); font-size: var(--text-small); font-weight: 600; }
+.guide-walk-nav[data-even] .btn { flex: 1 1 0; }
+.guide-pointer-count { margin-inline-end: var(--space-2); color: var(--text-lo); font-size: var(--text-caption); }
 
 /* ---- the Wi-Fi walk ---- */
 .guide-walk-stage { overflow: hidden; }
@@ -75,6 +100,7 @@
   .cloud-library-backdrop:has(.guide-card), .cloud-library-backdrop:has(.guide-menu) { place-items: end stretch; padding: 0; }
   .cloud-library-dialog.guide-card, .cloud-library-dialog.guide-menu {
     width: 100%; max-width: none; max-height: 92dvh; overflow-y: auto; box-sizing: border-box;
+    --guide-pad: var(--space-4);
     padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
     border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0;
   }

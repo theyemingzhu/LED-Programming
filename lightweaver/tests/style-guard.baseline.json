@@ -1,7 +1,7 @@
 {
   "master": "src/v3/v3-styles.css",
   "totals": {
-    "colors": 780,
+    "colors": 776,
     "sizes": 1164,
     "fonts": 123
   },
@@ -47,8 +47,13 @@
       "fonts": 11
     },
     "src/components/layout/canvas/LayoutCanvas.jsx": {
-      "colors": 22,
+      "colors": 14,
       "sizes": 2,
+      "fonts": 0
+    },
+    "src/components/layout/canvas/LedDots.jsx": {
+      "colors": 6,
+      "sizes": 0,
       "fonts": 0
     },
     "src/components/layout/canvas/LedStyles.jsx": {
@@ -367,7 +372,7 @@
       "fonts": 0
     },
     "src/styles/v3-settings-console.css": {
-      "colors": 14,
+      "colors": 12,
       "sizes": 22,
       "fonts": 0
     },

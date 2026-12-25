@@ -76,3 +76,17 @@ A made look needs a card with `layerRecipes` (1.5.0 or newer).
 
 When the maker loads a version from Studio, the card gets the maker's looks. The
 Looks screen then says what is missing, and one press puts the owner's back.
+
+## The guide
+
+The Guide button on Your pieces, and Guide or Show me how on the piece, open one
+guide in three parts: Enjoy it, Set it up, Fix it (`lib/ownerGuide.js`
+`GUIDE_TILES`). Adding looks, making one, a playlist, and putting the piece back
+are picture steps (`GUIDE_WALKS`): a picture lit with real looks, a few words, and
+Show me, which goes to the real control. From there the pointer
+(`lib/guidePointer.js` `GUIDE_PATHS`) carries on, step by step, as each control is
+used. A problem leads into the path in `docs/dark-piece.md`. With several pieces, the
+guide asks which one first, so a report never names the wrong piece.
+
+An open guide is part of the address (`#screen=piece&guide=playlists`), so Back
+closes it. Guide values: `add`, `make`, `playlists`, `original`, `dark`, `part`.

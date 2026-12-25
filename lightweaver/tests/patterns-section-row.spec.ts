@@ -331,14 +331,38 @@ test('bank tiles draw the piece shape when lights are placed, and a strip when n
   await mockReadyCard(page, project, zones);
   const tile = page.locator('.pm-cards .pmcard[data-pattern-id="plasma"] .pmcard-led');
   await expect(tile).toHaveAttribute('data-led-mode', 'shape');
-  const dots = tile.locator('svg[data-testid="pattern-tile-shape"] circle');
-  expect(await dots.count()).toBeGreaterThan(10);
-  expect(await dots.count()).toBeLessThanOrEqual(48);
+  const picture = tile.locator('canvas[data-testid="pattern-tile-shape"]');
+  // The lit lines are painted: some of the picture shines and the rest stays dark.
+  await expect.poll(() => picture.evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let lit = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] > 150) lit += 1;
+    const share = lit / (data.length / 4);
+    return share > 0.02 && share < 0.9;
+  })).toBe(true);
   await expect(tile.locator('.ledrow')).toHaveCount(0);
   // The choice sits beside Beads and Gradient and can be turned off.
   await page.getByRole('button', { name: 'Gradient', exact: true }).click();
   await expect(tile).toHaveAttribute('data-led-mode', 'gradient');
   await expect(tile.locator('.ledrow')).toHaveCount(1);
+});
+
+test('the large picture names its pattern, steps to the next one and can show single lights', async ({ page }) => {
+  const project = sectionProject('section-row-caption');
+  await mockReadyCard(page, project, compiledZones(project).map(zone => ({ id: zone.id, label: zone.label, ranges: zone.ranges })));
+  await page.locator('.pm-cards .pmcard[data-pattern-id="plasma"]').click();
+  const caption = page.getByTestId('pattern-caption');
+  await expect(caption.getByRole('heading', { name: 'Plasma', exact: true })).toBeVisible();
+  await caption.getByRole('button', { name: 'Next pattern' }).click();
+  await expect(caption.getByRole('heading', { name: 'Plasma', exact: true })).toHaveCount(0);
+  await caption.getByRole('button', { name: 'Previous pattern' }).click();
+  await expect(caption.getByRole('heading', { name: 'Plasma', exact: true })).toBeVisible();
+  const single = page.getByTestId('pattern-stage-lights');
+  await expect(single).toHaveAttribute('aria-pressed', 'false');
+  await single.click();
+  await expect(single).toHaveAttribute('aria-pressed', 'true');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('pattern-stage-lights')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('bank tiles stay a strip on a project with no placed lights', async ({ page }) => {
@@ -353,7 +377,7 @@ test('bank tiles stay a strip on a project with no placed lights', async ({ page
   const tile = page.locator('.pm-cards .pmcard[data-pattern-id="plasma"] .pmcard-led');
   await expect(tile).toBeVisible();
   await expect(tile).not.toHaveAttribute('data-led-mode', 'shape');
-  await expect(tile.locator('svg[data-testid="pattern-tile-shape"]')).toHaveCount(0);
+  await expect(tile.locator('[data-testid="pattern-tile-shape"]')).toHaveCount(0);
   await expect(tile.locator('.ledrow')).toHaveCount(1);
   await expect(page.getByTestId('led-mode-shape')).toHaveCount(0);
 });

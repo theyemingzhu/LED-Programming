@@ -35,14 +35,17 @@ export function InstallerWiringSheetButton({ cardId: preferredCardId, className 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (snapshot && dialog && !dialog.open) dialog.showModal();
+    // Printing shows the open sheet and nothing else of the page.
+    if (dialog?.open) document.body.dataset.wiringSheetOpen = '';
   }, [snapshot]);
+  useEffect(() => () => { delete document.body.dataset.wiringSheetOpen; }, []);
 
   if (!available) return null;
 
   return <>
     <button className={className} type="button" ref={triggerRef} onClick={openSheet} aria-haspopup="dialog" title="Review the board, connector positions, and LED counts for this installation." data-tooltip="Review the board, connector positions, and LED counts for this installation." data-testid="installer-wiring-sheet-trigger">Wiring sheet</button>
     {createPortal(
-      <dialog className="lw-installer-sheet" ref={dialogRef} aria-label="Wiring sheet" onClose={() => triggerRef.current?.focus({ preventScroll: true })}>
+      <dialog className="lw-installer-sheet" ref={dialogRef} aria-label="Wiring sheet" onClose={() => { delete document.body.dataset.wiringSheetOpen; triggerRef.current?.focus({ preventScroll: true }); }}>
         {snapshot && <>
           <header className="lw-installer-sheet-header">
             <div><h2>Wiring sheet</h2><p>{snapshot.projectName}</p></div>

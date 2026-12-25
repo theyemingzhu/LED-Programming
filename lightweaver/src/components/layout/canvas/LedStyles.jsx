@@ -6,11 +6,13 @@
 //         follow the strip, edged in the layer's colour
 //   bead  a ring in the layer's colour around a lit centre, on a thin wire
 //   tube  a diffuser: one lit capsule per LED with a dark gap between them
-// `lights[i]` is what the pattern shows on LED i as { color, level } (ledLight in
-// lib/previewVisuals.js), or null with the light off. Every shape is always drawn and
+// `leds[i]` is what the pattern shows on LED i (read through ledLight in
+// lib/previewVisuals.js); no `leds` draws the strip without its light: the light is off,
+// or `lightsElsewhere`: a large piece paints it on a bitmap over these (LedCanvas.jsx). Every shape is always drawn and
 // only its strength follows the level, so a fading LED never jumps or changes size.
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
+import { ledLight } from '../../../lib/previewVisuals.js';
 
 export const LED_STYLES = ['chip', 'bead', 'tube'];
 const LED_STYLE_KEY = 'lw_layout_led_style';
@@ -34,7 +36,7 @@ const BODY = 'oklch(15% 0.012 65)';
 const END_MARK = { blue: 'oklch(74% 0.14 145)', red: 'oklch(70% 0.17 28)' };
 
 // Direction of travel at each pixel, from its neighbours.
-function tangents(pixels) {
+export function tangents(pixels) {
   return pixels.map((px, i) => {
     const a = pixels[Math.max(0, i - 1)];
     const b = pixels[Math.min(pixels.length - 1, i + 1)];
@@ -56,6 +58,18 @@ export function ledDetail(pitch, scale) {
   if (screen < LED_DETAIL_LINE_PX) return 'line';
   if (screen >= LED_DETAIL_NUMBERS_PX) return 'numbered';
   return 'chips';
+}
+
+// The whole piece turns into lines together; numbers need room on this strip.
+// The wiring aid has to show every chip, however far out.
+export function stripDetail(piece, pitch, scale, marked = false) {
+  const far = ledDetail(piece.middle, scale) === 'line';
+  if (far) return marked ? 'chips' : 'line';
+  return ledDetail(pitch, scale) === 'numbered' ? 'numbered' : 'chips';
+}
+
+export function hasMarkerLight(marker) {
+  return Boolean(marker?.some(mark => Object.hasOwn(MARKER_LIGHT, mark)));
 }
 
 // Close in: the number of every LED beside it (LED 1 is the first light), and a
@@ -131,10 +145,52 @@ function buildChipParts(size, tint, selected) {
   };
 }
 
+// An end pixel is the thing being looked for: a soft halo and a thin rounded frame in the
+// chip's own shape make it findable under labels and selection marks without shouting.
+function EndMark({ color, size }) {
+  return <>
+    <rect x={-size * 0.95} y={-size * 0.95} width={size * 1.9} height={size * 1.9} rx={size * 0.5} fill={color} opacity={0.2}/>
+    <rect x={-size * 0.85} y={-size * 0.85} width={size * 1.7} height={size * 1.7} rx={size * 0.42} fill="none" stroke={color} strokeWidth={size * 0.15}/>
+  </>;
+}
+
+// The end pixels of a strip whose lights are painted on the bitmap: they go over it.
+export const StripEndMarks = memo(function StripEndMarks({ pixels, marker, piece, scale }) {
+  const { pitch, dirs } = useMemo(() => ({ pitch: pitchOf(pixels), dirs: tangents(pixels) }), [pixels]);
+  const size = chipSize(piece, pitch, scale);
+  return pixels.map((px, i) => END_MARK[marker[i]] && (
+    <g key={i} data-marker={marker[i]} pointerEvents="none" transform={`translate(${px.x} ${px.y}) rotate(${dirs[i].deg})`}>
+      <EndMark color={END_MARK[marker[i]]} size={size}/>
+    </g>
+  ));
+});
+
+const at = value => Math.round(value * 1000) / 1000;
+
+// Every chip of a strip in two outlines instead of three elements per LED: the bodies, and
+// the dark windows in them. Used where the light is painted over them on a bitmap.
+export function chipOutlines(pixels, dirs, size) {
+  const half = size / 2;
+  const round = size * 0.16;
+  const win = size * 0.4;
+  let bodies = '';
+  let windows = '';
+  pixels.forEach((px, i) => {
+    const d = dirs[i];
+    const p = (x, y) => `${at(px.x + x * d.x - y * d.y)} ${at(px.y + x * d.y + y * d.x)}`;
+    const corner = `A${at(round)} ${at(round)} 0 0 1 `;
+    bodies += `M${p(round - half, -half)}L${p(half - round, -half)}${corner}${p(half, round - half)}L${p(half, half - round)}${corner}${p(half - round, half)}`
+      + `L${p(round - half, half)}${corner}${p(-half, half - round)}L${p(-half, round - half)}${corner}${p(round - half, -half)}Z`;
+    windows += `M${p(-win, 0)}A${at(win)} ${at(win)} 0 1 1 ${p(win, 0)}A${at(win)} ${at(win)} 0 1 1 ${p(-win, 0)}Z`;
+  });
+  return { bodies, windows };
+}
+
 // `marker`: per pixel 'white' | 'blue' | 'red' | 'dim' (see lib/wiringMarker.js). White and
 // red replace the pattern colour whatever the Light toggle says; 'dim' leaves
 // the pixel at its usual resting look.
-export function LedStyleStrip({ style, pixels, lights: patternLights, piece = null, tint, scale, selected = false, stripId, marker = null, numbers = true }) {
+// Memoised: only a strip whose own light changed is drawn again for a new picture.
+export const LedStyleStrip = memo(function LedStyleStrip({ style, pixels, leds = null, lit = Boolean(leds), lightsElsewhere = false, piece = null, tint, scale, selected = false, stripId, marker = null, numbers = true }) {
   const { pitch, dirs, wire } = useMemo(() => ({
     pitch: pitchOf(pixels || []),
     dirs: tangents(pixels || []),
@@ -143,17 +199,15 @@ export function LedStyleStrip({ style, pixels, lights: patternLights, piece = nu
   const spacing = piece || { tight: pitch, middle: pitch };
   const size = chipSize(spacing, pitch, scale);
   const parts = useMemo(() => buildChipParts(size, tint, selected), [size, tint, selected]);
+  const outlines = useMemo(() => (lightsElsewhere && pixels?.length ? chipOutlines(pixels, dirs, size) : null), [lightsElsewhere, pixels, dirs, size]);
   if (!pixels?.length) return null;
-  const marked = Boolean(marker?.some(mark => mark === 'white' || mark === 'blue' || mark === 'red'));
-  const lights = marked ? pixels.map((_, i) => (MARKER_LIGHT[marker[i]] ? { color: MARKER_LIGHT[marker[i]], level: 1 } : patternLights[i])) : patternLights;
+  const marked = hasMarkerLight(marker);
+  const lights = pixels.map((_, i) => (marked && MARKER_LIGHT[marker[i]] ? { color: MARKER_LIGHT[marker[i]], level: 1 } : ledLight(leds?.[i])));
   const colorOf = i => lights[i]?.color || DARK;
   // The eye sees half power as well over half as bright, so the drawn strength is lifted; it still starts at nothing.
   const levelOf = i => (lights[i]?.level || 0) ** 0.55;
   const markOf = i => (marked && MARKER_LIGHT[marker[i]] ? marker[i] : undefined);
-  // The whole piece turns into lines together; numbers need room on this strip.
-  const far = ledDetail(spacing.middle, scale) === 'line';
-  // The wiring aid has to show every chip, however far out.
-  const detail = far && !marked ? 'line' : !far && ledDetail(pitch, scale) === 'numbered' ? 'numbered' : 'chips';
+  const detail = stripDetail(spacing, pitch, scale, marked);
 
   // Far out the LEDs are closer than a few screen pixels: the strip reads as one
   // continuous line of light, each stretch in its own LED's colour.
@@ -162,7 +216,7 @@ export function LedStyleStrip({ style, pixels, lights: patternLights, piece = nu
     return (
       <g pointerEvents="none" data-strip-chips={stripId} data-detail="line" strokeLinecap="round">
         <path d={wire} fill="none" stroke={tint} strokeWidth={scale * 4.2} opacity={0.5}/>
-        {pixels.map((px, i) => {
+        {lightsElsewhere ? <path d={wire} fill="none" stroke={DARK} strokeWidth={scale * 2.6}/> : pixels.map((px, i) => {
           const a = i ? mid(pixels[i - 1], px) : px;
           const b = i < pixels.length - 1 ? mid(px, pixels[i + 1]) : px;
           const d = `M${a.x} ${a.y} L${px.x} ${px.y} L${b.x} ${b.y}`;
@@ -178,21 +232,19 @@ export function LedStyleStrip({ style, pixels, lights: patternLights, piece = nu
   if (style === 'chip') {
     // Close in the chips grow with the zoom (up to 40 screen px) so each LED stays the thing you see.
     // Lit, the wire steps back and the light fills its chip, so the LEDs are what you see.
-    const lit = lights.some(Boolean);
     // Shared by every LED of the strip, so a new frame only changes each LED's colour and strength.
     const { body, glow } = parts;
     return (
       <g pointerEvents="none" data-strip-chips={stripId}>
-        <path d={wire} fill="none" stroke={tint} strokeWidth={Math.min(scale * 0.8, size * 0.11)} opacity={lit ? 0.22 : 0.45}/>
-        {pixels.map((px, i) => (
+        <path d={wire} fill="none" stroke={tint} strokeWidth={Math.min(scale * 0.8, size * 0.11)} opacity={lit || marked ? 0.22 : 0.45}/>
+        {outlines ? <>
+          <path d={outlines.bodies} fill={BODY} stroke={tint} strokeWidth={size * (selected ? 0.14 : 0.09)}/>
+          <path d={outlines.windows} fill={DARK}/>
+        </> : pixels.map((px, i) => (
           <g key={i} data-marker={markOf(i)} transform={`translate(${px.x} ${px.y}) rotate(${dirs[i].deg})`}>
             {body}
             {lights[i] && <g color={colorOf(i)} opacity={levelOf(i)}>{glow}</g>}
-            {/* An end pixel is the thing being looked for: a soft halo and a thin rounded frame in the chip's own shape make it findable under labels and selection marks without shouting. */}
-            {END_MARK[markOf(i)] && <>
-              <rect x={-size * 0.95} y={-size * 0.95} width={size * 1.9} height={size * 1.9} rx={size * 0.5} fill={END_MARK[markOf(i)]} opacity={0.2}/>
-              <rect x={-size * 0.85} y={-size * 0.85} width={size * 1.7} height={size * 1.7} rx={size * 0.42} fill="none" stroke={END_MARK[markOf(i)]} strokeWidth={size * 0.15}/>
-            </>}
+            {END_MARK[markOf(i)] && <EndMark color={END_MARK[markOf(i)]} size={size}/>}
           </g>
         ))}
         {detail === 'numbered' && numbers && <LedNumbers pixels={pixels} dirs={dirs} size={size} scale={scale} pitch={pitch}/>}
@@ -237,4 +289,4 @@ export function LedStyleStrip({ style, pixels, lights: patternLights, piece = nu
       })}
     </g>
   );
-}
+});

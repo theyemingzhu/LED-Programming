@@ -199,8 +199,7 @@ test('Layout touch targets follow the 36px phone and 44px tablet contract', asyn
     install,
   ]) {
     const box = await control.boundingBox();
-    expect(box?.height, `${await control.getAttribute('title') || 'Save to card'} on tablet`).toBeGreaterThanOrEqual(DESKTOP_TAP);
-    expect(box?.height).toBe(DESKTOP_TAP);
+    expect(box?.height, `${await control.getAttribute('title') || 'Save to card'} on tablet`).toBe(44);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await install.click();

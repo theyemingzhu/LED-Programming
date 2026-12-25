@@ -205,6 +205,8 @@
   --pl-tile-h: 84px;
   --pl-tile-led-h: 56px;
   --pl-tile-min-w: 96px;
+  --pl-tile-shape-h: 124px;   /* a tile that shows the piece, and the picture in it */
+  --pl-tile-shape-led-h: 98px;
   --pl-field-h: 28px;
   --pl-chip-h: 26px;
   --pl-dock-w: 320px;
@@ -244,6 +246,13 @@
   /* Wall view: the piece as it hangs in a dim room. The same in every theme, because light needs the dark. */
   --wall: oklch(0.165 0.008 62);
   --wall-back: oklch(0.090 0.006 60);
+  /* Map lights with a camera: marks drawn over a film. The same in every theme, because the film is dark. */
+  --film-dim: oklch(0 0 0 / 0.35);
+  --film-found: oklch(0.840 0.130 137);
+  --film-guess: oklch(0.805 0.130 75);
+  --film-red: oklch(0.625 0.155 30);
+  --film-green: oklch(0.645 0.115 147);
+  --film-blue: oklch(0.590 0.145 263);
   --wall-wood: oklch(0.660 0.080 62);     /* bare wood in full light; the light on it is multiplied in */
   --wall-grain-light: oklch(0.520 0.060 62 / 0.16);
   --wall-grain-dark: oklch(0.100 0.015 55 / 0.28);
@@ -255,6 +264,15 @@
   --live-on-plate: oklch(0.790 0.125 72);
   --on-plate-soft: oklch(0.780 0.014 85);
   --wall-daylight: oklch(0.42 0.01 70);   /* the room light the wood is seen by when no LED is on it */
+  /* Patterns' carved piece (lib/carvedPiece.js): the same walnut in light and dark. */
+  --carved-wall: #0a0a07;
+  --carved-tile: #050403;
+  --carved-wood-hi: #3a2416;
+  --carved-wood-lo: #22130b;
+  --carved-rim: rgba(150, 104, 66, 0.45);
+  --carved-channel: #050302;
+  --carved-shade: rgba(6, 3, 1, 0.75);
+  --carved-edge: rgba(160, 112, 72, 0.25);
   --guide: oklch(0.780 0.110 205);
   /* The front door (components/front): a stranger's first page. Always dark, in both themes. */
   --front-bg: oklch(0.158 0.008 68);
@@ -294,6 +312,8 @@
 /* Phones: every control 36px (Adrian, 2026-11-23), matching --lw-tap in lw-phone.css,
    and the phone title step is 17px (the phone scale: title 17, section 15, body 13, labels 11). */
 @media (max-width: 640px) { :root { --control-h: 36px; --control-h-sm: 36px; --text-title: 17px; } }
+/* A phone on its side is wide but only some 390px tall: the phone's sizes, not a tablet's. */
+@media (max-height: 500px) and (pointer: coarse) { :root { --control-h: 36px; --control-h-sm: 32px; } }
 
 
 :root[data-theme="daylight"] {
@@ -1462,6 +1482,10 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
   .card-status-control { max-width: 100%; }
   .sb-teststrip { flex: 0 0 auto; }
 }
+@media (max-height: 500px) and (pointer: coarse) {
+  .status-bar { row-gap: 0; padding-block: 0; }
+  .status-bar :is(button, .card-status-control) { min-height: var(--studio-footer-height); height: var(--studio-footer-height); }
+}
 
 @media (max-width: 640px) {
   .app {
@@ -1843,3 +1867,8 @@ a:is(.btn, .btn-lg, .tb-btn, .piece-cta) { text-decoration: none; }
 }
 .app .lw-back:hover, [role="dialog"] .lw-back:hover, .lw-back:hover { background: var(--bg-elev-2); color: var(--text-hi); }
 .lw-back svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* iPhone and iPad zoom the whole page into any field with smaller type and leave it zoomed. */
+@supports (-webkit-touch-callout: none) {
+  :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"]), select, textarea) { font-size: var(--text-touch-input) !important; }
+}

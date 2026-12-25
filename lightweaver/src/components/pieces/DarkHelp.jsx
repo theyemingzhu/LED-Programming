@@ -98,8 +98,9 @@ export default function DarkHelp({
   lookLabel = 'Choose a look', onEngage = () => {}, onFind = async () => null, onNewWifi = null, onTurnOn = null, onChooseLook, onSend, onBackOn = null,
   onNotNow = null, onDone, onClose = () => {},
 }) {
-  const [step, setStep] = useState(start);
-  const [saw, setSaw] = useState(start === 'weak' ? 'weak' : 'dark');
+  const first = start === 'part' ? 'tell' : start;
+  const [step, setStep] = useState(first);
+  const [saw, setSaw] = useState(['weak', 'part'].includes(start) ? start : 'dark');
   const [restarted, setRestarted] = useState(false);
   const [sent, setSent] = useState(report);
   const [again, setAgain] = useState('');
@@ -108,7 +109,7 @@ export default function DarkHelp({
   const piece = name || 'your piece';
 
   // A report read after this opened: show where it stands instead of asking again.
-  useEffect(() => { if (report && step === start && !restarted && (start === 'lit' || start === 'restart')) { setSent(report); setSaw(report.saw || 'dark'); setStep('sent'); } }, [report, step, start, restarted]);
+  useEffect(() => { if (report && step === first && !restarted && ['lit', 'restart', 'part'].includes(start)) { setSent(report); setSaw(report.saw || 'dark'); setStep('sent'); } }, [report, step, start, first, restarted]);
   // The phone reached the piece after "Try again": nothing is wrong any more.
   useEffect(() => { if (step === 'silent' && answered === true) onClose(); }, [step, answered, onClose]);
 
@@ -187,10 +188,10 @@ export default function DarkHelp({
           {quiet('Not now', onNotNow, 'dark-not-now')}
         </div>
       </>}
-      {step === 'tell' && (
-        <Tell words={words.tell} asksEmail={asksEmail} onSend={onSend}
-          facts={{ saw, answered, restarted, ...(brownouts ? { brownouts } : {}) }} onSent={value => { setSent(value); go('sent'); }} />
-      )}
+      {step === 'tell' && <Tell words={words.tell} asksEmail={asksEmail} onSend={onSend}
+          facts={{ saw, answered, restarted, ...(brownouts ? { brownouts } : {}) }} onSent={value => { setSent(value); go('sent'); }} />}
+      {/* Straight here from the guide: a way out for someone who only looked. */}
+      {step === 'tell' && start === 'part' && <div className="guide-card-actions">{quiet('Not now', onClose, 'dark-part-not-now')}</div>}
       {step === 'sent' && <>
         <div className="dark-art dark-art-small">{draw(saw === 'dark' ? 'dark' : 'part')}</div>
         <SentSteps name={name} report={sent} />
