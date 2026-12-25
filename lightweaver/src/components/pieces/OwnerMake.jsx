@@ -11,7 +11,7 @@ import { Dice, NameField, SliderField } from './ownerParts.jsx';
 
 const START = { ...DEFAULT_MAKE, colors: [...DEFAULT_MAKE.colors] };
 
-export default function OwnerMake({ project, set, change, points, piece, itemId, name: pieceName, onStage, onTrying, onKept, busy }) {
+export default function OwnerMake({ project, set, change, points, piece, itemId, name: pieceName, onStage, onTrying, onKept, busy, away = false }) {
   const looks = ownerLooks(project, set);
   const mine = looks.filter(look => look.make);
   const editing = mine.find(look => look.id === itemId) || null;
@@ -25,7 +25,8 @@ export default function OwnerMake({ project, set, change, points, piece, itemId,
   const alive = useRef(true);
   const others = looks.filter(look => look.id !== editing?.id).map(look => look.name);
   const title = name || makeName(make, others);
-  const plays = canPlayMade(piece.capabilities);
+  // Through the piece's own page nothing can be streamed, and what the card can play is known once it has answered.
+  const plays = away && !piece?.capabilities ? true : canPlayMade(piece.capabilities);
   const full = !editing && madeCount(set) >= OWNER_LIMITS.made;
 
   // Opening another of your looks brings its choices with it.
@@ -63,8 +64,9 @@ export default function OwnerMake({ project, set, change, points, piece, itemId,
   };
   const keep = async () => {
     await stop();
-    change(current => keepMadeLook(project, current, { make, name: title, replaces: editing?.id || '' }).set);
-    onKept(title);
+    let kept = '';
+    change(current => { const next = keepMadeLook(project, current, { make, name: title, replaces: editing?.id || '' }); kept = next.id; return next.set; });
+    onKept(kept);
   };
   const set_ = patch => setMake(current => ({ ...current, ...patch }));
   const own = !paletteOfMake(make);
@@ -125,8 +127,8 @@ export default function OwnerMake({ project, set, change, points, piece, itemId,
         <NameField value={title} label="Name of this look" testId="make-name" onSave={setName} />
         <div className="owner-actions">
           <button type="button" className="btn primary" data-testid="make-keep" disabled={!plays || full || busy} onClick={() => void keep()}>{editing ? 'Save the change' : 'Keep this look'}</button>
-          <button type="button" className="btn" data-testid="make-try" aria-pressed={trying === 'on'} disabled={!plays || busy || trying === 'starting'}
-            onClick={() => void (trying ? stop() : start())}>{trying === 'on' ? 'Stop' : trying ? 'Starting' : `See it on ${pieceName}`}</button>
+          {!away && <button type="button" className="btn" data-testid="make-try" aria-pressed={trying === 'on'} disabled={!plays || busy || trying === 'starting'}
+            onClick={() => void (trying ? stop() : start())}>{trying === 'on' ? 'Stop' : trying ? 'Starting' : `See it on ${pieceName}`}</button>}
         </div>
         {(note || !plays || full) && <p className="owner-note" role="status">{note || (!plays ? MADE_NEEDS_UPDATE : `You have made ${OWNER_LIMITS.made} looks. Remove one to make another.`)}</p>}
       </section>
