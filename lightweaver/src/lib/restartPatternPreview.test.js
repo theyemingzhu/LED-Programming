@@ -96,6 +96,22 @@ test('a silent preview waits for a fresh reading, even if Wi-Fi returns on the s
   assert.equal(previewAfterSave(pending, state), 'cancel', 'a read is never evidence of a verified save');
 });
 
+test('a silent preview follows the same card to its other address, but only on the same start-up', () => {
+  const pending = { plan: capturePreviewCheck(link, state.paired, plan.host, state), time: 2000 };
+  const moved = { ...link, host: '192.168.18.70', readiness: { ...reading } };
+  const decide = change => previewAfterInterruption(pending, { ...state, link: { ...moved, ...change } });
+  assert.equal(decide({}), 'check');
+  assert.equal(decide({ state: 'revalidating', readiness: null }), 'wait');
+  // It restarted as well: the owner is asked to tap again, never left guessing.
+  assert.equal(decide({ validatedBootId: 'next', readiness: { ...reading, bootId: 'next' } }), 'unavailable');
+  for (const change of [
+    { card: { id: 'other' } }, { readiness: { ...reading, cardId: 'other' } }, { validatedBootId: 'stale' },
+    { readiness: { ...reading, projectFingerprint: 'other' } }, { readiness: { ...reading, buildId: 'other' } },
+    { transport: 'bridge' }, { disconnectGeneration: 4 },
+  ]) assert.equal(decide(change), 'cancel');
+  assert.equal(previewAfterSave(pick, { ...state, link: moved }), 'cancel', 'a save restart still needs the same address');
+});
+
 test('a new selection made during our own save waits for that exact verified reboot', () => {
   assert.equal(previewAfterSave(pick, state), 'preview');
   assert.equal(previewAfterSave({ ...pick, verifiedBoot: '' }, state), 'wait');
@@ -150,6 +166,9 @@ test('the save verification replaces a stale direct authority once and reuses th
   for (const change of [{ host: 'another.local' }, { cardId: 'different' }, { transport: CARD_TRANSPORTS.LOCAL }]) {
     assert.equal(bindRestartPreview(link, plan.host, { current: () => ({ ...bound, ...change }), activate: noChange }), null);
   }
+  const old = { ...bound, host: 'old.local' };
+  assert.equal(bindRestartPreview(link, plan.host, { previousHost: 'old.local', current: () => old, activate }), bound);
+  assert.equal(bindRestartPreview(link, plan.host, { previousHost: 'old.local', current: () => ({ ...old, cardId: 'different' }), activate: noChange }), null);
   assert.equal(bindRestartPreview(link, plan.host, { current: () => null, activate: () => ({ connected: false }) }), null);
   assert.equal(bindRestartPreview(link, 'another.local', { current: noChange, activate: noChange }), null);
 });
