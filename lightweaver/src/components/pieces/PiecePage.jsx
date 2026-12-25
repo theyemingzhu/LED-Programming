@@ -169,7 +169,7 @@ export function PiecePage({ artwork, release, onProjectOpened, onOpenPiece, onOp
       writeLayoutMode(result.project?.document?.id || project?.embeddedProjectId, 'wiring');
     }
     onProjectOpened?.(result);
-    window.location.hash = target === 'card' ? '#screen=card&section=overview' : '#screen=layout';
+    window.location.hash = target === 'card' ? '#screen=card&section=overview' : ['repair', 'power'].includes(target) ? `#screen=layout&bench=${target}` : '#screen=layout';
   };
 
   const makeLike = name => act('like', async () => {
@@ -199,10 +199,10 @@ export function PiecePage({ artwork, release, onProjectOpened, onOpenPiece, onOp
       ];
     }
     switch (row.action) {
-      case 'layout': return button(row.done ? 'Open' : 'Open Layout', () => open('layout'));
+      case 'layout': return [button(row.done ? 'Open' : 'Open Layout', () => open('layout')), row.done && button('Power sheet', () => open('power'), { strong: '' })];
       case 'card': return row.done ? null : button('Open Card Home', () => open('card'));
       case 'wiring': return row.done
-        ? [button('Look again', () => open('wiring')), button('Undo', () => save('strips', false))]
+        ? [button('Look again', () => open('wiring')), button('Find a dead light', () => open('repair')), button('Undo', () => save('strips', false))]
         : [button('Open wiring', () => open('wiring')), summary?.leds > 0 && button('It is right', () => save('strips', true, { leds: summary.leds, strips: summary.strips }), { strong: '' })];
       case 'overnight': {
         if (!artwork.cardId) return <span className="piece-wait">Needs a card first</span>;

@@ -94,6 +94,9 @@ import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } f
 const FilmStudio = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/film/FilmStudio.jsx'));
 // Finds the lights in a film of the piece (File, Map lights with a camera). Web app only, as above.
 const CameraMap = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/camera/CameraMap.jsx'));
+// Two workshop windows (File, Find a dead light and File, Power sheet). Web app only, as above.
+const FaultGuide = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/repair/FaultGuide.jsx'));
+const PowerSheet = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./layout/repair/PowerSheet.jsx'));
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
@@ -191,6 +194,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     const next = new URLSearchParams(routeStore.read().slice(1));
     if (open) next.set(name, 'open'); else next.delete(name);
     if (open) routeStore.push(`#${next}`); else routeStore.replace(`#${next}`);
+  }, [routeStore]);
+  // `bench` names the open workshop window: 'repair' or 'power'.
+  const bench = FaultGuide !== null ? setupRoute.get('bench') : null;
+  const showBench = useCallback(name => {
+    const next = new URLSearchParams(routeStore.read().slice(1));
+    if (name) next.set('bench', name); else next.delete('bench');
+    if (name) routeStore.push(`#${next}`); else routeStore.replace(`#${next}`);
   }, [routeStore]);
   const installedOnCard = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
   const endInstallerGuide = useCallback(() => {
@@ -932,6 +942,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
     mapLights: CameraMap ? () => showWindow('camera', true) : null,
     makeFilm: FilmStudio ? () => showWindow('film', true) : null, canFilm: strips.length > 0 && !state.starterLayoutActive,
+    findFault: FaultGuide ? () => showBench('repair') : null, powerSheet: PowerSheet ? () => showBench('power') : null,
     canInfo: !installerSetup, infoAttention: specsAttention, info: toggleSpecs,
     canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
     canDelete: mode === 'draw', overlaySelected,
@@ -1634,6 +1645,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {cameraOpen && (
         <Suspense fallback={null}>
           <CameraMap state={state} onClose={() => showWindow('camera', false)} onPlaced={fitAllGlide}/>
+        </Suspense>
+      )}
+      {bench && (
+        <Suspense fallback={null}>
+          {bench === 'power'
+            ? <PowerSheet state={state} onClose={() => showBench(null)}/>
+            : <FaultGuide state={state} onClose={() => showBench(null)} onOpenPower={() => showBench('power')}/>}
         </Suspense>
       )}
     </div>
