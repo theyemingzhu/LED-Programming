@@ -7,7 +7,8 @@ const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getIte
 const playlist = async (page: Page) => (await saved(page))?.devices?.standaloneController?.playlist || [];
 const groupings = async (page: Page) => (await saved(page))?.layout?.groupings;
 
-// A Rings project: comp g1 has four layers (looks ocean, aurora, ocean, aurora), g2 and g3 one layer each.
+// A Rings project: comp g1 has four layers (looks ocean, aurora, ocean, aurora), g2 one layer, g3 two.
+// The three have different layers: arrangements with equal layers load as comps of one arrangement.
 async function seed(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
@@ -31,7 +32,10 @@ async function seed(page: Page) {
       groupings: [
         { id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {}, layers: [1, 2, 3, 4].map(layer) },
         { id: 'g2', name: 'Rings', seeded: true, stripLooks: {}, layers: [{ id: 'r1', name: 'All', mirrorOf: null, look: { swatchId: 'aurora' }, children: ids.map(stripId => ({ stripId })) }] },
-        { id: 'g3', name: 'Left and right', seeded: true, stripLooks: {}, layers: [{ id: 'q1', name: 'All', mirrorOf: null, look: { swatchId: 'ocean' }, children: ids.map(stripId => ({ stripId })) }] },
+        { id: 'g3', name: 'Left and right', seeded: true, stripLooks: {}, layers: [
+          { id: 'q1', name: 'All but one', mirrorOf: null, look: { swatchId: 'ocean' }, children: ids.slice(1).map(stripId => ({ stripId })) },
+          { id: 'q2', name: 'One', mirrorOf: null, look: { swatchId: 'aurora' }, children: ids.slice(0, 1).map(stripId => ({ stripId })) },
+        ] },
       ],
     };
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
@@ -64,6 +68,13 @@ async function drag(page: Page, from: Pt, to: Pt, { release = true } = {}) {
   await page.mouse.move(to.x + 1, to.y + 1, { steps: 2 });
   if (release) await page.mouse.up();
 }
+
+// A swatch as a person grabs it: scrolled into view first, since the library is longer than its panel.
+const swatchPoint = async (page: Page, id: string) => {
+  const swatch = page.getByTestId(`pattern-swatch-${id}`);
+  await swatch.scrollIntoViewIfNeeded();
+  return centre(swatch);
+};
 
 const rowOf = (page: Page, id: string) => page.getByTestId(`layer-row-${id}`);
 const chipOf = (page: Page, id: string) => page.getByTestId(`layer-effect-${id}`);
@@ -173,14 +184,14 @@ test('3c. on a narrow screen a comp tab dragged onto the Moment list adds and se
 async function useSwatchEverywhere(page: Page) {
   // plasma onto layer 1 of the open comp g1.
   await rowOf(page, 'l1').click();
-  await drag(page, await centre(page.getByTestId('pattern-swatch-plasma')), await centre(rowOf(page, 'l1')));
+  await drag(page, await swatchPoint(page, 'plasma'), await centre(rowOf(page, 'l1')));
   await expect(chipOf(page, 'l1')).toHaveAttribute('data-pattern', 'plasma');
   // A Moment for comp g2, then plasma as a change inside it, through the Timeline's one-layer block.
   await page.getByTestId('timeline-toggle').click();
   await drag(page, await centre(tabs(page).nth(1)), await at(page.locator('[data-testid="timeline-empty"], ' + MOMENTS).first(), 0.5, 0.5));
   await expect.poll(async () => (await playlist(page)).length).toBe(1);
   await expect(page.getByTestId('timeline-moment-comp-g2')).toBeVisible();
-  await drag(page, await centre(page.getByTestId('pattern-swatch-plasma')), await at(page.getByTestId('timeline-moment-comp-g2'), 0.5, 0.5));
+  await drag(page, await swatchPoint(page, 'plasma'), await at(page.getByTestId('timeline-moment-comp-g2'), 0.5, 0.5));
   await expect.poll(async () => ((await playlist(page))[0].changes || []).length).toBe(1);
   // Back to the first comp, with nothing selected in it.
   await tabs(page).nth(0).click();
@@ -211,7 +222,7 @@ test('5. the used-by names in Swatch options reveal a layer in another comp and 
   await tabs(page).nth(2).click();
   await expect(tabs(page).nth(2)).toHaveAttribute('aria-selected', 'true');
   await rowOf(page, 'q1').click();
-  await drag(page, await centre(page.getByTestId('pattern-swatch-plasma')), await centre(rowOf(page, 'q1')));
+  await drag(page, await swatchPoint(page, 'plasma'), await centre(rowOf(page, 'q1')));
   await expect(chipOf(page, 'q1')).toHaveAttribute('data-pattern', 'plasma');
   // Back in g1, open the swatch's options.
   await tabs(page).nth(0).click();
@@ -224,7 +235,7 @@ test('5. the used-by names in Swatch options reveal a layer in another comp and 
   await expect(names.first()).toBeVisible();
 
   // The layer in the other comp.
-  const other = dialog.locator('[data-testid="swatch-where-name"][data-kind="layer"]', { hasText: 'All' }).first();
+  const other = dialog.locator('[data-testid="swatch-where-name"][data-kind="layer"]', { hasText: 'All but one' }).first();
   await expect(other).toBeVisible();
   await other.click();
   await expect(tabs(page).nth(2)).toHaveAttribute('aria-selected', 'true');
@@ -271,8 +282,7 @@ test('7. a swatch carried over the Timeline shows New Moment, or Change at a tim
   await expect.poll(async () => (await playlist(page)).length).toBe(2);
   await expect(page.getByTestId('timeline-layer-l1')).toBeVisible();
 
-  const swatch = page.getByTestId('pattern-swatch-plasma');
-  await drag(page, await centre(swatch), await at(page.locator(MOMENTS), 0.99, 0.5), { release: false });
+  await drag(page, await swatchPoint(page, 'plasma'), await at(page.locator(MOMENTS), 0.99, 0.5), { release: false });
   await expect(page.getByTestId('pattern-drag-target')).toHaveText('onto New Moment');
   await page.mouse.move(...(Object.values(await at(page.locator('[data-testid="timeline-layer-l1"] .tl-span'), 0.5)) as [number, number]), { steps: 6 });
   await expect(page.getByTestId('pattern-drag-target')).toHaveText(/^onto Change at 0:\d\d on Layer 1$/);

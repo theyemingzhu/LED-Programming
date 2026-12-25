@@ -16,16 +16,22 @@ import { captureCardMutation, fetchCardMutation } from './cardTransport.js';
 import { getCardBridgeVersion, sendCardBridgeRequest } from './cardBridge.js';
 import { canPushDirectlyToCard, cardHostToUrl } from './cardConnection.js';
 import { guardDirectCardMutation } from './cardIdentity.js';
+import { readCardStatusEnvelope } from './cardPushClient.js';
+import { isTransientCardFailure } from './cardTransientFailure.js';
 
 export const CLEAR_PROJECT_CONFIRM_TOKEN = 'CLEAR';
 // LW_BRIDGE_VERSION 5 (LightweaverWeb.cpp) added the 'clear-project' relay.
 export const CLEAR_PROJECT_MIN_BRIDGE_VERSION = 5;
 
+const CLEAR_ATTEMPTS = 3;
+const CLEAR_READ_BACKS = 6;
+const CLEAR_READ_BACK_MS = 1500;
+
 export class ClearProjectError extends Error {
   constructor(reason, message) {
     super(message);
     this.name = 'ClearProjectError';
-    // 'bridge-too-old' | 'refused' | 'unacknowledged'
+    // 'bridge-too-old' | 'refused' | 'unacknowledged' | 'unconfirmed'
     this.reason = reason;
   }
 }
@@ -63,6 +69,30 @@ async function postClearProjectDirect({ host, timeoutMs, fetchImpl, guardImpl })
   }
 }
 
+// The card restarts as part of clearing, and a busy card can stay silent for
+// longer than one request waits. A lost reply says nothing about the clear, so
+// ask the card what it holds: empty means done, still holding the setup means
+// ask again (clearing twice is harmless).
+async function clearWithReadBack(send, { readStatus, waitImpl }) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await send();
+    } catch (error) {
+      if (error instanceof ClearProjectError || !isTransientCardFailure(error)) throw error;
+    }
+    for (let read = 0; read < CLEAR_READ_BACKS; read += 1) {
+      await waitImpl(CLEAR_READ_BACK_MS);
+      const status = await readStatus().catch(() => null);
+      if (!status) continue;
+      if (!status.projectId && status.knownGoodProject === false) return { ok: true, confirmedByStatus: true };
+      break;
+    }
+    if (attempt >= CLEAR_ATTEMPTS) {
+      throw new ClearProjectError('unconfirmed', 'The card did not confirm the clear. Keep it powered, then try again.');
+    }
+  }
+}
+
 export async function clearCardProject({
   host,
   timeoutMs = 8000,
@@ -74,9 +104,13 @@ export async function clearCardProject({
   guardImpl = guardDirectCardMutation,
   bridgeRequestImpl = sendCardBridgeRequest,
   bridgeVersion = getCardBridgeVersion(),
+  readStatusImpl = readCardStatusEnvelope,
+  waitImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   if (direct) {
-    return postClearProjectDirect({ host, timeoutMs, fetchImpl, guardImpl });
+    return clearWithReadBack(() => postClearProjectDirect({ host, timeoutMs, fetchImpl, guardImpl }), {
+      readStatus: () => readStatusImpl({ host, transport: 'direct', ...(fetchImpl ? { fetchImpl } : {}) }), waitImpl,
+    });
   }
   if (bridgeVersion < CLEAR_PROJECT_MIN_BRIDGE_VERSION) {
     throw new ClearProjectError(
@@ -85,10 +119,9 @@ export async function clearCardProject({
       + 'Update the card from the Install screen first, or install your project to replace the temporary setup.',
     );
   }
-  const response = await bridgeRequestImpl(
+  return clearWithReadBack(async () => requireClearAcknowledgement(await bridgeRequestImpl(
     'clear-project',
     { confirm: CLEAR_PROJECT_CONFIRM_TOKEN },
     { host, timeoutMs },
-  );
-  return requireClearAcknowledgement(response);
+  )), { readStatus: () => readStatusImpl({ host, transport: 'bridge' }), waitImpl });
 }

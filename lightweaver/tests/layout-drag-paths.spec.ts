@@ -56,6 +56,8 @@ async function addTimelineStandIn(page: any) {
 }
 
 const centre = async (locator: any) => {
+  // A drag can only start from what is on screen; the swatches sit below the layers.
+  await locator.scrollIntoViewIfNeeded();
   const box = await locator.boundingBox();
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
 };

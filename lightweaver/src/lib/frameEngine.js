@@ -265,7 +265,9 @@ export function renderPixelFrame({
     // A strip inside a side shares that side's run: progress, index and count
     // span every strip of the side, in the order the side lists them.
     // A virtual strip that already IS a whole side (a Patterns preview segment
-    // for a continuous zone) says so with `run`.
+    // for a continuous zone) says so with `run`. `countOnly` gives only the full
+    // LED count behind a sampled frame: the strip is not in a side, so its own
+    // reflection points keep their exact place.
     const sideRun = sideRuns?.get(s.id) || s.run || null;
     const runCount = sideRun ? sideRun.length : pixelCount;
     let ptIndex = 0;
@@ -279,7 +281,7 @@ export function renderPixelFrame({
       let symSplit = false;
       let stripProgress = pt.kaleidoscopeProgress ?? pt.p;
       let evalIndex = globalIdx;
-      if (sideRun) {
+      if (sideRun && !sideRun.countOnly) {
         const along = sideRun.before + ptIndex;
         evalIndex = along;
         if (!pt.hasKaleidoscope) stripProgress = sideRun.length > 1 ? along / (sideRun.length - 1) : 0.5;

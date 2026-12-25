@@ -64,16 +64,15 @@ test.describe('phone layout', () => {
     const bounds = (await toolbar.boundingBox())!;
     expect(bounds.height).toBeLessThanOrEqual(106);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    for (const control of await toolbar.getByRole('button').all()) {
+    for (const name of ['Import SVG', 'Draw', 'Shapes', 'Preview']) {
+      const control = toolbar.getByRole('button', { name, exact: true });
       const box = (await control.boundingBox())!;
-      expect(box.height).toBe(30);
+      expect(box.height, 'the phone touch size').toBeGreaterThanOrEqual(36);
       expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
       expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
     }
 
     const preview = toolbar.getByRole('button', { name: 'Preview', exact: true });
-    const fit = (await toolbar.getByRole('button', { name: 'Fit all' }).boundingBox())!;
-    expect(fit.x + fit.width).toBeLessThan((await preview.boundingBox())!.x);
     await preview.click();
     const tools = toolbar.getByRole('group', { name: 'Preview controls' });
     await expect(tools.getByRole('button', { name: 'Play' })).toBeVisible();

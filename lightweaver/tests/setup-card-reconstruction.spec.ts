@@ -303,7 +303,7 @@ test('delayed reconstruction keeps a newer project edit and remains retryable', 
   // The card's status popover opens over the left column of the Card page; close it first.
   await page.keyboard.press('Escape');
   await adopt.click();
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 10000 });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id))
     .toBe(PROJECT_ID);
 });

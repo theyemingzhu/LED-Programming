@@ -57,8 +57,9 @@ test.describe('desktop', () => {
     await open(page);
     const jump = await page.locator('.pm-jump').evaluate(e => getComputedStyle(e).display);
     expect(jump).toBe('none');
-    const hero = await page.locator('.pm-title h1').evaluate(e => getComputedStyle(e).position);
-    expect(hero).not.toBe('absolute');
+    // The bank sits beside the preview, not under it.
+    const [preview, bank] = [await page.locator('.pm-preview-pane').first().boundingBox(), await page.locator('.pm-browse').first().boundingBox()];
+    expect(Math.min(preview!.y + preview!.height, bank!.y + bank!.height) - Math.max(preview!.y, bank!.y)).toBeGreaterThan(100);
     await shot(page, 'desktop');
   });
 });

@@ -10,7 +10,7 @@ test('continue setup focuses the waiting step', async ({ page }) => {
   await page.addInitScript(REMEMBER_CARD, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
   await page.goto('/#screen=layout'); await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
   await page.goto('/#screen=card'); await page.reload();
-  await page.getByRole('button', { name: /Connect this card|Set up this card/ }).first().click().catch(() => {});
+  await page.getByRole('button', { name: /Connect this card|Set up this card/ }).first().click({ timeout: 4000 }).catch(() => {});
   const btn = page.getByRole('button', { name: 'Continue setup' });
   await expect(btn).toBeVisible({ timeout: 20000 });
   await btn.click();

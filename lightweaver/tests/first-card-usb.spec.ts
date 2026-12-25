@@ -112,7 +112,7 @@ for (const [fault, entry] of [
       await page.goto(STUDIO_ORIGIN + '/' + (entry === 'installer' ? '#screen=card&section=install' : ''), { waitUntil: 'domcontentloaded' });
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12000 });
     } finally { unblock(); }
-    await expect(page.getByTestId(entry === 'installer' ? 'preserving-update-panel' : 'card-installed-home')).toBeVisible();
+    await expect(page.getByTestId(entry === 'installer' ? 'preserving-update-panel' : 'card-playback-home')).toBeVisible();
     expect(statusReads).toBeGreaterThanOrEqual(2);
     expect(await page.evaluate(() => (window as any).__firstUsb))
       .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
@@ -127,7 +127,7 @@ test('a stalled port list still allows the chooser on the original Find click', 
   await installHttpsStudio(page, testBaseURL);
   await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('first-run-card-door').click();
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 12000 });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 12000 });
   expect(await page.evaluate(() => (window as any).__activeChoice)).toBe(true);
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
@@ -159,10 +159,10 @@ for (const fault of ['lost', 'slow', 'list', 'busy'] as const) {
         .toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
       // Wait for the connected screen to use this route. The footer can
       // change while the card is still returning the first project reads.
-      await expect(page.getByTestId('card-installed-home')).toBeVisible();
+      await expect(page.getByTestId('card-playback-home')).toBeVisible();
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
-      await expect(page.getByTestId('card-installed-home')).toBeVisible();
+      await expect(page.getByTestId('card-playback-home')).toBeVisible();
       expect(await page.evaluate(() => (window as any).__firstUsb))
         .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
       expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
@@ -193,10 +193,10 @@ for (const sameBoot of [true, false]) {
     if (sameBoot) {
       await expect(link).toHaveAttribute('aria-label', /· Connected/i);
       expect(await saved()).toMatchObject({ id: cardId, address: host, exactWritesRequired: true, pickerSelectionId: 'first' });
-      await expect(page.getByTestId('card-installed-home')).toBeVisible();
+      await expect(page.getByTestId('card-playback-home')).toBeVisible();
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(link).toHaveAttribute('aria-label', /· Connected/i);
-      await expect(page.getByTestId('card-installed-home')).toBeVisible();
+      await expect(page.getByTestId('card-playback-home')).toBeVisible();
       expect(await audit()).toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
     } else {
       await expect(page.getByRole('button', { name: 'Find my card', exact: true })).toBeEnabled();

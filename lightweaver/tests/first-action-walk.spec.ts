@@ -372,6 +372,7 @@ for (const differentProject of [false, true]) {
     if (differentProject) card.state.projectId = 'other-installed-piece';
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-lifecycle-state', 'project-mismatch');
+    if (!differentProject) await page.getByRole('button', { name: 'Card settings', exact: true }).click();
     await page.getByTestId('board-setup-connect').click();
     const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
     await expect(dialog.getByRole('heading', { name: 'Card connected', exact: true })).toBeVisible();
