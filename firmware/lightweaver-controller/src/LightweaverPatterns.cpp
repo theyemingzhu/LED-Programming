@@ -1,6 +1,7 @@
 #include "LightweaverPatterns.h"
 #include "LightweaverColorJourney.h"
 #include "LightweaverPatternBank.h"
+#include "LightweaverSignatureBank.h"
 #include "LightweaverShapeMap.h"
 #include "LightweaverShapePatterns.h"
 #include "LightweaverSoundLevels.h"
@@ -402,6 +403,17 @@ static void compositeRecipeLayer(CRGB& destination, CRGB source, float alpha,
   destination = blend(destination, blended, amount);
 }
 
+// Turns the hue of a finished picture; dark lights stay dark.
+static void shiftRenderedHue(CRGB* leds, uint16_t totalPixels, const PatternModifiers& mods) {
+  if (mods.hueShift == 0) return;
+  for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
+    if (!(leds[pixel].r || leds[pixel].g || leds[pixel].b)) continue;
+    LwExactHsv hsv = rgbToExactHsv(leds[pixel]);
+    hsv.hue = shiftHue(hsv.hue, mods.hueShift);
+    leds[pixel] = exactHsvToRgb(hsv);
+  }
+}
+
 // Shape patterns: each light's colour depends on where it sits in the piece
 // (the position table, logical order, indexed by globalStart + pixel), not on
 // its place along a strip. The pattern clock is the same per-zone clock every
@@ -461,14 +473,7 @@ static bool renderShapeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* led
       leds[pixel] = color;
     }
   }
-  if (mods.hueShift != 0) {
-    for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
-      if (!(leds[pixel].r || leds[pixel].g || leds[pixel].b)) continue;
-      LwExactHsv hsv = rgbToExactHsv(leds[pixel]);
-      hsv.hue = shiftHue(hsv.hue, mods.hueShift);
-      leds[pixel] = exactHsvToRgb(hsv);
-    }
-  }
+  shiftRenderedHue(leds, totalPixels, mods);
   applyGlobalColorModifiers(leds, totalPixels, now, mods);
   return true;
 }
@@ -633,15 +638,21 @@ static bool isSupportedLegacyProceduralPattern(const String& patternId) {
          patternId == "wave";
 }
 
-// Pattern bank 2 (LightweaverPatternBank.h): built-in ids of their own.
-static_assert(LW_PATTERN_BANK_CAPABILITY == lightweaver::LW_PATTERN_BANK_VERSION,
-              "the reported capability must be the bank the table was generated for");
+// Pattern banks 2 and 3 (LightweaverPatternBank.h) and 4, the signature
+// collection (LightweaverSignatureBank.h): built-in ids of their own.
+static_assert(LW_PATTERN_BANK_CAPABILITY == lightweaver::LW_SIGNATURE_BANK_VERSION &&
+              LW_PATTERN_BANK_CAPABILITY > lightweaver::LW_PATTERN_BANK_VERSION,
+              "the reported capability must be the newest bank the tables were generated for");
 static inline int16_t bankPatternIndexOf(const String& patternId) {
   return lightweaver::bankPatternIndex(patternId.c_str());
 }
 
+static inline int16_t signaturePatternIndexOf(const String& patternId) {
+  return lightweaver::signaturePatternIndex(patternId.c_str());
+}
+
 bool isPatternBankPattern(const String& patternId) {
-  return bankPatternIndexOf(patternId) >= 0;
+  return bankPatternIndexOf(patternId) >= 0 || signaturePatternIndexOf(patternId) >= 0;
 }
 
 uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capacity) {
@@ -649,6 +660,12 @@ uint8_t patternPalette(const String& patternId, uint8_t (*rgb)[3], uint8_t capac
   const int16_t bank = bankPatternIndexOf(patternId);
   if (bank >= 0) {
     const lightweaver::BankPattern& pattern = lightweaver::kBankPatterns[bank];
+    for (; count < pattern.paletteCount && count < capacity; ++count) memcpy(rgb[count], pattern.palette[count], 3);
+    return count;
+  }
+  const int16_t signature = signaturePatternIndexOf(patternId);
+  if (signature >= 0) {
+    const lightweaver::SignaturePattern& pattern = lightweaver::kSignaturePatterns[signature];
     for (; count < pattern.paletteCount && count < capacity; ++count) memcpy(rgb[count], pattern.palette[count], 3);
     return count;
   }
@@ -681,6 +698,44 @@ static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
       leds[pixel] = exactHsvToRgb(hsv);
     }
   }
+  applyGlobalColorModifiers(leds, totalPixels, now, mods);
+  return true;
+}
+
+// One signature pattern over a slice. Each light is drawn from where it sits
+// in the piece (the position table, as in renderShapeRecipe). Without a ready
+// table every light uses its place along the run, and a light the artwork does
+// not hold stays dark.
+static bool renderSignaturePattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
+                                   uint32_t now, const PatternModifiers& mods,
+                                   const PatternCoordinateContext* context) {
+  static lightweaver::SignatureFrame frame;
+  const uint16_t globalStart = context ? context->globalStart : 0;
+  uint16_t mapCount = 0;
+  const lightweaver::ShapePixel* map = lightweaver::shapeMapPixels(mapCount);
+  if (map && static_cast<uint32_t>(globalStart) + totalPixels > mapCount) map = nullptr;
+  const lightweaver::ShapeMapState& state = lightweaver::shapeMapState();
+  const uint32_t startedUs = micros();
+  lightweaver::signaturePrepare(pattern, patternClock(now, mods), map ? state.spanX : 1.0f,
+                                map ? state.spanY : 1.0f, map != nullptr, frame);
+  for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
+    lightweaver::SignatureLight light{-1.0f, -1.0f, patternUnitCoordinate(pixel, totalPixels, context),
+                                      patternSpatialIndex(pixel, context)};
+    if (map) {
+      const lightweaver::ShapePixel& position = map[globalStart + pixel];
+      if (!lightweaver::shapePixelActive(position)) {
+        leds[pixel] = CRGB::Black;
+        continue;
+      }
+      light.x = position.x;
+      light.y = position.y;
+    }
+    const lightweaver::BankRgb rgb = lightweaver::signaturePixel(
+        pattern, frame, light, mods.bankPalette, mods.bankPaletteCount);
+    leds[pixel] = CRGB(rgb.r, rgb.g, rgb.b);
+  }
+  lightweaver::shapeRenderStatsRecord(micros() - startedUs);
+  shiftRenderedHue(leds, totalPixels, mods);
   applyGlobalColorModifiers(leds, totalPixels, now, mods);
   return true;
 }
@@ -725,6 +780,10 @@ bool renderProceduralPattern(const String& preset, CRGB* leds, uint16_t totalPix
     const int16_t bankPattern = bankPatternIndexOf(preset);
     if (bankPattern >= 0) {
       return renderBankPattern(static_cast<uint8_t>(bankPattern), leds, totalPixels, now, mods, context);
+    }
+    const int16_t signaturePattern = signaturePatternIndexOf(preset);
+    if (signaturePattern >= 0) {
+      return renderSignaturePattern(static_cast<uint8_t>(signaturePattern), leds, totalPixels, now, mods, context);
     }
     const lightweaver::NativeRecipe* recipe = lightweaver::findNativeRecipe(preset.c_str());
     return recipe ? renderNativeRecipe(*recipe, leds, totalPixels, now, mods, context) : false;

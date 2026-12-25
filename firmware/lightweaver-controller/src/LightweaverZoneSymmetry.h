@@ -87,8 +87,9 @@ constexpr uint8_t LW_SHAPE_PATTERNS_VERSION = 1;
 // (LightweaverPatternBank.h). Reported as capabilities.patternBank; a card
 // without it plays the older pattern Studio names as the fallback. 3 adds the
 // warm patterns (Candle cluster, Hearth, Bedtime...); Studio sends those ids
-// only to a card that reports 3 or more.
-constexpr uint8_t LW_PATTERN_BANK_CAPABILITY = 3;
+// only to a card that reports 3 or more. 4 adds the signature collection
+// (LightweaverSignatureBank.h), drawn from the position table.
+constexpr uint8_t LW_PATTERN_BANK_CAPABILITY = 4;
 constexpr uint8_t LW_SOUND_LEVELS_VERSION = 1;
 
 // Stored as a zone INDEX plus flag bits, never as strings: ZoneConfig and
