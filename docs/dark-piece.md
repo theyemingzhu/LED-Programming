@@ -20,8 +20,14 @@ in the email, so the three never disagree.
 
 ## 2. The owner's path
 
-`components/pieces/DarkHelp.jsx`: is it lit, unplug it, give it a minute, then
-back or tell the maker, then sent, seen, back on. It keeps the step only.
+`components/pieces/DarkHelp.jsx`: is it lit, push every plug in, unplug it and
+count to ten, give it a minute, try another socket, then back or tell the maker,
+then sent, seen, back on. It keeps the step only. Another socket is asked for
+only while the card is silent: a card that answers has power. That it was tried
+goes in the note, so the table did not change.
+
+Each try has a picture (`HelpPicture.jsx`). They are drawings standing in for
+real photos: put a photo in `public/help/` and name it in `lib/helpPhotos.js`.
 
 - **In the player** (`PieceRemote.jsx`) it starts by itself when the piece does
   not answer, when its lights are found turned off, or when the card's crash
@@ -50,7 +56,7 @@ At most ten a day per person or address, and ten per plate.
 
 Migration `0016_artwork_reports.sql`: the table `artwork_reports` and the column
 `artworks.plug_note` ("Low on the right"), set in Artworks and shown in the
-restart step. A photo is shrunk in the browser, which also drops where it was
+plugs step. A photo is shrunk in the browser, which also drops where it was
 taken, and sits in the project bucket. A report and its photo are removed 90
 days after the piece is back on. `PrivacyHelp.jsx` says this to people; change
 both together.

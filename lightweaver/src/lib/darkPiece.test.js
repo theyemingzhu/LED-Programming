@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  brownoutCount, dismissWeakPower, helpWords, likelyCause, plugSentence, readHelpHash, reportTitle, sentWithIt, weakPowerDismissed, weakPowerMark,
+  brownoutCount, dismissWeakPower, helpWords, likelyCause, noteRoom, noteWithTries, NOTE_MAX, plugSentence, readHelpHash, reportTitle, sentWithIt, triesFor, weakPowerDismissed, weakPowerMark,
 } from './darkPiece.js';
 
 test('two facts give the likely cause', () => {
@@ -17,6 +17,16 @@ test('two facts give the likely cause', () => {
 test('the send screen says only what was really found', () => {
   assert.equal(sentWithIt({ saw: 'dark', answered: false, restarted: true }), 'Dark after restarting its power. Not answering this phone. Your email, so the maker can reply.');
   assert.equal(sentWithIt({ saw: 'part', answered: null }, { asksEmail: true }), 'Only part of it is lit.');
+});
+
+test('what to try: another socket only while the card is silent, and it goes in the note', () => {
+  assert.deepEqual(triesFor(true), ['cords', 'restart']);
+  assert.deepEqual(triesFor(false), ['cords', 'restart', 'socket']);
+  assert.deepEqual(triesFor(null), ['cords', 'restart', 'socket']);
+  assert.equal(noteWithTries(' It flickered ', true), 'It flickered\nTried another socket.');
+  assert.equal(noteWithTries('', false), '');
+  assert.equal(noteWithTries('x'.repeat(noteRoom(true)), true).length, NOTE_MAX);
+  assert.match(sentWithIt({ saw: 'dark', answered: false, restarted: true, socket: true }), /^Dark after restarting its power and trying another socket\. Not answering/);
 });
 
 test('the plug note reads as part of the sentence, and is left out when unset', () => {
