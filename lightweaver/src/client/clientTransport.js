@@ -9,6 +9,9 @@ const bridgeTypes = { '/api/status': 'status', '/api/zones': 'zones', '/api/patt
 // A project write can take the card a while to store.
 const CONFIG_WRITE_TIMEOUT_MS = 20000;
 
+// The player's first screen already says this in its heading and first line, so it is not repeated there.
+export const LIGHTS_NOT_REACHED = 'Your lights could not be reached. Join their Wi-Fi and try again.';
+
 export async function connectClient(host, { bridge = false, expectedCardId = '', authority: held = null } = {}) {
   let request;
   // The direct card authority, kept for Play (frame streaming). The card page relay cannot hold a stream.
@@ -44,7 +47,7 @@ export async function connectClient(host, { bridge = false, expectedCardId = '',
     if (!authority.connected) {
       throw new Error(authority.reason === 'wrong-card'
         ? 'A different card answered. Your paired lights have not been changed.'
-        : 'Your lights could not be reached. Join their Wi-Fi and try again.');
+        : LIGHTS_NOT_REACHED);
     }
     directAuthority = authority;
     request = (path, options) => authority.request(path, { signal: AbortSignal.timeout(5000), ...options });

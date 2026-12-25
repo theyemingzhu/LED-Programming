@@ -54,6 +54,7 @@ export default function ColorJourneyComposer({
   onRehearsalChange,
   auditionStopId = null,
   onPreviewColor,
+  activeWorkflowStep = 1,
 }) {
   const draggedIndex = useRef(null);
   const colorInputs = useRef([]);
@@ -117,7 +118,15 @@ export default function ColorJourneyComposer({
   }
 
   return (
-    <section className="plab-creative" aria-labelledby="plab-creative-heading">
+    // For a color journey this section IS the Edit step, so it folds with the
+    // other steps: on a laptop only its title row shows while Choose or Evolve
+    // is open, and pressing that row opens it again.
+    <section
+      className="plab-creative"
+      aria-labelledby="plab-creative-heading"
+      data-workflow-step="1"
+      data-active={activeWorkflowStep === 1 ? 'true' : 'false'}
+    >
       <div className="plab-creative-intro">
         <div>
           <button type="button" className="plab-creative-kicker plab-composition-reset" onClick={onStart}>Slow color drift</button>

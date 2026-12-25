@@ -11,8 +11,8 @@ and put them in playlists, without being able to change the piece itself.
 - **The card's own page** is the fallback, with no internet: choose a look,
   brightness, on and off. The next card update (`firmware-queue/`, id
   `card-page-playlist`) adds the playlist: play, pause, next, the order, seconds
-  each, crossfade. It shows whatever was put on the piece from the website. An iPhone browser
-  cannot reach a card from the website, so it is sent there.
+  each, crossfade. It shows whatever was put on the piece from the website. On an iPhone the
+  website sends through this page, see "On an iPhone".
 
 ## The owner set
 
@@ -52,6 +52,25 @@ reads the list and compares the card's `revision` with `sent.revision`:
 A card without `generation` has no playlist screen of its own, so nothing is
 taken over. A project write empties the card's list; the website sends the
 owner's again right after it, playing or not.
+
+## On an iPhone
+
+iPhone, iPad and Safari refuse every request from the website to a card
+(`directProbingBlocked`). Looks, Make and Playlists work there all the same,
+because they live in the account. One press, **Play on** or **Put on**, carries
+them to the piece (`lib/pieceWindow.js`):
+
+1. the press opens the card's own page in a new tab;
+2. the website sends through that page's message bridge, which cards already
+   have, so no card update is needed;
+3. the page closes and the person is back where they were.
+
+Every press reads the piece first. When it already holds the looks, the save and
+its 15 second restart are left out. Brightness and off are on the card's own page.
+"See it on the piece" is not offered: a stream needs the tab to stay open. From
+the Home Screen app the two pages may not be able to talk; the screen then says
+to use Safari. Tested in Chromium against the page in the firmware source, not
+yet on a real iPhone.
 
 ## The collection
 

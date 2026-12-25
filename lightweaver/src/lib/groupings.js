@@ -1630,6 +1630,27 @@ export function addBuiltSwatch(state, recipe, name = '') {
 }
 
 /**
+ * Keep a card bank pattern as a custom swatch named `name`, in other colors when
+ * `stops` are given. An untouched swatch of the same pattern and colors comes
+ * back instead of a second one. Returns { state, swatchId }.
+ */
+export function addBankSwatch(state, { patternId, stops = null, name = '' }) {
+  if (!isCardBankPatternId(patternId)) return { state, swatchId: null };
+  const palette = normalizeLookPalette(stops ? { id: 'mood', stops } : null);
+  const settings = { ...DEFAULT_SETTINGS, ...(palette ? { palette } : {}) };
+  const existing = customSwatches(state).find(swatch => swatch.patternId === patternId && sameSettings(settingsOf(swatch), settings));
+  if (existing) return { state, swatchId: existing.id };
+  const swatches = { ...(state.swatches || {}) };
+  const taken = new Set(customSwatches(state).map(swatch => swatch.name.toLowerCase()));
+  const base = text(name) || getCardPatternById(patternId)?.label || patternId;
+  let label = base;
+  for (let n = 2; taken.has(label.toLowerCase()); n += 1) label = `${base} ${n}`;
+  const id = freshSwatchId(swatches);
+  swatches[id] = { patternId, name: label, ...settings };
+  return { state: { ...state, swatches }, swatchId: id };
+}
+
+/**
  * Pattern Builder: the recipe a built swatch plays becomes `recipe`. Recipes are
  * named by their content, so this swaps the swatch's patternId to the new
  * recipe's id; the swatch id, its name and every layer and strip using it stay,

@@ -59,7 +59,7 @@ export function roomForView(view) {
 // first tab (Choose), so existing links are unchanged.
 // An owner's piece has more beside its looks (components/pieces/PieceRemote.jsx),
 // so the phone's Back button steps out of them one at a time.
-const ROUTE_TABS = Object.freeze({ pattern: ['stacks'], piece: ['add', 'make', 'playlists', 'day'] });
+const ROUTE_TABS = Object.freeze({ pattern: ['stacks'], piece: ['add', 'make', 'playlists', 'day', 'breathe'] });
 const isRouteTab = (view, tab) => Boolean(tab) && (ROUTE_TABS[view] || []).includes(tab);
 
 // The Show › Scenes tab was retired on 16 Dec 2026: its scenes become
@@ -240,6 +240,10 @@ export function canonicalStudioHash(hash, view) {
   if (view !== 'layout' || params.get('film') !== 'open') params.delete('film');
   // `camera=open` is the window that maps the lights from a film (File, Map lights with a camera).
   if (view !== 'layout' || params.get('camera') !== 'open') params.delete('camera');
+  // `bench=repair` and `bench=power` are the Layout screen's workshop windows (File menu).
+  if (view !== 'layout' || !['repair', 'power'].includes(params.get('bench'))) params.delete('bench');
+  // `breathe=open` is the window that guides a breath with the piece (File, Breathe with the piece).
+  if (view !== 'layout' || params.get('breathe') !== 'open') params.delete('breathe');
   // The Card Home update door is a view selection for one visit to Install.
   // Once the owner leaves that section, an ordinary install must resume its
   // saved commissioning stage rather than inherit the earlier update click.

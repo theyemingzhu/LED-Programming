@@ -473,14 +473,14 @@ test('Changes and updates opens the piece on its Card page with a pointer on Che
   await expect(page.getByTestId('card-check-version-result')).toBeVisible({ timeout: 30000 });
 });
 
-test('on an iPhone, iPad or Safari the piece page keeps its one button and shows no pointer, and Changes and updates says to use a computer', async ({ page }) => {
+test('on an iPhone, iPad or Safari the piece page sends with one button and shows no pointer, and Changes and updates says to use a computer', async ({ page }) => {
   await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
   await page.setViewportSize({ width: 390, height: 844 });
   const { card } = await guideCustomer(page);
   // The only piece opens by itself on a first visit.
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('piece-on-wifi').click({ timeout: 15000 });
-  await expect(page.getByRole('heading', { name: /open Lotus from its own page/ })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('owner-away-send')).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
   await expect.poll(() => pointerStep(page)).toBe('');
 

@@ -28,6 +28,8 @@
   /* --- warm neutral surfaces (brown-leaning, low chroma; Adrian 2026-12-16: warm, rich, no blues) --- */
   --bg-app:     oklch(0.205 0.010 68);   /* app frame / behind panels */
   --bg-canvas:  oklch(0.140 0.006 68);   /* LED preview and drawing canvas, darkest */
+  --bg-canvas-lit: oklch(0.165 0.006 70); /* the middle of the canvas, softly lit */
+  --clip-l-min: 0; --clip-l-max: 0.43; /* a Timeline clip is never so light or so dark that its name is lost */
   --bg-panel:   oklch(0.248 0.011 68);   /* side panels, bars */
   --bg-elev:    oklch(0.280 0.012 68);   /* inputs, hover wells */
   --bg-elev-2:  oklch(0.312 0.013 68);   /* raised chips, pressed */
@@ -43,7 +45,7 @@
   /* lo and faint both clear 4.5:1 on app, canvas, panel and elev grounds
      (Impeccable pass 2026-12-16: faint was 3.5 to 4.1 and failed everywhere). */
   --text-lo:    oklch(0.700 0.018 68);
-  --text-faint: oklch(0.668 0.017 68);
+  --text-faint: oklch(0.675 0.017 68);
 
   /* --- accent: green, for text, lines and small marks --- */
   --accent:      oklch(0.720 0.072 128);
@@ -75,6 +77,9 @@
   --ok-dim: oklch(0.730 0.055 150 / 0.18);
   --danger: oklch(0.620 0.105 30);
   --warn:   oklch(0.745 0.075 70);
+  /* A lamp in a picture of a piece, and the dark wall behind it: light, not a message, so both themes share them. */
+  --lamp: oklch(0.745 0.075 70);
+  --lamp-plate: oklch(0.140 0.006 68);
   /* live: warm amber, the one colour for what is playing or connected right now */
   --live:       oklch(0.790 0.125 72);
   --live-soft:  oklch(0.790 0.125 72 / 0.16);
@@ -329,6 +334,8 @@
   /* Light gray like Illustrator's light interface, never white: panels mid-light, fields a step lighter. */
   --bg-app: oklch(0.845 0.005 80);
   --bg-canvas: oklch(0.815 0.006 78);
+  --bg-canvas-lit: var(--bg-canvas);
+  --clip-l-min: 0.68; --clip-l-max: 1;
   --bg-panel: oklch(0.885 0.004 80);
   --bg-elev: oklch(0.855 0.005 78);
   --bg-elev-2: oklch(0.815 0.007 75);
@@ -338,13 +345,14 @@
   --border-hair: oklch(0.820 0.005 80);
   --text-hi: oklch(0.205 0.014 70);
   --text-mid: oklch(0.385 0.014 72);
-  --text-lo: oklch(0.460 0.012 75);
-  --text-faint: oklch(0.505 0.012 78);
+  /* Readable on every gray above, the darkest included (4.5 to 1). */
+  --text-lo: oklch(0.415 0.012 75);
+  --text-faint: oklch(0.430 0.012 78);
   --on-accent: oklch(0.970 0.004 82);
   --idle: oklch(0.500 0.020 75);
   /* Daylight keeps its existing look; only the accent family moves to green. */
-  --accent: oklch(0.500 0.060 128);
-  --accent-hi: oklch(0.450 0.062 128);
+  --accent: oklch(0.425 0.062 128);
+  --accent-hi: oklch(0.375 0.062 128);
   --accent-soft: oklch(0.500 0.060 128 / 0.16);
   --accent-line: oklch(0.500 0.060 128 / 0.45);
   --action-fill: oklch(0.450 0.055 128);
@@ -368,6 +376,8 @@
   --live-ink: oklch(0.420 0.100 62);
   --ok: oklch(0.440 0.075 150);
   --ok-dim: oklch(0.440 0.075 150 / 0.16);
+  --warn: oklch(0.425 0.085 55);
+  --danger: oklch(0.440 0.130 30);
   color-scheme: light;
 }
 
@@ -885,7 +895,7 @@ input[type=number]::-webkit-outer-spin-button {
   grid-area: body;
   position: relative;
   background:
-    radial-gradient(circle at center, oklch(0.165 0.006 70) 0%, var(--bg-canvas) 78%);
+    radial-gradient(circle at center, var(--bg-canvas-lit) 0%, var(--bg-canvas) 78%);
   overflow: hidden;
 }
 .dotgrid {
@@ -1337,7 +1347,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .usb-other-card { flex-basis: 100%; min-width: 0; display: grid; gap: var(--space-2); margin-block: var(--space-2); overflow-wrap: anywhere; }
 .usb-other-card p { margin: 0; }
 .usb-other-card .btn { white-space: normal; height: auto; min-height: var(--control-h-touch); }
-.card-connection-actions .btn:disabled { opacity: .5; cursor: wait; }
+.card-connection-actions .btn:disabled { cursor: wait; }
 .card-connection-failure { color: var(--danger) !important; }
 .card-connection-setup-steps {
   display: grid; gap: 4px; margin: var(--space-3) 0 0; padding-left: var(--space-6);
@@ -1744,6 +1754,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 :root[data-shade="medium"]:not([data-theme="daylight"]) {
   --bg-app: oklch(0.285 0.010 68);
   --bg-canvas: oklch(0.215 0.007 68);
+  --bg-canvas-lit: var(--bg-canvas);
   --bg-panel: oklch(0.330 0.010 68);
   --bg-elev: oklch(0.360 0.011 68);
   --bg-elev-2: oklch(0.390 0.012 68);
@@ -1766,6 +1777,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 :root[data-shade="medium"][data-theme="daylight"] {
   --bg-app: oklch(0.745 0.006 80);
   --bg-canvas: oklch(0.715 0.007 78);
+  --bg-canvas-lit: var(--bg-canvas);
   --bg-panel: oklch(0.785 0.005 80);
   --bg-elev: oklch(0.755 0.006 78);
   --bg-elev-2: oklch(0.715 0.008 75);
@@ -1775,8 +1787,13 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
   --border-hair: oklch(0.720 0.006 80);
   --text-hi: oklch(0.170 0.014 70);
   --text-mid: oklch(0.310 0.014 72);
-  --text-lo: oklch(0.360 0.012 75);
-  --text-faint: oklch(0.390 0.012 78);
+  --text-lo: oklch(0.335 0.012 75);
+  --text-faint: oklch(0.345 0.012 78);
+  --accent: oklch(0.345 0.060 128);
+  --accent-hi: oklch(0.300 0.060 128);
+  --ok: oklch(0.350 0.070 150);
+  --warn: oklch(0.350 0.080 55);
+  --danger: oklch(0.365 0.115 30);
   --control-fill: oklch(0.835 0.004 80);
   --control-hover: oklch(0.735 0.009 75);
   --control-edge: oklch(0.620 0.009 75);

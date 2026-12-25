@@ -1,6 +1,6 @@
 // The path for a piece that went dark, one drawing and one step at a time:
-// is it lit, restart its power, give it a minute, and either it is back or the
-// maker is told. Words and causes: lib/darkPiece.js. Contract: docs/dark-piece.md.
+// is it lit, push the plugs in, restart its power, give it a minute, try another
+// socket, and either it is back or the maker is told. Words and causes: lib/darkPiece.js. Contract: docs/dark-piece.md.
 //
 // This component keeps which step is showing and what was typed. The piece page
 // (PieceRemote) and the plate's way in (PlateHelp) hold everything else and say
@@ -8,9 +8,10 @@
 // Nothing runs on a timer and nothing is sent without a press of Send.
 import { useEffect, useId, useRef, useState } from 'react';
 
-import { NOTE_MAX, helpWords, plugSentence, sentWithIt } from '../../lib/darkPiece.js';
+import { helpWords, noteRoom, noteWithTries, plugSentence, sentWithIt, triesFor } from '../../lib/darkPiece.js';
 import { shrinkPhoto } from '../../lib/helpRequest.js';
-import { CameraIcon, PieceDrawing, PlugDrawing } from './darkArt.jsx';
+import { CameraIcon, PieceDrawing } from './darkArt.jsx';
+import { HelpPicture } from './HelpPicture.jsx';
 import { OwnerHelpLine } from './OwnerHelpLine.jsx';
 import './guide.css';
 import './dark-help.css';
@@ -44,8 +45,10 @@ function Tell({ words, facts, asksEmail, onSend, onSent }) {
     if (busy) return;
     setBusy(true);
     setProblem('');
+    const { socket, ...known } = facts;
+    const said = noteWithTries(note, socket);
     const result = await onSend({
-      ...facts, ...(note.trim() ? { note: note.trim() } : {}), ...(photo ? { photo: photo.data } : {}),
+      ...known, ...(said ? { note: said } : {}), ...(photo ? { photo: photo.data } : {}),
       ...(withEmail ? { email: email.trim() } : {}),
     });
     setBusy(false);
@@ -64,7 +67,7 @@ function Tell({ words, facts, asksEmail, onSend, onSent }) {
         <span>{photo ? 'Change the photo' : 'Add a photo'}</span>
       </button>
       <label className="dark-field" htmlFor={`${id}n`}>Anything you noticed?
-        <textarea id={`${id}n`} className="guide-field" rows={3} maxLength={NOTE_MAX} value={note} data-testid="dark-note"
+        <textarea id={`${id}n`} className="guide-field" rows={3} maxLength={noteRoom(facts.socket)} value={note} data-testid="dark-note"
           placeholder="It flickered first, then went out" onChange={event => setNote(event.target.value)} />
       </label>
       {withEmail && (
@@ -98,10 +101,11 @@ export default function DarkHelp({
   lookLabel = 'Choose a look', onEngage = () => {}, onFind = async () => null, onNewWifi = null, onTurnOn = null, onChooseLook, onSend, onBackOn = null,
   onNotNow = null, onDone, onClose = () => {},
 }) {
-  const first = start === 'part' ? 'tell' : start;
+  const first = start === 'part' ? 'tell' : start === 'restart' ? 'cords' : start;
   const [step, setStep] = useState(first);
   const [saw, setSaw] = useState(['weak', 'part'].includes(start) ? start : 'dark');
   const [restarted, setRestarted] = useState(false);
+  const [socket, setSocket] = useState(false);
   const [sent, setSent] = useState(report);
   const [again, setAgain] = useState('');
   const box = useRef(null);
@@ -117,11 +121,17 @@ export default function DarkHelp({
   const tell = (what = saw) => { setSaw(what); go('tell'); };
   const stillDark = async () => {
     const found = await onFind();
-    if (found?.reachable && found.blackout) go('off'); else tell('dark');
+    if (found?.reachable && found.blackout) go('off');
+    else if (!socket && triesFor(found ? found.reachable : answered).includes('socket')) go('socket');
+    else tell('dark');
   };
   const card = step === 'sent' && saw !== 'dark' ? words.sentOn : words[step];
-  const copy = <div className="guide-card-copy" role="status"><h2>{card.headline}</h2><p>{step === 'restart' && plug ? `${card.line} ${plugSentence(plug)}` : card.line}</p></div>;
+  const copy = <div className="guide-card-copy" role="status"><h2>{card.headline}</h2><p>{step === 'cords' && plug ? `${card.line} ${plugSentence(plug)}` : card.line}</p></div>;
   const draw = (mode, label) => <PieceDrawing mode={mode} shape={shape} label={label} />;
+  const tries = triesFor(answered);
+  const picture = id => <div><HelpPicture id={id} /></div>;
+  const count = id => <p className="dark-count" data-testid="dark-count">{`Try ${tries.indexOf(id) + 1} of ${tries.length}`}</p>;
+  const hot = <p className="guide-notice">Hot, or smells burnt? Leave it unplugged and <button type="button" className="dark-link" data-testid="dark-hot" onClick={() => tell('dark')}>tell the maker</button>.</p>;
   const quiet = (text, action, testId) => <button type="button" className="guide-quiet" data-testid={testId} onClick={action}>{text}</button>;
   const main = (text, action, testId, disabled = false) => <button type="button" className="btn primary" data-testid={testId} disabled={disabled} onClick={action}>{text}</button>;
 
@@ -130,7 +140,7 @@ export default function DarkHelp({
       {step === 'lit' && <>
         <div className="dark-choice">
           <button type="button" data-testid="dark-lit" onClick={() => go('silent')}>{draw('lit')}<span>Lit</span></button>
-          <button type="button" data-testid="dark-dark" onClick={() => go('restart')}>{draw('dark')}<span>Dark</span></button>
+          <button type="button" data-testid="dark-dark" onClick={() => go('cords')}>{draw('dark')}<span>Dark</span></button>
         </div>
         {copy}
         <div className="guide-card-actions">{quiet('Only part of it is lit', () => tell('part'), 'dark-part')}</div>
@@ -144,12 +154,32 @@ export default function DarkHelp({
           {again && <p className="guide-notice">{again}</p>}
         </div>
       </>}
-      {step === 'restart' && <>
-        <div className="dark-art dark-art-plug">{draw('dark', `${piece}, dark, with its plug pulled out`)}<PlugDrawing /></div>
+      {step === 'cords' && <>
+        {picture('cords')}
         {copy}
         <div className="guide-card-actions">
+          {count('cords')}
+          {main('Still dark', () => go('restart'), 'dark-cords-still')}
+          <button type="button" className="btn" data-testid="dark-cords-lit" onClick={() => { void onFind(); go('back'); }}>It’s lit</button>
+          {hot}
+        </div>
+      </>}
+      {step === 'restart' && <>
+        {picture('restart')}
+        {copy}
+        <div className="guide-card-actions">
+          {count('restart')}
           {main('It’s plugged in', () => { setRestarted(true); go('waking'); }, 'dark-plugged')}
-          <p className="guide-notice">Hot, or smells burnt? Leave it unplugged and <button type="button" className="dark-link" data-testid="dark-hot" onClick={() => tell('dark')}>tell the maker</button>.</p>
+          {hot}
+        </div>
+      </>}
+      {step === 'socket' && <>
+        {picture('socket')}
+        {copy}
+        <div className="guide-card-actions">
+          {count('socket')}
+          {main('It’s plugged in', () => { setSocket(true); go('waking'); }, 'dark-moved')}
+          {quiet('I can’t, tell the maker', () => tell('dark'), 'dark-no-socket')}
         </div>
       </>}
       {step === 'waking' && <>
@@ -189,7 +219,7 @@ export default function DarkHelp({
         </div>
       </>}
       {step === 'tell' && <Tell words={words.tell} asksEmail={asksEmail} onSend={onSend}
-          facts={{ saw, answered, restarted, ...(brownouts ? { brownouts } : {}) }} onSent={value => { setSent(value); go('sent'); }} />}
+          facts={{ saw, answered, restarted, socket, ...(brownouts ? { brownouts } : {}) }} onSent={value => { setSent(value); go('sent'); }} />}
       {/* Straight here from the guide: a way out for someone who only looked. */}
       {step === 'tell' && start === 'part' && <div className="guide-card-actions">{quiet('Not now', onClose, 'dark-part-not-now')}</div>}
       {step === 'sent' && <>

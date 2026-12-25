@@ -113,9 +113,12 @@ test('local save is available before email verification opens the private librar
   await expect(signIn.getByRole('alert')).toContainText('code');
   await signIn.getByLabel('Sign-in code').fill('123456');
   await signIn.getByRole('button', { name: 'Verify code' }).click();
-  // After sign-in the same library shows the project controls.
+  // After sign-in a phone shows the library itself; signing out is on the Account page.
   await expect(signIn).toHaveCount(0);
-  await expect(library.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(library).toBeVisible();
+  await expect(library.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  await projects.getByRole('button', { name: 'Account', exact: true }).click();
+  await expect(projects.getByRole('button', { name: 'Sign out' })).toBeInViewport();
   await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', /^Account: /);
   await expect(page.getByTestId('project-name-edit')).toHaveText('Local canvas');
   expect(requests.map(entry => entry.path)).not.toContain('/api/library/session');

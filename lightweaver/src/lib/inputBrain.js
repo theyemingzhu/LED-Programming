@@ -67,6 +67,17 @@ export function decodeMuseEeg(bytes) {
   return samples.slice(0, 12).map(raw => 0.48828125 * (raw - 0x800));
 }
 
+/** The other way round, for the practice headband: 12 samples in microvolts as one notification. */
+export function encodeMuseEeg(samples) {
+  const bytes = new Uint8Array(20);
+  const raw = Array.from({ length: 12 }, (_, i) => Math.max(0, Math.min(4095, Math.round((samples[i] || 0) / 0.48828125 + 0x800))));
+  for (let i = 0; i < 6; i += 1) {
+    const [a, b] = [raw[i * 2], raw[i * 2 + 1]];
+    bytes.set([a >> 4, ((a & 0x0f) << 4) | (b >> 8), b & 0xff], 2 + i * 3);
+  }
+  return bytes;
+}
+
 /** Power in each band of one window of samples (a Hann window, plain DFT up to 44 Hz). */
 export function bandPowers(samples, rate = EEG_RATE) {
   const n = samples.length;
@@ -108,8 +119,10 @@ export function brainShares(powers) {
 /**
  * Takes samples per channel and gives the three levels. `push(channel,
  * samples, t)` adds one notification; `levels(t, dt)` gives the gliding levels.
+ * `onReading({ shares, channels }, t)` hears every reading before it is scaled:
+ * how many channels were clear, and with none, that nothing could be read.
  */
-export function createBrainLevels({ channels = 4, memoryS = 60 } = {}) {
+export function createBrainLevels({ channels = 4, memoryS = 60, onReading = () => {} } = {}) {
   const buffers = Array.from({ length: channels }, () => []);
   const since = Array.from({ length: channels }, () => 0);
   const ranges = { deep: null, calm: null, focus: null };
@@ -140,13 +153,15 @@ export function createBrainLevels({ channels = 4, memoryS = 60 } = {}) {
       const share = brainShares(bandPowers(buffer));
       if (share) shares.push(share);
     }
-    if (shares.length === 0) return;
+    if (shares.length === 0) { onReading({ shares: null, channels: 0 }, t); return; }
     const dt = lastReadingAt === null ? 0 : t - lastReadingAt;
     lastReadingAt = t;
+    const mean = {};
     for (const key of ['deep', 'calm', 'focus']) {
-      const mean = shares.reduce((sum, share) => sum + share[key], 0) / shares.length;
-      target[key] = widen(key, mean, dt);
+      mean[key] = shares.reduce((sum, share) => sum + share[key], 0) / shares.length;
+      target[key] = widen(key, mean[key], dt);
     }
+    onReading({ shares: mean, channels: shares.length }, t);
   }
 
   return {
@@ -173,6 +188,7 @@ export function createBrainLevels({ channels = 4, memoryS = 60 } = {}) {
 /** The headband engine: start() opens the browser's Bluetooth chooser. */
 export function createBrainInput({
   onBands = () => {},
+  onReading = () => {},
   onLost = () => {},
   bluetooth = typeof navigator !== 'undefined' ? navigator.bluetooth : undefined,
   now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
@@ -201,7 +217,7 @@ export function createBrainInput({
       const server = await active.device.gatt.connect();
       const service = await server.getPrimaryService(MUSE_SERVICE);
       active.control = await service.getCharacteristic(MUSE_CONTROL);
-      const brain = createBrainLevels({ channels: MUSE_EEG.length });
+      const brain = createBrainLevels({ channels: MUSE_EEG.length, onReading });
       const startedAt = now();
       for (let channel = 0; channel < MUSE_EEG.length; channel += 1) {
         const characteristic = await service.getCharacteristic(MUSE_EEG[channel]);

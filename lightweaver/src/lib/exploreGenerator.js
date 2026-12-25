@@ -33,7 +33,7 @@ export function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-function mixSeed(...parts) {
+export function mixSeed(...parts) {
   let h = 2166136261;
   for (const part of parts) {
     h = Math.imul(h ^ (Number(part) | 0), 16777619);
@@ -146,7 +146,7 @@ function familyPalette(rng, familyId, size, jitter = 1) {
   return repairPalette(stops).map(hslToHex);
 }
 
-function jitterPalette(rng, palette, strength) {
+export function jitterPalette(rng, palette, strength) {
   const hsl = palette.map(hex => rgbToHsl(hexToRgb(hex)));
   const turn = gauss(rng) * (2 + 16 * strength);
   const out = hsl.map(c => ({
@@ -177,7 +177,7 @@ export function paletteFamilyOf(palette) {
 
 const MAX_SPEED = { palette: 0.09, wave: 0.12, 'fastled-noise': 0.1, 'hash-sparkle': 0.12, solid: 0.05 };
 export const MAX_DENSITY = 0.09;
-const ARCHETYPES = ['drift', 'tide', 'sparks', 'glow', 'haze'];
+export const ARCHETYPES = ['drift', 'tide', 'sparks', 'glow', 'haze'];
 
 const baseLayer = (rng, brightness = between(rng, 0.8, 1)) => ({
   source: { node: 'palette', colorIndex: 0, frequency: between(rng, 0.95, 2), speed: 0.04, phase: between(rng, 0, 1), scale: 1, density: 0.08, brightness },
@@ -377,7 +377,7 @@ export function recipeDistance(a, b) {
 
 // ---- names
 
-const SHAPE_WORDS = {
+export const SHAPE_WORDS = {
   drift: ['drift', 'flow', 'veil', 'current'],
   tide: ['tide', 'swell', 'ripple', 'wash'],
   sparks: ['sparks', 'glints', 'flecks', 'glimmer'],
@@ -415,6 +415,21 @@ function candidateFresh(rng, index, tile) {
     motion: freshMotion(rng, shape),
     seed: 1 + Math.floor(rng() * 9000),
   });
+}
+
+/**
+ * One new recipe in given colors: `archetype` is its shape, `pace` multiplies
+ * its speed and `light` its brightness (1 leaves both as they are). Speeds stay
+ * inside a bound where nothing can flicker.
+ */
+export function recipeInColours(rng, { palette, archetype, pace = 1, light = 1 }) {
+  const shape = freshShape(rng, archetype);
+  shape[0].source.brightness = clamp(shape[0].source.brightness * light, 0.45, 1);
+  const motion = freshMotion(rng, shape).map(entry => ({
+    speed: clamp(entry.speed * pace, -0.16, 0.16),
+    modulators: entry.modulators.map(item => ({ ...item, rate: clamp(item.rate * pace, 0.01, 0.1) })),
+  }));
+  return assemble({ palette, shape: shape.map(stripMotion), motion, seed: 1 + Math.floor(rng() * 9000) });
 }
 
 function candidateFromParent(rng, parent, { strength, wild, locks }) {

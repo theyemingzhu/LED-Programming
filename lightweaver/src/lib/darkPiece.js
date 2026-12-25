@@ -48,8 +48,10 @@ export function helpWords(name) {
   return {
     lit: { headline: `Look at ${piece}. Is it lit?`, line: 'It isn\u2019t answering this phone.' },
     silent: { headline: `${Piece} is fine.`, line: 'This phone is on different Wi-Fi.' },
+    cords: { headline: 'Follow its cord.', line: 'Push every plug in firmly.' },
     restart: { headline: 'Unplug it. Count to ten.', line: 'Then plug it back in.' },
     waking: { headline: 'Give it a minute.', line: 'Is it lit now?' },
+    socket: { headline: 'Try another socket.', line: 'One where a lamp works.' },
     back: { headline: `${Piece} is back.`, line: 'It\u2019s playing its saved look.' },
     off: { headline: 'The lights are turned off.', line: `${Piece} is well. Someone switched them off.` },
     weak: { headline: `${Piece} keeps losing power.`, line: 'It restarts by itself. Its supply may be wearing out.' },
@@ -60,11 +62,21 @@ export function helpWords(name) {
   };
 }
 
+// What to try before asking for help, in order. Another socket comes last, and
+// only when the card is silent: a card that answers has power.
+export const triesFor = answered => (answered === true ? ['cords', 'restart'] : ['cords', 'restart', 'socket']);
+
+// The report has no field of its own for the socket, so it goes in the note.
+const SOCKET_NOTE = 'Tried another socket.';
+export const noteRoom = socket => (socket ? NOTE_MAX - SOCKET_NOTE.length - 1 : NOTE_MAX);
+export const noteWithTries = (note, socket) => [String(note || '').trim(), socket ? SOCKET_NOTE : ''].filter(Boolean).join('\n');
+
 // The line under the note on the send screen: what goes along with it.
-export function sentWithIt({ saw, answered, restarted }, { asksEmail = false } = {}) {
+export function sentWithIt({ saw, answered, restarted, socket = false }, { asksEmail = false } = {}) {
   const first = saw === 'part' ? 'Only part of it is lit.'
     : saw === 'weak' ? 'It keeps losing power.'
-      : restarted ? 'Dark after restarting its power.' : 'It is dark.';
+      : socket ? 'Dark after restarting its power and trying another socket.'
+        : restarted ? 'Dark after restarting its power.' : 'It is dark.';
   const second = answered === true ? 'It answers this phone.' : answered === false ? 'Not answering this phone.' : '';
   return [first, second, asksEmail ? '' : 'Your email, so the maker can reply.'].filter(Boolean).join(' ');
 }
