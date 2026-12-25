@@ -14,7 +14,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
-import { directProbingBlocked } from '../../lib/cardPicker.js';
 import {
   BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, candidateHosts, findPiece, localNetworkAnswer, nothingFoundSentence, readCrashLog, sendToOne,
 } from '../../lib/placeSession.js';
@@ -26,6 +25,7 @@ import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
 import { notePieceReach } from '../../lib/pieceReach.js';
 import { pieceHostFields } from '../../client/pieceHost.js';
+import { clearWaitingLook, readWaitingLook } from '../../lib/guestPiece.js';
 import { GUIDE_PATHS, guidePointer } from '../../lib/guidePointer.js';
 import {
   GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, GUIDE_WALKS, guideNewHome, markGuideSeen, readGuideSeen, walkStart,
@@ -36,7 +36,7 @@ import { GuideArt } from './guideArt.jsx';
 import { NotFoundYet } from './NotFoundYet.jsx';
 import { OwnerGuide } from './OwnerGuide.jsx';
 import { nowLineFromStatus } from '../../client/playingModel.js';
-import { EMPTY_OWNER_SET, OWNER_LIMITS, adoptCardPlaylist, changesLooks, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
+import { EMPTY_OWNER_SET, OWNER_LIMITS, adoptCardPlaylist, changesLooks, keepMadeLook, madeCount, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
 import { drawLook, drawPattern, glowShapes } from '../../lib/ownerDraw.js';
 import { ClientLoadError } from '../../client/clientProjectLoad.js';
 import { dayStatusWords, timeWords } from '../../lib/dayLight.js';
@@ -56,6 +56,7 @@ import OwnerBreathe from './OwnerBreathe.jsx';
 import OwnerMake from './OwnerMake.jsx';
 import OwnerPlaylists from './OwnerPlaylists.jsx';
 import { Back, Gear } from './ownerParts.jsx';
+import { pageIsSecure, probingBlocked } from './pieceBrowser.js';
 import { useOwnerSet } from './useOwnerSet.js';
 import './piece-remote.css';
 import './owner-looks.css';
@@ -80,13 +81,6 @@ const FALLBACK_HOST = 'lightweaver.local';
 const LOOKS_AFTER_WIFI = 3;
 const BETWEEN_LOOKS_MS = 2500;
 
-// Tests run on http, where the real check never fires; they set the flag.
-const TEST_SERVER = import.meta.env?.VITE_LW_TEST_SERVER === '1';
-const probingBlocked = () => (TEST_SERVER && typeof globalThis.__lwProbingBlocked === 'boolean' ? globalThis.__lwProbingBlocked : directProbingBlocked());
-
-// Tests run on http; they say the page is secure so the browser's permission question is reachable.
-const pageIsSecure = () => (TEST_SERVER && typeof globalThis.__lwSecure === 'boolean' ? globalThis.__lwSecure : window.location.protocol === 'https:');
-
 export default function PieceRemote({ secure = pageIsSecure(), permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
   const readOnly = useReadOnlyArtwork();
@@ -97,6 +91,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     : null;
   const artwork = (library.artworks || []).find(item => item.id === readOnly?.artworkId) || null;
 
+  // A look made on this piece before its owner signed in (GuestPiece.jsx). They have met the piece already.
+  const [brought] = useState(() => readWaitingLook(artwork?.cardId));
   const [piece, setPiece] = useState(null);
   const [finding, setFinding] = useState(true);
   const [sending, setSending] = useState(false);
@@ -107,14 +103,14 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const [denied, setDenied] = useState(false);
   const allowedRef = useRef(false);
   // The first light of a first visit, and the guide cards opened from the player.
-  const [firstLight, setFirstLight] = useState(() => (readGuideSeen(library.session) ? 'done' : 'intro'));
+  const [firstLight, setFirstLight] = useState(() => (brought || readGuideSeen(library.session) ? 'done' : 'intro'));
   const [guideView, setGuideView] = useState('');
   // The first evening: a new piece is not on its owner's Wi-Fi yet. '' until the
   // person says it is ('yes') or has been through the steps ('walked').
   const [onWifi, setOnWifi] = useState('');
   const [looking, setLooking] = useState(false);
   // The address the piece's own page showed, typed by hand when its name is not found.
-  const typedHost = useRef('');
+  const typedHost = useRef(brought?.host || '');
   // The path for a dark piece (DarkHelp.jsx). `help` is set once a person has
   // taken a step on it, so an answer from the card in between does not close it.
   const [help, setHelp] = useState('');
@@ -288,6 +284,20 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const changed = mine || Boolean(set.playing) || (reachable && (editing || guide === 'original') && !pieceDifference(ownerLooks(project, EMPTY_OWNER_SET), piece.looks).same);
   // Another tab, another picture: what was being looked at ends with it.
   useEffect(() => { setPreview(null); setEditing(false); setPutNote(''); }, [tab]);
+  // The look that waited for its owner becomes theirs, once, and is the one to look at.
+  const broughtId = useRef('');
+  useEffect(() => {
+    if (!brought || broughtId.current || !owner.ready || !artwork?.cardId) return;
+    clearWaitingLook(artwork.cardId);
+    markGuideSeen(library.session);
+    if (madeCount(set) >= OWNER_LIMITS.made) { broughtId.current = 'full'; setPutNote(`You have made ${OWNER_LIMITS.made} looks. Remove one to make another.`); return; }
+    change(current => { const next = keepMadeLook(project, current, brought); broughtId.current = next.id; return next.set; });
+    nextPreview.current = broughtId.current;
+    const known = pieceHostFields(brought.host);
+    if (known.address && known.address !== artwork.cardAddress) void library.reportArtwork(artwork.id, known);
+    // Once, as soon as the owner's set can take it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brought, owner.ready, artwork?.cardId]);
   // A look just made on this phone is the one to play next.
   useEffect(() => {
     const made = nextPreview.current && tiles.find(tile => tile.id === nextPreview.current);
@@ -715,7 +725,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         <div className="owner-put" role="status" data-testid="owner-put" data-busy={putting ? 'yes' : undefined}>
           <p>{putting ? STEP_WORDS[putting] || STEP_WORDS.checking : putNote || (makerSent ? 'The maker sent something new.' : differenceWords(difference))}</p>
           {!putting && (makerSent || (difference && !difference.same)) && (
-            <button type="button" className="btn primary" data-testid="owner-put-button" disabled={busy} onClick={() => void put()}>{putNote ? 'Try again' : `Put on ${artwork.name}`}</button>
+            <button type="button" className="btn primary" data-testid="owner-put-button" disabled={busy}
+              onClick={() => void (preview?.id && preview.id === broughtId.current ? put(undefined, { ...piece, playing: false, currentLookId: preview.id }) : put())}>{putNote ? 'Try again' : `Put on ${artwork.name}`}</button>
           )}
         </div>
       )}

@@ -46,8 +46,8 @@ export function QrSvg({ text, label }) {
   );
 }
 
-// A print-ready card for one artwork: its name, place, a code that opens the
-// phone player with the private link, and plain steps for the buyer. The QR is
+// A print-ready card for one artwork: its name, place, a code that opens
+// its lights and carries the private link, and plain steps for the buyer. The QR is
 // made here in the browser; nothing about the link leaves the page.
 export function HandoffCard({ artwork, placeName, link, reprint = false, onPrinted, onClose }) {
   // Printing shows this card and nothing else, but only while it is open:
@@ -70,8 +70,8 @@ export function HandoffCard({ artwork, placeName, link, reprint = false, onPrint
         <h1 className="handoff-name">{artwork.name}</h1>
         {placeName && <p className="handoff-place">{placeName}</p>}
         {isPlateCode(artwork.registryCode) && <p className="handoff-plate" data-testid="handoff-plate">Plate {artwork.registryCode}</p>}
-        <QrSvg text={link} label={`Code that opens the player for ${artwork.name}`} />
-        {reprint && <p className="handoff-note" data-testid="handoff-reprint-note">This card opens the player. To load new versions, make a new private link.</p>}
+        <QrSvg text={link} label={`Code that opens the lights of ${artwork.name}`} />
+        {reprint && <p className="handoff-note" data-testid="handoff-reprint-note">This card opens the lights. To load new versions, make a new private link.</p>}
         <ol className="handoff-steps">{stepsFor(setupNetworkSsidForCardId(artwork.cardId)).map(step => <li key={step}>{step}</li>)}</ol>
         <p className="handoff-later"><strong>New Wi-Fi later?</strong> Do step 2 again.</p>
         <p className="handoff-box"><strong>In the box:</strong> {IN_THE_BOX}</p>

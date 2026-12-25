@@ -64,6 +64,8 @@ Layout, Looks, Play. Old screen names (`flash`, `settings`, `installer`,
   kept for history; new plans go in `docs/plans/` or `todo/plans/`.
 - `design/`, `mockups/`, `screenshots/`, `fixtures/`, `mandala-kit-reference/`:
   pictures and data the docs point to.
+- `playbook/`: the walked journeys, their pictures and the page that shows them
+  (`docs/playbook.md`). The pictures are taken by a test, never by hand.
 - `source-recovery/`: the 2026-09-28 recovery manifest. Historical, do not edit.
 
 ## Naming rules

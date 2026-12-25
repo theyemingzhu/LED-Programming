@@ -72,6 +72,32 @@ the Home Screen app the two pages may not be able to talk; the screen then says
 to use Safari. Tested in Chromium against the page in the firmware source, not
 yet on a real iPhone.
 
+## Before signing in
+
+A printed home card and a private link both open one address, the piece's own page
+(`#screen=pieces&host=...&cardId=...&name=...&plate=...&link=...`,
+`lib/guestPiece.js`, `components/pieces/GuestPiece.jsx`). It asks for nothing:
+
+1. join the Wi-Fi (or say it is done), find the piece, turn on the lights;
+2. choose a look, brightness, on and off, from what the card itself reports;
+3. make a look. **Keep this look** is the only place that asks for an email
+   (`SaveCard.jsx`). The look waits on this device for 7 days, also through a
+   Google sign-in, and then opens in the owner's looks with "Put on".
+
+What it does not do:
+
+- It asks the website nothing about the piece before sign-in, so it cannot say
+  whether a plate is real or who keeps it.
+- A card holds no positions of its lights, so the piece is drawn as a plain ring
+  until someone signs in.
+- A made look is not on the wall until it is kept: a card plays only what is saved.
+
+A signed-in owner of the piece goes straight to their looks. The maker sees the
+owner's view with "Back to Studio". Another account keeps playing the lights and
+is told the piece is not in it only when it keeps a look. An address with only a
+plate still asks for the sign-in first. Old printed cards and old links open the
+phone player, as before. Walked by `tests/one-way-in.spec.ts`.
+
 ## The collection
 
 `lib/ownerCollection.js` is the whole list of looks an owner can add, by feeling.

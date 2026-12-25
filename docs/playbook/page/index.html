@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Living with your piece</title>
+<meta name="claude:search" content="A picture guide for someone who lives with a Lightweaver lit artwork. Walk the first evening step by step with numbered phone screens, look at a map of everything the piece and its app can do, and read what it stands on. Also a help page, how-to or getting started guide.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="playbook.css">
+</head>
+<body>
+<header class="bar">
+  <strong>Living with your piece</strong>
+  <nav id="tabs" aria-label="Pages"></nav>
+</header>
+<main id="main" tabindex="-1"><p class="wait">Opening the guide.</p></main>
+<script src="playbook.js"></script>
+<script>
+{
+  openPlaybook({ data: 'playbook.json', tabs: [['walk', 'First evening'], ['map', 'What it does'], ['about', 'About']] });
+}
+</script>
+</body>
+</html>
