@@ -6,6 +6,9 @@ import { createBeatDetector } from '../../lib/beatDetector.js';
 import { createLiveAudioBands } from '../../lib/liveAudioBands.js';
 import { assignLooks, planSong, songEnvelope } from '../../lib/stageSong.js';
 import { partIndexAt } from '../../lib/stageSongShow.js';
+import { pushSoundLevels, setSoundSource } from '../../lib/soundLevelStore.js';
+import { soundSource } from '../../lib/soundSourceControl.js';
+import { lightInput } from '../../lib/lightInputs.js';
 import { feedSong, setSongHeard } from './musicDriver.js';
 import { playPad } from './StagePads.jsx';
 
@@ -93,6 +96,8 @@ function listen() {
       const step = detector.step(bands.bass, at, last === null ? 0 : at - last);
       last = at;
       feedSong(bands, step.kick);
+      // The looks hear the song through the same levels as any other input.
+      if (state.playing) pushSoundLevels({ bass: Math.max(bands.bass, step.kick), mid: bands.mid, hi: bands.hi, ...(Number.isInteger(bands.note) ? { note: bands.note } : {}) });
     },
   });
   // Made in the tap that pressed Play, so the browser lets it sound.
@@ -104,6 +109,7 @@ export function playSong() {
   if (element.ended) element.currentTime = 0;
   listen();
   setSongHeard(true);
+  setSoundSource({ kind: 'mic' });
   element.play().catch(() => pauseSong());
   set({ playing: true, time: element.currentTime, error: '' });
 }
@@ -111,6 +117,8 @@ export function playSong() {
 export function pauseSong() {
   element?.pause();
   setSongHeard(false);
+  // Back to the chosen input, or to rest when nothing else listens.
+  if (state.playing && !lightInput(soundSource.getState().mode)) setSoundSource({ kind: null });
   if (state.playing) set({ playing: false });
 }
 

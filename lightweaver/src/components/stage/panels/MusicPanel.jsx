@@ -1,50 +1,43 @@
 // Stage's Music panel. Props: { active, strips, projectId, meters }.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import './stage-panels.css';
 import './music.css';
 import { INPUT_FILE_ACCEPT, LIGHT_INPUTS, lightInput } from '../../../lib/lightInputs.js';
 import { soundSource } from '../../../lib/soundSourceControl.js';
-import { setStageLight } from '../../../lib/stageLight.js';
+import { REACTIONS } from '../../../lib/soundReaction.js';
+import { STAGE_REACT_DEFAULT, setStageReact } from '../../../lib/stageReact.js';
 import { activeGrouping } from '../../../lib/groupings.js';
 import { columnsOf } from '../../../lib/compColumns.js';
 import { useGroupings } from '../../layout/hooks/useGroupings.js';
-import { swatchColours } from '../../layout/timeline/timelineColours.js';
-import { feedInput, musicLevels, musicLight, setMusicPalette, setMusicStrength } from '../musicDriver.js';
+import { feedInput, musicLevels } from '../musicDriver.js';
 import { getSong, pauseSong, planShow, useSong } from '../songStore.js';
 
 const PLACES = [
   { id: 'drums', name: 'Drums', to: 'from the centre' },
   { id: 'bass', name: 'Bass', to: 'inner rings' },
-  { id: 'melody', name: 'Melody', to: 'one part a note' },
+  { id: 'melody', name: 'Melody', to: 'one petal a note' },
   { id: 'highs', name: 'Highs', to: 'sparks on the rim' },
 ];
 
 // The last choice of this visit, like Layout's own "Listens to".
 let lastInput = 'mic';
-let lastStrength = 70;
+let lastMove = STAGE_REACT_DEFAULT;
+const MOVES = REACTIONS.filter(reaction => reaction.id !== 'off');
 
-const hexRgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
 
 export default function MusicPanel({ active, strips, projectId, meters }) {
   const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
   const song = useSong();
   const [chosen, setChosen] = useState(() => (lightInput(soundSource.getState().mode) ? soundSource.getState().mode : lastInput));
-  const [strength, setStrength] = useState(lastStrength);
+  const [move, setMove] = useState(lastMove);
   const inputFileRef = useRef(null);
   const songFileRef = useRef(null);
   const meterRefs = useRef({});
   const needsFile = Boolean(INPUT_FILE_ACCEPT[chosen]);
 
-  // The playing comp's own colours, warm ones when it names none.
   const [groupings] = useGroupings(projectId, strips);
   const grouping = activeGrouping(groupings);
-  const palette = useMemo(() => {
-    const ids = [...new Set((grouping?.layers || []).map(layer => layer.look?.swatchId).filter(Boolean))];
-    const hexes = [...new Set(ids.flatMap(id => swatchColours(groupings, id)))].filter(hex => /^#[0-9a-f]{6}$/i.test(hex));
-    return hexes.length >= 2 ? hexes.slice(0, 5).map(hexRgb) : [];
-  }, [groupings, grouping]);
-  useEffect(() => { setMusicPalette(palette); }, [palette]);
-  useEffect(() => { setMusicStrength(strength / 100); }, [strength]);
+  useEffect(() => { if (active) setStageReact(move); }, [active, move]);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -55,7 +48,6 @@ export default function MusicPanel({ active, strips, projectId, meters }) {
       void soundSource.startInput(start);
     }
     const unsubscribe = soundSource.subscribeBands(bands => feedInput(bands, soundSource.getBeat().kick));
-    setStageLight('music', musicLight);
     let frame = 0;
     const draw = () => {
       const levels = musicLevels();
@@ -70,7 +62,7 @@ export default function MusicPanel({ active, strips, projectId, meters }) {
     return () => {
       cancelAnimationFrame(frame);
       unsubscribe();
-      setStageLight('music', null);
+      setStageReact(null);
       pauseSong();
       soundSource.stop();
     };
@@ -120,12 +112,12 @@ export default function MusicPanel({ active, strips, projectId, meters }) {
         ))}
       </div>
       <div className="stg-panel-card">
-        <div className="stg-row">
-          <b><label htmlFor="stg-music-strength">Strength</label></b>
-          <input id="stg-music-strength" className="stg-range stg-music-range" type="range" min="0" max="100" step="5" value={strength}
-                 data-testid="stage-music-strength" title="How strongly the music lights the piece"
-                 onChange={event => { lastStrength = Number(event.target.value); setStrength(lastStrength); }}/>
-        </div>
+        <label className="stg-cap" htmlFor="stg-music-move">How the light moves</label>
+        <select id="stg-music-move" className="stg-field" data-testid="stage-music-move" value={move}
+                title="How every look answers the music while Stage is open. Nothing is saved."
+                onChange={event => { lastMove = event.target.value; setMove(lastMove); }}>
+          {MOVES.map(reaction => <option key={reaction.id} value={reaction.id}>{reaction.id === 'full' ? 'By instrument' : reaction.name}</option>)}
+        </select>
         <span className="stg-cap">Never flashes more than 3 times a second.</span>
       </div>
       <div className="stg-panel-card">
