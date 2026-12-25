@@ -1039,6 +1039,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       handleDragOver, handleDragLeave, handleDrop,
       startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
       togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
+      onZoomBy: compactRow ? zoomByFactor : null,
       onFitBoard: resetView,
       viewOptions, viewItems,
       onNoteUndo: () => { doUndo(); dismissNote(); },
