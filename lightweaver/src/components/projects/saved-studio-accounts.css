@@ -65,7 +65,7 @@
 .home-account .cloud-account-session { padding: var(--space-3); }
 .home-account .cloud-account-admin[open] > summary { margin-block-end: var(--space-3); }
 .home-account .cloud-account-admin .home-account-filters { margin-block-end: var(--space-2); }
-.home-account .cloud-account-admin h3 { margin-block: var(--space-3) var(--space-1); }
+.home-account .cloud-account-admin h4 { margin-block: var(--space-3) var(--space-1); }
 .home-account .cloud-account-admin .cloud-account-create { margin-block-start: var(--space-2); }
 .home-account .cloud-account-admin .cloud-account-table-wrap { margin-block-start: var(--space-3); }
 .studio-worker-requests { margin-block-end: var(--space-3); }

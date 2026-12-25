@@ -284,7 +284,7 @@ test('after the steps a piece that still does not answer can be found by the num
   await expect.poll(() => JSON.stringify([...fixture.artworks.values()])).toContain('192.168.1.77');
 });
 
-test('an iPhone on its first evening gets the same steps, then the piece\'s own page', async ({ page }) => {
+test('an iPhone on its first evening gets the same steps, then its looks', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
   await invited(page);
@@ -294,7 +294,8 @@ test('an iPhone on its first evening gets the same steps, then the piece\'s own 
   await page.getByTestId('owner-guide-next').click();
   const own = page.getByTestId('piece-status');
   await expect(own).toHaveAttribute('data-blocked', 'yes');
-  await expect(own.getByRole('link', { name: 'Open Lotus' })).toBeVisible();
+  await expect(own.getByRole('link', { name: 'Brightness and off' })).toBeVisible();
+  await expect(page.getByTestId('owner-away-send')).toBeVisible();
   await expect(own.getByTestId('piece-new-wifi')).toBeVisible();
 });
 

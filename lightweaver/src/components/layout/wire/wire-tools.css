@@ -27,7 +27,7 @@
 .la .wb-chip {
   flex: none; display: inline-grid; place-items: center; min-inline-size: var(--space-4); block-size: var(--space-3);
   padding-inline: var(--space-1); border-radius: var(--r-sm, 3px);
-  background: var(--wb-pin); color: var(--text-hi); font-variant-numeric: tabular-nums;
+  background: var(--wb-pin); color: var(--on-plate); font-variant-numeric: tabular-nums;
 }
 .la .wb-track { flex: 1 1 auto; min-inline-size: 0; display: flex; align-items: center; }
 .la .wb-piece { flex-basis: 0; min-inline-size: var(--space-1); display: flex; align-items: center; }

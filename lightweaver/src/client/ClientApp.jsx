@@ -1,7 +1,7 @@
 import { BrandMark } from '../components/ui/BrandMark.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning, sameTuningValues, verifySavedPattern } from './clientPattern.js';
-import { connectClient } from './clientTransport.js';
+import { LIGHTS_NOT_REACHED, connectClient } from './clientTransport.js';
 import { PACE_STEPS, createLatestSender, paceFromSlider, sliderFromPace } from './clientPace.js';
 import { startTouchHold } from '../components/layout/layers/usePointerDrag.js';
 import { CLIENT_PLAYLIST_LIMIT, controlPatch, movePlaylistEntry, normalizeClientPlaylist, updatePlaylistEntry } from './clientModel.js';
@@ -149,7 +149,7 @@ export default function ClientApp() {
           setPlaylist(saved); setDraft(saved.entries);
         } catch (cause) { if (token === generation.current) setPlaylistError(cause.message); }
       }
-    } catch (cause) { if (token === generation.current) { setError(cause.message || 'Your lights could not be reached.'); setUseBridge(true); } }
+    } catch (cause) { if (token === generation.current) { setError(cause.message || LIGHTS_NOT_REACHED); setUseBridge(true); } }
     finally { if (token === generation.current) setConnecting(false); }
   };
 
@@ -449,7 +449,7 @@ export default function ClientApp() {
     <header className="cl-header"><a className="cl-brand" href={window.location.pathname + window.location.hash} aria-label="Lightweaver player"><BrandMark className="cl-brand-mark" /> Lightweaver<span className="cl-brand-sub">Player</span></a><span className={`cl-connection ${connected ? 'is-connected' : ''}`}><i />{connected ? 'Lights connected' : connecting ? 'Connecting…' : 'Lights unavailable'}</span></header>
     <main className="cl-main">
       {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}{!connecting && !initialTarget.error && <button className="cl-button cl-wifi-open" data-testid="player-wifi-open" aria-expanded={wifiSteps} onClick={() => setWifiSteps(shown => !shown)}>Put it on your Wi-Fi</button>}{!connecting && wifiSteps && <React.Suspense fallback={null}><ClientWifi cardId={targetRef.current.cardId} onDone={() => { setWifiSteps(false); void connect(false); }} /></React.Suspense>}{!connecting && <a className="cl-text-button cl-away" href={`https://led.mandalacodes.com/${yourPiecesHash({ artworkId: pieceWho.artworkId })}`}>Not near the piece? Open Your pieces</a>}</section>}
-      {error && <div className="cl-message cl-error" role="alert"><span>{error}</span>{connected && <button onClick={() => connect(session.mode === 'Card page')} disabled={busy || connecting}>Reconnect</button>}</div>}
+      {error && (connected || error !== LIGHTS_NOT_REACHED) && <div className="cl-message cl-error" role="alert"><span>{error}</span>{connected && <button onClick={() => connect(session.mode === 'Card page')} disabled={busy || connecting}>Reconnect</button>}</div>}
       {data && <>
         <section className="cl-installation" aria-labelledby="installation-title">
           <h1 id="installation-title">{data.status.piece?.name || 'Your Lightweaver'}</h1>
@@ -512,7 +512,7 @@ export default function ClientApp() {
         </section>}
         {tab === 'playing' && <section className="cl-playlist cl-playing" aria-label="Playing">
           {!playlist ? <div className="cl-empty">
-            <h3>{playlistError ? 'Timeline unavailable' : 'Timeline editing needs a card update'}</h3>
+            <h2>{playlistError ? 'Timeline unavailable' : 'Timeline editing needs a card update'}</h2>
             <p>{playlistError || 'You can still choose looks and adjust your lights. Ask the installation owner to update your lights to enable the timeline.'}</p>
             {data.status.capabilities?.clientPlaylist?.version >= 1 && <button className="cl-button" onClick={reloadPlaylist} disabled={disabled}>Read from the card</button>}
           </div> : <>
@@ -569,7 +569,7 @@ export default function ClientApp() {
                   </div>
                 </div>;
               })}
-              {!draft.length && <div className="cl-empty"><h3>No Moments yet</h3><p>Add a look and choose how long it plays.</p></div>}
+              {!draft.length && <div className="cl-empty"><h2>No Moments yet</h2><p>Add a look and choose how long it plays.</p></div>}
               <div className="cl-add-row">
                 <label className="cl-add-label" htmlFor="cl-add-look">Add a look to the timeline</label>
                 <select id="cl-add-look" aria-label="Look to add" value={addId} onChange={event => setAddId(event.target.value)} disabled={disabled || draft.length >= CLIENT_PLAYLIST_LIMIT}>
@@ -620,6 +620,6 @@ export default function ClientApp() {
         {paceControl}
         {playing && <span className="cl-playing-detail">{view?.kind === 'playing' ? nowLine(view) : `Moment ${Number(data.status.playlist.entryIndex || 0) + 1} of ${data.status.playlist.entryCount}`}</span>}
     </div>}
-    <footer className="cl-footer"><div>{recordUrl && <a className="cl-record" href={recordUrl} target="_blank" rel="noopener noreferrer">This piece's record</a>}<span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
+    <footer className="cl-footer"><div>{recordUrl && <a className="cl-record" href={recordUrl} target="_blank" rel="noopener noreferrer">This piece's record</a>}<span>{release?.buildNumber ? `Player build ${release.buildNumber}` : 'Player preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
   </div>;
 }

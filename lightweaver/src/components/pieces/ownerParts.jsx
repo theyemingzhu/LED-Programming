@@ -41,6 +41,7 @@ export function SliderField({ label, word, value, onChange, testId, min = 0, max
     <label className="owner-slider">
       <span>{label}</span><output>{word}</output>
       <input type="range" className="lw" min={min} max={max} step={step} value={value} data-testid={testId}
+        aria-label={label} aria-valuetext={word}
         style={{ '--fill': `${((value - min) / (max - min)) * 100}%` }} onChange={event => onChange(Number(event.target.value))} />
     </label>
   );

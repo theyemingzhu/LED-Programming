@@ -349,6 +349,15 @@ test('the film and camera windows are part of the Layout address and of no other
   assert.equal(canonicalStudioHash('#screen=layout&film=open', 'layout'), '#screen=layout&film=open');
   assert.equal(canonicalStudioHash('#screen=layout&camera=open', 'layout'), '#screen=layout&camera=open');
   assert.equal(canonicalStudioHash('#screen=pattern&camera=open', 'pattern'), '#screen=pattern');
+  assert.equal(canonicalStudioHash('#screen=layout&breathe=open', 'layout'), '#screen=layout&breathe=open');
+  assert.equal(canonicalStudioHash('#screen=card&section=overview&breathe=open', 'card'), '#screen=card&section=overview');
   assert.equal(canonicalStudioHash('#screen=layout&film=yes', 'layout'), '#screen=layout');
   assert.equal(canonicalStudioHash('#screen=pattern&film=open', 'pattern'), '#screen=pattern');
+});
+
+test('the two workshop windows are part of the Layout address and of no other screen', () => {
+  assert.equal(canonicalStudioHash('#screen=layout&bench=repair', 'layout'), '#screen=layout&bench=repair');
+  assert.equal(canonicalStudioHash('#screen=layout&bench=power', 'layout'), '#screen=layout&bench=power');
+  assert.equal(canonicalStudioHash('#screen=layout&bench=other', 'layout'), '#screen=layout');
+  assert.equal(canonicalStudioHash('#screen=pattern&bench=power', 'pattern'), '#screen=pattern');
 });

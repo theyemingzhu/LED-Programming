@@ -79,7 +79,9 @@ import PatternLabJourney from './PatternLabJourney.jsx';
 import PatternLabPreview from './PatternLabPreview.jsx';
 import ColorJourneyComposer from './ColorJourneyComposer.jsx';
 import SceneExpressionEditor from '../scene-expression/SceneExpressionEditor.jsx';
+import { viewBoxAroundLights } from '../lib/layoutGeometry.js';
 import './pattern-lab.css';
+import './pattern-lab-workbench.css';
 
 const WORKFLOW = [
   ['Choose', 'Pick the pattern you want to begin with.', 'Choose a starting pattern', <svg viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v10H4z"/><path d="M12 12v4M10 14h4"/></svg>],
@@ -616,6 +618,7 @@ export default function PatternLabScreen({
   // last content step instead, so saving does not take away what you were
   // working on.
   const [openInspectorStep, setOpenInspectorStep] = useState(0);
+  const [liveSlot, setLiveSlot] = useState(null);
   // Piece or strip. Two views of one frame: the artwork as the room sees it,
   // or the same lights straightened into the order the card addresses them.
   const [previewView, setPreviewView] = useState('piece');
@@ -924,7 +927,9 @@ export default function PatternLabScreen({
   // the preview renders it through exactly the same path as the piece — one
   // renderer, one frame, two arrangements.
   const shownGeometry = useMemo(
-    () => (previewView === 'strip' ? flattenToStripView(geometry) : geometry),
+    () => (previewView === 'strip'
+      ? flattenToStripView(geometry)
+      : { ...geometry, viewBox: viewBoxAroundLights(geometry.viewBox, geometry.strips) }),
     [previewView, geometry],
   );
 
@@ -1292,7 +1297,9 @@ export default function PatternLabScreen({
     setPlaying(true);
     setAuditionStopId(null);
     setMessage('');
-    signalInstrumentResponse(0, 'pattern');
+    // A journey is edited in its own section, which folds like a step, so
+    // starting one opens Edit rather than leaving it folded under Choose.
+    signalInstrumentResponse(1, 'pattern');
   }
 
   function holdColorStop(recipe, stopId) {
@@ -2057,6 +2064,29 @@ export default function PatternLabScreen({
     />
   );
 
+  // The card verdict: can the piece play this, in one tag and one sentence.
+  // On a laptop it sits in the toolbar beside the steps, so it costs no row of
+  // its own. On a phone it keeps its own line under the toolbar. Either way it
+  // is said before you sculpt, not found in a fold afterwards, and the copy is
+  // the same map the Add to Looks button reads, so the two cannot drift.
+  const verdict = draft && compatibility && (
+          <div
+            className="plab-verdict"
+            title={compatibilityBadge(compatibility, draft)}
+            data-classification={compatibility.classification}
+            data-testid="pattern-lab-verdict"
+          >
+            <span className="plab-verdict-tag">
+              {draft.base?.kind === 'color-journey'
+                ? (compatibility.classification === 'live-on-card' ? 'Live on card' : 'Studio only')
+                : (COMPATIBILITY_OUTCOMES.find(([id]) => id === compatibility.classification) || [null, 'Checking'])[1]}
+            </span>
+            <p>{draft.base?.kind === 'color-journey'
+              ? compatibilityBadge(compatibility, draft)
+              : compatibilityBadge(compatibility, draft)}</p>
+          </div>
+        );
+
   return (
     <main
       className="screen plab-screen"
@@ -2100,6 +2130,7 @@ export default function PatternLabScreen({
             <BackChevron />
             Back to Patterns
           </button>
+          {!mobileDrawer && verdict}
           <button
             type="button"
             className="plab-build-scene"
@@ -2128,28 +2159,7 @@ export default function PatternLabScreen({
           </nav>
         </header>
 
-        {/* The card verdict, pinned under the masthead as the board has it.
-            It used to live inside the "Card compatibility & diagnostics" fold
-            at the bottom of the inspector, which meant you could sculpt for
-            twenty minutes before finding out the piece cannot play it. The
-            copy is the same map the promoted button reads, so the two cannot
-            drift. */}
-        {draft && compatibility && (
-          <div
-            className="plab-verdict"
-            data-classification={compatibility.classification}
-            data-testid="pattern-lab-verdict"
-          >
-            <span className="plab-verdict-tag">
-              {draft.base?.kind === 'color-journey'
-                ? (compatibility.classification === 'live-on-card' ? 'Live on card' : 'Studio only')
-                : (COMPATIBILITY_OUTCOMES.find(([id]) => id === compatibility.classification) || [null, 'Checking'])[1]}
-            </span>
-            <p>{draft.base?.kind === 'color-journey'
-              ? compatibilityBadge(compatibility, draft)
-              : compatibilityBadge(compatibility, draft)}</p>
-          </div>
-        )}
+        {mobileDrawer && verdict}
 
         <section className="plab-workspace" aria-label="Pattern authoring workspace" ref={workspaceRef}>
           <div className="plab-preview" inert={sheetModal ? '' : undefined}>
@@ -2254,6 +2264,7 @@ export default function PatternLabScreen({
                     onRenderStatus={handlePreviewRenderStatus}
                     selectedStripIds={selectedStripIds}
                     onStripSelect={selectArtworkStrip}
+                    liveSlot={liveSlot}
                   />
                 </div>
               ) : (
@@ -2327,6 +2338,10 @@ export default function PatternLabScreen({
                     >Strip</button>
                   </div>
                 )}
+                {/* Where "Live preview" and "Match my strip" live: in this row,
+                    beside the other view controls, so they never sit on top
+                    of the lights they are about. */}
+                <div className="plab-live-slot" ref={setLiveSlot} />
                 {(sectionState?.message || targetWarning) && (
                   <p className="plab-target-warning" data-testid="pattern-lab-target-warning" role="alert">{sectionState?.message || targetWarning}</p>
                 )}
@@ -2442,6 +2457,7 @@ export default function PatternLabScreen({
               onRehearsalChange={setRehearsal}
               auditionStopId={auditionStopId}
               onPreviewColor={stopId => holdColorStop(draft, stopId)}
+              activeWorkflowStep={openInspectorStep}
             />}
             {workingCopyError && <p className="plab-working-copy-error" role="alert">{workingCopyError}</p>}
             <PatternLabEvolution

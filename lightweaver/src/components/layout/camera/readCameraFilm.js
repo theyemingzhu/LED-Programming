@@ -31,13 +31,16 @@ async function seek(video, t) {
 }
 
 function startWorkers() {
-  return Array.from({ length: WORKERS }, () => {
-    const worker = new Worker(new URL('./cameraMap.worker.js', import.meta.url), { type: 'module' });
-    const item = { worker, busy: 0, answer: null, fail: null };
-    worker.onmessage = ({ data }) => { if (data.type === 'error') item.fail?.(new Error(data.message)); else item.answer?.(data); };
-    worker.onerror = event => item.fail?.(new Error(event.message || 'worker'));
-    return item;
-  });
+  return Array.from({ length: WORKERS }, () => ({
+    worker: new Worker(new URL('./cameraMap.worker.js', import.meta.url), { type: 'module' }), busy: 0,
+  }));
+}
+
+// Set on the worker itself. Kept as `answer: null` on our own object and filled in later, the
+// production build took them for always empty and removed the calls, so no film was ever read.
+function listen({ worker }, answer, fail) {
+  worker.onmessage = ({ data }) => { if (data.type === 'error') fail(new Error(data.message)); else answer(data); };
+  worker.onerror = event => fail(new Error(event.message || 'worker'));
 }
 
 /**
@@ -77,9 +80,8 @@ export async function readCameraFilm(file, ask, { signal, onProgress } = {}) {
       wake();
     });
     for (const item of workers) {
+      listen(item, ({ t, spots }) => { item.busy -= 1; frames.push({ t, spots }); wake?.(); }, fail);
       item.worker.postMessage({ type: 'start', width, height });
-      item.fail = fail;
-      item.answer = ({ t, spots }) => { item.busy -= 1; frames.push({ t, spots }); wake?.(); };
     }
     // A playing video may already be a picture further than the time it reports. A VideoFrame
     // carries its own time, so the colours always go with the right moment.
@@ -149,8 +151,7 @@ export async function readCameraFilm(file, ask, { signal, onProgress } = {}) {
     const reader = workers[0];
     const result = await new Promise((resolve, reject) => {
       signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
-      reader.fail = reject;
-      reader.answer = data => resolve(data.result);
+      listen(reader, data => resolve(data.result), reject);
       reader.worker.postMessage({ type: 'read', film, ...ask });
     });
     signal?.throwIfAborted();

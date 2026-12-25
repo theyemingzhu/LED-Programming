@@ -121,7 +121,7 @@ test('a piece that is not on this Wi-Fi shows a calm empty state, no placeholder
   await page.screenshot({ path: test.info().outputPath('loop2-notfound-375x667.png') });
 });
 
-test('an iPhone browser is sent to the piece\'s own page and never probes the card', async ({ browser }) => {
+test('an iPhone browser shows the looks, never probes the card, and has the piece\'s own page for brightness', async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 393, height: 852 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
@@ -129,8 +129,11 @@ test('an iPhone browser is sent to the piece\'s own page and never probes the ca
   const page = await context.newPage();
   await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
   const { card } = await remote(page);
-  await expect(page.getByRole('heading', { name: /open Lotus from its own page/ })).toBeVisible({ timeout: 10000 });
-  const link = page.getByRole('link', { name: 'Open Lotus' });
+  // Making and choosing work here; one press sends (owner-iphone.spec.ts).
+  await expect(page.getByTestId('piece-look-grid')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('owner-tab-make')).toBeVisible();
+  await expect(page.getByTestId('owner-away-send')).toHaveText('Play on Lotus');
+  const link = page.getByRole('link', { name: 'Brightness and off' });
   await expect(link).toHaveAttribute('href', /^http:\/\/(lw-0123456789a1\.local|192\.168\.1\.20)\/$/);
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', /noopener/);

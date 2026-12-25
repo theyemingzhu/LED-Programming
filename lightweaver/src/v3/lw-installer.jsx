@@ -189,7 +189,6 @@ import { useProject } from '../state/ProjectContext.jsx';
                     {SIGNOFF.map((s, i) => (
                       <label key={i} className="inst-check">
                         <input type="checkbox" checked={checks.has(i)} onChange={() => toggle(i)} />
-                        <span className={"pm-box" + (checks.has(i) ? " on" : "")}>{checks.has(i) && I.check}</span>
                         <span className={checks.has(i) ? "done" : ""}>{s}</span>
                       </label>
                     ))}

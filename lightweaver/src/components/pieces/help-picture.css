@@ -1,0 +1,25 @@
+/* What to try on a dark piece: a wall, a cord and a plug in warm light.
+   Tokens only, and the same in either theme like the guide's other pictures. */
+.help-picture { width: 100%; }
+.help-picture > svg, .help-picture > img { display: block; width: 100%; block-size: 100%; object-fit: cover; }
+.hp-wall-near { stop-color: color-mix(in oklab, var(--light-well) 74%, var(--live-on-plate)); }
+.hp-wall-far { stop-color: var(--light-well); }
+.hp-plate { fill: color-mix(in oklab, var(--on-plate) 88%, var(--live-on-plate)); stroke: var(--light-well); stroke-width: 1; }
+.hp-face { fill: color-mix(in oklab, var(--on-plate) 76%, var(--light-well)); }
+.hp-slot { fill: none; stroke: var(--light-well); stroke-width: 3; stroke-linecap: round; }
+.hp-hole { fill: var(--light-well); }
+.hp-plug, .hp-supply { fill: color-mix(in oklab, var(--light-well) 70%, var(--on-plate-soft)); stroke: color-mix(in oklab, var(--light-well) 35%, var(--on-plate-soft)); stroke-width: 1.4; }
+.hp-grip { fill: none; stroke: color-mix(in oklab, var(--light-well) 35%, var(--on-plate-soft)); stroke-width: 1.6; stroke-linecap: round; }
+.hp-prong { fill: none; stroke: var(--live-on-plate); stroke-width: 4; }
+.hp-cord { fill: none; stroke: color-mix(in oklab, var(--light-well) 52%, var(--on-plate-soft)); stroke-width: 4.5; stroke-linecap: round; }
+.hp-wood { fill: color-mix(in oklab, var(--light-well) 62%, var(--live-on-plate)); }
+.hp-led { fill: color-mix(in oklab, var(--light-well) 82%, var(--on-plate-soft)); }
+.hp-shade { fill: var(--live-on-plate); }
+.hp-shine { fill: var(--live-on-plate); opacity: .13; }
+.hp-mark { fill: none; stroke: var(--accent-hi); stroke-width: 3; animation: hp-look 2.4s ease-in-out infinite; }
+.hp-mark[data-late] { animation-delay: .8s; }
+@keyframes hp-look { 50% { opacity: .35; } }
+.hp-move { fill: none; stroke: var(--accent-hi); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.hp-ten { fill: var(--on-plate); font-size: var(--text-page-title); font-weight: 600; }
+.dark-count { margin: 0; text-align: center; color: var(--text-mid); font-size: var(--text-body); }
+@media (prefers-reduced-motion: reduce) { .hp-mark { animation: none; } }

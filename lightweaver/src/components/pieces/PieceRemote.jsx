@@ -39,10 +39,17 @@ import { nowLineFromStatus } from '../../client/playingModel.js';
 import { EMPTY_OWNER_SET, OWNER_LIMITS, adoptCardPlaylist, changesLooks, differenceWords, noteSent, ownerLooks, pieceDifference, resetLooks } from '../../lib/ownerSet.js';
 import { drawLook, drawPattern, glowShapes } from '../../lib/ownerDraw.js';
 import { ClientLoadError } from '../../client/clientProjectLoad.js';
-import { heldPlaylist, pieceSentence, playPlaylist, putLooks } from '../../lib/ownerPiece.js';
+import { heldPlaylist, pieceSentence, playPlaylist, putLooks, sendThroughPage } from '../../lib/ownerPiece.js';
+import { openPieceWindow } from '../../lib/pieceWindow.js';
+import { keepLastHeld, readLastHeld } from '../../lib/pieceLastHeld.js';
 import { createStudioRouteStore, ownerGuideFromHash, ownerGuideHash, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
 import GlowTile from './GlowTile.jsx';
+import OwnerAway from './OwnerAway.jsx';
 import { LooksAdd, LooksEdit, LooksGrid, LooksHead } from './OwnerLooks.jsx';
+import BreatheStage from '../breathe/BreatheStage.jsx';
+import { useBreatheChoices } from '../breathe/BreatheParts.jsx';
+import { START_CHOICES, useBreathe } from '../breathe/useBreathe.js';
+import OwnerBreathe from './OwnerBreathe.jsx';
 import OwnerMake from './OwnerMake.jsx';
 import OwnerPlaylists from './OwnerPlaylists.jsx';
 import { Back, Gear } from './ownerParts.jsx';
@@ -53,9 +60,9 @@ import './owner-looks.css';
 const route = createStudioRouteStore(window);
 // The pointer steps this screen can show.
 const POINTER_STEPS = ['look', 'brightness', ...Object.values(GUIDE_PATHS).flat()];
-const TABS = [['', 'Looks'], ['make', 'Make'], ['playlists', 'Playlists']];
+const TABS = [['', 'Looks'], ['make', 'Make'], ['playlists', 'Playlists'], ['breathe', 'Breathe']];
 const STEP_WORDS = {
-  checking: 'Checking your piece', writing: 'Sending your looks', restarting: 'Your piece is restarting. About 15 seconds.',
+  opening: 'Opening your piece', checking: 'Checking your piece', writing: 'Sending your looks', restarting: 'Your piece is restarting. About 15 seconds.',
   verifying: 'Making sure it worked', playing: 'Sending your playlist',
 };
 
@@ -78,7 +85,7 @@ const pageIsSecure = () => (TEST_SERVER && typeof globalThis.__lwSecure === 'boo
 export default function PieceRemote({ secure = pageIsSecure(), permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
   const readOnly = useReadOnlyArtwork();
-  const { strips, serializeProject } = useProject();
+  const { strips, serializeProject, compiledWiring } = useProject();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connected = isCardLinkConnected(cardLink)
     ? { cardId: String(cardLink?.card?.id || cardLink?.readiness?.cardId || ''), host: cardLink?.host || '' }
@@ -113,7 +120,10 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const [slider, setSlider] = useState(null);
   // The owner's own looks and playlists, and the tab the address names.
   const hash = useSyncExternalStore(route.subscribe, route.read);
-  const tab = studioTabFromHash(hash, 'piece');
+  // Breathe streams light, which the piece's own page cannot carry for a blocked browser.
+  const tabs = blocked ? TABS.filter(([id]) => id !== 'breathe') : TABS;
+  const askedTab = studioTabFromHash(hash, 'piece');
+  const tab = blocked && askedTab === 'breathe' ? '' : askedTab;
   const itemId = ownerItemFromHash(hash);
   const guide = ownerGuideFromHash(hash);
   const owner = useOwnerSet(artwork?.id || '', library);
@@ -122,6 +132,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const [preview, setPreview] = useState(null);
   const [making, setMaking] = useState(null);
   const [trying, setTrying] = useState(false);
+  const [breatheChoices, setBreatheChoices] = useBreatheChoices(START_CHOICES);
+  const breathe = useBreathe(breatheChoices);
   const [putting, setPutting] = useState('');
   const [putNote, setPutNote] = useState('');
   const puttingRef = useRef(false);
@@ -187,6 +199,11 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   }, [artwork?.id, find]);
 
   const reachable = Boolean(piece?.reachable);
+  // This browser reaches the piece only through its own page (pieceWindow.js):
+  // what the piece held when that page last carried a press.
+  const [lastHeld, setLastHeld] = useState(null);
+  useEffect(() => { setLastHeld(blocked && artwork?.id ? readLastHeld(artwork.id) : null); }, [blocked, artwork?.id]);
+  const nextPreview = useRef('');
   useEffect(() => { if (blocked) guidePointer.end(POINTER_STEPS); }, [blocked]);
   const send = async action => {
     if (sending || puttingRef.current || !piece?.reachable) return false;
@@ -227,13 +244,19 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const shape = useMemo(() => pieceShape(strips), [strips]);
   const shapes = useMemo(() => glowShapes(strips), [strips]);
   const project = useMemo(() => serializeProject(), [serializeProject]);
-  const capabilities = piece?.capabilities || null;
-  const drawOf = useCallback(look => drawLook(look, { capabilities, held: piece?.looks.find(item => item.id === look.id) }), [capabilities, piece?.looks]);
+  const capabilities = piece?.capabilities || lastHeld?.capabilities || null;
+  const drawOf = useCallback(look => drawLook(look, { capabilities, held: (piece?.looks || lastHeld?.looks)?.find(item => item.id === look.id) }), [capabilities, piece?.looks, lastHeld?.looks]);
   const mine = changesLooks(set);
   // The looks on the piece; with changes of the owner's, the looks it should hold.
   const tiles = useMemo(() => {
     const held = lookTiles(reachable ? piece : { looks: lastLooks.current, currentLookId: '' });
     const looks = ownerLooks(project, set);
+    if (blocked) {
+      return looks.map(look => ({
+        id: look.id, name: look.name, draw: drawOf(look), selected: false,
+        waiting: look.from !== 'maker' && !lastHeld?.looks.some(item => item.id === look.id),
+      }));
+    }
     if (!mine) {
       const planned = new Map(looks.map(look => [look.id, look]));
       return held.map(tile => ({ ...tile, draw: planned.has(tile.id) ? drawOf(planned.get(tile.id)) : drawPattern(tile.drawId, capabilities) }));
@@ -242,12 +265,17 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     return looks.map(look => ({
       id: look.id, name: look.name, draw: drawOf(look), selected: known.get(look.id)?.selected === true, waiting: !known.has(look.id),
     }));
-  }, [piece, reachable, mine, project, set, drawOf, capabilities]);
+  }, [piece, reachable, blocked, lastHeld, mine, project, set, drawOf, capabilities]);
   const difference = useMemo(() => (mine && reachable ? pieceDifference(ownerLooks(project, set), piece.looks) : null), [mine, reachable, project, set, piece?.looks]);
   // Whether there is anything to put back: worked out only where it is asked.
   const changed = mine || Boolean(set.playing) || (reachable && (editing || guide === 'original') && !pieceDifference(ownerLooks(project, EMPTY_OWNER_SET), piece.looks).same);
   // Another tab, another picture: what was being looked at ends with it.
   useEffect(() => { setPreview(null); setEditing(false); setPutNote(''); }, [tab]);
+  // A look just made on this phone is the one to play next.
+  useEffect(() => {
+    const made = nextPreview.current && tiles.find(tile => tile.id === nextPreview.current);
+    if (made && tab === '') { nextPreview.current = ''; setPreview(made); }
+  }, [tiles, tab]);
   useEffect(() => { screenRef.current?.scrollTo?.(0, 0); }, [tab, itemId, editing]);
   const selected = tiles.find(tile => tile.selected) || null;
   const off = reachable && piece.blackout === true;
@@ -259,12 +287,14 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     id => tiles.find(tile => tile.id === id)?.name || '',
   ) : '';
   const stage = (tab === 'make' ? making : preview) || selected || tiles[0] || null;
+  // What one press would play from a browser that cannot reach the piece itself.
+  const awayLook = tab === '' && !editing ? tiles.find(tile => tile.id === preview?.id) || tiles[0] || null
+    : tab === 'add' && preview ? ownerLooks(project, set).find(look => look.patternId && look.patternId === preview.patternId) || null : null;
   const ownPage = useMemo(() => {
     const host = candidateHosts(artwork, optionsRef.current)[0] || FALLBACK_HOST;
     return { href: `http://${host}/`, known: host !== FALLBACK_HOST };
   }, [artwork, library.cards]);
   const missing = !finding && !looking && !reachable && !prePrompt;
-  const heading = blocked ? `In this browser, open ${artwork?.name || 'your piece'} from its own page.` : `${artwork?.name || 'Your piece'} is not on this Wi-Fi`;
 
   // ---- a dark piece ----
   // The piece did not answer, or its lights were found turned off, or its card
@@ -277,6 +307,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const notYet = silent && !help && onWifi === 'walked';
   const helpStart = help || (silent && !newHome && !notYet ? 'lit' : off && !offHere ? 'off' : weak && reachable ? 'weak' : '');
   const helping = Boolean(helpStart);
+  const away = blocked && !helping && !newHome;
   // The steps, done: look for the piece, a few times, then say where it stands.
   const findAfterWifi = async () => {
     setGuideView(''); setHelp(''); setOnWifi('walked');
@@ -424,7 +455,46 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     if (sent) change(current => noteSent(current, sent));
     if (!resumed && from.playing) throw new ClientLoadError('not-playing', 'Your looks are on the piece. Press Play once more to start it.');
   });
+  // The same, from a browser that has to go through the piece's own page. The
+  // page is opened by the press itself and closes when the work is done.
+  const sendAway = async ({ edit = current => current, look = null, list = null } = {}) => {
+    if (puttingRef.current) return;
+    puttingRef.current = true;
+    const page = openPieceWindow([...candidateHosts(artwork, optionsRef.current), FALLBACK_HOST]
+      .filter((host, index, all) => all.indexOf(host) === index));
+    setPutting('opening'); setPutNote('');
+    let note = '';
+    try {
+      const { host, fetch: fetchImpl, connect } = await page.ready;
+      const onStep = step => { if (live.current) setPutting(step); };
+      onStep('checking');
+      const found = await findPiece(artwork, { found: { [artwork.cardId]: host }, fetchImpl, timeoutMs: 7000 });
+      if (!found.reachable) throw new Error(found.reason === 'wrong-card' ? 'A different card answered. Your piece has not been changed.' : 'no answer');
+      // The page checks the card before each write itself; it does not carry the exact route.
+      const target = { ...found, exact: false };
+      const onCard = await heldPlaylist({ piece: target, connect });
+      if (onCard) change(current => adoptCardPlaylist(current, onCard));
+      const next = playable(change(edit));
+      const { sent, saved } = await sendThroughPage({
+        piece: target, project, set: next, lookId: look?.id || '', playlist: list && next.playlists.find(item => item.id === list.id),
+        newVersion: Number.isInteger(artwork.installedRevision) && Number(readOnly?.revision) > artwork.installedRevision,
+        onStep, connect, fetchImpl,
+      });
+      if (sent) change(current => noteSent(current, sent));
+      if (saved) void library.reportArtwork(artwork.id, { installedRevision: readOnly.revision });
+      markGuideSeen(library.session);
+      const now = { looks: ownerLooks(project, next).map(({ id, name }) => ({ id, name })), capabilities: found.capabilities };
+      keepLastHeld(artwork.id, now);
+      if (live.current) setLastHeld(now);
+      note = look || list ? `${(look || list).name} is playing on ${artwork.name}.` : `${artwork.name} has your looks.`;
+    } catch (cause) { note = pieceSentence(cause); }
+    page.close();
+    puttingRef.current = false;
+    if (!live.current) return;
+    setPutting(''); setPutNote(note);
+  };
   const play = list => {
+    if (blocked) return sendAway({ edit: current => ({ ...current, playing: list.id }), list });
     const choose = current => ({ ...current, playing: list.id });
     const missingLook = mine && list.entries.some(entry => !piece.looks.some(look => look.id === entry.lookId));
     if (missingLook) return put(choose, { ...piece, playing: true });
@@ -436,10 +506,15 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   };
   // The maker sent a version after the one this piece holds. A piece nobody has reported on says nothing.
   const makerSent = reachable && Number.isInteger(artwork?.installedRevision) && Number(readOnly?.revision) > artwork.installedRevision;
-  const arrived = () => { setEditing(false); void put(current => ({ ...resetLooks(project, current), playing: null })); };
+  const arrived = () => {
+    const edit = current => ({ ...resetLooks(project, current), playing: null });
+    setEditing(false);
+    void (blocked ? sendAway({ edit }) : put(edit));
+  };
   const busy = sending || Boolean(putting);
 
-  const open = reachable && !intro && !helping;
+  const open = away || (reachable && !intro && !helping);
+  const breathing = open && tab === 'breathe';
 
   if (!artwork) {
     return (
@@ -460,36 +535,37 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       <header className="piece-remote-head">
         <a className="piece-icon" href="#screen=pieces" aria-label="Back to your pieces" title="Your pieces"><Back /></a>
         <h1>{artwork.name}</h1>
-        <button type="button" className="piece-icon" aria-label="Look again" title="Look again"
-          disabled={finding || busy} onClick={() => void find()}><IconRefresh size={18} /></button>
+        {!away && <button type="button" className="piece-icon" aria-label="Look again" title="Look again"
+          disabled={finding || busy} onClick={() => void find()}><IconRefresh size={18} /></button>}
         <a className="piece-icon" href="#screen=card&section=overview" data-testid="piece-settings"
           aria-label="Settings and updates" title="Settings and updates"><Gear /></a>
       </header>
 
       {!helping && <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
-        {shapes.stage.length > 0
-          ? <GlowTile look={stage?.draw || drawPattern(SHAPE_ONLY_LOOK)} points={shapes.stage} live={Boolean(stage) && !missing && !(off && stage === selected)}
-            dim={!stage || missing || (off && stage === selected)} margin={0.14} className="piece-stage-glow" />
+        {shapes.stage.length > 0 && breathing ? <BreatheStage points={shapes.stage} frameRef={breathe.frameRef} /> : shapes.stage.length > 0
+          ? <GlowTile look={stage?.draw || drawPattern(SHAPE_ONLY_LOOK)} points={shapes.stage} live={Boolean(stage) && (!missing || away) && !(off && stage === selected)}
+            dim={!stage || (missing && !away) || (off && stage === selected)} margin={0.14} className="piece-stage-glow" />
           : <span className="piece-stage-empty" aria-hidden="true" />}
-        {!missing && !prePrompt && (
+        {(!missing || away) && !prePrompt && (
           <div className="piece-stage-words">
-            {open && stage && (
+            {open && breathing && <p className="piece-stage-name" data-testid="piece-stage-name"><strong>Breathe</strong>{trying && <span className="owner-live">On your piece</span>}</p>}
+            {open && stage && !breathing && (
               <p className="piece-stage-name" data-testid="piece-stage-name">
                 <strong>{stage.name}</strong>
                 {trying || (stage.selected && !off) ? <span className="owner-live">{trying ? 'On your piece' : 'Playing'}</span> : !off && <span>Preview</span>}
               </p>
             )}
-            <p className="piece-remote-status" role="status" data-testid="piece-status">
+            {!away && <p className="piece-remote-status" role="status" data-testid="piece-status">
               <span>{off ? `${status} · Lights off` : status}</span>
               {nowText && <span data-testid="piece-now">{` · ${nowText}`}</span>}
-            </p>
+            </p>}
           </div>
         )}
       </section>}
 
       {open && (
         <nav className="owner-tabs" aria-label="Your piece">
-          {TABS.map(([id, label]) => (
+          {tabs.map(([id, label]) => (
             <a key={label} href={ownerHash(id)} data-testid={`owner-tab-${id || 'looks'}`} aria-current={(tab === 'add' ? '' : tab) === id ? 'page' : undefined}>{label}</a>
           ))}
         </nav>
@@ -536,22 +612,6 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           onAddress={host => void lookAt(host)} onDark={() => setHelp('restart')} />
       )}
 
-      {missing && blocked && !helping && !newHome && (
-        <section className="guide-card guide-inline piece-card" role="status" data-testid="piece-status" data-blocked="yes">
-          <div className="guide-card-art"><GuideArt id="look" /></div>
-          <div className="guide-card-copy">
-            <h2>{heading}</h2>
-            <p>{ownPage.known ? 'Change the looks there.' : 'Join the piece\'s Wi-Fi first.'}</p>
-          </div>
-          <div className="guide-card-actions">
-            <a className="btn primary" data-testid="piece-open-card" href={ownPage.href} target="_blank" rel="noopener"
-              onClick={() => { markGuideSeen(library.session); }}>{`Open ${artwork.name}`}</a>
-            <button type="button" className="guide-quiet" data-testid="piece-new-wifi" onClick={() => setGuideView('wifi')}>{GUIDE_SAME_WIFI.quiet}</button>
-            <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>
-          </div>
-        </section>
-      )}
-
       {denied && missing && !blocked && !helping && (
         <section className="guide-card guide-inline piece-card" role="status" data-testid="piece-status" data-blocked="no"
           data-state="denied">
@@ -577,9 +637,9 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
 
       {open && tab === '' && <LooksHead count={tiles.length} editing={editing} canEdit={owner.ready} onEdit={() => setEditing(!editing)} />}
       {tiles.length > 0 && !intro && (open ? tab === '' && !editing : !helping || helpStart === 'off' && !help) && (
-        <LooksGrid tiles={tiles} points={shapes.tile} disabled={!reachable || busy} off={off}
+        <LooksGrid tiles={away ? tiles.map(tile => ({ ...tile, selected: tile.id === awayLook?.id })) : tiles} points={shapes.tile} disabled={(!reachable && !away) || busy} off={off}
           onChoose={tile => {
-            if (tile.waiting) { setPreview(tile); return; }
+            if (away || tile.waiting) { setPutNote(''); setPreview(tile); return; }
             setPreview(null);
             if (!tile.selected || off) void send({ kind: 'look-id', lookId: tile.id });
           }} />
@@ -591,21 +651,32 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         <LooksAdd {...{ project, set, change, capabilities }} points={shapes.tile} previewing={preview?.patternId || ''} onPreview={setPreview} />
       )}
       {open && tab === 'make' && owner.ready && (
-        <OwnerMake {...{ project, set, change, piece, itemId, busy }} name={artwork.name} points={shapes.tile} onStage={setMaking} onTrying={setTrying}
-          onKept={() => { window.location.hash = ownerHash(); }} />
+        <OwnerMake {...{ project, set, change, itemId, busy, away }} piece={piece || lastHeld} name={artwork.name} points={shapes.tile} onStage={setMaking} onTrying={setTrying}
+          onKept={id => { nextPreview.current = away ? id : ''; window.location.hash = ownerHash(); }} />
+      )}
+      {breathing && (
+        <OwnerBreathe {...{ breathe, piece, project, compiledWiring, strips, busy }} name={artwork.name} choices={breatheChoices} onChoices={setBreatheChoices} onTrying={setTrying} />
       )}
       {open && tab === 'playlists' && owner.ready && (
-        <OwnerPlaylists {...{ project, set, change, drawOf, itemId, busy }} points={shapes.tile} playingId={piece.playing ? set.playing : null}
+        <OwnerPlaylists {...{ project, set, change, drawOf, itemId, busy }} points={shapes.tile} playingId={piece?.playing ? set.playing : null}
           pieceName={artwork.name} onPlay={list => void play(list)} />
       )}
 
-      {open && !editing && (
+      {open && !away && !editing && (
         <div className="piece-help">
           {tab === ''
             ? <button type="button" className="guide-quiet" data-testid="piece-guide" onClick={() => setGuideView('menu')}>Guide</button>
-            : <button type="button" className="guide-quiet" data-testid="piece-show-how" onClick={() => openWalk(tab)}>Show me how</button>}
+            : tab !== 'breathe' && <button type="button" className="guide-quiet" data-testid="piece-show-how" onClick={() => openWalk(tab)}>Show me how</button>}
           {tab === '' && !off && <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>}
         </div>
+      )}
+
+      {away && (
+        <OwnerAway name={artwork.name} step={putting ? STEP_WORDS[putting] || STEP_WORDS.checking : ''} note={putNote}
+          look={awayLook}
+          sends={tab === '' || tab === 'add'} pageHref={ownPage.href} looks={tab === '' && !editing}
+          onPage={() => markGuideSeen(library.session)} onNewWifi={() => setGuideView('wifi')} onDark={() => setHelp('restart')}
+          onSend={look => void sendAway({ look })} />
       )}
 
       {reachable && !intro && (!helping || helpStart === 'off' && !help) && (
