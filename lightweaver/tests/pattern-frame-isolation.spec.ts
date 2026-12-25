@@ -31,6 +31,24 @@ test('opaque worker preserves RGB without page capabilities or Math mutation', a
   });
   expect(result).toEqual({ ordinary: [51, 102, 255], capabilities: [0, 0, 255], mutation: undefined, frames: 0 }); expect(requests).toEqual([]);
 });
+test('a page too busy to hear the reply does not stop a healthy pattern', async ({ page }) => {
+  await page.goto('/404.html');
+  const result = await page.evaluate(async () => {
+    const { createPatternFrameService } = await import('/src/lib/patternFrameIsolation.js');
+    const service = createPatternFrameService({ deadlineMs: 150 });
+    const job = { sources: ['return {r:9,g:8,b:7};'], samples: [{ source: 0, args: [0, 0, 0, 0, 0, 1, [], 0, 0, {}] }] };
+    await service.render(job);
+    const reply = service.render(job).then(bytes => [...bytes], error => error.message);
+    for (let i = 0; i < 20; i += 1) await null; // the job is posted
+    // Drawing a large piece holds the page for longer than the deadline.
+    const until = performance.now() + 400; while (performance.now() < until);
+    const pixels = await reply;
+    service.dispose();
+    return pixels;
+  });
+  expect(result).toEqual([9, 8, 7]);
+});
+
 test('loop deadline keeps timers responsive and good replacement recovers', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { createPatternFrameService } = await import('/src/lib/patternFrameIsolation.js');

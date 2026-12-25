@@ -4,7 +4,7 @@ import { NOTHING_SENT_SENTENCE, nothingSentError } from '../../lib/artworkSend.j
 import { groupPieces, pieceVersionLine } from '../../lib/customerHome.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
-import { createStudioRouteStore, ownerHash } from '../../lib/studioRoute.js';
+import { createStudioRouteStore, ownerGuideHash, ownerHash } from '../../lib/studioRoute.js';
 import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
 import { PiecePicture } from '../pieces/PieceProgress.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
@@ -99,11 +99,12 @@ function PiecesList() {
   // `guide` is which guide card is up over the list: '', 'menu', 'computer' or 'wifi'.
   // The welcome is not one of them: it sits at the top of the list, never over it.
   const [guide, setGuide] = useState('');
+  const [wifiPiece, setWifiPiece] = useState(null);
   const [welcomeGone, setWelcomeGone] = useState(false);
   const unseen = !readGuideSeen(session);
   const showWelcome = unseen && !welcomeGone && groups.length > 0;
   const markSeen = () => markGuideSeen(session);
-  const closeGuide = () => setGuide('');
+  const closeGuide = () => { setGuide(''); setWifiPiece(null); };
 
   // Open a piece the way a tap on its row does. A pointer sequence, if one is named,
   // starts only once the piece has opened, and `hash` is where the person lands.
@@ -127,7 +128,7 @@ function PiecesList() {
   const blocked = probingBlocked();
   // With one piece the Wi-Fi steps can name its network, and end by opening it.
   const withCard = ordered.filter(artwork => artwork.cardId);
-  const only = withCard.length === 1 ? withCard[0] : null;
+  const only = wifiPiece || (withCard.length === 1 ? withCard[0] : null);
 
   // Light first: a link that names a piece, or an account with one piece that has a card,
   // goes straight to that piece's player. No list and no welcome card first.
@@ -143,15 +144,18 @@ function PiecesList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landing?.id]);
   const arriving = Boolean(landing) || landingBusy;
-  const choose = choice => {
-    const first = firstPieceWithCard(ordered);
-    if (choice === 'wifi') { setGuide('wifi'); return; }
+  const choose = (choice, piece) => {
+    const first = piece || firstPieceWithCard(ordered);
+    if (choice === 'wifi') { setWifiPiece(piece); setGuide('wifi'); return; }
     if (choice === 'updates' && blocked) { setGuide('computer'); return; }
     setGuide('');
     if (choice === 'together') { guidePointer.start('together'); return; }
     if (!first) return;
     if (choice === 'updates') void open(first, { pointer: 'check', hash: '#screen=card&section=overview' });
-    else if (choice === 'make' || choice === 'playlists') void open(first, { hash: ownerHash(choice) });
+    else if (choice === 'make' || choice === 'playlists') void open(first, { hash: ownerGuideHash(choice, choice) });
+    else if (['add', 'original', 'dark', 'part'].includes(choice)) void open(first, { hash: ownerGuideHash(choice) });
+    // Opening the piece is looking for it: its screen says what to do when it does not answer.
+    else if (choice === 'find') void open(first, { hash: ownerHash() });
     else void open(first, { pointer: 'look' });
   };
   // The welcome's one button: the first piece, where its player offers the lights.
@@ -274,7 +278,7 @@ function PiecesList() {
           ) : null;
         })()}
         {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
-        {guide && <OwnerGuide view={guide} pieces={ordered} blocked={blocked} cardId={only?.cardId || ''}
+        {guide && <OwnerGuide view={guide} pieces={ordered} blocked={blocked} readPicture={library.readArtworkPicture} cardId={only?.cardId || ''}
           finish={only && { label: blocked ? `Open ${only.name}` : `Find ${only.name}`, run: () => { closeGuide(); void open(only); } }} onClose={closeGuide} onChoose={choose} />}
         <GuidePointer steps={['together']} />
       </div>

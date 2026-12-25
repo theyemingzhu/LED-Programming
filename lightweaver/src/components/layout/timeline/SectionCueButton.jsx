@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { normalizePatchBoard } from '../../../lib/patchBoard.js';
 import { deriveSectionTargets, normalizeSavedLooks, saveCurrentLookToController } from '../../../lib/sectionLookModel.js';
@@ -16,17 +16,16 @@ const sectionIsOff = section => !section?.patternId || section.patternId === 'bl
   || Number(section.look?.brightness) === 0;
 
 /**
- * "Section cue": a Moment that lights one named section of the piece and keeps
+ * The sections a cue can light, and `add` to make its Moment. A "section cue" is a Moment that lights one named section of the piece and keeps
  * the others dark. It was the Playlist screen's "Add section cue" form; the
  * choice of section is now a small menu beside the plus button.
  */
-export function SectionCueButton() {
+export function useSectionCues(onAdded) {
   const store = useTimelineStore();
   const {
     strips, patchBoard, wiring, compiledWiring, layoutSymmetry, sidesMirrored, sectionTargets,
     standaloneController, setStandaloneController, layoutGroupings, flushProjectAutosave,
   } = useProject();
-  const [menu, setMenu] = useState(null);
   const [message, setMessage] = useState('');
   const liveSidesMirrored = sidesMirrored !== false;
   const board = useMemo(() => normalizePatchBoard(patchBoard, strips), [patchBoard, strips]);
@@ -36,8 +35,6 @@ export function SectionCueButton() {
       : sectionTargets;
     return (liveSidesMirrored ? all : sectionTargets).filter(target => target.kind === 'section' && target.pixelCount > 0);
   }, [board, compiledWiring, layoutSymmetry, liveSidesMirrored, sectionTargets, standaloneController?.defaultLook, strips, wiring]);
-  if (!targets.length) return null;
-
   const add = target => {
     const limits = connectedCardTableLimits();
     const timing = normalizePlaylistTiming(standaloneController?.controls?.playlist, { maxFadeMs: MAX_TIMELINE_FADE_MS });
@@ -68,28 +65,41 @@ export function SectionCueButton() {
       const result = setStandaloneController(prev => controllerWithPlaylist(prev, normalized, next.looks));
       if (result?.ok === false) throw new Error('Check this project’s wiring before adding the cue.');
       setMessage('');
-      setMenu(null);
+      onAdded?.();
       queueMicrotask(() => flushProjectAutosave?.());
     } catch (error) {
       setMessage(error.message);
     }
   };
 
+  return { targets, add, message };
+}
+
+export function SectionCueMenu({ at, onClose }) {
+  const { targets, add, message } = useSectionCues(onClose);
+  return (
+    <PopMenu at={at} label="Add a section cue" testId="timeline-section-cue-menu" onClose={onClose}>
+      <MenuHead>Light only</MenuHead>
+      {targets.map(target => (
+        <MenuItem key={target.id} testId={`timeline-section-cue-${target.id}`} onClick={() => add(target)}>{target.label}</MenuItem>
+      ))}
+      {message && <p className="tl-note">{message}</p>}
+    </PopMenu>
+  );
+}
+
+export function SectionCueButton() {
+  const [menu, setMenu] = useState(null);
+  const close = useCallback(() => setMenu(null), []);
+  const { targets } = useSectionCues();
+  if (!targets.length) return null;
   return (
     <>
       <button type="button" className="tl-btn" aria-haspopup="menu" aria-label="Add a section cue" title="Add a Moment that lights only one section"
               data-testid="timeline-section-cue" onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left, y: box.bottom }); }}>
         <LwIcon name="section" size={16}/>
       </button>
-      {menu && (
-        <PopMenu at={menu} label="Add a section cue" testId="timeline-section-cue-menu" onClose={() => { setMenu(null); setMessage(''); }}>
-          <MenuHead>Light only</MenuHead>
-          {targets.map(target => (
-            <MenuItem key={target.id} testId={`timeline-section-cue-${target.id}`} onClick={() => add(target)}>{target.label}</MenuItem>
-          ))}
-          {message && <p className="tl-note">{message}</p>}
-        </PopMenu>
-      )}
+      {menu && <SectionCueMenu at={menu} onClose={close}/>}
     </>
   );
 }

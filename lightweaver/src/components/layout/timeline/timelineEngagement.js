@@ -18,11 +18,21 @@ export function publishTimelineFrame(view) {
   emit();
 }
 export const readTimelineEngagement = () => current;
-export function useTimelineEngagement() {
-  return useSyncExternalStore(
-    listener => { listeners.add(listener); return () => listeners.delete(listener); },
-    readTimelineEngagement, readTimelineEngagement,
-  );
+const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
+
+// The picture the Timeline shows, or null: read by the canvas, once per picture.
+const readFrame = () => (current.engaged ? current.frame : null);
+export const useTimelinePicture = () => useSyncExternalStore(subscribe, readFrame, readFrame);
+
+// Everything but the picture, so the Layout screen is not drawn again for each one.
+const readEngaged = () => current.engaged;
+const readError = () => current.error;
+const readRetry = () => current.retry;
+export function useTimelineEngagementState() {
+  const engaged = useSyncExternalStore(subscribe, readEngaged, readEngaged);
+  const error = useSyncExternalStore(subscribe, readError, readError);
+  const retry = useSyncExternalStore(subscribe, readRetry, readRetry);
+  return { engaged, error, retry };
 }
 
 // Choosing a comp by hand (a comp chip, an arrangement tab) is the newest

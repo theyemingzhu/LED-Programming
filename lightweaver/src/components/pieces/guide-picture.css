@@ -1,0 +1,62 @@
+/* The pictures of the owner's guide: light on its dark well, the same in either
+   theme. Lengths are shares of the picture's own width (cqw), so a small tile
+   and a full card are one drawing. Tokens only. */
+.guide-picture { display: block; container-type: inline-size; aspect-ratio: 8 / 5; overflow: hidden; border-radius: var(--r-lg); background: var(--light-well); }
+.gp-in { position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; block-size: 100%; }
+.guide-picture .gp-glow { flex: 1 1 0; min-width: 0; width: 100%; height: auto; block-size: 100%; border-radius: 0; background: none; }
+.guide-picture .gp-whole { position: absolute; inset: 0; }
+.gp-half { flex: 0 0 58%; display: flex; block-size: 82%; }
+.gp-wide { flex-basis: 56%; }
+.gp-line { width: 1.3em; aspect-ratio: 1; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Three side by side, each on its own small plate. */
+.gp-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3cqw; width: 88%; }
+.gp-cell { display: flex; aspect-ratio: 1; border: 1px solid color-mix(in srgb, var(--on-plate-soft) 28%, transparent); border-radius: 3cqw; overflow: hidden; }
+.gp-wall { gap: 0; width: 100%; }
+.gp-wall .gp-cell { border: 0; }
+
+/* The parts of the screen, small. */
+.gp-press { display: inline-flex; align-items: center; justify-content: center; gap: .3em; min-width: 0; padding: .45em .9em; border: 1px solid var(--accent-hi); border-radius: 2cqw; background: var(--action-fill); color: var(--action-ink); font-size: 5cqw; font-weight: 600; white-space: nowrap; }
+.gp-press .piece-glyph { width: 1em; height: 1em; }
+.gp-press.gp-calm { border-color: color-mix(in srgb, var(--on-plate-soft) 28%, transparent); background: none; color: var(--on-plate-soft); font-weight: 500; }
+.gp-foot { position: absolute; bottom: 7cqw; max-width: 80%; overflow: hidden; }
+.gp-badge { position: absolute; right: 5cqw; bottom: 5cqw; display: grid; place-items: center; width: 1.9em; aspect-ratio: 1; border-radius: 50%; background: var(--on-plate); color: var(--light-well); font-size: 8cqw; }
+.gp-badge .piece-glyph { width: 1.1em; block-size: 1.1em; }
+.gp-screen { display: grid; gap: 6cqw; width: 100%; justify-items: center; }
+.gp-bar { display: flex; align-items: center; gap: 2cqw; width: 88%; }
+.gp-bar b { flex: 1 1 auto; color: var(--on-plate); font-size: 6cqw; font-weight: 600; }
+.gp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4cqw; width: 84%; }
+.gp-card { display: flex; flex-direction: column; align-items: center; gap: 2cqw; padding-block-end: 3cqw; border: 1px solid color-mix(in srgb, var(--on-plate-soft) 28%, transparent); border-radius: 3cqw; overflow: hidden; }
+.gp-card[data-on] { border-color: var(--accent-hi); }
+.guide-picture .gp-card .gp-glow { flex: none; block-size: auto; aspect-ratio: 5 / 4; }
+.gp-live { position: absolute; bottom: 7cqw; display: flex; align-items: center; gap: .4em; color: var(--live-on-plate); font-size: 6cqw; font-weight: 600; }
+.gp-live::before { content: ''; width: .5em; aspect-ratio: 1; border-radius: 50%; background: currentColor; }
+.gp-named { position: absolute; inset: auto 6cqw 6cqw; display: flex; align-items: center; justify-content: space-between; gap: 3cqw; }
+.gp-named b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--on-plate); font-size: 6.4cqw; font-weight: 600; }
+.guide-picture[data-picture='keep'] .gp-whole, .guide-picture[data-picture='put'] .gp-whole, .guide-picture[data-picture='play'] .gp-whole, .guide-picture[data-picture='wall'] .gp-whole { inset-block-end: 16cqw; block-size: calc(100% - 16cqw); mask-image: linear-gradient(to top, transparent, var(--text-hi) 14%); }
+
+/* Colors. */
+.gp-dots, .gp-colors { display: grid; gap: 4cqw; }
+.gp-dots { grid-template-columns: repeat(2, 11cqw); }
+.gp-colors { grid-template-columns: repeat(3, 17cqw); gap: 6cqw 8cqw; }
+.gp-dots i, .gp-colors i { aspect-ratio: 1; border-radius: 50%; background: linear-gradient(135deg, var(--stops)); }
+.gp-dots i[data-on], .gp-colors i[data-on] { outline: 1cqw solid var(--on-plate); outline-offset: 1cqw; }
+
+/* A playlist: one strip of light, a list, a time, a blend. */
+.gp-ribbon { display: flex; width: 100%; block-size: 62%; }
+.gp-ribbon > span { flex: 1 1 0; display: flex; min-width: 0; margin-inline: -2cqw; mask-image: linear-gradient(to right, transparent, var(--text-hi) 24%, var(--text-hi) 76%, transparent); }
+.gp-rows { display: grid; gap: 2cqw; width: 74%; }
+.gp-row { display: flex; align-items: center; gap: 4cqw; block-size: 15cqw; padding-inline: 4cqw; border: 1px solid color-mix(in srgb, var(--on-plate-soft) 28%, transparent); border-radius: 3cqw; background: var(--light-well); color: var(--on-plate-soft); font-size: 5cqw; }
+.gp-row[data-held] { border-color: var(--accent-hi); color: var(--on-plate); transform: translate(4cqw, -3cqw) rotate(-2deg); animation: gp-lift 3.2s ease-in-out infinite; }
+@keyframes gp-lift { 50% { transform: translate(4cqw, -8cqw) rotate(-2deg); } }
+.gp-press.gp-time { font-size: 7cqw; }
+.gp-blend { display: flex; width: 100%; block-size: 100%; }
+.gp-blend > span { flex: 0 0 62%; display: flex; }
+.gp-blend > span:first-child { mask-image: linear-gradient(to right, var(--text-hi) 55%, transparent); }
+.gp-blend > span:last-child { margin-inline-start: -24%; mask-image: linear-gradient(to left, var(--text-hi) 55%, transparent); }
+
+/* Dark, and not found. */
+.gp-piece { display: block; width: 62%; block-size: 84%; }
+.gp-phone { flex: none; display: grid; place-items: center; width: 17cqw; aspect-ratio: 10 / 19; border: .7cqw solid var(--on-plate-soft); border-radius: 3.4cqw; color: var(--on-plate); font-size: 9cqw; }
+.gp-gap { flex: none; width: 13cqw; margin-inline: 2cqw; border-top: .8cqw dotted var(--on-plate-soft); }
+@media (prefers-reduced-motion: reduce) { .gp-row[data-held] { animation: none; } }

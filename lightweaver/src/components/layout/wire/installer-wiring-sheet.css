@@ -31,8 +31,8 @@
 .lw-installer-sheet-footer { display: flex; justify-content: flex-end; border-top: 1px solid var(--border); }
 
 @media print {
-  body:has(> .lw-installer-sheet[open]) > :not(.lw-installer-sheet[open]) { display: none !important; }
-  body:has(> .lw-installer-sheet[open]) { display: block !important; min-height: auto; height: auto; overflow: visible !important; background: white; }
+  body[data-wiring-sheet-open] > :not(.lw-installer-sheet[open]) { display: none !important; }
+  body[data-wiring-sheet-open] { display: block !important; min-height: auto; height: auto; overflow: visible !important; background: white; }
   .lw-installer-sheet[open], .lw-installer-sheet[open] * { visibility: visible !important; }
   .lw-installer-sheet[open] {
     position: static;

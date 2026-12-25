@@ -21,6 +21,7 @@ import {
   activeLedCoronaAlpha,
   restingLedColor,
 } from '../lib/previewVisuals.js';
+import { carvedGeometry, drawCarvedPiece } from '../lib/carvedPiece.js';
 import { DEMO_STRIPS, PALETTE_DEFAULT } from '../data.js';
 import { normalizeProjectRenderStrips } from '../lib/renderGeometry.js';
 
@@ -186,6 +187,21 @@ function renderFrame(canvas, t, p) {
       y: meta.y || 0,
     };
   });
+
+  if (p.carved) {
+    if (canvas._carvedStrips !== visibleStrips) {
+      canvas._carvedStrips = visibleStrips;
+      canvas._carvedGeometry = carvedGeometry(stripData.map(sd => sd.leds));
+    }
+    if (canvas._carvedGeometry) {
+      const colors = stripData.flatMap(sd => {
+        const share = stripDisplayAlpha(sd, dimmedStripIds);
+        return sd.leds.map(led => ({ r: (led.r || 0) * share, g: (led.g || 0) * share, b: (led.b || 0) * share }));
+      });
+      drawCarvedPiece(ctx, canvas._carvedGeometry, colors);
+      return framePixels;
+    }
+  }
 
   // ── Physical strip paths — visible structure, dim enough for patterns to read ─
   if (stripData.length) {
@@ -393,6 +409,8 @@ export function PatternPreview({
   motionSmoothing = 'soft',
   targetFps = 60,
   compactRibbon = false,
+  // The piece as carved wood with the lights behind it (lib/carvedPiece.js), not as single LEDs.
+  carved = false,
   heat = false,
   controlledTime = null,
   ariaLabel = 'LED pattern preview',
@@ -553,7 +571,7 @@ export function PatternPreview({
 
   // Refresh propsRef every render — RAF closure always reads fresh values
   propsRef.current = {
-    patternId, playing, speed, glow, dotSize, dotCeiling, bpm, resolvedParams, patternParamsById, paletteNorm, compactRibbon,
+    patternId, playing, speed, glow, dotSize, dotCeiling, bpm, resolvedParams, patternParamsById, paletteNorm, compactRibbon, carved,
     activeFn, blendFn, blendAmount, blendType, blendPatternId,
     usesCallbackRenderer,
     perStripFns, perStripPalettes, visibleStrips, normBounds, medianSpacing, pixelCount,
@@ -572,7 +590,13 @@ export function PatternPreview({
       const dprCap = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--preview-dpr')) || 1;
       const w = canvas.clientWidth  || canvas.offsetWidth  || 800;
       const h = canvas.clientHeight || canvas.offsetHeight || 600;
-      resizePreview(canvas, w, h, window.devicePixelRatio || 1, dprCap, compactRibbon);
+      if (carved && !compactRibbon) {
+        // Wood and fine lines need the screen's own sharpness, up to a size that stays quick to paint.
+        const dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, 2, 1500 / Math.max(w, h)));
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        canvas._previewScale = Math.min(1, dpr);
+      } else resizePreview(canvas, w, h, window.devicePixelRatio || 1, dprCap, compactRibbon);
     };
     setSize();
     const ro = new ResizeObserver(setSize);
@@ -582,7 +606,7 @@ export function PatternPreview({
       ro.disconnect();
       window.removeEventListener('lw-preview-settings', setSize);
     };
-  }, [compactRibbon]);
+  }, [compactRibbon, carved]);
 
   useEffect(() => {
     generationRef.current++;

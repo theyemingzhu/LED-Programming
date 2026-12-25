@@ -1236,6 +1236,26 @@ Contract: `docs/signature-patterns.md`.
 bank 2 for each light, measured on a computer). The colors were judged on a
 screen, where deep amber looks different from a real strip.
 
+## 2026-12-25 - Finding the lights in a phone film
+
+**Topic:** Adrian picked "Map lights with a phone camera: film a piece and Studio finds every
+light" as number 8 of ten ideas.
+
+**Decision:** The lights play a colour code and the phone's own camera films it. Every light says
+its own number, so nothing has to be guessed from shape. It needs no card update, because it is an
+ordinary live stream. Contract: `docs/camera-map.md`.
+
+**Rejected, with reasons:**
+- **Lighting one LED at a time.** Simple, but ten minutes for 600 lights, and a card that hiccups once shifts every light after it.
+- **A code of on and off.** Dark lights cannot be followed, so a shaking hand loses them. With
+  colours that never repeat, every lit light stays lit and marks its own beat.
+- **Filming inside Studio on the phone.** An iPhone cannot reach the card from the website, and the
+  phone's own camera app films better. A file works from every phone.
+- **Asking the person to mark corners.** The strip already is a ruler: its lights are evenly
+  spaced, and that gives the angle and the true size.
+
+**Open:** proven on made-up films, not yet on a real piece.
+
 ## 2026-12-25 - Lost work can be brought back, and it was practised
 
 **Topic:** A drill on throwaway copies asked whether a lost project, card or

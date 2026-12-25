@@ -61,6 +61,7 @@ export function layoutMenus(c) {
       { sep: true },
       { id: 'file-import', label: 'Place artwork (SVG)…', run: c.importArtwork },
       ...(c.makeShow ? [{ id: 'file-make-show', label: 'Make a show from this piece…', disabled: !c.strips?.length, run: c.makeShow }] : []),
+      ...(c.mapLights ? [{ id: 'file-camera', label: 'Map lights with a camera…', disabled: !c.canFilm, run: c.mapLights }] : []),
       { sep: true },
       { id: 'file-install', label: 'Save to card…', disabled: !c.canInstall, run: c.install },
       ...(c.makeFilm ? [{ id: 'file-film', label: 'Make a film…', disabled: !c.canFilm, run: c.makeFilm }] : []),

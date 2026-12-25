@@ -238,6 +238,8 @@ export function canonicalStudioHash(hash, view) {
   else if (view !== 'layout' || params.get('time') !== 'open') params.delete('time');
   // `film=open` is the Layout screen's film window (File, Make a film).
   if (view !== 'layout' || params.get('film') !== 'open') params.delete('film');
+  // `camera=open` is the window that maps the lights from a film (File, Map lights with a camera).
+  if (view !== 'layout' || params.get('camera') !== 'open') params.delete('camera');
   // `bench=repair` and `bench=power` are the Layout screen's workshop windows (File menu).
   if (view !== 'layout' || !['repair', 'power'].includes(params.get('bench'))) params.delete('bench');
   // The Card Home update door is a view selection for one visit to Install.
@@ -246,7 +248,21 @@ export function canonicalStudioHash(hash, view) {
   if (view !== 'card' || params.get('section') !== 'install') params.delete('intent');
   // `tab` survives only where it names a real tab of that screen.
   if (!isRouteTab(view, params.get('tab'))) params.delete('tab');
+  // `guide` opens one of the owner's guides over their piece.
+  if (view !== 'piece' || !OWNER_GUIDES.includes(params.get('guide'))) params.delete('guide');
   return `#${params.toString()}`;
+}
+
+// A guide over the piece (#screen=piece&guide=playlists): the picture steps, or
+// the way into the path for a dark piece. The address is the only record of it,
+// so Back closes it and a link can open it. Words: lib/ownerGuide.js.
+const OWNER_GUIDES = ['add', 'make', 'playlists', 'original', 'dark', 'part'];
+export function ownerGuideFromHash(hash) {
+  const guide = routeParams(hash).get('guide');
+  return OWNER_GUIDES.includes(guide) ? guide : '';
+}
+export function ownerGuideHash(guide, tab = '', item = '') {
+  return `${ownerHash(tab, item)}&guide=${guide}`;
 }
 
 // The owner's screens name one thing inside a tab: the playlist or the look that is open.
