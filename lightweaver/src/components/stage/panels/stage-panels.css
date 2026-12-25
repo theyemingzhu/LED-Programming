@@ -6,12 +6,11 @@
 .stg-cap { color: var(--text-lo); font-size: var(--text-caption); }
 .stg-note { color: var(--text-mid); font-size: var(--text-small); }
 .stg-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-mid); }
-.stg-row > b { flex: none; min-width: 5em; color: var(--text-hi); font-weight: 500; }
+.stg-row > b { flex: none; min-width: var(--space-12); color: var(--text-hi); font-weight: 500; }
 .stg-row > .stg-row-to { flex: 1; min-width: 0; }
 /* A level, 0..1 in --v. Set it from a ref each frame, never through React state. */
-.stg-meter { --v: 0; flex: none; width: 4em; height: var(--space-2); border-radius: var(--r-md); background: var(--bg-canvas); overflow: hidden; }
+.stg-meter { --v: 0; flex: none; width: var(--space-12); height: var(--space-2); border-radius: var(--r-md); background: var(--bg-canvas); overflow: hidden; }
 .stg-meter::after { content: ''; display: block; height: 100%; width: calc(var(--v) * 100%); background: var(--accent); }
 .stg-big { width: 100%; }
 .stg-field { width: 100%; height: var(--lw-tap); padding: 0 var(--space-3); border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: inherit; font-size: var(--text-touch-input); }
-.stg-field:focus-visible, .stg-panel button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .stg-range { flex: 1; min-width: 0; accent-color: var(--accent); }
