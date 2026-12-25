@@ -389,6 +389,7 @@ export function LayoutCanvas({
     startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
     onFitBoard, onNoteUndo, viewOptions, viewItems,
+    onZoomBy = null, // set where the toolbar has no zoom buttons: Zoom out and Zoom in stand beside Fit
   } = interactionHandlers;
   // Status bar readouts: the cursor in millimetres from the artboard's corner, and the selection in words.
   const cursorMm = useMemo(() => {
@@ -451,6 +452,8 @@ export function LayoutCanvas({
     const onGestureStart = event => { event.preventDefault(); lastScale = 1; };
     const onGestureChange = event => {
       event.preventDefault();
+      // On a touch screen the two fingers are already followed (useTouchNavigation).
+      if (viewport.hasAttribute('data-two-fingers')) return;
       const scale = Number(event.scale);
       if (!Number.isFinite(scale) || scale <= 0) return;
       const step = scale / lastScale;
@@ -1855,6 +1858,14 @@ export function LayoutCanvas({
         )}
         <div className="la-overlay la-fit-corner">
           <div className="la-canvas-view-actions">
+            {onZoomBy && <>
+              <button type="button" className="la-fit-board" aria-label="Zoom out" title="Zoom out" onClick={() => onZoomBy(1 / 1.25)}>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg>
+              </button>
+              <button type="button" className="la-fit-board" aria-label="Zoom in" title="Zoom in" onClick={() => onZoomBy(1.25)}>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"/></svg>
+              </button>
+            </>}
             <button
               type="button"
               className="la-fit-board"

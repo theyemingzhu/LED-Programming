@@ -4,7 +4,10 @@ export function trackPointer(event, { onMove, onEnd, threshold = 3 } = {}) {
   const startX = event.clientX;
   const startY = event.clientY;
   let moved = false;
+  // On a touch screen a second finger is not this gesture's.
+  const other = next => event.pointerType === 'touch' && next.pointerId !== event.pointerId;
   const move = next => {
+    if (other(next)) return;
     const dx = next.clientX - startX;
     const dy = next.clientY - startY;
     if (!moved && Math.hypot(dx, dy) < threshold) return;
@@ -12,6 +15,7 @@ export function trackPointer(event, { onMove, onEnd, threshold = 3 } = {}) {
     onMove?.(dx, dy, next);
   };
   const finish = (next, cancelled) => {
+    if (other(next)) return;
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', cancel);

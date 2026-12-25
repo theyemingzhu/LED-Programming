@@ -20,6 +20,7 @@ import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
 import { WIRING_TOOL_IDS, setWirePref, useWirePrefs } from './layout/wire/wireToolsStore.js';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
+import { TOUCH_QUERY, useMediaMatch } from '../lib/useMediaMatch.js';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
 import { useSideRail } from './layout/layers/dock/SideRail.jsx';
@@ -79,6 +80,7 @@ import { displayStripName } from '../lib/stripLabels.js';
 import './layout/layout-polish.css';
 import './layout/layout-type.css';
 import './layout/canvas/tools-place.css';
+import './layout/layout-touch.css';
 import { MenuBar } from './layout/menus/MenuBar.jsx';
 import { setLayoutMenusActive } from './layout/menus/appMenus.js';
 import { LW } from './icons/lwIcons.jsx';
@@ -111,23 +113,11 @@ const PHONE_QUERY = '(max-width: 600px)';
 // the controls move up into the app header; below it the toolbar row stays.
 const TOOLS_OPEN_KEY = 'lw_layout_tools_open_v1';
 const DESKTOP_QUERY = '(min-width: 901px)';
-const HEADER_ROOM_QUERY = '(min-width: 1240px)';
-function useMediaMatch(queryText) {
-  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(queryText).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia(queryText);
-    const onChange = event => setMatches(event.matches);
-    setMatches(query.matches);
-    if (query.addEventListener) query.addEventListener('change', onChange);
-    else query.addListener(onChange);
-    return () => {
-      if (query.removeEventListener) query.removeEventListener('change', onChange);
-      else query.removeListener(onChange);
-    };
-  }, [queryText]);
-  return matches;
-}
+const TABLET_ROW_OMITS = ['hand', 'zoom'];
+// The Selection tool shows a strip's end handles, so a phone does without Direct Selection.
+const PHONE_ROW_OMITS = ['direct', 'hand', 'zoom'];
+// A tablet on its side has the room too: its menus fold into one button (menus/menu-bar.css).
+const HEADER_ROOM_QUERY = '(min-width: 1240px), (min-width: 1000px) and (pointer: coarse)';
 function usePhoneWidth() {
   const phone = useMediaMatch(PHONE_QUERY);
   return phone;
@@ -220,6 +210,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // the app header (a portal into its slot), and no toolbar row.
   const wide = useMediaMatch(DESKTOP_QUERY);
   const toolStrip = wide && !phone && !installerSetup;
+  // On a phone and on a tablet held upright every tool sits in one row of icons.
+  // Two fingers move and zoom the canvas there, so Hand and Zoom are not in it.
+  const touch = useMediaMatch(TOUCH_QUERY);
+  const compactRow = !wide && (phone || touch);
   // The strip can be closed and opened again from the Window menu ("Tools", dock/WindowMenu.jsx), which
   // reads TOOLS_OPEN_KEY and sends the window event 'lw:tools-strip' with detail { open: true | false }.
   const [toolsOpen, setToolsOpenState] = useState(() => {
@@ -1049,6 +1043,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       handleDragOver, handleDragLeave, handleDrop,
       startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
       togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
+      onZoomBy: compactRow ? zoomByFactor : null,
       onFitBoard: resetView,
       viewOptions, viewItems,
       onNoteUndo: () => { doUndo(); dismissNote(); },
@@ -1304,6 +1299,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {compact ? ICON_SHAPES : 'Shapes'}
     </button>
   );
+  // The Timeline needs the height more than the inspector does: on a phone opening
+  // one folds the other, and closing it brings the inspector back.
+  const foldedForTimeline = useRef(false);
+  const onTimelineOpen = useCallback(open => {
+    if (!phone) return;
+    if (open) setInspectorCollapsed(collapsed => { foldedForTimeline.current = !collapsed; return true; });
+    else if (foldedForTimeline.current) { foldedForTimeline.current = false; setInspectorCollapsed(false); }
+  }, [phone]);
   const historyGroup = (
     <div className="tb-group" role="group" aria-label="Edit history">
       <button type="button" className="tb-btn icon" onClick={doUndo} disabled={layoutHistLen === 0}
@@ -1437,22 +1440,22 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             {saveGroup}
           </div>
         )}
-        {!toolStrip && <div className="toolbar la-workspace-toolbar" onKeyDown={event => {
+        {!toolStrip && <div className={`toolbar la-workspace-toolbar${compactRow ? ' la-workspace-toolbar--compact' : ''}`} onKeyDown={event => {
           if (event.key !== 'Escape' || !previewToolsOpen) return;
           event.stopPropagation();
           setPreviewToolsOpen(false);
           previewTrigger.current?.focus();
         }}>
           <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
-            {importButton(false)}
-            {addStripButton(false)}
-            {drawButton(false)}
-            {shapesButton(false)}
+            {importButton(compactRow && phone)}
+            {addStripButton(compactRow)}
+            {drawButton(compactRow)}
+            {shapesButton(compactRow)}
           </div>
           <div className="la-view-tools">
-            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide} inRow/>
+            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide} inRow omit={compactRow ? (phone ? PHONE_ROW_OMITS : TABLET_ROW_OMITS) : undefined}/>
             {historyGroup}
-            {zoomGroup}
+            {!compactRow && zoomGroup}
           </div>
           <button type="button" className={`tb-btn la-preview-trigger${previewPlaying || previewToolsOpen ? ' active' : ''}`} ref={previewTrigger}
                   aria-expanded={previewToolsOpen} aria-controls="layout-preview-tools"
@@ -1478,7 +1481,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         <div className="la-bottom" data-testid="layout-bottom">
           <div className="ovm-place" ref={setDrawerSlot}/>
           {layersMode === 'arrange' && <CompsGrid state={state}/>}
-          <TimelineBar state={state}/>
+          <TimelineBar state={state} onOpenChange={onTimelineOpen}/>
         </div>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
@@ -1547,7 +1550,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           <div className={`la-inspector-main${shapesOpen && !state.starterLayoutActive ? ' is-choosing-shape' : ''}`} hidden={specsOpen || showLayers}>
             <DrawModePanel state={state}
                          installerSetup={installerSetup}
-                         showStarterImport={toolStrip || installerSetup}
+                         showStarterImport={toolStrip || compactRow || installerSetup}
                          legacyInspector={legacyDefault}
                          selectionInPanel={selectionInPanel}
                          addChooserOpen={shapesOpen}

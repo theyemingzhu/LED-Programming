@@ -55,9 +55,10 @@ const titleOf = item => `${tip(item.register, item.label)}.${item.note}`.replace
 export const CANVAS_TOOL_HINTS = Object.fromEntries(Object.values(TOOLS)
   .filter(item => item.id !== 'select' && item.id !== 'join').map(item => [item.id, item.note.trim().replace(/\.$/, '')]));
 
+// `omit`: tools a small touch screen leaves out of its row.
 // `inRow`: the one-row toolbar of a narrow window has no room for Join; there
 // the Wiring panel's Combine does the same job.
-export function CanvasToolButtons({ tool, onTool, onFitAll, inRow = false }) {
+export function CanvasToolButtons({ tool, onTool, onFitAll, inRow = false, omit = [] }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState('rotate');
   const rootRef = useRef(null);
@@ -93,7 +94,7 @@ export function CanvasToolButtons({ tool, onTool, onFitAll, inRow = false }) {
   return (
     <div className="tb-group la-tool-group" role="group" aria-label="Tools">
       {ORDER.map(id => {
-        if (id === 'join' && inRow) return null;
+        if ((id === 'join' && inRow) || omit.includes(id)) return null;
         if (id !== 'group') return renderTool(TOOLS[id]);
         const item = TOOLS[shown];
         return (
