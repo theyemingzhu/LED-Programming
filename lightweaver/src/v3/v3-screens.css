@@ -1177,7 +1177,7 @@ input[type=range].lw.pm-huerange::-moz-range-thumb { background: var(--pm-hue-th
 .studio-sign-in-google-mark { flex: none; background: #fff; border-radius: 50%; padding: 2px; box-sizing: content-box; }
 .cloud-account-session { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); }
 .cloud-account-admin { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: color-mix(in srgb, var(--bg-elev) 55%, transparent); }
-.cloud-account-admin h4, .cloud-draft-review h4 { color: var(--text-hi); font-size: var(--text-body); }
+.cloud-account-admin :is(h3, h4), .cloud-draft-review h4 { color: var(--text-hi); font-size: var(--text-body); }
 .cloud-account-create { margin: var(--space-3) 0; align-items: end; display: grid; grid-template-columns: repeat(4, minmax(100px, 1fr)) auto; gap: var(--space-1); }
 .cloud-account-create.is-passwordless { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(85px, .7fr) auto; }
 .cloud-account-table-wrap { overflow-x: auto; }
@@ -1688,7 +1688,7 @@ input[type=range].lw.pm-huerange::-moz-range-thumb { background: var(--pm-hue-th
 .cloud-account-admin > summary::-webkit-details-marker { display: none; }
 .cloud-account-admin > summary::after { content: '▸'; color: var(--text-faint); font-size: var(--text-caption); }
 .cloud-account-admin[open] > summary::after { content: '▾'; }
-.cloud-account-admin > summary h4 { margin: 0; }
+.cloud-account-admin > summary h3 { margin: 0; }
 .cloud-account-admin-count { margin-left: auto; color: var(--text-faint); font-family: var(--font-mono); font-size: var(--text-micro); }
 .cloud-account-admin:not([open]) { padding-block: var(--space-2); }
 .studio-sign-in > .studio-sign-in-lede { margin: calc(-1 * var(--space-2)) 0 0; color: var(--text-lo); font-size: var(--text-small); }
