@@ -171,7 +171,8 @@ test.describe('floating stacks', () => {
     const a = (await page.getByTestId('dock-panel-advanced').boundingBox())!;
     const c = (await page.getByTestId('dock-panel-comps').boundingBox())!;
     expect(c.y).toBeGreaterThanOrEqual(a.y + a.height - 1);
-    expect(Math.abs(c.x - a.x)).toBeLessThanOrEqual(1);
+    // The dropped panel slides into place, so its edge is read until it rests.
+    await expect.poll(async () => Math.abs((await page.getByTestId('dock-panel-comps').boundingBox())!.x - (await page.getByTestId('dock-panel-advanced').boundingBox())!.x)).toBeLessThanOrEqual(1);
     expect((await dockState(page)).stacks).toEqual({ advanced: ['advanced', 'comps'] });
     expect(await column(page)).toEqual(['layers', 'swatches', 'motion']);
 

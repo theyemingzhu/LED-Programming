@@ -19,9 +19,9 @@
 .handoff-signed-in { margin: 0; font-size: 3mm; }
 .handoff-support { margin: auto 0 0; padding-top: 1.5mm; font-weight: 600; }
 
-@page { size: 105mm 148mm; margin: 0; }
 @media print {
-  body > *:not(.handoff-overlay) { display: none !important; }
+  body[data-handoff-open] > :not(.handoff-overlay) { display: none !important; }
+  body[data-handoff-open] .handoff-overlay, body[data-handoff-open] .handoff-overlay * { visibility: visible !important; }
   .handoff-overlay { position: static; overflow: visible; background: white; }
   .handoff-bar { display: none; }
   .handoff-page { margin: 0; break-after: page; page-break-after: always; box-shadow: none; }

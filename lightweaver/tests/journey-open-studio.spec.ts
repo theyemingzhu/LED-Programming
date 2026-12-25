@@ -50,6 +50,13 @@ import {
 } from './harness/cardStates';
 import { installHttpsStudio, installFakeCardBridge, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
+import { blockMainFrameServiceWorkers } from './harness/mainFrameServiceWorkerBlock';
+
+// Studio previews patterns in a sandboxed frame, where Playwright's own
+// service-worker block throws and would read as a crash.
+test.use({ serviceWorkers: 'allow' });
+test.beforeEach(async ({ page }) => { await blockMainFrameServiceWorkers(page); });
+
 
 const PROJECT_ID = 'lwproj-open-studio-piece';
 

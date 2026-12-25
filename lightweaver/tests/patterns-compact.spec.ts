@@ -116,6 +116,7 @@ async function mockPairedButMismatchedPatternsCard(page, project, cardId: string
 const SHARED_SEND_STATUS_LABELS = [
   'Previewing in Studio',
   'Sending to Lightweaver',
+  'Preview sent to card',
   'Applied by Lightweaver runtime',
 ];
 const RETIRED_SEND_STATUS_LITERALS = [

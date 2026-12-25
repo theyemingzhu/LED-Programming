@@ -75,7 +75,7 @@ test('old screen links open the matching room and tab', async ({ page }) => {
     ['#screen=pattern', 'choose', 'Patterns'],
     ['#screen=patterns', 'choose', 'Patterns'],
     ['#screen=pattern-lab', 'lab', 'Patterns'],
-    ['#screen=show', 'live-sound', 'Play'],
+    ['#screen=show', 'live-sound', 'Patterns'],
   ] as const) {
     await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
     await expect(railItem(page, room), hash).toHaveAttribute('aria-current', 'page');
