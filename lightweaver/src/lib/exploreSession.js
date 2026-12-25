@@ -9,10 +9,17 @@
 //     is left applied
 // The component runs the tries with `history: false` and the close as one
 // undo step (restore, then the kept result), so a visit never floods Undo.
+//
+// A tile is a generated recipe, or (from a described mood, lib/moodWall.js) a
+// bank pattern, perhaps in other colors: { patternId, stops }. Both are kept as
+// a swatch of the owner's own. A swatch that was there before the visit is
+// never removed by it (`before`), also when a tile turns out to be the same.
 
 import {
-  addBuiltSwatch, findLayer, removeSwatch, setLayerLook, setLayerLookOn, setStripLook, swatchOf,
+  addBankSwatch, addBuiltSwatch, findLayer, customSwatches, removeSwatch, setLayerLook, setLayerLookOn, setStripLook, swatchOf,
 } from './groupings.js';
+import { isBuiltPatternId } from './builtPattern.js';
+import { bankTileId } from './moodWall.js';
 
 /**
  * What a visit plays on: [{ kind: 'layer' | 'strip', id }].
@@ -67,30 +74,36 @@ function setTargets(state, groupingId, targets, swatchId) {
 
 /** Try a tile: give it a swatch and play it on the targets. Returns { state, swatchId }. */
 export function tryTile(state, groupingId, targets, tile) {
-  const made = addBuiltSwatch(state, tile.recipe, tile.name);
+  const made = keepTile(state, tile);
   if (!made.swatchId) return { state, swatchId: null };
   const asked = targets.map(target => ({ ...target, on: true }));
   return { state: setTargets(made.state, groupingId, asked, made.swatchId), swatchId: made.swatchId };
 }
 
 /** Star a tile: keep it as a swatch without applying it. Returns { state, swatchId }. */
-export const keepTile = (state, tile) => addBuiltSwatch(state, tile.recipe, tile.name);
+export const keepTile = (state, tile) => (tile.patternId
+  ? addBankSwatch(state, { patternId: tile.patternId, stops: tile.stops, name: tile.name })
+  : addBuiltSwatch(state, tile.recipe, tile.name));
 
-const swatchIdsOf = (state, patternId) => Object.keys(state.swatches || {})
-  .filter(id => swatchOf(state, id)?.custom && state.swatches[id].patternId === patternId);
+const swatchIdsOf = (state, tileId) => customSwatches(state)
+  .filter(swatch => (isBuiltPatternId(tileId) ? swatch.patternId === tileId : bankTileId(swatch.patternId, swatch.palette?.stops) === tileId))
+  .map(swatch => swatch.id);
+
+/** The swatches a visit found, which it leaves alone. */
+export const swatchesBefore = state => new Set(customSwatches(state).map(swatch => swatch.id));
 
 /** Un-star a tile: its swatch goes (whoever plays it goes back to no pattern of its own). */
-export function dropTile(state, patternId) {
-  return swatchIdsOf(state, patternId).reduce((next, id) => removeSwatch(next, id), state);
+export function dropTile(state, tileId, before = new Set()) {
+  return swatchIdsOf(state, tileId).filter(id => !before.has(id)).reduce((next, id) => removeSwatch(next, id), state);
 }
 
 /**
  * End a visit. `originals` are what captureOriginals read at the start,
- * `visited` every tile pattern id the visit touched, `kept` the starred ones,
+ * `visited` every tile id the visit touched, `kept` the starred ones,
  * `tried` the one playing now. When the tried tile is starred it stays applied;
  * otherwise the looks go back. Swatches of unstarred tiles are removed.
  */
-export function closeExplore(state, groupingId, originals, { visited = [], kept = [], tried = null } = {}) {
+export function closeExplore(state, groupingId, originals, { visited = [], kept = [], tried = null, before = new Set() } = {}) {
   const keepSet = new Set(kept);
   let next = state;
   if (!(tried && keepSet.has(tried))) {
@@ -101,6 +114,6 @@ export function closeExplore(state, groupingId, originals, { visited = [], kept 
       next = setTargets(next, groupingId, [original], swatchId);
     }
   }
-  for (const patternId of visited) if (!keepSet.has(patternId)) next = dropTile(next, patternId);
+  for (const patternId of visited) if (!keepSet.has(patternId)) next = dropTile(next, patternId, before);
   return next;
 }

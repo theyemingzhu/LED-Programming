@@ -183,7 +183,10 @@ export default function PatternLabControls({
         </div>
         <div className="plab-compact-step-body">
           <div className="plab-piece-color">
-            <label className="plab-macro plab-piece-color-control">
+            <label
+              className="plab-macro plab-piece-color-control"
+              title="The exact color your physical piece plays, always, not just a preview tint."
+            >
               <span className="plab-macro-label">
                 <strong>Piece color</strong>
                 <output aria-label="Piece color value">{hue}°</output>
@@ -219,7 +222,7 @@ export default function PatternLabControls({
               const value = Math.round((recipe?.[group]?.[key] ?? fallback) * 100);
               const valueText = key === 'speed' ? `${(value / 100).toFixed(2)}×` : `${value}%`;
               return (
-                <label className="plab-macro" key={key}>
+                <label className="plab-macro" key={key} title={hint}>
                   <span className="plab-macro-label"><strong>{label}</strong><output aria-label={`${label} value`}>{valueText}</output></span>
                   <input
                     aria-label={label}

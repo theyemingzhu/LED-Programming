@@ -39,20 +39,6 @@ export function PieceDrawing({ mode, shape = null, label = '' }) {
   );
 }
 
-// The cord from the piece down to a plug that has been pulled out.
-export function PlugDrawing() {
-  return (
-    <svg className="dark-plug" viewBox="0 0 240 120" aria-hidden="true">
-      <path className="dark-cord" d="M120 0 C120 34 168 20 168 44" />
-      <g className="dark-plug-line">
-        <path d="M155 44h26v10a13 13 0 0 1-26 0z M162 67v8 M174 67v8" />
-        <path d="M144 98h48 M160 98v10 M176 98v10" />
-        <rect x="142" y="92" width="52" height="24" rx="6" />
-      </g>
-    </svg>
-  );
-}
-
 export function CameraIcon() {
   return (
     <svg width="40" height="34" viewBox="0 0 40 34" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">

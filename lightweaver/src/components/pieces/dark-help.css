@@ -33,11 +33,6 @@
 .dark-choice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dark-choice .dark-piece { height: min(calc(var(--space-12) * 3), 22dvh); }
 
-.dark-art-plug { grid-template-rows: minmax(0, 1fr) auto; }
-.dark-plug { width: min(calc(var(--space-12) * 5), 70%); height: auto; }
-.dark-cord { fill: none; stroke: var(--text-mid); stroke-width: 2.5; stroke-linecap: round; }
-.dark-plug-line { fill: none; stroke: var(--accent-hi); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-
 .dark-minute { position: relative; aspect-ratio: 1; margin-inline: auto; max-width: 100%; }
 .dark-minute > svg { position: absolute; inset: 0; width: 100%; block-size: 100%; transform: rotate(-90deg); fill: none; stroke: var(--border-soft); stroke-width: 5; }
 .dark-minute > .dark-piece { width: 62%; block-size: 62%; }

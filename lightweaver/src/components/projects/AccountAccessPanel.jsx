@@ -391,7 +391,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
         setVisit(current => current + 1);
       }}>
       <summary>
-        <h4 id="cloud-account-admin-title">Manage accounts</h4>
+        <h3 id="cloud-account-admin-title">Manage accounts</h3>
         <span className="cloud-account-admin-count">{accounts.length ? `${accounts.length} account${accounts.length === 1 ? '' : 's'}` : ''}</span>
       </summary>
       {requests?.length > 0 && (
@@ -420,7 +420,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
             ))}
             {!needsRefresh && refresh}
           </div>
-          <h3>{addingWorker ? 'Preapprove a worker' : 'Create account'}</h3>
+          <h4>{addingWorker ? 'Preapprove a worker' : 'Create account'}</h4>
         </>
       )}
       <p id={roleHelpId} aria-live="polite">{addingWorker

@@ -430,6 +430,12 @@ function clearBridgeTarget({
   dispatchBridgeChange();
 }
 
+// A card page another part of Studio opened for itself (pieceWindow.js): its
+// messages are never this bridge's.
+export function ignoreCardBridgeWindow(target) {
+  if (target) ignoredBridgeWindows.add(target);
+}
+
 export function detachCardBridgeForPicker() {
   rejectPendingBridgeRequests('bridge-lost', 'The selected Lightweaver changed.');
   clearBridgeTarget();

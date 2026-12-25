@@ -548,6 +548,11 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
           onSubmit={makePlace} />
       )}
+      {canAdd && !hasAny && !form && (
+        <div className="home-empty" data-testid="artworks-empty">
+          <p>No artworks yet. Make a place first, such as a home or a gallery, then add the pieces that hang there.</p>
+        </div>
+      )}
       {grouped.map(({ place, artworks: inPlace }) => (
         <div className="artworks-place" key={place.id} data-testid="artworks-place">
           {form?.kind === 'rename-place' && form.id === place.id ? (

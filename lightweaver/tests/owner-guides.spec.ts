@@ -188,5 +188,5 @@ test('with two pieces a problem asks which one first, and lands on that piece\u2
   await expect(page.getByTestId('piece-look-grid')).toBeVisible();
   await page.getByTestId('piece-guide').click();
   await page.getByTestId('owner-guide-tile-dark').click();
-  await expect(page.getByTestId('dark-help')).toHaveAttribute('data-step', 'restart');
+  await expect(page.getByTestId('dark-help')).toHaveAttribute('data-step', 'cords');
 });
