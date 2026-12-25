@@ -14,7 +14,7 @@ export function HomePeoplePage({ googleOutcome, methods, methodsError, retryMeth
     );
   }
   return (
-    <section className="home-page" data-testid="home-people-page">
+    <section className="home-page home-account" data-testid="home-people-page">
       <p>Add people, give them a role, and remove access when it is no longer needed.</p>
       <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
         retryMethods={retryMethods} part="admin" />
