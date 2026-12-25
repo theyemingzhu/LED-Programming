@@ -1235,3 +1235,30 @@ Contract: `docs/signature-patterns.md`.
 **Open:** not seen on LEDs, and not timed on the card (about twice the work of
 bank 2 for each light, measured on a computer). The colors were judged on a
 screen, where deep amber looks different from a real strip.
+
+## 2026-12-25 - Lost work can be brought back, and it was practised
+
+**Topic:** A drill on throwaway copies asked whether a lost project, card or
+account comes back. The old "master backup" brought back projects and nothing
+else, stopped working at 8 MB, and failed whole when one document was unreadable.
+Deleting a project erased its documents at once, so turning the database back
+could not bring it back. An empty library had no way to get a first owner. A
+broken card could not be replaced from the Artworks list, and the new card was
+said to hold the version the old one held.
+
+**Decision:** One full backup file with everything a person would miss, read and
+restored in small steps. A restore only adds. Deleted projects wait 30 days,
+matching Cloudflare's own window. Guide: `docs/recovery.md`.
+
+**Rejected, with reasons:**
+- **A restore that makes the library equal to the file.** It would erase work
+  newer than the backup, on the worst day to make a mistake.
+- **A `deleted_at` flag for deleted projects.** Every query would have to
+  remember it, and it needed a live database change. A note in the document store
+  needs neither.
+- **An emergency owner page or key on the website.** A second way in for anyone.
+  The Cloudflare account already is that key, so a script prints the lines for it.
+
+**Open:** the backup is still a button press; nothing makes one by itself. Not
+tried on the live library or a real card. The art site's registry was not part
+of this drill.
