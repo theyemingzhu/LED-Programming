@@ -391,6 +391,14 @@
   .home .cloud-account-create, .home .cloud-account-create.is-passwordless { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* On a phone the projects come first. The account lives on the Account page,
+   one tap away, and its letter stays in the top bar. */
+@media (max-width: 640px) {
+  .home .home-online > .cloud-account-session,
+  .home-status-line[data-kind="account"] { display: none; }
+  .home .home-online { padding-top: 0; border-top: 0; }
+}
+
 /* On a phone the crumb drops its "Projects /" prefix; the switcher stays as
    a small chevron before the project name, a full tap target. */
 @media (max-width: 640px) {
