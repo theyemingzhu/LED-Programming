@@ -378,6 +378,8 @@ body.is-tl-resizing, body.is-tl-resizing * { cursor: row-resize !important; user
   .tl.is-compact .tl-bar { overflow: hidden; }
   .tl.is-compact .tl-group + .tl-group, .tl.is-compact .tl-time + .tl-group { margin-left: 0; padding-left: var(--space-1); }
   .tl.is-compact .tl-time { min-width: 0; padding-inline: var(--space-1); }
+  /* The name gives way first, so a phone with wider letters never pushes More off the edge. */
+  .tl.is-compact .tl-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tl.is-narrow .tl-mini { display: none; }
   .tl.is-narrow .tl-more-bar { margin-left: auto; }
   .tl-fade-chip, .tl-card { height: var(--tl-btn); }
