@@ -233,8 +233,15 @@ Full policy: `docs/branch-maintenance.md`. The short version every session must 
 - "**Wrap it up**" from Adrian means finish the increment and follow the [branch handoff policy](docs/branch-maintenance.md#session-ending-verb-wrap-it-up). Let CI handle the wait.
 - **Half-built work never merges.** Wrapping an unfinished stream = push the branch + a TODO.md resume entry (branch name, done, remaining, resume point). No resume entry, no wrap.
 
+## The playbook
+`docs/playbook.md` shows who uses Lightweaver and walks each person's path in real
+screens. **A feature is not finished until the playbook knows about it**: in the
+same change, update its part in `docs/playbook/playbook.json`, and walk again any
+journey that passes through it. Only what an owner of a piece may read goes there.
+
 ## Where to look for…
 - **Where any folder or file belongs, naming rules** → `docs/STRUCTURE.md`
+- **What Lightweaver is for, who uses it, and each person's path through it** → `docs/playbook.md`
 - **Launch checklist / deployment source of truth** → `docs/deployment-checklist.md`
 - **Project roadmap (living source of truth)** → `docs/roadmap.md`
 - **Hardware research** → `research.md`
