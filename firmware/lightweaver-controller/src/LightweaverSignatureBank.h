@@ -69,14 +69,18 @@ struct SignatureSplit { int32_t i; float f; };
 struct SignatureBurstFrame {
   bool live;
   float x, y, big, left, open, spin, colour, ring, width, gain;
+  // What every light would otherwise divide by: 1 / width, 1 / ring, 1 / (big * 0.3).
+  float byWidth, byRing, byCore, reach2;
 };
 struct SignatureMoteFrame {
   bool live;
   float x, y, life, id, size;
+  float bySize2;  // 1 / size squared
 };
 
 struct SignatureLayerFrame {
   float breath, push, pal;
+  float byEdge, byMask, byAux, byFold, trailing;  // divisions done once a frame
   bool turned;
   float turnBy, turnCos, turnSin;
   float centreX, centreY;
@@ -92,6 +96,7 @@ struct SignatureLayerFrame {
 
 struct SignatureFrame {
   float spanX, spanY, offsetX, offsetY;
+  float bySpanX, bySpanY;
   bool thinX, thinY;
   SignatureLayerFrame layers[kSignatureMaxLayers];
 };
@@ -123,7 +128,7 @@ inline int32_t signatureAdd(int32_t a, int32_t b) {
 inline float signatureNoise(float ax, float ay, const SignatureSplit& X, const SignatureSplit& Y,
                             const SignatureSplit& Z, int32_t s) {
   const float fx = ax + X.f, fy = ay + Y.f, fz = bankFade(Z.f);
-  const float gx = std::floor(fx), gy = std::floor(fy);
+  const float gx = bankFloor(fx), gy = bankFloor(fy);
   const float sx = bankFade(fx - gx), sy = bankFade(fy - gy);
   const uint32_t i0 = static_cast<uint32_t>(signatureAdd(static_cast<int32_t>(gx), X.i)) * 0x9E3779B1U;
   const uint32_t j0 = static_cast<uint32_t>(signatureAdd(static_cast<int32_t>(gy), Y.i)) * 0x85EBCA77U;
@@ -181,6 +186,10 @@ inline void signaturePrepareBursts(const SignatureLayer& L, double T, SignatureL
       b.width = b.big * (0.16f + 0.34f * q);
       b.gain = b.left * std::sqrt(b.left) * bankSmooth(0.0f, 0.07f, q);
     }
+    b.byWidth = 1.0f / b.width;
+    b.byRing = b.ring > 0.0f ? 1.0f / b.ring : 0.0f;
+    b.byCore = 1.0f / (b.big * 0.3f);
+    b.reach2 = (b.ring + b.width) * (b.ring + b.width);
   }
 }
 
@@ -217,6 +226,7 @@ inline void signaturePrepareMotes(const SignatureLayer& L, double T, float sway,
     m.x = 0.5f + (mx - 0.5f) * spanX;
     m.y = 0.5f + (my - 0.5f) * spanY;
     m.size = L.aux * (0.7f + 0.6f * signatureUnit(j, 1, 6, seed));
+    m.bySize2 = 1.0f / (m.size * m.size);
   }
 }
 
@@ -231,6 +241,8 @@ inline void signaturePrepare(uint8_t pattern, uint32_t clockMs, float spanX, flo
   frame.spanY = spanY;
   frame.offsetX = (1.0f - spanX) * 0.5f;
   frame.offsetY = (1.0f - spanY) * 0.5f;
+  frame.bySpanX = spanX > 0.0f ? 1.0f / spanX : 0.0f;
+  frame.bySpanY = spanY > 0.0f ? 1.0f / spanY : 0.0f;
   frame.thinX = !placed || spanX < 0.02f;
   frame.thinY = !placed || spanY < 0.02f;
   // Centres and travellers spread over the piece, and stay near a piece that
@@ -243,6 +255,11 @@ inline void signaturePrepare(uint8_t pattern, uint32_t clockMs, float spanX, flo
     const int32_t seed = L.seed;
     const double evolve = static_cast<double>(L.evolve);
     f.breath = 1.0f;
+    f.byEdge = L.hi > L.lo ? 1.0f / (L.hi - L.lo) : 0.0f;
+    f.byMask = L.mLo != L.mHi ? 1.0f / (L.mHi - L.mLo) : 0.0f;
+    f.byAux = L.aux != 0.0f ? 1.0f / L.aux : 0.0f;
+    f.byFold = L.fold > 0 ? 1.0f / L.fold : 0.0f;
+    f.trailing = L.stretch != 0.0f ? 1.0f - 1.0f / (L.stretch * L.stretch) : 0.0f;
     if (L.breathDepth > 0.0f) {
       float n = signatureTimeNoise(T / static_cast<double>(L.breathPeriod), seed + 11);
       if (L.flags & kSigRare) n = bankSmooth(0.55f, 0.85f, n);
@@ -287,12 +304,12 @@ inline void signaturePrepare(uint8_t pattern, uint32_t clockMs, float spanX, flo
 }
 
 inline float signaturePositive(float v) { return v > 0.0f ? v : 0.0f; }
-inline float signatureWrap(float v) { return v - std::floor(v); }
+inline float signatureWrap(float v) { return v - bankFloor(v); }
 
 // A cell's glow and colour, each easing from one choice to the next.
 inline float signatureCellGlow(const SignatureSplit& Z, int32_t ix, int32_t iy, int32_t seed, float& colour) {
   const float z = Z.f + signatureUnit(ix, iy, 3, seed) * 8.0f;
-  const float whole = std::floor(z);
+  const float whole = bankFloor(z);
   const int32_t zi = signatureAdd(Z.i, static_cast<int32_t>(whole));
   const float zf = bankFade(z - whole);
   const int32_t zn = signatureAdd(zi, 1);
@@ -303,7 +320,7 @@ inline float signatureCellGlow(const SignatureSplit& Z, int32_t ix, int32_t iy, 
 
 inline float signatureFacet(const SignatureLayer& L, const SignatureLayerFrame& f, float ax, float ay, float& c) {
   const int32_t seed = L.seed;
-  const int32_t gx = static_cast<int32_t>(std::floor(ax)), gy = static_cast<int32_t>(std::floor(ay));
+  const int32_t gx = static_cast<int32_t>(bankFloor(ax)), gy = static_cast<int32_t>(bankFloor(ay));
   float f1 = 9.0f, f2 = 9.0f;
   int32_t ix = 0, iy = 0;
   for (int32_t j = -1; j <= 1; j++) for (int32_t i = -1; i <= 1; i++) {
@@ -314,22 +331,22 @@ inline float signatureFacet(const SignatureLayer& L, const SignatureLayerFrame& 
     else if (dd < f2) f2 = dd;
   }
   const float edge = std::sqrt(f2) - std::sqrt(f1);
-  if (L.flags & kSigRidge) return 1.0f - bankSmooth(0.0f, L.aux, edge);
+  if (L.flags & kSigRidge) return 1.0f - bankSmoothBy(0.0f, f.byAux, edge);
   const float glow = signatureCellGlow(f.Z, ix, iy, seed, c);
-  return bankSmooth(0.0f, L.aux, edge) * (1.0f - L.vary + L.vary * glow);
+  return bankSmoothBy(0.0f, f.byAux, edge) * (1.0f - L.vary + L.vary * glow);
 }
 
 inline float signatureHex(const SignatureLayer& L, const SignatureLayerFrame& f, float ax, float ay, float& c) {
-  constexpr float H = 1.7320508f;
-  float hx = signatureWrap(ax) - 0.5f, hy = (signatureWrap(ay / H) - 0.5f) * H;
-  const float kx = signatureWrap(ax - 0.5f) - 0.5f, ky = (signatureWrap((ay - H * 0.5f) / H) - 0.5f) * H;
+  constexpr float H = 1.7320508f, kByH = 1.0f / H;
+  float hx = signatureWrap(ax) - 0.5f, hy = (signatureWrap(ay * kByH) - 0.5f) * H;
+  const float kx = signatureWrap(ax - 0.5f) - 0.5f, ky = (signatureWrap(ay * kByH - 0.5f) - 0.5f) * H;
   if (kx * kx + ky * ky < hx * hx + hy * hy) { hx = kx; hy = ky; }
-  const int32_t ix = static_cast<int32_t>(std::floor((ax - hx) * 2.0f + 0.5f));
-  const int32_t iy = static_cast<int32_t>(std::floor((ay - hy) / (H * 0.5f) + 0.5f));
+  const int32_t ix = static_cast<int32_t>(bankFloor((ax - hx) * 2.0f + 0.5f));
+  const int32_t iy = static_cast<int32_t>(bankFloor((ay - hy) * (2.0f * kByH) + 0.5f));
   const float ux = std::fabs(hx), slant = ux * 0.5f + std::fabs(hy) * 0.8660254f;
   const float e = signaturePositive(0.5f - (ux > slant ? ux : slant));
   const float glow = signatureCellGlow(f.Z, ix, iy, L.seed, c);
-  const float inside = bankSmooth(0.0f, L.aux, e);
+  const float inside = bankSmoothBy(0.0f, f.byAux, e);
   return ((L.flags & kSigRidge) ? 1.0f - inside : inside) * (1.0f - L.vary + L.vary * glow);
 }
 
@@ -345,10 +362,10 @@ inline float signatureTwinkle(const SignatureLayer& L, const SignatureLayerFrame
   const float top = 1.0f - L.vary * signatureUnit(pixel, ki, 0, seed + 202);
   float v;
   if (L.flags & kSigHold) {
-    v = bankSmooth(0.0f, 0.12f, ph) * (1.0f - bankSmooth(0.86f, 1.0f, ph)) * top;
+    v = bankSmoothBy(0.0f, 1.0f / 0.12f, ph) * (1.0f - bankSmoothBy(0.86f, 1.0f / 0.14f, ph)) * top;
   } else {
-    const float q = (1.0f - ph) / 0.82f;
-    v = (ph < 0.18f ? bankSmooth(0.0f, 0.18f, ph) : q * q) * top;
+    const float q = (1.0f - ph) * (1.0f / 0.82f);
+    v = (ph < 0.18f ? bankSmoothBy(0.0f, 1.0f / 0.18f, ph) : q * q) * top;
   }
   c = signatureUnit(pixel, ki, 0, seed + 303);
   if (!(L.flags & kSigOwn)) c = v * (0.8f + 0.2f * c);
@@ -362,22 +379,21 @@ inline float signatureBursts(const SignatureLayer& L, const SignatureLayerFrame&
     const SignatureBurstFrame& b = f.bursts[j];
     if (!b.live) continue;
     const float ox = X - b.x, oy = Y - b.y;
-    const float reach = b.ring + b.width;
     const float d2 = ox * ox + oy * oy;
-    if (d2 >= reach * reach) continue;
+    if (d2 >= b.reach2) continue;
     const float d = std::sqrt(d2);
     float w;
     if (L.fold == 0) {
-      const float e1 = (d - b.ring) / b.width, e2 = (d - b.ring * 0.55f) / b.width;
+      const float e1 = (d - b.ring) * b.byWidth, e2 = (d - b.ring * 0.55f) * b.byWidth;
       w = signaturePositive(1.0f - e1 * e1) + 0.45f * signaturePositive(1.0f - e2 * e2);
     } else {
-      const float sa = signatureWrap((placed ? std::atan2(oy, ox) / kSignatureTurn : along) * L.fold);
-      const float ray = 0.25f + 0.75f * bankSmooth(0.2f, 0.9f, 0.5f + 0.5f * std::cos(kSignatureTurn * (sa + b.spin)));
-      const float e1 = (d - b.ring) / b.width;
+      const float sa = signatureWrap((placed ? bankAngleTurn(oy, ox) : along) * L.fold);
+      const float ray = 0.25f + 0.75f * bankSmoothBy(0.2f, 1.0f / 0.7f, 0.5f + 0.5f * bankCosTurn(sa + b.spin));
+      const float e1 = (d - b.ring) * b.byWidth;
       const float shell = d > b.ring ? signaturePositive(1.0f - e1 * e1) : 1.0f;
-      const float near = b.ring > 0.0f ? d / b.ring : 1.0f;
+      const float near = b.ring > 0.0f ? d * b.byRing : 1.0f;
       const float trail = d < b.ring ? 0.25f + 0.75f * near * near : 1.0f;
-      w = shell * trail * (ray + (1.0f - ray) * signaturePositive(1.0f - d / (b.big * 0.3f)));
+      w = shell * trail * (ray + (1.0f - ray) * signaturePositive(1.0f - d * b.byCore));
     }
     w *= b.gain;
     sum += w;
@@ -396,9 +412,9 @@ inline float signatureMotes(const SignatureLayer& L, const SignatureLayerFrame& 
     float dd = ex * ex + ey * ey;
     if (L.stretch != 1.0f) {
       const float along = ex * L.dx + ey * L.dy;
-      if (along < 0.0f) dd -= along * along * (1.0f - 1.0f / (L.stretch * L.stretch));
+      if (along < 0.0f) dd -= along * along * f.trailing;
     }
-    const float q = 1.0f - dd / (m.size * m.size);
+    const float q = 1.0f - dd * m.bySize2;
     if (q <= 0.0f) continue;
     const float w = q * q * m.life;
     sum += w;
@@ -417,14 +433,14 @@ inline float signatureBand(const SignatureLayer& L, const SignatureLayerFrame& f
   if (L.axis == kSigAngle && L.aux != 0.0f) s += L.aux * r * 2.0f;
   if (L.warp != 0.0f) s += L.warp * (signatureNoise(px * 3.0f, py * 3.0f, kStill, kStill, f.W, seed + 51) * 2.0f - 1.0f);
   s += f.X.f;
-  const float whole = std::floor(s + 0.5f);
+  const float whole = bankFloor(s + 0.5f);
   int32_t id = signatureAdd(static_cast<int32_t>(whole), f.X.i);
   if (L.axis == kSigAngle) {
-    int32_t n = static_cast<int32_t>(std::floor(L.scale + 0.5f));
+    int32_t n = static_cast<int32_t>(bankFloor(L.scale + 0.5f));
     if (n < 1) n = 1;
     id = ((id % n) + n) % n;
   }
-  float v = 0.5f + 0.5f * std::cos(kSignatureTurn * (s - whole));
+  float v = 0.5f + 0.5f * bankCosTurn(s - whole);
   if (L.vary > 0.0f) v *= 1.0f - L.vary * signatureUnit(id, 0, 0, seed + 3);
   if (L.flags & kSigOwn) c = signatureUnit(id, 1, 0, seed + 4);
   return v;
@@ -440,7 +456,7 @@ inline float signatureCloud(const SignatureLayer& L, const SignatureLayerFrame& 
     ay += L.warp * (signatureNoise(wx, wy, kStill, kStill, f.W2, seed + 52) * 2.0f - 1.0f);
   }
   float v = signatureNoise(ax, ay, f.X, f.Y, f.Z, seed);
-  if (L.flags & kSigOct2) v = (v * 2.0f + signatureNoise(ax * 2.0f, ay * 2.0f, f.X2, f.Y2, f.Z2, seed + 1)) / 3.0f;
+  if (L.flags & kSigOct2) v = (v * 2.0f + signatureNoise(ax * 2.0f, ay * 2.0f, f.X2, f.Y2, f.Z2, seed + 1)) * (1.0f / 3.0f);
   if (L.flags & kSigRidge) v = 1.0f - std::fabs(2.0f * v - 1.0f);
   return v;
 }
@@ -459,8 +475,8 @@ inline BankRgb signaturePixel(uint8_t pattern, const SignatureFrame& frame, cons
   const bool thinX = !placed || frame.thinX, thinY = !placed || frame.thinY;
   const float X = !placed ? u0 : thinX ? 0.5f : light.x + frame.offsetX;
   const float Y = thinY ? 0.5f : light.y + frame.offsetY;
-  const float U = thinX ? u0 : light.x / frame.spanX;
-  const float V = thinY ? 1.0f - u0 : light.y / frame.spanY;
+  const float U = thinX ? u0 : light.x * frame.bySpanX;
+  const float V = thinY ? 1.0f - u0 : light.y * frame.bySpanY;
   float R = 0.0f, G = 0.0f, B = 0.0f;
   for (uint8_t k = 0; k < p.layerCount; k++) {
     const SignatureLayer& L = p.layers[k];
@@ -469,7 +485,7 @@ inline BankRgb signaturePixel(uint8_t pattern, const SignatureFrame& frame, cons
     float r = 0.0f, ang = 0.0f;
     const bool wantsAngle = L.axis == kSigAngle || L.fold > 0 || L.mAxis == kSigAngle || L.cAxis == kSigAngle;
     if (wantsAngle || L.axis == kSigRadius || L.mAxis == kSigRadius || L.cAxis == kSigRadius) r = std::sqrt(px * px + py * py);
-    if (wantsAngle) ang = signatureWrap(placed ? std::atan2(py, px) / kSignatureTurn : u0);
+    if (wantsAngle) ang = signatureWrap(placed ? bankAngleTurn(py, px) : u0);
     float qx = px, qy = py, qa = ang;
     if (f.turned) {
       if (L.fold > 0 || L.axis == kSigAngle) qa = signatureWrap(ang - f.turnBy);
@@ -481,9 +497,9 @@ inline BankRgb signaturePixel(uint8_t pattern, const SignatureFrame& frame, cons
     // Bursts read `fold` as their number of rays and never use qx, qy.
     if (L.fold > 0 && L.kind != kSigBurst) {
       float w = signatureWrap(qa * L.fold);
-      w = (w < 1.0f - w ? w : 1.0f - w) / L.fold;
-      qx = r * std::cos(kSignatureTurn * w);
-      qy = r * std::sin(kSignatureTurn * w);
+      w = (w < 1.0f - w ? w : 1.0f - w) * f.byFold;
+      qx = r * bankCosTurn(w);
+      qy = r * bankSinTurn(w);
     }
     const auto axisValue = [&](uint8_t axis) {
       return axis == kSigLine ? u0 : axis == kSigX ? U : axis == kSigY ? V : axis == kSigRadius ? r * 2.0f : ang;
@@ -504,11 +520,11 @@ inline BankRgb signaturePixel(uint8_t pattern, const SignatureFrame& frame, cons
       case kSigMotes: v = signatureMotes(L, f, X, Y, c); break;
       default: v = bankClamp((L.axis == kSigAngle ? qa : axisValue(L.axis)) * L.scale + f.push, 0.0f, 1.0f); break;
     }
-    float s = L.hi > L.lo ? bankSmooth(L.lo, L.hi, v) : v;
+    float s = L.hi > L.lo ? bankSmoothBy(L.lo, f.byEdge, v) : v;
     if (L.flags & kSigSquare) s *= s;
     if (L.flags & kSigInvert) s = 1.0f - s;
     float a = L.gain * f.breath * (L.floor + (1.0f - L.floor) * s);
-    if (L.mLo != L.mHi) a *= bankSmooth(L.mLo, L.mHi, axisValue(L.mAxis));
+    if (L.mLo != L.mHi) a *= bankSmoothBy(L.mLo, f.byMask, axisValue(L.mAxis));
     a = bankClamp(a, 0.0f, 1.0f);
     if (a <= 0.0f) continue;
     const float position = L.c0 + L.cSpan * (c < 0.0f ? ((L.flags & kSigInvert) ? 1.0f - v : v) : c) + f.pal +
@@ -516,11 +532,11 @@ inline BankRgb signaturePixel(uint8_t pattern, const SignatureFrame& frame, cons
     int lo, hi; float fr;
     if (L.flags & kSigWrap) {
       const float q = signatureWrap(position) * count;
-      const float whole = std::floor(q);
+      const float whole = bankFloor(q);
       fr = q - whole; lo = static_cast<int>(whole) % count; hi = (lo + 1) % count;
     } else {
       const float q = bankClamp(position, 0.0f, 1.0f) * (count - 1);
-      const float whole = std::floor(q);
+      const float whole = bankFloor(q);
       lo = static_cast<int>(whole); if (lo > count - 1) lo = count - 1;
       fr = q - whole; hi = lo + 1 > count - 1 ? count - 1 : lo + 1;
     }
@@ -545,7 +561,7 @@ inline BankRgb signaturePixel(uint8_t pattern, const SignatureFrame& frame, cons
   if (B > top) top = B;
   if (top > 255.0f) { const float q = 255.0f / top; R *= q; G *= q; B *= q; }
   const auto byte = [](float value) -> uint8_t {
-    const float rounded = std::floor(value + 0.5f);
+    const float rounded = bankFloor(value + 0.5f);
     return static_cast<uint8_t>(rounded < 0.0f ? 0.0f : rounded > 255.0f ? 255.0f : rounded);
   };
   return BankRgb{byte(R), byte(G), byte(B)};
