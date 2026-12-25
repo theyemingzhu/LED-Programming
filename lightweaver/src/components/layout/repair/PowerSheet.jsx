@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { buildPowerPlan, formatAmps } from '../../../lib/powerPlan.js';
@@ -45,6 +45,11 @@ export default function PowerSheet({ state, onClose }) {
   const marks = useMemo(() => (plan ? placeMarks(plan.feeds, frame) : []), [plan, frame]);
   const rootRef = useRef(null);
   const close = useWindowKeys(rootRef, onClose);
+  // Printing shows this sheet and nothing else, but only while it is open.
+  useLayoutEffect(() => {
+    document.body.dataset.powerSheetOpen = '';
+    return () => { delete document.body.dataset.powerSheetOpen; };
+  }, []);
 
   const main = plan?.feeds.filter(feed => feed.needed) || [];
   const extra = plan?.feeds.filter(feed => !feed.needed) || [];

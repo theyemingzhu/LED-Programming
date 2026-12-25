@@ -75,8 +75,8 @@
 }
 @media print {
   @page power { margin: 12mm; }
-  body:has(> .pws) > :not(.pws) { display: none !important; }
-  body:has(> .pws) { display: block !important; min-height: auto; height: auto; overflow: visible !important; background: white; }
+  body[data-power-sheet-open] > :not(.pws) { display: none !important; }
+  body[data-power-sheet-open] { display: block !important; min-height: auto; height: auto; overflow: visible !important; background: white; }
   .pws { position: static; display: block; background: white; }
   .pws, .pws * { visibility: visible !important; }
   .pws .rpr-head { display: none; }
