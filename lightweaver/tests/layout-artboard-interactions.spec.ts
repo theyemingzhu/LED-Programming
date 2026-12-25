@@ -9,14 +9,13 @@ async function freshLayout(page: any) {
 test('Layout hover help paints in front of the artboard without sidebar clipping', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await freshLayout(page);
-  await page.getByTestId('layout-check-and-install').hover();
+  await page.locator('.la-tool-strip').getByRole('button', { name: 'Selection', exact: true }).hover();
 
   const tip = page.getByRole('tooltip');
-  await expect(tip).toHaveText('Save to card: check the lights and install this project on the connected card');
+  await expect(tip).toContainText('Selection');
   const tipBox = await tip.boundingBox();
   if (!tipBox) throw new Error('Layout hover help has no visible bounds');
-  // Save to card is a toolbar icon now. Its help sits whole inside the window,
-  // not cut off by the side panel beneath it.
+  // A tool's name sits whole inside the window, beside its button.
   expect(tipBox.x).toBeGreaterThanOrEqual(0);
   expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(1280);
   await expect(tip).toBeVisible();

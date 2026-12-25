@@ -1992,7 +1992,7 @@ test('connected Card Home identifies the installed card without replacing the op
   await expect(page.getByTestId('card-detected-state')).toHaveCount(0);
   // The installed card is available directly; the starter draft remains a
   // separate choice until the owner explicitly opens the card's project.
-  await expect(page.getByTestId('card-playback-home')).toBeVisible();
+  await expect(page.getByTestId('card-installed-home')).toBeVisible();
   // An untouched starter is not owner work: no draft line, no save-over offer.
   await expect(page.getByTestId('card-draft-difference')).toHaveCount(0);
   await expect(page.getByTestId('installed-draft-review')).toHaveCount(0);
@@ -2256,7 +2256,7 @@ test('ready overview offers Batch production as a low-emphasis link, not a setup
     expectedCard: { id: 'lw-gallery-card', firmwareVersion: '1.0.0', buildId: 'a'.repeat(40) },
     readiness: status,
   }]);
-  await expect(page.getByTestId('card-playback-home')).toBeVisible();
+  await expect(page.getByTestId('card-installed-home')).toBeVisible();
   // An untouched starter is not owner work: no draft line, no save-over offer.
   await expect(page.getByTestId('card-draft-difference')).toHaveCount(0);
   await expect(page.getByTestId('installed-draft-review')).toHaveCount(0);

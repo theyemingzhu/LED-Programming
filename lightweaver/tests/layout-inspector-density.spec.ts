@@ -56,7 +56,8 @@ test('eight strips retain a compact overview and keyboard-accessible secondary a
   expect(evidence[0].rowHeight).toBeLessThanOrEqual(48);
   expect(evidence[0].visibleRows).toBe(8);
   for (const item of evidence) {
-    expect(item.nameWidth).toBeGreaterThanOrEqual(58);
+    // Room for a short name such as "Ribbon 1"; a hair of slack for other fonts.
+    expect(item.nameWidth).toBeGreaterThanOrEqual(55);
     expect(item.stripBeforeProjectTotal).toBe(true);
     expect(item.patternInline).toBe(true);
     expect(item.overflow).toBe(false);

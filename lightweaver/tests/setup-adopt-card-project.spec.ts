@@ -84,7 +84,7 @@ async function connectLegacyCard(page) {
 }
 
 async function expectInstalledHome(page) {
-  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 10000 });
   await expect(page.getByTestId('installed-control-open')).toBeVisible();
   await expect(page.getByTestId('setup-todo')).toHaveCount(0);
   await expect(page.getByTestId('setup-adoption-error')).toHaveCount(0);

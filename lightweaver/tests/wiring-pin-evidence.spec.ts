@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cardState } from './harness/cardStates';
 import { createPracticeCard } from './harness/practiceTiming';
+import { openCardSettings } from './helpers/card-home';
 
 const evidenceDirectory = process.env.LW_WIRING_EVIDENCE;
 const studioHome = '/#screen=card&section=overview';
@@ -95,6 +96,9 @@ async function boot(page: Page, planned: number[], counted: number[], configured
 async function openOutputs(scope: ReturnType<Page['getByTestId']>) {
   // Layout's Specs shows the same evidence with no fold around it.
   await expect(scope.getByTestId('wiring-pin-evidence').first()).toBeAttached();
+  // A set-up card opens on its short home, with the facts behind Card settings.
+  const settings = scope.page().getByRole('button', { name: 'Card settings', exact: true });
+  if (await settings.isVisible()) await settings.click();
   const details = scope.locator('details.lw-outputs');
   if (await details.count() === 0) return;
   if (!(await details.evaluate(node => (node as HTMLDetailsElement).open))) await details.locator('summary').click();
@@ -126,6 +130,7 @@ test('a spare row between wired outputs never asks for a pin retest on Card Home
   const card = await boot(page, wired, wired, wired, { designCounts: [31, 37, 43, 49], sparePin: 21, cardCopy: true });
   const facts = page.getByTestId('fact-outputs');
   await expect(facts.locator('details.lw-outputs')).toHaveJSProperty('open', false, { timeout: 2200 });
+  await openCardSettings(page);
   await expect(facts.locator('summary')).toContainText('4 outputs');
   await expectPins(facts, 'GPIO 16, 15, 18, 17', 'Unknown', 'GPIO 16, 15, 18, 17');
   await expect(facts.getByRole('list', { name: 'Outputs to re-test' })).toHaveCount(0);

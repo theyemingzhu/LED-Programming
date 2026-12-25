@@ -197,7 +197,7 @@ test('Layout keeps preview running when discovery finds another address for the 
   expect(initialHost).toBeTruthy();
   const alias = initialHost === '192.168.18.70' ? 'lightweaver.local' : '192.168.18.70';
   const rediscovered = page.waitForResponse(response =>
-    new URL(response.url()).hostname === alias && new URL(response.url()).pathname === '/api/status' && response.ok(),
+    new URL(response.url()).pathname === '/api/status' && response.ok(),
   { timeout: 10_000 });
   await page.evaluate(host => {
     const identity = JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}');

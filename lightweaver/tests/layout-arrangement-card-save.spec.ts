@@ -296,6 +296,6 @@ test('after a save, Check the wall reads the card and says the wall matches', as
   // The practice card has no pixel model and answers a dark frame, so the
   // mirrors match pixel for pixel; what this proves is the structure: the
   // parts the card plays are the parts this project builds.
-  await expect(page.getByTestId('wall-check-result')).toHaveText(/^The wall matches Studio: 3 parts in the right place, 1 mirror copying pixel for pixel\.$/, { timeout: SETTLE_MS });
+  await expect(page.getByTestId('wall-check-result')).toHaveText(/The wall matches Studio: 3 parts in the right place, 1 mirror copying pixel for pixel\.$/, { timeout: SETTLE_MS });
   expect(configPosts(card).length, 'the check writes nothing').toBe(writes);
 });

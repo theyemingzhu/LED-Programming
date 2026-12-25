@@ -3,6 +3,7 @@ import { createDefaultProject } from '../src/lib/projectModel.js';
 import { projectSkeletonFromCardStatus } from '../src/lib/discoveryCommit.js';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
+import { openNewLook } from './helpers/look-editor';
 
 // A known count is seeded as project data: this test does not pretend that a
 // person saw the final LED or answered discovery's physical light check.
@@ -65,6 +66,7 @@ test('GPIO 18: divide 41 lights into three sections and retain three editable ar
   const patterns = ['fire', 'ocean', 'plasma'];
 
   async function choose(sectionIndex: number, patternId: string) {
+    await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
     await page.getByTestId(`section-target-${ids[sectionIndex]}`).click();
     await page.locator(`.pm-cards .pmcard[data-pattern-id="${patternId}"]`).click();
     await expect(page.getByTestId(`section-pattern-${ids[sectionIndex]}`))
@@ -72,8 +74,13 @@ test('GPIO 18: divide 41 lights into three sections and retain three editable ar
   }
 
   async function keep(name: string) {
+    // The first look opens the editor; the later ones are kept beside it, not over it.
+    const editing = page.getByTestId('stack-return-save');
+    if (await editing.isVisible()) await editing.click();
+    else await openNewLook(page);
     await page.getByTestId('look-name').fill(name);
-    await page.getByTestId('look-save-preset').click();
+    const asNew = page.getByTestId('look-save-as-new');
+    await (await asNew.isVisible() ? asNew : page.getByTestId('look-save-preset')).click();
     await expect.poll(() => page.evaluate(label => {
       const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
       return saved.devices?.standaloneController?.looks?.some((look: { label: string }) => look.label === label);
@@ -127,7 +134,8 @@ test('GPIO 18: divide 41 lights into three sections and retain three editable ar
   });
   expect(after).toEqual(before);
   for (const look of after.looks) {
-    await page.locator(`.pm-cards .pmcard[data-pattern-id="${look.id}"]`).click();
+    await page.getByRole('tab', { name: /Saved looks/ }).click();
+    await page.getByTestId('project-stack-card').getByRole('button', { name: `Edit ${look.label}`, exact: true }).click();
     await expect(page.getByTestId('look-name')).toHaveValue(look.label);
   }
   expect(card.unhandled).toEqual([]);
