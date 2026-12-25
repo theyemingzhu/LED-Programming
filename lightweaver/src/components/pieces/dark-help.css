@@ -67,7 +67,8 @@
 .dark-steps strong { font-weight: 600; }
 .dark-steps li[data-done='yes'] strong { color: var(--text-hi); }
 
-.piece-is-dark { align-self: center; min-height: var(--control-h-touch); margin-bottom: var(--space-2); padding: 0 var(--space-3); }
+.piece-help { display: flex; justify-content: center; gap: var(--space-3); margin-bottom: var(--space-2); }
+.piece-help > .guide-quiet { min-height: var(--control-h-touch); padding: 0 var(--space-3); }
 
 @media (prefers-reduced-motion: reduce) {
   .dark-piece[data-mode='waking'] > svg { animation: none; opacity: .6; }
