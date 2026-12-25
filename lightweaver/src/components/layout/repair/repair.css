@@ -75,11 +75,14 @@
 }
 @media print {
   @page power { margin: 12mm; }
-  body[data-power-sheet-open] > :not(.pws) { display: none !important; }
-  body[data-power-sheet-open] { display: block !important; min-height: auto; height: auto; overflow: visible !important; background: white; }
+  html[data-power-sheet-open] { background: white; }
+  [data-power-sheet-open] body > :not(.pws) { display: none !important; }
+  [data-power-sheet-open] body { display: block !important; min-height: auto; height: auto; overflow: visible !important; background: white; }
   .pws { position: static; display: block; background: white; }
   .pws, .pws * { visibility: visible !important; }
   .pws .rpr-head { display: none; }
   .pws-desk { display: block; padding: 0; overflow: visible; background: white; }
   .pws-page { page: power; inline-size: auto; padding: 0; print-color-adjust: exact; }
+  /* Leaves room for the notes on US Letter, which is shorter than A4. */
+  .pws-page figure .pln { max-block-size: 96mm; }
 }
