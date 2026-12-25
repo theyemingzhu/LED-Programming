@@ -295,7 +295,7 @@
    and the phone title step is 17px (the phone scale: title 17, section 15, body 13, labels 11). */
 @media (max-width: 640px) { :root { --control-h: 36px; --control-h-sm: 36px; --text-title: 17px; } }
 /* A phone on its side is wide but only some 390px tall: the phone's sizes, not a tablet's. */
-@media (max-height: 500px) and (pointer: coarse) { :root { --control-h: 36px; --control-h-sm: 32px; --lw-tap: 36px; } }
+@media (max-height: 500px) and (pointer: coarse) { :root { --control-h: 36px; --control-h-sm: 32px; } }
 
 
 :root[data-theme="daylight"] {
