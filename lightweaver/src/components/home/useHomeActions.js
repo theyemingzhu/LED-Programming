@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { canManageStudio } from '../../lib/studioAccess.js';
 import { isLibraryBackup } from '../../lib/libraryBackup.js';
+import { isFullBackup, restoreSentence } from '../../lib/fullBackup.js';
 import {
   PROJECT_LIBRARY_LIMIT,
   deleteProjectLibraryRecord,
@@ -11,7 +12,8 @@ import {
 import { forgetProjectFile } from '../../lib/projectFileHandles.js';
 
 const MAX_PROJECT_FILE_BYTES = 2 * 1024 * 1024;
-const MAX_MASTER_BACKUP_BYTES = 8 * 1024 * 1024;
+// Backups made before the full backup go up in one request. A full one does not.
+const MAX_OLD_BACKUP_BYTES = 8 * 1024 * 1024;
 
 function plural(count, singular, pluralForm = `${singular}s`) {
   return `${count} ${count === 1 ? singular : pluralForm}`;
@@ -71,7 +73,7 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
       if (result?.ok === false) {
         if (['cancelled', 'superseded'].includes(result.reason)) return result;
         reportError(result.reason === 'invalid'
-          ? 'That file is not a supported Lightweaver project or master backup.'
+          ? 'That file is not a supported Lightweaver project or backup.'
           : result.error?.message || 'The online library could not complete that action.');
         return result;
       }
@@ -216,7 +218,7 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
 
   const confirmDelete = async () => {
     const target = deleteTarget;
-    const result = await run(`delete-${target.id}`, () => library.deleteProject(target), `Deleted ${target.title} permanently.`);
+    const result = await run(`delete-${target.id}`, () => library.deleteProject(target), `Deleted ${target.title}. You can put it back for 30 days, under Recently deleted.`);
     if (result?.ok) {
       setDeleteTarget(null);
       setDeleteConfirmation('');
@@ -253,23 +255,40 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (file.size > MAX_MASTER_BACKUP_BYTES) {
-      setNotice('Master backups must be 8 MB or smaller.');
-      return;
-    }
     try {
       const candidate = await readJsonFile(file);
-      if (!isLibraryBackup(candidate)) {
-        setNotice('That file is not a Lightweaver master backup.');
+      const full = isFullBackup(candidate);
+      if (!full && !isLibraryBackup(candidate)) {
+        setNotice('That file is not a Lightweaver backup.');
+        return;
+      }
+      if (!full && file.size > MAX_OLD_BACKUP_BYTES) {
+        setNotice('This older backup is over 8 MB, which is too large to restore.');
         return;
       }
       const result = await run('restore-master', () => library.restoreMaster(candidate));
-      if (result?.ok) {
+      if (result?.ok && result.full) {
+        // Pieces and places came back too, and their list is read separately.
+        await library.refreshArtworks();
+        setNotice(restoreSentence(result.summary));
+      }
+      else if (result?.ok) {
         setNotice(`Restored ${plural(result.summary.projectsCreated, 'project')} and ${plural(result.summary.assetsCreated, 'workspace asset')}`);
       }
     } catch {
-      setNotice('That master backup could not be read.');
+      setNotice('That backup could not be read.');
     }
+  };
+
+  const downloadMaster = () => run('export-master', library.exportMaster, result => result.missing
+    ? `Backup saved to this computer. ${plural(result.missing, 'older version')} could not be read and ${result.missing === 1 ? 'is' : 'are'} not in it.`
+    : 'Backup saved to this computer. Keep a copy somewhere else too.');
+
+  const putBackDeleted = project => run(`put-back-${project.id}`, () => library.changeDeletedProject(project, 'put-back'),
+    `${project.title} is back in the library.`);
+  const eraseDeleted = async project => {
+    if (!window.confirm(`Erase “${project.title}” for good? It cannot be put back after this.`)) return null;
+    return run(`erase-${project.id}`, () => library.changeDeletedProject(project, 'erase'), `Erased ${project.title} for good.`);
   };
 
   const forgetFile = async item => {
@@ -314,7 +333,7 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
     if (!item.archived) entries.push({ id: 'share', label: 'Share a copy', disabled: busy === `share-${project.id}`, onSelect: () => void shareCopy(project) });
     if (canManageProjects && !item.archived) entries.push({ id: 'drafts', label: 'Review drafts', disabled: busy === `drafts-${project.id}`, onSelect: () => void reviewDrafts(project) });
     if (canManageProjects && item.archived) {
-      entries.push({ id: 'delete', label: 'Delete permanently', danger: true, onSelect: () => { setDeleteTarget(project); setDeleteConfirmation(''); } });
+      entries.push({ id: 'delete', label: 'Delete', danger: true, onSelect: () => { setDeleteTarget(project); setDeleteConfirmation(''); } });
     }
     return entries;
   };
@@ -327,6 +346,6 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
     deleteTarget, setDeleteTarget, deleteConfirmation, setDeleteConfirmation, confirmDelete,
     draftReview, setDraftReview, promoteDraft,
     shareLink, turnOffShare, recopyShare,
-    createOnline, claimBrowserProjects, importIndividual, restoreMaster,
+    createOnline, claimBrowserProjects, importIndividual, restoreMaster, downloadMaster, putBackDeleted, eraseDeleted,
   };
 }
