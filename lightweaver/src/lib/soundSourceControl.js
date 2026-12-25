@@ -118,7 +118,7 @@ export function createSoundSourceControl({
       beat = { kick: step.kick, bpm: step.bpm, hits: detector.hits };
       bass = bassWithKick(bands.bass, step.kick);
     }
-    applyLevels({ bass, mid: bands.mid, hi: bands.hi });
+    applyLevels({ bass, mid: bands.mid, hi: bands.hi, ...(Number.isInteger(bands.note) ? { note: bands.note } : {}) });
     tellBands(bass === bands.bass ? bands : { ...bands, bass });
   };
 

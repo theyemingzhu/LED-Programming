@@ -251,7 +251,7 @@ function normalizeEvidenceCapabilities(value) {
       ? { soundLevels: Number.isFinite(Number(value.soundLevels)) && Number(value.soundLevels) >= 1 ? 1 : 0 }
       : {}),
     ...(Object.hasOwn(value, 'soundReactions')
-      ? { soundReactions: Number.isFinite(Number(value.soundReactions)) && Number(value.soundReactions) >= 1 ? 1 : 0 }
+      ? { soundReactions: Number.isFinite(Number(value.soundReactions)) && Number(value.soundReactions) >= 1 ? Math.min(2, Math.floor(Number(value.soundReactions))) : 0 }
       : {}),
     ...(Object.hasOwn(value, 'lookPalette')
       ? { lookPalette: Number.isFinite(Number(value.lookPalette)) && Number(value.lookPalette) >= 1 ? 1 : 0 }

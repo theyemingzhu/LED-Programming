@@ -1,5 +1,11 @@
 # Sound reactions on the card
 
+> **Movement (2026-12-25).** The ready-made reactions no longer pump the whole
+> piece: sound travels across it. How that works, what each reaction does, the
+> flash rule and the twelfth byte (`soundReactions: 2`) are in
+> [sound-motion.md](sound-motion.md). This page is the plain, whole-zone kind,
+> which custom reactions and today's cards play.
+
 Capability `soundReactions: 1` (firmware 1.5.0, parked in the firmware queue until
 the bench run below is done). A zone's finished pixels can follow the room's
 sound. Contract shared with Studio: sound changes HOW MUCH (brightness, a colour

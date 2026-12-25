@@ -1,8 +1,8 @@
 /**
  * liveAudioBands.js — lets the Studio preview hear the room.
  *
- * Opens the computer's microphone, runs the same tuned analyser the Show
- * screen uses (showAudioFeatures.js: adaptive floor, auto gain) on every
+ * Opens the computer's microphone, runs an analyser that gives bass, voice and
+ * high notes each their own range (roomBands.js) on every
  * animation tick, and reports { bass, mid, hi, energy } (each 0-1) at most
  * ~30 times a second. Nothing is recorded or sent anywhere; the stream only
  * feeds an analyser that is never connected to the speakers, so there is no
@@ -13,7 +13,7 @@
  * message }; stop() releases the microphone tracks and closes the audio
  * context, and is safe to call at any time, any number of times.
  */
-import { createShowAudioFeatures } from './showAudioFeatures.js';
+import { createRoomBands } from './roomBands.js';
 
 export const LIVE_AUDIO_MAX_HZ = 30;
 // Two 60 Hz display frames are 33.3 ms apart give or take jitter; the small
@@ -39,6 +39,7 @@ export function bandsFromFeatures(features) {
     mid: level(features?.mid),
     hi: level(features?.high),
     energy: level(features?.energy),
+    ...(Number.isInteger(features?.note) ? { note: features.note } : {}),
   };
 }
 
@@ -61,7 +62,7 @@ export function createLiveAudioBands({
   onError = () => {},
   requestFrame = callback => globalThis.requestAnimationFrame(callback),
   cancelFrame = handle => globalThis.cancelAnimationFrame(handle),
-  createFeatures = createShowAudioFeatures,
+  createFeatures = createRoomBands,
   // Another sound in place of the microphone (a music or video file):
   // async context => ({ source, release }). The analyser hears `source`.
   openInput = null,

@@ -35,7 +35,8 @@ const build = (groupings, cardCapabilities) => buildCardRuntimePackageFromProjec
 
 test('a card that reports soundReactions gets the table and zone indexes', () => {
   const config = build(reacting(), { soundReactions: 1 });
-  assert.deepEqual(config.reactions, [reactBytes('pulse')]);
+  assert.deepEqual(config.reactions, [reactBytes('pulse').slice(0, 11)]);
+  assert.deepEqual(build(reacting(), { soundReactions: 2 }).reactions, [reactBytes('pulse')], 'a card that moves sound itself is told how');
   const left = config.zones.find(zone => zone.label === 'Left');
   const right = config.zones.find(zone => zone.label === 'Right');
   assert.equal(left.react, 1);

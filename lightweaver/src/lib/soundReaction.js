@@ -1,17 +1,23 @@
 // A sound reaction is a ready-made way a swatch answers the room's sound. It is
 // stored on the swatch as `react` (an id, or a custom object), travels to the
-// card as 11 bytes, and is a post-pass over a zone's finished pixels: sound
-// changes HOW MUCH, never HOW FAST. The arithmetic here is the contract the card
-// firmware repeats exactly (soundReaction.golden.json holds the shared numbers).
+// card as bytes, and is a post-pass over a zone's finished pixels: sound changes
+// HOW MUCH, never HOW FAST.
+//
+// A ready-made reaction moves across the piece (lib/soundMotion.js). A custom one
+// is the older kind, the whole zone at once: its arithmetic here is the contract
+// the card firmware repeats exactly (soundReaction.golden.json). Its 11 bytes are
+// also what a card that cannot play movement yet gets for a ready-made one.
+
+import { MOTION_STYLES } from './soundMotion.js';
 
 export const REACTIONS = Object.freeze([
   Object.freeze({ id: 'off', name: 'Off', description: 'No reaction.' }),
-  Object.freeze({ id: 'pulse', name: 'Pulse', description: 'Brightness follows the bass.' }),
-  Object.freeze({ id: 'kick', name: 'Kick', description: 'The light jumps on each beat, then falls away.' }),
-  Object.freeze({ id: 'swell', name: 'Swell', description: 'Brightness rises slowly with the room.' }),
-  Object.freeze({ id: 'bloom', name: 'Bloom', description: 'Voices and melody turn the colors.' }),
-  Object.freeze({ id: 'sparkle', name: 'Sparkle', description: 'High sounds glint toward white.' }),
-  Object.freeze({ id: 'full', name: 'Full', description: 'Bass glows, mids turn color, highs glint.' }),
+  Object.freeze({ id: 'pulse', name: 'Pulse', description: 'Bass pushes the light out from the middle.' }),
+  Object.freeze({ id: 'kick', name: 'Kick', description: 'Each beat throws a ring of light outward.' }),
+  Object.freeze({ id: 'swell', name: 'Swell', description: 'The room fills the piece from the bottom up.' }),
+  Object.freeze({ id: 'bloom', name: 'Bloom', description: 'Voices and melody climb the piece as color.' }),
+  Object.freeze({ id: 'sparkle', name: 'Sparkle', description: 'High sounds throw white sparks.' }),
+  Object.freeze({ id: 'full', name: 'Full', description: 'Bass rings, voices climb in color, highs spark.' }),
 ]);
 
 export const DEFAULT_REACTION = 'off';
@@ -21,6 +27,14 @@ export const isReactionId = id => typeof id === 'string' && IDS.has(id);
 export const SOUND_REACTIONS_UPDATE_MESSAGE = 'Update this card to react to sound.';
 export const CARD_MAX_REACTIONS = 8;
 export const cardPlaysReactions = capabilities => Number(capabilities?.soundReactions) >= 1;
+// A card that moves the sound across the piece itself. Others play the simpler
+// whole-zone form whenever Studio is not sending them the picture.
+export const cardPlaysMotion = capabilities => Number(capabilities?.soundReactions) >= 2;
+export const SOUND_MOTION_UPDATE_MESSAGE = 'Without Studio open, this card plays a simpler version until its next update.';
+// Does this card config name a reaction that moves? Those read where each light
+// sits, so the save brings the position table. Without it the sound still moves,
+// along the line of lights.
+export const configMovesWithSound = config => (config?.reactions || []).some(recipe => recipe?.length > 11 && recipe[11] > 0);
 // Only the sound-reaction part of a card's capabilities, or null. For a rebuild
 // (a restore) that must keep what the card can play without opening the other
 // gated outputs (zone sets, layer arrangements, native flow) it did not use before.
@@ -31,15 +45,18 @@ const BANDS = ['bass', 'mid', 'high'];
 const band = (to = 'none', amount = 0) => ({ to, amount });
 
 const RECIPES = {
-  pulse: { quiet: 55, slow: false, bass: band('glow', 100), mid: band(), high: band() },
+  pulse: { quiet: 25, slow: false, bass: band('glow', 100), mid: band(), high: band() },
   // The beat detector folds each hit into the bass (lib/beatDetector.js), so
   // Kick is a deep, quick bass glow: dim between beats, full on each one.
-  kick: { quiet: 30, slow: false, bass: band('glow', 100), mid: band(), high: band() },
-  swell: { quiet: 65, slow: true, bass: band('glow', 33), mid: band('glow', 33), high: band('glow', 33) },
-  bloom: { quiet: 100, slow: true, bass: band(), mid: band('colour', 100), high: band() },
-  sparkle: { quiet: 100, slow: false, bass: band(), mid: band(), high: band('white', 100) },
-  full: { quiet: 60, slow: false, bass: band('glow', 100), mid: band('colour', 67), high: band('white', 67) },
+  kick: { quiet: 15, slow: false, bass: band('glow', 100), mid: band(), high: band() },
+  swell: { quiet: 25, slow: true, bass: band('glow', 45), mid: band('glow', 45), high: band('glow', 45) },
+  bloom: { quiet: 45, slow: false, bass: band(), mid: band('colour', 100), high: band() },
+  sparkle: { quiet: 50, slow: false, bass: band(), mid: band(), high: band('white', 100) },
+  full: { quiet: 20, slow: false, bass: band('glow', 100), mid: band('colour', 100), high: band('white', 100) },
 };
+// A ready-made one may also glow with the part that turns or whitens it, which a
+// custom one (one link for each part of the sound) cannot say.
+const ALSO_GLOWS = { bloom: { mid: 100 }, sparkle: { high: 100 }, full: { mid: 40 } };
 
 const whole = (value, fallback, min, max) => {
   const number = Number(value);
@@ -74,23 +91,34 @@ export function reactRecipe(react) {
   return { quiet: recipe.quiet, slow: recipe.slow, bass: { ...recipe.bass }, mid: { ...recipe.mid }, high: { ...recipe.high } };
 }
 
-export const sameReact = (a, b) => JSON.stringify(reactRecipe(a)) === JSON.stringify(reactRecipe(b));
+export const sameReact = (a, b) => JSON.stringify(normalizeReact(a)) === JSON.stringify(normalizeReact(b));
 
 const toByte = pct => Math.round(pct * 255 / 100);
 
+export const REACT_BYTES = 11;
+export const isReactBytes = bytes => Array.isArray(bytes) && (bytes.length === REACT_BYTES || bytes.length === REACT_BYTES + 1);
+// The movement a reaction's bytes ask for (soundMotion.js), 0 for none.
+export const motionStyleOf = bytes => (isReactBytes(bytes) ? bytes[REACT_BYTES] || 0 : 0);
+
 // [quiet, slow, glowB, glowM, glowH, colourB, colourM, colourH, whiteB, whiteM, whiteH]
+// and, for a ready-made reaction, its movement style.
 export function reactBytes(react) {
   const recipe = reactRecipe(react);
   if (!recipe) return null;
   const slot = kind => BANDS.map(key => (recipe[key].to === kind ? toByte(recipe[key].amount) : 0));
-  return [toByte(recipe.quiet), recipe.slow ? 1 : 0, ...slot('glow'), ...slot('colour'), ...slot('white')];
+  const id = typeof normalizeReact(react) === 'string' ? normalizeReact(react) : null;
+  const glow = slot('glow');
+  for (const [key, amount] of Object.entries(ALSO_GLOWS[id] || {})) glow[BANDS.indexOf(key)] = toByte(amount);
+  return [toByte(recipe.quiet), recipe.slow ? 1 : 0, ...glow, ...slot('colour'), ...slot('white'), ...(id ? [MOTION_STYLES[id]] : [])];
 }
 
 const pctOf = byte => Math.round(byte * 100 / 255);
 
 // The custom object a byte recipe stands for (a band gets its largest slot).
 export function reactFromBytes(bytes) {
-  if (!Array.isArray(bytes) || bytes.length !== 11 || !bytes.every(Number.isInteger)) return null;
+  if (!isReactBytes(bytes) || !bytes.every(Number.isInteger)) return null;
+  const readyMade = Object.keys(MOTION_STYLES).find(id => MOTION_STYLES[id] === motionStyleOf(bytes));
+  if (readyMade) return readyMade;
   const pick = i => {
     const slots = [['glow', bytes[2 + i]], ['colour', bytes[5 + i]], ['white', bytes[8 + i]]];
     const [to, amount] = slots.reduce((best, slotEntry) => (slotEntry[1] > best[1] ? slotEntry : best));
@@ -133,7 +161,7 @@ export function createSoundState() {
 // The post-pass numbers for a zone: brightness scale byte, extra hue steps,
 // saturation multiplier. Null when there is nothing to apply.
 export function reactionEffect(bytes, sound) {
-  if (!Array.isArray(bytes) || bytes.length !== 11 || !sound || !(sound.presence > 0)) return null;
+  if (!isReactBytes(bytes) || !sound || !(sound.presence > 0)) return null;
   const levels = bytes[1] ? sound.slow : sound.quick;
   const sum = at => Math.min(1, [0, 1, 2].reduce((total, i) => total + (bytes[at + i] / 255) * levels[i], 0));
   const quiet = bytes[0] / 255;
@@ -189,8 +217,9 @@ export function testSoundLevels(kind, t) {
 
 // Replaces each zone's `react` byte array with a 1-based index into the returned
 // `reactions`. Zones whose recipe did not fit lose `react`. Works on any list of
-// zones (live zones and look zones share one table). Returns { zones, reactions }.
-export function indexReactions(zoneLists) {
+// zones (live zones and look zones share one table). `motion` keeps the movement
+// byte, for a card that plays it. Returns { lists, reactions }.
+export function indexReactions(zoneLists, { motion = false } = {}) {
   const reactions = [];
   const keyOf = bytes => bytes.join(',');
   const indexOf = bytes => {
@@ -203,7 +232,7 @@ export function indexReactions(zoneLists) {
   const lists = zoneLists.map(zones => (Array.isArray(zones) ? zones.map(zone => {
     if (!zone || !Object.hasOwn(zone, 'react')) return zone;
     const { react, ...rest } = zone;
-    const index = Array.isArray(react) && react.length === 11 ? indexOf(react) : 0;
+    const index = isReactBytes(react) ? indexOf(motion ? react : react.slice(0, REACT_BYTES)) : 0;
     return index ? { ...rest, react: index } : rest;
   }) : zones));
   return { lists, reactions };

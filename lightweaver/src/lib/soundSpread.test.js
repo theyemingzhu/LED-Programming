@@ -38,9 +38,9 @@ describe('spreadSoundAcrossLayers', () => {
     const ids = next.groupings[0].layers.map(item => item.look.swatchId);
     assert.equal(new Set(ids).size, 3);
     for (const id of ids) assert.equal(swatchOf(next, id).patternId, 'ocean');
-    // The recipe is the contract's: quiet 55, quick, one band glowing at 100.
+    // The recipe is the contract's: quiet 25, quick, one band glowing at 100.
     const mid = reactOf(next, 'b');
-    assert.equal(mid.quiet, 55); assert.equal(mid.slow, false); assert.deepEqual(mid.mid, { to: 'glow', amount: 100 });
+    assert.equal(mid.quiet, 25); assert.equal(mid.slow, false); assert.deepEqual(mid.mid, { to: 'glow', amount: 100 });
     assert.equal(mid.bass.to, 'none'); assert.equal(mid.high.to, 'none');
     assert.equal(swatchOf(next, 'ocean').react, undefined, 'the shared swatch is left alone');
   });
