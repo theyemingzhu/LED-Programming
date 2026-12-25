@@ -1348,6 +1348,7 @@ Contract: `docs/breathe.md`.
 - **Making the headset required.** Adrian has none, and most owners never will.
 
 **Open:** never run on a real headset, card or strip.
+
 ## 2026-12-25 - Sound moves across the piece instead of pumping it
 
 **Topic:** Adrian: "sound responsivity can be much, much higher." Measured first: the
