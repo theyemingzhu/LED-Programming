@@ -1,8 +1,8 @@
 // The boot choice of an ESP32 with two software slots, as bytes. The bootloader
 // and esp_ota_set_boot_partition() keep it at 0xe000: two entries in two
 // sectors, the higher sequence number wins, and the state says whether that
-// version is new, on trial, approved or sent back.
-import { crc32 } from 'node:zlib';
+// version is new, on trial, approved or sent back. Runs in Node and in a browser
+// (the card test page, card-test-page/).
 
 export const OTADATA_OFFSET = 0xe000;
 export const OTADATA_BYTES = 0x2000;
@@ -11,17 +11,24 @@ export const SLOT_OFFSETS = [0x10000, 0x650000];
 export const SLOT_BYTES = 0x640000;
 export const STATES = { 0: 'new', 1: 'on-trial', 2: 'approved', 3: 'sent-back', 4: 'stopped', 0xffffffff: 'undefined' };
 
+// The bootloader's check value: CRC-32 of the four sequence bytes, started at
+// 0xffffffff the way esp_rom_crc32_le() does it.
 const sequenceCrc = sequence => {
-  const bytes = Buffer.alloc(4);
-  bytes.writeUInt32LE(sequence);
-  return crc32(bytes, 0xffffffff) >>> 0;
+  let crc = 0;
+  for (let at = 0; at < 4; at += 1) {
+    crc ^= (sequence >>> (8 * at)) & 0xff;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return ~crc >>> 0;
 };
+const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 export function readEntry(otadata, index) {
   const at = index * SECTOR;
-  const sequence = otadata.readUInt32LE(at);
-  const state = otadata.readUInt32LE(at + 24);
-  const valid = sequence !== 0xffffffff && sequence !== 0 && otadata.readUInt32LE(at + 28) === sequenceCrc(sequence);
+  const data = view(otadata);
+  const sequence = data.getUint32(at, true);
+  const state = data.getUint32(at + 24, true);
+  const valid = sequence !== 0xffffffff && sequence !== 0 && data.getUint32(at + 28, true) === sequenceCrc(sequence);
   return { sequence, state: STATES[state] ?? `unknown ${state}`, valid, slot: valid ? (sequence - 1) % 2 : null };
 }
 
@@ -42,11 +49,11 @@ export function chooseOtherSlot(otadata) {
   let sequence = Math.max(...[0, 1].map(index => readEntry(otadata, index)).filter(e => e.valid).map(e => e.sequence)) + 1;
   while ((sequence - 1) % 2 !== slot) sequence += 1;
   const entry = 1 - now.entry;
-  const next = Buffer.from(otadata);
+  const next = Uint8Array.from(otadata);
   next.fill(0xff, entry * SECTOR, (entry + 1) * SECTOR);
-  next.writeUInt32LE(sequence, entry * SECTOR);
-  next.writeUInt32LE(0, entry * SECTOR + 24);
-  next.writeUInt32LE(sequenceCrc(sequence), entry * SECTOR + 28);
+  view(next).setUint32(entry * SECTOR, sequence, true);
+  view(next).setUint32(entry * SECTOR + 24, 0, true);
+  view(next).setUint32(entry * SECTOR + 28, sequenceCrc(sequence), true);
   return { otadata: next, slot, entry };
 }
 

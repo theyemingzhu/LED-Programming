@@ -46,6 +46,22 @@ first case lacks the fix and has to stay broken, which shows the test can fail.
 The card is put back as it was. Its list of the last three crashes is not: those
 are now the ones made here.
 
+### Without the Mac: a page in Chrome
+
+`scripts/test-station/card-test-page/` makes the same test as one file that opens
+in Chrome or Edge on any computer, with the test versions inside:
+
+```
+node scripts/test-station/card-test-page/build.mjs --parts <folder> --out <file.html> --build <revision>
+```
+
+The folder holds the `firmware.bin` of each `bad-start-*` environment and of the
+normal one, named `before`, `crash`, `hang`, `check`, `later` and `good`. The page
+works only on the spare test card and checks its number each time it connects. It
+saves a copy to Downloads before it writes, puts everything back at the end, and
+can put that copy back by itself later. The person pastes the result to Claude.
+The files name folders of the computer that built them, so do not publish the page.
+
 **Not proven yet.** Results go here.
 
 ## The switch for installing without a person

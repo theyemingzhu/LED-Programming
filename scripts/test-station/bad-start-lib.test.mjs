@@ -26,7 +26,7 @@ test('choosing the other slot keeps the old choice and marks the new one new', (
 
 test('a version that was stopped or sent back is passed over', () => {
   for (const state of [3, 4]) {
-    const next = chooseOtherSlot(factory()).otadata;
+    const next = Buffer.from(chooseOtherSlot(factory()).otadata);
     next.writeUInt32LE(state, 0x1000 + 24);
     assert.equal(activeChoice(next).slot, 0);
   }
