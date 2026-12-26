@@ -31,7 +31,8 @@ export function useFollowArtwork({ state, strips, groupings, liveFrameRef = null
   const allowed = card.connected && Boolean(compiledWiring?.ok);
   const live = useLiveFrameStream({
     running: liveWanted && inFront && allowed && !wiringHeld,
-    host: card.host || '', cardId, projectId,
+    // Naming a card lets the lights get ready for it, so only one that answers is named.
+    host: card.connected ? card.host || '' : '', cardId, projectId,
     getFrame: () => now.current.fit(layoutPhysicalFrame(liveFrameRef?.current, now.current.strips, now.current.compiledWiring)),
   });
   useEffect(() => { if (!inFront || !allowed || (streamOwner && streamOwner !== 'arrange')) setLiveWanted(false); }, [inFront, allowed, streamOwner]);
@@ -49,7 +50,7 @@ export function useFollowArtwork({ state, strips, groupings, liveFrameRef = null
   // A card that says it holds another project is another piece, and is left alone.
   const stopped = useFollowStopped(groupings, why => { if (why === 'stop') setLiveWanted(false); });
   // Coming back from Wiring takes the lights straight from its marker, with no gap.
-  const auto = !stopped && inFront && allowed && !wiringGuard.otherPiece && !liveWanted && !problem && (!streamOwner || streamOwner === 'wiring') && live?.state !== 'stopping';
+  const auto = !stopped && inFront && allowed && !wiringGuard.otherPiece && !wiringGuard.emptyCard && !liveWanted && !problem && (!streamOwner || streamOwner === 'wiring') && live?.state !== 'stopping';
   useEffect(() => {
     if (!auto) return;
     claimLiveStream('arrange');

@@ -97,13 +97,6 @@ export function seenWhere(source) {
   return seen;
 }
 
-// The last six characters of the id, in capitals, longer if two would look alike.
-export function shortCardId(id, ids = []) {
-  let length = 6;
-  while (length < id.length && ids.some(other => other !== id && other.endsWith(id.slice(-length)))) length += 1;
-  return id.slice(-length).toUpperCase();
-}
-
 // Cards the search found that no artwork holds, in a steady order (by id, since
 // the order they answered in means nothing), and how many are pieces already.
 export function newFoundCards(found, artworks) {

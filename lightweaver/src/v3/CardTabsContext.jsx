@@ -16,6 +16,7 @@ import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
 import { mergeAccountCards, readCardPickerRecords } from '../lib/cardPicker.js';
 import { numberCards } from '../lib/cardNumbers.js';
+import { giveCardWords } from '../lib/cardWords.js';
 import { deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
 import { findPiece } from '../lib/placeSession.js';
@@ -114,7 +115,9 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     const ids = records.map(record => record.id);
     // The account's own order first, so two browsers of one person agree.
     const met = [...accountCards].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).map(row => row.cardId);
-    const numbers = numberCards([...met, ...ids, liveId].filter(Boolean), { taken: [...records.map(record => record.label || record.cardName), ...accountCards.map(row => row.name)] });
+    const all = [...met, ...ids, liveId].filter(Boolean);
+    const numbers = numberCards(all);
+    giveCardWords(all, { taken: [...records.map(record => record.label || record.cardName), ...accountCards.map(row => row.name)] });
     return deriveCardTabs({
       records, answers, numbers, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),

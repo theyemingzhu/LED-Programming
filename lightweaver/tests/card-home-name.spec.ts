@@ -1,6 +1,6 @@
 // Card Home names the CARD, not the project. Every project starts as
 // "Untitled Project", so a title taken from the project made cards
-// indistinguishable. An unnamed card is "Card 1b44" with a quiet
+// indistinguishable. An unnamed card is "Steel" with a quiet
 // "Playing: <project>" beside it; the Name row renames it in place with the
 // same guarded write the card picker uses (POST /api/card-name).
 import { test, expect, type Page } from '@playwright/test';
@@ -27,13 +27,13 @@ async function openHome(page: Page, overrides: Record<string, unknown>) {
   return card;
 }
 
-test('an unnamed card is titled by its number, like its tab, and renamed in the Name row', async ({ page }) => {
+test('an unnamed card is titled by its word and renamed in the Name row', async ({ page }) => {
   const card = await openHome(page, { cardNameSupported: true, cardName: '' });
-  const shortName = 'Card 1';
+  const shortName = 'Steel';
   const heading = page.getByTestId('card-workspace-heading');
   await expect(heading).toHaveText(shortName);
   await expect(heading).not.toHaveText(/Untitled/i);
-  await expect(page.getByTestId('fact-card-name')).toContainText('Not named yet');
+  await expect(page.getByTestId('fact-card-name-value')).toHaveText(shortName);
 
   await page.getByTestId('fact-card-name-edit').click();
   const input = page.getByTestId('fact-card-name-input');
