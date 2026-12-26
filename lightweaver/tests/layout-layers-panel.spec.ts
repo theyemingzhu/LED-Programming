@@ -174,8 +174,8 @@ test('Wiring marks the picked strip with white chips, a blue first pixel and a r
   expect(count).toBeGreaterThan(2);
   await expect(chips.nth(Math.floor(count / 2))).toHaveAttribute('data-marker', 'white');
 
-  // No card is connected: Live waits out of sight until there is a card to play on.
-  await expect(page.getByTestId('wire-live')).toHaveCount(0);
+  // No card is connected: the top bar says so in words.
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'away');
 });
 
 test('a Timeline Moment names its arrangement, and that arrangement tab counts it', async ({ page }) => {
@@ -531,12 +531,13 @@ test('Alt with the arrow keys moves a focused Wiring row one step along the wire
   await expect(rows.nth(1)).toBeFocused();
 });
 
-test('Arrange shows no Live key until a card is connected', async ({ page }) => {
+test('Arrange says the piece is not connected, and has no Live button', async ({ page }) => {
   await openArrange(page);
-  await expect(page.getByTestId('arrange-live')).toHaveCount(0);
+  await expect(page.getByTestId('piece-status')).toContainText('Piece not connected');
+  await expect(page.getByRole('button', { name: 'Live', exact: true })).toHaveCount(0);
 });
 
-test('the Arrange footer is a total and four icon buttons, and Live sits in the top bar beside Save to card', async ({ page }) => {
+test('the Arrange footer is a total and four icon buttons', async ({ page }) => {
   await arrangeFourLayers(page);
   // The Comps foot shares the class, so pick the one that holds the totals.
   const foot = page.locator('[data-testid="layers-panel"] .lyr-foot').filter({ has: page.getByTestId('layer-totals') });
@@ -555,8 +556,7 @@ test('the Arrange footer is a total and four icon buttons, and Live sits in the 
   await expect(page.getByTestId('layer-menu-new-layer')).toBeVisible();
   await expect(page.getByTestId('layer-menu-new-sublayer')).toBeVisible();
   await page.keyboard.press('Escape');
-  // Live's slot is in the top bar beside Save to card; the key itself waits for a card.
-  const cardGroup = page.locator('header.topbar .top-card').filter({ has: page.getByTestId('layout-check-and-install') });
+});
   await expect(cardGroup.locator('[data-live-slot]')).toHaveCount(1);
   await expect(cardGroup.getByTestId('arrange-live')).toHaveCount(0);
 });

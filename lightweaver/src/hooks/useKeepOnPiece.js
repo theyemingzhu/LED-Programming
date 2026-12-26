@@ -1,0 +1,38 @@
+import { useEffect, useRef, useState } from 'react';
+import { KEEP_QUIET_MS, KEEP_TRIES, keepIsDue, readKeepOwed, writeKeepOwed } from '../lib/keepOnPiece.js';
+
+const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET_MS;
+
+// Stores the open design on the piece it belongs to once the owner has been
+// still for two minutes (lib/keepOnPiece.js). `editKey` changes with every edit
+// and `loadKey` with every project load, so a load is never taken for an edit.
+// `pending` is true only while the piece holds an older version of this design.
+export function useKeepOnPiece({ active = true, projectId = '', editKey, loadKey, pending, held = false, saving = false, save }) {
+  const [owed, setOwed] = useState(readKeepOwed);
+  const [tries, setTries] = useState(0);
+  const seen = useRef({ projectId, loadKey, editKey });
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { projectId, loadKey, editKey };
+    if (before.projectId !== projectId || before.loadKey !== loadKey) { setTries(0); return; }
+    if (before.editKey === editKey || !active) return;
+    setTries(0);
+    setOwed(projectId);
+    writeKeepOwed(projectId);
+  }, [active, projectId, loadKey, editKey]);
+  const due = active && keepIsDue({ pending, owed, projectId, held, saving, tries });
+  useEffect(() => {
+    if (!due) return undefined;
+    const timer = setTimeout(() => { setTries(count => count + 1); saveRef.current?.(); }, quietMs());
+    return () => clearTimeout(timer);
+  }, [due, editKey, tries]);
+  // Stored: nothing is owed until the next edit.
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (wasPending.current && !pending && owed === projectId) { setOwed(''); setTries(0); writeKeepOwed(''); }
+    wasPending.current = pending;
+  }, [pending, owed, projectId]);
+  return { failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
+}

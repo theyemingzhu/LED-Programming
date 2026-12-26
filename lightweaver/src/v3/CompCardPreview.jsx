@@ -3,11 +3,14 @@ import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOw
 import { compFrameReader } from '../lib/layoutLiveFrame.js';
 import { wiringGuardFor } from '../lib/cardWiringMatch.js';
 import { liveStreamProblem, lightsStateOf } from '../lib/lightsStateLine.js';
-import { onLightsLetGo } from '../lib/lightsHold.js';
+import { followOf, usePublishFollow } from '../lib/followState.js';
+import { useFollowRetry } from '../components/layout/hooks/useFollowRetry.js';
+import { useFollowStopped } from '../components/layout/hooks/useFollowStopped.js';
 
 // A composition can span many zones. Stream the same frames as the artwork
 // instead of saving it or issuing a separate command for every layer.
-export function CompCardPreview({ frame, segments, compiled, cardLink, projectId, busy, permitted, blackout, holding }) {
+// It draws nothing: the top bar says what the piece is doing (PieceStatus.jsx).
+export function CompCardPreview({ frame, design, segments, compiled, cardLink, projectId, busy, permitted, blackout, holding }) {
   const [wanted, setWanted] = useState(false);
   const [problem, setProblem] = useState('');
   const owner = useLiveStreamOwner();
@@ -25,15 +28,12 @@ export function CompCardPreview({ frame, segments, compiled, cardLink, projectId
     getFrame: () => frame.current?.segments === segments ? reader?.(frame.current.pixels) : null,
   });
   const failure = liveStreamProblem(live);
-  useEffect(() => onLightsLetGo(() => setWanted(false)), []);
+  const stopped = useFollowStopped(design, () => setWanted(false));
   useEffect(() => {
     if (!wanted) return;
     if (failure) setProblem(failure);
-    if (reason || busy || owner !== 'patterns' || failure || live?.otherWindow) {
-      if (live?.otherWindow) setProblem('Another window has the lights.');
-      setWanted(false);
-    }
-  }, [wanted, owner, reason, busy, failure, live?.otherWindow]);
+    if (reason || busy || owner !== 'patterns' || failure) setWanted(false);
+  }, [wanted, owner, reason, busy, failure]);
   useEffect(() => {
     holding.current = running || live?.state === 'stopping';
     if (!wanted) releaseLiveStream('patterns');
@@ -43,27 +43,15 @@ export function CompCardPreview({ frame, segments, compiled, cardLink, projectId
     releaseLiveStream('patterns');
   }, [holding]);
 
-  const toggle = () => {
-    setProblem('');
-    if (!wanted) claimLiveStream('patterns');
-    setWanted(!wanted);
-  };
-  const following = running && live?.state === 'live' && live.delivered;
-  const waiting = live?.state === 'stopping';
-  const status = lightsStateOf({ wanted, live });
-  const message = problem || (status?.tone === 'reconnecting' ? status.text : '');
-  return (
-    <div className="pm-live-preview">
-      <button type="button" className="btn" data-testid="comp-preview-card" aria-pressed={running}
-        data-delivered={following ? 'true' : 'false'} aria-label={wanted ? 'Stop preview' : undefined}
-        disabled={!wanted && (Boolean(reason) || waiting || busy)}
-        title={reason || (wanted ? 'Stop the preview and resume the saved look' : 'Show this composition on the lights without saving it')}
-        onClick={toggle}>
-        <span aria-hidden="true" />
-        {wanted ? (following || status?.tone === 'reconnecting' ? 'Stop preview' : 'Starting…')
-          : waiting ? 'Stopping…' : problem ? 'Retry preview' : 'Preview on card'}
-      </button>
-      {message && <span role="status">{message}</span>}
-    </div>
-  );
+  // The piece follows this page by itself: no button (Adrian, 2026-12-26).
+  const auto = !wanted && !reason && !busy && !problem && !owner && !stopped && live?.state !== 'stopping';
+  useEffect(() => {
+    if (!auto) return;
+    claimLiveStream('patterns');
+    setWanted(true);
+  }, [auto]);
+  const lights = lightsStateOf({ wanted, live });
+  useFollowRetry(problem, () => setProblem(''), lights?.tone === 'live');
+  usePublishFollow('patterns', !reason, live?.otherWindow ? 'window' : followOf(lights, problem), problem);
+  return null;
 }

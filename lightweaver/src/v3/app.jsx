@@ -30,6 +30,9 @@ import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { readStudioAccessVisit } from '../lib/studioAccessLink.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
+import { useWiringNeedsTest } from '../lib/followState.js';
+import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
+import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
@@ -545,7 +548,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false, loadingLayout = false }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false, loadingLayout = false, quietOnline = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -652,7 +655,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         <ProjectSwitcher onOpenItem={onOpenSwitcherItem} onOpenHome={onOpenHome} onOpenFile={onOpenFile} />
       </>}{onlineStatus && (
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
-          data-state={onlineStatus.status}>{onlineStatus.label}</span>
+          data-state={onlineStatus.status}>{quietOnline ? <span className="sr-only">{onlineStatus.label}</span> : onlineStatus.label}</span>
       )}</nav>
       {/* The Layout screen puts its preview controls here (a portal). */}
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
@@ -2230,7 +2233,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     openCardSection('overview');
     openInstallerConnection();
   };
-  const saveLedCountToCard = useCallback(async () => {
+  const saveLedCountToCard = useCallback(async ({ byItself = false } = {}) => {
     if (cardSaveRef.current) return;
     const host = cardLink.host || cardStatus.host;
     if (!host) return;
@@ -2267,7 +2270,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         });
         if (result.reason === 'requires-light-test' || result.reason === 'staged-candidate') {
           flushProjectAutosave();
-          openCardFlow('install-project', { startProjectInstall: true });
+          // A store nobody pressed never takes the owner to another page.
+          if (!byItself) openCardFlow('install-project', { startProjectInstall: true });
           return;
         }
         if (!result.applied) return;
@@ -2324,7 +2328,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     projectLifecycle.generation,
     serializeProject,
   ]);
-  const saveProjectToCard = useCallback(async () => {
+  const saveProjectToCard = useCallback(async ({ byItself = false } = {}) => {
     if (cardSaveRef.current) return;
     const playbackSceneId = serializeProject()?.expressionScenes?.playbackSceneId;
     if (playbackSceneId) {
@@ -2391,7 +2395,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
               symSettings: snapshot.pattern?.symSettings,
               sectionTargets,
             },
-            confirmPairing: () => window.confirm('Touch a physical control on the Lightweaver card, then choose Continue to save recorded media to this exact card.'),
+            confirmPairing: () => !byItself && window.confirm('Touch a physical control on the Lightweaver card, then choose Continue to save recorded media to this exact card.'),
           } : null,
         });
         const exactPrepared = { ...prepared, cardId: before.cardId };
@@ -2418,7 +2422,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       publishNotice(outcome.notice);
       if (outcome.needsLightTest) {
         flushProjectAutosave();
-        openCardFlow('install-project', { startProjectInstall: true });
+        if (!byItself) openCardFlow('install-project', { startProjectInstall: true });
       }
     } finally {
       cardSaveRef.current = false;
@@ -2516,6 +2520,22 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const saveInTopBar = view === 'layout' || view === 'pattern';
   const chipSurface = saveSurface && saveInTopBar
     ? (cardLifecycle.installedControlsReady ? 'card-control' : 'connection-center') : footerSurface;
+  // Two quiet minutes after the last edit Studio stores the design on the piece
+  // by itself (hooks/useKeepOnPiece.js). Patterns does its own: a look being
+  // tried there is not in the project yet.
+  const wiringNeedsTest = useWiringNeedsTest();
+  const wireTestOn = useWireTestOn();
+  const keeping = useKeepOnPiece({
+    active: view !== 'pattern' && !customerHome,
+    projectId: currentProjectId,
+    editKey: projectLifecycle.editedRevision,
+    loadKey: projectLifecycle.generation,
+    pending: Boolean(saveSurface) && isCardTransportConnected(cardLink),
+    held: view === 'card' || wiringNeedsTest || wireTestOn || installActive || hardwareOperationActive || commissioningActive
+      || new URLSearchParams(routeHash.slice(1)).get('stage') === 'open',
+    saving: cardSavePending,
+    save: () => { void (saveSurface === 'length-save' && !serializeProject()?.expressionScenes?.playbackSceneId ? saveLedCountToCard({ byItself: true }) : saveProjectToCard({ byItself: true })); },
+  });
   const openCardControl = useCallback((pressed = chipSurface) => {
     const surface = typeof pressed === 'string' ? pressed : chipSurface;
     const route = new URLSearchParams(window.location.hash.slice(1));
@@ -3709,6 +3729,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // An edit to the project the card already holds saves where the owner is.
     onSaveInPlace: saveSurface ? () => openCardControl(saveSurface) : null,
     cardSavePending,
+    keepFailed: keeping.failed,
   };
   let persistentNotice = null;
   if (cloudLibrary.session.error?.code === 'account_changed') {
@@ -3903,6 +3924,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     <div className="app" data-no-rail={!customerHome && !inviteGate && !isPhone ? '' : undefined} data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
         loadingLayout={loadingLayout}
+        // With the piece connected the top right says what matters. "Saved online"
+        // beside it read as "saved on the piece" (Adrian, 2026-12-26).
+        quietOnline={saveInTopBar && isCardTransportConnected(cardLink) && cloudLibrary.syncState?.status === 'saved'}
         roomSwitch={!customerHome && !inviteGate && !isPhone ? <RoomSwitch view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} /> : null}
         projectName={projectName || 'Untitled'}
         projectNameInputRef={projectNameInputRef}

@@ -782,13 +782,6 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 }
 
 /* The Live switch: a toolbar key beside Light and LEDs, filled in by whichever panel is showing. */
-.la-live-slot { display: inline-flex; align-items: center; }
-.la-live-slot:empty { display: none; }
-.la-live-btn { position: relative; }
-.la-live-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.700; stroke-linecap: round; stroke-linejoin: round; }
-.la-live-dot { width: 6px; height: 6px; margin-left: 4px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px color-mix(in oklab, var(--ok) 60%, transparent); }
-.la-live-btn.is-problem { color: var(--warn); }
-.la-live-btn.is-problem .la-live-dot { background: currentColor; box-shadow: none; }
 
 /* Selection: the artwork lines picked on the canvas, above the rest of the panel. */
 /* Only the Selection panel stacks its contents. Selected strip rows also use .sel. */
@@ -1004,7 +997,6 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .lyr-lights-state.is-reconnecting, .lyr-lights-state.is-refused { color: var(--warn); }
 .lyr-lights-state.is-window { display: flex; align-items: baseline; gap: var(--space-2); color: var(--warn); }
 .lyr-lights-take-back { flex: none; margin: 0; padding: 0 var(--space-1); border: 0; background: none; color: var(--accent, currentColor); font: inherit; text-decoration: underline; cursor: pointer; }
-.la-live-btn.is-blocked { opacity: 0.55; cursor: default; }
 
 /* The lock column always shows its padlock, faint until it is locked, so it can be found. */
 .lyr-row .lyr-lock svg { opacity: 0.28; }

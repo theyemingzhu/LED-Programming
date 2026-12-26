@@ -1,0 +1,12 @@
+/* What the piece is doing, in the top bar (PieceStatus.jsx). Words, not a control: no box until it is pointed at. */
+.lw-piece { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.lw-piece-words { display: inline-flex; align-items: center; gap: var(--space-2); block-size: var(--control-h-sm); padding: 0 var(--space-2); border: var(--hair) solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-hi); font: inherit; font-size: var(--text-small); white-space: nowrap; }
+.lw-piece-words:hover:not(:disabled) { background: var(--control-hover); }
+.lw-piece-words:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.lw-piece-words i { inline-size: 8px; aspect-ratio: 1; flex: none; border-radius: 50%; background: var(--text-lo); }
+.lw-piece-words.is-ok i { background: var(--ok); }
+.lw-piece-words.is-wait i { background: var(--warn); }
+.lw-piece-words b { font-weight: 600; }
+.lw-piece-words em { color: var(--text-lo); font-style: normal; font-size: var(--text-caption); }
+@media (max-width: 1240px) { .lw-piece-words em { display: none; } }
+@media (pointer: coarse) { .lw-piece-words { block-size: calc(var(--control-h) - var(--space-1)); } }

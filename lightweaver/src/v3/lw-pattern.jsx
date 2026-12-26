@@ -191,6 +191,9 @@ import { matchesFilters, matchesSearch, swatchFacets } from '../lib/swatchFilter
 import { STUDIO_ROUTE_EVENT } from '../lib/studioRoute.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
 import { SaveToCardButton } from '../components/topbar/SaveToCardButton.jsx';
+import { PieceStatus } from '../components/topbar/PieceStatus.jsx';
+import { useWiringNeedsTest } from '../lib/followState.js';
+import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
 
 // Opening a saved look writes its section looks onto the patch board. A side is
 // not a patch, so its look is written through the symmetry, the way the look
@@ -2800,7 +2803,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setLookKeepOutcome({ kind: 'err', text: `Studio could not read the card's looks (${error?.message || 'no answer'}). Nothing was changed.` });
       }
     };
-    const savePreviewToCard = async () => {
+    const savePreviewToCard = async ({ byItself = false } = {}) => {
       if (installPreparing) return;
       if (staleCardConflict) setStaleCardConflict(false);
       if (lookLoss) setLookLoss(null);
@@ -2812,10 +2815,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
       try {
         if (compHoldingLights.current) await suspendLights('save');
-        await savePreviewToCardRun();
+        await savePreviewToCardRun(byItself === true);
       } finally { noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false; }
     };
-    const savePreviewToCardRun = async () => {
+    const savePreviewToCardRun = async (byItself = false) => {
       if (editingProjectOnly) {
         setStatusKind('info');
         setStatus('This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.');
@@ -2900,6 +2903,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           { ...cardStatus, outputs: wiringStatus.outputs }, packageForCard,
         );
         if (wiringStatus.hasCandidate || wiringNeedsTest) {
+          // A store nobody pressed never takes the owner to another page.
+          if (byItself) return;
           // The Card status installer owns staging, activation, the timed real-
           // light test, and confirmation. Patterns has no authority to confirm
           // a changed physical section layout or re-post an existing candidate.
@@ -2952,6 +2957,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           response = { ok: true, rebooting: true, replyLost: true };
         }
         if (response?.state === 'staged') {
+          if (byItself) return;
           setStatusKind('info');
           setStatus('The card kept this change for its light test. Opening it now.');
           window.location.hash = '#screen=card&section=setup&task=install-project&next=patterns&resume=candidate';
@@ -2981,6 +2987,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           // Some card builds acknowledge /api/config before the candidate is
           // exposed in that reply. The Card status flow can resume the exact
           // candidate; never re-post this installation from Patterns.
+          if (byItself) return;
           window.location.hash = '#screen=card&section=setup&task=install-project&next=patterns&resume=candidate';
           return;
         }
@@ -3816,6 +3823,25 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // instead — the un-demoted playback fact (exact card pairing + reachable,
     // src/lib/cardAccess.js) — so it enables on drift the same way Card
     // Home's does. Outside a blackout the install-level gate is unchanged.
+    // Two quiet minutes after the last change here Studio stores the design on
+    // the piece by itself, as it does from Layout (hooks/useKeepOnPiece.js).
+    const pieceHasLook = !hasChangedAssignments && lifecycleLabel(projectLifecycle) === 'Installed on card';
+    const pieceIsOurs = installGate.allowed && !editingProjectOnly && !handoffInvalid && !cardBlackedOut && !staleCardConflict && !lookLoss
+      && Boolean(projectLifecycle.installation?.cardId) && projectLifecycle.installation.cardId === liveCardId
+      && !cardChangedSinceSeen(projectLifecycle.installation, cardLink?.readiness);
+    const storing = cardSave.status === 'pending' || installPreparing;
+    const wiringUntested = useWiringNeedsTest();
+    const keeping = useKeepOnPiece({
+      active, projectId,
+      editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
+      loadKey: `${projectLifecycle.generation}|${scratchScope}`,
+      pending: connected && pieceIsOurs && !pieceHasLook,
+      held: wiringUntested || previewAction.status === 'pending', saving: storing,
+      save: () => { void savePreviewToCard({ byItself: true }); },
+    });
+    const keepsItself = pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed);
+    // A single look is played by the card itself, so "follows" means it plays this one.
+    const lookOnCardNow = !cardBlackedOut && (previewAction.status === 'confirmed' || cardPlayingId === look.patternId);
     const recoverLightsCardAccess = cardBlackedOut ? patternCardAccess : authorizedPatternCardAccess;
     // Whether Studio has a specific card in mind at all — the same
     // expectedCard-or-persisted-identity read used elsewhere in this file
@@ -4148,6 +4174,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               </RoomSlot>
               {/* Save to card sits in the top bar, in the place Layout has it. */}
               <RoomSlot name="save" active={active}>
+                <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook} needsSave={!keepsItself}
+                  saving={storing} following={comp || !lookOnCardNow ? null : 'follows'} onKeepNow={() => savePreviewToCard()}>
                 <SaveToCardButton
                   connected={connected}
                   onCard={!hasUnsavedLookChanges && lifecycleLabel(projectLifecycle) === 'Installed on card'}
@@ -4156,11 +4184,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   title={editingProjectOnly
                     ? 'This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.'
                     : 'Install the current look on the card'}
-                  onClick={savePreviewToCard}
+                  onClick={() => savePreviewToCard()}
                   disabled={handoffInvalid || editingProjectOnly || !installGate.allowed || installPreparing}
                   aria-busy={installPreparing || cardSave.status === 'pending' ? 'true' : undefined}
                   data-testid="pattern-install-on-card"
                 >{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : currentSave ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : null}</SaveToCardButton>
+                </PieceStatus>
               </RoomSlot>
               <RoomSlot name="primary" active={active}>
               <div className="pm-actions">
@@ -4378,7 +4407,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       {active && comp && !previewNeedsLab && connected && cardLink && (
                         <CompCardPreview
                           key={JSON.stringify([projectId, cardLink.card?.id, cardLink.readiness?.bootId])}
-                          frame={compFrame} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
+                          frame={compFrame} design={comp} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
                           compiled={compiledWiring} cardLink={cardLink} projectId={projectId}
                           permitted={authorizedPatternCardAccess === 'ready'} blackout={cardBlackedOut}
                           busy={installPreparing || cardSave.conflictsDisabled}

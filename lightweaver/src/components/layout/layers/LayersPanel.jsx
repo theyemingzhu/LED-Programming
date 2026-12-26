@@ -63,7 +63,10 @@ import { SymmetryOptions } from './SymmetryOptions.jsx';
 import { DockBarTools, DockFold, DockFoldReport, DockPanel, DockTitle, PanelDock } from './dock/PanelDock.jsx';
 import { SideCollapseButton } from './dock/SideRail.jsx';
 import { WindowMenu } from './dock/WindowMenu.jsx';
-import { LiveSwitch, LightsStateLine, lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useLightsRefusal, useTimedMessage } from './WiringPanel.jsx';
+import { followOf, usePublishFollow } from '../../../lib/followState.js';
+import { useFollowStopped } from '../hooks/useFollowStopped.js';
+import { useFollowRetry } from '../hooks/useFollowRetry.js';
+import { lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useTimedMessage } from './WiringPanel.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { hasArtworkPaths, isCardPlaceholderStrip } from '../../../lib/cardPlaceholderStrip.js';
 import { layoutPhysicalFrame } from '../../../lib/layoutLiveFrame.js';
@@ -147,7 +150,7 @@ export function nextCompNumber(groupings) {
   return String(n);
 }
 
-export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, drawerSlot = null, build = null }) {
+export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, drawerSlot = null, build = null }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry, patchBoard, setPatchBoard, pushLayoutHistory } = useProject();
   const {
     strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
@@ -158,13 +161,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
   const art = useMemo(() => [...strips, ...shownTwins(allStrips, hidden)], [strips, allStrips, hidden]); // pictures of the piece
   const [groupings, writeGroupings] = useGroupings(projectId, strips);
-  // Live is on by default (Adrian, 2026-12-19): with a card connected, opening
-  // Arrange is enough for the lights to follow. Turning Live off is remembered.
-  const [liveArmed, setLiveArmed] = useState(true);
-  const update = useCallback((change, options) => {
-    if (options?.history !== false) setLiveArmed(true);
-    writeGroupings(change, options);
-  }, [writeGroupings]);
+  const update = writeGroupings;
   const grouping = activeGrouping(groupings);
   // Looks are stored as swatch ids. Everything that reads a look reads this copy, where each one is resolved.
   const resolved = useMemo(() => resolveGrouping(groupings, grouping), [groupings, grouping]);
@@ -290,12 +287,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (!problem || !liveWanted) return;
     setLiveProblem(problem);
     setLiveWanted(false);
-    showLedError(`The lights are not following: ${problem}.`);
-  }, [live, liveWanted, showLedError]);
-  const liveReason = !card.connected
-    ? 'Connect the card to see this on the strips.'
-    : !compiledWiring?.ok ? 'The wiring is not complete yet, so the lights cannot follow it.' : '';
-  const [refusal, setRefusal] = useLightsRefusal(liveReason);
+  }, [live, liveWanted]);
   const switchLive = on => {
     setLiveProblem('');
     if (on) {
@@ -305,23 +297,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     }
     setLiveWanted(on);
   };
-  // In Arrange with a card connected the strip plays what the artwork shows by
-  // itself from the owner's first edit, as choosing a pattern in Layout always did. The owner can turn it
-  // off, and that choice is remembered in this browser.
-  const [liveOff, setLiveOffState] = useState(() => {
-    try { return window.localStorage.getItem('lw_layout_arrange_live') === '0'; } catch { return false; }
-  });
-  const setLiveOff = off => {
-    setLiveOffState(off);
-    try { window.localStorage.setItem('lw_layout_arrange_live', off ? '0' : '1'); } catch { /* Kept for this visit. */ }
-  };
-  const chooseLive = on => {
-    if (on && liveReason) { setRefusal({ text: liveReason }); return; }
-    setLiveOff(!on);
-    switchLive(on);
-  };
-  const autoLive = liveArmed && mode !== 'wiring' && liveAllowed && !liveOff && !liveWanted && !liveProblem && !streamOwner && live?.state !== 'stopping';
+  // The piece follows the artwork by itself whenever its card is connected (Adrian,
+  // 2026-12-26: no Live button). A card that says it holds another project is another
+  // piece, and is left alone. After a fault it tries again, less and less often.
+  const stopped = useFollowStopped(groupings, why => { if (why === 'stop') setLiveWanted(false); });
+  const autoLive = !stopped && mode !== 'wiring' && liveAllowed && !wiringGuard.otherPiece && !liveWanted && !liveProblem && !streamOwner && live?.state !== 'stopping';
   useEffect(() => { if (autoLive) switchLive(true); }, [autoLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lightsState = lightsStateOf({ wanted: liveWanted, live });
+  useFollowRetry(liveProblem, () => setLiveProblem(''), lightsState?.tone === 'live');
+  usePublishFollow('arrange', mode !== 'wiring' && !wiringHeld, followOf(lightsState, liveProblem), liveProblem);
   const panelRef = useRef(null);
 
   // Arrangement tabs. Every tab keeps at least TAB_MIN_PX; tabs that cannot fit go
@@ -2380,9 +2364,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <section ref={shellRef} className="lyr lyr-shell" data-testid="layers-panel" aria-label="Layers">
         {modeRow}
         <SelectionSection state={state}/>
-        <WiringPanel state={state} actionsRef={actionsRef} locked={wiringLocked} reveal={wiringReveal} selectedPin={selectedPin} onSelectPin={setSelectedPin} liveSlot={liveSlot} livePhone={livePhone} onGuideStrip={onGuideStrip}
+        <WiringPanel state={state} actionsRef={actionsRef} locked={wiringLocked} reveal={wiringReveal} selectedPin={selectedPin} onSelectPin={setSelectedPin} onGuideStrip={onGuideStrip}
                      onLock={onLockWiring} onUnlock={onUnlockWiring}
-                     continueLive={resumeArrange.current} onOwnerLiveOff={() => { resumeArrange.current = false; }}
+                     continueLive={resumeArrange.current || !wiringGuard.otherPiece}
                      onOpenOptions={revealStripAdvanced}
                      onCombine={stripIds => {
                        // The combined strip takes the place of the first one in every arrangement.
@@ -2528,8 +2512,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <SelectionSection state={state}/>
       {ledError && <p className="lyr-foot-error" role="alert">{ledError}</p>}
       {mode !== 'wiring' && card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows={!wiringGuard.otherPiece}/>}
-      {mode !== 'wiring' && <LightsStateLine testId="arrange-live-lights-state"
-        state={lightsStateOf({ wanted: liveWanted, live, reason: refusal?.text || '' })}/>}
 
       <div className="lyr-foot lyr-foot-arrange">
         <span className="lyr-foot-count" data-testid="layer-totals" title="Every LED in the project">
@@ -2581,15 +2563,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   viewBox={state.viewBox} pxPerMm={state.pxPerMm} setViewBox={state.setViewBox} allStrips={strips}
                   onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
                   onEditSwatch={setEditingSwatch}/>
-      {/* Live only shows with a card connected (Adrian, 2026-12-19): without one it can do nothing. */}
-      <LiveSwitch slot={card.connected ? liveSlot : null} phone={livePhone} testId="arrange-live" on={liveWanted}
-                  sending={liveWanted && live?.state === 'live' && live?.delivered === true} problem={liveProblem}
-                  disabled={live?.state === 'stopping'} blocked={Boolean(liveReason) && !liveWanted}
-                  title={liveReason || (liveProblem ? `The lights are not following: ${liveProblem}. Click to try again.` : liveWanted
-                    ? 'Live is on: the real strip follows the artwork. Click to stop.'
-                    : 'Live: play what the artwork shows on the real strip')}
-                  onToggle={() => chooseLive(!liveWanted)}/>
-
       {explore && exploreSlot && createPortal(
         <ExploreWall groupings={groupings} update={update} strips={strips} art={art} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
                      closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}
