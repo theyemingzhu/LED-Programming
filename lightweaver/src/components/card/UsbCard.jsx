@@ -65,9 +65,12 @@ export function UsbCard({ card, find }) {
     else { setPassword(''); setStep('start'); }
   };
 
-  const title = name ? `${name} is on the USB cable` : empty ? 'An empty card is on the USB cable' : 'A card is on the USB cable';
+  const title = name ? `Found ${name}` : empty ? 'Found an empty card' : 'Found a card';
   let body;
-  if (!usb.canJoin) {
+  if (!usb.canJoin && usb.onWifi) {
+    // It has joined a network, so its own one is off and the phone steps fail.
+    body = <p>It is on a Wi-Fi this computer cannot reach. Put this computer on the same Wi-Fi, then look again.</p>;
+  } else if (!usb.canJoin) {
     const own = setupNetworkSsidForCardId(card.id);
     body = (
       <>
@@ -121,10 +124,10 @@ export function UsbCard({ card, find }) {
     );
   }
   return (
-    <section className="found-card" data-testid="usb-card" aria-label={title}>
+    <section className="found-card" data-testid="usb-card" aria-label={`${title} on the USB cable`}>
       <ProjectPreview summary={piece?.summary} />
       <div className="found-card-body">
-        <h3>{title}</h3>
+        <h3>{title} <span className="found-card-where">On USB cable</span></h3>
         {problem && ['start', 'form'].includes(step) && <p className="card-connection-failure" role="alert">{problem}</p>}
         {body}
       </div>
