@@ -495,7 +495,7 @@
       "id": "led:part:together",
       "name": "All together",
       "kind": "feature",
-      "for": "Plays several pieces in one home as one.",
+      "for": "Plays several pieces in one home as one. Lock them together for one look and one brightness on the whole wall, or let each piece play on its own.",
       "people": [
         "led:person:owner"
       ],

@@ -54,3 +54,21 @@
 .place-own-page:hover { color: var(--text-hi); }
 .place-own-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .place-missing { margin-left: auto; text-align: right; }
+
+/* The pieces as a wall at the top of All together, and the lock (docs/place-set.md). */
+.place-lock { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
+.place-lock[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.place-wall-strip { display: grid; height: calc(var(--space-12) * 2); border-radius: var(--r-lg); background: var(--light-well); }
+.place-playing strong { color: var(--text-hi); font-weight: 600; }
+.place-panel .wall-looks { max-height: calc(var(--space-12) * 4 + var(--space-2) * 3); overflow-y: auto; }
+.place-spot { flex: none; color: var(--text-lo); font-size: var(--text-small); }
+.place-plays { margin-left: auto; color: var(--text-mid); font-size: var(--text-small); text-align: right; }
+@media (max-width: 899px) { .place-open-wall { display: none; } }
+@media (max-width: 640px) {
+  .place-panel-head h2 { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 360px) {
+  .place-panel-head { gap: var(--space-1); }
+  .place-panel-head .btn { padding-inline: var(--space-2); }
+  .place-lock svg { display: none; }
+}

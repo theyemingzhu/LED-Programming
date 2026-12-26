@@ -1,0 +1,199 @@
+// A place as one wall, full screen: the maker's view of pieces that hang side by
+// side. It is a view of the place, not a second Layout: the order is the
+// artworks' own position, and everything it sends goes through usePlaceSession,
+// the same as "All together". Contract: docs/place-set.md.
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { IconRefresh } from '../card/CardIcons.jsx';
+import { moveCard } from '../../lib/linkPieces.js';
+import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
+import { dropIndex, foundSentence, pieceSpot, positionChanges, sharedLook, spotLabel } from '../../lib/placeSet.js';
+import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
+import { WallBoard } from './WallBoard.jsx';
+import { LockButton, PlayToggle } from './WallControls.jsx';
+import WallLooks from './WallLooks.jsx';
+import { usePlaceSession } from './usePlaceSession.js';
+import { usePlaceSet } from './usePlaceSet.js';
+import { useWallPicture } from './useWallPicture.js';
+
+const WAYS = [
+  { id: 'one', name: 'One picture', line: 'A look passes from left to right. A seamless picture needs the next card update.' },
+  { id: 'same', name: 'Same look on each', line: 'Each piece plays its own copy, in step.' },
+];
+
+const percent = value => Math.round(value * 100);
+const lightsLine = count => (count === null ? '' : `${count} ${count === 1 ? 'light' : 'lights'}`);
+
+// lightsOf(artwork): how many lights the library says a piece has, when its lights could not be drawn.
+// onMove(id, position): saves where a piece hangs, answers { ok }. Null for someone who may not.
+export default function WallView({ place, artworks: held, readProject, lightsOf = () => null, onMove = null, onClose, ...session }) {
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
+  const boardRef = useRef(null);
+  // The order while it is being saved; the artworks' own order the rest of the time.
+  const [order, setOrder] = useState(null);
+  const [note, setNote] = useState('');
+  const [drag, setDrag] = useState(null); // { id, from, startX, dx, middles }
+  const artworks = useMemo(() => (order ? order.map(id => held.find(artwork => artwork.id === id)).filter(Boolean) : held), [held, order]);
+  const set = usePlaceSet(place.id);
+  const locked = set.locked && artworks.length >= 2;
+  const {
+    pieces, reachable, nobody, choices, finding, sending, searching, sentence,
+    find, searchWifi, canSearch, sendAll, playAs, blink, slider, setSlider, sliderRef,
+  } = usePlaceSession({ place, artworks, wallPlay: locked ? set.play : null, ...session });
+  const { wall, draw, countOf } = useWallPicture({ artworks, pieces, readProject, play: locked ? set.play : null });
+  useEffect(() => { if (sentence) setNote(''); }, [sentence]);
+
+  const pieceOf = artwork => pieces?.find(piece => piece.artworkId === artwork?.id);
+  const countFor = artwork => countOf(artwork.id) ?? lightsOf(artwork);
+  const spots = artworks.map((_, index) => pieceSpot(index, artworks.length));
+  const playing = pieces ? sharedLook(pieces) : null;
+  const movable = Boolean(onMove) && artworks.length > 1 && !order;
+
+  // Save a new order. If one piece is refused, the ones already moved go back.
+  const moveTo = async ids => {
+    const changes = positionChanges(held, ids);
+    if (!changes.length) return;
+    setOrder(ids);
+    setNote('');
+    const done = [];
+    let refused = null;
+    for (const change of changes) {
+      const result = await onMove(change.id, change.position);
+      if (!result?.ok) { refused = result || {}; break; }
+      done.push(change);
+    }
+    for (const change of refused ? done.reverse() : []) await onMove(change.id, change.before);
+    setOrder(null);
+    setNote(refused ? `The order was not saved, so it is as it was. ${refused.error?.message || 'Try again.'}` : 'The order is saved.');
+  };
+
+  const pieceProps = (piece, index) => {
+    const artwork = artworks[index];
+    const label = `${spotLabel(spots[index])}, ${artwork?.name}`;
+    const base = { 'data-testid': 'wall-piece', 'data-found': !pieces || pieceOf(artwork)?.reachable ? 'yes' : 'no', role: 'group', 'aria-label': label };
+    if (!movable) return base;
+    const end = event => {
+      if (!drag || drag.id !== piece.id) return;
+      setDrag(null);
+      if (event.type === 'pointercancel') return;
+      const to = dropIndex(drag.middles, drag.from, drag.middles[drag.from] + event.clientX - drag.startX);
+      void moveTo(moveCard(artworks.map(item => item.id), piece.id, to - drag.from));
+    };
+    return {
+      ...base,
+      'data-movable': 'true', 'data-dragging': drag?.id === piece.id || undefined, tabIndex: 0,
+      'aria-label': `${label}. Use the left and right arrow keys to move it.`,
+      title: 'Drag left or right to say where this piece hangs',
+      style: drag?.id === piece.id ? { transform: `translateX(${drag.dx}px)` } : undefined,
+      onPointerDown: event => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const middles = [...boardRef.current.querySelectorAll('[data-testid="wall-piece"]')].map(element => {
+          const box = element.getBoundingClientRect();
+          return box.left + box.width / 2;
+        });
+        setDrag({ id: piece.id, from: index, startX: event.clientX, dx: 0, middles });
+      },
+      onPointerMove: event => { if (drag?.id === piece.id) { const dx = event.clientX - drag.startX; setDrag(now => now && { ...now, dx }); } },
+      onPointerUp: end,
+      onPointerCancel: end,
+      onKeyDown: event => {
+        const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+        if (!step) return;
+        event.preventDefault();
+        void moveTo(moveCard(artworks.map(item => item.id), piece.id, step));
+      },
+    };
+  };
+
+  const said = note || sentence;
+  return (
+    <CloudLibraryDialogPortal dialogRef={dialogRef} initialFocusRef={closeRef} onClose={onClose}>
+      <section ref={dialogRef} className="wall-view" role="dialog" aria-modal="true" aria-labelledby="wall-view-title" data-testid="wall-view">
+        <header className="wall-bar">
+          <h2 id="wall-view-title">{place.name}</h2>
+          <span className="wall-bar-count">{artworks.length} {artworks.length === 1 ? 'piece' : 'pieces'}</span>
+          <span className="wall-bar-grow" />
+          {artworks.length >= 2 && <LockButton locked={locked} onChange={set.setLocked} />}
+          <span className="wall-found" role="status" data-testid="wall-found" data-all={pieces && !finding && reachable.length === artworks.length ? 'true' : undefined}>
+            {finding || !pieces ? 'Looking for the pieces' : foundSentence(pieces)}
+          </span>
+          <button type="button" className="btn ghost-sm place-icon" aria-label="Look again" title="Look for the pieces again"
+            disabled={finding || sending || searching} onClick={() => void find()}><IconRefresh size={16} /></button>
+          <button ref={closeRef} type="button" className="btn ghost-sm" title="Go back to All together" onClick={onClose}>Close</button>
+        </header>
+
+        <aside className="wall-side" aria-label="The set">
+          <h3>Pieces in this set</h3>
+          <ul className="wall-cards">
+            {artworks.map((artwork, index) => {
+              const piece = pieceOf(artwork);
+              const found = !pieces ? 'looking' : piece?.reachable ? 'found' : 'not found';
+              return (
+                <li key={artwork.id} className="wall-card" data-testid="wall-card" data-found={piece?.reachable ? 'yes' : 'no'}>
+                  <span className="wall-card-words">
+                    <span className="wall-card-spot">{spotLabel(spots[index])}</span>
+                    <strong>{artwork.name}</strong>
+                    <span className="wall-card-line">{[lightsLine(countFor(artwork)), found].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <button type="button" className="btn ghost-sm" aria-label={`Blink ${artwork.name}`} title="Dim this piece for a moment, to see which one it is"
+                    disabled={!piece?.reachable || sending || searching} onClick={() => void blink(piece)}>Blink</button>
+                </li>
+              );
+            })}
+          </ul>
+          {canSearch && <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>}
+          <h3>How they play</h3>
+          {locked ? (
+            <div className="wall-cards" role="group" aria-label="How they play">
+              {WAYS.map(way => (
+                <button key={way.id} type="button" className="wall-way" data-testid={`wall-way-${way.id}`} aria-pressed={set.play === way.id} disabled={sending}
+                  onClick={() => { if (set.play !== way.id) { set.setPlay(way.id); void playAs(way.id); } }}>
+                  <strong>{way.name}</strong>
+                  <span>{way.line}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="wall-own" data-testid="wall-own">
+              <p>The pieces play on their own. Choose a look for each one in All together, or lock them to play as one wall.</p>
+              <button type="button" className="btn ghost-sm" onClick={onClose}>Open All together</button>
+            </div>
+          )}
+        </aside>
+
+        <div className="wall-stage" ref={boardRef}>
+          {movable && <p className="wall-hint">Drag a piece to say where it hangs</p>}
+          <WallBoard wall={wall} draw={draw} live dark={artworks.map(artwork => pieceOf(artwork)?.blackout === true)} className={locked ? 'is-locked' : ''}
+            pieceProps={pieceProps}
+            renderPiece={(piece, index) => (
+              <span className="wall-label">
+                <span className="wall-number">{spots[index]?.number}</span>
+                {spots[index]?.label && <span>{spots[index].label}</span>}
+                <small>{lightsLine(artworks[index] ? countFor(artworks[index]) : null)}</small>
+              </span>
+            )} />
+        </div>
+
+        <footer className="wall-foot">
+          {locked && pieces && !nobody && (
+            <>
+              <PlayToggle reachable={reachable} disabled={sending} sendAll={sendAll} />
+              <WallLooks choices={choices} pieces={pieces} current={playing} disabled={sending} onPick={name => void sendAll({ kind: 'look', name })} />
+              <label className="wall-brightness">
+                <span>Brightness</span>
+                <input ref={sliderRef} type="range" className="lw" min="0" max="100" step="1" aria-label="Brightness for the whole wall" disabled={sending}
+                  style={{ '--fill': `${slider === null ? 0 : percent(slider)}%` }} value={slider === null ? 0 : percent(slider)}
+                  onChange={event => setSlider(Number(event.target.value) / 100)} />
+              </label>
+            </>
+          )}
+          <p className="wall-said" role="status" data-testid="wall-sentence">
+            {said || (locked && !nobody ? 'Looks and brightness go to every piece.' : '')}
+          </p>
+        </footer>
+      </section>
+    </CloudLibraryDialogPortal>
+  );
+}

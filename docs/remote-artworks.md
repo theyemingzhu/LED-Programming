@@ -8,7 +8,8 @@ https://claude.ai/artifact/7SvSNE5TSQ2HkAAM9zfrFx
 - Stage 1 (this document, sections 1 to 4): website and Studio only. No card change.
 - Stage 2: refresh on connect and running a place together on the local
   network. The card never contacts the internet. Contract in
-  `docs/artwork-refresh.md`.
+  `docs/artwork-refresh.md`. Pieces of a place that hang side by side and play as
+  one wall: `docs/place-set.md`.
 
 ## 1. Words
 

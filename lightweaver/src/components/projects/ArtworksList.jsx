@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, lazy, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { DarkReports, useDarkReports } from './DarkReports.jsx';
@@ -22,7 +22,12 @@ import { cardIdAtHand, getCardLinkState, isCardLinkConnected, subscribeCardLink 
 import { PieceBar, PiecePicture } from '../pieces/PieceProgress.jsx';
 import { usePieceChecks } from '../pieces/usePieceChecks.js';
 import { usePrivateLink } from '../pieces/usePrivateLink.js';
+import { wallPlaceFromHash, withWall, withoutWall } from '../../lib/homeRoute.js';
+import { createStudioRouteStore } from '../../lib/studioRoute.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+
+// A place as one wall, full screen. Web app only.
+const WallView = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./WallView.jsx'));
 
 // Plain sentences for the refusals an owner or a worker can meet here.
 const KNOWN_ERRORS = {
@@ -282,6 +287,16 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   const [together, setTogether] = useState(null);
   // The place that was just filled from found cards, offered "Try them together".
   const [justMade, setJustMade] = useState(null);
+  // The wall of a place is in the address (`wall=<place id>`), so Back closes it.
+  const routeStore = useMemo(() => createStudioRouteStore(window), []);
+  const wallHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, () => '');
+  const wallPushed = useRef(false);
+  const openWall = placeId => { wallPushed.current = routeStore.push(withWall(routeStore.read(), placeId)); };
+  const closeWall = () => {
+    // Closing lands on the same place's All together panel.
+    setTogether(wallPlaceFromHash(routeStore.read()) || together);
+    if (wallPushed.current) { wallPushed.current = false; window.history.back(); } else routeStore.replace(withoutWall(routeStore.read()));
+  };
   const openTogether = placeId => { setTogether(placeId); setJustMade(null); };
   const [notice, setNotice] = useState('');
   const [attachId, setAttachId] = useState('');
@@ -294,6 +309,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   const canManage = signedIn && canManageStudio(library.session);
   const canAdd = signedIn && (role === 'owner' || role === 'worker');
   const isCustomer = role === 'customer';
+  const wallId = canAdd && WallView ? wallPlaceFromHash(wallHash) : '';
   // Build, test and hand over: the maker's own view of each piece.
   const { checks, record } = usePieceChecks(library, canAdd);
   const dark = useDarkReports(library, canAdd);
@@ -640,19 +656,35 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
         </div>
       ))}
       {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
-      {together && (() => {
-        const place = places.find(item => item.id === together);
-        const inPlace = grouped.find(group => group.place.id === together)?.artworks.filter(artwork => artwork.cardId) || [];
-        return place ? (
-          <PlacePanel place={place} artworks={inPlace} cards={cards}
-            connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
+      {(together || wallId) && (() => {
+        const place = places.find(item => item.id === (wallId || together));
+        const inPlace = grouped.find(group => group.place.id === place?.id)?.artworks.filter(artwork => artwork.cardId) || [];
+        if (!place) return null;
+        const session = {
+          place, artworks: inPlace, cards,
+          connected: connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null,
+          onRemember: signedIn ? library.reportArtwork : null,
+          readProject: signedIn ? library.readArtworkProject : null,
+        };
+        // One of the two at a time, so a place is never talked to twice.
+        if (wallId) {
+          return (
+            <Suspense fallback={null}>
+              <WallView {...session} onClose={closeWall}
+                lightsOf={artwork => readProjectSummary(projects.find(project => project.id === artwork.projectId)?.summary)?.leds ?? null}
+                onMove={isOwner ? (id, position) => library.updateArtwork(id, { position }) : null} />
+            </Suspense>
+          );
+        }
+        return (
+          <PlacePanel {...session}
             scenes={signedIn ? {
               list: library.listPlaceScenes, create: library.createPlaceScene, update: library.updatePlaceScene, remove: library.deletePlaceScene,
             } : null}
             canEditScenes={signedIn && (role === 'owner' || role === 'worker')}
-            onRemember={signedIn ? library.reportArtwork : null}
+            onOpenWall={canAdd && WallView ? () => openWall(place.id) : null}
             onClose={() => setTogether(null)} />
-        ) : null;
+        );
       })()}
     </section>
   );

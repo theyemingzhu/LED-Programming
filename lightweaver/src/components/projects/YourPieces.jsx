@@ -282,6 +282,7 @@ function PiecesList() {
               connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
               scenes={library.listPlaceScenes ? { list: library.listPlaceScenes } : null}
               onRemember={library.reportArtwork || null}
+              readProject={library.readArtworkProject || null}
               onClose={() => setTogether(null)} />
           ) : null;
         })()}

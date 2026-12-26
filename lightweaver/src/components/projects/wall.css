@@ -1,0 +1,85 @@
+/* The wall of a place: pieces side by side with their lights (WallBoard), the look
+   cards (WallLooks) and the maker's full screen view (WallView). */
+.wall-board { container-type: size; display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; }
+.wall-artboard { position: relative; width: min(100cqw, calc(100cqh * var(--wall-ratio))); aspect-ratio: var(--wall-ratio); }
+.wall-piece { position: absolute; display: grid; place-items: center; box-sizing: border-box; border-radius: var(--r-md); }
+.wall-piece canvas { position: absolute; pointer-events: none; }
+.wall-piece[data-placeholder] { border: 1px dashed var(--artboard-edge); }
+.wall-piece[data-found="no"] canvas { opacity: .35; }
+.wall-number { position: relative; color: var(--on-plate); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+
+.wall-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-12) * 2.5), 1fr)); gap: var(--space-2); }
+.wall-look {
+  display: flex; flex-direction: column; min-width: 0; min-height: var(--space-12); padding: 0; overflow: hidden;
+  border: 1px solid var(--control-edge); border-radius: var(--r-lg); background: var(--control-fill); color: var(--text-hi);
+  font: inherit; font-size: var(--text-small); text-align: left; cursor: pointer;
+}
+.wall-look:hover:not(:disabled) { background: var(--control-hover); }
+.wall-look:focus-visible, .wall-way:focus-visible, .wall-piece:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wall-look:disabled, .wall-way:disabled { cursor: progress; }
+.wall-look[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.wall-look-colors { flex: 1 1 auto; min-height: var(--space-4); background-color: var(--light-well); }
+.wall-look-name { padding: var(--space-1) var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.wall-view {
+  position: fixed; inset: 0; z-index: 1200; display: grid; grid-template: auto minmax(0, 1fr) auto / calc(var(--space-12) * 6) minmax(0, 1fr);
+  background: var(--bg-app); color: var(--text-hi); font-family: var(--font-ui); font-size: var(--text-body);
+}
+.wall-bar {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border); background: var(--bg-panel); white-space: nowrap;
+}
+.wall-bar h2 { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-section); font-weight: 600; text-overflow: ellipsis; }
+.wall-bar .btn { flex: none; }
+.wall-bar-count, .wall-found { flex: none; color: var(--text-lo); font-size: var(--text-small); }
+.wall-bar-grow { flex: 1 1 0; }
+.wall-found[data-all="true"] { color: var(--ok); }
+.wall-side {
+  display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; padding: var(--space-3); overflow-y: auto;
+  border-right: 1px solid var(--border); background: var(--bg-panel);
+}
+.wall-side h3 { margin: 0; color: var(--text-lo); font-size: var(--text-small); font-weight: 600; }
+.wall-side h3:not(:first-child) { margin-top: var(--space-3); }
+.wall-cards { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.wall-card, .wall-way {
+  display: flex; padding: var(--space-2) var(--space-3); border: 1px solid var(--control-edge); border-radius: var(--r-lg);
+  background: var(--control-fill); color: var(--text-hi);
+}
+.wall-card { align-items: center; gap: var(--space-2); }
+.wall-card-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.wall-card-words strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.wall-card-spot, .wall-card-line, .wall-way span { color: var(--text-lo); font-size: var(--text-small); }
+.wall-way { flex-direction: column; font: inherit; text-align: left; cursor: pointer; }
+.wall-way strong { font-weight: 600; }
+.wall-way:hover:not(:disabled) { background: var(--control-hover); }
+.wall-way[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); }
+.wall-own p { margin: 0 0 var(--space-2); color: var(--text-mid); font-size: var(--text-small); }
+/* The light well stays dark in the light theme too: it shows light. */
+.wall-stage { position: relative; display: grid; min-width: 0; min-height: 0; padding: var(--space-6); background: var(--light-well); }
+.wall-stage .is-locked .wall-artboard { outline: 1px dashed var(--on-plate-soft); outline-offset: calc(var(--space-2) * -1); }
+.wall-piece { background: var(--wall); }
+.wall-hint { position: absolute; top: var(--space-3); left: var(--space-4); z-index: 1; margin: 0; color: var(--on-plate-soft); font-size: var(--text-small); }
+.wall-piece[data-movable] { cursor: grab; touch-action: none; user-select: none; }
+.wall-piece[data-dragging] { z-index: 1; cursor: grabbing; }
+.wall-label { position: relative; display: flex; flex-direction: column; align-items: center; color: var(--on-plate); font-size: var(--text-body); }
+.wall-label .wall-number { font-size: var(--text-page-title); font-weight: 600; }
+.wall-label small { color: var(--on-plate-soft); font-size: var(--text-small); }
+.wall-foot {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-4); min-height: var(--space-12); padding: var(--space-3);
+  border-top: 1px solid var(--border); background: var(--bg-panel);
+}
+.wall-foot .wall-looks { flex: 1 1 auto; max-height: calc(var(--space-12) * 2 + var(--space-2)); overflow-y: auto; }
+.wall-foot .place-icon { flex: none; min-height: var(--space-12); padding: 0 var(--space-4); }
+.wall-brightness { flex: 0 0 calc(var(--space-12) * 3); display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-lo); font-size: var(--text-small); }
+.wall-said { flex: 0 1 calc(var(--space-12) * 6); margin: 0; color: var(--text-mid); font-size: var(--text-small); }
+
+/* Opened by its address on a small screen: the wall, then the set, then the looks. */
+@media (max-width: 899px) {
+  .wall-view { grid-template: auto auto auto auto / minmax(0, 1fr); align-content: start; overflow-y: auto; }
+  .wall-bar { gap: var(--space-2); }
+  .wall-bar-count, .wall-found, .wall-hint { display: none; }
+  .wall-stage { grid-row: 2; height: 32dvh; padding: var(--space-2); }
+  .wall-side { grid-row: 4; border-right: 0; overflow: visible; }
+  .wall-foot { grid-row: 3; flex-wrap: wrap; border-top: 0; }
+  .wall-foot .wall-looks, .wall-brightness { flex: 1 1 100%; }
+}

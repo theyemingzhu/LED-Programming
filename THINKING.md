@@ -1419,3 +1419,26 @@ account. Keeping a made look asks for the email. Contract: `docs/owner-looks.md`
 
 **Open:** not walked with a real piece or a real iPhone. The art site's "Open the
 lights" link carries only the plate, so it still asks for the email first.
+
+## 2026-12-26 - Three squares are one wall, and the wall is a view of a place
+
+**Topic:** Three square pieces of 400 lights each hang side by side on their own cards.
+Adrian wants to say which is left, middle and right, lock them together and play one
+pattern over all three. He approved a drawing of it.
+
+**Decision:** The wall is a view of a place, not a second Layout. The order is the
+artworks' own position. One lock switches All together between one wall and pieces on
+their own, and a full screen wall view (`wall=<place id>`) shows the real lights. The
+lock is kept per browser for now. Contract: `docs/place-set.md`.
+
+**Rejected, with reasons:**
+- **Saying the wall plays one seamless picture today.** Each card draws only its own
+  lights. Today's best is the same look, a step later for each piece, and the screen
+  says so. The preview shows the real one picture.
+- **A second copy of the place logic for the wall.** Finding and sending moved into one
+  hook that both screens use.
+- **Keeping the lock on the website.** It needs a database change. Worth it when two
+  people in one home get different answers.
+
+**Open:** not on a real card. Passing from left to right needs the parked clock
+update, and a seamless picture needs cards that take a position table in the wall's space.
