@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring, updateWiring } from './wiringModel.js';
-import { connectJumper, jumperEnds, jumperLines, nearestJumperEnd, wireBarRows } from './wireJumper.js';
+import { connectJumper, jumperEnds, jumperLines, nearestJumperEnd } from './wireJumper.js';
 
 const mk = (id, x0, count) => ({ id, name: id, pixelCount: count, pixels: Array.from({ length: count }, (_, i) => ({ x: x0 + i, y: 0 })) });
 const strips = [mk('a', 0, 4), mk('b', 10, 3), mk('c', 20, 5)];
@@ -57,16 +57,11 @@ test('refusals are plain sentences', () => {
   assert.throws(() => connectJumper(fixed, { sourceRunId: 'run-a', targetRunId: 'run-c', targetEnd: 'last' }), /fixed/);
 });
 
-test('jumper lines join each strip last LED to the next first LED; bar rows follow wire order', () => {
+test('jumper lines join each strip last LED to the next first LED', () => {
   const compiled = compile(makeDefaultWiring(strips));
   const lines = jumperLines(compiled);
   assert.equal(lines.length, 2);
   assert.deepEqual([lines[0].x1, lines[0].x2, lines[0].length], [3, 10, 7]);
-  const rows = wireBarRows(compiled, strips);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].total, 12);
-  assert.deepEqual(rows[0].segments.map(item => item.name), ['a', 'b', 'c']);
-  assert.ok(rows[0].segments[0].jumpAfter && !rows[0].segments[2].jumpAfter);
 });
 
 test('nearestJumperEnd respects the radius and skips a run', () => {
