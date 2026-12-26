@@ -86,6 +86,9 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
         const headers = request.headers();
         const cardId = headers['x-lightweaver-card-id'];
         const bootId = headers['x-lightweaver-boot-id'];
+        // Layout asks the connected card for its lights again and again while it
+        // follows; that is not a write, and only this card may be asked.
+        if (path === '/api/owner/capability' && host === cards[0].host) return route.abort('blockedbyclient');
         writes.push({ host, path, cardId, bootId });
         if (path === '/api/exact/v1/control' && exactFirmware && host === cards[2].host) {
           const headers = { 'Access-Control-Allow-Origin': '*' };
