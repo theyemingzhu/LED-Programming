@@ -24,7 +24,7 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await openArrange(page);
 
   // Give the first layer a pattern, as the Swatches panel does.
-  await page.locator('.lyr-scroll [data-testid^="layer-row-"]:not([data-testid="layer-row-whole"])').first().click();
+  await page.locator('.lyr-scroll [data-testid^="layer-row-"]').first().click();
   await page.getByTestId('pattern-swatch-plasma').click();
 
   // The bar is always there; its sheet is folded until opened, like the Timeline, and remembers it.
@@ -64,7 +64,7 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await expect(cellOf(0)).not.toContainText('Plasma'); // other comps are colour only
 
   // Playing the first comp shows its swatch in the Layers panel too.
-  const layerSwatch = (name: string) => page.locator('.lyr-scroll [data-testid^="layer-row-"]:not([data-testid="layer-row-whole"])').first().locator(`[data-testid*="${name}"], [title*="${name}" i]`).first();
+  const layerSwatch = (name: string) => page.locator('.lyr-scroll [data-testid^="layer-row-"]').first().locator(`[data-testid*="${name}"], [title*="${name}" i]`).first();
   await heads.nth(0).click();
   await expect(heads.nth(0)).toHaveAttribute('data-playing', 'true');
   await expect.poll(async () => (await groupingOf(page))?.columnId).toBe('c1');

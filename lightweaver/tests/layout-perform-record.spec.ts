@@ -19,7 +19,7 @@ async function seed(page: Page) {
   await page.getByTestId('mode-arrange').click();
   await expect(page.getByTestId('layers-panel')).toBeVisible();
   // Three comps: the first plays plasma, the second ocean, the third a copy of the second.
-  await page.locator('.lyr-scroll [data-testid^="layer-row-"]:not([data-testid="layer-row-whole"])').first().click();
+  await page.locator('.lyr-scroll [data-testid^="layer-row-"]').first().click();
   await page.getByTestId('pattern-swatch-plasma').click();
   await page.getByTestId('comps-grid-toggle').click();
   await page.getByTestId('comp-add').click();

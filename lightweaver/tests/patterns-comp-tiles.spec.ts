@@ -66,6 +66,7 @@ test('the open comp offers Feel and Sound and marks reacting rows', async ({ pag
   await seed(page);
   await page.getByTestId('comp-chip').filter({ hasText: 'Pulsing' }).getByRole('button', { name: /Preview the comp/ }).click();
   await expect(page.getByTestId('comp-player').getByTestId('sound-mark')).toHaveCount(1);
+  await page.getByTestId('comp-cell-c1-g1-l').click();
   const pane = page.getByTestId('comp-tune-pane');
   if (await pane.count()) {
     await expect(pane.getByTestId('feel-row')).toBeVisible();

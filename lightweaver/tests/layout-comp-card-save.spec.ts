@@ -198,6 +198,9 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
   // The comps sheet under the piece holds the comp's rows; the dock tunes the selected cell.
   await expect(page.getByTestId('pattern-section-list')).toBeHidden();
   await expect(page.getByTestId('patterns-comps')).toBeVisible();
+  // Whole piece is selected first; a row is one click away.
+  await expect(page.getByTestId('patterns-target')).toContainText('Whole piece');
+  await page.getByTestId('comp-cell-c1-l1').click();
   await expect(page.getByTestId('patterns-target')).toContainText('Left');
   await expect(page.getByTestId('comp-tuning-scope')).toContainText('Ocean');
   await page.getByTestId('comp-cell-c1-l2').click();
