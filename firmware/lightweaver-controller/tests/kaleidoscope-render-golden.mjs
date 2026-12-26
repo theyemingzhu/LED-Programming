@@ -9,6 +9,8 @@ try {
   const binary = resolve(temp, 'kaleidoscope-render-golden');
   execFileSync('c++', [
     '-std=c++17', '-Wall', '-Wextra', '-Werror',
+    // LightweaverPatterns.cpp has a speed setting only the controller's compiler knows.
+    '-Wno-unknown-pragmas',
     '-I', resolve(import.meta.dirname, 'host-stubs'),
     '-I', resolve(root, 'src'),
     resolve(root, 'src/LightweaverPatterns.cpp'),
