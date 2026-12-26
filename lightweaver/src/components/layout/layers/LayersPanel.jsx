@@ -69,6 +69,7 @@ import { SideCollapseButton } from './dock/SideRail.jsx';
 import { WindowMenu } from './dock/WindowMenu.jsx';
 import { useFollowArtwork } from '../hooks/useFollowArtwork.js';
 import { NameField, WiringPanel, outputNumbers, pinName, useTimedMessage } from './WiringPanel.jsx';
+import { markStudioChange } from '../../../lib/keepOnPiece.js';
 import { hasArtworkPaths, isCardPlaceholderStrip } from '../../../lib/cardPlaceholderStrip.js';
 import { CardWiringDiffersLine } from './CardWiringGuard.jsx';
 
@@ -536,7 +537,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     }
     if (!buckets.length) return;
     seededFor.current.add(grouping.id);
-    // Filling a comp nobody has arranged is not the owner's edit: no Undo step.
+    // Filling a comp nobody has arranged is not the owner's edit: no Undo step, and nothing to store on the piece.
+    markStudioChange();
     update(current => seedGrouping(current, grouping.id, buckets), { history: false });
   }, [grouping.id, grouping.layers.length, grouping.seeded, strips, vectorLayers, wireOrder, gpioColors]); // eslint-disable-line react-hooks/exhaustive-deps
 
