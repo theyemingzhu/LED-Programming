@@ -47,12 +47,14 @@ async function sha256Hex(bytes) {
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function buildShapeMap({ strips = [], compiledWiring } = {}) {
+// `bounds` places the piece in a larger space than its own, for example the wall
+// it hangs on (lib/placeSet.js). Without it the piece fills its own 0..1 box.
+export async function buildShapeMap({ strips = [], compiledWiring, bounds: within = null } = {}) {
   const renderStrips = (Array.isArray(strips) ? strips : []).flatMap(strip => {
     if (!strip || strip.hidden) return [];
     return Array.isArray(strip.pts) ? [strip] : normalizeProjectRenderStrips([strip]);
   }).filter(strip => !strip.hidden);
-  const bounds = getNormBounds(renderStrips.flatMap(strip => strip.pts || []));
+  const bounds = within || getNormBounds(renderStrips.flatMap(strip => strip.pts || []));
   const ptsByStrip = new Map(renderStrips.map(strip => [strip.id, strip.pts || []]));
 
   const order = pixelsInPlaybackOrder(compiledWiring);

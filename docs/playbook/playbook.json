@@ -495,7 +495,7 @@
       "id": "led:part:together",
       "name": "All together",
       "kind": "feature",
-      "for": "Plays several pieces in one home as one.",
+      "for": "Plays the pieces in one home from one screen. Press All for one look and one brightness on every piece, or press a number to change that piece alone. Linked pieces is where you choose which ones play together and in what order they hang.",
       "people": [
         "led:person:owner"
       ],

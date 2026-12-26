@@ -15,6 +15,8 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  placeLinkRefusal,
+  publicPlaceLink,
   publicSceneFromRow,
   REGISTRY_CODE,
   SCENES_PER_PLACE,
@@ -1875,6 +1877,7 @@ export function createD1R2LibraryStore(env, options = {}) {
       }),
       db.prepare('DELETE FROM artwork_access WHERE place_id = ?').bind(id),
       db.prepare('DELETE FROM place_scenes WHERE place_id = ?').bind(id),
+      db.prepare('DELETE FROM place_links WHERE place_id = ?').bind(id),
       db.prepare('DELETE FROM places WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey, recheck: occupied });
     return { deleted: true };
@@ -2330,6 +2333,58 @@ export function createD1R2LibraryStore(env, options = {}) {
     return { scenes: scenes.map(scene => sceneForViewer(scene, visible)).filter(Boolean) };
   }
 
+  // ---- Which pieces of a place play together ------------------------------
+
+  const placeLinkPayload = async placeId => (await db.prepare(
+    'SELECT payload FROM place_links WHERE place_id = ?',
+  ).bind(placeId).first())?.payload ?? null;
+
+  async function placeLinkFacts(placeId, identity) {
+    return {
+      payload: await placeLinkPayload(placeId),
+      inPlace: await artworkIdsInPlace(placeId, { role: 'owner' }),
+      visible: await artworkIdsInPlace(placeId, identity),
+      isMaker: identity?.role === 'owner' || identity?.role === 'worker',
+    };
+  }
+
+  async function readPlaceLink({ placeId, identity }) {
+    await visiblePlaceRow(placeId, identity);
+    return publicPlaceLink(await placeLinkFacts(placeId, identity));
+  }
+
+  async function savePlaceLink({ placeId, linked, actor, idempotencyKey }) {
+    await visiblePlaceRow(placeId, actor);
+    await unusedKey(idempotencyKey);
+    const facts = await placeLinkFacts(placeId, actor);
+    const refused = placeLinkRefusal({ linked, ...facts });
+    if (refused === 'not_found') fail('not_found', 'The requested library record was not found.', 404);
+    if (refused) fail(refused, 'Every linked piece must be an artwork of this place.', 400);
+    const payload = JSON.stringify({ linked });
+    const updatedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      // What was allowed was allowed against the list as it was read.
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: '(SELECT payload FROM place_links WHERE place_id = ?) IS ?',
+        conditionValues: [placeId, facts.payload],
+        idempotencyKey,
+        kind: 'save-place-link',
+        timestamp: updatedAt,
+      }),
+      db.prepare(`
+        INSERT INTO place_links (place_id, payload, updated_by, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT (place_id) DO UPDATE SET
+          payload = excluded.payload, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+      `).bind(placeId, payload, actorEmail(actor), updatedAt),
+    ], { attemptId, idempotencyKey, recheck: async () => {
+      if (await placeLinkPayload(placeId) !== facts.payload) fail('link_changed', 'The linked pieces were changed on another device.', 409);
+    } });
+    return publicPlaceLink({ ...facts, payload });
+  }
+
   async function checkSceneAgainstPlace(placeId, rows, { name, payload, exceptSceneId = null }) {
     if (payload) {
       const inPlace = await artworkIdsInPlace(placeId, { role: 'owner' });
@@ -2567,6 +2622,8 @@ export function createD1R2LibraryStore(env, options = {}) {
     createPlaceScene,
     updatePlaceScene,
     deletePlaceScene,
+    readPlaceLink,
+    savePlaceLink,
     createProjectShare,
     listProjectShares,
     revokeProjectShare,

@@ -86,6 +86,10 @@ export function useArtworks({ client, session, run }) {
   const updatePlaceScene = useCallback((placeId, sceneId, changes) => run(() => client.updatePlaceScene(placeId, sceneId, changes)), [client, run]);
   const deletePlaceScene = useCallback((placeId, sceneId) => run(() => client.deletePlaceScene(placeId, sceneId)), [client, run]);
 
+  // Which pieces of a place play together. usePlaceLinks keeps the answer.
+  const readPlaceLink = useCallback(placeId => run(() => client.readPlaceLink(placeId)), [client, run]);
+  const savePlaceLink = useCallback((placeId, linked) => run(() => client.savePlaceLink(placeId, linked)), [client, run]);
+
   // The private link for the phone player. Read when the editor opens, never on a timer.
   // It does not change the artwork lists, so it skips the refresh.
   const readArtworkLink = useCallback(id => run(() => client.readArtworkLink(id)), [client, run]);
@@ -160,6 +164,8 @@ export function useArtworks({ client, session, run }) {
     createPlaceScene,
     updatePlaceScene,
     deletePlaceScene,
+    readPlaceLink,
+    savePlaceLink,
     readArtworkLink,
     makeArtworkLink,
     turnOffArtworkLink,
@@ -178,7 +184,7 @@ export function useArtworks({ client, session, run }) {
     addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace, isCurrentArtwork,
     listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
     selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
-    readArtworkLink, makeArtworkLink, turnOffArtworkLink, listPieceChecks, addOwnCheck, removeOwnCheck, recordCheck,
+    readPlaceLink, savePlaceLink, readArtworkLink, makeArtworkLink, turnOffArtworkLink, listPieceChecks, addOwnCheck, removeOwnCheck, recordCheck,
     readOwnerSet, saveOwnerSet, readHelp, sendHelp, backOn, listReports, answerReport,
   ]);
 }

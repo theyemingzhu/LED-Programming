@@ -12,7 +12,7 @@ const ROWS_PER_STEP = 100;
 // Parents before the records that hang from them.
 const ROW_ORDER = [
   'places', 'artworks', 'project_assignments', 'artwork_access', 'artwork_links', 'artwork_owner_sets',
-  'artwork_reports', 'place_scenes', 'piece_checks', 'artwork_checks', 'account_cards',
+  'artwork_reports', 'place_scenes', 'place_links', 'piece_checks', 'artwork_checks', 'account_cards',
 ];
 const ACCOUNT_COLUMNS = {
   projects: ['draft_owner_account_id'],

@@ -2142,6 +2142,18 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     return pictures.get(key).then(summary => (authenticatedSessionIsCurrent(token) ? summary : null));
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client]);
 
+  // The project an artwork plays, for drawing its lights on a wall. Read once per
+  // version while the page is open. A failed read is only a missing drawing.
+  const artworkProjectsRef = useRef(new Map());
+  const readArtworkProject = useCallback(artwork => {
+    const token = captureAuthenticatedSession();
+    if (!token || !artwork?.id || !artwork.publishedRevision) return Promise.resolve(null);
+    const key = `${artwork.id}:${artwork.publishedRevision}`;
+    const held = artworkProjectsRef.current;
+    if (!held.has(key)) held.set(key, client.readPublishedArtwork(artwork.id).then(read => read.project).catch(() => { held.delete(key); return null; }));
+    return held.get(key).then(project => (authenticatedSessionIsCurrent(token) ? project : null));
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client]);
+
   const openArtworkReadOnly = useCallback(async artwork => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return { ok: false, reason: 'stale-session' };
@@ -2895,6 +2907,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     settleOnlineSave,
     openArtworkReadOnly,
     readArtworkPicture,
+    readArtworkProject,
     detachProject,
     renameProject,
     duplicateProject,
@@ -2919,7 +2932,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     listAccessLinks, createAccessLink, cancelAccessLink,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
-    differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, readArtworkPicture, saveAccountCard, forgetAccountCard, renameAccountCard,
+    differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, readArtworkPicture, readArtworkProject, saveAccountCard, forgetAccountCard, renameAccountCard,
     session, setAccountRole, setAccountStatus, signIn, stageOnlineHandoffAssociation, syncState, unarchiveProject, unassignProject, workspaceAssets,
   ]);
 

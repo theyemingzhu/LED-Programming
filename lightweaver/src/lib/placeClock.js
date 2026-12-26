@@ -75,14 +75,10 @@ const joinNames = names => (names.length <= 1
   ? (names[0] || '')
   : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-// One sentence after a send, for example "3 pieces are in step." or
-// "In step on 2 of 3. Rings needs a card update first."
-// { ripple: true } says "playing as a ripple" where it would say "in step".
-export function clockSentence(results, total = Array.isArray(results) ? results.length : 0, { ripple = false } = {}) {
+// The pieces that did not take the clock, one short sentence per reason.
+export function clockProblems(results) {
   const list = Array.isArray(results) ? results : [];
-  const changed = list.filter(result => result.status === 'changed').length;
   const named = status => list.filter(result => result.status === status).map(result => result.name);
-  const how = ripple ? 'playing as a ripple' : 'in step';
   const rest = [];
   const old = named('needs-update');
   if (old.length) rest.push(`${joinNames(old)} ${old.length === 1 ? 'needs' : 'need'} a card update first.`);
@@ -90,6 +86,17 @@ export function clockSentence(results, total = Array.isArray(results) ? results.
   if (missing.length) rest.push(`${joinNames(missing)} ${missing.length === 1 ? 'was' : 'were'} not found on this network.`);
   const failed = named('failed');
   if (failed.length) rest.push(`${joinNames(failed)} did not answer.`);
+  return rest;
+}
+
+// One sentence after a send, for example "3 pieces are in step." or
+// "In step on 2 of 3. Rings needs a card update first."
+// { ripple: true } says "playing as a ripple" where it would say "in step".
+export function clockSentence(results, total = Array.isArray(results) ? results.length : 0, { ripple = false } = {}) {
+  const list = Array.isArray(results) ? results : [];
+  const changed = list.filter(result => result.status === 'changed').length;
+  const how = ripple ? 'playing as a ripple' : 'in step';
+  const rest = clockProblems(list);
   if (changed === total && total > 0 && !rest.length) {
     return `${total} ${total === 1 ? 'piece is' : 'pieces are'} ${how}.`;
   }

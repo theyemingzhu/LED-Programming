@@ -330,6 +330,13 @@ export function isPlaceScene(value) {
     && (value.payload.playing === null || typeof value.payload.playing === 'boolean');
 }
 
+function placeLink({ payload, status }) {
+  const linked = payload?.linked;
+  if (!isRecord(payload) || typeof payload.canChange !== 'boolean'
+    || !(linked === null || (Array.isArray(linked) && linked.every(id => typeof id === 'string' && id)))) throw invalidResponse(status);
+  return { linked, canChange: payload.canChange };
+}
+
 function scenesPath(placeId, sceneId) {
   const base = `${placePath(placeId)}/scenes`;
   if (sceneId === undefined) return base;
@@ -877,6 +884,18 @@ export function createCloudLibraryClient({
       const result = await send(scenesPath(placeId, sceneId), { method: 'DELETE', body: {}, mutationRequestId });
       if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
       return result.payload;
+    },
+
+    // Which pieces of a place play together, left to right:
+    // { linked: [artwork id] | null, canChange }. null means nobody has chosen.
+    async readPlaceLink(placeId) {
+      const result = await send(`${placePath(placeId)}/link`);
+      return placeLink(result);
+    },
+
+    async savePlaceLink(placeId, linked, { requestId: mutationRequestId } = {}) {
+      const result = await send(`${placePath(placeId)}/link`, { method: 'PUT', body: { linked }, mutationRequestId });
+      return placeLink(result);
     },
 
     async listProjects({ state = 'active' } = {}) {

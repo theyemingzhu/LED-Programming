@@ -16,6 +16,7 @@ import {
   validateArtworkGrantBody,
   validateArtworkReport,
   validatePlaceBody,
+  validatePlaceLinkBody,
   validateSceneChanges,
   validateSceneCreate,
   validatePublishBody,
@@ -63,6 +64,8 @@ const SAFE_STORE_ERRORS = {
   scene_name_in_use: [409, 'This place already has a mood with that name.'],
   too_many_scenes: [409, 'A place can hold 24 moods.'],
   scene_piece_unknown: [400, 'Every piece in a mood must be an artwork of this place.'],
+  link_piece_unknown: [400, 'Every linked piece must be an artwork of this place.'],
+  link_changed: [409, 'The linked pieces were changed on another device.'],
 };
 const NO_STORE_HEADERS = {
   'cache-control': 'no-store',
@@ -537,12 +540,21 @@ export async function handleLibraryRequest({
         }
         return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }
-      if (segments[2] === 'scenes' && segments.length <= 4) {
+      if ((segments[2] === 'scenes' && segments.length <= 4) || (segments[2] === 'link' && segments.length === 3)) {
         const placeId = validateRecordId(segments[1], 'place');
         // A customer also sees the places whose plate they keep in the registry.
         if (identity.role === 'customer' && isNativeIdentity(identity)) {
           const subjects = await accountStore?.listMandalaSubjects?.(identity.accountId);
           identity = { ...identity, keptPlateCodes: await keptPlateCodes(registryKeepers, subjects) };
+        }
+        // Which pieces play together, left to right. docs/place-set.md
+        if (segments[2] === 'link') {
+          if (method === 'GET') return jsonResponse(await store.readPlaceLink({ placeId, identity }));
+          if (method === 'PUT') {
+            const { linked } = validatePlaceLinkBody(await readJson(request, 4096));
+            return jsonResponse(await store.savePlaceLink({ placeId, linked, ...mutationContext(identity, requestId) }));
+          }
+          return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
         }
         if (segments.length === 3) {
           if (method === 'GET') {

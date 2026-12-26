@@ -181,7 +181,7 @@ code, routes and this document keep the name scene for the record.
 
 ## 4. Ripple
 
-The All together panel has one small "Ripple" button beside play and pause. Off
+The All together panel has one small "Ripple" button under "More", shown when All is chosen. Off
 (the default), changes arrive all at once. On, a second line shows the piece the
 ripple starts from and "Send a glow". With a ripple, a look change, play or
 pause, and a mood all reach the start piece first, then the pieces next to it,

@@ -1,0 +1,112 @@
+# Pieces as one wall
+
+Any two or more pieces, of any shape and size, each on its own card, can hang side by
+side and play together. A tree and a mandala are a set. So are three square pieces
+traced by 400 lights each, which is the first wall this was built for. This is the
+contract for how Studio shows and plays such a set. Built 2026-12-26. Not yet tried on
+real cards: the list to walk is `docs/place-set-rehearsal.md`.
+
+## What a set is
+
+- A set is two or more pieces of a place (`docs/remote-artworks.md`) that have a card and
+  are linked. The wall is a view of the place, not a second drawing.
+- Which pieces are linked, and their order from left to right, is the place's own list
+  (next section). A place without a list has every piece linked, in the order of the
+  artworks' `position`. Two pieces read Left and Right. Three read Left, Middle, Right. Four or more have only their numbers.
+- Pieces are drawn at their true sizes beside each other, from the size each project gives.
+- In the wall view only an owner can change the order. A worker sees it. Dragging a piece,
+  or the arrow keys on it, saves each changed `position` through the normal artwork update,
+  and the place's list too when there is one, so the two never disagree. If one save is
+  refused, the ones already saved are put back and the old order stays.
+
+## Which pieces are linked
+
+- One list per place, in the library, so a phone and a laptop agree (table `place_links`,
+  `GET` and `PUT /places/:id/link`, in `docs/remote-artworks.md`). It names pieces from
+  left to right.
+- **Who may read it:** anyone who can see the place or one of its pieces. They receive only
+  the pieces they can see.
+- **Who may save it:** an owner, a worker, or a customer who can see every piece in the new
+  list and every piece in the saved one, by grant or by plate. So nobody reorders or unlinks
+  a listed piece they cannot see. Anything else answers 404. A piece that has left the place
+  does not count.
+- While a place has no list yet, there is nothing saved to protect: a customer who sees only
+  some of its pieces may make the first list, with those pieces. The rest are then on their
+  own until an owner, a worker or someone who sees them all links them again.
+- A piece that is not in the list is **on its own**. It is left out of All, the picture, the
+  row of buttons, the moods and the wall view. It has its own look, brightness, play and off at the end
+  of All together.
+- One piece alone is not linked to anything. With fewer than two linked pieces, every piece
+  is on its own and the screen says "Link pieces to play them together."
+- A piece added to a place that already has a list starts on its own.
+- **Linked pieces**, a button in All together, opens the step where this is set: a card for
+  each piece with Blink and "Plays with the others". The linked cards are dragged into order
+  (by the handle on a touch screen, or with the arrow keys). Nothing is saved until Done, and
+  then once. A customer's order never changes `position`.
+- The button is not there for someone who may not save, or when the list could not be read.
+- Your pieces says "3 pieces play together" under the name of the place.
+
+## Who a press is for
+
+One row of buttons, All, 1, 2, 3, in All together and in the wall view. It is there
+whenever a place has two or more pieces.
+
+- **All**: one look list (the looks every found piece has), one brightness, one play
+  button, the moods, and a row for each piece that says what it plays.
+- **A number**: the same controls, for that piece alone. Nothing is sent to the others.
+- Pressing a piece in the picture chooses it too. In the wall view an owner can also drag
+  it: a press that does not move chooses, a drag says where it hangs.
+- Choosing sends nothing. Only a look, a brightness, off, play or a mood does.
+- A chosen piece that was not found says so. The others stay as they are.
+- "More", under All, holds the rest: a look for each piece in one list, Play all, Pause
+  all, Ripple and Send a glow. If Ripple is on, the closed fold says so.
+- The choice and the way of playing are kept in this browser (`lightweaver.placeSet.v1:`
+  and the place id, `target` is `all` or an artwork id). A new phone starts on All, and so
+  does a browser whose chosen piece is no longer in the place.
+
+## Two ways to play
+
+| | What is sent after a look |
+|---|---|
+| One picture | the same look to each card, then each card's clock, 600 ms later for each step to the right |
+| Same look on each | the same look to each card, then the same clock to all |
+
+These are chosen in the wall view and count only under All. If a mood gives the pieces
+different looks, they start together in both cases.
+
+## What the cards can do
+
+- A seamless picture is **not possible on today's cards**. Each card draws its look over its
+  own lights only. "One picture" is a look that passes from left to right, and the screen
+  says so after a press.
+- The clock needs the `sharedClock` capability (`docs/place-shared-clock.md`). Cards have
+  it from card software 1.5.0 (firmware build 3356, 2026-12-15). An older card still gets
+  the look, without the clock, and the screen names it: "needs a card update first."
+- Nothing corrects the clocks by itself. Cards drift apart slowly, and a card that lost
+  power starts its own clock. The next look or mood sent to All puts them in step again.
+  Brightness, off and play do not.
+- The preview in Studio does show the real one picture: one pattern over all the lights in
+  the wall's own space. It shows what is meant, not what today's cards show.
+- `wallShapeMaps` in `lib/placeSet.js` makes a position table for each piece measured in
+  the space of the whole wall. With it, a card can draw its own part of one picture.
+  Nothing sends these tables yet.
+
+## The wall view
+
+`wall=<place id>` in the address, over `home=artworks`. "Open the wall" is in All together
+on screens 900 px and wider, for owners and workers. A customer who opens the address gets
+their own list. The view draws each piece's real lights from the version sent to it. A look
+Studio cannot draw is shown as softly lit lights. The drawing stands still for someone who
+asked for less motion, and stops when the view closes.
+
+## Where it lives
+
+- `lib/placeSet.js`: order, wall layout, the choice, clock plan, sentences. Plain functions.
+- `lib/wallPicture.js`: a piece's lights and the colors on them.
+- `functions/api/library/_shared/artworks.js`: `placeLinkRefusal`, the rule for saving the list.
+- `components/projects/usePlaceLinks.js` and `LinkPieces.jsx`: the list, and the step that sets it.
+  `OwnPiece.jsx`: the controls of a piece on its own.
+- `components/projects/usePlaceSession.js`: finding and sending, one copy for both screens.
+- `components/projects/WallView.jsx`, `WallBoard.jsx`, `WallStrip.jsx`, `WallLooks.jsx`,
+  `WallControls.jsx` (the row of buttons and the play button).
+- Tests: `lib/placeSet.test.js`, `tests/place-wall.spec.ts`.

@@ -2,9 +2,9 @@
 
 How the pieces of one place can show the same look in step, or pass a look from
 the middle outward like a ripple. Companion to `docs/artwork-refresh.md` and
-`docs/remote-artworks.md`. The card part is parked in the waiting list as
-`place-shared-clock` (`firmware-queue/patches/place-shared-clock.patch`) and is
-not on `main`. The Studio part exists and is used only when a card says it can.
+`docs/remote-artworks.md`. The card part shipped in card
+software 1.5.0 (firmware build 3356, 2026-12-15); every later version has it. Studio uses it
+only when a card says it can. The bench checks at the end are not recorded as done.
 
 ## The rule
 
@@ -126,9 +126,9 @@ The arithmetic is in `LightweaverSharedClock.h` and is run on a host by
 
 The module holds no timer and sends nothing by itself.
 
-## Bench checks before release
+## Bench checks
 
-Do these on a card running the build with the patch applied. Two cards if
+Do these on a card running 1.5.0 or later. Two cards if
 available; the first check needs two, the rest need one.
 
 1. Two cards, same look and speed. Send each `{ "clockMs": 5000 }` from one

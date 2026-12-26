@@ -142,3 +142,12 @@ export function IconPower(props) {
     </Icon>
   );
 }
+
+/** Grip: two lines, for something that can be dragged. */
+export function IconGrip(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4.5 7.5h11M4.5 12.5h11" />
+    </Icon>
+  );
+}

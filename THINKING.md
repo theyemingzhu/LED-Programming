@@ -1419,3 +1419,44 @@ account. Keeping a made look asks for the email. Contract: `docs/owner-looks.md`
 
 **Open:** not walked with a real piece or a real iPhone. The art site's "Open the
 lights" link carries only the plate, so it still asks for the email first.
+
+## 2026-12-26 - Three squares are one wall, and the wall is a view of a place
+
+**Topic:** Three square pieces of 400 lights each hang side by side on their own cards.
+Adrian wants to say which is left, middle and right, lock them together and play one
+pattern over all three. He approved a drawing of it.
+
+**Decision:** The wall is a view of a place, not a second Layout. The order is the
+artworks' own position. One lock switches All together between one wall and pieces on
+their own, and a full screen wall view (`wall=<place id>`) shows the real lights. The
+lock is kept per browser for now. Contract: `docs/place-set.md`.
+
+**Later the same day, a chooser replaces the lock:** Adrian asked for one screen with
+"one, two, three, or all three together", and for any two pieces, not only squares. So
+All together has one row, All, 1, 2, 3, and the same controls act on whatever is chosen.
+
+**Rejected, with reasons:**
+- **Saying the wall plays one seamless picture today.** Each card draws only its own
+  lights. Today's best is the same look, a step later for each piece, and the screen
+  says so. The preview shows the real one picture.
+- **A second copy of the place logic for the wall.** Finding and sending moved into one
+  hook that both screens use.
+- **Keeping the lock on the website.** It needs a database change. Worth it when two
+  people in one home get different answers.
+- **A separate screen for each piece.** Leaving the wall to change one piece is what he
+  wanted to be rid of.
+
+**Open:** not on a real card; the list to walk is `docs/place-set-rehearsal.md`. Passing
+from left to right works from card software 1.5.0. A seamless picture needs cards that
+take a position table in the wall's space.
+
+**Later the same day, the owner links the pieces:** Adrian asked for the linking to be easy
+in the client's own screens, for any two pieces. The list of linked pieces, in order, is one
+row per place on the website, so every screen agrees. A customer may save it only when they
+can see every piece it names and every piece already in it.
+
+**Rejected, with reasons:**
+- **Keeping the list per browser.** A phone and a laptop in one home would play different
+  sets. What stays per browser is only who the next press is for.
+- **Letting customers change `position`.** It is the maker's record of where a piece hangs,
+  and changing an artwork is an owner's act. The list wins on screen when there is one.

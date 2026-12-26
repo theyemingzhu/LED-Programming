@@ -811,6 +811,28 @@ test('scenes of a place use the place routes with request ids on writes and refu
   await assert.rejects(() => client.listPlaceScenes('place-1'));
 });
 
+test('the linked pieces of a place are read and saved whole, and an odd answer is refused', async () => {
+  const calls = [];
+  let answer = { linked: null, canChange: true };
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, init) {
+      calls.push([init.method, url, init.body && JSON.parse(init.body), Boolean(init.headers['x-lightweaver-request'])]);
+      return Response.json(answer);
+    },
+  });
+  assert.deepEqual(await client.readPlaceLink('place-1'), answer);
+  answer = { linked: ['b', 'a'], canChange: false };
+  assert.deepEqual(await client.savePlaceLink('place-1', ['b', 'a']), answer);
+  assert.deepEqual(calls, [
+    ['GET', '/api/library/places/place-1/link', undefined, false],
+    ['PUT', '/api/library/places/place-1/link', { linked: ['b', 'a'] }, true],
+  ]);
+  for (answer of [{ linked: 'a', canChange: true }, { linked: [1], canChange: true }, { linked: [] }]) {
+    await assert.rejects(() => client.readPlaceLink('place-1'));
+  }
+  await assert.rejects(() => client.readPlaceLink('../x'), TypeError);
+});
+
 test('the private link routes read, make once, and turn off, and a token is only taken from the make answer', async () => {
   const calls = [];
   const token = 'A'.repeat(43);

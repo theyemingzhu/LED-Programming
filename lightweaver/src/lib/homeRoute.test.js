@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME_PAGES, homePageFromHash, homePieceFromHash, isStudioInvitationRoute, withHomePage, withHomePiece, withoutHome } from './homeRoute.js';
+import { HOME_PAGES, homePageFromHash, homePieceFromHash, isStudioInvitationRoute, withHomePage, withHomePiece, withWall, withoutHome, withoutWall, wallPlaceFromHash } from './homeRoute.js';
 
 test('Home includes Account and the legacy people route', () => {
   assert.deepEqual(HOME_PAGES, ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'account', 'people', 'archived']);
@@ -51,4 +51,15 @@ test('a piece page is part of the URL, and leaving the page drops it', () => {
   assert.equal(withoutHome(hash), '#screen=layout');
   assert.equal(homePieceFromHash('#home=artworks&of=a%20b'), '');
   assert.equal(homePieceFromHash('#home=cards&of=a-1'), '');
+});
+
+test('the wall of a place is part of the URL over Artworks and places, and of nothing else', () => {
+  const hash = withWall('#screen=layout&home=recent', 'place-1');
+  assert.equal(hash, '#screen=layout&home=artworks&wall=place-1');
+  assert.equal(wallPlaceFromHash(hash), 'place-1');
+  assert.equal(withoutWall(hash), '#screen=layout&home=artworks');
+  assert.equal(withHomePage(hash, 'cards'), '#screen=layout&home=cards');
+  assert.equal(withoutHome(hash), '#screen=layout');
+  assert.equal(wallPlaceFromHash('#screen=layout&wall=place-1'), '');
+  assert.equal(wallPlaceFromHash('#home=artworks&wall=a%20b'), '');
 });

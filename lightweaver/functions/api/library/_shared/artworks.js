@@ -380,3 +380,46 @@ export function sceneForViewer(scene, visibleArtworkIds) {
   const pieces = scene.payload.pieces.filter(piece => visibleArtworkIds.has(piece.artworkId));
   return pieces.length ? { ...scene, payload: { ...scene.payload, pieces } } : null;
 }
+
+// ---- Which pieces of a place play together --------------------------------
+// One list per place, left to right. No list means every piece with a card is
+// linked, in the order of `position`. Contract: docs/place-set.md.
+
+export const LINKED_PIECES_MAX = 12;
+
+export function validatePlaceLinkBody(body) {
+  requireObject(body, 'The list of linked pieces');
+  refuseUnknown(body, ['linked'], 'list of linked pieces');
+  if (!Array.isArray(body.linked)) fail('The linked pieces must be a list.');
+  if (body.linked.length > LINKED_PIECES_MAX) fail(`At most ${LINKED_PIECES_MAX} pieces can play together.`);
+  const linked = body.linked.map(id => recordId(id, 'artwork'));
+  if (new Set(linked).size !== linked.length) fail('A piece can be in the list only once.');
+  return { linked };
+}
+
+function linkedIds(payload) {
+  if (!payload) return null;
+  const { linked } = JSON.parse(payload);
+  return Array.isArray(linked) ? linked : [];
+}
+
+// Whether this person may save `linked` over the stored list. inPlace and
+// visible are Sets of artwork ids. A customer must see every piece they name and
+// every piece already in the list, so nobody reorders or unlinks what they
+// cannot see. Ids of pieces that have left the place count for nothing.
+// Answers null, or the code to refuse with.
+export function placeLinkRefusal({ linked, payload, inPlace, visible, isMaker }) {
+  if (isMaker) return linked.every(id => inPlace.has(id)) ? null : 'link_piece_unknown';
+  const stored = (linkedIds(payload) || []).filter(id => inPlace.has(id));
+  return [...linked, ...stored].every(id => inPlace.has(id) && visible.has(id)) ? null : 'not_found';
+}
+
+// What a person receives: only the pieces they can see, null when there is no
+// list, and whether a save of theirs would be accepted.
+export function publicPlaceLink({ payload, inPlace, visible, isMaker }) {
+  const stored = linkedIds(payload);
+  return {
+    linked: stored && stored.filter(id => inPlace.has(id) && visible.has(id)),
+    canChange: !placeLinkRefusal({ linked: [], payload, inPlace, visible, isMaker }),
+  };
+}
