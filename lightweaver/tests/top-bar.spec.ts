@@ -12,7 +12,6 @@ const SESSION = { username: 'member', displayName: 'Studio member', role: 'owner
 
 async function open(page: Page, { hash = '#screen=layout', width = 1440, signedIn = false } = {}) {
   await page.setViewportSize({ width, height: 900 });
-  await page.addInitScript(() => localStorage.setItem('lw_layout_lights_down_v1', 'off'));
   if (signedIn) await page.route('**/api/account/methods*', route => route.fulfill({ json: { enabled: true, google: true, email: true } }));
   if (signedIn) await page.route('**/api/library/projects*', route => route.fulfill({ json: { projects: [] } }));
   if (signedIn) await page.route('**/api/account/session*', route => route.fulfill({ json: { session: SESSION } }));

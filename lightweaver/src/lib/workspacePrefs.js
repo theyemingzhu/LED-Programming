@@ -28,7 +28,7 @@ export const readDensity = () => pick(DENSITIES, read(DENSITY_KEY), 'compact');
 export const readTextSize = () => pick(TEXT_SIZES, read(TEXT_SIZE_KEY), 'standard');
 // Off is the existing on/off key; the strength is only asked when it is on. Deep is the long-standing dim.
 export function readLightsDownLevel() {
-  if (read(LIGHTS_DOWN_KEY) === 'off') return 'off';
+  if (read(LIGHTS_DOWN_KEY) !== 'on') return 'off';
   return pick(['gentle', 'deep'], read(LIGHTS_DOWN_STRENGTH_KEY), 'deep');
 }
 export const readShowSelectionPref = () => read(SHOW_SELECTION_KEY) !== 'off';

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { LIGHTS_DOWN_IDLE_MS, readLightsDown } from '../../../lib/lightsDown.js';
 import { WORKSPACE_PREFS_EVENT, setLightsDownEnabled } from '../../../lib/workspacePrefs.js';
 
-// Lights down: while a look plays and nobody moves or types for a few seconds,
+// Lights down (off unless chosen): while a look plays and nobody moves or types for a few seconds,
 // the Layout chrome dims like a room going dark, so the light is what you see.
 // Any pointer move or key brings it back. It never dims in the middle of a
 // drag, while a menu, dialog or popover is open, or while a swatch card shows.
