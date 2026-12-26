@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
-import { wiringGuardFor } from '../../../lib/cardWiringMatch.js';
+import { frameForCardWiring, wiringGuardFor } from '../../../lib/cardWiringMatch.js';
 import { openCardFlow } from '../../../lib/cardFlowEntry.js';
 
 // Guards the streams that light the wall (Check wiring, pin tests, walks, live
@@ -25,9 +25,21 @@ export function useCardWiringGuard(card, { order = 'physical' } = {}) {
   useEffect(() => { setAllowedFor(''); setTried(false); }, [projectId, cardId]);
   useEffect(() => { if (!guard.blocks) setTried(false); }, [guard.blocks]);
   const blocked = guard.blocks && allowedFor !== guard.sentence;
+  // Lays a frame out for the wiring the card holds, so a difference never has
+  // to stop the lights. Only a card with none of this project's pins cannot follow.
+  const fit = frame => frameForCardWiring(frame, cardOutputs, projectOutputs) || [];
+  const noSharedPin = guard.blocks && !cardOutputs.some(output => Number(output?.pixels ?? output?.count) > 0
+    && projectOutputs.some(mine => Number(mine.pin ?? mine.gpio) === Number(output.pin ?? output.gpio)));
+  // A card that says it holds another project is another piece. Opening this
+  // design must not light it by itself, so there a difference still holds the stream.
+  const cardProjectId = card?.status?.projectId || '';
+  const otherPiece = Boolean(cardProjectId && projectId && cardProjectId !== projectId);
   return {
     ...guard,
     blocked,
+    fit,
+    noSharedPin,
+    otherPiece,
     noteTry: () => setTried(true),
     allow: () => setAllowedFor(guard.sentence),
     // The line shows once something wanted the lights and was held back.
@@ -36,13 +48,15 @@ export function useCardWiringGuard(card, { order = 'physical' } = {}) {
 }
 
 // One line: what differs, the way to fix it, and a quiet way past it.
-export function CardWiringDiffersLine({ guard }) {
+// `follows`: the lights play anyway, each wire with its own colours, so the
+// line only says what differs and there is nothing to get past.
+export function CardWiringDiffersLine({ guard, follows = false }) {
   return (
     <p className="lyr-wire-differs" data-testid="wiring-card-differs" role="status">
-      <span>{guard.sentence}</span>
+      <span>{guard.sentence}{follows ? (guard.noSharedPin ? ' None of these pins are on the card, so its lights cannot follow.' : ' The rest of the lights still follow.') : ''}</span>
       <button type="button" className="btn primary" data-testid="wiring-card-save"
               onClick={() => openCardFlow('install-project', { startProjectInstall: true })}>Save to card</button>
-      <button type="button" className="lyr-link-quiet" data-testid="wiring-card-anyway" onClick={guard.allow}>Test anyway</button>
+      {!follows && <button type="button" className="lyr-link-quiet" data-testid="wiring-card-anyway" onClick={guard.allow}>Test anyway</button>}
     </p>
   );
 }

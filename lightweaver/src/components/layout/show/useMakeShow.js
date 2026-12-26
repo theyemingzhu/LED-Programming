@@ -21,7 +21,7 @@ export const openMakeShow = () => window.dispatchEvent(new Event(MAKE_SHOW_EVENT
  */
 export function useMakeShow({ onShown }) {
   const {
-    strips, layers, layoutGroupings, updateLayoutGroupings, standaloneController, setStandaloneController, compiledWiring, flushProjectAutosave, projectId,
+    strips, allStrips, layers, layoutGroupings, updateLayoutGroupings, standaloneController, setStandaloneController, compiledWiring, flushProjectAutosave, projectId,
   } = useProject();
   const { limits } = useCardTableLimits();
   const [stage, setStage] = useState(null);
@@ -83,7 +83,7 @@ export function useMakeShow({ onShown }) {
     finish();
   };
   return {
-    stage, reading, trying, existing, strips,
+    stage, reading, trying, existing, strips, art: allStrips,
     offer: () => setStage('offer'), dismiss: () => setStage(null), choose: () => setStage('choose'),
     closeChooser: useCallback(() => setStage(trying ? 'trying' : null), [trying]),
     use: write, another, putBack, keep: finish,

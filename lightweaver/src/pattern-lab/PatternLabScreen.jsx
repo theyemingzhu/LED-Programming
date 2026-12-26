@@ -79,6 +79,7 @@ import PatternLabJourney from './PatternLabJourney.jsx';
 import PatternLabPreview from './PatternLabPreview.jsx';
 import ColorJourneyComposer from './ColorJourneyComposer.jsx';
 import SceneExpressionEditor from '../scene-expression/SceneExpressionEditor.jsx';
+import { shownTwins } from '../lib/stripTwins.js';
 import { viewBoxAroundLights } from '../lib/layoutGeometry.js';
 import './pattern-lab.css';
 import './pattern-lab-workbench.css';
@@ -878,6 +879,7 @@ export default function PatternLabScreen({
       const { patternId: _patternId, compiledFn: _compiledFn, patternFn: _patternFn, ...geometryStrip } = strip;
       return { ...geometryStrip, patternId: null };
     }),
+    twins: shownTwins(project.allStrips, project.hidden), // drawn, never sampled or sent
     viewBox: project.viewBox,
     svgText: project.svgText,
     hidden: project.hidden,
@@ -893,6 +895,7 @@ export default function PatternLabScreen({
     project.layoutSymmetry,
     project.sidesMirrored,
     project.strips,
+    project.allStrips,
     project.viewBox,
     project.svgText,
     project.hidden,
@@ -928,8 +931,8 @@ export default function PatternLabScreen({
   // renderer, one frame, two arrangements.
   const shownGeometry = useMemo(
     () => (previewView === 'strip'
-      ? flattenToStripView(geometry)
-      : { ...geometry, viewBox: viewBoxAroundLights(geometry.viewBox, geometry.strips) }),
+      ? { ...flattenToStripView(geometry), twins: null }
+      : { ...geometry, viewBox: viewBoxAroundLights(geometry.viewBox, [...geometry.strips, ...geometry.twins]) }),
     [previewView, geometry],
   );
 

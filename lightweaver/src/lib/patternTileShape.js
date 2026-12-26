@@ -22,15 +22,17 @@ function finite(value) {
 }
 
 // Thin the placed lights to about `max` and fit them into the tile box,
-// keeping the aspect ratio. Lights that are off in the wiring are skipped.
-export function tileShapePoints(pts, { max = TILE_SHAPE_MAX_POINTS, box = TILE_SHAPE_BOX, offIndexes = [] } = {}) {
+// keeping the aspect ratio. Lights that are off in the wiring are skipped. A twin
+// light ({ x, y, of }) follows the light it copies: it is drawn when that one is,
+// and its `of` then names that one's place in the answer.
+export function tileShapePoints(pts, { max = TILE_SHAPE_MAX_POINTS, box = TILE_SHAPE_BOX, offIndexes = [], twins = [] } = {}) {
   const off = new Set(offIndexes);
   const placed = [];
   (Array.isArray(pts) ? pts : []).forEach((pt, index) => {
     const x = finite(pt?.x);
     const y = finite(pt?.y);
     if (x === null || y === null || off.has(index)) return;
-    placed.push({ x, y });
+    placed.push({ x, y, index });
   });
   if (!placed.length) return [];
   const limit = Math.max(1, Math.floor(max));
@@ -38,6 +40,11 @@ export function tileShapePoints(pts, { max = TILE_SHAPE_MAX_POINTS, box = TILE_S
   if (placed.length <= limit) picked.push(...placed);
   else {
     for (let i = 0; i < limit; i += 1) picked.push(placed[Math.floor((i * placed.length) / limit)]);
+  }
+  const real = picked.length;
+  const placeOf = new Map(picked.map((pt, place) => [pt.index, place]));
+  for (const twin of twins) {
+    if (placeOf.has(twin.of)) picked.push({ x: twin.x, y: twin.y, of: placeOf.get(twin.of) });
   }
   let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
   for (const pt of picked) {
@@ -57,7 +64,8 @@ export function tileShapePoints(pts, { max = TILE_SHAPE_MAX_POINTS, box = TILE_S
   return picked.map((pt, index) => ({
     x: round(offsetX + (pt.x - minX) * scale),
     y: round(offsetY + (pt.y - minY) * scale),
-    p: picked.length > 1 ? index / (picked.length - 1) : 0.5,
+    p: real > 1 ? (pt.of ?? index) / (real - 1) : 0.5,
+    ...(pt.of === undefined ? {} : { of: pt.of }),
   }));
 }
 
@@ -83,14 +91,15 @@ export function renderTileShapePixels({ patternId, palette, points, t = TILE_SHA
   if (!codeId || !points?.length) return null;
   const fn = compiled(codeId);
   if (!fn) return null;
+  const real = points.filter(pt => pt.of === undefined); // twins copy, they play nothing
   const frame = renderPixelFrame({
     t,
-    strips: [{ id: 'tile', pts: points, brightness: 1, speed: 1 }],
+    strips: [{ id: 'tile', pts: real, brightness: 1, speed: 1 }],
     patternId: codeId,
     activeFn: fn,
     paletteNorm: normalizePalette(palette),
   });
-  return points.map((_, i) => frame.pixels[i] || { r: 0, g: 0, b: 0 });
+  return points.map((pt, i) => frame.pixels[pt.of ?? i] || { r: 0, g: 0, b: 0 });
 }
 
 // The same as CSS colours.

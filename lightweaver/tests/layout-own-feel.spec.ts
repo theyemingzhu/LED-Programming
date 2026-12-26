@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 // Layout's own feel: resting on a swatch tries it live and opens its card, the grid is grouped,
-// and the chrome dims while a look plays and nothing moves.
+// and the chrome stays put at rest unless Lights down is chosen.
 
 const saved = (page: any) => page.evaluate(() => localStorage.getItem('lw_autosave_v3'));
 
@@ -68,17 +68,25 @@ test('swatches sit under group labels, Recent first', async ({ page }) => {
   await expect(swatch(page, 'lava')).toBeVisible();
 });
 
-test('lights down applies after idle while playing, clears on movement, and honours the View item', async ({ page }) => {
+test('nothing fades while the mouse is still, unless Lights down is chosen in the View menu', async ({ page }) => {
   await open(page);
   const root = page.locator('.la').first();
+  const toggle = async () => {
+    await page.getByTestId('layout-canvas-zoom').click();
+    await page.getByTestId('zoom-menu-view-lights-down').click();
+  };
   await page.mouse.move(600, 400);
+  await page.waitForTimeout(4000);
+  await expect(root).not.toHaveClass(/la--lights-down/);
+  await expect(page.locator('.la .side').first()).toHaveCSS('opacity', '1');
+  await expect(page.locator('.la-workspace-toolbar').first()).toHaveCSS('opacity', '1');
+  // Chosen, it dims at rest and clears on movement.
+  await toggle();
+  await page.mouse.move(610, 410);
   await expect(root).toHaveClass(/la--lights-down/, { timeout: 6000 });
   await page.mouse.move(640, 430);
   await expect(root).not.toHaveClass(/la--lights-down/);
-  // Turn it off in the View menu.
-  await page.getByTestId('layout-canvas-zoom').click();
-  await page.getByTestId('zoom-menu-view-lights-down').click();
-  expect(await page.evaluate(() => localStorage.getItem('lw_layout_lights_down_v1'))).toBe('off');
+  await toggle();
   await page.mouse.move(600, 400);
   await page.waitForTimeout(3500);
   await expect(root).not.toHaveClass(/la--lights-down/);

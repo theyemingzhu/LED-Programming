@@ -26,22 +26,32 @@ export const STUDIO_ORIGIN = 'https://led.mandalacodes.com';
 /** Serve the real app at the real production origin. */
 export async function installHttpsStudio(page: Page, localBaseURL: string) {
   await page.route(`${STUDIO_ORIGIN}/**`, async route => {
-    const requested = new URL(route.request().url());
-    // page.request.fetch bypasses routing, so there is no loop. The hash never
-    // reaches the server, so only pathname + search are forwarded.
-    const method = route.request().method();
-    const upstream = await page.request.fetch(
-      `${localBaseURL}${requested.pathname}${requested.search}`,
-      {
-        method,
-        headers: route.request().headers(),
-        // A reused Vite socket can reset during module loading. Retry only
-        // read-only requests and only ECONNRESET (Playwright's bounded policy).
-        // HTTP errors and writes must remain visible without replay.
-        maxRetries: method === 'GET' || method === 'HEAD' ? 2 : 0,
-      },
-    );
-    await route.fulfill({ response: upstream });
+    try {
+      const requested = new URL(route.request().url());
+      // page.request.fetch bypasses routing, so there is no loop. The hash never
+      // reaches the server, so only pathname + search are forwarded.
+      const method = route.request().method();
+      const upstream = await page.request.fetch(
+        `${localBaseURL}${requested.pathname}${requested.search}`,
+        {
+          method,
+          headers: route.request().headers(),
+          // A reused Vite socket can reset during module loading. Retry only
+          // read-only requests and only ECONNRESET (Playwright's bounded policy).
+          // HTTP errors and writes must remain visible without replay.
+          maxRetries: method === 'GET' || method === 'HEAD' ? 2 : 0,
+        },
+      );
+      await route.fulfill({ response: upstream });
+    } catch (error) {
+      // A request still on its way when the test ends has nobody to answer.
+      if (!page.isClosed() && !/has been closed|has been disposed/.test(String(error))) throw error;
+    }
+  });
+  // A second window is another page, so the route above does not cover it. This
+  // is the dark page such a window waits on.
+  await page.context().route(`${STUDIO_ORIGIN}/card-wait.html`, async route => {
+    await route.fulfill({ response: await page.request.fetch(`${localBaseURL}/card-wait.html`) });
   });
 }
 
