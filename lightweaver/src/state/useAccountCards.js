@@ -81,12 +81,14 @@ export function useAccountCards({ client, session }) {
     if (!scope.active || !mayRecordConnection(session, link) || loadedFor !== scope || typeof client?.saveCard !== 'function') return;
     const cardId = link?.card?.id;
     if (!cardId) return;
+    const accountCard = cardsRef.current.find(other => other.cardId === cardId) || null;
     const decision = accountCardToSave({
+      accountCard,
       previous: sentRef.current.get(cardId) || null,
       link,
       session,
       label: readPickerLabel(cardId),
-      accountName: cardsRef.current.find(other => other.cardId === cardId)?.name || '',
+      accountName: accountCard?.name || '',
     });
     if (!decision) return;
     // Marked before sending, so one change is sent once. A failed save is

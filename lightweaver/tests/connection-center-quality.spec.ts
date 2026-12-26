@@ -194,7 +194,7 @@ test('paired USB lookup reuses one grant and stops at a wrong card without a sec
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   const initial = await page.evaluate(() => (window as any).__portCalls.opens);
   await dialog.getByRole('button', { name: 'Find this card over USB' }).click();
-  await expect(dialog.getByTestId('usb-other-card')).toContainText('USB found lw-001122334455. Studio is paired with ' + USB_HELLO.cardId);
+  await expect(dialog.getByTestId('usb-other-card')).toContainText('Studio was using a different one.');
   expect(await page.evaluate(() => (window as any).__portCalls)).toEqual({ requests: 0, hello: 1, opens: initial });
   await dialog.getByRole('button', { name: 'Choose another USB port' }).click();
   await expect(dialog.getByTestId('usb-hello-result')).toContainText(USB_HELLO.cardId);
@@ -707,7 +707,7 @@ test('identified incompatible firmware shows the found card, installed versus cu
   await expect(identity).toContainText('lw-b0fe81f61b44');
   await expect(identity).toContainText('v1.1.1 · Build 1198');
   await expect(identity).toContainText(`v${signedRelease.firmwareVersion} · Build ${signedRelease.buildNumber}`);
-  await expect(dialog.getByRole('alert')).toContainText('cannot provide the exact safety evidence');
+  await expect(dialog.getByRole('alert')).toContainText('needs a card update before Studio can use it');
   await dialog.getByRole('button', { name: 'Install current firmware' }).click();
   await expect(page).toHaveURL(/#screen=card&section=install$/);
 });

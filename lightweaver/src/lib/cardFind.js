@@ -1,5 +1,4 @@
 import {
-  canPushDirectlyToCard,
   candidateCardHosts,
   isLocalCardHost,
   normalizeCardHost,
@@ -13,17 +12,28 @@ import { getCardBridgeState, sendCardBridgeRequest, startCardBridgeSearch } from
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
 import { getCardLinkState, getSharedCardLink, isCardLinkConnected, reportCardStatusEnvelope, reportDirectCardStatus, resumeCardLink } from './cardLink.js';
+import { directProbingBlocked } from './cardPicker.js';
 import { activateCardTransport, probeCardTransport } from './cardTransport.js';
 import { pairDiscoveredCard } from './cardPairing.js';
 import { allowLanProbes, getActiveUsbInspection } from './usbInspection.js';
 
+import { cardPageAnswers, directReach } from './cardReach.js';
 import { localStudioHandoffCandidate } from './cardStudioHandoff.js';
 
 export const CARD_FIND_TIMEOUT_MS = 45_000;
 export const CARD_FIND_HANDOFF_TIMEOUT_MS = 240_000;
 const DIRECT_PROBE_MS = 6_000;
 const CARD_PAGE_HOST_MS = 12_000;
+// One pass over a network takes about 7 s. A card can stay silent for up to
+// 12 s after a restart, so a pass that finds nothing is repeated.
+const SWEEP_AGAIN_MS = 4_000;
 let activeSearch;
+
+// The name every card takes on a fresh Wi-Fi setup: the last four digits of its
+// own id (resetWifi, LightweaverStorage.cpp). It needs no remembered address.
+export function cardNameFromId(cardId = '') {
+  return /^lw-[a-f\d]{12}$/.test(cardId) ? `lightweaver-${cardId.slice(-4)}.local` : '';
+}
 
 export function bestKnownHost(link = {}) {
   const paired = readPersistedCardIdentity();
@@ -59,18 +69,26 @@ function needsHandoffWindow(link, host, expected) {
 
 function connectionFailure(evidence, popupUnavailable) {
   if (evidence?.reason === 'wrong-card') {
-    return { ...evidence, ok: false, message: `Wrong card: expected ${evidence.expectedCardId}, but found ${evidence.observedCardId || 'another Lightweaver'}. Writes remain blocked.` };
+    return { ...evidence, ok: false, message: 'A different card answered, not the one Studio was looking for. Nothing was changed on it.' };
   }
   if (evidence?.reason === 'firmware-incompatible') {
     return { ...evidence, ok: false, message: 'This card answered, but its firmware cannot provide the safety evidence Studio needs. Update this card to continue.' };
   }
-  return {
-    ok: false,
-    reason: 'not-found',
-    message: popupUnavailable
-      ? 'No reply from the card. Check its power and Wi-Fi, allow local network access, or allow the card page to open.'
-      : 'No reply from the card. Check its power and that this device is on the card’s Wi-Fi, then try again.',
-  };
+  const base = { ok: false, reason: 'not-found' };
+  if (popupUnavailable) {
+    return { ...base, message: 'No reply from the card. Check its power and Wi-Fi, allow local network access, or allow the card page to open.' };
+  }
+  return { ...base, message: 'No reply from the card. Check its power and that this device is on the card’s Wi-Fi, then try again.' };
+}
+
+// This browser cannot ask the card anything, so searching on would only make
+// the person wait. The card's own page is offered as a button, never opened.
+function reachFailure(state, host) {
+  return state === 'denied'
+    ? { ok: false, reason: 'network-denied', cardPageHost: host,
+      message: 'This browser is not allowed to look on your Wi-Fi. Open this site’s settings, set Local network access to Allow, then look again.' }
+    : { ok: false, reason: 'browser-blocked', cardPageHost: host,
+      message: 'This browser cannot look for a card on your Wi-Fi. Use Chrome or Edge, or open the card’s own page.' };
 }
 
 function freshCardFound(card, host, how, readiness) {
@@ -92,6 +110,10 @@ export async function findAndConnectCard({
   signal,
   timeoutMs,
   retryDelayMs,
+  // Addresses the account remembers for this card, from any computer.
+  knownHosts = [],
+  // Called with { host, status } for each other card met while searching.
+  onOther = null,
 } = {}) {
   activeSearch?.abort();
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
@@ -147,26 +169,32 @@ export async function findAndConnectCard({
   win?.addEventListener?.('offline', networkChanged);
 
   let stationHostFromExactCard = '';
+  const accountHosts = knownHosts.filter(Boolean).map(normalizeCardHost).filter(value => isLocalCardHost(value) && value !== '192.168.4.1');
   const eligibleHosts = () => {
     if (exactHost) return [host];
     // Follow a fresh station address for the same persisted card after an
     // independent verified handoff, while retaining known returning routes.
     const latest = readPersistedCardIdentity();
-    return [...new Set([stationHostFromExactCard, host, ...candidateCardHosts(host, latest || expectedCard)].filter(Boolean))];
+    return [...new Set([
+      stationHostFromExactCard, host, ...accountHosts, ...candidateCardHosts(host, latest || expectedCard), cardNameFromId(expectedCardId),
+    ].filter(Boolean))];
   };
   let observedFailure;
   let winner;
+  let reachProblem = '';
+  const reachWork = directReach();
   let bridgeSearch;
   let reportedMismatch = false;
   const saveFailure = (result, status = result?.readiness) => {
     if (!current() || !['wrong-card', 'firmware-incompatible'].includes(result?.reason)) return;
     // A different card on one route is useful progress, not the verdict.
     // An arbitrary JSON id or an old firmware note is not a confirmed reply.
+    if (result.reason === 'wrong-card' && status) onOther?.({ host: result.host, status });
     if (!reportedMismatch && result.reason === 'wrong-card') {
       const reply = classifyCardReadiness(status || {}, { expectedCardId });
       if (isDifferentCardMismatch(reply)) {
         reportedMismatch = true;
-        onProgress(`Another card (${reply.cardId}) answered at ${result.host}.\nStill looking for ${expectedCardId}.`);
+        onProgress('Another card answered. Still looking for yours.');
       }
     }
     if (!observedFailure || result.reason === 'wrong-card') observedFailure = result;
@@ -236,20 +264,27 @@ export async function findAndConnectCard({
     });
     await Promise.all(probes);
   };
+  let firstRoundDone;
+  const firstRound = new Promise(resolve => { firstRoundDone = resolve; });
   const direct = async () => {
     while (current()) {
-      await testDirect(eligibleHosts());
+      const round = testDirect(eligibleHosts());
+      void round.then(firstRoundDone);
+      await round;
       if (!current()) return;
       await pauseForCard(retryDelayMs ?? (Date.now() - start < 20_000 ? 2_500 : 6_000), stopped);
     }
   };
   const runBridge = async () => {
-    if (!bridgeSearch) return;
+    if (bridgeFirst && !bridgeSearch) await openCardPage();
+    if (!bridgeSearch || !current()) return;
     if (exactHost && bridgeSearch.host && bridgeSearch.host !== host) return;
     if (!bridgeFirst) await pauseForCard(1_800, stopped);
     let index = 0;
     while (current() && bridgeSearch.current()) {
-      const hosts = bridgeSearch.host ? [bridgeSearch.host] : eligibleHosts().filter(candidate => candidate !== '192.168.4.1' || candidate === host);
+      // A page opened for one address stays there. Walking it along other
+      // guesses would show the browser's error page for each wrong one.
+      const hosts = [bridgeSearch.host || host];
       const candidate = hosts[index % hosts.length];
       index += 1;
       if (!bridgeSearch.navigate(candidate)) return;
@@ -280,6 +315,19 @@ export async function findAndConnectCard({
       } while (current() && bridgeSearch.current() && (bridgeSearch.host || Date.now() < slice));
     }
   };
+  // Only for an owner who asked for the card's own page. Where the browser can
+  // check first, the window opens once something answers there.
+  let pageRefused = false;
+  const openCardPage = async () => {
+    if (exactWritesRequired || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return;
+    const { state } = await reachWork;
+    while (state === 'direct' && current() && !await cardPageAnswers(host, { signal: stopped })) {
+      if (current()) await pauseForCard(1_250, stopped);
+    }
+    if (!current() || winner) return;
+    bridgeSearch = startCardBridgeSearch({ openHost: host });
+    pageRefused = !bridgeSearch;
+  };
   const disposeBridge = () => bridgeSearch?.finish(winner?.how === 'card-page' || winner?.transport === 'bridge');
   stopped.addEventListener('abort', disposeBridge, { once: true });
   const unsubscribe = getSharedCardLink().subscribe(() => {
@@ -297,24 +345,52 @@ export async function findAndConnectCard({
     onProgress('Looking for your card. Allow local network access if asked.');
     const directWork = direct();
     if (!exactWritesRequired && !link.handoffCorrelation && !getCardBridgeState().handoffCorrelation) {
-      bridgeSearch = startCardBridgeSearch();
+      // Safari has to open the page inside the click itself.
+      bridgeSearch = startCardBridgeSearch({ openHost: bridgeFirst && directProbingBlocked() ? host : '' });
     }
     const bridgeWork = runBridge();
-    const sweepWork = (canPushDirectlyToCard() && persistedCard?.id && !exactHost
-      ? (async () => {
-        await pauseForCard(DIRECT_PROBE_MS, stopped);
+    const reachCheck = reachWork.then(async ({ state, permission }) => {
+      if (state === 'direct') {
+        const refused = () => {
+          if (permission.state !== 'denied' || !current() || bridgeSearch) return;
+          reachProblem = 'denied';
+          abort();
+        };
+        permission?.addEventListener?.('change', refused);
+        stopped.addEventListener('abort', () => permission?.removeEventListener?.('change', refused), { once: true });
+      } else if (state !== 'unknown' && !bridgeFirst && !bridgeSearch) {
+        // The setting is only what the browser reports. One real question at
+        // the known addresses settles it before anyone is told to change it.
+        await Promise.race([firstRound, pauseForCard(DIRECT_PROBE_MS, stopped)]);
         if (!current()) return;
-        const swept = await sweepKnownSubnetsForCard({
-          expectedCard, knownHosts: [readStoredCardHost(), ...readStoredCardHostHistory()],
-          signal: stopped, persist: false,
-        }).catch(() => null);
-        if (swept && current()) await testDirect([swept.host]);
-      })() : Promise.resolve());
+        reachProblem = state;
+        abort();
+      }
+    });
+    const sweepWork = (async () => {
+      if (!persistedCard?.id || exactHost) return;
+      const { state, permission } = await reachWork;
+      // An unreported setting usually means the browser refuses these reads.
+      if (state !== 'direct') return;
+      await Promise.race([firstRound, pauseForCard(DIRECT_PROBE_MS, stopped)]);
+      while (current()) {
+        // Never put 254 requests behind a permission question still open.
+        if (permission?.state !== 'prompt') {
+          onProgress('It is not where it was last time.\nLooking across your Wi-Fi.');
+          const swept = await sweepKnownSubnetsForCard({
+            expectedCard, knownHosts: [host, persistedCard.address, ...accountHosts, readStoredCardHost(), ...readStoredCardHostHistory()].filter(Boolean),
+            signal: stopped, persist: false, onOther,
+          }).catch(() => null);
+          if (swept && current()) await testDirect([swept.host]);
+        }
+        if (current()) await pauseForCard(SWEEP_AGAIN_MS, stopped);
+      }
+    })();
     const finished = new Promise(resolve => {
       if (stopped.aborted) resolve();
       else stopped.addEventListener('abort', resolve, { once: true });
     });
-    await Promise.race([finished, Promise.all([directWork, bridgeWork, sweepWork])]);
+    await Promise.race([finished, Promise.all([directWork, bridgeWork, sweepWork, reachCheck])]);
     if (winner) return winner;
     if (signal?.aborted || activeSearch !== search || !selectionStillCurrent()) {
       return { ok: false, reason: 'cancelled' };
@@ -322,10 +398,18 @@ export async function findAndConnectCard({
     if (observedFailure?.reason === 'wrong-card') {
       getSharedCardLink().dispatch({ type: 'direct-status', connected: false, host: observedFailure.host, reason: 'wrong-card' });
     }
-    const failure = connectionFailure(observedFailure, !bridgeSearch);
+    if (reachProblem && !observedFailure) return reachFailure(reachProblem, host);
+    const failure = connectionFailure(observedFailure, pageRefused);
     if (failure.reason !== 'not-found' || bridgeFirst
       || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return failure;
-    const localHandoff = localStudioHandoffCandidate(host, persistedCard);
+    const reach = await reachWork;
+    if (reach.permission?.state === 'prompt') {
+      return { ...failure, reason: 'network-prompt', message: 'The browser is still asking about your local network. Choose Allow, then look again.' };
+    }
+    // The same-tab way in loads the card's page here. Offer it only while the
+    // browser cannot tell us that nothing is there.
+    const localHandoff = reach.state !== 'direct' && localStudioHandoffCandidate(host, persistedCard);
+    if (reach.state === 'unknown' && !localHandoff && !exactWritesRequired) return { ...failure, cardPageHost: host };
     return localHandoff ? { ...failure, localHandoff } : failure;
   } finally {
     clearTimeout(timer);

@@ -21,12 +21,13 @@ import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
 import { pickCardName } from './cardDisplayName.js';
+import { localNetworkAnswer } from './localNetworkPermission.js';
 
 const HARDWARE_ID = /^lw-[a-f\d]{12}$/;
 const STATION_IP = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 const CARD_PREFIX = 'lw_card_picker_card_v1:';
 const LABEL_PREFIX = 'lw_card_picker_label_v1:';
-const SWEEP_CONCURRENCY = 16;
+const SWEEP_CONCURRENCY = 32;
 const SWEEP_TIMEOUT_MS = 900;
 
 function browserStorage() {
@@ -226,6 +227,14 @@ async function probePickerCard(host, { expectedCardId = '', fetchImpl, signal, t
   });
 }
 
+/** A picker row for a card another search met, or null when it is not one. */
+export function pickerCardFromStatus(host, status) {
+  const readiness = classifyCardReadiness(status || {});
+  return recordFromProbe({
+    host, readiness: status, connected: Boolean(readiness.identityValid && readiness.contractSupported && readiness.bootId),
+  }, listProjectLibraryRecords());
+}
+
 function recordFromProbe(probe, browserProjects) {
   const status = probe.readiness;
   const id = status?.cardId;
@@ -275,10 +284,7 @@ function privateSubnet(value) {
 }
 
 async function localNetworkAccessGranted() {
-  try {
-    const permission = await globalThis.navigator?.permissions?.query({ name: 'local-network' });
-    return permission?.state === 'granted';
-  } catch { return false; }
+  return await localNetworkAnswer() === 'granted';
 }
 
 // This list probes only for display. It never calls the transport activation,
@@ -338,8 +344,12 @@ export async function searchPickerCards({
     for (const batch of batches([...stationHints], SWEEP_CONCURRENCY)) {
       await Promise.all(batch.map(([host, id]) => check(host, SWEEP_TIMEOUT_MS, id)));
     }
-    const subnet = [...found.values(), ...records, ...accountRecords].map(card => privateSubnet(card.address)).find(Boolean);
-    if (subnet) {
+    // Two networks at most: the one that answers comes first, and a card list
+    // that spans several homes must not turn one search into minutes.
+    const subnets = [...new Set([
+      ...[...found.values(), ...records, ...accountRecords].map(card => card.address), readStoredCardHost(), ...readStoredCardHostHistory(),
+    ].map(privateSubnet).filter(Boolean))].slice(0, 2);
+    for (const subnet of subnets) {
       const remaining = Array.from({ length: 254 }, (_, index) => `${subnet}.${index + 1}`)
         .filter(host => !candidates.has(host));
       for (const batch of batches(remaining, SWEEP_CONCURRENCY)) {
@@ -465,7 +475,7 @@ function usbControlsProblem(hello, status) {
   return '';
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, controlsChoice, signal, firstUse, fetchImpl = globalThis.fetch } = {}) {
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, fetchImpl = globalThis.fetch } = {}) {
   if (signal?.aborted || (firstUse && !firstUse.current())) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   const id = record?.id;
@@ -518,7 +528,7 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
     pickerSelectionId: selectionId(),
   };
   if (!persistCardIdentity(expectedCard)) return { ok: false, reason: 'storage-unavailable' };
-  controlsOnlySelection = controlsChoice ? { id, pickerSelectionId: expectedCard.pickerSelectionId } : null;
+  controlsOnlySelection = controlsChoice || keepProject ? { id, pickerSelectionId: expectedCard.pickerSelectionId } : null;
 
   // Disconnect holds the link even when a probe succeeds. Lift it only
   // for an explicit, verified selection whose identity was saved, before

@@ -153,3 +153,14 @@ export async function installPracticeCardPopup(page: Page, card: Pick<CardSimula
   }
   return { navigations, relays };
 }
+
+// Chrome after the person pressed Allow for the local network. Headless Chrome
+// reports "denied", which is a different case with its own answer on screen.
+export async function allowLocalNetwork(page: Page) {
+  await page.addInitScript(() => {
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = ((descriptor: any) => (String(descriptor?.name).startsWith('local-network')
+      ? Promise.resolve(Object.assign(new EventTarget(), { name: descriptor.name, state: 'granted', onchange: null }))
+      : query(descriptor))) as any;
+  });
+}
