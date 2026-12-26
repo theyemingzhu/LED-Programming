@@ -1205,11 +1205,11 @@ test('wrong-card and ordinary no-answer recovery alternate the paired IP and loc
   await expect(page.getByRole('alert').filter({ hasText: 'No reply from the card' })).toBeVisible();
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'no-answer', host: 'gallery-card.local' });
 
+  // Nothing answers on the setup network in this fixture, so no window opens on
+  // the browser's own error page. Studio keeps asking until the card is there.
   await page.getByRole('button', { name: 'Continue after joining' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__openedWindows.at(-1))).toMatchObject({
-    url: expect.stringContaining('http://192.168.4.1/'),
-    target: 'lightweaver-card-bridge',
-  });
+  await expect.poll(() => page.evaluate(() => (window as any).__cardFetchCalls.at(-1))).toContain('http://192.168.4.1/');
+  expect(await page.evaluate(() => (window as any).__openedWindows)).toEqual([]);
 });
 
 test('every unreachable-card state escapes a stale IP through the paired local name', async ({ page }) => {
