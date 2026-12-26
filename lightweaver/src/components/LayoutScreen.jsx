@@ -6,6 +6,10 @@ import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweak
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { SaveToCardButton } from './topbar/SaveToCardButton.jsx';
+import { FollowArtwork } from './layout/hooks/useFollowArtwork.js';
+import { PieceStatus } from './topbar/PieceStatus.jsx';
+import { cardRewire } from '../lib/cardRewireRule.js';
+import { usePublishWiringNeedsTest } from '../lib/followState.js';
 import './layout/layout-workspace.css';
 import { TbIcon } from './layout/shared/InspectorPrimitives.jsx';
 import { svgPt, sampleStripPixels, clampLedCount } from '../lib/layoutGeometry.js';
@@ -20,7 +24,7 @@ import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { CanvasToolButtons, PaintLiveToolButton, StageToolButton } from './layout/canvas/CanvasTools.jsx';
 import { ToolNames } from './layout/shared/ToolNames.jsx';
 import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
-import { WIRING_TOOL_IDS, setWirePref, useWirePrefs } from './layout/wire/wireToolsStore.js';
+import { WIRING_TOOL_IDS, setWirePref, useWireColorsOn, useWirePrefs } from './layout/wire/wireToolsStore.js';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
 import { TOUCH_QUERY, useMediaMatch } from '../lib/useMediaMatch.js';
@@ -44,7 +48,7 @@ import { useGroupings } from './layout/hooks/useGroupings.js';
 import { selectedOverlayIn, useSelectedOverlay } from './layout/layers/overlayStore.js';
 import { activeGrouping } from '../lib/groupings.js';
 import { arrangeTints, wiringTints } from './layout/layers/layerTints.js';
-import { wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerWithCut } from '../lib/wiringMarker.js';
+import { wiringColourCheckColours, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerWithCut } from '../lib/wiringMarker.js';
 import { WireHoverDescription } from './layout/shared/WireHoverDescription.jsx';
 import { DrawModePanel } from './layout/modes/DrawModePanel.jsx';
 import { SIDE_TAB_STORAGE_KEY, advancedBackLabel, canLeaveDetailsFlow, detailsFlowName, initialSideTab, legacyInspectorDefault, selectionInLayersPanel, shouldRememberSideTab } from '../lib/layoutSideTab.js';
@@ -178,7 +182,7 @@ function SelectedStripSpecs({ strip, sectionFamilies, wiring, ledType }) {
 // The full useLayoutState() bundle is passed straight through to DrawModePanel
 // as a single `state` prop (that panel references nearly the entire bundle).
 
-export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnectionCenter, onSaveInPlace = null, cardSavePending = false }) {
+export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnectionCenter, onSaveInPlace = null, cardSavePending = false, keepFailed = false }) {
   useCardSoundPump(); // sound source to the card, and the microphone released when Layout closes
   const state = useLayoutState();
   const phone = usePhoneWidth();
@@ -329,7 +333,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // The frame the canvas is drawing, kept for the Arrange "On the lights" stream.
   const liveFrameRef = useRef(null);
   // Where the Layers panel puts its Live switch: in the toolbar, after the LEDs button.
-  const [liveSlot, setLiveSlot] = useState(null);
   // Where Explore (the wall of variations) covers the canvas stage.
   const [exploreSlot, setExploreSlot] = useState(null);
   // Where the Layers panel draws the Control bar, across the top of the canvas.
@@ -481,6 +484,17 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       },
     };
     return classifyCardChanges(previousConfig, nextConfig, readiness.capabilities).kind;
+  }, [compiledWiring, standaloneController]);
+  // Whether the card would hold this wiring back for its light test, by the
+  // card's own rule, runs and all (layoutChangeKind only picks a sentence, and calls
+  // a card whose power limit is not set here "hardware"). Studio never stores such
+  // a change by itself.
+  const wiringNeedsTest = useMemo(() => {
+    const readiness = getCardLinkState()?.readiness;
+    if (!readiness?.outputs?.length || !compiledWiring?.ok) return false;
+    if (cardPixelAllocationNeedsTest(readiness, { led: { outputs: compiledWiring.outputs } })) return true;
+    const rewire = cardRewire({ outputs: readiness.outputs }, { led: { outputs: compiledWiring.outputs } }, readiness.capabilities);
+    return rewire.reasons.some(reason => reason !== 'power');
   }, [compiledWiring, standaloneController]);
   const {
     // context passthroughs + composer-level derived (chrome + canvas only)
@@ -847,7 +861,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, [tintsActive, layersMode, state.gpioColors, groupings, strips]);
   // While counting pixels in Wiring: the picked strips show white with a blue first
   // and red last pixel on the artwork (none picked: every strip), whatever the Light toggle says.
+  const wireColorsOn = useWireColorsOn();
   const wiringMarker = useMemo(() => {
+    const coloursOf = wireColorsOn ? wiringColourCheckColours : wiringMarkerColours;
     // Dividing at an LED shows the cut, in either mode: white up to it, red on the LED after it.
     if (tintsActive && cutPreview) {
       const cut = wiringMarkerWithCut(strips, cutPreview);
@@ -857,9 +873,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     // One strip (the guide's), several (a pin under test), or every strip (Check wiring).
     // Drawn as the real strip shows it, so a flipped strip's blue moves to its other end.
     const marked = (Array.isArray(guideStripId) ? guideStripId : guideStripId ? [guideStripId] : []).filter(id => strips.some(strip => strip.id === id));
-    if (marked.length) return wiringMarkerOnArtwork(wiringMarkerColours(strips, { selectedIds: new Set(marked) }), compiledWiring);
-    return wiringMarkerOnArtwork(wiringMarkerColours(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
-  }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring]);
+    if (marked.length) return wiringMarkerOnArtwork(coloursOf(strips, { selectedIds: new Set(marked) }), compiledWiring);
+    return wiringMarkerOnArtwork(coloursOf(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
+  }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring, wireColorsOn]);
   const canvasStrips = starterStripsSuppressed ? [] : strips;
   // The side panel's width, dragged from its left edge like an Illustrator dock.
   const [sideWidth, setSideWidth] = useState(() => {
@@ -1138,14 +1154,18 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.')
     : '';
   const saveTip = changeSentence ? `${SAVE_TIP}. ${changeSentence}` : SAVE_TIP;
+  usePublishWiringNeedsTest(wiringNeedsTest && !installedOnCard);
   // An edit to the project already on the card saves right here; a first install,
   // or a change that needs the light test, goes through the Card page.
   const saveToCard = () => {
     // New wiring is tried on the lights first, and that test lives on Card.
-    if (onSaveInPlace && layoutChangeKind !== 'hardware') onSaveInPlace();
+    if (onSaveInPlace && !wiringNeedsTest) onSaveInPlace();
     else openCardFlow('install-project', { startProjectInstall: true, installerSetup });
   };
   const onCard = installedOnCard;
+  // Studio stores this design on the piece by itself (useKeepOnPiece in app.jsx),
+  // unless the card does not hold it yet or its wiring has to be tried first.
+  const keepsItself = (onCard || Boolean(onSaveInPlace)) && !keepFailed && !(wiringNeedsTest && !onCard);
   const renderSideActions = iconOnly => (
     <>
         <button
@@ -1164,6 +1184,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {iconOnly ? Icon.specs : 'Specs'}
           {specsAttention && <span className="la-specs-attention" aria-hidden="true"/>}
         </button>
+        <PieceStatus compact testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} note={changeSentence} onKeepNow={saveToCard}>
         <button
           type="button"
           className={`btn primary${iconOnly ? ' la-icon-btn' : ''}`}
@@ -1179,6 +1200,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         >
           {iconOnly ? Icon.save : 'Save to card'}
         </button>
+        </PieceStatus>
         {!installerSetup && layoutChangeKind && !iconOnly && (
           <details className="la-change-help" data-testid="layout-change-help">
             <summary
@@ -1401,7 +1423,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       </button>
     </div>
   );
-  const liveSwitchSlot = <span className="la-live-slot" data-live-slot ref={setLiveSlot}/>;
   const previewTools = (
     <div className={`la-preview-tools${previewToolsOpen ? ' is-open' : ''}`} id="layout-preview-tools"
          role="group" aria-label="Preview controls">
@@ -1431,7 +1452,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           ))}
         </span>
       </button>
-      {!headerSlot && liveSwitchSlot}
     </div>
   );
   const saveGroup = saveInToolbar && (
@@ -1439,11 +1459,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {legacyDefault && <button type="button" className="btn la-icon-btn" data-testid="layout-tab-details" aria-pressed={detailsPressed}
               aria-label="Advanced" title="Advanced: drawing settings, artwork layers, divide, first light, reflection points, symmetry and placed looks"
               onClick={openDetails}>{Icon.details}</button>}
-      {toolStrip ? <SaveToCardButton
+      {toolStrip ? <PieceStatus testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} note={changeSentence} onKeepNow={saveToCard}><SaveToCardButton
         data-testid="layout-check-and-install" data-change-kind={layoutChangeKind || undefined}
         aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
         title={saveTip} connected={connected} onCard={onCard} onClick={saveToCard}
-        disabled={cardSavePending} aria-busy={cardSavePending || undefined}>{cardSavePending ? 'Saving…' : null}</SaveToCardButton> : renderSideActions(true)}
+        disabled={cardSavePending} aria-busy={cardSavePending || undefined}>{cardSavePending ? 'Saving…' : null}</SaveToCardButton> </PieceStatus> : renderSideActions(true)}
     </WireHoverDescription>
   );
 
@@ -1477,7 +1497,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               <svg viewBox="0 0 16 6" aria-hidden="true"><path d="M2 1.5h12M2 4.5h12"/></svg>
             </button>
             {layersMode === 'wiring'
-              ? <WireToolButtons tool={tool} onTool={setTool} onOpenSpecs={() => setSpecsOpen(true)} cardHost={cardHost}/>
+              ? <WireToolButtons tool={tool} onTool={setTool} onOpenSpecs={() => setSpecsOpen(true)}/>
               : <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide}/>}
             <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
             <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
@@ -1509,7 +1529,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           </div>, headerSlot)}
         {toolStrip && headerSlot && saveSlot && createPortal(
           <div className={`la la--header toolbar la-workspace-toolbar${lightsDown.dim ? ' la--lights-down' : ''}`}>
-            {liveSwitchSlot}
             {saveGroup}
           </div>, saveSlot)}
         {toolStrip && !headerSlot && (
@@ -1616,7 +1635,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </WireHoverDescription>
         {phone && sideSwitch}
         <div className="la-mode-content is-draw" id="layout-inspector-content">
-          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
+          {!(showLayers && !specsOpen) && <FollowArtwork state={state} liveFrameRef={liveFrameRef}/>}
+          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
                                                  build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked} onMakeFilm={FilmStudio ? () => showWindow('film', true) : null}/> } : null}

@@ -151,7 +151,7 @@ test('a blank card discovers two GPIO strips, installs their saved pattern, play
   await openStudioPlace(page, 'Patterns');
   const before = card.requests.length;
   await page.getByTestId('pattern-install-on-card').click();
-  await expect(page.getByTestId('pattern-install-on-card')).toHaveText(/Saved to card/, { timeout: 20_000 });
+  await expect(page.getByTestId('pattern-install-on-card')).toHaveAttribute('data-save-state', 'on-card', { timeout: 20_000 });
   expect(card.requests.slice(before).some(request => request.method === 'POST' && request.path === '/api/config')).toBe(true);
   const savedPatternReadback = await page.evaluate(async () => {
     const [status, patterns] = await Promise.all([

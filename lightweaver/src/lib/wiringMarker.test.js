@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { WIRING_MARKER_MAX_LEVEL, cutPreviewColours, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerPhysicalFrame, wiringMarkerWithCut } from './wiringMarker.js';
+import { WIRING_MARKER_MAX_LEVEL, cutPreviewColours, wiringColourCheckColours, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerPhysicalFrame, wiringMarkerWithCut } from './wiringMarker.js';
 import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring } from './wiringModel.js';
 
@@ -121,4 +121,14 @@ test('on the artwork a flipped strip shows blue and red where the real strip doe
   const colour = { '404040': 'white', '400000': 'red', '000040': 'blue' };
   assert.deepEqual(frame.slice(5).map(hex => colour[hex]), shown.get('b'));
   assert.equal(wiringMarkerOnArtwork(marks, null), marks);
+});
+
+test('the color check shows every strip in red, green and blue parts, and the frame agrees', () => {
+  const strips = [{ ...A, name: 'A', pixelCount: 5 }, { ...B, name: 'B', pixelCount: 3 }];
+  const marks = wiringColourCheckColours(strips);
+  assert.deepEqual(marks.get('a'), ['red', 'red', 'green', 'green', 'blue']);
+  assert.deepEqual(marks.get('b'), ['red', 'green', 'blue']);
+  assert.deepEqual(wiringColourCheckColours(strips, { selectedIds: ['b'] }).get('a'), Array(5).fill('dim'));
+  const wiring = compileWiring({ strips, wiring: makeDefaultWiring(strips) });
+  assert.deepEqual(wiringMarkerPhysicalFrame(strips, wiring, { colourCheck: true }).slice(5), ['400000', '004000', '000040']);
 });

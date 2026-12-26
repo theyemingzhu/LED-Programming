@@ -134,7 +134,7 @@ test('[F14] a length-only Layout save survives the card losing its own reboot re
   // been read back, and only then says the piece is on the card.
   const save = page.getByTestId('layout-check-and-install');
   await expect(save, 'a lost reply must show pending until the exact project answers').toHaveAttribute('aria-busy', 'true');
-  await expect(save, 'verified readback ends the save').toHaveText('On the card', { timeout: CONNECT_BUDGET_MS });
+  await expect(save, 'verified readback ends the save').toHaveAttribute('data-save-state', 'on-card', { timeout: CONNECT_BUDGET_MS });
   await expect(page, 'an edit saves without leaving Layout').toHaveURL(/#screen=layout$/);
 
   // Never the generic failure copy: a lost reply after a real write is not a

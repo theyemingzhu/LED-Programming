@@ -298,14 +298,14 @@ for (const editWhileSaving of [false, true]) test(editWhileSaving
     await expect.poll(() => writes(), { timeout: 20000 }).toBe(before + 1);
     await expect.poll(() => card.state.projectStore?.head, { timeout: 30000 }).not.toBe(firstHead);
     await expect(save).toBeDisabled();
-    await expect(save).toHaveText('Saving layout…');
+    await expect(save).toHaveAttribute('data-save-state', 'saving');
     if (editWhileSaving) await page.getByTestId('pattern-tile-ocean').click({ timeout: 2000 });
   } finally { release(); }
   await expect(save).toBeEnabled();
   await expect(save).toHaveText(editWhileSaving ? 'Save to card' : 'Saved to card', { timeout: 2000 });
   if (!editWhileSaving) {
     await page.getByTestId('pattern-tile-ocean').click();
-    await expect(save).toHaveText('Save to card', { timeout: 2000 });
+    await expect(save).toHaveAttribute('data-save-state', 'differs', { timeout: 2000 });
   }
   const updated = await readBackup(page);
   expect(updated.projectId).toBe(MATRIX_PROJECT_ID);

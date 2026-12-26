@@ -5,9 +5,6 @@
 /* ---- 1. One accent per job ---- */
 /* Playing is live (amber), not selected (green): Play/Pause and the Live key. */
 .la .la-preview-play.active, .la .la-preview-play.active:hover:not(:disabled),
-.la .la-live-btn.active, .la .la-live-btn.active:hover:not(:disabled) { background: var(--live-soft); border-color: var(--live-line); color: var(--live-ink); }
-.la-live-dot { background: var(--live); box-shadow: 0 0 6px color-mix(in oklab, var(--live) 60%, transparent); }
-.la-live-btn.is-problem .la-live-dot { background: currentColor; box-shadow: none; }
 /* Create line is an action, not a selection: a neutral raised button, no green fill. */
 .la-primitive-action .btn.primary { background: var(--control-fill); border-color: var(--control-edge); color: var(--text-hi); }
 .la-primitive-action .btn.primary:hover:not(:disabled) { background: var(--control-hover); }
@@ -84,7 +81,7 @@
 .la.la--header .la-zoom button + button, .la.la--header .la-zoom .lw-zoom-menu + button { border-left: 1px solid var(--border-hair); }
 .la.la--header .tb-btn.icon, .la.la--header .la-toolbar-end > .btn.la-icon-btn { width: var(--control-h-sm); min-width: var(--control-h-sm); padding: 0; justify-content: center; }
 .la.la--header .tb-btn:hover:not(:disabled), .la.la--header .la-toolbar-end > .btn:hover:not(:disabled) { background: var(--control-hover); border-color: var(--control-edge); color: var(--text-hi); }
-.la.la--header .tb-btn.active:not(.la-preview-play):not(.la-live-btn) { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
+.la.la--header .tb-btn.active:not(.la-preview-play) { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
 .la.la--header .la-toolbar-end { gap: var(--space-1); }
 
 /* ---- 6. Motion with meaning ---- */

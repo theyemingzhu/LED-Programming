@@ -92,7 +92,7 @@ test('six looks on the card, the project opened short: Save to card stops, and K
   await page.getByTestId('look-loss-keep').click();
   await expect(page.getByText(/Kept the card's looks/)).toBeVisible({ timeout: 20_000 });
   await save.click();
-  await expect(save).toHaveText(/Saved/, { timeout: 60_000 });
+  await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 60_000 });
   const sent = lookIds(configWrites(card).at(-1)?.body);
   for (const id of SIX) expect.soft(sent, `the save carries ${id}`).toContain(id);
   await expect(guard).toHaveCount(0);
@@ -109,7 +109,7 @@ test('the owner deletes one look on purpose: six to five saves without a wall', 
   await expect(save).toBeEnabled({ timeout: 30_000 });
   const before = configWrites(card).length;
   await save.click();
-  await expect(save).toHaveText(/Saved/, { timeout: 60_000 });
+  await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 60_000 });
   await expect(page.getByTestId('look-loss-guard')).toHaveCount(0);
   expect(configWrites(card).length - before, 'the save went out').toBeGreaterThanOrEqual(1);
 });

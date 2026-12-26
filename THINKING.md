@@ -1535,6 +1535,26 @@ on it, or create a new one. "If it's not the right one, we make it the right one
 **Open:** not tried on a real card. The search across the Wi-Fi never ran on the live site
 before, because it was limited to http pages, so its time on a real network is unknown.
 
+## 2026-12-26 - The piece follows the screen, and stores itself
+
+**Topic:** Adrian's tree did not show what the preview showed. Live, Save to card and
+"Saved online" were three different things to know. "I shouldn't have to hit save for it to
+work."
+
+**Decision:** No Live button and no Save to card button in everyday work. The piece follows
+Layout and Patterns whenever its card is connected, and two quiet minutes after an edit
+Studio stores the design on it. Contract: `docs/piece-follows.md`.
+
+**Rejected, with reasons:**
+- **Storing after every edit.** Each store restarts the card and the lights go out for about
+  15 seconds.
+- **Keeping a Save to card button beside it.** Offered; Adrian chose without. It still
+  appears where Studio may not store by itself: a first save, a card changed from another
+  window, wiring that needs its light test, or two failed tries.
+- **Lighting whatever card is connected.** A card that holds another project is another piece.
+
+**Open:** proven on a simulated card, not on a real one.
+
 ## 2026-12-26 - One list of comps, and plus keeps the one you like
 
 **Topic:** Adrian could not tell how Layout and Patterns work together: "patterns coming from the

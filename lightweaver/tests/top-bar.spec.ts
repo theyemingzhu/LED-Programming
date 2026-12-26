@@ -36,11 +36,12 @@ for (const width of [1440, 1240]) {
   });
 }
 
-test('Save to card holds one place on Layout and Patterns, and goes green only when the work differs', async ({ page }) => {
+test('What the piece is doing holds one place on Layout and Patterns, with no Save to card to press', async ({ page }) => {
   await open(page);
   const layoutSave = page.getByTestId('layout-check-and-install');
+  const follows = () => expect(page.getByTestId('piece-status')).toContainText('The piece follows your screen', { timeout: 30_000 });
   await expect(layoutSave).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
-  await expect(layoutSave).toHaveText('On the card');
+  await follows();
   const before = (await layoutSave.boundingBox())!;
   await shot(page, 'layout-on-the-card');
 
@@ -48,13 +49,12 @@ test('Save to card holds one place on Layout and Patterns, and goes green only w
   await page.getByTestId('project-name-input').fill('Changed');
   await page.getByTestId('project-name-input').press('Enter');
   await expect(layoutSave).toHaveAttribute('data-save-state', 'differs');
-  await expect(layoutSave).toHaveText('Save to card');
+  await follows();
   expect(await layoutSave.boundingBox()).toEqual(before);
   await shot(page, 'layout-differs');
 
   await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
   const patternSave = page.locator('header').getByTestId('pattern-install-on-card');
-  await expect(patternSave).toHaveText('Save to card');
   await expect(patternSave).toHaveAttribute('data-save-state', 'differs');
   await expect(layoutSave).toHaveCount(0);
   expect(await patternSave.boundingBox()).toEqual(before);
@@ -62,9 +62,10 @@ test('Save to card holds one place on Layout and Patterns, and goes green only w
 
   await page.getByTestId('room-switch').getByRole('button', { name: 'Card' }).click();
   await expect(page.locator('header .lw-save-card')).toHaveCount(0);
+  await expect(page.getByTestId('piece-status')).toHaveCount(0);
 });
 
-test('the chip at the bottom says only the connection where the bar has Save to card, and an edit saves without leaving Layout', async ({ page }) => {
+test('the chip at the bottom says only the connection where the bar says what the piece is doing, and pressing the words saves without leaving Layout', async ({ page }) => {
   await open(page);
   const chip = page.getByTestId('card-link-status');
   const save = page.getByTestId('layout-check-and-install');
@@ -74,7 +75,7 @@ test('the chip at the bottom says only the connection where the bar has Save to 
   await page.getByTestId('project-name-input').press('Enter');
   await expect(save).toHaveAttribute('data-save-state', 'differs');
   await expect(chip).toHaveText('Connected');
-  await expect(page.getByText('Save to card', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Save to card', { exact: true })).toHaveCount(0);
   await shot(page, 'one-save');
   await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
   await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled();
@@ -84,7 +85,7 @@ test('the chip at the bottom says only the connection where the bar has Save to 
   await expect(chip).toHaveText('Save to card');
   await page.getByTestId('room-switch').getByRole('button', { name: 'Layout' }).click();
   await save.click();
-  await expect(save).toHaveText('On the card', { timeout: 30_000 });
+  await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
   await expect(page).toHaveURL(/screen=layout/);
 });
 

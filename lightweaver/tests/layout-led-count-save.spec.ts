@@ -260,7 +260,7 @@ test('a typed count honors the card limit and saves a longer strip without rewir
   await count.press('Enter');
   // Layout saves from the top bar, without leaving Layout; the chip says only the connection.
   const save = page.getByTestId('layout-check-and-install');
-  await expect(save).toHaveText('Save to card');
+  await expect(save).toHaveAttribute('data-save-state', 'differs');
   await expect(footer).toHaveAccessibleName(/Connected/);
   await save.click();
   await expect(page.getByTestId('led-count-save-error')).toContainText('The card supports up to 3500.');
