@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { installFakeCardBridge, installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { allowLocalNetwork, installFakeCardBridge, installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
 import { projectAction } from './harness/projectActions';
 
@@ -297,6 +297,7 @@ test('a browser without Web Serial says USB needs Chrome or Edge, with a known c
 });
 
 test('an unresolved paired local name reconnects through its remembered station IP', async ({ page, baseURL }) => {
+  await allowLocalNetwork(page, 'denied');
   const stationIp = '192.168.18.70';
   const cardId = 'lw-441bf681feb0';
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
@@ -318,7 +319,13 @@ test('an unresolved paired local name reconnects through its remembered station 
   const retry = dialog.getByRole('button', { name: 'Look for the card again' });
   await expect(retry).toBeVisible();
 
-  const [popup] = await Promise.all([page.waitForEvent('popup'), retry.click()]);
+  // This browser may not look on the Wi-Fi, so the search opens nothing by itself.
+  // It ends with one button, and only that press opens the card's own page.
+  await retry.click();
+  const openPage = dialog.getByTestId('connection-open-card-page');
+  await expect(openPage).toBeVisible({ timeout: 20_000 });
+  expect(bridge.navigations).toHaveLength(0);
+  const [popup] = await Promise.all([page.waitForEvent('popup'), openPage.click()]);
   await expect(popup).toHaveURL(url => url.origin === `http://${stationIp}` && url.pathname === '/');
   expect(await popup.evaluate(() => window.name)).toBe('lightweaver-card-bridge');
   expect(bridge.navigations[0]).toMatchObject({ host: stationIp, served: true });
@@ -1259,11 +1266,13 @@ test('the observed eight-pixel double flash bypasses stale LAN addresses for cus
   await expect(action).toContainText('name starts with');
   expect(await page.evaluate(() => (window as any).__openedWindows)).toHaveLength(0);
 
+  // The setup network is asked, never the stale address. Nothing answers there in
+  // this fixture, so no window opens on the browser's own error page.
+  await page.evaluate(() => { (window as any).__cardFetchCalls.length = 0; });
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__openedWindows.at(-1))).toMatchObject({
-    url: expect.stringContaining('http://192.168.4.1/'),
-    target: 'lightweaver-card-bridge',
-  });
+  await expect.poll(() => page.evaluate(() => (window as any).__cardFetchCalls.join(' '))).toContain('http://192.168.4.1/');
+  expect(await page.evaluate(() => (window as any).__cardFetchCalls.join(' '))).not.toContain('192.168.18.70');
+  expect(await page.evaluate(() => (window as any).__openedWindows)).toEqual([]);
 });
 
 test('setup-network instructions stay in one full-width vertical column', async ({ page }) => {
@@ -1376,10 +1385,9 @@ test('working setup card gives concise AP guidance and continues through 192.168
   await expect(actionRegion(page).locator('.card-connection-setup-steps')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'The card is already on my Wi-Fi' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as any).__openedUrls.length)).toBe(0);
+  await page.evaluate(() => { (window as any).__cardFetchCalls.length = 0; });
   await page.getByRole('button', { name: 'Continue after setup' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__openedUrls[0] || '')).toContain('192.168.4.1');
-  await expect.poll(() => page.evaluate(() => (window as any).__openedWindows[0])).toMatchObject({
-    target: 'lightweaver-card-bridge',
-  });
-  expect(await page.evaluate(() => (window as any).__openedWindows[0]?.features || '')).not.toContain('noopener');
+  await expect.poll(() => page.evaluate(() => (window as any).__cardFetchCalls.join(' '))).toContain('http://192.168.4.1/');
+  // Nothing answers there in this fixture, so no window opens on an error page.
+  expect(await page.evaluate(() => (window as any).__openedWindows)).toEqual([]);
 });

@@ -161,3 +161,14 @@ test('opening a design connects to its own card at its new address, with no pres
   expect(await opened(page)).toEqual([]);
   expect(writes(card).filter((request: any) => request.path === '/api/config')).toEqual([]);
 });
+
+test('creating a new piece keeps the card as it is until the new piece is saved to it', async ({ page, baseURL }) => {
+  const { card } = await studio(page, baseURL!);
+  await page.getByTestId('setup-connect-card').click();
+  await page.getByTestId('found-card').getByRole('button', { name: 'Create a new piece' }).click({ timeout: 40_000 });
+  await expect(page.getByTestId('card-link-status')).toContainText('Connected', { timeout: 20_000 });
+  await expect(page.getByTestId('found-card')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).not.toBe(tree.id);
+  expect(card.state.projectId).toBe(tree.id);
+  expect(writes(card).filter((request: any) => request.path === '/api/config')).toEqual([]);
+});
