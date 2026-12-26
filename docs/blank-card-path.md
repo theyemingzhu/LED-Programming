@@ -1,0 +1,84 @@
+# From a blank card to a piece playing
+
+Built 2026-12-26. Proven on the practice card, not yet on a real one.
+
+A maker plugs in a card, picks the piece it will play and presses once. Studio does the
+rest, and then asks the one thing it cannot see: do the lights look right? The next card
+starts at the pictures with the Wi-Fi already filled in.
+
+## Who gets it
+
+- Signed-in owners and workers with at least one saved project, on the install screen
+  (`#screen=flash&mode=install`), from a new card or from "Set up a new card".
+- "Install without a saved piece" opens the ordinary steps, unchanged. Someone who is not
+  signed in, or has no saved project, only sees those.
+
+## The one press
+
+"Install Tree on this card" is the owner's go-ahead for three things: put the card
+software on, write the picked project to the card, and add the card to the pieces. It
+counts only for this card, in this setup. Every other way to a blank card still asks
+before it writes (THINKING.md, 2026-08-31).
+
+- **Erase tick.** Skipped only when the card was read and its start area is empty
+  (`hasErasedBootArea`). Any other card waits for the tick.
+- **A card that is another piece** stops before anything is erased, with a sentence.
+- **Lightweaver software already on a card with no project** is kept. That card goes
+  straight to Wi-Fi.
+- **Wiring.** Every strip must be on a pin and the wiring must compile. If not, Studio
+  does not load by itself: it says why and opens the ordinary light check.
+
+## If the project is already on another card
+
+One question before the install: "Is this card taking over for Tree, or is it a second Tree?"
+
+- **Taking over**: the piece keeps its name, place and order, and gets the new card. Only
+  an owner may answer this. A worker may only add pieces (THINKING.md, 2026-12-16).
+- **A second one**: the project is copied as "Tree 2" and the copy is installed. The copy
+  is made after the install press, not on the answer.
+
+## The list, and what each line waits for
+
+| Line | Done when |
+| --- | --- |
+| Card software installed | The card, asked over the cable, names the exact release that was written |
+| Joined (network) | The card reports over the cable that it has an address on that network |
+| Loading (name) | The card reports back exactly the project that was sent, over Wi-Fi |
+| Lights on | The card reports it is ready and is sending light. It cannot know that a strip is broken |
+| Added to your pieces | The library answered that the piece is saved |
+
+Before loading, the card at the new address must show the same card id and card software
+as the one on the cable. Only then does Studio tell it that the new network works
+(`/api/wifi/handoff-ack`) and connect to it with that start-up id.
+
+If a line fails, the list stops there with a plain sentence. "Try again" goes on from that
+line, and a card that already holds the piece is not written again. "Finish by hand" opens
+the ordinary steps for the same card.
+
+## Wi-Fi for the page
+
+After a card has joined, the network name and password stay in this open page, so the next
+card needs no typing. They are never written to browser storage, a cookie, the address,
+a log or the website (`src/lib/pieceSetup.js`, proven in `src/lib/pieceSetup.test.js`).
+
+- The tick "Use this for the next card too, until I close this page" is on by default.
+  Turning it off forgets both at once.
+- Closing or reloading the page forgets them. So does another person signing in.
+- A failed join is not kept.
+
+## Where the piece goes
+
+The last place used on this page for the same Wi-Fi. Else a place already named like the
+Wi-Fi. Else a new place named after it. Names can be changed later in Artworks and places.
+
+With two or more pieces from this page in one place, "Play them together" opens All
+together for that place (`docs/place-set.md`). Pieces are in the order they were added. If
+the place already keeps a list of linked pieces, the new ones are added at its end.
+
+## What to walk on real cards
+
+1. Two blank cards, one after the other, on real Wi-Fi. The second needs no typing.
+2. The time from the join to "Lights on". Studio waits up to 45 seconds for the card.
+3. A wrong password, then the right one.
+4. Unplug the strip: "Lights on" still shows, and "Something is off" opens the light check.
+5. "Taking over" with a replaced card, then All together with the old order.

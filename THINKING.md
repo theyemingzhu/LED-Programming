@@ -1460,3 +1460,31 @@ can see every piece it names and every piece already in it.
   sets. What stays per browser is only who the next press is for.
 - **Letting customers change `position`.** It is the maker's record of where a piece hangs,
   and changing an artwork is an owner's act. The list wins on screen when there is one.
+
+## 2026-12-26 - One press on a blank card, and Wi-Fi typed once
+
+**Topic:** Adrian wants to go from an empty card to a saved piece playing with no extra
+steps, and to do the next card just as easily. A card may be reused for many things: what
+is in the library matters more than what is on the card. He saw a drawing and chose "Build
+it, remember Wi-Fi for the page".
+
+**Decision:** Pick the piece by its picture, then one press, "Install Tree on this card".
+That press is also the go-ahead to write the project and add the piece. The Wi-Fi name and
+password stay in the open page's memory for the next card, with a visible tick that
+forgets them. Contract: `docs/blank-card-path.md`.
+
+**This narrows two earlier rules, and only here.** 2026-08-31: Studio does not write to a
+blank card by itself. It still does not: the person named the piece and the card first.
+And "Studio never saves" the Wi-Fi: still true for storage, but the page now remembers it.
+
+**Rejected, with reasons:**
+- **Keeping the Wi-Fi in the browser or the library.** A password that outlives the page
+  sits on every computer that ever set up a card. Typing it once per session is cheap.
+- **Writing to any blank card that shows up.** It would bring back what 2026-08-31 removed.
+- **Skipping the erase tick for every card.** Only a card read as empty has nothing to lose.
+- **Skipping the light check when the wiring is unfinished.** The card would play on guesses.
+- **Marking "Lights on" when the save lands.** A card can hold the piece and be dark. The
+  line waits for the card to say it is sending light, and the person is still asked.
+
+**Open:** practice card only. The times on a real card, and Chrome's question about devices
+on the network, need one walk with two real cards.

@@ -39,6 +39,8 @@ real cards: the list to walk is `docs/place-set-rehearsal.md`.
 - One piece alone is not linked to anything. With fewer than two linked pieces, every piece
   is on its own and the screen says "Link pieces to play them together."
 - A piece added to a place that already has a list starts on its own.
+  Except when it was just set up from a blank card and the maker pressed "Play them
+  together": then it joins the end of the list (`docs/blank-card-path.md`).
 - **Linked pieces**, a button in All together, opens the step where this is set: a card for
   each piece with Blink and "Plays with the others". The linked cards are dragged into order
   (by the handle on a touch screen, or with the arrow keys). Nothing is saved until Done, and

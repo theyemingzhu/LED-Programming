@@ -1,0 +1,183 @@
+// From a blank card to a saved piece playing: what this page remembers while
+// one or more cards are set up in a row. Contract: docs/blank-card-path.md.
+//
+// Two things live here, and neither is ever written anywhere:
+//   - the setup itself (which piece, how far it got, the pieces made so far),
+//     so the screen can be rebuilt while a card restarts and still be right;
+//   - the Wi-Fi network and password, only after a card really joined with
+//     them, and only until the page is closed or the tick is turned off. They
+//     are kept apart from the setup so no screen, log or report reads them by
+//     accident.
+
+import { physicalStrips } from './stripTwins.js';
+import { MAX_NAME } from './artworkSetup.js';
+
+// ---- Wi-Fi, for this page only ----------------------------------------------
+
+let rememberedWifi = null;
+let keepWifi = true;
+
+export function keepsPageWifi() { return keepWifi; }
+
+export function setKeepPageWifi(keep) {
+  keepWifi = keep === true;
+  if (!keepWifi) rememberedWifi = null;
+  notify();
+}
+
+// Call only after a card has joined with exactly these details.
+export function rememberPageWifi({ ssid = '', password = '', openNetwork = false } = {}) {
+  if (!keepWifi || !ssid || (!openNetwork && !password)) return false;
+  rememberedWifi = { ssid, password: openNetwork ? '' : password, openNetwork: openNetwork === true };
+  notify();
+  return true;
+}
+
+export function pageWifi() { return rememberedWifi ? { ...rememberedWifi } : null; }
+export function pageWifiName() { return rememberedWifi?.ssid || ''; }
+
+export function forgetPageWifi() {
+  if (!rememberedWifi) return;
+  rememberedWifi = null;
+  notify();
+}
+
+// ---- The setup ----------------------------------------------------------------
+
+// The five lines, in order. A line is done only after a card or the library
+// answered for it (docs/blank-card-path.md, "What each line waits for").
+export const PIECE_STEPS = Object.freeze(['software', 'wifi', 'load', 'lights', 'piece']);
+
+export function pieceStepLabel(step, { name = '', network = '' } = {}) {
+  if (step === 'software') return 'Card software installed';
+  if (step === 'wifi') return network ? `Joined ${network}` : 'Join your Wi-Fi';
+  if (step === 'load') return `Loading ${name}: layout, wiring and looks`;
+  if (step === 'lights') return 'Lights on';
+  return `Added to your pieces as "${name}"`;
+}
+
+// phase:
+//   ''        nothing chosen; the screen decides what to show
+//   'pick'    the person asked to set up a card
+//   'finding' the cable is being checked
+//   'erase'   the card is not blank and waits for the erase tick
+//   'working' installing, joining, loading (see `steps`)
+//   'lit'     the card plays the piece
+const EMPTY = Object.freeze({
+  phase: '', project: null, name: '', takeover: null, card: null, network: '',
+  done: Object.freeze([]), step: '', problem: null, handReason: '', artworkId: '', placeId: '', recordFor: '',
+});
+
+let state = { ...EMPTY, pieces: [] };
+const listeners = new Set();
+function notify() { for (const listener of [...listeners]) listener(); }
+
+export function getPieceSetup() { return state; }
+export function subscribePieceSetup(listener) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function patchPieceSetup(patch) {
+  state = { ...state, ...patch };
+  notify();
+}
+
+export function startPieceStep(step) { patchPieceSetup({ step, problem: null }); }
+export function finishPieceStep(step) {
+  patchPieceSetup({
+    done: state.done.includes(step) ? state.done : [...state.done, step],
+    step: state.step === step ? '' : state.step,
+    problem: null,
+  });
+}
+// Stop at this line. `sentence` is plain words for the person.
+export function stopPieceStep(step, sentence) { patchPieceSetup({ step, problem: { step, sentence } }); }
+
+// The pieces made so far stay; everything about the last card goes.
+export function nextPieceCard() { patchPieceSetup({ ...EMPTY, phase: 'pick' }); }
+export function leavePieceSetup(handReason = '') { patchPieceSetup({ ...EMPTY, handReason }); }
+
+// Another person signed in, or nobody is: nothing of the last one stays.
+export function clearPieceSetup() {
+  rememberedWifi = null;
+  keepWifi = true;
+  state = { ...EMPTY, pieces: [] };
+  notify();
+}
+
+// ---- Rules ----------------------------------------------------------------------
+
+// Every strip of the project is on a pin, so the card can be told exactly where
+// each light is. Anything less goes to the light check, never past it.
+export function wiringIsComplete({ strips = [], wiring, compiledWiring, patchBoard } = {}) {
+  const ids = new Set(physicalStrips(strips).map(strip => strip.id));
+  if (!ids.size || compiledWiring?.ok !== true || patchBoard?.dataWireCountNeedsReview) return false;
+  const runs = (wiring?.runs || []).filter(run => run.type === 'strip');
+  const mapped = new Set(runs.map(run => run.source?.stripId).filter(id => ids.has(id)));
+  return mapped.size === ids.size && runs.every(run => ids.has(run.source?.stripId));
+}
+
+export function wiringSentence(name) {
+  return `The wiring of ${name} is not finished: not every strip has a pin. The card software and Wi-Fi are on. Continue with the steps below and check the lights yourself.`;
+}
+
+const projectKeys = project => [project?.id, project?.embeddedProjectId].filter(Boolean);
+
+// What already plays this project. An artwork with a card asks the question;
+// an artwork without one simply gets this card.
+export function pieceTie(project, { artworks = [], cards = [], cardId = '' } = {}) {
+  const own = artworks.filter(artwork => artwork.projectId === project?.id);
+  const other = own.find(artwork => artwork.cardId && artwork.cardId !== cardId);
+  if (other) return { ask: true, name: other.name, artworkId: other.id };
+  const open = own.find(artwork => artwork.cardId === cardId) || own.find(artwork => !artwork.cardId);
+  if (open) return { ask: false, name: open.name, artworkId: open.id };
+  const keys = projectKeys(project);
+  const card = cards.find(row => row?.projectId && keys.includes(row.projectId) && row.cardId !== cardId
+    && !artworks.some(artwork => artwork.cardId === row.cardId));
+  if (card) return { ask: true, name: card.name || card.projectTitle || project.title, artworkId: '' };
+  return { ask: false, name: '', artworkId: '' };
+}
+
+// The piece a card already is, when that is not the piece being installed.
+export function otherPieceOnCard(cardId, artworks = [], targetId = '') {
+  const held = artworks.find(artwork => artwork.cardId && artwork.cardId === cardId);
+  return held && held.id !== targetId ? held : null;
+}
+
+// "Tree" is taken, so the second one is "Tree 2".
+export function secondName(name, taken = []) {
+  const used = new Set(taken.map(item => String(item || '').trim().toLowerCase()));
+  const base = String(name || '').trim().slice(0, MAX_NAME - 4);
+  let number = 2;
+  while (used.has(`${base} ${number}`.toLowerCase())) number += 1;
+  return `${base} ${number}`;
+}
+
+// The place a new piece goes in: the one used last on this page when it is on
+// the same Wi-Fi, else a place already named after the network, else a new one.
+export function choosePlace({ network = '', places = [], pieces = [] } = {}) {
+  const last = [...pieces].reverse().find(piece => piece.network === network && places.some(place => place.id === piece.placeId));
+  if (last) return { placeId: last.placeId, newName: '' };
+  const named = network && places.find(place => place.name.trim().toLowerCase() === network.trim().toLowerCase());
+  if (named) return { placeId: named.id, newName: '' };
+  return { placeId: '', newName: (network || 'New place').slice(0, MAX_NAME) };
+}
+
+// Pieces of this page that share a place and a network with the last one.
+export function piecesTogether(pieces = []) {
+  const last = pieces.at(-1);
+  if (!last) return [];
+  const seen = new Set();
+  const same = pieces.filter(piece => {
+    if (piece.placeId !== last.placeId || piece.network !== last.network || seen.has(piece.artworkId)) return false;
+    seen.add(piece.artworkId);
+    return true;
+  });
+  return same.length > 1 ? same : [];
+}
+
+export function namesSentence(names = []) {
+  if (names.length < 2) return names[0] || '';
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
