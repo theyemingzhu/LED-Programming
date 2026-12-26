@@ -17,6 +17,7 @@ import { projectFromCardParts } from '../lib/cardPickup.js';
 import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
+import { unnamedCardName } from '../lib/cardDisplayName.js';
 import { NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
 
 // A customer's Load is the ordinary install handoff: the save starts on its own
@@ -32,10 +33,10 @@ function useLibrarySafely() {
   try { return useCloudLibrary(); } catch { return null; }
 }
 
-/** Card <short id> strips: the name for a project made from a card's strips. */
+/** "Sky strips": the name for a project made from a card's strips. */
 export function nameForCardStrips(cardId) {
-  const short = String(cardId || '').replace(/^lw-/, '').slice(0, 6);
-  return short ? `Card ${short} strips` : 'Card strips';
+  const name = unnamedCardName(cardId);
+  return name ? `${name} strips` : 'Card strips';
 }
 
 export function useCardProjectLink() {

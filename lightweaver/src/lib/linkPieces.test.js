@@ -95,7 +95,7 @@ test('glow on an unreachable card says it did not answer and writes nothing', as
   const result = await glowFoundCard(CARD, { fetchImpl: card.fetchImpl, wait: instant });
   assert.equal(result.status, 'no-answer');
   assert.deepEqual(card.writes, []);
-  assert.equal(glowFoundSentence('ABC123', result.status), 'Card ABC123 did not answer.');
+  assert.equal(glowFoundSentence('ABC123', result.status), 'ABC123 did not answer.');
 });
 
 test('glow on a card with no light writes nothing', async () => {
@@ -105,7 +105,7 @@ test('glow on a card with no light writes nothing', async () => {
     assert.equal(result.status, 'lights-off');
     assert.deepEqual(card.writes, []);
   }
-  assert.equal(glowFoundSentence('ABC123', 'lights-off'), 'Card ABC123 has its lights off, so there is nothing to see.');
+  assert.equal(glowFoundSentence('ABC123', 'lights-off'), 'ABC123 has its lights off, so there is nothing to see.');
 });
 
 test('a stop during the hold still puts the light back', async () => {

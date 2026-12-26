@@ -394,8 +394,8 @@ test('an owner finds two new cards on the Wi-Fi and makes a new place with two p
   await expect(found).toHaveCount(2, { timeout: 60000 });
   // Own name first, else "Piece 1"; both checked; the card already on an artwork is not listed.
   await expect(found.nth(0)).toContainText('Lotus');
-  await expect(found.nth(0).getByLabel(/Piece name for card/)).toHaveValue('Lotus');
-  await expect(found.nth(1).getByLabel(/Piece name for card/)).toHaveValue('Piece 1');
+  await expect(found.nth(0).getByLabel(/^Piece name for /)).toHaveValue('Lotus');
+  await expect(found.nth(1).getByLabel(/^Piece name for /)).toHaveValue('Piece 1');
   await expect(found.getByRole('checkbox')).toHaveCount(2);
   await expect(found.nth(0).getByRole('checkbox')).toBeChecked();
   await expect(found.nth(1).getByRole('checkbox')).toBeChecked();
@@ -406,7 +406,7 @@ test('an owner finds two new cards on the Wi-Fi and makes a new place with two p
   await list.getByLabel('Place for these pieces').selectOption({ label: 'New place' });
   await list.getByLabel('New place name').fill('Austin');
   await list.getByLabel('Project for the pieces').selectOption({ label: 'Lotus piece' });
-  await found.nth(1).getByLabel(/Piece name for card/).fill('Tree');
+  await found.nth(1).getByLabel(/^Piece name for /).fill('Tree');
   if (process.env.LW_SHOT_FIND) await page.screenshot({ path: process.env.LW_SHOT_FIND, scale: 'device' });
   await list.getByRole('button', { name: 'Make these pieces' }).click();
 
@@ -474,16 +474,16 @@ test('an owner puts found cards in the order they hang, makes the place, and is 
   await expect(list.getByText('Ripple starts here')).toHaveCount(1);
 
   // The first card goes to the end with the keyboard.
-  await found.nth(0).getByRole('button', { name: /^Move card/ }).focus();
+  await found.nth(0).getByRole('button', { name: /^Move / }).focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(list.getByText('Piece 3 of 3')).toBeAttached();
-  await expect(found.nth(2).getByLabel(/Piece name for card/)).toHaveValue('Lotus');
-  await expect(found.nth(0).getByLabel(/Piece name for card/)).toHaveValue('Piece 1');
+  await expect(found.nth(2).getByLabel(/^Piece name for /)).toHaveValue('Lotus');
+  await expect(found.nth(0).getByLabel(/^Piece name for /)).toHaveValue('Piece 1');
 
   // Glow answers in one line and leaves the card as it was.
-  await found.nth(0).getByRole('button', { name: /^Glow card/ }).click();
-  await expect(list.getByTestId('found-glow-status')).toContainText(/Card [0-9A-F]+ (dipped and came back|did not answer|has its lights off)/, { timeout: 30000 });
+  await found.nth(0).getByRole('button', { name: /^Glow / }).click();
+  await expect(list.getByTestId('found-glow-status')).toContainText(/[A-Z][a-z]+ (dipped and came back|did not answer|has its lights off)/, { timeout: 30000 });
 
   await list.getByLabel('Place for these pieces').selectOption({ label: 'New place' });
   await list.getByLabel('New place name').fill('Austin');

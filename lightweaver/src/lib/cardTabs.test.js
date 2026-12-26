@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deriveCardTabs, editedCardId, fitCardTabs, linkedCardGroups } from './cardTabs.js';
-import { numberCards, numberedCardName } from './cardNumbers.js';
+import { numberCards } from './cardNumbers.js';
 
 const A = 'lw-40402bad4f7c'; const B = 'lw-283e4e8fee68'; const C = 'lw-aabbccddeeff';
 const store = () => { const map = new Map(); return { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }; };
@@ -14,9 +14,7 @@ const answer = (projectId, projectName = '') => ({ reachable: true, piece: { pro
 test('cards are numbered in the order they were met, and keep their number', () => {
   const storage = store();
   numberCards([A, B], { storage });
-  numberCards([C, B, A], { storage, taken: ['Card 3'] });
-  assert.deepEqual([A, B, C].map(id => numberedCardName(id, storage)), ['Card 1', 'Card 2', 'Card 4']);
-  assert.equal(numberedCardName('lw-000000000000', storage), '');
+  assert.deepEqual(numberCards([C, B, A], { storage }), { [A]: 1, [B]: 2, [C]: 3 });
 });
 
 test('a tab says what its card plays, from the card first and memory second', () => {

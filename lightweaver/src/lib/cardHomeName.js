@@ -1,6 +1,6 @@
 // The card's name on Card Home: the title, the quiet "Playing:" line, and the
 // one in-row rename. One display rule (cardDisplayName.js): the card's own
-// name, then this browser's label, then the account's name, then "Card 1b44".
+// name, then this browser's label, then the account's name, then its word ("Steel").
 // The project's name is never the card's name; it is the line beneath.
 import { cardDisplayName, unnamedCardName } from './cardDisplayName.js';
 import {
