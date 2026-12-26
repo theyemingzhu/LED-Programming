@@ -12,7 +12,7 @@ import { placedFitStrips, placedLookFromSwatch, placedLookGradient } from '../..
 import { takeList } from '../../../lib/paintTake.js';
 import { renamePlaylistComps } from '../../../lib/playlistArrangements.js';
 import {
-  WHOLE_ROW, allComps, gridLayerRows, gridOverlayRows, gridSummary, headerDropIndex, layerCell, overlayCellNote,
+  WHOLE_ROW, allComps, gridLayerRows, gridOverlayRows, gridSummary, headerDropIndex, layerCell, overlayCellNote, patternRowOf,
 } from '../../../lib/compGrid.js';
 import { columnLocked, keepComp, setColumnLocked } from '../../../lib/compLock.js';
 import { swatchColours, swatchGradient, swatchLabel } from '../timeline/timelineColours.js';
@@ -174,7 +174,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
       const now = liveRef.current;
       const { columnId, cellKind, rowId } = cell.dataset;
       if (cellKind === 'layer' && swatchId && !placed) {
-        now.update(current => setCellLook(current, now.gid, columnId, rowId, { swatchId }, { onTop: true }));
+        now.update(current => setCellLook(current, now.gid, columnId, patternRowOf(current.groupings.find(item => item.id === now.gid), rowId), { swatchId }, { onTop: true }));
         event.detail.handled = true;
       } else if (cellKind === 'overlay' && placed) {
         const fit = placedFitStrips({ strips: now.strips, hidden: {} });

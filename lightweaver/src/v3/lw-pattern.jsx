@@ -177,7 +177,7 @@ import { createGpioColors } from '../components/layout/shared/gpioColors.js';
 import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.jsx';
 import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
 import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
-import { WHOLE_ROW, gridLayerRows, layerCell } from '../lib/compGrid.js';
+import { WHOLE_ROW, gridLayerRows, layerCell, patternRowOf } from '../lib/compGrid.js';
 import { activeGrouping, swatchOf } from '../lib/groupings.js';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
 import './patterns-workspace.css';
@@ -3527,7 +3527,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
     const pickTile = p => {
       if (layersMode && targetRow && tileFitsCell(p)) {
-        updateArrangements(current => setCellLook(current, compId, openColumnId, targetRow.id, { swatchId: p.id }, { onTop: true }));
+        updateArrangements(current => setCellLook(current, compId, openColumnId, patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true }));
         return;
       }
       selectCard(p);

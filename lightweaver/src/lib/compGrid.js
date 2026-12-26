@@ -117,6 +117,13 @@ export function placeTakeCell(state, groupingId, cell) {
   return { state: made.state, rowId: made.rowId, columnId, full: !made.rowId };
 }
 
+/** The row that takes a pattern dropped on `rowId`: a mirrored layer has none of its own, so the layer it copies takes it. */
+export function patternRowOf(grouping, rowId) {
+  const layers = allLayers(grouping?.layers || []);
+  const layer = layers.find(item => item.id === rowId);
+  return layer?.mirrorOf && layers.some(item => item.id === layer.mirrorOf) ? layer.mirrorOf : rowId;
+}
+
 /** Every comp of every arrangement, in order: [{ groupingId, column, solo }]. `solo`: the arrangement has one comp. */
 export function allComps(state) {
   return (state?.groupings || []).flatMap(grouping => columnsOf(grouping).map(column => ({ groupingId: grouping.id, column, solo: !hasColumns(grouping) })));
