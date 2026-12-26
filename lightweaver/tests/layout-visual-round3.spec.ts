@@ -64,20 +64,21 @@ test('Help search finds a command by name and runs it with Enter', async ({ page
   await expect(page.getByTestId('menu-help-list')).toHaveCount(0);
 });
 
-test('a connected card shows in the top bar by name and opens Card Home', async ({ page }) => {
+test('a connected card is a tab on the bottom bar, by name, and its press opens its menu', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await guardRealCard(page);
   const { card } = createPracticeCard(cardState('factory-blank'), { timing: 'fast', seed: 3 });
   await card.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('topbar-card-chip')).toHaveCount(0);
+  await expect(page.getByTestId('card-project-chip')).toHaveCount(0);
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Connect this card', exact: true }).click({ timeout: 45_000 });
-  const chip = page.getByTestId('topbar-card-chip');
+  const chip = page.getByTestId('card-project-chip');
   await expect(chip).toBeVisible({ timeout: 30_000 });
-  await expect(chip).not.toHaveAttribute('data-card-live', 'true');
+  await expect(page.locator('.ct-live')).toHaveCount(0);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect(chip).toBeVisible({ timeout: 30_000 });
   await chip.click();
-  await expect(page).toHaveURL(/screen=card/);
+  await expect(page.getByTestId('card-summary')).toBeVisible();
+  await expect(page).toHaveURL(/screen=layout/);
 });

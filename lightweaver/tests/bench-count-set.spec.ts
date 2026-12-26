@@ -5,6 +5,7 @@
 // Setting the count on a bench card must reach the card. Plan:
 // todo/plans/false-failures.md (F-E2).
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { createBenchDiscoveryCard } from './harness/benchDiscoveryCard';
 import { startFalseFailureWatch, falseFailures } from './harness/falseFailureWatch';
 import { installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
@@ -60,7 +61,7 @@ test('bench card on the hosted Studio (https, through the card page): Set 41 wri
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
   await page.goto(`${STUDIO_ORIGIN}/#screen=card`, { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const center = page.getByRole('dialog', { name: 'Connect Lightweaver', exact: true });
   await expect(center).toBeVisible();
   await center.locator('summary').click();

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator, type CardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
 import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
@@ -752,7 +753,7 @@ async function mismatchedCable(page: Page, surface: 'installer' | 'connect' = 'i
   if (surface === 'installer') {
     await page.getByRole('button', { name: 'Find connected card' }).click();
   } else {
-    await page.getByTestId('card-link-status').click();
+    await openCardFromBar(page);
     if (!granted) await page.getByRole('button', { name: 'Find this card over USB' }).click();
   }
   const offer = page.getByTestId('usb-other-card');
@@ -982,7 +983,7 @@ for (const end of ['Stop looking', 'Escape', 'chooser dismissed', 'before instal
       await expect(intro.getByRole('button', { name: 'Choose USB port' })).toBeEnabled();
       await expect(inspect).toHaveCount(0);
       await expect(intro.getByTestId('first-run-usb-problem')).toHaveCount(0);
-      if (end === 'Escape') await page.getByTestId('card-link-status').click();
+      if (end === 'Escape') await openCardFromBar(page);
       else await intro.getByRole('button', { name: 'Wi-Fi or firmware' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Inspect card over USB' }).click();
     }
@@ -1050,7 +1051,7 @@ for (const change of ['same', 'replaced', 'missing', 'two ports', 'already grant
         : change === 'missing' ? [] : [other];
     }, change);
     if (change === 'via Wi-Fi or firmware' || change === 'via status bar') {
-      if (change === 'via status bar') await page.getByTestId('card-link-status').click();
+      if (change === 'via status bar') await openCardFromBar(page);
       else await intro.getByRole('button', { name: 'Wi-Fi or firmware' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Inspect card over USB' }).click();
     } else if (change === 'same') await inspect.press('Enter');
@@ -1106,7 +1107,7 @@ for (const scenario of ['same', 'changed', 'multiple', 'unapproved', 'leave', 'h
     });
     const log = () => page.evaluate(() => (window as any).__firstUsb);
     const none = { chooser: 0, opens: 0, closes: 0, commands: [] };
-    await page.getByTestId('card-link-status').click();
+    await openCardFromBar(page);
     const inspect = page.getByRole('button', { name: 'Inspect card over USB' });
     try {
       await inspect.click();

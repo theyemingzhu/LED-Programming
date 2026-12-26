@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID, MATRIX_HOST } from './harness/cardStates';
 import { installHttpsStudio, installFakeCardBridge, STUDIO_ORIGIN } from './harness/bridgeTransport';
@@ -122,7 +123,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   }, cards[1].host);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${STUDIO_ORIGIN}/#screen=layout`, { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const picker = page.getByRole('region', { name: 'Lightweaver cards' });
   const row = (id: string) => picker.locator(`[data-card-id="${id}"]`);
 
@@ -152,7 +153,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   expect(writes).toEqual([]);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await expect(row(cards[2].id)).toContainText('Gallery artwork');
   const bounds = await picker.evaluate(element => {
     const boundary = element.getBoundingClientRect().right;
@@ -174,7 +175,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   })), cards[0]);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await page.getByRole('dialog', { name: 'Lotus Wall controls' }).getByRole('button', { name: 'Manage cards' }).click();
   await expect(row(cards[0].id)).toContainText('Connected');
   await expect(row(cards[0].id)).toContainText(replacementProjectId);
@@ -196,7 +197,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   await expect(row(cards[0].id)).not.toContainText('Connected');
   expect(writes).toHaveLength(writesBeforeVerification);
   await page.getByRole('button', { name: 'Close connection center' }).click();
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const brightness = page.getByRole('dialog', { name: 'River Window controls' }).getByRole('slider', { name: 'Brightness' });
   await expect(brightness).toBeEnabled();
   await brightness.fill('25');

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { openCardFromBar } from './harness/cardTab';
 import { test, expect, type Page } from '@playwright/test';
 import { MIN_TAP } from './harness/tapSize';
 import { createCardSimulator } from './harness/cardSimulator';
@@ -137,7 +138,7 @@ async function openInstallCardHandoffWithPopupsBlocked(page: Page, { paired = fa
     draft: project,
   });
   await page.goto('/#screen=flash&mode=install');
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('heading', { name: 'Finish card setup' })).toBeVisible();
   await expect(dialog.getByText(/Power the card, join the card’s own Wi-Fi network/)).toBeVisible();
