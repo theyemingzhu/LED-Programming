@@ -72,10 +72,12 @@ function sameFields(a, b) {
  * - `accountName`: the name the account already holds for this card, kept when
  *   this browser has no label of its own. A name the card reports for itself
  *   (readiness.cardName) wins over both.
+ * - `accountCard`: the row the account holds now. A card that reports no project
+ *   (it was wiped) keeps the last piece it held, so Studio can offer to put it back.
  *
  * Saves once per card boot, then again only when a recorded field changes.
  */
-export function accountCardToSave({ previous = null, link, session, label = '', accountName = '' } = {}) {
+export function accountCardToSave({ previous = null, link, session, label = '', accountName = '', accountCard = null } = {}) {
   if (session?.status !== 'authenticated') return null;
   if (!link || link.handoffCorrelation) return null;
   if (link.state !== 'connected-direct' && link.state !== 'connected-bridge') return null;
@@ -103,8 +105,8 @@ export function accountCardToSave({ previous = null, link, session, label = '', 
     address,
     firmwareVersion: readiness.firmwareVersion || card.firmwareVersion,
     buildNumber: readiness.buildNumber || card.buildNumber,
-    projectId: hasProject ? readiness.projectId : '',
-    projectTitle: hasProject && reportedName && reportedName !== DEFAULT_NAME ? reportedName : '',
+    projectId: hasProject ? readiness.projectId : accountCard?.projectId,
+    projectTitle: hasProject ? (reportedName !== DEFAULT_NAME ? reportedName : '') : accountCard?.projectTitle,
   });
   if (previous?.cardId === cardId && previous.bootId === bootId && sameFields(previous.fields, fields)) return null;
   return { cardId, bootId, fields };

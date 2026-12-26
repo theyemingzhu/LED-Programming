@@ -118,6 +118,7 @@ import {
 import { runProjectSwitchSaveBarrier } from '../lib/projectSwitchSaveBarrier.js';
 import { CardActionsProvider, useCardActions } from './CardActionsProvider.jsx';
 import { CardProjectChip } from './CardProjectChip.jsx';
+import { DesignCard } from './DesignCard.jsx';
 import { CardPickup } from './CardPickup.jsx';
 import { formatBrowserProjectSaveLabel } from '../lib/studioActionStatus.js';
 import {
@@ -3890,6 +3891,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         openInstalledCardControl,
         cardLifecycle,
         saveProjectToCard,
+        openPieceItem: item => openHomeItem(item, { inline: true }),
+        startNewPiece: onStartNewProject,
         checkFirmwareRelease,
         startCardUpdate: () => {
           requestCardUpdateAutostart(summaryCardId);
@@ -3929,6 +3932,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />
       )}
       <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
+      <DesignCard active={!customerHome && !artworkReadOnly} />
 
       {wrapRoom(
         <RoomPanes key={currentRoom?.id || underlyingView} views={paneViews} activeView={underlyingView}>

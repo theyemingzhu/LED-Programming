@@ -87,16 +87,21 @@ function fakeCardTab() {
   };
 }
 
-test('Find owns only the blank page it reserved and ignores replies after closing it', () => {
+test('Find opens no window until it is given a card to open', () => {
+  const { opened } = stubWindow({ openResult: fakeCardTab() });
+  assert.equal(startCardBridgeSearch(), null);
+  assert.equal(opened.length, 0);
+});
+
+test('Find owns only the page it opened and ignores replies after closing it', () => {
   const target = fakeCardTab();
   target.location.href = 'about:blank';
   target.close = () => { target.closed = true; };
   const { opened, emitMessage } = stubWindow({ openResult: target });
-  const search = startCardBridgeSearch();
+  const search = startCardBridgeSearch({ openHost: '192.168.39.94' });
   assert.ok(search.current());
-  assert.equal(opened[0].url, '');
-  assert.equal(search.navigate('192.168.39.94'), true);
-  assert.match(target.location.href, /^http:\/\/192\.168\.39\.94\//);
+  assert.equal(opened.length, 1);
+  assert.match(opened[0].url || target.location.href, /^http:\/\/192\.168\.39\.94\//);
   search.finish(false);
   assert.equal(target.closed, true);
   emitMessage({ origin: 'http://192.168.39.94', source: target,

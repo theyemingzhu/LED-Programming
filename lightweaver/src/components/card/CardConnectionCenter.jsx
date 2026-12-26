@@ -42,6 +42,7 @@ import { ConnectedBoardSetup } from './ConnectedBoardSetup.jsx';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { CardPicker } from './CardPicker.jsx';
 import { OtherUsbCard } from './OtherUsbCard.jsx';
+import { WipedCardNote } from './WipedCardNote.jsx';
 
 function goToInstall() {
   window.location.hash = 'screen=flash&mode=install';
@@ -109,6 +110,7 @@ export function CardConnectionCenter({
   const [offerPortChoice, setOfferPortChoice] = useState(false);
   const [otherUsbCard, setOtherUsbCard] = useState(null);
   const [usbHelloNote, setUsbHelloNote] = useState('');
+  const [usbEmptyCardId, setUsbEmptyCardId] = useState('');
   // The card the last USB hello identified, with its port, for the quiet
   // "Change Wi-Fi over USB" entry. Only a hello that says usbWifiChange keeps it.
   const [usbHelloHeld, setUsbHelloHeld] = useState(null);
@@ -389,6 +391,7 @@ export function CardConnectionCenter({
           if (joined.message) note.push(joined.message);
           if (joined.host && joined.reason !== 'wrong-card' && joined.reason !== 'cancelled') setUsbLocatedHost(joined.host);
         }
+        setUsbEmptyCardId(hello.hasProject === false ? hello.cardId : '');
         setUsbHelloNote(note.join(' '));
         return;
       }
@@ -485,7 +488,7 @@ export function CardConnectionCenter({
         if (result.reason === 'firmware-incompatible' && result.observedCard?.id) {
           const version = result.observedCard.firmwareVersion ? ` firmware v${result.observedCard.firmwareVersion}` : ' firmware';
           const build = cardBuildLabel(result.observedCard);
-          setFailure(`Found card ${result.observedCard.id} running${version}${build ? ` · ${build}` : ''}, but it cannot provide the exact safety evidence this Studio requires. Update this card to continue.`);
+          setFailure(`Your card answered with${version}${build ? ` · ${build}` : ''}. It needs a card update before Studio can use it.`);
         } else {
           setFailure(result.message);
         }
@@ -1003,7 +1006,7 @@ export function CardConnectionCenter({
             </div>
           )}
           {directAttempt?.reason === 'wrong-card' && (
-            <p role="alert">Expected {directAttempt.expectedCardId || 'the paired card'}; found {directAttempt.observedCardId || 'a different card'}. No card changes are available.</p>
+            <p role="alert">A different card answered. Nothing was changed on it. Choose it in the card list to use it.</p>
           )}
         </div>
       )}
@@ -1021,8 +1024,9 @@ export function CardConnectionCenter({
             Choose another USB port
           </button>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
-          {usbLocatedHost && <button type="button" className="btn primary" onClick={() => connectCardLink(usbLocatedHost)}>
-            Open card at {usbLocatedHost}
+          {usbHelloNote && <WipedCardNote cardId={usbEmptyCardId} />}
+          {usbLocatedHost && <button type="button" className="btn primary" disabled={directBusy} onClick={() => connect(usbLocatedHost, { exactHost: true })}>
+            Connect over Wi-Fi
           </button>}
           {usbHelloHeld && <button type="button" className="btn" data-testid="connection-change-wifi-usb"
             title={usbWifiChangeHint(usbHelloHeld.hello)} onClick={changeWifiOverUsb}>{CHANGE_WIFI_OVER_USB_LABEL}</button>}
@@ -1110,6 +1114,11 @@ export function CardConnectionCenter({
       ) : null}
 
       {failure && <p className="card-connection-failure" role="alert">{failure}</p>}
+      {directAttempt?.cardPageHost && !directBusy && !usbInspection && (
+        <div className="card-connection-actions">
+          <button type="button" className="btn" data-testid="connection-open-card-page" onClick={() => connect(directAttempt.cardPageHost, { bridge: true })}>Open the card’s own page</button>
+        </div>
+      )}
       {onOpenLocalHandoff && directAttempt?.localHandoff && !directBusy && !usbInspection && !directAttempt.connected && (
         <div className="card-connection-actions">
           <button type="button" className="btn" onClick={() => {

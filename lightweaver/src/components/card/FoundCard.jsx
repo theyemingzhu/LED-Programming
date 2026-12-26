@@ -1,0 +1,101 @@
+import React, { useState } from 'react';
+import { ProjectPreview } from '../projects/ProjectPreview.jsx';
+import { projectSummary } from '../../lib/projectSummary.js';
+import { CardLoadingStatus } from './CardLoadingStatus.jsx';
+import { PiecePicker } from './PiecePicker.jsx';
+import './find-card.css';
+
+const BUSY = { openPiece: 'Opening…', putPiece: 'Getting this card ready…', newPiece: 'Starting a new piece…' };
+
+function openDesign(project) {
+  let summary = null;
+  try { summary = projectSummary(project); } catch { /* The name is enough. */ }
+  return { key: 'open', source: 'open', id: project.id, title: project.name || 'Untitled Project', note: 'Open now', summary };
+}
+
+/**
+ * One card that answered, or a wiped one that was recognised, with what can be
+ * done about it. It names pieces, never ids.
+ */
+export function FoundCard({ card, find, onUpdate }) {
+  const [step, setStep] = useState('choices');
+  const [picked, setPicked] = useState(null);
+  const { empty, piece } = find.describe(card);
+  const name = piece?.name || '';
+  const mine = find.chosen?.card.id === card.id ? find.chosen : null;
+  const busy = Boolean(mine?.busy);
+  const items = [
+    ...(find.starter ? [] : [openDesign(find.project)]),
+    ...find.pieces.filter(item => (item.raw?.embeddedProjectId || item.raw?.project?.id) !== find.project?.id || find.starter),
+  ].filter(item => empty || (item.source === 'open' ? item.id : item.raw?.embeddedProjectId || item.raw?.project?.id) !== piece?.projectId);
+  const title = empty
+    ? (name ? `This was ${name}’s card. It is empty now.` : 'Found an empty card.')
+    : (name ? `Found ${name}` : 'Found a card with a piece Studio has not seen');
+  const putLabel = item => {
+    const next = item.label || item.title;
+    return empty || !name ? `Put ${next} on this card` : `Replace ${name} with ${next} on this card`;
+  };
+
+  let body;
+  if (card.incompatible) {
+    body = (
+      <>
+        <p>This card needs a card update before Studio can use it.</p>
+        <div className="found-card-actions"><button type="button" className="btn primary" onClick={onUpdate}>Update this card</button></div>
+      </>
+    );
+  } else if (busy) {
+    body = <CardLoadingStatus>{BUSY[mine.action]}</CardLoadingStatus>;
+  } else if (mine?.reason === 'no-copy') {
+    body = (
+      <>
+        <p role="alert">Studio has no saved copy of {name || 'the piece on this card'}. Open it first to keep it. If you replace it now, it is gone.</p>
+        <div className="found-card-actions">
+          <button type="button" className="btn primary" onClick={() => find.act(card, 'openPiece')}>Open {name || 'it'} first</button>
+          <button type="button" className="btn" onClick={() => find.act(card, mine.action, ...(mine.args || []), { withoutCopy: true })}>Go on without a copy</button>
+        </div>
+      </>
+    );
+  } else if (step === 'pick') {
+    body = <PiecePicker items={items} onPick={item => { setPicked(item); setStep('confirm'); }} onCancel={() => setStep('choices')} />;
+  } else if (step === 'confirm' && picked) {
+    body = (
+      <>
+        <div className="found-card-swap">
+          <ProjectPreview summary={picked.summary} />
+          <p>{empty ? 'The card is empty, so nothing is lost.' : `${name || 'The piece on this card'} stays saved in Studio. Only the card changes.`}</p>
+        </div>
+        <div className="found-card-actions">
+          <button type="button" className="btn primary" data-testid="found-card-put" onClick={() => find.act(card, 'putPiece', picked)}>{putLabel(picked)}</button>
+          <button type="button" className="btn" onClick={() => setStep('pick')}>Back</button>
+        </div>
+      </>
+    );
+  } else if (empty) {
+    body = (
+      <div className="found-card-actions">
+        {piece?.item && <button type="button" className="btn is-even" data-testid="found-card-put-back" onClick={() => find.act(card, 'putPiece', piece.item)}>Put {name || 'it'} back</button>}
+        <button type="button" className="btn is-even" data-testid="found-card-another" onClick={() => setStep('pick')}>{piece?.item ? 'Choose another piece' : 'Choose a piece'}</button>
+        <button type="button" className="btn" data-testid="found-card-new" onClick={() => find.act(card, 'newPiece')}>Create a new piece</button>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="found-card-actions">
+        <button type="button" className="btn primary" data-testid="found-card-open" onClick={() => find.act(card, 'openPiece')}>Open {name || 'it'}</button>
+        <button type="button" className="btn" data-testid="found-card-another" onClick={() => setStep('pick')}>Put another piece on this card</button>
+        <button type="button" className="btn" data-testid="found-card-new" onClick={() => find.act(card, 'newPiece')}>Create a new piece</button>
+      </div>
+    );
+  }
+  return (
+    <section className="found-card" data-testid="found-card" aria-label={title}>
+      <ProjectPreview summary={piece?.summary} />
+      <div className="found-card-body">
+        <h3>{title}</h3>
+        {mine?.message && !busy && <p className="card-connection-failure" role="alert">{mine.message}</p>}
+        {body}
+      </div>
+    </section>
+  );
+}
