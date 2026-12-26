@@ -159,7 +159,8 @@ test('the whole-piece pattern and the cover flag are saved, and each comp has it
 
 test('grouping two rows makes one line with the first pattern, and ungrouping brings both back', () => {
   const start = tree();
-  const made = groupRows(start, 'g1', { refs: [layerRef('p15'), layerRef('p18')], name: 'Both' });
+  const made = groupRows(start, 'g1', { refs: [layerRef('p18'), layerRef('p15')] });
+  assert.equal(findLayer(open(made.state), made.layerId).name, 'p15 + p18');
   assert.deepEqual(plays(made.state), { players: [[made.layerId, 'fire', ['a', 'b', 'c', 'd', 'e']]], strips: [], mirrors: [] });
   const back = ungroupLayer(made.state, 'g1', made.layerId);
   assert.deepEqual(open(back).layers, open(start).layers);
@@ -168,9 +169,11 @@ test('grouping two rows makes one line with the first pattern, and ungrouping br
 
 test('grouping rows without patterns joins them and sets no pattern', () => {
   const start = make([layer('p1', ['a', 'b', 'c'])]);
-  const made = groupRows(start, 'g1', { parentId: 'p1', refs: [stripRef('a'), stripRef('b')] });
+  const made = groupRows(start, 'g1', { refs: [stripRef('a'), stripRef('b')], stripName: id => `Strip ${id}` });
   const group = findLayer(open(made.state), made.layerId);
   assert.equal(group.look, null);
+  assert.equal(group.name, 'Strip a + Strip b');
+  assert.deepEqual(findLayer(open(made.state), 'p1').children.map(node => node.id || node.stripId), [group.id, 'c']);
   assert.deepEqual(stripIdsIn(group), ['a', 'b']);
   assert.deepEqual(stripIdsIn(findLayer(open(ungroupLayer(made.state, 'g1', made.layerId)), 'p1')).sort(), ['a', 'b', 'c']);
 });
@@ -233,4 +236,9 @@ test('closing Explore without keeping anything puts the covers back', () => {
   const tried = tryTile(state, 'g1', targets, { patternId: [...CARD_BANK_PATTERN_BY_ID.keys()][0], name: 'Try' });
   assert.equal(patternStateOf(open(tried.state), stripRef('a')), 'playing');
   assert.deepEqual(plays(closeExplore(tried.state, 'g1', originals)), plays(state));
+});
+
+test('linking a mirror takes the copy out from under a group that covers it', () => {
+  const state = playLayerLook(make([layer('src', ['a'], { look: look('fire') }), layer('g', ['c'], { children: [{ stripId: 'c' }, layer('copy', ['b'], { look: look('ocean') })] })]), 'g1', 'g', look('plasma'));
+  assert.deepEqual(plays(setLayerMirror(state, 'g1', 'copy', 'src')).mirrors, [['copy', 'src']]);
 });
