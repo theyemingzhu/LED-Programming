@@ -5,6 +5,7 @@
 #include "LightweaverResumeCard.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
+#include "LightweaverOwnerRecords.h"
 #include "LightweaverMic.h"
 #include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverSoundLevels.h"
@@ -4100,6 +4101,41 @@ void clearPersistedLiveLookRecord() {
   if (!prefs.begin(NVS_NAMESPACE, false)) return;
   if (prefs.isKey(NVS_LIVE_LOOK_KEY)) prefs.remove(NVS_LIVE_LOOK_KEY);
   prefs.end();
+}
+
+bool saveRuntimeConfigJsonKeepingOwnerRecords(const String& json, RuntimeConfig& config, String& message) {
+  using lightweaver::OwnerRecord;
+  struct Held { const char* key; OwnerRecord kind; String json; } held[] = {
+      {CLIENT_PLAYLIST_KEY, OwnerRecord::Playlist, String()},
+      {CLIENT_PATTERN_KEY, OwnerRecord::Patterns, String()},
+      {LOOK_TUNING_KEY, OwnerRecord::Tuning, String()},
+  };
+  const String oldDigest = config.configDigest;
+  // The ids of now, in order: look tuning is stored by place, not by id.
+  JsonDocument oldIds(lwPsramJsonAllocator());
+  for (uint8_t i = 0; i < config.lookCount; ++i) oldIds.add(config.looks[i].id);
+  Preferences prefs;
+  if (prefs.begin(NVS_NAMESPACE, true)) {
+    for (auto& record : held) if (prefs.isKey(record.key)) record.json = prefs.getString(record.key, "");
+    prefs.end();
+  }
+  if (!saveRuntimeConfigJson(json, config, message)) return false;
+  // From here the project is in. A record that cannot be kept is let go.
+  const String installId = currentConfirmedInstallationId();
+  for (auto& record : held) {
+    JsonDocument doc(lwPsramJsonAllocator());
+    if (!record.json.length() || deserializeJson(doc, record.json) ||
+        !lightweaver::ownerRecordMoveTo(doc, record.kind, oldDigest.c_str(), config.configDigest.c_str(), installId.c_str(),
+            [&config](const char* id) { return installedClientPatternIndex(config, String(id)); },
+            [&oldIds](uint8_t index) { return oldIds[index].as<const char*>(); })) continue;
+    String moved;
+    serializeJson(doc, moved);
+    if (!prefs.begin(NVS_NAMESPACE, false)) break;
+    if (clientRecordLeavesProjectRoom(prefs, record.key, moved.length()) &&
+        prefs.putString(record.key, moved) != moved.length()) prefs.remove(record.key);
+    prefs.end();
+  }
+  return true;
 }
 
 String currentConfirmedInstallationId() {

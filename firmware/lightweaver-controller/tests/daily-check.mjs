@@ -111,9 +111,9 @@ assert.ok(facts >= 10, 'the scan found the network facts');
 for (const [name, state] of [['src/main.cpp', 'false'], ['src/LightweaverStorage.cpp', 'true']]) {
   assert.match(read(name), new RegExp(`lightweaverDailyCheckReport\\(doc\\.as<JsonObject>\\(\\), ${state}\\);`));
 }
-const saveSteps = body => (body.match(/lightweaverCrashNoteSave\(\w+\)|saveRuntimeConfigJson\(|if \(!ok\)|runtime(?:ApplySavedConfig|MarkRestartPending|ArmConfigRestartFallback)\(\)/g) || []).join(' ');
+const saveSteps = body => (body.match(/lightweaverCrashNoteSave\(\w+\)|saveRuntimeConfigJson(?=(?:KeepingOwnerRecords)?\()|if \(!ok\)|runtime(?:ApplySavedConfig|MarkRestartPending|ArmConfigRestartFallback)\(\)/g) || []).join(' ');
 const ownSave = saveSteps(between(web, 'bool lightweaverSaveProjectBeforeRestart(', '\n}\n'));
-assert.ok(ownSave.includes('saveRuntimeConfigJson('));
+assert.ok(ownSave.includes('saveRuntimeConfigJson'));
 assert.equal(ownSave, saveSteps(between(web, 'void handleConfigPost()', '\n}\n')), 'a project saved at night takes every step a normal save takes');
 const prepare = between(card, 'DailyCheckOutcome prepareSwitch(', 'bool commitSwitch(');
 assert.ok(prepare.indexOf('lightweaverProjectChangesWiring(') < prepare.indexOf('if (changes)') &&

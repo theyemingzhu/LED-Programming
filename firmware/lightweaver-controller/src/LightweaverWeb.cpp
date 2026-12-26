@@ -3717,6 +3717,7 @@ void handleDailyCheckPost() {
   response["cardId"] = runtimeCardId();
   response["bootId"] = runtimeBootId();
   lightweaverDailyCheckReport(response.as<JsonObject>(), true);
+  response["on"] = response["dailyCheck"]["on"];
   String body;
   serializeJson(response, body);
   server.send(result == LightweaverDailyCheckLink::Saved ? 200
@@ -4871,10 +4872,16 @@ String lightweaverFirmwareInfoBody() { return firmwareInfoBody(); }
 bool lightweaverSaveProjectBeforeRestart(const String& json, String& message) {
   // Step for step what handleConfigPost does once the wiring is known to be the
   // same; tests/daily-check.mjs compares the two.
+  // Nobody is there to choose again, so what a person chose is kept: the look
+  // through resume, the playlist and tuning through the save itself.
+  lightweaverResumeKeepThroughSave(true);
   lightweaverCrashNoteSave(true);
-  const bool ok = saveRuntimeConfigJson(json, *runtimeConfigPtr, message);
+  const bool ok = saveRuntimeConfigJsonKeepingOwnerRecords(json, *runtimeConfigPtr, message);
   lightweaverCrashNoteSave(false);
-  if (!ok) return false;
+  if (!ok) {
+    lightweaverResumeKeepThroughSave(false);
+    return false;
+  }
   runtimeApplySavedConfig();
   runtimeMarkRestartPending();
   runtimeArmConfigRestartFallback();

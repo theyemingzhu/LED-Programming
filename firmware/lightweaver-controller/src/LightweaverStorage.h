@@ -473,6 +473,9 @@ void removeActiveClientPatternOverrides(RuntimeConfig& config);
 void applyClientPatternOverrides(RuntimeConfig& config, const String& patternId, bool captureBase = true);
 uint32_t currentClientPlaylistGeneration();
 String clientPlaylistRevision(const RuntimeConfig& config);
+// The save of the daily check: what the owner saved on this card moves along
+// (LightweaverOwnerRecords.h). The caller restarts the card, which reads it.
+bool saveRuntimeConfigJsonKeepingOwnerRecords(const String& json, RuntimeConfig& config, String& message);
 String clientPlaylistJson(const RuntimeConfig& config);
 bool saveClientPlaylist(JsonVariantConst playlist, RuntimeConfig& config, String& message);
 bool loadClientPlaylist(RuntimeConfig& config);

@@ -1,6 +1,6 @@
 # One card update for linked pieces: the contract
 
-Status: being built (2026-12-26). Nothing here is live and nothing has run on a real card.
+Status: written 2026-12-26 and tested on a computer. Nothing here is live and nothing has run on a real card.
 The website and Studio side of section 3 is built and tested against the practice card and a
 local database. The deploy applies migration `0023_daily_check.sql` before the new code; the
 artwork list needs it.
@@ -80,7 +80,7 @@ a night when something is being installed.
 - The website address is fixed in the card software: `https://led.mandalacodes.com`. The
   certificate is checked against a bundle of public roots inside the card. No fallback to an
   unchecked connection, ever.
-- The token is exactly 43 characters. The card answers `{ ok, message | error, cardId, bootId,
+- The token is exactly 43 characters. The card answers `{ ok, on, message | error, cardId, bootId,
   dailyCheck }`; 400 for anything else in the body, 403 for a foreign page. The same message goes
   over the card page's bridge as `daily-check` `{ token, expectedCardId, expectedBootId }`. A
   factory reset forgets the token; project saves and card updates keep it.
@@ -172,7 +172,9 @@ firmware files. `GET /api/piece/offer/<offer id>/config` and `/file/<sha256>`.
   GPIO, LED type. If the card cannot start the new project, the old one stays or comes back.
 - The project before it is kept for the first 2 minutes. If the card falls into a crash loop in
   that time it is put back and `returned` is reported. `installed` is reported after those 2
-  minutes. Looks and playlists changed on the card's own page are cleared, as with every save.
+  minutes. What the people there saved on the card itself (their playlist, pattern controls and
+  look tuning, and the look that is on) moves along, minus looks the new project does not have.
+  An ordinary save still clears it.
 - A card with no project refuses one: the first project is always given by a person. A wiring
   test that is waiting for its light check holds a project back.
 - While new card software is on trial the card asks but takes nothing in.
@@ -213,8 +215,7 @@ firmware files. `GET /api/piece/offer/<offer id>/config` and `/file/<sha256>`.
 
 Routes: `docs/remote-artworks.md`. Pure rules: `functions/api/library/_shared/dailyCheck.js`.
 
-Known gaps: a playlist an owner made on the card's own page is cleared by a project write, as it
-is by a save, and the check has no field to keep it. A project saved from Studio beside the card
+Known gap: a project saved from Studio beside the card
 can differ in fingerprint from the prepared one, which costs one extra restart that night.
 
 ### What Studio shows
