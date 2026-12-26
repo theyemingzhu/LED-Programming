@@ -42,6 +42,7 @@
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
 #include "LightweaverVersionStamp.h"
+#include "LightweaverDailyCheck.h"
 #include <Preferences.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
@@ -1491,6 +1492,7 @@ void handleControlEvent(ControlEventType event) {
     if (eventIndex < 6) controlEventCounts[eventIndex]++;
     lastControlEvent = event;
     lastControlEventAt = millis();
+    lightweaverDailyCheckPersonUsedPiece();
   }
   if (event == CONTROL_NEXT_LOOK) {
     // While a Moment plays, the button goes to the next Moment and the
@@ -3426,6 +3428,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
   doc["capabilities"]["clientFrameStream"] = 1;
+  lightweaverDailyCheckReport(doc.as<JsonObject>(), false);
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;

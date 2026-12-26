@@ -47,3 +47,9 @@ The card is put back as it was. Its list of the last three crashes is not: those
 are now the ones made here.
 
 **Not proven yet.** Results go here.
+
+## The switch for installing without a person
+
+`LW_SELF_INSTALL` in `firmware/lightweaver-controller/platformio.ini` is 0. With 0 the code that
+lets a card take a new version by itself (`docs/card-daily-check.md`) is not in the image at all.
+Set it to 1 only after the way back above has been seen working on the test card.

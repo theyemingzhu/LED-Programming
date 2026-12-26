@@ -84,10 +84,22 @@ const commitStart = updater.indexOf('void handleCommit()');
 assert.ok(commitStart > 0, 'commit handler present');
 const commit = updater.slice(commitStart);
 const digestAt = commit.indexOf('hexDigest(digest) != g_ticket.imageSha256');
-const readbackAt = commit.indexOf('readbackDigest != g_ticket.imageSha256');
-const bootAt = commit.indexOf('esp_ota_set_boot_partition(');
+const readbackAt = commit.indexOf('!slotHoldsRelease(g_updatePartition, g_ticket)');
+const bootAt = commit.indexOf('!startReleaseNext(g_updatePartition, g_ticket');
 assert.ok(digestAt > 0 && readbackAt > digestAt && bootAt > readbackAt,
   'a tampered image is refused by digest, then by read-back, before the card may boot it');
+// The two last steps are one piece of code for every way in (docs/card-daily-check.md).
+assert.match(between('bool slotHoldsRelease(', 'bool startReleaseNext('),
+  /partitionImageDigest\(slot[\s\S]*readbackDigest == ticket\.imageSha256[\s\S]*ticket\.buildId[\s\S]*ticket\.firmwareVersion/,
+  'read-back compares the whole image and both identities');
+const startNext = between('bool startReleaseNext(', 'void handleCommit()');
+assert.ok(startNext.indexOf('armLightweaverFirmwareBootHealth(') < startNext.indexOf('armLightweaverFirmwareTrial(') &&
+  startNext.indexOf('armLightweaverFirmwareTrial(') < startNext.indexOf('esp_ota_set_boot_partition('),
+  'both ways back are armed before the slot is chosen');
+assert.match(startNext, /cancelLightweaverFirmwareBootHealthHandoff\(\);\s*cancelLightweaverFirmwareTrial\(\);\s*return false;/,
+  'a start that could not be arranged leaves nothing armed');
+assert.equal((updater.match(/esp_ota_set_boot_partition\(/g) || []).length, 1,
+  'one place chooses what the card starts next');
 const physicalAuth = between('bool authorizePhysicalUpdate(', 'bool authorizeActiveUpdateCapability(');
 assert.match(physicalAuth, /validate\(capability, owner, millis\(\)\) !=\s*LightweaverOwnerValidation::Accepted \|\|\s*!exactLiveUpdateBinding\(update\)/,
   'the owner path still demands the owner permission and the exact card, boot and project head');

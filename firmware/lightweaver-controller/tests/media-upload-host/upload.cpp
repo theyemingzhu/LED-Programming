@@ -27,6 +27,7 @@ bool lightweaverFirmwareBootProbationActive() { return false; }
 bool lightweaverCardStudioMutationsEnabled() { return true; }
 const char* lightweaverCardStudioValidationError() { return ""; }
 void lightweaverCrashNoteActivity(const char*) {}
+void lightweaverDailyCheckPersonUsedPiece() {}
 bool LightweaverProjectRepository::begin(String&, bool) { available_ = true; head_.current = "head-1"; return true; }
 LightweaverProjectRepository& lightweaverProjectRepository() {
   static LightweaverProjectRepository repository;
@@ -47,6 +48,22 @@ int main(int argc, char** argv) {
   std::string line;
   while (std::getline(std::cin, line)) {
     const size_t space = line.find(' ');
+    // "table <sha256> <hex>": the daily check fetched this one and staged it.
+    // "damage <path>": spoil a kept file, as worn flash would.
+    if (line.compare(0, 7, "damage ") == 0) {
+      LittleFS.files[line.substr(7)] = "spoiled";
+      continue;
+    }
+    if (line.compare(0, 6, "table ") == 0) {
+      const std::string sha = line.substr(6, 64), hex = line.substr(71);
+      std::string bytes;
+      for (size_t at = 0; at + 1 < hex.size(); at += 2) bytes += static_cast<char>(std::stoi(hex.substr(at, 2), nullptr, 16));
+      LittleFS.files["/lw-check/file0"] = bytes;
+      String why;
+      const bool kept = lightweaverInstallPositionTable("/lw-check/file0", "/lw-check/table.tmp", sha.c_str(), bytes.size(), why);
+      std::cout << (kept ? 200 : 422) << " {\"why\":\"" << why.c_str() << "\"}" << std::endl;
+      continue;
+    }
     server.post(line.substr(0, space), line.substr(space + 1));
     std::cout << server.status << ' ' << server.body.c_str() << std::endl;
   }

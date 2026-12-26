@@ -24,6 +24,7 @@
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverFirmwareUpdate.h"
+#include "LightweaverDailyCheck.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverProjectRepository.h"
 #include "LightweaverCrashRecorder.h"
@@ -381,6 +382,8 @@ String sanitizeHostname(const String& raw) {
 // make every call ambiguous.
 void sendCors() {
   lightweaverCrashNoteActivity(server.uri().c_str());
+  // Someone does something with this piece: nothing changes under their hands.
+  if (server.method() == HTTP_POST) lightweaverDailyCheckPersonUsedPiece();
   String origin = server.header("Origin");
   const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
@@ -713,6 +716,13 @@ String studioBridgeScript() {
                   "else if(m.type==='card-name'){const p=m.payload||{};"
                     "if(typeof p.cardName!=='string'||typeof p.expectedCardId!=='string'||typeof p.expectedBootId!=='string'||!p.expectedCardId||!p.expectedBootId)throw lwBridgeError('invalid-payload','card name and exact card identity required');"
                     "const r=await fetch('/api/exact/v1/card-name',{method:'POST',headers:{'Content-Type':'application/json','X-Lightweaver-Card-Id':p.expectedCardId,'X-Lightweaver-Boot-Id':p.expectedBootId},body:JSON.stringify({cardName:p.cardName})});"
+                    "response=await r.json().catch(()=>({ok:false}));"
+                    "if(!r.ok||response.ok===false)throw lwBridgeError(response.reason||(!r.ok?'http':'runtime-rejected'),response.error||response.reason||('HTTP '+r.status))}"
+                  // daily-check: the link between this card and its artwork, on the
+                  // same footing and through the same exact-write route.
+                  "else if(m.type==='daily-check'){const p=m.payload||{};"
+                    "if(!('token' in p)||(p.token!==null&&typeof p.token!=='string')||typeof p.expectedCardId!=='string'||typeof p.expectedBootId!=='string'||!p.expectedCardId||!p.expectedBootId)throw lwBridgeError('invalid-payload','token and exact card identity required');"
+                    "const r=await fetch('/api/exact/v1/daily-check',{method:'POST',headers:{'Content-Type':'application/json','X-Lightweaver-Card-Id':p.expectedCardId,'X-Lightweaver-Boot-Id':p.expectedBootId},body:JSON.stringify({token:p.token})});"
                     "response=await r.json().catch(()=>({ok:false}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(response.reason||(!r.ok?'http':'runtime-rejected'),response.error||response.reason||('HTTP '+r.status))}"
                   "else if(m.type==='owner-capability'){response=await post('/api/owner/capability',m.payload||{})}"
@@ -1755,9 +1765,7 @@ String jsonQuotedString(const String& text) {
   return quoted;
 }
 
-void handleStatus() {
-  if (handleLightweaverCardStudioHandoff(server, runtimeCardId())) return;
-  sendCors();
+String statusBody() {
   String body = runtimeStatusJson(
     *runtimeConfigPtr,
     *errorCodePtr,
@@ -1807,7 +1815,13 @@ void handleStatus() {
                   ",\"playlist\":" + runtimePlaylistStatusJson() + "}";
     body = body.substring(0, lastBrace) + tail;
   }
-  server.send(200, "application/json", body);
+  return body;
+}
+
+void handleStatus() {
+  if (handleLightweaverCardStudioHandoff(server, runtimeCardId())) return;
+  sendCors();
+  server.send(200, "application/json", statusBody());
 }
 
 // The 423 every gated route answers with: the same body the playback routes
@@ -3543,6 +3557,42 @@ void handleCardNamePost() {
   server.send(200, "application/json", body);
 }
 
+// The link of the daily check (docs/card-daily-check.md, "The link"): a token to
+// turn it on, null to turn it off. Reached like card-name above. The token is
+// never sent back, never reported and never printed.
+void handleDailyCheckPost() {
+  sendCors();
+  // It decides which website account this card listens to, so a page from
+  // somewhere else may not set it, even blindly.
+  const String origin = server.header("Origin");
+  if (origin.length() && !corsOriginAllowed(origin) && origin != String("http://") + server.hostHeader()) {
+    server.send(403, "application/json", "{\"ok\":false,\"error\":\"this page may not change the daily check\"}");
+    return;
+  }
+  JsonDocument doc;
+  if (!server.hasArg("plain") || server.arg("plain").length() > 256 ||
+      deserializeJson(doc, server.arg("plain")) || !doc.is<JsonObject>() ||
+      doc.size() != 1 || doc.as<JsonObjectConst>()["token"].isUnbound() ||
+      !(doc["token"].isNull() || doc["token"].is<const char*>())) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"token must be text or null\"}");
+    return;
+  }
+  String message;
+  const char* token = doc["token"].isNull() ? "" : doc["token"].as<const char*>();
+  const LightweaverDailyCheckLink result =
+      lightweaverDailyCheckSetToken(token, !doc["token"].isNull(), message);
+  JsonDocument response;
+  response["ok"] = result == LightweaverDailyCheckLink::Saved;
+  response[result == LightweaverDailyCheckLink::Saved ? "message" : "error"] = message;
+  response["cardId"] = runtimeCardId();
+  response["bootId"] = runtimeBootId();
+  lightweaverDailyCheckReport(response.as<JsonObject>(), true);
+  String body;
+  serializeJson(response, body);
+  server.send(result == LightweaverDailyCheckLink::Saved ? 200
+              : result == LightweaverDailyCheckLink::BadToken ? 400 : 500, "application/json", body);
+}
+
 // Clear the saved project WITHOUT touching WiFi or the owner's rename — the
 // "clear temporary setup" Studio offers on a bench-discovery card (findings
 // 2026-08-06 #1/#5b). Same confirmation-token shape as handleFactoryReset so
@@ -3578,8 +3628,7 @@ void handleClearProject() {
   ESP.restart();
 }
 
-void handleFirmwareInfo() {
-  sendCors();
+String firmwareInfoBody() {
   // The bridge protocol version belongs to the card page's bridge script
   // (this file), not the runtime — splice it into the runtime info JSON so
   // Studio can gate v1 features (frame streaming) on what the card actually
@@ -3623,7 +3672,12 @@ void handleFirmwareInfo() {
     info = String();
     serializeJson(capabilitiesInfo, info);
   }
-  server.send(200, "application/json", info);
+  return info;
+}
+
+void handleFirmwareInfo() {
+  sendCors();
+  server.send(200, "application/json", firmwareInfoBody());
 }
 
 void handleClientPlaylistGet() {
@@ -4682,6 +4736,24 @@ String runtimeRecipeCapabilities() {
   return serialized;
 }
 
+String lightweaverStatusBody() { return statusBody(); }
+String lightweaverFirmwareInfoBody() { return firmwareInfoBody(); }
+bool lightweaverSaveProjectBeforeRestart(const String& json, String& message) {
+  // Step for step what handleConfigPost does once the wiring is known to be the
+  // same; tests/daily-check.mjs compares the two.
+  lightweaverCrashNoteSave(true);
+  const bool ok = saveRuntimeConfigJson(json, *runtimeConfigPtr, message);
+  lightweaverCrashNoteSave(false);
+  if (!ok) return false;
+  runtimeApplySavedConfig();
+  runtimeMarkRestartPending();
+  runtimeArmConfigRestartFallback();
+  return true;
+}
+bool lightweaverProjectChangesWiring(const String& json, bool& changes, String& message) {
+  return runtimeConfigJsonChangesWiring(json, *runtimeConfigPtr, changes, message);
+}
+
 bool corsOriginAllowed(const String& origin) {
   if (!origin.length()) return false;
   // EXACT origins only. Suffix matching (".mandalacodes.com",
@@ -4807,6 +4879,8 @@ void setupLightweaverWeb(RuntimeConfig& config, ErrorCode& errorCode, uint16_t& 
   server.on("/api/reset-wifi", HTTP_POST, handleResetWifi);
   server.on("/api/card-name", HTTP_OPTIONS, handleOptions);
   server.on("/api/card-name", HTTP_POST, handleCardNamePost);
+  server.on("/api/daily-check", HTTP_OPTIONS, handleOptions);
+  server.on("/api/daily-check", HTTP_POST, handleDailyCheckPost);
   server.on("/api/clear-project", HTTP_OPTIONS, handleOptions);
   server.on("/api/clear-project", HTTP_POST, handleClearProject);
   server.on("/api/rename", HTTP_OPTIONS, handleOptions);
@@ -4882,6 +4956,7 @@ void handleLightweaverWeb() {
   if (!usbWifiJoinStartAt) maintainConnectivity();
   handleLightweaverHttpFrameStream();
   handleLightweaverFirmwareUpdate();
+  handleLightweaverDailyCheck();
   const uint32_t nowMs = millis();
   if (WiFi.status() == WL_CONNECTED
       && (lastMdnsAnnounceMs == 0 || nowMs - lastMdnsAnnounceMs >= lightweaver::LW_MDNS_REANNOUNCE_MS)) {
