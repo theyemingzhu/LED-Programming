@@ -1480,3 +1480,24 @@ on it, or create a new one. "If it's not the right one, we make it the right one
 
 **Open:** not tried on a real card. The search across the Wi-Fi never ran on the live site
 before, because it was limited to http pages, so its time on a real network is unknown.
+
+## 2026-12-26 - One list of comps, and plus keeps the one you like
+
+**Topic:** Adrian could not tell how Layout and Patterns work together: "patterns coming from the
+layout and patterns come in from the pattern section". Comps, arrangements and saved looks were three
+names for one thing, and a click on Patterns filled only the first layer. Adrian approved a drawing of it.
+
+**Decision:** The Comps bar is the one list on both pages, for every arrangement. A Whole piece row is
+selected first on Patterns, so one click covers everything. Plus locks the comp that plays, asks for its
+name, and goes on in a copy. A change to a locked comp from any screen goes into a new copy, at the one
+write path (`lib/compLock.js` in `useGroupings`). A saved look from before opens as a locked comp once.
+
+**Rejected, with reasons:**
+- **A page that wins.** Both pages show the same open comp, so the latest change plays and nothing has
+  to override.
+- **Turning all saved looks into comps by itself.** Each costs a set of zones on the card, and an owner
+  may never open most of them.
+- **Refusing a change to a locked comp.** A message in the way of a try is worse than a copy.
+
+**Open:** Layout's Arrangements panel still names the older idea, and a project with no layers keeps the
+Saved looks tab. Not walked with a real card.
