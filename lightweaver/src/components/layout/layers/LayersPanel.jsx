@@ -695,11 +695,13 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       if (element.closest('[data-layer-inert]')) return null;
       const rowElement = element.closest('[data-layer-ref]');
       if (rowElement) {
-        const ref = rowElement.dataset.layerRef;
+        // The Whole piece row stays on top: a row let go over it becomes the first one under it.
+        const overWhole = rowElement.dataset.layerRef === layerRef(WHOLE_PIECE);
+        const ref = overWhole ? childRefs(null)[0] : rowElement.dataset.layerRef;
         const node = info.get(ref);
         if (!node) return null;
         const box = rowElement.getBoundingClientRect();
-        const fraction = (y - box.top) / (box.height || 1);
+        const fraction = overWhole ? 0 : (y - box.top) / (box.height || 1);
         const layer = isLayerRef(ref);
         const mode = layer ? (fraction < 0.3 ? 'before' : fraction > 0.7 ? 'after' : 'into') : (fraction < 0.5 ? 'before' : 'after');
         if (mode === 'into') return { kind: 'move', parentId: idOfRef(ref), beforeRef: null, targetRef: ref, lineRef: ref, mode, depth: node.depth + 1 };
@@ -1939,7 +1941,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const pick = () => { if (suppressClickRef.current) return; selectOverlay(null); selectOnly(ref); anchorRef.current = null; };
     return (
       <div className={`lyr-row lyr-row-whole${wholeSelected ? ' is-selected' : ''}`} role="button" tabIndex={0} aria-pressed={wholeSelected}
-           data-layer-ref={ref} data-testid="layers-whole-piece" title="Whole piece: a pattern here plays over everything, as one picture. What the layers and strips have is kept underneath."
+           data-layer-ref={ref} data-testid="layers-whole-piece" data-stays-on-top title="Whole piece: a pattern here plays over everything, as one picture. What the layers and strips have is kept underneath."
            data-pattern-drop={pointedAt ? 'true' : undefined} data-pattern-landed={landing?.phase}
            style={{ ...(pointedAt ? { '--ptn-drop': swatchDrag.gradient } : {}), ...(landing ? { '--landed': landing.gradient } : {}) }}
            onMouseEnter={() => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref, stripIds: strips.map(strip => strip.id) } }))}

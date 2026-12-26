@@ -542,6 +542,8 @@ test('Save as preset makes a swatch in the Overlays tab; dropped on a layer it m
 
   // Dropped on Left: a new overlay there with the preset's options.
   await page.locator('[data-layer-tail]').click();
+  // The click scrolled the short list down, and the Whole piece row stays over its first rows.
+  await page.locator('.lyr-scroll').evaluate(list => { list.scrollTop = 0; });
   await dragTo(page, swatch, page.locator('[data-layer-ref="layer:l1"]'));
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => [overlay.id, overlay.name, overlay.blend, overlay.picture.mode, overlay.picture.repeat, overlay.effects]))
     .toEqual([
