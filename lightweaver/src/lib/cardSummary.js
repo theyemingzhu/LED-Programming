@@ -108,9 +108,11 @@ export function deriveCardSummary({
     primary: projectPrimary ? 'project' : showUpdate ? 'update' : null,
     needsOwner,
     // Card Home already carries the project line and its buttons, so the
-    // summary opens by itself only for firmware (it took over from the old
-    // update box). A project that needs the owner shows the dot instead.
-    autoOpen: Boolean(cardId) && onCardScreen && firmware.needsOwner && !alreadyAutoOpened,
+    // summary opens by itself only for a card Studio can do nothing with until
+    // it is updated. Any other update waits on the card's tab ("Update ready"),
+    // and a project that needs the owner shows the dot: the menu would cover
+    // the page's own buttons.
+    autoOpen: Boolean(cardId) && onCardScreen && firmware.kind === 'too-old' && !alreadyAutoOpened,
     dot: Boolean(cardId) && needsOwner,
   };
 }

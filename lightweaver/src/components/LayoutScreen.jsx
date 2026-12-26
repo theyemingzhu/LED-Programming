@@ -1184,7 +1184,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {iconOnly ? Icon.specs : 'Specs'}
           {specsAttention && <span className="la-specs-attention" aria-hidden="true"/>}
         </button>
-        <PieceStatus compact testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} note={changeSentence} onKeepNow={saveToCard}>
+        {/* Guided setup ends with a save the installer presses. */}
+        <PieceStatus compact testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself || installerSetup} note={changeSentence} onKeepNow={saveToCard}>
         <button
           type="button"
           className={`btn primary${iconOnly ? ' la-icon-btn' : ''}`}

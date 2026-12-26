@@ -150,7 +150,10 @@ test('on a phone an older build never opens it by itself; the dot shows and a ta
 test('with an older build and a differing project, the project gets the primary and Update card steps down', async ({ page }) => {
   const card = await differingCard(page, olderRelease);
   await openAt(page, card, '#screen=card');
-  await expect(summary(page)).toBeVisible({ timeout: 40000 });
+  await expect(chip(page)).toHaveAttribute('data-needs-you', 'true', { timeout: 40000 });
+  await page.waitForTimeout(800);
+  await expect(summary(page), 'an update never opens over the page').toHaveCount(0);
+  await chip(page).click();
   await expect(page.getByTestId('card-summary-project-primary')).toHaveClass(/primary/);
   await expect(page.getByTestId('card-summary-update')).not.toHaveClass(/primary/);
   await expect(summary(page).locator('button.primary')).toHaveCount(1);
@@ -160,7 +163,7 @@ test('with an older build and a differing project, the project gets the primary 
       const canvas = document.querySelector('.card-page-canvas')?.getBoundingClientRect();
       const box = el.getBoundingClientRect();
       return Boolean(canvas && box.left >= canvas.left && box.right <= canvas.right && el.scrollWidth <= el.clientWidth);
-    }), 'the automatic summary must leave the project and connection controls uncovered').toBe(true);
+    }), 'the menu must leave the project and connection controls uncovered').toBe(true);
   }
 });
 
@@ -179,7 +182,9 @@ test('Card keeps the specific project difference without a contradictory all-cle
 test('a different project and an older build keep both actions together in the summary', async ({ page }) => {
   const card = await differingCard(page, olderRelease);
   await openAt(page, card, '#screen=card');
-  await expect(summary(page)).toBeVisible({ timeout: 40000 });
+  await expect(chip(page)).toHaveAttribute('data-needs-you', 'true', { timeout: 40000 });
+  await chip(page).click();
+  await expect(summary(page)).toBeVisible();
   await expect(page.getByTestId('card-summary-project')).toContainText('Gallery Lotus');
   await expect(page.getByTestId('card-summary-update')).toHaveText('Update card');
   await expect(page.getByTestId('card-health-line')).toHaveCount(0);
@@ -268,7 +273,10 @@ test('the switcher beside the project name opens another project without writing
   expect(box && viewport && box.y + box.height <= viewport.height).toBeTruthy();
   await menu.getByRole('menuitem', { name: /Gallery Tree/ }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(saved.id);
-  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+  // The lights followed Layout until the other project opened. Letting go of them stores nothing.
+  const letsGo = (body: unknown) => JSON.stringify(body) === JSON.stringify({ cancelStream: true });
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability'
+    && !(req.path === '/api/control' && letsGo(req.body)))).toEqual([]);
 });
 
 test('Card leads with playback and keeps the current draft available in Edit layout', async ({ page }) => {
