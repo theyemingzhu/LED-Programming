@@ -250,3 +250,59 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
   expect(box.width).toBe(390);
   await shot(page, '8-phone-menu');
 });
+
+// Studio stores the design by itself two quiet minutes after an edit
+// (docs/piece-follows.md). It must be the edited piece's own card, whatever is
+// open or connected when the time is up.
+test('a design kept by itself only ever goes to its own card, also when another card is opened before the time is up', async ({ page, baseURL }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ ||= 600_000; });
+  const { cards } = await studio(page, baseURL!);
+  const quiet = (ms: number) => page.evaluate(value => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = value; }, ms);
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  const edited = async (id: string) => {
+    await press(page, id);
+    await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
+  };
+  // Each design is saved to its own card once, by hand, as the first save always is.
+  const firstSave = async (card: any) => {
+    await page.getByTestId('layout-check-and-install').click();
+    await page.getByRole('button', { name: 'The lights look correct' }).click({ timeout: 40_000 });
+    await expect(page.getByText('Installed on card', { exact: true }).first()).toBeVisible({ timeout: 40_000 });
+    await page.evaluate(() => { window.location.hash = '#screen=layout'; });
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 40_000 });
+    return configWrites(card).length;
+  };
+  const change = async (swatch: string) => {
+    await page.getByTestId('mode-arrange').click();
+    await page.getByTestId('layers-panel').locator('.lyr-scroll .lyr-row').first().click();
+    await page.getByTestId(`pattern-swatch-${swatch}`).click();
+  };
+  const onTree = await firstSave(cards.tree);
+  await edited(MANDALA_CARD);
+  const onMandala = await firstSave(cards.mandala);
+  await edited(TREE_CARD);
+  await page.waitForTimeout(1500);
+
+  // Tree is changed, and Mandala is opened before the quiet time is over.
+  await change('aurora');
+  await quiet(1200);
+  await edited(MANDALA_CARD);
+  await page.waitForTimeout(6000);
+  expect(configWrites(cards.mandala), 'Tree is never stored on the Mandala card').toHaveLength(onMandala);
+  expect(configWrites(cards.tree), 'nothing is stored while Mandala is open').toHaveLength(onTree);
+
+  // Mandala's own change goes to Mandala.
+  await change('fire');
+  await expect.poll(() => configWrites(cards.mandala).length, { timeout: 30_000 }).toBe(onMandala + 1);
+  expect(JSON.stringify(configWrites(cards.mandala).at(-1).body)).toContain(mandala.id);
+  expect(configWrites(cards.tree)).toHaveLength(onTree);
+
+  // Back on Tree, its waiting change is stored there, on its own card.
+  await edited(TREE_CARD);
+  await expect.poll(() => configWrites(cards.tree).length, { timeout: 40_000 }).toBe(onTree + 1);
+  expect(JSON.stringify(configWrites(cards.tree).at(-1).body)).toContain(tree.id);
+  await page.waitForTimeout(5000);
+  expect(configWrites(cards.tree), 'once').toHaveLength(onTree + 1);
+  expect(configWrites(cards.mandala)).toHaveLength(onMandala + 1);
+});
