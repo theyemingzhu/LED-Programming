@@ -18,7 +18,7 @@ const WORDS = {
 // button, beside the words only when Studio may not store by itself: the card
 // holds another design, the wiring changed, or storing failed.
 // A press on the words stores the design now; nobody has to.
-export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, following = null, compact = false, onKeepNow = null, children, testId }) {
+export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, following = null, compact = false, note = '', onKeepNow = null, children, testId }) {
   const follow = useFollow();
   const asks = connected && needsSave && !saving;
   if (asks && (compact || !(following ?? follow.state))) return children;
@@ -26,11 +26,11 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
   const [tone, words, more] = WORDS[state];
   const title = saving ? 'Studio is storing this design on the piece, so it plays with Studio closed. The card restarts once.'
     : !connected ? 'The piece is off or on another Wi-Fi. It catches up when it is back.'
-      : `${words}${follow.detail && state === 'reconnecting' ? `: ${follow.detail}` : ''}. ${onPiece ? 'The piece also holds this design, so it plays with Studio closed.' : 'Studio stores this design on the piece after two quiet minutes. Click to store it now.'}`;
+      : `${words}${follow.detail && state === 'reconnecting' ? `: ${follow.detail}` : ''}. ${onPiece ? 'The piece also holds this design, so it plays with Studio closed.' : 'Studio stores this design on the piece after two quiet minutes. Click to store it now.'}${note ? ` ${note}` : ''}`;
   if (asks) {
     return (
       <>
-        <span className="lw-piece" data-follow={state} data-testid="piece-status">
+        <span className={`lw-piece${compact ? ' is-compact' : ''}`} data-follow={state} data-testid="piece-status">
           <span className={`lw-piece-words is-${tone}`} title={follow.detail || undefined}><i aria-hidden="true"/><b>{words}</b></span>
           {state === 'window' && <TakeBackButton testId="piece-take-back"/>}
         </span>
@@ -39,7 +39,7 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
     );
   }
   return (
-    <span className="lw-piece" data-follow={state} data-testid="piece-status">
+    <span className={`lw-piece${compact ? ' is-compact' : ''}`} data-follow={state} data-testid="piece-status">
       <button type="button" className={`lw-piece-words is-${tone}`} data-testid={testId} data-save-state={saving ? 'saving' : onPiece ? 'on-card' : 'differs'}
               title={title} aria-busy={saving || undefined} disabled={saving} onClick={() => onKeepNow?.()}>
         <i aria-hidden="true"/><b>{words}</b>{more && !compact && <em>{more}</em>}

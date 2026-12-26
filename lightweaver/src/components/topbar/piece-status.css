@@ -1,6 +1,8 @@
 /* What the piece is doing, in the top bar (PieceStatus.jsx). Words, not a control: no box until it is pointed at. */
 .lw-piece { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
 .lw-piece-words { display: inline-flex; align-items: center; gap: var(--space-2); block-size: var(--control-h-sm); padding: 0 var(--space-2); border: var(--hair) solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-hi); font: inherit; font-size: var(--text-small); white-space: nowrap; }
+/* Room for the longest everyday sentence, so a change of words never moves the bar. */
+.lw-piece:not(.is-compact) .lw-piece-words { justify-content: flex-end; min-inline-size: 13.5rem; }
 .lw-piece-words:hover:not(:disabled) { background: var(--control-hover); }
 .lw-piece-words:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .lw-piece-words i { inline-size: 8px; aspect-ratio: 1; flex: none; border-radius: 50%; background: var(--text-lo); }

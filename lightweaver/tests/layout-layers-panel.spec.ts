@@ -557,9 +557,6 @@ test('the Arrange footer is a total and four icon buttons', async ({ page }) => 
   await expect(page.getByTestId('layer-menu-new-sublayer')).toBeVisible();
   await page.keyboard.press('Escape');
 });
-  await expect(cardGroup.locator('[data-live-slot]')).toHaveCount(1);
-  await expect(cardGroup.getByTestId('arrange-live')).toHaveCount(0);
-});
 
 // Symmetry lives in Arrange now: a button beside Mirror opens the same control
 // the older inspector carried, in a side box like Placed look options.

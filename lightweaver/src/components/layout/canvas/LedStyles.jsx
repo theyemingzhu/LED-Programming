@@ -29,7 +29,7 @@ const DARK = 'oklch(24% 0.012 65)';
 // The wiring aid: white for a pixel being counted, blue at its first, red at its last. These are
 // literal colours on purpose. They stand for the real light on the strip, not
 // for interface chrome, so they must not follow the theme.
-export const MARKER_LIGHT = { white: '#ffffff', blue: '#2f6bff', red: '#ff2020', green: '#22e04c' };
+export const MARKER_LIGHT = { white: '#ffffff', blue: '#2f6bff', red: '#ff2020', green: 'lime' };
 const BODY = 'oklch(15% 0.012 65)';
 // The frame around an end pixel is interface, not light: a soft green at the
 // first LED and a warm coral at the last, gentler than the pure light inside them.

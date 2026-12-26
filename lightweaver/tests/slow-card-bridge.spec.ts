@@ -68,7 +68,7 @@ test('bridge: a save whose reply times out is sent once, and ends Saved after th
   card.answerAfter('/api/config', 8000, 1);
   await startFalseFailureWatch(page);
   await button.click();
-  await expect(button).toHaveText(/Saved/, { timeout: 70000 });
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 70000 });
   expect(await falseFailures(page)).toEqual([]);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config'), 'the save is never sent twice').toHaveLength(1);
 });

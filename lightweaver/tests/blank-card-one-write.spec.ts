@@ -186,5 +186,5 @@ test('a second blank card does not show the previous card\'s "Installed on card"
   await page.getByTestId('layout-check-and-install').first().click({ timeout: 30000 });
   await expect(page.getByText('Put your project on this card.')).toBeVisible({ timeout: 60000 });
   await expect(page.getByText(/Installed on card\. Next, check the lights/)).toHaveCount(0);
-  await expect(page.getByTestId('blank-card-save')).toHaveText('Save to card');
+  await expect(page.getByTestId('blank-card-save')).toHaveAttribute('data-save-state', 'differs');
 });

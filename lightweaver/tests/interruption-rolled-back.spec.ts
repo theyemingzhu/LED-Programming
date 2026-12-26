@@ -48,7 +48,7 @@ test('Patterns Save, the card comes back holding the old project: Studio never s
   expect.soft(holds(practice.card), 'fixture: the card holds the old project').toEqual(old);
   expect.soft(lastSent(practice.card).projectFingerprint, 'fixture: Studio sent a different project').not.toBe(old.projectFingerprint);
   expect.soft(await sawTakenAfter(page, 300), 'Studio said Saved / Installed about a save the card does not hold').toEqual([]);
-  await expect.soft(button).not.toHaveText(/^\W*Saved\W*$/);
+  await expect.soft(button).not.toHaveAttribute('data-save-state', 'on-card');
   expect.soft(quiet.endedAtMs, 'Studio said how the save ended').not.toBeNull();
   expect.soft(quiet.gapMs, `longest wait with nothing on screen began at: ${quiet.gapText}`).toBeLessThan(QUIET_LIMIT_MS);
 });

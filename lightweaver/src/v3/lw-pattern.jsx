@@ -3839,7 +3839,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       held: wiringUntested || previewAction.status === 'pending', saving: storing,
       save: () => { void savePreviewToCard({ byItself: true }); },
     });
-    const keepsItself = pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed);
+    const keepsItself = cardSave.status !== 'failed' && (pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed));
     // A single look is played by the card itself, so "follows" means it plays this one.
     const lookOnCardNow = !cardBlackedOut && (previewAction.status === 'confirmed' || cardPlayingId === look.patternId);
     const recoverLightsCardAccess = cardBlackedOut ? patternCardAccess : authorizedPatternCardAccess;

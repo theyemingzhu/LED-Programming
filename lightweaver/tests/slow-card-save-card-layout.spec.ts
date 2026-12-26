@@ -72,8 +72,8 @@ test('Layout: an LED-count save through a 14 s restart ends On the card, never f
   const startedAt = Date.now();
   const save = page.getByTestId('layout-check-and-install');
   await save.click();
-  await expect(save).toHaveText('Saving…');
-  await expect(save, 'the save ends only once the card has been read back').toHaveText('On the card', { timeout: 60000 });
+  await expect(save).toHaveAttribute('data-save-state', 'saving');
+  await expect(save, 'the save ends only once the card has been read back').toHaveAttribute('data-save-state', 'on-card', { timeout: 60000 });
   await expect(page, 'an edit saves without leaving Layout').toHaveURL(/#screen=layout$/);
   const tookMs = Date.now() - startedAt;
   const working = await stopWorkingWatch(page);

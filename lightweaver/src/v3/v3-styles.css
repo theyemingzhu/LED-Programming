@@ -90,6 +90,10 @@
   --idle:   oklch(0.545 0.013 88);
   --physical-start-marker: oklch(0.720 0.150 145);
   --physical-end-marker: oklch(0.665 0.190 28);
+  /* What the color check asks the strip for, in every theme. */
+  --test-red: oklch(0.680 0.210 28);
+  --test-green: oklch(0.760 0.200 148);
+  --test-blue: oklch(0.620 0.190 265);
   /* A layer effect tag (Kaleidoscope): safety yellow, dark ink, in both themes. */
   --effect-tag: oklch(0.920 0.190 103);
   --effect-tag-ink: oklch(0.200 0.010 100);

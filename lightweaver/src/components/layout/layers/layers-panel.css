@@ -975,10 +975,9 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .lyr-wire-legend .is-last { background: var(--physical-end-marker); }
 .lyr-wire-testbtn.is-colors { gap: 3px; }
 .lyr-wire-testbtn.is-colors span { margin-left: 3px; }
-/* The physical test colors, in every theme. */
-.lyr-wire-testbtn .is-r, .lyr-wire-colors .is-r { background: #ff4a3d; }
-.lyr-wire-testbtn .is-g, .lyr-wire-colors .is-g { background: #2fd358; }
-.lyr-wire-testbtn .is-b, .lyr-wire-colors .is-b { background: #4a7dff; }
+.lyr-wire-testbtn .is-r, .lyr-wire-colors .is-r { background: var(--test-red); }
+.lyr-wire-testbtn .is-g, .lyr-wire-colors .is-g { background: var(--test-green); }
+.lyr-wire-testbtn .is-b, .lyr-wire-colors .is-b { background: var(--test-blue); }
 .lyr-wire-testbtn.is-colors i, .lyr-wire-colors .btn i { width: 7px; aspect-ratio: 1; border-radius: 50%; }
 .lyr-wire-colors { flex: none; padding: var(--space-2); border-bottom: 1px solid var(--border-hair); background: var(--bg-canvas); color: var(--text-mid); font-size: var(--text-small); line-height: 1.45; }
 .lyr-wire-colors p { margin: 0 0 var(--space-2); }

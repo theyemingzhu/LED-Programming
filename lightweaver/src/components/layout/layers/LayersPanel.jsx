@@ -63,15 +63,10 @@ import { SymmetryOptions } from './SymmetryOptions.jsx';
 import { DockBarTools, DockFold, DockFoldReport, DockPanel, DockTitle, PanelDock } from './dock/PanelDock.jsx';
 import { SideCollapseButton } from './dock/SideRail.jsx';
 import { WindowMenu } from './dock/WindowMenu.jsx';
-import { followOf, usePublishFollow } from '../../../lib/followState.js';
-import { useFollowStopped } from '../hooks/useFollowStopped.js';
-import { useFollowRetry } from '../hooks/useFollowRetry.js';
-import { lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useTimedMessage } from './WiringPanel.jsx';
-import { useCardStatus } from '../../../hooks/useCardStatus.js';
+import { useFollowArtwork } from '../hooks/useFollowArtwork.js';
+import { NameField, WiringPanel, outputNumbers, pinName, useTimedMessage } from './WiringPanel.jsx';
 import { hasArtworkPaths, isCardPlaceholderStrip } from '../../../lib/cardPlaceholderStrip.js';
-import { layoutPhysicalFrame } from '../../../lib/layoutLiveFrame.js';
-import { CardWiringDiffersLine, useCardWiringGuard } from './CardWiringGuard.jsx';
-import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOwner } from '../hooks/useLiveFrameStream.js';
+import { CardWiringDiffersLine } from './CardWiringGuard.jsx';
 
 // The Layers panel, laid out like Illustrator's.
 //
@@ -236,76 +231,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const [compsFoldSeen, setCompsFoldSeen] = useState(false);
   const [ledError, showLedError] = useTimedMessage();
 
-  // "On the lights": the real strips show the frame the artwork is drawing, live,
-  // while the owner arranges. Live frames only, never saved;
-  // the card's own look comes back when it stops. These hooks sit before the
-  // Wiring return, so `running` keeps the stream to Arrange.
-  const card = useCardStatus({ enabled: true });
-  const cardId = card.status?.cardId;
-  // A card that holds other pins or counts gets each frame laid out for its own wires (guard.fit).
-  const wiringGuard = useCardWiringGuard(card);
-  const wireFitRef = useRef(wiringGuard.fit);
-  wireFitRef.current = wiringGuard.fit;
-  const wiringHeld = wiringGuard.noSharedPin || (wiringGuard.otherPiece && wiringGuard.blocked);
-  const [liveWanted, setLiveWanted] = useState(false);
-  const streamOwner = useLiveStreamOwner();
-  const liveNow = useRef({ strips, compiledWiring });
-  liveNow.current = { strips, compiledWiring };
-  const liveAllowed = card.connected && Boolean(compiledWiring?.ok);
-  const live = useLiveFrameStream({
-    running: liveWanted && mode !== 'wiring' && liveAllowed && !wiringHeld,
-    host: card.host || '', cardId, projectId,
-    getFrame: () => wireFitRef.current(layoutPhysicalFrame(liveFrameRef?.current, liveNow.current.strips, liveNow.current.compiledWiring)),
-  });
-  useEffect(() => { if (streamOwner && streamOwner !== 'arrange') setLiveWanted(false); }, [streamOwner]);
-  useEffect(() => { if (!liveWanted) releaseLiveStream('arrange'); }, [liveWanted]);
-  useEffect(() => () => releaseLiveStream('arrange'), []);
-  useEffect(() => { setLiveWanted(false); }, [projectId, cardId]);
-  // Live follows the tab in front. Arrange live that is on when the owner opens
-  // Wiring is handed to the wiring marker with no gap (WiringPanel takes it on
-  // mount), and goes back to Arrange when the owner returns. Live that was off
-  // stays off. The ref is set in the render that changes the tab, so the Wiring
-  // panel sees it on its first render.
-  const resumeArrange = useRef(false);
-  const lastMode = useRef(mode);
-  if (lastMode.current !== mode) {
-    if (mode === 'wiring') resumeArrange.current = liveWanted;
-    lastMode.current = mode;
-  }
-  useEffect(() => {
-    if (mode === 'wiring') { setLiveWanted(false); return; }
-    if (!resumeArrange.current) return;
-    resumeArrange.current = false;
-    switchLive(true);
-  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (liveWanted && !compiledWiring?.ok) setLiveWanted(false); }, [liveWanted, compiledWiring]);
-  // A stream that fails says so and stands down: the key never claims the
-  // strip is following when nothing is reaching it.
-  const [liveProblem, setLiveProblem] = useState('');
-  useEffect(() => {
-    const problem = liveStreamProblem(live);
-    if (!problem || !liveWanted) return;
-    setLiveProblem(problem);
-    setLiveWanted(false);
-  }, [live, liveWanted]);
-  const switchLive = on => {
-    setLiveProblem('');
-    if (on) {
-      claimLiveStream('arrange');
-      // The lights keep moving only while the preview does: start it, and a pause holds the last frame.
-      if (!previewPlaying) togglePreviewPlaying();
-    }
-    setLiveWanted(on);
-  };
-  // The piece follows the artwork by itself whenever its card is connected (Adrian,
-  // 2026-12-26: no Live button). A card that says it holds another project is another
-  // piece, and is left alone. After a fault it tries again, less and less often.
-  const stopped = useFollowStopped(groupings, why => { if (why === 'stop') setLiveWanted(false); });
-  const autoLive = !stopped && mode !== 'wiring' && liveAllowed && !wiringGuard.otherPiece && !liveWanted && !liveProblem && !streamOwner && live?.state !== 'stopping';
-  useEffect(() => { if (autoLive) switchLive(true); }, [autoLive]); // eslint-disable-line react-hooks/exhaustive-deps
-  const lightsState = lightsStateOf({ wanted: liveWanted, live });
-  useFollowRetry(liveProblem, () => setLiveProblem(''), lightsState?.tone === 'live');
-  usePublishFollow('arrange', mode !== 'wiring' && !wiringHeld, followOf(lightsState, liveProblem), liveProblem);
+  // The real strips show the frame the artwork is drawing, by itself. The hook
+  // sits before the Wiring return, where the wiring marker has the lights.
+  const { card, wiringGuard, liveWanted } = useFollowArtwork({ state, strips, groupings, liveFrameRef, inFront: mode !== 'wiring' });
   const panelRef = useRef(null);
 
   // Arrangement tabs. Every tab keeps at least TAB_MIN_PX; tabs that cannot fit go
@@ -2366,7 +2294,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         <SelectionSection state={state}/>
         <WiringPanel state={state} actionsRef={actionsRef} locked={wiringLocked} reveal={wiringReveal} selectedPin={selectedPin} onSelectPin={setSelectedPin} onGuideStrip={onGuideStrip}
                      onLock={onLockWiring} onUnlock={onUnlockWiring}
-                     continueLive={resumeArrange.current || !wiringGuard.otherPiece}
+                     continueLive={!wiringGuard.otherPiece}
                      onOpenOptions={revealStripAdvanced}
                      onCombine={stripIds => {
                        // The combined strip takes the place of the first one in every arrangement.

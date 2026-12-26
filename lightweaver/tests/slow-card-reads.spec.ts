@@ -75,8 +75,8 @@ async function saveFromPatterns(page: Page, card: CardSimulator, slow: (card: Ca
   // its pre-save check on the first try, so the button may go straight to
   // "Sending…" — that is still work shown, not a silent wait. (CI on
   // 71296a1c saw Sending… → Saved, 3 of 3.)
-  await expect(button).toHaveText(/Checking card|Sending/, { timeout: 2000 });
-  await expect(button).toHaveText(/Saved/, { timeout: 90000 });
+  await expect(button).toHaveAttribute('data-save-state', 'saving', { timeout: 2000 });
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 90000 });
   card.setReplyDelay(0);
   expect(await falseFailures(page)).toEqual([]);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);

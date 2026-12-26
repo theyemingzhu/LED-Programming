@@ -6,6 +6,7 @@ import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweak
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { SaveToCardButton } from './topbar/SaveToCardButton.jsx';
+import { FollowArtwork } from './layout/hooks/useFollowArtwork.js';
 import { PieceStatus } from './topbar/PieceStatus.jsx';
 import { cardRewire } from '../lib/cardRewireRule.js';
 import { usePublishWiringNeedsTest } from '../lib/followState.js';
@@ -1183,7 +1184,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {iconOnly ? Icon.specs : 'Specs'}
           {specsAttention && <span className="la-specs-attention" aria-hidden="true"/>}
         </button>
-        <PieceStatus compact testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} onKeepNow={saveToCard}>
+        <PieceStatus compact testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} note={changeSentence} onKeepNow={saveToCard}>
         <button
           type="button"
           className={`btn primary${iconOnly ? ' la-icon-btn' : ''}`}
@@ -1458,7 +1459,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {legacyDefault && <button type="button" className="btn la-icon-btn" data-testid="layout-tab-details" aria-pressed={detailsPressed}
               aria-label="Advanced" title="Advanced: drawing settings, artwork layers, divide, first light, reflection points, symmetry and placed looks"
               onClick={openDetails}>{Icon.details}</button>}
-      {toolStrip ? <PieceStatus testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} onKeepNow={saveToCard}><SaveToCardButton
+      {toolStrip ? <PieceStatus testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} note={changeSentence} onKeepNow={saveToCard}><SaveToCardButton
         data-testid="layout-check-and-install" data-change-kind={layoutChangeKind || undefined}
         aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
         title={saveTip} connected={connected} onCard={onCard} onClick={saveToCard}
@@ -1634,6 +1635,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </WireHoverDescription>
         {phone && sideSwitch}
         <div className="la-mode-content is-draw" id="layout-inspector-content">
+          {!(showLayers && !specsOpen) && <FollowArtwork state={state} liveFrameRef={liveFrameRef}/>}
           {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}

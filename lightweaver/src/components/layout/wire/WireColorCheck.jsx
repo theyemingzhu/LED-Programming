@@ -70,13 +70,13 @@ export function WireColorCheck({ cardHost = '', cardLink = null, controller, set
       {connected && (
         <div className="lyr-wire-colors-row">
           {asking ? answers.map(channel => (
-            <button key={channel} type="button" className="btn" disabled={busy} data-testid={`wire-colors-${channel}`}
+            <button key={channel} type="button" className="btn" disabled={busy} title={`The piece shows ${NAME[channel].toLowerCase()}`} data-tooltip={`The piece shows ${NAME[channel].toLowerCase()}`} data-testid={`wire-colors-${channel}`}
                     onClick={() => { if (step === 'first') { setSeenFirst(channel); setStep('second'); } else void answerSecond(channel); }}>
               <i className={`is-${channel.toLowerCase()}`} aria-hidden="true"/>{NAME[channel]}
             </button>
           )) : <>
-            <button type="button" className="btn primary" disabled={busy} data-testid="wire-colors-yes" onClick={matches}>Yes, it matches</button>
-            <button type="button" className="btn" disabled={busy} data-testid="wire-colors-no" onClick={again}>No, fix it</button>
+            <button type="button" className="btn primary" disabled={busy} title="The piece shows red, green and blue in that order" data-tooltip="The piece shows red, green and blue in that order" data-testid="wire-colors-yes" onClick={matches}>Yes, it matches</button>
+            <button type="button" className="btn" disabled={busy} title="Say which color you see, and Studio fixes the order" data-tooltip="Say which color you see, and Studio fixes the order" data-testid="wire-colors-no" onClick={again}>No, fix it</button>
           </>}
         </div>
       )}
