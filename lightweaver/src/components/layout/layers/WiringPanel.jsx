@@ -18,6 +18,9 @@ import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOw
 import { liveStreamProblem, RECONNECTING_LINE, FOLLOWING_WINDOW_LINE, lightsStateOf } from '../../../lib/lightsStateLine.js';
 import { TakeBackButton } from './TakeBackButton.jsx';
 import { publishWireTest } from '../wire/wireToolsStore.js';
+import { jumperLines } from '../../../lib/wireJumper.js';
+import { DEFAULT_CONTROLLER_POWER } from '../../../lib/controllerProfiles.js';
+import { formatAmps, recommendPowerRange } from '../../../lib/powerRecommendation.js';
 
 // The Wiring mode of the Layers panel: the physical truth, one group per GPIO
 // pin, strips in the order they are wired. Everything here is a fact about the
@@ -256,11 +259,14 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   // "On the lights": the picked strips show white with a blue first and red last pixel on the
   // real strip too. Live frames only, never saved, never started by itself, and
   // the card's own look comes back when it stops (the placed look's stream).
-  const { compiledWiring, projectId } = useProject();
+  const { compiledWiring, projectId, standaloneController } = useProject();
   const card = useCardStatus({ enabled: true });
   const cardId = card.status?.cardId;
-  // Frames here follow this project's wiring: hold them back while the card holds different pins or counts.
+  // A card that still holds earlier wiring gets each frame laid out for its own
+  // pins and counts (guard.fit), so a difference never stops the lights.
   const wiringGuard = useCardWiringGuard(card);
+  const fitRef = useRef(wiringGuard.fit);
+  fitRef.current = wiringGuard.fit;
   const [liveWanted, setLiveWanted] = useState(false);
   const [liveProblem, setLiveProblem] = useState('');
   const streamOwner = useLiveStreamOwner();
@@ -276,11 +282,11 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const [testLights, setTestLights] = useState(false);
   const allStripIds = (strips || []).map(strip => strip.id);
   const live = useLiveFrameStream({
-    running: liveWanted && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.blocked,
+    running: liveWanted && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.noSharedPin,
     host: card.host || '', cardId, projectId,
     // A test the owner just asked for holds the lights over whatever else is on them.
     level: guide || pinTest || testLights ? 'test' : 'screen',
-    getFrame: () => wiringMarkerPhysicalFrame(markerRef.current.strips, markerRef.current.compiledWiring, { selectedIds: markerRef.current.selected }),
+    getFrame: () => fitRef.current(wiringMarkerPhysicalFrame(markerRef.current.strips, markerRef.current.compiledWiring, { selectedIds: markerRef.current.selected })),
   });
   // Another control taking the lights stands the Live switch down, but never a
   // test in progress: a test holds the lights at its own level.
@@ -343,6 +349,18 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const guessed = toPlace.size - notOnArtwork.size;
   const showUnplacedNote = toPlace.size > 0 && hasArtworkPaths(layers) && !guide;
   const pinCount = groups.length;
+  // Said on hover, so the list stays as short as it is: the plain wire leading to
+  // a strip from the one before it, and what a pin draws at full white.
+  const wireBefore = useMemo(() => new Map(jumperLines(compiledWiring).map(line => [line.toStripId, line.length])), [compiledWiring]);
+  const wireLine = stripId => {
+    const mm = wireBefore.get(stripId) / Number(state.pxPerMm);
+    return Number.isFinite(mm) && mm >= 1 ? `. About ${Math.round(mm)} mm of plain wire from the strip before it` : '';
+  };
+  const perLed = Number(standaloneController?.power?.milliampsPerPixel) || DEFAULT_CONTROLLER_POWER.milliampsPerPixel;
+  const drawLine = pixels => {
+    const power = recommendPowerRange({ ledCount: pixels, milliampsPerPixel: perLed });
+    return power ? ` About ${formatAmps(power.fullWhiteAmps)} at full white.` : '';
+  };
   const totalLeds = (strips || []).reduce((sum, strip) => sum + (Number(strip.pixelCount) || 0), 0);
 
   // ── Place with the lights ────────────────────────────────────────────────
@@ -466,7 +484,6 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   });
   const toggleTest = () => {
     if (testLights) { setTestLights(false); return; }
-    if (wiringGuard.blocked) { wiringGuard.noteTry(); return; }
     // The test still marks the artwork, but the owner is told the lights are not part of it.
     if (liveReason) setRefusal({ text: liveReason, from: 'check' });
     autoLiveOn();
@@ -514,7 +531,6 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   };
   const countOnLights = (stripId, pin, on) => {
     if (on) {
-      if (wiringGuard.blocked) { wiringGuard.noteTry(); return; }
       autoLiveOn();
       setPinTest({ pin, ids: [stripId], step: null, counting: true });
     } else setPinTest(current => (current?.counting && current.ids[0] === stripId ? null : current));
@@ -777,7 +793,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           <span className="lyr-wire-dens" data-testid={`wire-density-${strip.id}`} title="LEDs per meter">{densityOf(strip.id)}/m</span>
         )}
         {firstLed != null && (
-          <span className="lyr-wire-range" data-testid={`wire-range-${strip.id}`} title="Where this strip sits on the pin's wire">
+          <span className="lyr-wire-range" data-testid={`wire-range-${strip.id}`} title={`Where this strip sits on the pin's wire${wireLine(strip.id)}`}>
             {(Number(strip.pixelCount) || 0) > 1 ? `${firstLed}-${firstLed + (Number(strip.pixelCount) || 0) - 1}` : firstLed}
           </span>
         )}
@@ -849,7 +865,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
             </span>
           )}
           <PinTotal pin={pin} total={pixels} readOnly={locked || lockedPins.has(pin)}
-                    title={locked ? 'Wiring is locked' : lockedPins.has(pin) ? 'Total locked: unlock it in Advanced to type a new total' : 'LEDs on this pin. Type a new total and press Enter: it is shared out among these strips by length.'}
+                    title={`${locked ? 'Wiring is locked.' : lockedPins.has(pin) ? 'Total locked: unlock it in Advanced to type a new total.' : 'LEDs on this pin. Type a new total and press Enter: it is shared out among these strips by length.'}${drawLine(pixels)}`}
                     onCommit={count => {
                       const result = state.setPinLedCount?.(ids, count);
                       if (result && result.ok === false) showMessage(result.error || 'That total could not be set.');
@@ -886,11 +902,10 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           const reason = dark ? `The card does not drive ${pinName(selectedPin)} yet: press Save to card first.` : liveReason;
           return (
             <button type="button" className={`lyr-wire-testbtn${testLights ? ' is-on' : ''}`} data-testid="wire-check" aria-pressed={testLights}
-                    disabled={dark && !testLights}
                     title={testLights
                       ? 'Stop the test. The card goes back to its patterns.'
                       : `Light ${wholePiece ? 'every strip' : scopeLabel} white, first LED blue, last LED red, on the artwork${reason ? '' : ' and the lights'}. Patterns pause until you stop it.${reason ? ` ${reason}` : ''}`}
-                    onClick={toggleTest}>
+                    onClick={() => { toggleTest(); if (dark && !testLights) setRefusal({ text: reason, from: 'check' }); }}>
               {Icon.bulb}<span>Test lights</span>
             </button>
           );
@@ -909,6 +924,9 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           : lightsStateOf({ wanted: liveWanted, live, reason: refusal?.from === 'live' ? refusal.text : '' });
         return <LightsStateLine testId={fromCheck ? 'wire-check-lights-state' : 'wire-live-lights-state'} state={lightsState}/>;
       })()}
+
+      {/* Right under the button that asked for the lights, never at the foot of the panel. */}
+      {card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows/>}
 
       <div className="lyr-scroll">
         {actions.legacyGpioPending?.() && (
@@ -985,7 +1003,6 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
       </div>
 
       {message && <p className="lyr-foot-error" role="alert">{message}</p>}
-      {wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard}/>}
 
       {/* Same foot height as Layers, so switching Wiring and Arrange moves nothing. */}
       <div className="lyr-foot lyr-foot-arrange">

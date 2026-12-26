@@ -11,7 +11,7 @@ import { resolvePreviewPatternId } from './patternPiecePreview.js';
 import { normalizeProjectRenderStrips } from './renderGeometry.js';
 import { isShapePatternId } from './shapePatternNative.js';
 import { isSignaturePatternId } from './signaturePatterns.js';
-import { physicalStrips } from './stripTwins.js';
+import { physicalStrips, shownTwins } from './stripTwins.js';
 
 // The first thirty looks that are made of single sparks. The card's own list is
 // kWallSparkLooks in firmware LightweaverWallPicture.h; a test holds them equal.
@@ -22,7 +22,8 @@ const WALL_LINE = 256; // kWallLineSamples in the same file
 export function pieceDrawing(project) {
   const layout = project?.layout;
   if (!Array.isArray(layout?.strips)) return null;
-  const strips = normalizeProjectRenderStrips(layout.strips, { hidden: layout.hidden || {} });
+  const hidden = layout.hidden || {};
+  const strips = normalizeProjectRenderStrips([...physicalStrips(layout.strips), ...shownTwins(layout.strips, hidden)], { hidden });
   let looks = new Map();
   try {
     looks = new Map(ownerLooks(project, EMPTY_OWNER_SET).map(look => [look.id, look.patternId || look.drawId]));
@@ -58,7 +59,14 @@ function patternOf(patternId) {
 }
 
 // Only where the lights are: a strip's own look or brightness is not part of this picture.
-const bare = piece => piece.strips.map(strip => ({ id: `${piece.id}/${strip.id}`, pts: strip.pts, brightness: 1, speed: 1 }));
+const bare = piece => physicalStrips(piece.strips).map(strip => ({ id: `${piece.id}/${strip.id}`, pts: strip.pts, brightness: 1, speed: 1 }));
+// A twin plays nothing: it shows the light of the strip it copies.
+function onEveryStrip(piece, lit) {
+  if (!lit) return null;
+  const mine = new Map(); let from = 0;
+  for (const strip of physicalStrips(piece.strips)) { mine.set(strip.id, lit.slice(from, from + strip.pts.length)); from += strip.pts.length; }
+  return piece.strips.flatMap(strip => { const source = mine.get(strip.twinOf || strip.id) || []; return strip.pts.map((_, i) => source[i] || [0, 0, 0]); });
+}
 const bytes = ({ r, g, b }) => [r, g, b];
 
 function colors(strips, picture, t, normBounds = null) {
@@ -77,6 +85,7 @@ const SPARK_KINDS = new Set(['sparks', 'hash-sparkle']);
 function onePicture(wall, picture, t) {
   const { bounds } = wall;
   const strips = wall.pieces.flatMap(bare);
+  const across = pt => Math.min(1, Math.max(0, (pt.x - bounds.minX) / (bounds.range * bounds.width || 1)));
   const bank = cardBankIdFromPreviewId(picture.patternId) || picture.cardId || picture.patternId;
   const layers = (CARD_BANK_PATTERN_BY_ID.get(bank) || builtRecipeFor(picture.patternId))?.layers || [];
   const shape = isShapePatternId(bank);
@@ -85,7 +94,6 @@ function onePicture(wall, picture, t) {
     // Shapes sit around the middle of the box, so the wall is moved there.
     const within = shape ? { ...bounds,
       minX: bounds.minX - bounds.range * (1 - bounds.width) / 2, minY: bounds.minY - bounds.range * (1 - bounds.height) / 2 } : bounds;
-    const across = pt => Math.min(1, Math.max(0, (pt.x - bounds.minX) / (bounds.range * bounds.width || 1)));
     return colors(strips.map(strip => ({ ...strip, pts: strip.pts.map(pt => {
       const p = across(pt);
       return { ...pt, p, sourceProgress: p, reflectionProgress: p, kaleidoscopeProgress: p };
@@ -96,8 +104,8 @@ function onePicture(wall, picture, t) {
     const p = index / (WALL_LINE - 1);
     return { x: bounds.minX + p * bounds.range * bounds.width, y: middle, i: index, p, sourceProgress: p, reflectionProgress: p, kaleidoscopeProgress: p };
   }) }], picture, t, bounds);
-  return line && wall.pieces.flatMap(piece => piece.lights).map(light => {
-    const at = Math.min(1, Math.max(0, light.x / (bounds.width || 1))) * (WALL_LINE - 1);
+  return line && strips.flatMap(strip => strip.pts).map(pt => {
+    const at = across(pt) * (WALL_LINE - 1);
     const from = Math.min(WALL_LINE - 2, Math.floor(at));
     return line[from].map((value, channel) => Math.round(value + (line[from + 1][channel] - value) * (at - from)));
   });
@@ -108,13 +116,13 @@ function onePicture(wall, picture, t) {
 //   pictures  one lookPicture for each piece, or `one`: a single picture for the
 //             whole wall, drawn across it in the wall's own space
 export function wallColors({ wall, pictures = [], one = null, t = 0 }) {
-  if (!one) return wall.pieces.map((piece, index) => colors(bare(piece), pictures[index], t));
+  if (!one) return wall.pieces.map((piece, index) => onEveryStrip(piece, colors(bare(piece), pictures[index], t)));
   const all = wall.pieces.some(piece => piece.lights.length) ? onePicture(wall, one, t) : null;
   let from = 0;
   return wall.pieces.map(piece => {
-    const count = piece.lights.length;
+    const count = physicalStrips(piece.strips).reduce((sum, strip) => sum + strip.pts.length, 0);
     const mine = all && count ? all.slice(from, from + count) : null;
     from += count;
-    return mine;
+    return onEveryStrip(piece, mine);
   });
 }

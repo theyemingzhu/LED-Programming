@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReflectLine, ReflectPopover } from './ReflectPopover.jsx';
+import { StripPopover } from './StripPopover.jsx';
 import { CanvasRulers } from './CanvasRulers.jsx';
 import { WallView } from './WallView.jsx';
 import './canvas-chrome.css';
-import { isTwin, physicalStrips, withTwinFrames } from '../../../lib/stripTwins.js';
+import { isTwin, physicalStrips, shownTwins, withTwinFrames } from '../../../lib/stripTwins.js';
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
 import { DOT_REACH, stripDotAt, stripOuterEnd } from '../../../lib/stripDots.js';
 import {
@@ -17,13 +18,11 @@ import {
 } from '../../../lib/previewVisuals.js';
 import { LightCone } from '../shared/InspectorPrimitives.jsx';
 import { WiringCordOverlay } from '../wire/WiringCordOverlay.jsx';
-import { WireBar } from '../wire/WireBar.jsx';
 import { CANVAS_TOOL_HINTS } from './CanvasTools.jsx';
 import { JoinLine, useJoinTool } from './joinTool.jsx';
 import { WireJumperLayer } from '../wire/WireJumperLayer.jsx';
 import { useWireToolGestures } from '../wire/useWireToolGestures.js';
 import { WIRING_TOOL_HINTS, useWirePrefs } from '../wire/wireToolsStore.js';
-import { outputNumbers } from '../layers/WiringPanel.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { setSymmetryFold } from '../../../lib/pieceSymmetry.js';
 import { suggestSymmetry, symmetryAxisLine, symmetryStripPlaces, worthOffering } from '../../../lib/symmetrySuggest.js';
@@ -272,6 +271,7 @@ export function LayoutCanvas({
   const paintOn = paint.active && draw.mode === 'draw' && !draw.drawMode;
   const paintNow = usePaintLiveClock(paintOn);
   const paintStrips = useMemo(() => hardware.filter(strip => !hidden[strip.id]), [hardware, hidden]);
+  const compArt = useMemo(() => [...paintStrips, ...shownTwins(strips, hidden)], [paintStrips, strips, hidden]);
   const paintBounds = useMemo(() => (paintOn ? ledBounds(paintStrips) : null), [paintOn, paintStrips]);
   const paintOverlay = useMemo(
     () => normalizeOverlay({ id: 'paint-live', picture: takePicture(LIVE_TAKE_ID, paint.fold, 0), blend: 'add', amount: 1 }),
@@ -393,6 +393,7 @@ export function LayoutCanvas({
   const {
     isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, scaleDrag, pivot, boundingBox = true, showSelection = true, stripEndHandles, endDrag,
     reflectDrag = null, reflectPending = null, applyReflect, cancelReflect,
+    stripPop = null, closeStripPop, chooseStripPop,
     dragOver, cursorSvgPt, zoom, hoveredSubPathId,
     tool = 'select', spaceHeld = false, altHeld = false, guides = [], note = null,
   } = interaction;
@@ -400,11 +401,14 @@ export function LayoutCanvas({
     handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
     handleDragOver, handleDragLeave, handleDrop,
-    startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
+    startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip, openStripPop,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
     onFitBoard, onNoteUndo, viewOptions, viewItems,
     onZoomBy = null, // set where the toolbar has no zoom buttons: Zoom out and Zoom in stand beside Fit
   } = interactionHandlers;
+  // The middle line shows while a choice in the double-click box points at it.
+  const [popSide, setPopSide] = useState(null);
+  const popLine = stripPop?.sides.find(side => side.id === popSide)?.line || null;
   // Status bar readouts: the cursor in millimetres from the artboard's corner, and the selection in words.
   const cursorMm = useMemo(() => {
     const mm = Number(chrome?.pxPerMm);
@@ -721,7 +725,6 @@ export function LayoutCanvas({
         <div className="dotgrid"/>
         <div className="stage" ref={stageRef} data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
              onPointerEnter={() => setPointerOverCanvas(true)} onPointerLeave={() => setPointerOverCanvas(false)}>
-        {wiringToolsOn && <WireBar strips={hardware} pxPerMm={chrome?.pxPerMm} outputNumbers={outputNumbers(gpioColors)}/>}
         {layoutPreviewError && (
           <div role="status" data-testid="layout-preview-error" title={layoutPreviewError.message} style={{
             position: 'absolute', top: 70, left: 10, maxWidth: 'calc(100% - 20px)', zIndex: 12,
@@ -1086,6 +1089,11 @@ export function LayoutCanvas({
                           }
                           if (e.shiftKey || e.metaKey || e.ctrlKey) toggleStripSel(s.id);
                           else selectStrip(s.id);
+                        }}
+                        onDoubleClick={e => {
+                          if (wireOverlayMode === 'chop' || stripDragSuppressClickRef.current || !openStripPop) return;
+                          e.stopPropagation();
+                          openStripPop(e, s);
                         }}/>
                   <path d={s.pathData}
                         stroke={railColor}
@@ -1733,6 +1741,7 @@ export function LayoutCanvas({
             {wiringToolsOn && <WireJumperLayer compiled={compiledWiring} show={wirePrefs.wires} tool={tool} drag={wireGestures.drag} unit={annotationScale}/>}
             <JoinLine line={join.line} unit={annotationScale}/>
             {tool === 'rotate' && selectionBox && <PivotMark pivot={pivot} unit={annotationScale}/>}
+            {stripPop && popLine && <ReflectLine line={popLine} unit={annotationScale}/>}
             {tool === 'reflect' && (reflectDrag || reflectPending) && <ReflectLine line={reflectDrag || reflectPending.line} unit={annotationScale}/>}
             <StripEndHandles color={stripEndHandles ? selectionColorOf(stripEndHandles.id) : undefined} handles={selectionEdges ? stripEndHandles : null} endDrag={endDrag} unit={annotationScale}
                              disabled={spaceHeld || isPanning || Boolean(rotateDrag)} onStart={startStripEndDrag}/>
@@ -1751,6 +1760,7 @@ export function LayoutCanvas({
             )}
           </svg>
 
+          {stripPop && <StripPopover pop={stripPop} onAim={setPopSide} onChoose={chooseStripPop} onCancel={closeStripPop}/>}
           {tool === 'reflect' && reflectPending && <ReflectPopover at={reflectPending.at} onChoose={applyReflect} onCancel={cancelReflect}/>}
 
           {/* ── Rubber-band lasso overlay (absolute inside viewport — position:fixed breaks with backdrop-filter ancestors) ── */}
@@ -1774,7 +1784,7 @@ export function LayoutCanvas({
         {overlayActive && overlayCanvas.selected && !wallView && !paintOn && !isEditingGesture && compsView !== 'all' && (
           <OverlayBar canvas={overlayCanvas} strips={hardware} svgRef={svgRef} stageRef={stageRef}/>
         )}
-        {compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} viewBox={viewBox}/>}
+        {compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} art={compArt} viewBox={viewBox}/>}
         </div>{/* .stage */}
 
         {showSvgWiring && svgWireMessage && <p className="la-svg-wire-feedback" role="status">{svgWireMessage}</p>}

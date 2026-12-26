@@ -262,6 +262,25 @@ export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0,
         </div>
         {(divideInfo.reason || divideAtReason) && <p className="sadv-note" data-testid="sadv-divide-reason">{divideInfo.reason || divideAtReason}</p>}
 
+        {actions.setOtherSide && (() => {
+          const side = actions.otherSide?.(strip.id) || 'off';
+          return (
+            <div className="sadv-row" data-testid="sadv-other-side">
+              <label className="sadv-label" htmlFor="sadv-other-side-select" title="For two strips wired to one output: draw the second one on the other half of the piece">Other side</label>
+              <span className="sadv-controls">
+                <select id="sadv-other-side-select" className="lopt-input" data-testid="sadv-other-side-select" value={side}
+                        title="The second strip on this output always shows the same light. Nothing changes on the card."
+                        onChange={event => run(actions.setOtherSide(strip.id, event.target.value))}>
+                  <option value="off">Not shown</option>
+                  <option value="across">Same light, left and right</option>
+                  <option value="down">Same light, top and bottom</option>
+                  {side === 'placed' && <option value="placed" disabled>Same light, placed by hand</option>}
+                </select>
+              </span>
+            </div>
+          );
+        })()}
+
         {actions.setFacing && (() => {
           const omni = stripFacingAngle(strip) === null;
           const angle = Number.isFinite(Number(strip.angle)) ? Number(strip.angle) : 0;

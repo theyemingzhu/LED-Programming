@@ -8,6 +8,7 @@ import {
   TbIcon,
   InlineRename,
 } from '../shared/InspectorPrimitives.jsx';
+import { otherSideOf } from '../../../lib/otherSide.js';
 import { isTwin, physicalStrips } from '../../../lib/stripTwins.js';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -1087,6 +1088,9 @@ export function DrawModePanel({
       const source = (allStrips || []).find(item => item.id === twin.twinOf);
       return { sourceName: source?.name || twin.twinOf, leds: Number(twin.pixelCount) || 0 };
     },
+    // The strip's twin on the other half of the piece: 'off', 'across', 'down' or 'placed' by hand.
+    otherSide: stripId => otherSideOf(allStrips, stripId),
+    setOtherSide: (stripId, side) => state.setOtherSide?.(stripId, side) || '',
     makeReal: stripId => (state.makeTwinReal?.(stripId) ? '' : 'This twin could not be made a real strip.'),
     remove: stripId => {
       const isATwin = (allStrips || []).some(item => item.id === stripId && isTwin(item));

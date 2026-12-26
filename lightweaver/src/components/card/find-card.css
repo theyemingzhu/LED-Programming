@@ -37,3 +37,9 @@
   .found-card-body { width: 100%; }
   .found-card-actions .btn { flex: 1 1 100%; }
 }
+
+.usb-card-form { display: grid; gap: var(--space-3); }
+.usb-card-form label { display: grid; gap: var(--space-1); color: var(--text-mid); font-size: var(--text-body); }
+.usb-card-form input, .usb-card-form select { width: 100%; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-hi); font: inherit; }
+.usb-card-password { display: flex; gap: var(--space-2); }
+.usb-card-steps { display: grid; gap: var(--space-1); margin: 0; padding-left: 1.4em; color: var(--text-mid); font-size: var(--text-body); }

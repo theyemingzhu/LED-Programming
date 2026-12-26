@@ -22,7 +22,7 @@ export function lookTiles(piece) {
 // points mean the project has no placed lights to draw.
 export function pieceShape(strips) {
   const preview = createProjectPreviewStrip({ strips: Array.isArray(strips) ? strips : [] });
-  const points = tileShapePoints(preview.pts, { offIndexes: preview.offIndexes });
+  const points = tileShapePoints(preview.pts, { offIndexes: preview.offIndexes, twins: preview.twins });
   return { points, hash: tileShapeHash(points) };
 }
 

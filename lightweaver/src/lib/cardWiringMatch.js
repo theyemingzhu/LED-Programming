@@ -174,3 +174,28 @@ export function wiringGuardFor(order, cardOutputs, projectConfigOutputs) {
     sentence: matters.length ? wiringSentence(matters) : result.sentence,
   };
 }
+
+/**
+ * A physical-order frame laid out for the project's wiring, laid out again for
+ * the wiring the card holds, so each data wire still gets its own colours when
+ * the two differ. LEDs only one side has are dark. The same frame comes back
+ * when there is nothing to change or the card's wiring is not known, and null
+ * when no wire is on both sides, so nothing could land right.
+ */
+export function frameForCardWiring(frame, cardOutputs, projectOutputs) {
+  if (!Array.isArray(frame) || !frame.length || !Array.isArray(cardOutputs) || !Array.isArray(projectOutputs)) return frame;
+  const card = normalise(cardOutputs);
+  const project = normalise(projectOutputs);
+  if (!project.length) return frame;
+  if (card.length === project.length && card.every((output, i) => output.pin === project[i].pin && output.pixels === project[i].pixels)) return frame;
+  // One data wire on each side runs down that wire whatever the pin is called.
+  if (card.length === 1 && project.length === 1) return frame;
+  const byPin = new Map();
+  let start = 0;
+  for (const output of project) { byPin.set(output.pin, frame.slice(start, start + output.pixels)); start += output.pixels; }
+  if (!card.some(output => byPin.has(output.pin))) return null;
+  return card.flatMap(output => {
+    const colours = byPin.get(output.pin) || [];
+    return Array.from({ length: output.pixels }, (_, i) => colours[i] || '000000');
+  });
+}

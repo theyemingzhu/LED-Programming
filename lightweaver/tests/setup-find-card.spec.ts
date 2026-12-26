@@ -494,10 +494,14 @@ test('a different card at the remembered address cannot replace the paired card'
     await expect(page.getByRole('button', { name: 'Stop and open connection options' })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.screenshot({ path: info.outputPath('still-looking-narrow.png') });
-    for (let tick = 0; tick < 17 && !(await page.getByRole('button', { name: 'Look again' }).isVisible()); tick++) {
+    // The way to another card is there while the search still runs.
+    await expect(page.getByRole('button', { name: 'Look for another card' })).toBeEnabled();
+    const ended = page.getByTestId('setup-connect-manual');
+    for (let tick = 0; tick < 17 && !(await ended.isVisible()); tick++) {
       await advanceSearchClock(page, 15_000);
     }
-    await expect(page.getByRole('button', { name: 'Look again' })).toBeEnabled();
+    await expect(ended).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Look for another card' })).toBeEnabled();
     await expect(other).toBeVisible();
     const snapshot = await evidence(page);
     expect(snapshot.identity?.id).toBe(MATRIX_CARD_ID);
@@ -607,7 +611,9 @@ test('a remembered address stays in the same search through a late Wi-Fi handoff
     const waiting = await evidence(page);
     expect(connectionEvidence(waiting)).toBeUndefined();
     expect(waiting.identity?.id).toBe(MATRIX_CARD_ID);
-    await expect(find).toBeDisabled();
+    // Still the same search: it says so, and it can still be stopped.
+    await expect(progress).toContainText(/looking/i);
+    await expect(page.getByRole('button', { name: 'Stop and open connection options' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Try again|Check again|Retry/i })).toHaveCount(0);
     cardAvailableAt = await page.evaluate(() => Date.now());
     card.goOnline();
