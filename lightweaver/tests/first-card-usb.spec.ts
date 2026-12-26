@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator, type CardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
-import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
 
 const cardId = 'lw-112233aabbcc';
@@ -125,6 +125,7 @@ for (const [fault, entry] of [
 
 test('a stalled port list still allows the chooser on the original Find click', async ({ page }) => {
   const card = await installCable(page, false, 'boot-matrix-1', 'stalled-list');
+  await allowLocalNetwork(page);
   await installHttpsStudio(page, testBaseURL);
   await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('first-run-card-door').click();
@@ -142,6 +143,7 @@ for (const fault of ['lost', 'slow', 'list', 'busy'] as const) {
       + (paired ? ' after the paired card moved' : ' on the first Find'), async ({ page }) => {
       const old = '192.168.18.68';
       const card = await installCable(page, true, 'boot-matrix-1', fault);
+      await allowLocalNetwork(page);
       await installHttpsStudio(page, testBaseURL);
       if (paired) {
         await page.route('http://' + old + '/**', route => route.abort());
