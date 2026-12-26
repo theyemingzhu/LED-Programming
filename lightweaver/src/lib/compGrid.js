@@ -5,7 +5,7 @@
 //           panel lists them (strips are not rows).
 //   cells   what one comp plays on one row.
 
-import { WHOLE_PIECE, allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf, layerRef, patternStateOf } from './groupings.js';
+import { WHOLE_PIECE, WHOLE_PIECE_NAME, allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf, layerRef, patternStateOf } from './groupings.js';
 import { activeColumnId, addOverlayRow, columnView, columnsOf, hasColumns, setOverlayCell } from './compColumns.js';
 import { MAX_OVERLAYS } from './overlays.js';
 import { rowsForEdit } from './compColumnCore.js';
@@ -19,7 +19,11 @@ export function gridOverlayRows(grouping) {
 /** The layer rows, in the Layers panel's order: [{ id, name, depth, parentId, parentName, sides, mirrorOfName }]. */
 export function gridLayerRows(grouping) {
   const names = new Map(allLayers(grouping?.layers || []).map(layer => [layer.id, layer.name]));
-  return flattenGrouping(grouping).filter(row => row.type === 'layer').map(({ layer, depth, parentId }) => ({
+  // A group is one row: what it holds shows again when it is ungrouped.
+  const inGroup = new Set(allLayers(grouping?.layers || []).filter(layer => layer.group && !layer.mirrorOf)
+    .flatMap(layer => allLayers(layer.children.filter(node => node.children)).map(item => item.id)));
+  return flattenGrouping(grouping).filter(row => row.type === 'layer' && !inGroup.has(row.layer.id)).map(({ layer, depth, parentId }) => ({
+    ...(layer.group ? { group: true } : {}),
     id: layer.id,
     name: layer.name,
     depth,
@@ -29,6 +33,9 @@ export function gridLayerRows(grouping) {
     mirrorOfName: layer.mirrorOf ? names.get(layer.mirrorOf) || '' : '',
   }));
 }
+
+/** The row above the layers: one pattern over the whole piece. */
+export const WHOLE_ROW = { id: WHOLE_PIECE, name: WHOLE_PIECE_NAME, depth: 0, parentId: null, parentName: '', sides: 0, mirrorOfName: '' };
 
 /**
  * What a comp plays on a layer: { kind: 'look', swatchId } | { kind: 'off', swatchId }
@@ -88,6 +95,11 @@ export function placeTakeCell(state, groupingId, cell) {
   }
   const made = addOverlayRow(state, groupingId, { cell, columnId });
   return { state: made.state, rowId: made.rowId, columnId, full: !made.rowId };
+}
+
+/** Every comp of every arrangement, in order: [{ groupingId, column, solo }]. `solo`: the arrangement has one comp. */
+export function allComps(state) {
+  return (state?.groupings || []).flatMap(grouping => columnsOf(grouping).map(column => ({ groupingId: grouping.id, column, solo: !hasColumns(grouping) })));
 }
 
 export const FULL_OVERLAYS_SENTENCE = `This comp has ${MAX_OVERLAYS} overlays. Remove one to add this take; it is saved in Yours.`;

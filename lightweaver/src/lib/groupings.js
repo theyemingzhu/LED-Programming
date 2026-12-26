@@ -663,7 +663,7 @@ function normalizeColumns(raw, { ownLayers, live, overlayIds, targetExists }) {
       if (overlay) cells[row.id] = cellOf(overlay);
     }
     columns.push({
-      id, name: text(item.name).slice(0, 60) || `Comp ${columns.length + 1}`, ...(item.locked === true ? { locked: true } : {}),
+      id, name: text(item.name).slice(0, 60) || `Comp ${columns.length + 1}`, ...(item.locked === true ? { locked: true } : {}), ...(text(item.lookId) ? { lookId: text(item.lookId) } : {}),
       looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}),
       stripLooks: normalizeStripLooks(item.stripLooks, live), ...wholeField(item.whole, id => ownLayers.has(id) && id), cells,
     });

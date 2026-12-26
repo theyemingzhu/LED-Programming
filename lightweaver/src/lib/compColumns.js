@@ -30,7 +30,7 @@ const groupingOf = (state, groupingId) => (state?.groupings || []).find(item => 
 export function columnsOf(grouping) {
   if (!grouping) return [];
   if (!hasColumns(grouping)) return [{ id: 'c1', name: grouping.name }];
-  return grouping.columns.map(column => ({ id: column.id, name: column.name }));
+  return grouping.columns.map(column => ({ id: column.id, name: column.name, ...(column.locked ? { locked: true } : {}), ...(column.lookId ? { lookId: column.lookId } : {}) }));
 }
 
 /** The id of the comp the arrangement shows now. */
@@ -126,7 +126,7 @@ export function addColumn(state, groupingId, { name = '', copyFrom = null } = {}
   const columns = columnsForEdit(kept);
   const source = columns.find(column => column.id === copyFrom) || columns.find(column => column.id === activeColumnId(kept)) || columns[0];
   const id = freshColumnId(columns);
-  const { locked: _locked, ...copied } = JSON.parse(JSON.stringify(source)); // a copy is always open (lib/compLock.js)
+  const { locked: _locked, lookId: _lookId, ...copied } = JSON.parse(JSON.stringify(source)); // a copy is always open (lib/compLock.js)
   const made = {
     ...copied,
     id,
@@ -134,6 +134,18 @@ export function addColumn(state, groupingId, { name = '', copyFrom = null } = {}
   };
   const next = withColumns(kept, [...columns, made], id);
   return { state: { ...state, activeId: groupingId, groupings: state.groupings.map(item => (item.id === groupingId ? next : item)) }, columnId: id };
+}
+
+/** Set a comp's own marks (`locked`, `lookId`); undefined takes one away. */
+export function setColumnFields(state, groupingId, columnId, fields) {
+  return setGrouping(state, groupingId, grouping => {
+    if (!hasColumns(grouping) || !grouping.columns.some(column => column.id === columnId)) return grouping;
+    return {
+      ...grouping,
+      columns: grouping.columns.map(column => (column.id !== columnId ? column
+        : Object.fromEntries(Object.entries({ ...column, ...fields }).filter(([, value]) => value !== undefined)))),
+    };
+  });
 }
 
 /** Rename a comp. For an arrangement with no columns this renames the arrangement. */

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import './comps-grid.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useGroupings } from '../hooks/useGroupings.js';
-import { activeGrouping, layerRef } from '../../../lib/groupings.js';
+import { WHOLE_PIECE, activeGrouping, groupRows, layerRef, patternClickOf, patternStateOf, setPatternShown, ungroupLayer } from '../../../lib/groupings.js';
 import { physicalStrips } from '../../../lib/stripTwins.js';
 import {
   activeColumnId, addColumn, columnView, columnsOf, firstColumnId, hasColumns, moveColumn, removeColumn, renameColumn, setCellLook, setOverlayCell,
@@ -12,8 +12,9 @@ import { placedFitStrips, placedLookFromSwatch, placedLookGradient } from '../..
 import { takeList } from '../../../lib/paintTake.js';
 import { renamePlaylistComps } from '../../../lib/playlistArrangements.js';
 import {
-  gridLayerRows, gridOverlayRows, gridSummary, headerDropIndex, layerCell, overlayCellNote,
+  WHOLE_ROW, allComps, gridLayerRows, gridOverlayRows, gridSummary, headerDropIndex, layerCell, overlayCellNote,
 } from '../../../lib/compGrid.js';
+import { columnLocked, keepComp, setColumnLocked } from '../../../lib/compLock.js';
 import { swatchColours, swatchGradient, swatchLabel } from '../timeline/timelineColours.js';
 import { layerChips, wireJoins } from '../timeline/layerChips.js';
 import { WireChip, WireIndent, WireLine } from './WireMark.jsx';
@@ -32,6 +33,8 @@ import { makeCompPlaylistItem } from '../../../lib/cardPlaylist.js';
 import { setPatternTarget, usePatternTarget } from './patternTargetStore.js';
 
 const CHEVRON = <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+const GROUP = <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4.6 2.6H2.4v10.8h2.2M11.4 2.6h2.2v10.8h-2.2M5.4 5.6h5.2M5.4 8h5.2M5.4 10.4h5.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+const LOCK = <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 7.4h8v5.8H4zM5.6 7.4V5.2a2.4 2.4 0 0 1 4.8 0v2.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/></svg>;
 const DRAG_PX = 6;
 
 // The middle colour of a swatch: one stripe of a chip's spine.
@@ -39,17 +42,30 @@ const middleColour = (groupings, swatchId) => {
   const colours = swatchId ? swatchColours(groupings, swatchId) : [];
   return colours.length ? colours[Math.floor(colours.length / 2)] : null;
 };
+// A chip's stripes: one for a pattern over the whole piece, else one per layer (null: it plays nothing of its own).
+export const spineColours = (groupings, view, rows) => {
+  const colourOf = cell => (cell.kind === 'look' ? middleColour(groupings, cell.swatchId) : null);
+  const whole = colourOf(layerCell(view, WHOLE_ROW));
+  return whole ? [whole] : rows.map(row => colourOf(layerCell(view, row)));
+};
+const Spine = ({ colours }) => (
+  <span className="cg-spine" aria-hidden="true">{colours.map((colour, index) => <i key={index} style={colour ? { background: colour } : undefined} className={colour ? undefined : 'is-quiet'}/>)}</span>
+);
 const FIT_ROOMY = 8;
 const FIT_MID = 15;
 
 /**
- * The Comps bar under the Layout canvas: one chip per comp (a spine of one
- * stripe per layer, then the name). Unfolded it is the sheet: layers down, comps
- * across, under their chips. A comp is a column (lib/compColumns.js). Click a
- * chip to play that comp; click a cell to select that row in that comp; drop a
- * swatch or a take on a cell to set it.
+ * The Comps bar, the same on Layout and Patterns: one chip per comp (a spine of
+ * one stripe per layer, then the name), every comp of the piece in one list.
+ * Unfolded it is the sheet: the whole piece, then its layers down, comps across.
+ * A comp is a column (lib/compColumns.js). Click a chip to play that comp; click
+ * a cell to select that row in that comp; drop a swatch or a take on a cell to
+ * set it. Plus keeps the comp that plays: it locks, with its name ready to type,
+ * and the work goes on in a copy (lib/compLock.js). Comps that divide the piece
+ * into other layers show their chip only; their rows come with them when played.
+ * `onAll` shows every comp somewhere else than on the canvas (Patterns).
  */
-export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
+export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = null, allShown = false }) {
   const storeOpen = useCompsGridOpen();
   // On Patterns the sheet is always unfolded, and Layout's own folded/unfolded choice is left alone.
   const open = pinOpen || storeOpen;
@@ -75,6 +91,10 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
   const gid = grouping?.id;
   const overlayRows = useMemo(() => gridOverlayRows(grouping), [grouping]);
   const layerRows = useMemo(() => gridLayerRows(grouping), [grouping]);
+  const sheetRows = useMemo(() => (layerRows.length ? [WHOLE_ROW, ...layerRows] : []), [layerRows]);
+  const comps = useMemo(() => allComps(groupings), [groupings]);
+  const [picked, setPicked] = useState(() => new Set()); // rows chosen to become one group
+  const live = picked.size ? layerRows.filter(row => picked.has(row.id)) : [];
   const views = useMemo(() => new Map(columns.map(column => [column.id, columnView(groupings, gid, column.id)])), [groupings, gid, columns]);
   const takes = takeList(groupings).length;
 
@@ -101,10 +121,30 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
     playColumn(columnId);
     if (filled) selectOverlay(gid, row.id);
   };
-  const addCompColumn = () => {
+  const keepOpenComp = () => {
+    let kept = null;
+    update(current => { const result = keepComp(current, gid); kept = result.keptId; return result.state; });
+    // A comp that was locked before has its name already.
+    if (kept && !columnLocked(grouping, kept)) setRenaming(kept);
+  };
+  // One click on a row's square: play its pattern over what is there, or hand the row back.
+  const toggleRow = row => {
+    const click = patternClickOf(views.get(openId), layerRef(row.id));
+    if (click) update(current => setPatternShown(current, gid, layerRef(row.id), click === 'show'));
+  };
+  const pickLabel = (event, row) => {
+    if ((event.ctrlKey || event.metaKey || event.shiftKey) && row.id !== WHOLE_PIECE) {
+      setPicked(current => { const next = new Set(current); if (!next.delete(row.id)) next.add(row.id); return next; });
+      return;
+    }
+    setPicked(new Set());
+    selectLayerCell(openId, row);
+  };
+  const groupPicked = () => {
     let made = null;
-    update(current => { const result = addColumn(current, gid, {}); made = result.columnId; return result.state; });
-    if (made) setRenaming(made);
+    update(current => { const result = groupRows(current, gid, { refs: live.map(row => layerRef(row.id)) }); made = result.layerId; return result.state; });
+    setPicked(new Set());
+    if (made) setPatternTarget({ groupingId: gid, columnId: openId, layerId: made });
   };
   const renameComp = (columnId, name) => {
     update(current => renameColumn(current, gid, columnId, name));
@@ -133,7 +173,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
       const now = liveRef.current;
       const { columnId, cellKind, rowId } = cell.dataset;
       if (cellKind === 'layer' && swatchId && !placed) {
-        now.update(current => setCellLook(current, now.gid, columnId, rowId, { swatchId }));
+        now.update(current => setCellLook(current, now.gid, columnId, rowId, { swatchId }, { onTop: true }));
         event.detail.handled = true;
       } else if (cellKind === 'overlay' && placed) {
         const fit = placedFitStrips({ strips: now.strips, hidden: {} });
@@ -215,28 +255,35 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
   }, [store.timeline.moments, gid, grouping]);
 
   if (!grouping) return null;
-  const fit = columns.length <= FIT_ROOMY ? 'roomy' : columns.length <= FIT_MID ? 'mid' : 'tiny';
-  const widthOf = column => (fit === 'roomy' ? 'var(--comp-chip-w-roomy)' : column.id === openId ? 'var(--comp-chip-w-open)' : fit === 'mid' ? 'var(--comp-chip-w-mid)' : 'var(--comp-chip-w-tiny)');
-  const template = `var(--comp-gutter-w) ${columns.map(widthOf).join(' ')} var(--comp-add-w)`;
+  const fit = comps.length <= FIT_ROOMY ? 'roomy' : comps.length <= FIT_MID ? 'mid' : 'tiny';
+  const widthOf = ({ groupingId, column }) => (fit === 'roomy' ? 'var(--comp-chip-w-roomy)' : groupingId === gid && column.id === openId ? 'var(--comp-chip-w-open)' : fit === 'mid' ? 'var(--comp-chip-w-mid)' : 'var(--comp-chip-w-tiny)');
+  const template = `var(--comp-gutter-w) ${comps.map(widthOf).join(' ')} var(--comp-add-w)`;
   const rowCount = overlayRows.length + layerRows.length;
   const joins = wireJoins(layerRows.map(row => chips.get(row.id)?.output ?? null));
+  // One slot per comp of the list; the rows are the open comp's layers, so the others have none.
+  const acrossRow = (row, cell) => comps.map(({ groupingId, column }) => (groupingId === gid ? cell(column, row) : <span key={`${groupingId}-${column.id}`}/>));
   const columnClass = (column, last) => `${column.id === openId ? ' is-open-col' : ''}${last ? ' is-last-row' : ''}`;
 
   const swatchCell = (column, row, last) => {
     const cell = layerCell(views.get(column.id), row);
     const isOpen = column.id === openId;
+    // Kept but not playing: 'waiting' under another pattern, or 'hidden'.
+    const now = cell.kind === 'off' ? patternStateOf(views.get(column.id), layerRef(row.id)) : '';
+    const whole = row.id === WHOLE_PIECE;
     const label = (cell.kind === 'look' || cell.kind === 'off') ? (swatchLabel(groupings, cell.swatchId) || cell.swatchId) : '';
     const targeted = showTarget && patternTarget?.groupingId === gid && patternTarget.layerId === row.id && isOpen;
-    const text = cell.kind === 'mirror' ? `Mirrors ${cell.name}` : cell.kind === 'follows' ? (cell.name ? `Follows ${cell.name}` : 'Plays as wired') : label;
+    const text = cell.kind === 'mirror' ? `Mirrors ${cell.name}` : cell.kind === 'follows' ? (whole ? (isOpen && showTarget ? 'Click a pattern' : '') : cell.name ? `Follows ${cell.name}` : 'Plays as wired') : label;
+    const square = isOpen && (cell.kind === 'look' || cell.kind === 'off') ? patternClickOf(views.get(column.id), layerRef(row.id)) : null;
+    const says = `${row.name} in ${column.name}${text ? `: ${text}` : ''}${now ? `, ${now}` : ''}`;
     return (
       <button key={`${column.id}-${row.id}`} type="button" role="gridcell" data-grid-cell="" data-cell-kind="layer" data-column-id={column.id} data-row-id={row.id}
-              className={`cg-cell${columnClass(column, last)}${targeted ? ' is-target' : ''}${cell.kind === 'off' ? ' is-off' : ''}${cell.kind === 'follows' || cell.kind === 'mirror' ? ' is-quiet' : ''}`}
-              data-cell-label={`${row.name} in ${column.name}`} data-testid={`comp-cell-${column.id}-${row.id}`} data-playing={isOpen ? 'true' : undefined} data-state={cell.kind}
-              data-swatch-id={cell.swatchId || undefined} title={`${row.name} in ${column.name}: ${text}`} aria-label={`${row.name} in ${column.name}: ${text}`}
-              onClick={() => selectLayerCell(column.id, row)}
+              className={`cg-cell${columnClass(column, last)}${targeted ? ' is-target' : ''}${now === 'waiting' ? ' is-waiting' : now ? ' is-off' : ''}${cell.kind === 'follows' || cell.kind === 'mirror' ? ' is-quiet' : ''}`}
+              data-pattern-state={now || (cell.kind === 'look' ? 'playing' : undefined)} data-cell-label={`${row.name} in ${column.name}`} data-testid={`comp-cell-${column.id}-${row.id}`} data-playing={isOpen ? 'true' : undefined} data-state={cell.kind}
+              data-swatch-id={cell.swatchId || undefined} title={says} aria-label={says}
+              onClick={event => { if (square && event.target.closest('.cg-bar')) toggleRow(row); else selectLayerCell(column.id, row); }}
               onContextMenu={event => { event.preventDefault(); setMenu({ kind: 'cell', x: event.clientX, y: event.clientY, column, row, cell }); }}>
-        {(cell.kind === 'look' || cell.kind === 'off') && <i className="cg-bar" style={{ background: swatchGradient(groupings, cell.swatchId) || undefined }} aria-hidden="true"/>}
-        {(cell.kind === 'follows' || cell.kind === 'mirror') && <i className="cg-bar cg-bar--quiet" aria-hidden="true"/>}
+        {(cell.kind === 'look' || cell.kind === 'off') && <i className={`cg-bar${square ? ' is-switch' : ''}`} data-testid={isOpen ? `comp-square-${row.id}` : undefined} title={square === 'show' ? 'Click to play it' : square === 'hide' ? 'Click to hide it and play what is underneath' : undefined} style={{ background: swatchGradient(groupings, cell.swatchId) || undefined }} aria-hidden="true"/>}
+        {(cell.kind === 'follows' || cell.kind === 'mirror') && (!whole || isOpen) && <i className={`cg-bar ${whole ? 'cg-bar--empty' : 'cg-bar--quiet'}`} aria-hidden="true"/>}
         {isOpen && <span className="cg-name">{text}</span>}
       </button>
     );
@@ -272,15 +319,34 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
     );
   };
 
-  const chip = (column, index) => {
+  // A comp that divides the piece into other layers: its chip plays it, and the sheet then shows its rows.
+  const otherChip = (groupingId, column, solo) => {
+    const other = groupings.groupings.find(item => item.id === groupingId);
+    const view = columnView(groupings, groupingId, column.id);
+    const play = () => playComp(update, other, column.id, { otherArrangement: true });
+    return (
+      <div key={`${groupingId}-${column.id}`} role="columnheader" className="cg-chip-box is-other" tabIndex={0} data-testid={`comp-other-${groupingId}-${column.id}`}
+           data-locked={column.locked ? 'true' : undefined} title={`${column.name}${solo ? '' : `, in ${other.name}`}. Click to play it.`} onClick={play}
+           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); play(); } }}>
+        <Spine colours={spineColours(groupings, view, gridLayerRows(other))}/>
+        <span className="cg-chip-name">{column.name}</span>
+        {column.locked && <i className="cg-lock" aria-hidden="true">{LOCK}</i>}
+      </div>
+    );
+  };
+
+  const chip = ({ groupingId, column, solo }) => {
+    const mine = groupingId === gid;
+    if (!mine) return otherChip(groupingId, column, solo);
+    const index = columns.findIndex(item => item.id === column.id);
     const playing = column.id === openId;
     const shown = auditioned === column.id;
     const view = views.get(column.id);
     return (
-      <div key={column.id} role="columnheader" ref={node => { if (node) headRefs.current.set(column.id, node); else headRefs.current.delete(column.id); }}
+      <div key={`${gid}-${column.id}`} role="columnheader" ref={node => { if (node) headRefs.current.set(column.id, node); else headRefs.current.delete(column.id); }}
            className={`cg-chip-box${playing ? ' is-playing' : ''}${shown ? ' is-auditioning' : ''}${drag?.id === column.id ? ' is-dragging' : ''}${usedOnTimeline.has(column.id) ? ' is-used' : ''}`}
            data-testid={`comp-head-${column.id}`} data-column-id={column.id}
-           data-playing={playing ? 'true' : undefined} data-used={usedOnTimeline.has(column.id) ? 'true' : undefined} tabIndex={0}
+           data-playing={playing ? 'true' : undefined} data-locked={column.locked ? 'true' : undefined} data-used={usedOnTimeline.has(column.id) ? 'true' : undefined} tabIndex={0}
            title={`${column.name}. Click to play it. Double-click to rename. Drag to move it, or onto the Timeline.${usedOnTimeline.has(column.id) ? ' It is on the Timeline.' : ''}`}
            onPointerDown={event => { setAudition(null); headerDown(event, column, index); }}
            onPointerEnter={() => { if (!playing && !drag && !performing) setAudition(column.id); }}
@@ -289,16 +355,13 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
            onDoubleClick={() => setRenaming(column.id)}
            onContextMenu={event => { event.preventDefault(); setMenu({ kind: 'column', x: event.clientX, y: event.clientY, column }); }}
            onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); if (performing) recordComp(column.id); playColumn(column.id); } }}>
-        <span className="cg-spine" aria-hidden="true">
-          {layerRows.map(row => {
-            const cell = layerCell(view, row);
-            const colour = cell.kind === 'look' ? middleColour(groupings, cell.swatchId) : null;
-            return <i key={row.id} style={colour ? { background: colour } : undefined} className={cell.kind === 'look' ? undefined : 'is-quiet'}/>;
-          })}
-        </span>
+        <Spine colours={spineColours(groupings, view, layerRows)}/>
         {renaming === column.id
           ? <NameField value={column.name} label={`New name for ${column.name}`} onCommit={name => renameComp(column.id, name)} onDone={() => setRenaming(null)}/>
           : <span className="cg-chip-name" data-testid={`comp-name-${column.id}`}>{column.name}</span>}
+        {column.locked && renaming !== column.id && <button type="button" className="cg-lock" data-testid={`comp-lock-${column.id}`} aria-label={`Unlock ${column.name}`}
+                title="Locked in: changes go into a copy. Click to unlock it." onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+                onClick={event => { event.stopPropagation(); update(current => setColumnLocked(current, gid, column.id, false)); }}>{LOCK}</button>}
         {usedOnTimeline.has(column.id) && <i className="cg-used" aria-hidden="true"><LwIcon name="clips" size={14}/></i>}
         {playing && <i className="cg-live-dot" data-testid={`comp-live-${column.id}`} title="Playing on the piece" aria-label="Playing on the piece"/>}
       </div>
@@ -314,28 +377,39 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
                     aria-label={open ? 'Fold the Comps sheet' : 'Unfold the Comps sheet'} title={open ? 'Fold the Comps sheet' : 'Unfold the Comps sheet'}
                     onClick={() => setCompsGridOpen(!open)}>{CHEVRON}</button>}
             <span className="pnl-title cg-title">Comps</span>
+            {live.length > 1 && <button type="button" className="tl-btn cg-group" data-testid="comp-group" aria-label={`Group ${live.length} rows`} title="Group them: one pattern plays across all of them" onClick={groupPicked}>{GROUP}</button>}
           </div>
-          {columns.map((column, index) => chip(column, index))}
-          <button type="button" className="cg-add" data-testid="comp-add" aria-label="Add a comp" title="Add a comp, a copy of the one playing" onClick={addCompColumn}><LwIcon name="plus" size={14}/></button>
+          {comps.map(chip)}
+          <button type="button" className="cg-add" data-testid="comp-add" aria-label="New comp" title="Lock in this comp and carry on in a copy" onClick={keepOpenComp}><LwIcon name="plus" size={14}/></button>
 
           {open && overlayRows.map((row, index) => (
             <Fragment key={row.id}>
               <span className="cg-label cg-label--overlay" role="rowheader" title={row.name}><i className="cg-film" aria-hidden="true"><LwIcon name="film" size={12}/></i><span className="cg-label-name">{row.name}</span></span>
-              {columns.map(column => overlayCell(column, row, index === overlayRows.length - 1 && layerRows.length === 0))}
+              {acrossRow(row, column => overlayCell(column, row, index === overlayRows.length - 1 && layerRows.length === 0))}
               <span/>
             </Fragment>
           ))}
-          {open && layerRows.map((row, index) => {
+          {open && sheetRows.map((row, at) => {
+            if (row.id === WHOLE_PIECE) return (
+              <Fragment key={row.id}>
+                <span className="cg-label cg-label--whole" role="rowheader" title="One pattern over the whole piece" onClick={event => pickLabel(event, row)}><span className="cg-label-name">{row.name}</span></span>
+                {acrossRow(row, column => swatchCell(column, row, false))}
+                <span/>
+              </Fragment>
+            );
+            const index = at - 1;
             const chip = chips.get(row.id);
             return (
               <Fragment key={row.id}>
-                <span className="cg-label cg-label--wired" role="rowheader" title={row.name}>
+                <span className={`cg-label cg-label--wired${picked.has(row.id) ? ' is-picked' : ''}`} role="rowheader" data-testid={`comp-label-${row.id}`} aria-selected={picked.has(row.id)}
+                      title={`${row.name}. Ctrl-click more rows to group them.`} onClick={event => pickLabel(event, row)}
+                      onContextMenu={event => { event.preventDefault(); setMenu({ kind: 'row', x: event.clientX, y: event.clientY, row }); }}>
                   <WireLine chip={chip} join={joins[index]}/>
-                  <WireIndent depth={row.depth}/>
+                  <WireIndent depth={row.depth + 1}/>
                   <WireChip chip={chip}/>
                   <span className="cg-label-name">{row.name}</span>{row.sides > 0 && <b className="cg-tag" title={`Kaleidoscope, ${row.sides} sides`}>{'\u2726'}{row.sides}</b>}
                 </span>
-                {columns.map(column => swatchCell(column, row, index === layerRows.length - 1))}
+                {acrossRow(row, column => swatchCell(column, row, index === layerRows.length - 1))}
                 <span/>
               </Fragment>
             );
@@ -343,14 +417,14 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
           {open && (
             <div className="cg-foot-row" data-testid="comps-grid-summary" data-rows={rowCount}>
               <button type="button" className="cg-paint-row" data-testid="comp-paint-row" title="Paint a new row" aria-label="Paint a new row" onClick={() => openPaintLive(grouping)}>+</button>
-              <span className="cg-foot">{gridSummary({ takes, comps: columns.length })}</span>
+              <span className="cg-foot">{gridSummary({ takes, comps: comps.length })}</span>
             </div>
           )}
         </div>
       </div>
-      <button type="button" className={`tl-btn cg-all-btn${view === 'all' ? ' is-on' : ''}`} data-testid="comps-view-all" aria-pressed={view === 'all'}
-              aria-label="Show every comp as its own board" title={view === 'all' ? 'Back to the open comp' : 'Show every comp as its own board'}
-              onClick={() => setCompsView(view === 'all' ? 'strip' : 'all')}><LwIcon name="boards" size={14}/></button>
+      <button type="button" className={`tl-btn cg-all-btn${(onAll ? allShown : view === 'all') ? ' is-on' : ''}`} data-testid="comps-view-all" aria-pressed={onAll ? allShown : view === 'all'}
+              aria-label="Show every comp as its own board" title={(onAll ? allShown : view === 'all') ? 'Back to the open comp' : 'Show every comp as its own board'}
+              onClick={() => (onAll ? onAll(!allShown) : setCompsView(view === 'all' ? 'strip' : 'all'))}><LwIcon name="boards" size={14}/></button>
       {menu?.kind === 'column' && (
         <PopMenu at={menu} label={`${menu.column.name} actions`} onClose={() => setMenu(null)} testId="comp-head-menu">
           <MenuItem testId="comp-menu-duplicate" onClick={() => {
@@ -360,11 +434,23 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
             if (made) setRenaming(made);
           }}>Duplicate</MenuItem>
           <MenuItem testId="comp-menu-rename" onClick={() => { setMenu(null); setRenaming(menu.column.id); }}>Rename</MenuItem>
+          <MenuItem testId="comp-menu-lock" onClick={() => {
+            setMenu(null);
+            const { id, locked } = menu.column;
+            // The one comp of an arrangement has nowhere to go on: locking it is New.
+            if (hasColumns(grouping)) update(current => setColumnLocked(current, gid, id, !locked)); else keepOpenComp();
+          }}>{menu.column.locked ? 'Unlock' : 'Lock in'}</MenuItem>
           <MenuItem testId="comp-menu-timeline" onClick={() => { setMenu(null); addToTimeline(menu.column.id); }}>Add to Timeline</MenuItem>
           <MenuRule/>
           <MenuItem testId="comp-menu-delete" disabled={columns.length < 2} onClick={() => { setMenu(null); update(current => removeColumn(current, gid, menu.column.id)); }}>
             {columns.length < 2 ? 'Delete (the last comp stays)' : 'Delete'}
           </MenuItem>
+        </PopMenu>
+      )}
+      {menu?.kind === 'row' && (
+        <PopMenu at={menu} label={`${menu.row.name} actions`} onClose={() => setMenu(null)} testId="comp-row-menu">
+          <MenuItem testId="comp-row-group" disabled={live.length < 2} onClick={() => { setMenu(null); groupPicked(); }}>{live.length < 2 ? 'Group (Ctrl-click more rows first)' : `Group ${live.length} rows`}</MenuItem>
+          <MenuItem testId="comp-row-ungroup" disabled={!menu.row.group} onClick={() => { setMenu(null); update(current => ungroupLayer(current, gid, menu.row.id)); }}>Ungroup</MenuItem>
         </PopMenu>
       )}
       {menu?.kind === 'cell' && (

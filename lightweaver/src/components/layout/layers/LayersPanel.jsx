@@ -33,7 +33,8 @@ import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayP
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
-import { activeColumnId, addColumn, hasColumns } from '../../../lib/compColumns.js';
+import { activeColumnId, hasColumns } from '../../../lib/compColumns.js';
+import { keepComp } from '../../../lib/compLock.js';
 import { OVERLAY_OPTIONS_EVENT, selectOverlay, selectedOverlayIn, setOverlayDrawer, setOverlayTrial, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
@@ -2048,11 +2049,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     });
   };
 
-  // The plus is a new COMP (a column of the Comps grid): the layers are shared, only the looks are copied.
+  // The plus keeps the comp that plays and goes on in a copy, as the plus of the Comps bar does.
   function newComp() {
     setMenu(null);
     if (mode !== 'arrange') onMode?.('arrange');
-    update(current => addColumn(current, grouping.id, {}).state);
+    update(current => keepComp(current, grouping.id).state);
   }
 
   // A new arrangement starts as a copy of the open one and takes the next number as its name.

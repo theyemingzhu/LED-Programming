@@ -14,7 +14,7 @@
 // Pure: no React.
 
 import { hasColumns, harvestColumn, layerIdsOf, materialiseColumn, pruneColumn } from './compColumnCore.js';
-import { activeColumnId, addColumn, columnsOf, freshColumnId } from './compColumns.js';
+import { activeColumnId, addColumn, columnsOf, freshColumnId, setColumnFields } from './compColumns.js';
 import { freshSwatchId, swatchOf } from './groupings.js';
 import { getCardPatternById } from './cardPatternBank.js';
 
@@ -27,24 +27,15 @@ export function columnLocked(grouping, columnId) {
   return hasColumns(grouping) && isLocked(grouping.columns.find(column => column.id === columnId));
 }
 
-/** The next free "Comp N" over every arrangement, so two comps in the one list never share it. */
+/** The next "Comp N" over every arrangement, so two comps in the one list never share it. */
 export function nextCompName(state) {
-  const taken = new Set((state?.groupings || []).flatMap(grouping => columnsOf(grouping).map(column => column.name)));
-  let n = [...taken].length + 1;
-  while (taken.has(`Comp ${n}`)) n += 1;
-  return `Comp ${n}`;
+  const numbers = (state?.groupings || []).flatMap(grouping => columnsOf(grouping).map(column => Number(/^Comp (\d+)$/.exec(column.name)?.[1] || 0)));
+  return `Comp ${Math.max(1, ...numbers) + 1}`;
 }
 
-export function setColumnLocked(state, groupingId, columnId, locked) {
-  const grouping = groupingOf(state, groupingId);
-  if (!hasColumns(grouping) || columnLocked(grouping, columnId) === locked || !grouping.columns.some(column => column.id === columnId)) return state;
-  const columns = grouping.columns.map(column => {
-    if (column.id !== columnId) return column;
-    const { locked: _old, ...rest } = column;
-    return locked ? { ...rest, locked: true } : rest;
-  });
-  return { ...state, groupings: state.groupings.map(item => (item.id === groupingId ? { ...item, columns } : item)) };
-}
+export const setColumnLocked = (state, groupingId, columnId, locked) => (
+  columnLocked(groupingOf(state, groupingId), columnId) === locked ? state : setColumnFields(state, groupingId, columnId, { locked: locked || undefined })
+);
 
 /**
  * New: lock the open comp and carry on in a copy of it, which becomes the open
@@ -60,8 +51,8 @@ export function keepComp(state, groupingId) {
   return { state: setColumnLocked(made.state, groupingId, keptId, true), keptId, columnId: made.columnId };
 }
 
-// Everything a comp plays: all of a column but its id, name and lock.
-const playsOf = ({ id: _id, name: _name, locked: _locked, ...plays }) => plays;
+// Everything a comp plays: all of a column but its id, name and marks.
+const playsOf = ({ id: _id, name: _name, locked: _locked, lookId: _lookId, ...plays }) => plays;
 
 const swatchIdsOf = column => new Set([...Object.values(column.looks || {}), ...Object.values(column.stripLooks || {}), column.whole?.look]
   .map(look => look?.swatchId).filter(Boolean));
@@ -131,9 +122,9 @@ export function guardLockedComps(before, after) {
       // Tuning a pattern while the locked comp shows is a change to it as well.
       const showing = after.activeId === grouping.id && before.activeId === grouping.id && now.columnId === column.id && was.columnId === column.id;
       if (structural || (!changed.includes(column) && !(showing && tuned(column)))) return keepSwatches(column);
-      const { locked: _locked, ...open } = column;
+      const { locked: _locked, lookId: _lookId, ...open } = column;
       extra.push({ ...open, id: freshColumnId([...now.columns, ...extra]), name: '' });
-      return keepSwatches({ id: column.id, name: column.name, locked: true, ...playsOf(kept) });
+      return keepSwatches({ id: column.id, name: column.name, locked: true, ...(column.lookId ? { lookId: column.lookId } : {}), ...playsOf(kept) });
     });
     if (!extra.length && same(columns, now.columns)) return grouping;
     for (const made of extra) {

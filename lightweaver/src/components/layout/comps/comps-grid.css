@@ -80,4 +80,25 @@
 .cg-board-live-pad { block-size: 1.2em; }
 
 /* The cell the Patterns page fills (a click on a pattern lands here). */
-.cg-cell.is-target .cg-bar { box-shadow: 0 0 0 1.5px var(--text-hi); opacity: 1; }
+.cg-cell.is-target { background: var(--accent-soft); }
+
+/* The whole piece, over its layers. */
+.cg-label--whole { padding-left: var(--space-1); font-weight: 600; cursor: pointer; }
+.cg-label--wired { cursor: pointer; }
+.cg-label.is-picked { background: var(--accent-soft); }
+.cg-group { margin-left: auto; margin-right: var(--space-2); }
+
+/* A pattern that waits under another: kept, small and dim. Hidden: the outline above, crossed. */
+.cg-cell.is-waiting .cg-bar { opacity: 0.22; }
+.cg-cell.is-open-col.is-waiting .cg-bar { flex: 0 0 calc(var(--space-1) * 3); align-self: center; height: calc(var(--space-1) * 3); margin-inline: var(--space-1); opacity: 0.6; }
+.cg-cell.is-open-col.is-waiting .cg-name, .cg-cell.is-open-col.is-off .cg-name { color: var(--text-lo); }
+.cg-cell.is-open-col.is-off .cg-bar { background: linear-gradient(to top right, transparent 46%, var(--text-lo) 46% 54%, transparent 54%) !important; }
+.cg-bar.is-switch { cursor: pointer; }
+.cg-cell .cg-bar.is-switch:hover { opacity: 1; box-shadow: 0 0 0 1px var(--text-hi); }
+
+/* A comp that is locked in. */
+.cg-lock { flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text-lo); }
+button.cg-lock { cursor: pointer; }
+button.cg-lock:hover { color: var(--text-hi); }
+button.cg-lock:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+[data-fit="tiny"] .cg-chip-box:not(.is-playing) .cg-lock { display: none; }

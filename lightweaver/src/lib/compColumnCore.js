@@ -11,13 +11,10 @@
 //     lookOn:  { [layerId]: false },       // only the layers whose pattern is switched off
 //     covers:  { [layerId]: true },        // only the layers that play over the patterns inside them
 //     stripLooks: { [stripId]: look },
-<<<<<<< HEAD
-//     cells:   { [rowId]: cell },          // an overlay without id and name
-//     locked:  true }]                     // only on a kept comp (lib/compLock.js)
-=======
 //     whole:   { look, on: false when hidden },  // the pattern over the whole piece, when there is one
-//     cells:   { [rowId]: cell } }]        // an overlay without id and name
->>>>>>> origin/claude/project-thread-f3jhge
+//     cells:   { [rowId]: cell },          // an overlay without id and name
+//     locked:  true,                       // only on a kept comp (lib/compLock.js)
+//     lookId:  'evening' }]                // only on a comp made from an earlier saved look (lib/lookToComp.js)
 //   grouping.columnId    the ACTIVE column
 //   grouping.overlayRows = [{ id, name }]  overlay rows shared by every column
 //
