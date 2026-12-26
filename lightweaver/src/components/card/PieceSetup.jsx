@@ -1,14 +1,11 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
-import { ProjectPreview } from '../projects/ProjectPreview.jsx';
-import { onlineProjectLabels } from '../../lib/onlineProjectLabels.js';
-import { readProjectSummary } from '../../lib/projectSummary.js';
+import { useMemo, useSyncExternalStore } from 'react';
+import { PiecePicker } from './PiecePicker.jsx';
+import { buildHomeItems, sortHomeItems } from '../../lib/homeItems.js';
 import {
   PIECE_STEPS, keepsPageWifi, namesSentence, pageWifiName, pieceStepLabel, piecesTogether, setKeepPageWifi, subscribePieceSetup,
 } from '../../lib/pieceSetup.js';
-import '../home/home.css';
+import './find-card.css';
 import './piece-setup.css';
-
-const SHOWN = 6;
 
 // The tick beside the Wi-Fi fields and, once a card has joined, on the pick
 // screen. Off means forgotten at once.
@@ -27,43 +24,29 @@ function lights(summary) {
   return summary.leds === 1 ? '1 light' : `${summary.leds.toLocaleString()} lights`;
 }
 
-// Step 1: which saved piece goes on this card. One press installs it.
-export function PiecePicker({ piece, title: Title, busy, busyText, disabled, notice, onChoose, onAnswer, onInstall, onPlain }) {
-  const { setup, projects, tie } = piece;
-  const [all, setAll] = useState(false);
+// Step 1: which saved piece goes on this card. One press installs it. The
+// pictures are the same ones "Put another piece on this card" shows.
+export function PieceChoice({ piece, title: Title, busy, busyText, disabled, notice, onChoose, onAnswer, onInstall, onPlain }) {
+  const { setup, projects, tie, suggested, lastName } = piece;
   const wifi = useSyncExternalStore(subscribePieceSetup, pageWifiName, pageWifiName);
-  const labels = useMemo(() => onlineProjectLabels(projects), [projects]);
-  const sorted = useMemo(() => [...projects].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))), [projects]);
   const chosen = setup.project;
-  // The picked one stays in view, wherever it sits in the list.
-  const shown = all ? sorted : sorted.filter((item, index) => index < SHOWN || item.id === chosen?.id);
+  // A piece that was already chosen elsewhere comes first, so it is in view.
+  const items = useMemo(() => sortHomeItems(buildHomeItems({ onlineProjects: projects }))
+    .sort((a, b) => Number(b.id === suggested?.id) - Number(a.id === suggested?.id))
+    .map(item => ({
+      ...item,
+      note: <>{lights(item.summary)}{item.id === chosen?.id && <span className="piece-picked">Picked</span>}</>,
+    })), [chosen?.id, projects, suggested?.id]);
   const opening = Boolean(chosen) && piece.openId !== chosen.id;
   const asks = Boolean(chosen) && tie.ask;
   const problem = setup.problem?.sentence || notice;
   return (
-    <div className="piece-setup" data-testid="piece-picker">
+    <div className="piece-setup" data-testid="piece-choice">
       <header className="install-intro">
         <Title>Which piece is this?</Title>
-        <p>Plug the card in with a data cable, then pick the saved piece it will play. If the card has sockets marked USB and COM, use COM.</p>
+        <p>{lastName && `This was ${lastName}’s card. ${suggested && chosen?.id === suggested.id ? `${chosen.title} is picked, but any piece can go on it. ` : 'Any piece can go on it. '}`}Plug the card in with a data cable, then pick the saved piece it will play. If the card has sockets marked USB and COM, use COM.</p>
       </header>
-      <div className="home-gallery is-grid" role="group" aria-label="Saved pieces">
-        {shown.map(item => {
-          const summary = readProjectSummary(item.summary);
-          return (
-            <article key={item.id} className={`proj-card is-grid${item.id === chosen?.id ? ' is-active' : ''}`}>
-              <button type="button" className="proj-card-open" aria-pressed={item.id === chosen?.id} disabled={busy}
-                onClick={() => onChoose(item)}>
-                <span className="proj-card-preview"><ProjectPreview summary={summary} /></span>
-                <span className="proj-card-name">{labels.get(item.id) || item.title}</span>
-                <span className="proj-card-meta"><span className="proj-card-line">{lights(summary)}</span></span>
-              </button>
-            </article>
-          );
-        })}
-      </div>
-      {sorted.length > shown.length && (
-        <button type="button" className="btn piece-start" onClick={() => setAll(true)}>Show all {sorted.length} pieces</button>
-      )}
+      <PiecePicker items={items} disabled={busy} onPick={item => onChoose(item.raw)} onCancel={onPlain} />
       {asks && (
         <section className="card piece-question" data-testid="piece-takeover">
           <h2>Is this card taking over for {tie.name}, or is it a second {chosen.title}?</h2>

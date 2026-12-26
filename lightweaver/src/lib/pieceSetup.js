@@ -108,6 +108,19 @@ export function clearPieceSetup() {
 
 // ---- Rules ----------------------------------------------------------------------
 
+// Setting up a piece is for the people who make them.
+export function makesPieces(session) {
+  return session?.status === 'authenticated' && !session.mustChangePassword && (session.role === 'owner' || session.role === 'worker');
+}
+
+// The saved piece another screen already chose, or the one this card last held.
+// `wanted` comes from the address (studioRoute.js, pieceSetupFromHash).
+export function suggestedPiece(wanted, projects = [], lastPiece = null) {
+  if (wanted.another) return null;
+  if (wanted.projectId) return projects.find(project => projectKeys(project).includes(wanted.projectId)) || null;
+  return projects.find(project => project.id === lastPiece?.item?.id) || null;
+}
+
 // Every strip of the project is on a pin, so the card can be told exactly where
 // each light is. Anything less goes to the light check, never past it.
 export function wiringIsComplete({ strips = [], wiring, compiledWiring, patchBoard } = {}) {

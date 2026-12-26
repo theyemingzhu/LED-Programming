@@ -22,7 +22,13 @@ const BOARDS = [
 const shot = (page: Page, name: string) => (process.env.LW_SHOTS
   ? page.screenshot({ path: `${process.env.LW_SHOTS}/${name}.png` }) : Promise.resolve());
 
-test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'wait' }); });
+// Close the page's own requests first. unrouteAll({ behavior: 'wait' }) hands every
+// request still in flight back to the network as soon as the FIRST handler ends,
+// so a second card reply then failed with "Route is already handled".
+test.afterEach(async ({ page }) => {
+  await page.goto('about:blank');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
 
 // Points around rings, so the pictures in the picker look like pieces.
 function piece(name: string, rings: number) {
@@ -126,8 +132,8 @@ async function open(page: Page, request: any, { erased = true, reach = true } = 
   return { library, cards, tree, mandala };
 }
 
-const start = async (page: Page) => {
-  await page.goto(`${STUDIO_ORIGIN}/#screen=flash&mode=install`, { waitUntil: 'domcontentloaded' });
+const start = async (page: Page, choice = '') => {
+  await page.goto(`${STUDIO_ORIGIN}/#screen=flash&mode=install${choice}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('piece-picker')).toBeVisible({ timeout: 60000 });
 };
 const pick = async (page: Page, name: string) => {
@@ -354,4 +360,73 @@ test('"Finish by hand" opens the ordinary setup steps with the same card', async
   await page.getByRole('button', { name: 'Finish by hand' }).click({ timeout: 90000 });
   await expect(page.getByRole('heading', { name: 'Set up card' })).toBeVisible();
   await expect(page.getByRole('button', { name: `Open the card at ${BOARDS[0].host}`, exact: true })).toBeVisible();
+});
+
+// A card that was wiped, and is still the Tree's in the account.
+const wipedTree = (library: LibraryFixture, tree: any) => {
+  const place = library.seedPlace('Gallery');
+  return library.seedArtwork({ name: 'Tree', placeId: place.id, projectId: tree.id, cardId: BOARDS[0].cardId, position: 0 });
+};
+
+test('a wiped card goes straight on to its setup, with its piece picked or with none', async ({ page, request }) => {
+  const { library, cards, tree } = await open(page, request);
+  const artwork = wipedTree(library, tree);
+  await start(page);
+  await page.getByRole('button', { name: 'Install without a saved piece' }).click();
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  await expect(page.getByTestId('wiped-card-doors')).toHaveAccessibleName('This was Tree’s card. It is empty now.', { timeout: 30000 });
+  const doors = page.getByTestId('wiped-card-doors').getByRole('button');
+  await expect(doors).toHaveText(['Put Tree back', 'Choose another piece']);
+  // Neither is the louder one.
+  await expect(doors.first()).toHaveClass(await doors.last().getAttribute('class') || '');
+  await shot(page, 'built-blank-0-found-card');
+
+  await doors.last().click();
+  await expect(page.getByTestId('piece-choice')).toContainText('This was Tree’s card. Any piece can go on it.');
+  await expect(page.getByTestId('piece-install')).toHaveText('Pick a piece');
+  await expect(page.getByTestId('piece-picker').getByText('Picked')).toHaveCount(0);
+
+  // The other choice, as another screen hands it over: by the address alone.
+  await page.evaluate(({ card, piece }) => { window.location.hash = `screen=flash&mode=install&card=${card}&piece=${piece}`; }, { card: BOARDS[0].cardId, piece: tree.document.id });
+  await expect(page.getByTestId('piece-picker').getByRole('button', { name: /^Tree/ })).toContainText('Picked');
+  await expect(page.getByTestId('piece-install')).toHaveText('Install Tree on this card');
+  // It is the Tree's own card, so nobody is asked whether it is a second Tree.
+  await expect(page.getByTestId('piece-takeover')).toHaveCount(0);
+  await expect(page.getByTestId('piece-install')).toBeEnabled({ timeout: 30000 });
+  await page.getByTestId('piece-install').click();
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await expect(page).toHaveURL(/#screen=flash&mode=install$/);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  await expect(page.getByTestId('piece-lit')).toBeVisible({ timeout: 90000 });
+  expect(cards[0].state.projectId).toBe(tree.document.id);
+  expect([...library.artworks.keys()]).toEqual([artwork.id]);
+  // The next card starts with nothing picked.
+  await page.getByRole('button', { name: 'Yes, next card' }).click();
+  await expect(page.getByTestId('piece-install')).toHaveText('Pick a piece');
+});
+
+test('the piece a card last held is picked by the card alone, and any other can go on it', async ({ page, request }) => {
+  const { library, cards, tree, mandala } = await open(page, request);
+  wipedTree(library, tree);
+  await start(page, `&card=${BOARDS[0].cardId}`);
+  await expect(page.getByTestId('piece-install')).toHaveText('Install Tree on this card', { timeout: 30000 });
+  await expect(page.getByTestId('piece-choice')).toContainText('Tree is picked, but any piece can go on it.');
+
+  // The cable holds a different card: now it matters which Tree this is.
+  await page.evaluate(() => { (window as any).__board.board = 1; });
+  await expect(page.getByTestId('piece-install')).toBeEnabled({ timeout: 30000 });
+  await page.getByTestId('piece-install').click();
+  await expect(page.getByTestId('piece-choice')).toContainText('The card on the cable is not the one that played Tree.', { timeout: 30000 });
+  await expect(page.getByTestId('piece-takeover')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__board.flashes)).toEqual([]);
+
+  await pick(page, 'Mandala');
+  await page.getByTestId('piece-install').click();
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  await expect(page.getByRole('heading', { name: 'Mandala is playing. Do the lights look right?' })).toBeVisible({ timeout: 90000 });
+  expect(cards[1].state.projectId).toBe(mandala.document.id);
+  expect(library.artworks.size).toBe(2);
 });

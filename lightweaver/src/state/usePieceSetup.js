@@ -4,21 +4,24 @@ import { saveProjectToBlankCard } from '../lib/blankCardSave.js';
 import { reportCardStatusEnvelope } from '../lib/cardLink.js';
 import { readCardStatusEnvelope } from '../lib/cardPushClient.js';
 import { clearCardCommissioning, writeCardCommissioning } from '../lib/cardCommissioningFlow.js';
+import { lastPieceForCard } from '../lib/cardMemory.js';
 import { layoutInstallController } from '../lib/installController.js';
 import { acknowledgeJoinedCard, readJoinedCardStatus } from '../lib/joinedCard.js';
 import { normalizePatchBoard } from '../lib/patchBoard.js';
 import {
-  choosePlace, clearPieceSetup, getPieceSetup, otherPieceOnCard, patchPieceSetup, pieceTie, secondName,
-  subscribePieceSetup, wiringIsComplete,
+  choosePlace, clearPieceSetup, getPieceSetup, makesPieces, otherPieceOnCard, patchPieceSetup, pieceTie, secondName,
+  subscribePieceSetup, suggestedPiece, wiringIsComplete,
 } from '../lib/pieceSetup.js';
 import { PieceSetupStop, reachJoinedCard, runPieceSetup, waitForLight } from '../lib/pieceSetupRun.js';
 import { canManageStudio } from '../lib/studioAccess.js';
+import { createStudioRouteStore, pieceSetupFromHash, pieceSetupHash } from '../lib/studioRoute.js';
 import { connectHelloCardOverWifi } from '../lib/usbCardHelloFollowUp.js';
 import { resumePiece } from './pieceResume.js';
 import { useArtworkSend } from './useArtworkSend.js';
 import { useOptionalCloudLibrary } from './CloudLibraryContext.jsx';
 import { useProject } from './ProjectContext.jsx';
 
+const route = createStudioRouteStore(globalThis.window);
 let lastPerson = null;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const libraryStop = (result, sentence) => new PieceSetupStop(
@@ -43,7 +46,7 @@ export function usePieceSetup() {
   latest.current = { project, library, board, controller };
 
   const session = library?.session;
-  const maker = session?.status === 'authenticated' && !session.mustChangePassword && (session.role === 'owner' || session.role === 'worker');
+  const maker = makesPieces(session);
   const person = maker ? `${session.username || session.email || ''}:${session.role}` : '';
   useEffect(() => {
     // A sign-in check that is still running is not a sign-out.
@@ -74,9 +77,25 @@ export function usePieceSetup() {
     return false;
   }, [isOpen]);
 
+  // What another screen already knows: which card this is and which piece goes
+  // on it. A suggestion only: every other piece can still be picked.
+  const hash = useSyncExternalStore(route.subscribe, route.read, route.read);
+  const wanted = useMemo(() => pieceSetupFromHash(hash), [hash]);
+  const lastPiece = useMemo(() => (maker && wanted.cardId ? lastPieceForCard(wanted.cardId, {
+    artworks: library.artworks || [], cloudProjects: library.activeProjects || [], accountCards: library.cards || [],
+  }) : null), [library, maker, wanted]);
+  const suggested = maker ? suggestedPiece(wanted, library.activeProjects, lastPiece) : null;
+  const wantedKey = maker && library.librarySettled && (wanted.projectId || wanted.cardId || wanted.another) ? hash : '';
+  // Once a card is really being set up, the card itself is the answer.
+  const forgetWanted = useCallback(() => {
+    const { projectId, cardId, another } = pieceSetupFromHash(route.read());
+    if (projectId || cardId || another) route.replace(pieceSetupHash());
+  }, []);
+
+  const knownCardId = setup.card?.cardId || wanted.cardId;
   const tie = useMemo(() => (setup.project && library
-    ? pieceTie(setup.project, { artworks: library.artworks, cards: library.cards || [], cardId: setup.card?.cardId })
-    : { ask: false, name: '', artworkId: '' }), [library, setup.card, setup.project]);
+    ? pieceTie(setup.project, { artworks: library.artworks, cards: library.cards || [], cardId: knownCardId })
+    : { ask: false, name: '', artworkId: '' }), [knownCardId, library, setup.project]);
 
   // "A second one": copy the saved project and open the copy, so the two pieces
   // can be changed apart. Runs after the press, never on the answer alone.
@@ -109,9 +128,18 @@ export function usePieceSetup() {
 
   // A card that is another piece is never overwritten here.
   const cardProblem = useCallback(cardId => {
+    const { library: lib } = latest.current;
+    const now = getPieceSetup();
+    const found = pieceTie(now.project, { artworks: lib.artworks, cards: lib.cards || [], cardId });
+    // The address named one card and the cable holds another. What was never
+    // asked, because it was that piece's own card, has to be asked now.
+    if (found.ask && now.takeover === null) {
+      forgetWanted();
+      return `The card on the cable is not the one that played ${found.name}. Nothing was changed. Say what this card is, then install again.`;
+    }
     const held = otherPieceOnCard(cardId, latest.current.library?.artworks || [], target(cardId)?.id);
     return held ? `This card is already ${held.name}. Nothing was changed. To use it for ${getPieceSetup().name}, first take it off ${held.name} in Artworks and places.` : '';
-  }, [target]);
+  }, [forgetWanted, target]);
 
   const wiringReady = useCallback(() => {
     const { project: open } = latest.current;
@@ -203,7 +231,8 @@ export function usePieceSetup() {
 
   const projects = maker ? library.activeProjects || [] : [];
   return {
-    setup, projects, eligible: maker && projects.length > 0, tie, choose, prepare, cardProblem, wiringReady, run, linkTogether, startFresh,
+    setup, projects, eligible: maker && projects.length > 0, tie, wantedKey, suggested, lastName: lastPiece?.name || '', forgetWanted,
+    choose, prepare, cardProblem, wiringReady, run, linkTogether, startFresh,
     canTakeOver: maker && canManageStudio(session),
     openId: library?.activeRemoteProject?.id || '',
     wiringOk: wiringIsComplete(project),

@@ -107,7 +107,8 @@ import {
 } from '../lib/usbInspection.js';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 import { usePieceSetup } from '../state/usePieceSetup.js';
-import { KeepWifiTick, PieceLit, PiecePicker, PieceProgress } from '../components/card/PieceSetup.jsx';
+import { KeepWifiTick, PieceChoice, PieceLit, PieceProgress } from '../components/card/PieceSetup.jsx';
+import { WipedCardDoors } from '../components/card/WipedCardDoors.jsx';
 import {
   finishPieceStep, getPieceSetup, leavePieceSetup, nextPieceCard, pageWifi, patchPieceSetup, rememberPageWifi,
   startPieceStep, stopPieceStep, wiringSentence,
@@ -2451,7 +2452,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             inspectingNewCard = false;
             const stationIp = usableCardStationIp(hello.wifi?.stationIp);
             if (stationIp && hello.wifi?.transition === 'station') {
-              startPieceRun({ cardId: hello.cardId, firmwareVersion: hello.firmwareVersion, buildId: hello.buildId, host: stationIp });
+              startPieceRun({ cardId: hello.cardId, firmwareVersion: hello.firmwareVersion, buildId: hello.buildId, bootId: hello.bootId, host: stationIp });
               return;
             }
             if (!await beginUsbWifiSetupFromHello(hello, helloPort, [])) {
@@ -2855,6 +2856,7 @@ import { withHomePage } from '../lib/homeRoute.js';
       return true;
     };
     const startPieceRun = (card, flow = null) => {
+      piece.forgetWanted();
       patchPieceSetup({ phase: 'working', card });
       pieceFlowRef.current = flow;
       finishPieceStep('software');
@@ -2863,7 +2865,9 @@ import { withHomePage } from '../lib/homeRoute.js';
       // Only a card that was already on Wi-Fi arrives here without a setup
       // record. Its ordinary steps are on Card Home.
       leavePieceSetup();
-      void onConnectCard?.(card.host);
+      // In this page, like every other card here. onConnectCard opens a window
+      // on the public site.
+      void connectHelloCardOverWifi({ cardId: card.cardId, bootId: card.bootId, wifi: { stationIp: card.host } }, { explicitReconnect: true });
       window.location.hash = 'screen=card&section=setup';
     };
 
@@ -3616,6 +3620,7 @@ import { withHomePage } from '../lib/homeRoute.js';
       }
     };
     const beginPieceInstall = () => {
+      piece.forgetWanted();
       patchPieceSetup({ phase: 'working', card: { cardId: cardState.hardware.cardId } });
       startPieceStep('software');
       void install();
@@ -3626,6 +3631,7 @@ import { withHomePage } from '../lib/homeRoute.js';
       if (installState === 'wifi-setup') {
         // A card that already runs the software and holds nothing.
         const kept = pageWifi();
+        piece.forgetWanted();
         patchPieceSetup({ phase: 'working', card: { cardId: wifiInstallRef.current?.expected.cardId || '' } });
         finishPieceStep('software');
         startPieceStep('wifi');
@@ -3680,25 +3686,39 @@ import { withHomePage } from '../lib/homeRoute.js';
       else if (flow) { setCommissioning(flow); setSelectedStage('set-up-card'); }
       else window.location.hash = 'screen=card&section=overview';
     };
+    const canSetUpPiece = piece.eligible && capabilities.canWebSerialInstall && !recoverySession && !wifiReadbackPending && !wifiUpdateActive;
+    // Another screen, or the note about a wiped card, already knows the card or
+    // the piece. Go on from there: the pictures open with that piece picked.
+    const pieceWantedRef = useRef('');
+    useEffect(() => {
+      if (!canSetUpPiece || !piece.wantedKey || findingRef.current || !['idle', 'complete'].includes(installState)
+        || (piecePhase && (piecePhase !== 'pick' || pieceWantedRef.current === piece.wantedKey))) return;
+      pieceWantedRef.current = piece.wantedKey;
+      setPlainInstall(false);
+      if (inspectionRef.current) void releaseHeldInspection({ clearRegistry: true });
+      if (piece.suggested) void piece.choose(piece.suggested);
+      else patchPieceSetup({ phase: 'pick', project: null, name: '', takeover: null, problem: null, handReason: '' });
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [canSetUpPiece, piece.wantedKey, piecePhase, installState, cardState.state]);
     const pieceAsk = piecePhase === 'pick' || piecePhase === 'finding' || (!piecePhase && piece.eligible && !plainInstall
       && !updateIntent && !preservingMode && !factoryReset && !commissioning && !recoverySession && !wifiReadbackPending
       && !awaitingRememberedCardLink && !preparingCable && capabilities.canWebSerialInstall && !pendingInspection.current
       && cardState.state === 'idle' && !cardState.choosePort && installState === 'idle' && !usbHelloCard && !usbHelloNote);
-    const newCardButton = piece.eligible && capabilities.canWebSerialInstall && !recoverySession && !wifiReadbackPending && !wifiUpdateActive && (
+    const newCardButton = canSetUpPiece && (
       <button className="btn" type="button" data-testid="set-up-new-card" onClick={() => { setPlainInstall(false); patchPieceSetup({ phase: 'pick' }); }}>Set up a new card</button>
     );
     const pieceShell = content => (
       <div className={`install-flow${embedded ? ' embedded' : ''}`}><div className="install-task">{content}</div></div>
     );
     if (pieceAsk && piece.eligible) return pieceShell(
-      <PiecePicker piece={piece} title={pieceTitle} busy={pieceBusy || piecePhase === 'finding'}
+      <PieceChoice piece={piece} title={pieceTitle} busy={pieceBusy || piecePhase === 'finding'}
         busyText={cardState.state === 'finding' ? 'Checking this card…' : 'Choose the card in the browser window…'}
         disabled={releaseState.state !== 'ready'}
         notice={releaseState.state === 'error' ? `The card software could not be checked. ${releaseState.error}` : ''}
         onChoose={item => { void piece.choose(item); }}
         onAnswer={takeover => patchPieceSetup({ takeover })}
         onInstall={() => { void installPiece(); }}
-        onPlain={() => { setPlainInstall(true); leavePieceSetup(); }} />,
+        onPlain={() => { setPlainInstall(true); piece.forgetWanted(); leavePieceSetup(); }} />,
     );
     if (piecePhase === 'erase') return pieceShell(<>
       <header className="install-intro"><InstallTaskTitle embedded={embedded} onTitle={onTitle}>This card is not empty</InstallTaskTitle>
@@ -3933,6 +3953,8 @@ import { withHomePage } from '../lib/homeRoute.js';
     }[updatePlan.state];
     // The recovery disclosure owns the inspection. Keep it mounted through
     // the chooser so progress, cancellation and the next action stay in place.
+    const emptyCardId = (usbHelloNote && usbEmptyCardId) || (bootAreaErased && cardState.hardware?.cardId) || '';
+    const wipedDoors = canSetUpPiece && !preservingMode && !factoryReset && Boolean(emptyCardId);
     const inspectionPanel = preservingMode !== 'wifi' && !retryOpenHere && !(preservingMode === 'usb'
       && (usbInspectionReady || cardState.state === 'reconnecting' || (cardState.state === 'finding' && !recoveryOptions)))
       && (capabilities.canWebSerialInstall || preservingFixture) && (
@@ -3949,7 +3971,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT}{!cardState.fromFind && ' Select the card’s serial port to check its identity.'}</p>}
           {recoveryOptions && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
-          <WipedCardNote cardId={usbEmptyCardId || (bootAreaErased && cardState.hardware?.cardId) || ''} />
+          {!wipedDoors && <WipedCardNote cardId={emptyCardId} />}
           {!cardLinkIsConnected && <OtherUsbCard choice={cardState.otherCard} onChoose={switchUsbControls} />}
           {cardState.otherHardware && !cardLinkIsConnected && !preservingMode && (
             <div data-testid="different-setup-card">
@@ -4115,6 +4137,7 @@ import { withHomePage } from '../lib/homeRoute.js';
               onFirmwareSession={rememberFirmwareSession}
             />
           )}
+          {wipedDoors && <WipedCardDoors cardId={emptyCardId} />}
           {!recoveryOptions && inspectionPanel}
 
           {cardState.fromFind && resetOption && (

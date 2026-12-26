@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   choosePlace, clearPieceSetup, finishPieceStep, forgetPageWifi, getPieceSetup, keepsPageWifi, namesSentence, nextPieceCard,
   otherPieceOnCard, pageWifi, pageWifiName, patchPieceSetup, piecesTogether, pieceTie, rememberPageWifi, secondName,
-  setKeepPageWifi, startPieceStep, wiringIsComplete,
+  makesPieces, setKeepPageWifi, startPieceStep, suggestedPiece, wiringIsComplete,
 } from './pieceSetup.js';
 import { reachJoinedCard, runPieceSetup, waitForLight } from './pieceSetupRun.js';
 
@@ -219,4 +219,22 @@ test('"Lights on" needs the card to say it is sending light', async () => {
   await assert.rejects(waitForLight(CARD, { ...clock(), readStatus: async () => ({ ...lit, currentPatternId: 'blackout' }) }), /its lights are off/);
   await assert.rejects(waitForLight(CARD, { ...clock(), readStatus: async () => null }), /stopped answering/);
   await assert.rejects(waitForLight(CARD, { ...clock(), readStatus: async () => ({ ...lit, cardId: 'lw-9' }) }), /stopped answering/);
+});
+
+test('the piece chosen elsewhere is picked first, then the one the card last held, and never when another was asked for', () => {
+  const projects = [{ id: 'c-tree', embeddedProjectId: 'lwproj-tree' }, { id: 'c-mandala', embeddedProjectId: 'lwproj-mandala' }];
+  const last = { name: 'Tree', item: { id: 'c-tree' } };
+  assert.equal(suggestedPiece({ projectId: 'lwproj-mandala' }, projects, last).id, 'c-mandala');
+  assert.equal(suggestedPiece({ projectId: 'c-mandala' }, projects, null).id, 'c-mandala');
+  assert.equal(suggestedPiece({ projectId: 'gone' }, projects, last), null);
+  assert.equal(suggestedPiece({ projectId: '' }, projects, last).id, 'c-tree');
+  assert.equal(suggestedPiece({ projectId: '', another: true }, projects, last), null);
+  assert.equal(suggestedPiece({ projectId: '' }, projects, { name: 'Lamp', item: null }), null);
+});
+
+test('only a signed-in owner or worker sets up pieces', () => {
+  assert.equal(makesPieces({ status: 'authenticated', role: 'worker' }), true);
+  assert.equal(makesPieces({ status: 'authenticated', role: 'customer' }), false);
+  assert.equal(makesPieces({ status: 'authenticated', role: 'owner', mustChangePassword: true }), false);
+  assert.equal(makesPieces(null), false);
 });

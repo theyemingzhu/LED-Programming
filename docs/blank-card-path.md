@@ -13,6 +13,30 @@ starts at the pictures with the Wi-Fi already filled in.
 - "Install without a saved piece" opens the ordinary steps, unchanged. Someone who is not
   signed in, or has no saved project, only sees those.
 
+## Coming from another screen
+
+Finding a card (`docs/finding-a-card.md`) and this setup are one path. The pictures are the
+same component (`components/card/PiecePicker.jsx`), and a choice that was already made is
+not asked again. It travels in the address, which stays the only record of the screen:
+`#screen=flash&mode=install&card=<card id>&piece=<project id>` (`lib/studioRoute.js`,
+`pieceSetupHash`).
+
+| The card | What happens |
+| --- | --- |
+| Runs Lightweaver and answers on Wi-Fi | Stays with the found-card panel: "Put another piece on this card" loads it over Wi-Fi. This setup is not used. |
+| Empty, on the cable, and Studio remembers its piece | "Put Tree back" opens the pictures with Tree picked. "Choose another piece" (`piece=another`) opens them with nothing picked. Both buttons weigh the same. |
+| Empty, on the cable, and unknown | "Choose a piece" opens the pictures. |
+
+- With only `card=`, the piece that card last held (`lib/cardMemory.js`) is picked. It is a
+  suggestion: any piece can go on any card.
+- One press is still needed, "Install Tree on this card". Nothing writes before it.
+- Putting a piece back on its own card never asks "taking over or a second one". If the
+  cable turns out to hold a different card, nothing is written and the question is asked.
+- The address drops `card` and `piece` when the setup starts, so the next card starts with
+  nothing picked.
+- The setup reaches the card from this page and opens no window by itself. Only the button
+  for the card's own setup page, shown when USB stops answering, opens one.
+
 ## The one press
 
 "Install Tree on this card" is the owner's go-ahead for three things: put the card
