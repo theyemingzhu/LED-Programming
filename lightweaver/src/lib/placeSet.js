@@ -1,0 +1,201 @@
+// A place as one set: its pieces side by side on one wall, in hanging order,
+// locked together or on their own. Pure: no timer, no network, no card.
+// Contract: docs/place-set.md.
+//
+// "One picture" is what the Studio preview draws: one pattern over the whole
+// wall. Today's cards cannot play that. Each centers a pattern on its own
+// piece, so on the wall the look is passed from left to right by the shared
+// clock instead, and wallSentence says so.
+import { buildShapeMap } from './cardShapeMap.js';
+import { getNormBounds, normalizedPatternPoint } from './frameEngine.js';
+import { clockPlan, clockProblems, clockSentence } from './placeClock.js';
+import { RIPPLE_STEP_MS } from './placeRipple.js';
+import { normalizeProjectRenderStrips } from './renderGeometry.js';
+
+const text = value => String(value ?? '').trim();
+const listOf = value => (Array.isArray(value) ? value : []);
+
+// ---- order ----
+
+const THREE = ['Left', 'Middle', 'Right'];
+
+// The pieces from left to right: by position, then by name.
+export function orderPieces(pieces) {
+  return [...listOf(pieces)]
+    .sort((a, b) => ((a?.position ?? 0) - (b?.position ?? 0)) || text(a?.name).localeCompare(text(b?.name)));
+}
+
+// What the piece at `index` of `total` is called: always a number from 1, and
+// Left, Middle, Right when there are exactly three.
+export function pieceSpot(index, total) {
+  return { number: index + 1, label: total === THREE.length ? THREE[index] || '' : '' };
+}
+
+export function spotLabel({ number, label }) {
+  return label ? `${number} · ${label}` : `${number}`;
+}
+
+// The positions to save so the pieces hang in the order of `ids`. The places
+// the pieces already take are dealt out again, so a piece of the place that is
+// not in this list keeps where it was. Answers only what changes:
+//   [{ id, position, before }]
+export function positionChanges(pieces, ids) {
+  const ordered = orderPieces(pieces);
+  const byId = new Map(ordered.map(piece => [piece.id, piece]));
+  const next = listOf(ids).map(id => byId.get(id)).filter(Boolean);
+  if (next.length !== ordered.length) return [];
+  const held = ordered.map(piece => piece.position);
+  const clear = held.every((value, index) => Number.isInteger(value) && (index === 0 || value > held[index - 1]));
+  return next
+    .map((piece, index) => ({ id: piece.id, position: clear ? held[index] : index, before: piece.position }))
+    .filter(change => change.position !== change.before);
+}
+
+// Where a dragged piece lands: its place among the others by where its middle
+// is. `middles` are the resting middles of all pieces, left to right.
+export function dropIndex(middles, from, middle) {
+  return listOf(middles).filter((value, index) => index !== from && value < middle).length;
+}
+
+// ---- the wall ----
+
+const GAP = 0.2;            // of the longest side of any piece
+const DEFAULT_PX_PER_MM = 3.7795;
+
+const moved = (pt, place) => {
+  const next = { ...pt, ...place(pt.x, pt.y) };
+  if (pt.patternX !== undefined || pt.patternY !== undefined) {
+    const from = place(pt.patternX ?? pt.x, pt.patternY ?? pt.y);
+    next.patternX = from.x;
+    next.patternY = from.y;
+  }
+  return next;
+};
+
+// Place the pieces side by side, in the order given, level with each other.
+//   pieces: [{ id, strips, pxPerMm? }], strips from the piece's project (or none)
+// Every piece keeps its true size: its drawing's own scale turns it into
+// millimeters. A piece with no known strips is a square as big as the largest.
+// Answers { width, height, bounds, pieces: [{ id, placeholder, box, strips, lights }] }
+//   box      { x, y, w, h } on the wall, from its top left corner
+//   strips   the piece's strips with their points moved onto the wall
+//   lights   [{ x, y }] for every light, in the wall's own 0..1 space (one range
+//            for both axes, as getNormBounds and cardShapeMap have it)
+export function wallLayout(pieces) {
+  const drawn = listOf(pieces).map(piece => {
+    const strips = listOf(piece?.strips).flatMap(strip => {
+      if (!strip || strip.hidden) return [];
+      return Array.isArray(strip.pts) ? [strip] : normalizeProjectRenderStrips([strip]);
+    });
+    const pts = strips.flatMap(strip => strip.pts || []);
+    const scale = 1 / (Number(piece?.pxPerMm) > 0 ? Number(piece.pxPerMm) : DEFAULT_PX_PER_MM);
+    if (!pts.length) return { id: piece?.id, strips: [], placeholder: true };
+    const own = getNormBounds(pts);
+    return {
+      id: piece.id, strips, scale, left: own.minX, top: own.minY, placeholder: false,
+      w: own.width * own.range * scale, h: own.height * own.range * scale,
+    };
+  });
+  const largest = Math.max(0, ...drawn.filter(piece => !piece.placeholder).map(piece => Math.max(piece.w, piece.h))) || 1;
+  const sized = drawn.map(piece => (piece.placeholder ? { ...piece, w: largest, h: largest } : piece));
+  const height = Math.max(0, ...sized.map(piece => piece.h));
+  let left = 0;
+  const placed = sized.map((piece, index) => {
+    if (index > 0) left += largest * GAP;
+    const box = { x: left, y: (height - piece.h) / 2, w: piece.w, h: piece.h };
+    left += piece.w;
+    const place = (x, y) => ({ x: box.x + (x - piece.left) * piece.scale, y: box.y + (y - piece.top) * piece.scale });
+    return {
+      id: piece.id, placeholder: piece.placeholder, box,
+      strips: piece.strips.map(strip => ({ ...strip, pts: (strip.pts || []).map(pt => moved(pt, place)) })),
+    };
+  });
+  const corners = placed.flatMap(({ box }) => [{ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }]);
+  const bounds = getNormBounds(corners);
+  return {
+    width: left, height, bounds,
+    pieces: placed.map(piece => ({
+      ...piece, lights: piece.strips.flatMap(strip => strip.pts.map(pt => normalizedPatternPoint(pt, bounds))),
+    })),
+  };
+}
+
+// The position table of each piece in the wall's space, for a card that can
+// play its part of one picture. Nothing sends these yet: they wait for the card
+// update that reads them.
+//   pieces: [{ id, strips, pxPerMm?, compiledWiring }], left to right
+// Answers [{ id, bytes, count, sha256, inactive }] for the pieces that have strips.
+export async function wallShapeMaps(pieces) {
+  const wall = wallLayout(pieces);
+  const wiring = new Map(listOf(pieces).map(piece => [piece?.id, piece?.compiledWiring]));
+  return Promise.all(wall.pieces.filter(piece => !piece.placeholder && wiring.get(piece.id)).map(async piece => ({
+    id: piece.id,
+    ...await buildShapeMap({ strips: piece.strips, compiledWiring: wiring.get(piece.id), bounds: wall.bounds }),
+  })));
+}
+
+// ---- the lock ----
+
+export const PLACE_SET_KEY = 'lightweaver.placeSet.v1:';
+const OPEN_SET = Object.freeze({ locked: false, play: 'one' });
+const storageOf = storage => {
+  if (storage) return storage;
+  try { return globalThis.localStorage || null; } catch { return null; }
+};
+
+// { locked, play: 'one' | 'same' } of a place, as this browser last left it.
+export function readPlaceSet(placeId, storage = null) {
+  try {
+    const held = JSON.parse(storageOf(storage).getItem(`${PLACE_SET_KEY}${placeId}`));
+    return { locked: held?.locked === true, play: held?.play === 'same' ? 'same' : 'one' };
+  } catch {
+    return { ...OPEN_SET };
+  }
+}
+
+export function writePlaceSet(placeId, set, storage = null) {
+  const next = { locked: set?.locked === true, play: set?.play === 'same' ? 'same' : 'one' };
+  try { storageOf(storage).setItem(`${PLACE_SET_KEY}${placeId}`, JSON.stringify(next)); } catch { /* it then lasts for this visit */ }
+  return next;
+}
+
+// ---- how they play ----
+
+const CLOCK_BASE_MS = 600000;
+
+// The clock of each piece: the same on every piece, or each piece one step
+// later than the one on its left, so a look passes along the wall.
+export function wallClockPlan(pieces, play = 'one') {
+  const list = listOf(pieces);
+  return clockPlan(list, play === 'same' || !list.length
+    ? { baseMs: CLOCK_BASE_MS }
+    : { startArtworkId: list[0].artworkId, stepMs: RIPPLE_STEP_MS, baseMs: CLOCK_BASE_MS });
+}
+
+const SEAMLESS = 'A seamless picture across the pieces needs the next card update.';
+
+// One plain account of what the wall does after sendClock: `results` as it answers them.
+export function wallSentence(results, play = 'one') {
+  const list = listOf(results);
+  if (!list.length) return '';
+  if (play === 'same') return clockSentence(list);
+  const changed = list.filter(result => result.status === 'changed').length;
+  const problems = clockProblems(list);
+  const lead = changed < 2 ? 'Not playing left to right yet.'
+    : changed === list.length ? 'Playing left to right.' : `Playing left to right on ${changed} of ${list.length}.`;
+  return [lead, ...problems, ...(changed < 2 ? [] : [SEAMLESS])].join(' ');
+}
+
+// The look every piece that was found plays now, or null when they differ.
+export function sharedLook(pieces) {
+  const names = listOf(pieces).filter(piece => piece?.reachable)
+    .map(piece => text(listOf(piece.looks).find(look => look.id === piece.currentLookId)?.name));
+  if (!names.length || !names[0]) return null;
+  return names.every(name => name.toLowerCase() === names[0].toLowerCase()) ? names[0] : null;
+}
+
+// "3 of 3 found"
+export function foundSentence(pieces) {
+  const list = listOf(pieces);
+  return `${list.filter(piece => piece?.reachable).length} of ${list.length} found`;
+}

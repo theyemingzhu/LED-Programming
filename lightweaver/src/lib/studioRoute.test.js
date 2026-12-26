@@ -361,6 +361,13 @@ test('Stage is part of the Layout address and of no other screen', () => {
   assert.equal(canonicalStudioHash('#screen=layout&stage=yes', 'layout'), '#screen=layout');
 });
 
+test('the wall of a place stays on Artworks and places, and never on the screens of someone who lives with a piece', () => {
+  assert.equal(canonicalStudioHash('#screen=layout&home=artworks&wall=place-1', 'layout'), '#screen=layout&home=artworks&wall=place-1');
+  assert.equal(canonicalStudioHash('#screen=layout&wall=place-1', 'layout'), '#screen=layout');
+  assert.equal(canonicalStudioHash('#screen=layout&home=artworks&wall=no%20id', 'layout'), '#screen=layout&home=artworks');
+  assert.equal(canonicalStudioHash('#screen=pieces&home=artworks&wall=place-1', 'pieces'), '#screen=pieces&home=artworks');
+});
+
 test('the two workshop windows are part of the Layout address and of no other screen', () => {
   assert.equal(canonicalStudioHash('#screen=layout&bench=repair', 'layout'), '#screen=layout&bench=repair');
   assert.equal(canonicalStudioHash('#screen=layout&bench=power', 'layout'), '#screen=layout&bench=power');

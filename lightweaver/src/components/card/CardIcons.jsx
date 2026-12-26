@@ -142,3 +142,23 @@ export function IconPower(props) {
     </Icon>
   );
 }
+
+/** Locked: pieces that play together. */
+export function IconLock(props) {
+  return (
+    <Icon {...props}>
+      <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
+      <path d="M7 9V6.500a3 3 0 0 1 6 0V9" />
+    </Icon>
+  );
+}
+
+/** Unlocked: pieces that play on their own. */
+export function IconUnlock(props) {
+  return (
+    <Icon {...props}>
+      <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
+      <path d="M7 9V6a3 3 0 0 1 5.700-1.300" />
+    </Icon>
+  );
+}

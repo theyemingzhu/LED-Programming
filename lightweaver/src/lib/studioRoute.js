@@ -17,6 +17,8 @@
 // reconciliation is idempotent: applying it to an already-canonical route is a
 // no-op, and there is no stored state left to be stale.
 
+import { wallPlaceFromHash } from './homeRoute.js';
+
 export const DEFAULT_CARD_SECTION = 'overview';
 export const FIRST_RUN_CARD_SECTION = 'setup';
 const CARD_SECTION_KEYS = new Set(['setup', 'overview', 'install', 'settings', 'workshop', 'support', 'preferences', 'boards']);
@@ -246,6 +248,9 @@ export function canonicalStudioHash(hash, view) {
   if (view !== 'layout' || !['repair', 'power'].includes(params.get('bench'))) params.delete('bench');
   // `breathe=open` is the window that guides a breath with the piece (File, Breathe with the piece).
   if (view !== 'layout' || params.get('breathe') !== 'open') params.delete('breathe');
+  // `wall=<place id>` is a place seen as one wall, over Artworks and places. The
+  // screens of someone who lives with a piece have no Home, so it never stays there.
+  if (['pieces', 'piece'].includes(view) || !wallPlaceFromHash(hash)) params.delete('wall');
   // The Card Home update door is a view selection for one visit to Install.
   // Once the owner leaves that section, an ordinary install must resume its
   // saved commissioning stage rather than inherit the earlier update click.
