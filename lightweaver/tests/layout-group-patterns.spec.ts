@@ -61,7 +61,7 @@ const says = async (page: any, id: string, state: string, pattern?: string) => {
   if (pattern) await expect(square(page, id)).toHaveAttribute('data-pattern', pattern);
 };
 const pick = (page: any, id: string) => page.getByTestId(`layer-row-${id}`).locator('.lyr-name').click();
-const choose = (page: any, swatchId: string) => page.locator(`[data-swatch-id="${swatchId}"]`).last().click();
+const choose = (page: any, swatchId: string) => page.getByTestId(`pattern-swatch-${swatchId}`).click();
 
 test('a pattern on a GPIO plays on everything under it; its square hides it and brings it back', async ({ page }) => {
   await openTree(page, { r1: 'fire' });

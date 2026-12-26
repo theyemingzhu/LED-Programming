@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 
 // Overlays on a comp: a placed swatch adds a picture to the open arrangement,
@@ -214,7 +215,7 @@ test('in Patterns a comp with an overlay shows the stacked mark, the top picture
   });
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const chip = page.getByTestId('comp-chip');
   await expect(chip).toHaveCount(1);
   await expect(chip).toHaveAttribute('data-overlays', '1');

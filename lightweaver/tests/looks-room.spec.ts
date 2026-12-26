@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect, type Route } from '@playwright/test';
 import { railItem } from './harness/rooms';
 
@@ -51,7 +52,7 @@ test('a second Sculpt in Lab loads the new pattern and offers Undo for the work 
 
 test('Saved looks is part of the address, so a reload lands on Saved looks', async ({ page }) => {
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   await expect(page).toHaveURL(/#screen=pattern&tab=stacks$/);
   // Library stays the lit tab: Saved looks is a filter inside it.
   await expect(page.getByTestId('room-tab-choose')).toHaveAttribute('aria-selected', 'true');

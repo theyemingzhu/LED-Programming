@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from './studioTest';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { derivePlaylistLookIds } from '../src/lib/cardPlaylist.js';
@@ -35,7 +36,7 @@ async function openProject(page, { full = false, repeated = false } = {}) {
 }
 
 async function openStackEditor(page) {
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   await page.getByTestId('project-stack-card').first().getByRole('button', { name: /^Edit / }).click();
   await expect(page.getByTestId('stack-save-bar')).toBeVisible();
 }

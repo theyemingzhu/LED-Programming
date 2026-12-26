@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -33,7 +34,7 @@ async function seed(page: Page) {
   });
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
 }
 
 test('tiles say Timeline and open in Layout', async ({ page }) => {
@@ -89,7 +90,7 @@ test('every comp of one arrangement has its own tile, and opens, plays and joins
     localStorage.setItem('lw_autosave_v3_backup', text);
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const tiles = page.getByTestId('comp-chip');
   await expect(tiles).toHaveCount(2);
   const dawn = tiles.filter({ hasText: 'Dawn' });

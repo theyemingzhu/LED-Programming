@@ -9,6 +9,7 @@
 // practice card (docs/practice-card.md), four strips, saved through the owner's
 // Save to card. src/lib/cardComp.test.js proves the compile; this proves the
 // screens and the save agree.
+import { openPatternTiles, openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import fs from 'node:fs';
@@ -183,7 +184,7 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
 
   // Patterns: a Comps chip for the arrangement, previewed with Layout's function.
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const chip = page.getByTestId('comp-chip');
   await expect(chip).toHaveCount(1);
   await expect(chip).toContainText('Wings');
@@ -199,7 +200,6 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
   await expect(page.getByTestId('patterns-comps')).toBeVisible();
   await expect(page.getByTestId('patterns-target')).toContainText('Left');
   await expect(page.getByTestId('comp-tuning-scope')).toContainText('Ocean');
-  await expect(page.getByRole('tab', { name: /Saved looks \(1\)/ })).toBeVisible();
   await page.getByTestId('comp-cell-c1-l2').click();
   await expect(page.getByTestId('patterns-target')).toContainText('Right');
   await expect(page.getByTestId('comp-tuning-scope')).toContainText('Fire');
@@ -210,7 +210,7 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
 
   // A change in Patterns is a change to the arrangement, so Layout shows it.
   await page.getByTestId('comp-cell-c1-l1').click();
-  await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
+  await openPatternTiles(page);
   await page.getByTestId('pattern-tile-aurora').click();
   await expect(page.getByTestId('comp-tuning-scope')).toContainText('Aurora');
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.[0]?.look?.swatchId).toBe('aurora');
@@ -263,7 +263,7 @@ test('one click previews the composition from Patterns, follows edits and lets g
   await expect(preview).toHaveAttribute('data-delivered', 'true', { timeout: 10_000 });
   expect(card.frames.length).toBeGreaterThan(initial);
   await expect.poll(streaming).toBe(true);
-  await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
+  await openPatternTiles(page);
   await page.getByTestId('pattern-tile-aurora').click();
   await expect(page.getByTestId('comp-tuning-scope')).toContainText('Aurora');
   const edited = card.frames.length;

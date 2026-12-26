@@ -14,6 +14,7 @@
 // see the last test.
 //
 // Practice card, Fast timing: this is content, not timing.
+import { openSavedLooks } from './helpers/saved-looks';
 import type { Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 import { createCardSimulator } from './harness/cardSimulator';
@@ -157,7 +158,7 @@ test('signed-in owner on a new computer: Open brings the library project, artwor
   // Patterns: the project's saved look, and the account's custom pattern.
   await goTo(page, 'pattern');
   await expect(page.locator(`.pm-cards .pmcard[data-pattern-id="${CUSTOM_PATTERN.id}"]`)).toHaveCount(1);
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   await expect(page.getByTestId('project-stack-card').filter({ hasText: LOOK_LABEL })).toBeVisible();
 
   // Timeline: the project's entries.
@@ -194,7 +195,7 @@ test('signed out: the card has only its own copy, so everything but the artwork 
   // Patterns: the saved look came with the copy. The custom pattern is an account asset.
   await goTo(page, 'pattern');
   await expect(page.locator(`.pm-cards .pmcard[data-pattern-id="${CUSTOM_PATTERN.id}"]`)).toHaveCount(0);
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   await expect(page.getByTestId('project-stack-card').filter({ hasText: LOOK_LABEL })).toBeVisible();
 
   // Timeline: the entries came with the copy.

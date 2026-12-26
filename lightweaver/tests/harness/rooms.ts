@@ -1,3 +1,4 @@
+import { openSavedLooks } from '../helpers/saved-looks';
 import type { Page } from '@playwright/test';
 
 // Studio's top-bar switch holds three pages (Card, Layout, Patterns); phones keep
@@ -42,6 +43,6 @@ export async function openStudioPlace(page: Page, name: string) {
   }
   await railItem(page, place.room).click();
   if (place.timeline) await page.evaluate(() => window.dispatchEvent(new Event('lw:timeline-open')));
-  if (place.tab === 'stacks') await page.getByRole('tab', { name: /Saved looks/ }).click();
+  if (place.tab === 'stacks') await openSavedLooks(page);
   else if (place.tab) await page.getByTestId(`room-tab-${place.tab}`).click();
 }
