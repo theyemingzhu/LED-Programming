@@ -13,7 +13,7 @@
 // layers themselves. Layers belong to the whole arrangement, not to one comp.
 // Pure: no React.
 
-import { hasColumns, harvestColumn, layerIdsOf, materialiseColumn } from './compColumnCore.js';
+import { hasColumns, harvestColumn, layerIdsOf, materialiseColumn, pruneColumn } from './compColumnCore.js';
 import { activeColumnId, addColumn, columnsOf, freshColumnId } from './compColumns.js';
 import { freshSwatchId, swatchOf } from './groupings.js';
 import { getCardPatternById } from './cardPatternBank.js';
@@ -115,19 +115,26 @@ export function guardLockedComps(before, after) {
     if (!hasColumns(old) || !hasColumns(grouping) || !old.columns.some(isLocked)) return grouping;
     const was = harvestColumn(old);
     const now = harvestColumn(grouping);
-    // Layers came or went: every comp follows, the locked ones too.
-    const reshaped = !same([...layerIdsOf(was.layers)].sort(), [...layerIdsOf(now.layers)].sort());
+    // Layers belong to every comp: what a removed layer played goes everywhere, the locked comps too.
+    const layerIds = new Set(layerIdsOf(now.layers));
+    const wasColumn = id => { const column = was.columns.find(item => item.id === id); return column ? pruneColumn(column, layerIds) : null; };
+    const changed = now.columns.filter(column => {
+      const kept = wasColumn(column.id);
+      return isLocked(kept) && isLocked(column) && !same(playsOf(kept), playsOf(column));
+    });
+    // One write that touches several locked comps is about the strips or layers (a strip cut in two), not about one comp.
+    const structural = changed.length > 1;
     const extra = [];
     const columns = now.columns.map(column => {
-      const kept = was.columns.find(item => item.id === column.id);
+      const kept = wasColumn(column.id);
       if (!isLocked(kept) || !isLocked(column)) return column;
       // Tuning a pattern while the locked comp shows is a change to it as well.
       const showing = after.activeId === grouping.id && before.activeId === grouping.id && now.columnId === column.id && was.columnId === column.id;
-      if (reshaped || (same(playsOf(kept), playsOf(column)) && !(showing && tuned(column)))) return keepSwatches(column);
+      if (structural || (!changed.includes(column) && !(showing && tuned(column)))) return keepSwatches(column);
       const { locked: _locked, ...open } = column;
       extra.push({ ...open, id: freshColumnId([...now.columns, ...extra]), name: '' });
-      return keepSwatches({ ...column, ...playsOf(kept), ...(kept.lookOn ? {} : { lookOn: undefined }), ...(kept.whole ? {} : { whole: undefined }) });
-    }).map(column => JSON.parse(JSON.stringify(column)));
+      return keepSwatches({ id: column.id, name: column.name, locked: true, ...playsOf(kept) });
+    });
     if (!extra.length && same(columns, now.columns)) return grouping;
     for (const made of extra) {
       made.name = nextCompName({ groupings: [...after.groupings.filter(item => item.id !== grouping.id), { ...now, columns: [...columns, ...extra.filter(item => item.name)] }] });

@@ -1,7 +1,7 @@
 import { DEFAULT_CARD_PATTERN_BANK } from './cardRuntimeContract.js';
 import { CARD_PATTERN_BANK } from './cardPatternBank.js';
 import { CARD_LEGACY_TABLE_LIMITS, assertCardTableCapacity } from './cardHardwareContract.js';
-import { groupingLines, normalizeGroupings, swatchOf } from './groupings.js';
+import { WHOLE_PIECE, groupingLines, uncoveredGrouping, normalizeGroupings, swatchOf } from './groupings.js';
 import { brightnessLevelAt, speedRateAt } from './timeline.js';
 
 export const CARD_PLAYLIST_LIMIT = CARD_LEGACY_TABLE_LIMITS.looks;
@@ -111,7 +111,9 @@ function playerLayerIdsOf(groupings, groupingId) {
   const state = normalizeGroupings(groupings);
   const grouping = state.groupings?.find(item => item.id === groupingId) || state.groupings?.[0];
   if (!grouping) return new Set();
-  return new Set(groupingLines(grouping).players.map(({ layer }) => layer.id));
+  // A layer waiting under a group, or under the whole-piece pattern, keeps its changes.
+  return new Set([grouping, uncoveredGrouping(grouping)].flatMap(view => groupingLines(view).players.map(({ layer }) => layer.id))
+    .concat(grouping.whole ? [WHOLE_PIECE] : []));
 }
 
 // Changes: sorted by `at` (then array order), one per layer per `at` (the later

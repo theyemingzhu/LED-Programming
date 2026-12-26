@@ -5,7 +5,7 @@
 //           panel lists them (strips are not rows).
 //   cells   what one comp plays on one row.
 
-import { allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf } from './groupings.js';
+import { WHOLE_PIECE, allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf, layerRef, patternStateOf } from './groupings.js';
 import { activeColumnId, addOverlayRow, columnView, columnsOf, hasColumns, setOverlayCell } from './compColumns.js';
 import { MAX_OVERLAYS } from './overlays.js';
 import { rowsForEdit } from './compColumnCore.js';
@@ -35,10 +35,15 @@ export function gridLayerRows(grouping) {
  * | { kind: 'mirror', name } | { kind: 'follows', name }. `view` is columnView of that comp.
  */
 export function layerCell(view, row) {
+  if (row.id === WHOLE_PIECE) {
+    const now = patternStateOf(view, layerRef(WHOLE_PIECE));
+    return now === 'none' ? { kind: 'follows', name: '' } : { kind: now === 'playing' ? 'look' : 'off', swatchId: view.whole.look.swatchId };
+  }
   const layer = allLayers(view?.layers || []).find(item => item.id === row.id);
   if (!layer) return { kind: 'follows', name: row.parentName };
   if (layer.mirrorOf) return { kind: 'mirror', name: row.mirrorOfName };
-  if (layer.look?.swatchId && layer.lookOn === false) return { kind: 'off', swatchId: layer.look.swatchId };
+  // Switched off, waiting under a group, or shown nowhere: the pattern is kept but does not play.
+  if (layer.look?.swatchId && patternStateOf(view, layerRef(layer.id)) !== 'playing') return { kind: 'off', swatchId: layer.look.swatchId };
   if (layer.look?.swatchId) return { kind: 'look', swatchId: layer.look.swatchId };
   return { kind: 'follows', name: row.parentName };
 }

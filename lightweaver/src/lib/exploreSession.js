@@ -16,7 +16,7 @@
 // never removed by it (`before`), also when a tile turns out to be the same.
 
 import {
-  addBankSwatch, addBuiltSwatch, findLayer, customSwatches, removeSwatch, setLayerLook, setLayerLookOn, setStripLook, swatchOf,
+  addBankSwatch, addBuiltSwatch, coversOf, customSwatches, findLayer, playLayerLook, playStripLook, removeSwatch, restoreCovers, setLayerLookOn, swatchOf,
 } from './groupings.js';
 import { isBuiltPatternId } from './builtPattern.js';
 import { bankTileId } from './moodWall.js';
@@ -47,7 +47,9 @@ export function exploreTargets(grouping, { layerIds = [], stripIds = [], looseSt
 
 /** The looks the targets have now, so a close can put them back. */
 export function captureOriginals(grouping, targets) {
-  return targets.map(target => {
+  const covers = coversOf(grouping);
+  return targets.map(found => {
+    const target = { ...found, covers };
     if (target.kind === 'layer') {
       const layer = findLayer(grouping, target.id);
       return { ...target, swatchId: layer?.look?.swatchId || null, on: layer ? layer.lookOn !== false : true };
@@ -63,10 +65,10 @@ function setTargets(state, groupingId, targets, swatchId) {
     if (!grouping) break;
     if (target.kind === 'layer') {
       if (!findLayer(grouping, target.id)) continue;
-      next = setLayerLook(next, groupingId, target.id, swatchId);
+      next = playLayerLook(next, groupingId, target.id, swatchId);
       if (swatchId) next = setLayerLookOn(next, groupingId, target.id, target.on !== false);
     } else {
-      next = setStripLook(next, groupingId, target.id, swatchId);
+      next = playStripLook(next, groupingId, target.id, swatchId);
     }
   }
   return next;
@@ -113,6 +115,8 @@ export function closeExplore(state, groupingId, originals, { visited = [], kept 
       const swatchId = original.swatchId && swatchOf(next, original.swatchId) ? original.swatchId : null;
       next = setTargets(next, groupingId, [original], swatchId);
     }
+    // The groups that played over them do so again.
+    if (originals[0]?.covers) next = restoreCovers(next, groupingId, originals[0].covers);
   }
   for (const patternId of visited) if (!keepSet.has(patternId)) next = dropTile(next, patternId, before);
   return next;

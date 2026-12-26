@@ -1,4 +1,5 @@
 // Pure helpers for the canvas chrome: rulers, the Control bar, the artboard.
+import { playedGrouping } from './groupings.js';
 
 const RULER_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 
@@ -17,8 +18,9 @@ export function artboardLabel(viewBox, pxPerMm) {
 }
 
 // The look a strip plays in an arrangement: its own, else the nearest layer around it that has one.
-export function lookForStrip(grouping, stripId) {
-  if (!grouping) return null;
+export function lookForStrip(stored, stripId) {
+  if (!stored) return null;
+  const grouping = playedGrouping(stored, [stripId]);
   const own = grouping.stripLooks?.[stripId];
   if (own) return own;
   let found = null;

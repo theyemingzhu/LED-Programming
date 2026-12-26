@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activeColumnId, addColumn, columnView, columnsOf, hasColumns, removeColumn, selectColumn, setCellLook, setOverlayCell } from './compColumns.js';
-import { groupingsForProject, normalizeGroupings, removeLayer, removeSwatch, resolveGrouping, setLayerLook, setStripLook, swatchOf, updateSwatch, duplicateSwatch } from './groupings.js';
+import { allLayers, groupRows, groupingsForProject, normalizeGroupings, patternStateOf, playWholeLook, removeLayer, removeSwatch, resolveGrouping, setLayerLook, setStripLook, swatchOf, updateSwatch, duplicateSwatch } from './groupings.js';
 import { addOverlay, removeOverlay } from './overlays.js';
 import { columnLocked, guardLockedComps, keepComp, nextCompName, setColumnLocked } from './compLock.js';
 
@@ -122,4 +122,25 @@ test('a project with no locked comp passes through untouched', () => {
   const changed = setLayerLook(state, 'g1', 'l1', { swatchId: 'ocean' });
   assert.equal(guardLockedComps(state, changed), changed);
   assert.equal(nextCompName(state), 'Comp 3');
+});
+
+test('a pattern on the whole piece of a locked comp goes into a copy', () => {
+  const made = keepComp(fresh(), 'g1');
+  const open = selectColumn(made.state, 'g1', made.keptId);
+  const next = write(open, s => playWholeLook(s, 'g1', { swatchId: 'ocean' }));
+  assert.equal(g(next).columns.find(c => c.id === made.keptId).whole, undefined);
+  assert.equal(g(next).whole.look.swatchId, 'ocean');
+  assert.equal(patternStateOf(g(next), 'layer:l1'), 'waiting');
+});
+
+test('grouping layers while a locked comp is open leaves its picture alone', () => {
+  const made = keepComp(setLayerLook(fresh(), 'g1', 'l2', { swatchId: 'ocean' }), 'g1');
+  const open = selectColumn(made.state, 'g1', made.keptId);
+  const next = write(open, s => groupRows(s, 'g1', { refs: ['layer:l1', 'layer:l2'], name: 'Both' }).state);
+  const kept = columnView(next, 'g1', made.keptId);
+  const layers = Object.fromEntries(allLayers(kept.layers).map(l => [l.id, l]));
+  assert.equal(patternStateOf(kept, 'layer:l1'), 'playing');
+  assert.equal(patternStateOf(kept, 'layer:l2'), 'playing');
+  assert.equal(layers.l1.look.swatchId, 'fire');
+  assert.equal(columnsOf(g(next)).length, 3);
 });
