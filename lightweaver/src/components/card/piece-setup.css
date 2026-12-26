@@ -5,7 +5,6 @@
 .piece-setup .piece-picker li button:has(.piece-picked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .piece-setup .piece-picker li button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* The way out of these pictures is "Install without a saved piece", below. */
-.piece-setup .piece-picker > .btn { display: none; }
 .piece-picked { margin-inline-start: var(--space-2); color: var(--accent); }
 .piece-setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .piece-setup .piece-setup-actions .btn-lg { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

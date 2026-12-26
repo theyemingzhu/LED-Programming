@@ -46,7 +46,7 @@ export function PieceChoice({ piece, title: Title, busy, busyText, disabled, not
         <Title>Which piece is this?</Title>
         <p>{lastName && `This was ${lastName}’s card. ${suggested && chosen?.id === suggested.id ? `${chosen.title} is picked, but any piece can go on it. ` : 'Any piece can go on it. '}`}Plug the card in with a data cable, then pick the saved piece it will play. If the card has sockets marked USB and COM, use COM.</p>
       </header>
-      <PiecePicker items={items} disabled={busy} onPick={item => onChoose(item.raw)} onCancel={onPlain} />
+      <PiecePicker items={items} disabled={busy} onPick={item => onChoose(item.raw)} />
       {asks && (
         <section className="card piece-question" data-testid="piece-takeover">
           <h2>Is this card taking over for {tie.name}, or is it a second {chosen.title}?</h2>
