@@ -1122,7 +1122,7 @@ function CardResetReview({ cardId, onOpenInstaller }) {
   );
 }
 
-function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
+function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenLocalHandoff, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
   const [installTitle, setInstallTitle] = useState('');
   const homeName = useCardHomeName(cardLink);
@@ -1484,6 +1484,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       {!showPlayback && blackoutNotice}
       <SetupScreen
         {...cardProps}
+        onOpenLocalHandoff={onOpenLocalHandoff}
         firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
@@ -1601,7 +1602,9 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     && ['disconnected', 'connecting', 'verifying', 'reconnecting', 'confirming'].includes(cardLifecycle?.state);
   // The title is the card's name (its own, else a label, else "Card 1b44"),
   // never the project's: every project is "Untitled Project" until renamed.
-  const cardName = homeName.title || cardLink?.card?.name || cardLink?.readiness?.cardId || cardLink?.host || cardHost || '';
+  // An address or an id is never a name.
+  const cardName = homeName.title || [cardLink?.card?.name].find(name => name && !/^(\d{1,3}\.){3}\d{1,3}$|^lw-|\.local$/i.test(name))
+    || (cardLink?.readiness?.cardId || cardLink?.host || cardHost ? 'Your card' : '');
   const heading = home
     ? (showPublicWorkerStart ? 'Start Lightweaver' : (cardName || 'Lightweaver card'))
     : route.section === 'install' && installTitle ? installTitle

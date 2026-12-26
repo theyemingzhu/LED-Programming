@@ -217,12 +217,16 @@ export function CardActionsProvider({ deps, children }) {
   ), []);
   const startCardUpdate = useCallback(() => depsRef.current.startCardUpdate?.(), []);
 
+  const openPieceItem = useCallback(item => depsRef.current.openPieceItem?.(item), []);
+  const startNewPiece = useCallback(() => depsRef.current.startNewPiece?.(), []);
+
   const value = useMemo(
     () => ({
+      openPieceItem, startNewPiece,
       adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject,
       saveBeforeSwitch, checkFirmwareRelease, startCardUpdate,
     }),
-    [adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject, saveBeforeSwitch, checkFirmwareRelease, startCardUpdate],
+    [adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject, saveBeforeSwitch, checkFirmwareRelease, startCardUpdate, openPieceItem, startNewPiece],
   );
   return <CardActionsContext.Provider value={value}>{children}</CardActionsContext.Provider>;
 }

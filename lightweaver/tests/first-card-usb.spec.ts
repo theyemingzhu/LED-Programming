@@ -524,7 +524,7 @@ for (const matches of [true, false]) {
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
       await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
     } else {
-      await expect(page.getByText(/USB found .*Studio is paired with/).first()).toBeVisible();
+      await expect(page.getByText(/Studio was using a different one/).first()).toBeVisible();
       expect(card.requests).toEqual([]);
     }
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'));
@@ -598,8 +598,8 @@ test('a slow saved address allows immediate USB choice and dismissal without cha
   if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: test.info().outputPath('saved-address.png') });
   await cable.click();
   const offer = page.getByTestId('usb-other-card');
-  await expect(offer).toContainText(cardId, { timeout: 8000 });
-  await expect(offer).toContainText(rememberedId);
+  await expect(offer).toContainText('Matrix piece', { timeout: 8000 });
+  await expect(offer).not.toContainText(/lw-/);
   await expect(page.getByTestId('install-checking-card')).toHaveCount(0);
   await expect(page.getByTestId('install-remembered-card-unreachable')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
@@ -714,10 +714,10 @@ for (const timing of ['during the chooser', 'after the USB reply']) {
     }, timing);
     await cable.click();
     const offer = page.getByTestId('usb-other-card');
-    await expect(offer).toContainText(cardId, { timeout: 6000 });
+    await expect(offer).toContainText('Matrix piece', { timeout: 6000 });
     if (timing === 'after the USB reply') await page.evaluate(() => (window as any).__endSavedSearch());
     await expectOriginalPairing(page);
-    const use = offer.getByRole('button', { name: 'Use ' + cardId + ' for controls' });
+    const use = offer.getByRole('button', { name: 'Use Matrix piece' });
     await expect(use).toBeEnabled({ timeout: 2000 });
     await use.click();
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 5000 });
@@ -756,11 +756,11 @@ async function mismatchedCable(page: Page, surface: 'installer' | 'connect' = 'i
     if (!granted) await page.getByRole('button', { name: 'Find this card over USB' }).click();
   }
   const offer = page.getByTestId('usb-other-card');
-  await expect(offer).toContainText(rememberedId);
+  await expect(offer).not.toContainText(/lw-/);
   await expect(page.getByText(/Join Lightweaver-EEFF/i)).toHaveCount(0);
-  await expect(offer).toContainText(cardId);
   await expect(offer).toContainText('Matrix piece');
-  const use = offer.getByRole('button', { name: 'Use ' + cardId + ' for controls' });
+  await expect(offer).toContainText('Matrix piece');
+  const use = offer.getByRole('button', { name: 'Use Matrix piece' });
   await expect(use).toBeEnabled();
   expect(card.requests).toEqual([]);
   expect(await page.evaluate(() => (window as any).__firstUsb))

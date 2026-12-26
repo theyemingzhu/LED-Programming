@@ -45,7 +45,9 @@ import { projectFromCardParts, recoveredProjectFromCardParts } from '../lib/card
 import { guardedResolutionRun, LOOKS_UNREADABLE_MESSAGE, resolvedMatchKey } from '../lib/cardProjectAdoption.js';
 import { importProjectFromPickedFile } from '../lib/projectTransfer.js';
 import { PROJECT_IMPORT_ACCEPT } from '../lib/projectFiles.js';
-import { findAndConnectCard } from '../lib/cardFind.js';
+import { useFindCard } from './useFindCard.js';
+import { FindCardPanel } from '../components/card/FindCardPanel.jsx';
+import { FoundCard } from '../components/card/FoundCard.jsx';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
 import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
@@ -145,6 +147,7 @@ export function SetupScreen({
   connected,
   cardHost,
   onOpenConnectionCenter,
+  onOpenLocalHandoff = null,
   onVerifyFirmware,
   pairingInDialog = false,
   onOpenInstallerConnection = onOpenConnectionCenter,
@@ -200,10 +203,8 @@ export function SetupScreen({
   // !ownerAskedToAdoptRef.current with nothing recorded. role="status", not
   // role="alert" — a status line, not a warning.
   const [adoptionNotice, setAdoptionNotice] = useState('');
-  const [pairState, setPairState] = useState({ busy: false, message: '' });
-  const findRun = useRef(null);
+  const find = useFindCard({ cardLink, onFound: () => setRecheckTick(tick => tick + 1) });
   const findButton = useRef(null);
-  useEffect(() => () => findRun.current?.abort(), []);
   const [wifiPageError, setWifiPageError] = useState('');
   const [ledCountDraft, setLedCountDraft] = useState('');
   // Rename the project right in the status row: click the name, type, Enter
@@ -895,50 +896,21 @@ export function SetupScreen({
   ) : null;
 
   const stopFindAndOpenOptions = () => {
-    const controller = findRun.current;
-    if (!controller || pairState.pairing) return;
-    findRun.current = null;
-    controller.abort();
-    setPairState({ busy: false, message: '' });
+    if (!find.busy || find.pairing) return;
+    find.stop();
     // The Stop button goes away. Escape from the panel should return to Find.
     findButton.current?.focus();
     onOpenConnectionCenter?.();
   };
 
-  const findMyCard = async ({ pair = false } = {}) => {
-    if (findRun.current) return;
-    const hasCardEvidence = Boolean(
-      cardLink?.card?.id
-      || cardLink?.expectedCard?.id
-      || cardLink?.discoveredCard?.id
-      || readPersistedCardIdentity()?.id,
-    );
-    if (!hasCardEvidence) {
+  const findMyCard = options => {
+    // Nothing is known about any card here or on the account: the connection
+    // panel asks the first question (a new card, a cable, its own Wi-Fi).
+    if (!find.knowsACard) {
       onOpenConnectionCenter?.();
       return;
     }
-    const controller = new AbortController();
-    findRun.current = controller;
-    const current = () => findRun.current === controller && !controller.signal.aborted;
-    const progress = message => {
-      if (current()) setPairState({ busy: true, pairing: pair, message });
-    };
-    progress('');
-    try {
-      const result = await findAndConnectCard({
-        link: cardLink || {},
-        pair,
-        signal: controller.signal,
-        onProgress: progress,
-      });
-      if (!current()) return;
-      setPairState({ busy: false, message: result.ok ? '' : (result.message || '') });
-      if (result.ok) setRecheckTick(tick => tick + 1);
-    } catch {
-      if (current()) setPairState({ busy: false, message: 'Studio couldn’t finish connecting. Try again or open the connection options.' });
-    } finally {
-      if (findRun.current === controller) findRun.current = null;
-    }
+    void find.look(options);
   };
 
   const onImportFile = event => {
@@ -1052,6 +1024,14 @@ export function SetupScreen({
       releaseManifest: firmwareReleaseManifest,
     }),
   });
+  // A connected card still waiting for an answer: one the owner just chose in
+  // the search, or an empty one Studio remembers. A suggestion, never a gate.
+  const blankCard = exactTransport && cardLink?.readiness?.state === 'blank' && cardLink?.card?.id
+    && !installIntentOpen && !setupTask && !provisionalSetup && !hasResumableCommissioning(commissioningFlow)
+    ? { id: cardLink.card.id, host: cardLink.host, noProject: true } : null;
+  const connectedChoice = journey.currentPhaseId === 'connect' ? null
+    : find.chosen?.card || (blankCard && find.describe(blankCard).piece ? blankCard : null);
+  const canUseUsb = typeof navigator !== 'undefined' && Boolean(navigator.serial);
   const renderActiveTask = phase => {
     if (phase.status === 'upcoming') {
       return <p className="lw-setup-task" data-testid="setup-active-task">Finish the earlier steps first.</p>;
@@ -1189,24 +1169,21 @@ export function SetupScreen({
           ) : (
             <>
               {canFindInPlace ? (
-                <button type="button" ref={findButton} className={pairState.busy ? 'btn' : 'btn primary'} data-testid="setup-connect-card"
-                  aria-disabled={pairState.busy || undefined} onClick={pairState.busy ? undefined : () => void findMyCard({ pair: taskId === 'pair-card' })}>
-                  {pairState.busy ? (pairState.pairing ? 'Connecting…' : 'Looking…') : connectionLabel}
-                </button>
+                <FindCardPanel
+                  find={find}
+                  label={connectionLabel}
+                  buttonRef={findButton}
+                  pair={taskId === 'pair-card'}
+                  onLook={findMyCard}
+                  onStop={stopFindAndOpenOptions}
+                  onOpenHere={onOpenLocalHandoff} onOptions={() => onOpenConnectionCenter?.()}
+                  canUseUsb={canUseUsb}
+                />
               ) : (
-                <button type="button" className="btn primary" data-testid="setup-connect-card" onClick={() => onOpenConnectionCenter?.()}>{connectionLabel}</button>
-              )}
-              <CardLoadingStatus className="lw-setup-progress">
-                {pairState.busy ? (pairState.message || 'Looking for the Lightweaver card…') : ''}
-              </CardLoadingStatus>
-              {pairState.busy && !pairState.pairing && (
-                <button type="button" className="btn" onClick={stopFindAndOpenOptions}>Stop and open connection options</button>
-              )}
-              {!pairState.busy && pairState.message && (
-                <p className="card-connection-failure" role="status" data-testid="setup-pair-failure">{pairState.message}</p>
-              )}
-              {(!canFindInPlace || (pairState.message && !pairState.busy)) && (
-                <button type="button" className="btn" data-testid="setup-connect-manual" onClick={() => onOpenConnectionCenter?.()}>Card connection options</button>
+                <>
+                  <button type="button" className="btn primary" data-testid="setup-connect-card" onClick={() => onOpenConnectionCenter?.()}>{connectionLabel}</button>
+                  <button type="button" className="btn" data-testid="setup-connect-manual" onClick={() => onOpenConnectionCenter?.()}>Card connection options</button>
+                </>
               )}
             </>
           )}
@@ -1661,6 +1638,13 @@ export function SetupScreen({
             ) : installedHome
               ? <section className="lw-status-body" data-testid="card-installed-home" aria-label="Installed project">{body}</section>
               : <div className="lw-status-body">{body}</div>}
+            {connectedChoice && <FoundCard key={connectedChoice.id} card={connectedChoice} find={find} onUpdate={() => go('#screen=card&section=install')} />}
+            {!connectedChoice && find.elsewhere && !installIntentOpen && !setupTask && (
+              <div className="find-card is-connected" data-testid="design-card-elsewhere">
+                <p>{projectDisplayName} plays on another card.</p>
+                <FindCardPanel find={find} label={`Switch to ${projectDisplayName}’s card`} onLook={findMyCard} onStop={find.stop} stopLabel="Stop" quiet onOpenHere={onOpenLocalHandoff} onOptions={() => onOpenConnectionCenter?.()} />
+              </div>
+            )}
             {renderTodoStrip()}
             <AddCardToPlace />
           </section>

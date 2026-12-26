@@ -233,7 +233,7 @@ jobs:
       - name: Run journey browser smoke
         working-directory: lightweaver
         env:
-          LW_REAL_TIMING_SPECS: 'slow-card-|step3-activate|https-direct-reconnect'
+          LW_REAL_TIMING_SPECS: 'slow-card-|step3-activate|https-direct-reconnect|find-card-one-screen'
         run: |
           for pass in --grep-invert --grep; do
             npm run ci:browser-smoke-journeys -- --fully-parallel --shard ${{ matrix.shard }}/8 "$pass" "$LW_REAL_TIMING_SPECS"

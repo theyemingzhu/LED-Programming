@@ -5,6 +5,7 @@ import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware,
 import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
+import { WipedCardNote } from '../components/card/WipedCardNote.jsx';
 import { hasErasedBootArea } from '../lib/usbFirmwareIdentity.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, currentStartupUsbSearch, describeUsbHello, otherUsbCardChoice, startupUsbCardChoice, switchToUsbCard, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
@@ -1686,6 +1687,8 @@ import { withHomePage } from '../lib/homeRoute.js';
     const [wifiOpenNetwork, setWifiOpenNetwork] = useState(false);
     const [wifiStatus, setWifiStatus] = useState({ state: 'idle', message: '' });
     const [usbHelloNote, setUsbHelloNote] = useState('');
+    // A card that answered over USB and said that it holds no piece.
+    const [usbEmptyCardId, setUsbEmptyCardId] = useState('');
     // The card the USB hello just identified, kept so a card that is already on
     // Wi-Fi can offer "Change Wi-Fi over USB" without asking the cable again.
     const [usbHelloCard, setUsbHelloCard] = useState(null);
@@ -2467,6 +2470,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           if (hello && !forPiece) {
             inspectingNewCard = false;
             const releaseBuild = releaseState.state === 'ready' ? releaseState.release.manifest.buildNumber : null;
+            setUsbEmptyCardId(hello.hasProject === false ? hello.cardId : '');
             const note = [describeUsbHello(hello, releaseBuild)];
             const next = usbHelloNextStep(hello);
             if (next === 'connect-wifi') {
@@ -3945,6 +3949,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT}{!cardState.fromFind && ' Select the card’s serial port to check its identity.'}</p>}
           {recoveryOptions && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
+          <WipedCardNote cardId={usbEmptyCardId || (bootAreaErased && cardState.hardware?.cardId) || ''} />
           {!cardLinkIsConnected && <OtherUsbCard choice={cardState.otherCard} onChoose={switchUsbControls} />}
           {cardState.otherHardware && !cardLinkIsConnected && !preservingMode && (
             <div data-testid="different-setup-card">
