@@ -244,6 +244,21 @@ function createPiecePreviewProject(id = 'piece-preview-fixture') {
   return project;
 }
 
+// With no card ready, the top right says so instead of offering Save to card.
+// A press there may explain, but it never writes to a card or opens a window.
+async function expectNothingToStore(page: Page) {
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', /^(?:away|reconnecting)$/);
+  const writes: string[] = [];
+  const onRequest = (request: any) => {
+    if (/\/api\//.test(request.url()) && !['GET', 'OPTIONS'].includes(request.method())) writes.push(request.url());
+  };
+  page.on('request', onRequest);
+  await page.getByTestId('pattern-install-on-card').click();
+  await page.waitForTimeout(500);
+  page.off('request', onRequest);
+  expect(writes).toEqual([]);
+}
+
 test('compact preview follows open artwork paths and named sections', async ({ page }, testInfo) => {
   const project = createPiecePreviewProject('open-path-overview');
   const [crest, branch] = project.layout.strips;
@@ -1235,8 +1250,8 @@ test('updating an imported mix with orphaned section IDs exports its new all-sec
   await expect(otherFix).toHaveCount(0);
   await expect(oldFix).toBeVisible();
   const install = page.getByTestId('pattern-install-on-card');
-  await expect(install).toBeDisabled();
-  await expect(install).toHaveAttribute('aria-describedby', 'pattern-install-blockers');
+  await expectNothingToStore(page);
+  await expect(blockers).toBeVisible();
   await expect(page.getByTestId('look-name')).toHaveValue(oldMix.label);
   await expect(page.getByTestId('look-brightness-readout')).toContainText('57');
   await expect.poll(() => page.evaluate(() => {
@@ -1257,7 +1272,7 @@ test('updating an imported mix with orphaned section IDs exports its new all-sec
     otherHasRemovedSection: true,
   });
   await page.getByTestId('stack-review').getByRole('button', { name: `Update sections for ${oldMix.label}` }).click();
-  await expect(install).not.toHaveAttribute('aria-describedby', 'pattern-install-blockers');
+  await expect(blockers).toHaveCount(0);
   await expect(page.getByTestId('section-target-all')).toHaveClass(/\bon\b/);
   await setRangeValue(page.getByTestId('look-brightness-slider'), '0.3');
   await expect(page.getByTestId('look-brightness-readout')).toContainText('30');
@@ -1507,7 +1522,7 @@ test('a duplicate encoder press is resolved before Patterns renders', async ({ p
 
   await expect(page.locator('.pm')).toBeVisible();
   await expect(page.getByTestId('hardware-configuration-warning')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeDisabled();
+  await expectNothingToStore(page);
   await expect(page.getByRole('button', { name: 'Card tools' })).toBeEnabled();
 });
 
@@ -1763,7 +1778,7 @@ test('blank and checking Pattern tools cannot acquire a card page or mutate hard
     knownGoodProject: false, commandReady: false,
   });
 
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeDisabled();
+  await expectNothingToStore(page);
 
   await page.getByRole('button', { name: 'Card tools' }).click();
   await page.getByRole('menuitem', { name: 'Open card page' }).click();
@@ -1791,7 +1806,7 @@ test('checking evidence keeps a pattern tap local with no late card-page acquisi
     }) as typeof window.open;
   });
   await gotoFreshPatterns(page);
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeDisabled();
+  await expectNothingToStore(page);
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
   await page.waitForTimeout(250);
   expect(await page.evaluate(() => (window as any).__checkingOpenCalls)).toHaveLength(0);
@@ -2121,7 +2136,7 @@ test('a Ready pattern tap is never replayed when card readiness is lost before t
       },
     });
   });
-  await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeDisabled();
+  await expectNothingToStore(page);
   await page.evaluate(() => {
     const popup = (window as any).__identityBridgePopup;
     const held = (window as any).__heldFirmwareInfo;
