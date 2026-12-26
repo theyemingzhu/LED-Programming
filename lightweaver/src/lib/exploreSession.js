@@ -16,7 +16,7 @@
 // never removed by it (`before`), also when a tile turns out to be the same.
 
 import {
-  addBankSwatch, addBuiltSwatch, coversOf, customSwatches, findLayer, playLayerLook, playStripLook, removeSwatch, restoreCovers, setLayerLookOn, swatchOf,
+  WHOLE_PIECE, addBankSwatch, addBuiltSwatch, coversOf, customSwatches, findLayer, playLayerLook, playStripLook, removeSwatch, restoreCovers, setLayerLookOn, swatchOf,
 } from './groupings.js';
 import { isBuiltPatternId } from './builtPattern.js';
 import { bankTileId } from './moodWall.js';
@@ -26,11 +26,13 @@ import { bankTileId } from './moodWall.js';
  * Selected layers first (a mirror layer stands for its source, and a layer whose
  * ancestor is also chosen is covered by it); else one selected strip; else the
  * whole piece: every root layer that plays its own look, then loose strips.
+ * `whole` asks for the one pattern over the whole piece instead.
  */
-export function exploreTargets(grouping, { layerIds = [], stripIds = [], looseStripIds = [] } = {}) {
+export function exploreTargets(grouping, { whole = false, layerIds = [], stripIds = [], looseStripIds = [] } = {}) {
   const out = []; const seen = new Set();
   const add = (kind, id) => { const key = `${kind}:${id}`; if (!seen.has(key)) { seen.add(key); out.push({ kind, id }); } };
   const layers = grouping?.layers || [];
+  if (whole) return [{ kind: 'layer', id: WHOLE_PIECE }];
   if (layerIds.length) {
     for (const id of layerIds) {
       const layer = findLayer(grouping, id);
@@ -51,6 +53,7 @@ export function captureOriginals(grouping, targets) {
   return targets.map(found => {
     const target = { ...found, covers };
     if (target.kind === 'layer') {
+      if (target.id === WHOLE_PIECE) return { ...target, swatchId: grouping?.whole?.look?.swatchId || null, on: true };
       const layer = findLayer(grouping, target.id);
       return { ...target, swatchId: layer?.look?.swatchId || null, on: layer ? layer.lookOn !== false : true };
     }
@@ -64,7 +67,7 @@ function setTargets(state, groupingId, targets, swatchId) {
     const grouping = next.groupings.find(item => item.id === groupingId);
     if (!grouping) break;
     if (target.kind === 'layer') {
-      if (!findLayer(grouping, target.id)) continue;
+      if (target.id !== WHOLE_PIECE && !findLayer(grouping, target.id)) continue;
       next = playLayerLook(next, groupingId, target.id, swatchId);
       if (swatchId) next = setLayerLookOn(next, groupingId, target.id, target.on !== false);
     } else {

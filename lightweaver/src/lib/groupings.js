@@ -1037,7 +1037,8 @@ function orderedForMirror(layer, order) {
 }
 
 // Setting a mirror puts the layer's own look aside (it comes back when the link
-// goes), and giving it a look ends the mirror. `options.order` lists its strips
+// goes), and giving it a look ends the mirror. A group around it that covers it
+// lets go, unless the source is inside that group too. `options.order` lists its strips
 // in the order that lines up with the source.
 // `options.flip` says the mirror plays from its other end (a reflection rather
 // than a copy); with a source set it sets or clears `mirrorFlip`. Clearing the
@@ -1050,7 +1051,10 @@ export function setLayerMirror(state, groupingId, layerId, sourceId, options = {
     }
     if (!canMirror(grouping, layerId, sourceId)) return grouping;
     const flip = options?.flip === true;
-    return { ...grouping, layers: updateLayer(grouping.layers, layerId, layer => ({ ...orderedForMirror(holdForMirror(grouping, layer), options?.order), mirrorOf: sourceId, ...(flip ? { mirrorFlip: true } : {}) })) };
+    const free = (pathTo(grouping.layers, layerId) || []).slice(0, -1)
+      .filter(layer => layer.covers && !allLayers([layer]).some(item => item.id === sourceId))
+      .reduce((layers, layer) => updateLayer(layers, layer.id, ({ covers, ...rest }) => rest), grouping.layers);
+    return { ...grouping, layers: updateLayer(free, layerId, layer => ({ ...orderedForMirror(holdForMirror(grouping, layer), options?.order), mirrorOf: sourceId, ...(flip ? { mirrorFlip: true } : {}) })) };
   });
 }
 
@@ -1547,9 +1551,8 @@ export function playStripLook(state, groupingId, stripId, look) {
 }
 
 /**
- * Show or hide the pattern a row keeps. Hiding a layer that covers lets the
- * patterns inside play; hiding any other layer hands it back to what is around
- * it. A row on top of the whole-piece pattern goes back under it. Otherwise a
+ * Show or hide the pattern a row keeps. A hidden layer pattern shows nowhere:
+ * the patterns inside play, and the rest plays what is around the layer. A row on top of the whole-piece pattern goes back under it. Otherwise a
  * strip's pattern can only be brought forward. Nothing is removed.
  */
 export function setPatternShown(state, groupingId, ref, shown) {
@@ -1563,11 +1566,40 @@ export function setPatternShown(state, groupingId, ref, shown) {
     return shown ? withGrouping(state, groupingId, grouping => (grouping.stripLooks?.[row.id] ? uncoverAround(grouping, ref) : grouping)) : state;
   }
   if (shown) return withGrouping(state, groupingId, grouping => bringLayerForward(grouping, row.id));
-  const layer = findLayer(state.groupings.find(item => item.id === groupingId), row.id);
-  if (!layer?.covers) return setLayerLookOn(state, groupingId, row.id, false);
-  return withGrouping(state, groupingId, grouping => ({
+  return setLayerLookOn(withGrouping(state, groupingId, grouping => ({
     ...grouping, layers: updateLayer(grouping.layers, row.id, ({ covers, ...rest }) => rest),
-  }));
+  })), groupingId, row.id, false);
+}
+
+/**
+ * Take patterns off: of these rows and everything inside them, or without
+ * `refs` of the whole arrangement, the whole-piece pattern included. Strips,
+ * layers, links and overlays stay. Also drops what a mirror put aside there.
+ */
+export function clearPatterns(state, groupingId, refs = null) {
+  return withGrouping(state, groupingId, grouping => {
+    const all = !refs || refs.includes(layerRef(WHOLE_PIECE));
+    const rows = (refs || []).map(parseRef).filter(Boolean);
+    const layerIds = new Set(rows.filter(row => row.type === 'layer').map(row => row.id));
+    const stripIds = new Set(rows.filter(row => row.type === 'strip').map(row => row.id));
+    const cleared = new Set();
+    const walk = (list, inside) => list.map(node => {
+      const off = inside || (isStrip(node) ? stripIds.has(node.stripId) : layerIds.has(node.id));
+      if (off) cleared.add(nodeRef(node));
+      if (isStrip(node)) return node;
+      const children = walk(node.children, off);
+      if (!off) return { ...node, children };
+      const { lookOn, covers, held, ...rest } = node;
+      const { look: _look, lookOn: _on, covers: _covers, ...aside } = held || {};
+      return { ...rest, look: null, ...(Object.keys(aside).length ? { held: aside } : {}), children };
+    });
+    const layers = walk(grouping.layers || [], all);
+    for (const id of stripIds) cleared.add(stripRef(id));
+    const stripLooks = Object.fromEntries(Object.entries(grouping.stripLooks || {}).filter(([id]) => !all && !cleared.has(stripRef(id))));
+    const { whole, ...rest } = grouping;
+    const kept = all || !whole ? {} : wholeField({ ...whole, above: (whole.above || []).filter(ref => !cleared.has(ref)) });
+    return { ...rest, layers, stripLooks, ...kept };
+  });
 }
 
 /** What one click on a row's pattern square does: 'show', 'hide' or null (nothing). */
@@ -1609,17 +1641,49 @@ function shownLook(grouping, ref) {
   return row.type === 'layer' && path.length ? inside(path[path.length - 1]) : null;
 }
 
+// The rows of a group in listed order, without a row that sits inside another
+// one, and the place of the first: { rows, parentId, beforeRef }.
+function groupPlace(grouping, refs) {
+  const asked = new Set(refs);
+  const rows = [];
+  let place = null;
+  const walk = (children, parentId) => children.forEach((node, index) => {
+    const ref = nodeRef(node);
+    if (!asked.has(ref)) { if (!isStrip(node)) walk(node.children, node.id); return; }
+    rows.push(ref);
+    if (place) return;
+    const next = children.slice(index + 1).find(other => !asked.has(nodeRef(other)));
+    place = { parentId, beforeRef: next ? nodeRef(next) : null };
+  });
+  walk(grouping.layers || [], null);
+  const placed = placedStripIds(grouping.layers || []);
+  for (const ref of asked) if (parseRef(ref)?.type === 'strip' && !placed.has(parseRef(ref).id)) rows.push(ref);
+  return { rows, ...(place || { parentId: null, beforeRef: null }) };
+}
+
+/** What a new group is called: "GPIO 15 + GPIO 18", or "GPIO 15 + 2 more". */
+export function groupNameOf(grouping, refs, stripName = id => id) {
+  const names = groupPlace(grouping, refs).rows.map(ref => {
+    const row = parseRef(ref);
+    return row.type === 'strip' ? stripName(row.id) : findLayer(grouping, row.id)?.name;
+  }).filter(Boolean);
+  return names.length > 2 ? `${names[0]} + ${names.length - 1} more` : names.join(' + ');
+}
+
 /**
- * Make rows one layer: a new layer around them that plays as one line with one
- * pattern, the first one they show. What each row had is kept inside, and
- * `ungroupLayer` brings it back. Returns { state, layerId }.
+ * Make rows one layer: a new layer around them, in the place of the first, that
+ * plays as one line with one pattern, the first one they show. What each row had
+ * is kept inside, and `ungroupLayer` brings it back. The layer carries
+ * `group: true`, which a list shows as one closed row. Returns { state, layerId }.
  */
-export function groupRows(state, groupingId, { parentId = null, name = '', refs = [], beforeRef = null } = {}) {
+export function groupRows(state, groupingId, { refs: asked = [], name = '', stripName } = {}) {
   const grouping = state.groupings.find(item => item.id === groupingId);
-  if (!grouping || !refs.length) return { state, layerId: null };
+  if (!grouping) return { state, layerId: null };
+  const { rows: refs, parentId, beforeRef } = groupPlace(grouping, asked);
+  if (!refs.length) return { state, layerId: null };
   const look = refs.map(ref => shownLook(grouping, ref)).find(Boolean) || null;
   const raised = refs.some(ref => rowAbove(grouping, ref));
-  const made = addLayer(state, groupingId, { parentId, name, refs, beforeRef });
+  const made = addLayer(state, groupingId, { parentId, name: name || groupNameOf(grouping, refs, stripName), refs, beforeRef });
   if (!made.layerId) return made;
   const next = withGrouping(made.state, groupingId, found => {
     const item = raised ? raiseOverWhole(found, layerRef(made.layerId)) : found;

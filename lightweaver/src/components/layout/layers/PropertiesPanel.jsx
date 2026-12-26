@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { findLayer, insertStripAfter, isKaleidoscope, kaleidoscopeSidesOf, playsOwnLook, setLayerLookOn, stripIdsIn } from '../../../lib/groupings.js';
+import { findLayer, insertStripAfter, isKaleidoscope, kaleidoscopeSidesOf, layerRef, patternStateOf, setPatternShown, stripIdsIn } from '../../../lib/groupings.js';
 import { FEELS } from '../../../lib/swatchFeel.js';
 import { isTwin } from '../../../lib/stripTwins.js';
 import { EmptyHint } from './EmptyHint.jsx';
@@ -146,7 +146,7 @@ export function PropertiesPanel({
     const members = ids.map(id => (strips || []).find(strip => strip.id === id)).filter(Boolean);
     const entry = swatchOf(layer.look);
     const source = layer.mirrorOf ? findLayer(grouping, layer.mirrorOf) : null;
-    const on = playsOwnLook(layer);
+    const on = patternStateOf(grouping, layerRef(layer.id)) === 'playing';
     body = (
       <>
         <div className="prop-group" data-testid="prop-group-layer">
@@ -165,8 +165,8 @@ export function PropertiesPanel({
           <Field label="Pattern" testId="prop-on">
             <span className="prop-text">{layer.look ? (on ? 'On' : 'Off') : 'None of its own'}</span>
             <button type="button" className="prop-btn" data-testid="prop-toggle-on" disabled={!layer.look} aria-pressed={on}
-                    title={on ? 'Turn the pattern off: this layer plays what the layer around it plays; its pattern is kept' : 'Turn the pattern on: this layer plays its own pattern again'}
-                    onClick={() => update(current => setLayerLookOn(current, grouping.id, layer.id, !on))}>{on ? 'Turn off' : 'Turn on'}</button>
+                    title={on ? 'Hide the pattern: what is inside or around this layer plays; its pattern is kept' : 'Show the pattern: this layer plays its own pattern again'}
+                    onClick={() => update(current => setPatternShown(current, grouping.id, layerRef(layer.id), !on))}>{on ? 'Turn off' : 'Turn on'}</button>
           </Field>
         </div>
       </>
