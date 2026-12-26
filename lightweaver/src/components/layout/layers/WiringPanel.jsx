@@ -18,6 +18,9 @@ import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOw
 import { liveStreamProblem, RECONNECTING_LINE, FOLLOWING_WINDOW_LINE, lightsStateOf } from '../../../lib/lightsStateLine.js';
 import { TakeBackButton } from './TakeBackButton.jsx';
 import { publishWireTest } from '../wire/wireToolsStore.js';
+import { jumperLines } from '../../../lib/wireJumper.js';
+import { DEFAULT_CONTROLLER_POWER } from '../../../lib/controllerProfiles.js';
+import { formatAmps, recommendPowerRange } from '../../../lib/powerRecommendation.js';
 
 // The Wiring mode of the Layers panel: the physical truth, one group per GPIO
 // pin, strips in the order they are wired. Everything here is a fact about the
@@ -256,7 +259,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   // "On the lights": the picked strips show white with a blue first and red last pixel on the
   // real strip too. Live frames only, never saved, never started by itself, and
   // the card's own look comes back when it stops (the placed look's stream).
-  const { compiledWiring, projectId } = useProject();
+  const { compiledWiring, projectId, standaloneController } = useProject();
   const card = useCardStatus({ enabled: true });
   const cardId = card.status?.cardId;
   // Frames here follow this project's wiring: hold them back while the card holds different pins or counts.
@@ -343,6 +346,18 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const guessed = toPlace.size - notOnArtwork.size;
   const showUnplacedNote = toPlace.size > 0 && hasArtworkPaths(layers) && !guide;
   const pinCount = groups.length;
+  // Said on hover, so the list stays as short as it is: the plain wire leading to
+  // a strip from the one before it, and what a pin draws at full white.
+  const wireBefore = useMemo(() => new Map(jumperLines(compiledWiring).map(line => [line.toStripId, line.length])), [compiledWiring]);
+  const wireLine = stripId => {
+    const mm = wireBefore.get(stripId) / Number(state.pxPerMm);
+    return Number.isFinite(mm) && mm >= 1 ? `. About ${Math.round(mm)} mm of plain wire from the strip before it` : '';
+  };
+  const perLed = Number(standaloneController?.power?.milliampsPerPixel) || DEFAULT_CONTROLLER_POWER.milliampsPerPixel;
+  const drawLine = pixels => {
+    const power = recommendPowerRange({ ledCount: pixels, milliampsPerPixel: perLed });
+    return power ? ` About ${formatAmps(power.fullWhiteAmps)} at full white.` : '';
+  };
   const totalLeds = (strips || []).reduce((sum, strip) => sum + (Number(strip.pixelCount) || 0), 0);
 
   // ── Place with the lights ────────────────────────────────────────────────
@@ -777,7 +792,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           <span className="lyr-wire-dens" data-testid={`wire-density-${strip.id}`} title="LEDs per meter">{densityOf(strip.id)}/m</span>
         )}
         {firstLed != null && (
-          <span className="lyr-wire-range" data-testid={`wire-range-${strip.id}`} title="Where this strip sits on the pin's wire">
+          <span className="lyr-wire-range" data-testid={`wire-range-${strip.id}`} title={`Where this strip sits on the pin's wire${wireLine(strip.id)}`}>
             {(Number(strip.pixelCount) || 0) > 1 ? `${firstLed}-${firstLed + (Number(strip.pixelCount) || 0) - 1}` : firstLed}
           </span>
         )}
@@ -849,7 +864,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
             </span>
           )}
           <PinTotal pin={pin} total={pixels} readOnly={locked || lockedPins.has(pin)}
-                    title={locked ? 'Wiring is locked' : lockedPins.has(pin) ? 'Total locked: unlock it in Advanced to type a new total' : 'LEDs on this pin. Type a new total and press Enter: it is shared out among these strips by length.'}
+                    title={`${locked ? 'Wiring is locked.' : lockedPins.has(pin) ? 'Total locked: unlock it in Advanced to type a new total.' : 'LEDs on this pin. Type a new total and press Enter: it is shared out among these strips by length.'}${drawLine(pixels)}`}
                     onCommit={count => {
                       const result = state.setPinLedCount?.(ids, count);
                       if (result && result.ok === false) showMessage(result.error || 'That total could not be set.');

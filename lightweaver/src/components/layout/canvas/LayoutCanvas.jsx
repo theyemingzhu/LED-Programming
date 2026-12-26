@@ -17,13 +17,11 @@ import {
 } from '../../../lib/previewVisuals.js';
 import { LightCone } from '../shared/InspectorPrimitives.jsx';
 import { WiringCordOverlay } from '../wire/WiringCordOverlay.jsx';
-import { WireBar } from '../wire/WireBar.jsx';
 import { CANVAS_TOOL_HINTS } from './CanvasTools.jsx';
 import { JoinLine, useJoinTool } from './joinTool.jsx';
 import { WireJumperLayer } from '../wire/WireJumperLayer.jsx';
 import { useWireToolGestures } from '../wire/useWireToolGestures.js';
 import { WIRING_TOOL_HINTS, useWirePrefs } from '../wire/wireToolsStore.js';
-import { outputNumbers } from '../layers/WiringPanel.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { setSymmetryFold } from '../../../lib/pieceSymmetry.js';
 import { suggestSymmetry, symmetryAxisLine, symmetryStripPlaces, worthOffering } from '../../../lib/symmetrySuggest.js';
@@ -721,7 +719,6 @@ export function LayoutCanvas({
         <div className="dotgrid"/>
         <div className="stage" ref={stageRef} data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
              onPointerEnter={() => setPointerOverCanvas(true)} onPointerLeave={() => setPointerOverCanvas(false)}>
-        {wiringToolsOn && <WireBar strips={hardware} pxPerMm={chrome?.pxPerMm} outputNumbers={outputNumbers(gpioColors)}/>}
         {layoutPreviewError && (
           <div role="status" data-testid="layout-preview-error" title={layoutPreviewError.message} style={{
             position: 'absolute', top: 70, left: 10, maxWidth: 'calc(100% - 20px)', zIndex: 12,

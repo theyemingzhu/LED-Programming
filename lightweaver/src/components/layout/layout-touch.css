@@ -101,9 +101,6 @@
   :is(.la, .dock-panel) .ptn-foot { gap: 0; padding-inline: var(--space-1); }
   :is(.la, .dock-panel) .ptn-foot .pnl-fill { display: none; }
   :is(.la, .dock-panel) .ptn-foot .ptn-tool { flex: 1 1 0; width: auto; min-width: 0; }
-  /* The eye on the wire bar keeps the bar thin; its reach is wider than it looks. */
-  .la .wb-eye { position: relative; min-width: 0; min-height: 0; }
-  .la .wb-eye::before { content: ''; position: absolute; inset: calc(var(--space-3) * -1); }
 }
 
 /* ---- a phone on its side: hardly any height, so everything gives some up ---- */
