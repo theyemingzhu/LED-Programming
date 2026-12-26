@@ -97,13 +97,13 @@ test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOTS ? 2 
 
 test('two cards: each has a tab, the edited one is marked, and Edit switches without writing to either', async ({ page, baseURL }) => {
   const { cards } = await studio(page, baseURL!);
-  await expect(tab(page, TREE_CARD)).toContainText('Card 1');
+  await expect(tab(page, TREE_CARD)).toContainText('Sky');
   await expect(tab(page, TREE_CARD)).toContainText('Tree');
   await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
-  await expect(tab(page, MANDALA_CARD)).toContainText('Card 2');
+  await expect(tab(page, MANDALA_CARD)).toContainText('Spirit');
   await expect(tab(page, MANDALA_CARD)).not.toHaveAttribute('data-edited', 'true');
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Card 1');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
   await expect(page.getByTestId('topbar-card-chip')).toHaveCount(0);
   await shot(page, '1-two-cards');
 
@@ -116,7 +116,7 @@ test('two cards: each has a tab, the edited one is marked, and Edit switches wit
   await press(page, MANDALA_CARD);
   await expect(menu(page)).toHaveCount(0);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Card 2');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
   await expect.poll(() => openId(page)).toBe(mandala.id);
   await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on');
   await expect(tab(page, TREE_CARD)).not.toHaveAttribute('data-edited', 'true');
@@ -150,7 +150,7 @@ test('putting the open layout on another card names both and waits for the secon
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   await openMenu(page, MANDALA_CARD);
   await page.getByTestId('card-menu-put').click();
-  await expect(page.getByTestId('card-menu-confirm')).toContainText('Card 2 will play Tree instead of Mandala. Mandala stays saved');
+  await expect(page.getByTestId('card-menu-confirm')).toContainText('Spirit will play Tree instead of Mandala. Mandala stays saved');
   await shot(page, '4-swap');
   expect(configWrites(cards.mandala)).toEqual([]);
   await page.getByRole('button', { name: 'Keep Mandala' }).click();
@@ -161,7 +161,7 @@ test('putting the open layout on another card names both and waits for the secon
   await expect.poll(() => configWrites(cards.mandala).length, { timeout: 40_000 }).toBeGreaterThan(0);
   // Other lights on the same card: the card asks for its light check, on its own page.
   await expect(page.getByRole('button', { name: 'The lights look correct' })).toBeVisible({ timeout: 40_000 });
-  await expect(page.getByRole('heading', { name: 'Card 2', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spirit', level: 1 })).toBeVisible();
   await shot(page, '9-light-check');
   expect(configWrites(cards.tree)).toEqual([]);
 });
@@ -173,7 +173,7 @@ test('a card is renamed from its menu, also one Studio is not linked to, and the
   await page.getByTestId('card-menu-name').fill('Hall');
   await page.getByTestId('card-menu-name').press('Enter');
   await expect(tab(page, MANDALA_CARD)).toContainText('Hall');
-  await expect(tab(page, TREE_CARD)).toContainText('Card 1');
+  await expect(tab(page, TREE_CARD)).toContainText('Sky');
 });
 
 test('a card with no power is gray, says what to do, and its layout can still be edited', async ({ page, baseURL }) => {
@@ -203,7 +203,7 @@ test('linked cards share one frame, and more cards than fit wait behind one butt
   }
   await page.getByTestId('card-tabs-more').click();
   await page.getByRole('dialog', { name: 'More cards' }).getByRole('button').last().click();
-  await expect(menu(page)).toContainText('Card 18');
+  await expect(menu(page)).toContainText('Compass');
 });
 
 test('the + offers a new card and a new layout, and the connected card is left alone', async ({ page, baseURL }) => {

@@ -60,7 +60,7 @@ test('the chip opens and closes the summary on Layout, and Escape and an outside
   await expect(summary(page)).toBeVisible();
   await expect(chip(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(summary(page)).toHaveAttribute('role', 'dialog');
-  await expect(page.getByTestId('card-summary-name')).toHaveText('Card 1');
+  await expect(page.getByTestId('card-summary-name')).toHaveText('Sky');
   await expect(page.getByTestId('card-summary-id')).toHaveText(CARD_ID);
   await expect(page.getByTestId('card-summary-firmware')).toContainText(`Firmware ${release.firmwareVersion}, build ${release.buildNumber}`);
   await expect(page.getByTestId('card-summary-firmware-verdict')).toHaveText('Up to date');

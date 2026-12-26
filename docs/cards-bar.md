@@ -5,9 +5,9 @@ cards are on.
 
 **A card and a layout are two things.** A card is the hardware on the wall. A
 layout is what is drawn in Studio and saved in the account. One layout can move
-to another card, so a card keeps its own name ("Card 1") whatever it plays. The
-number is given once per browser, oldest card first (`lib/cardNumbers.js`), and
-a name the owner gives replaces it.
+to another card, so a card keeps its own name whatever it plays: one simple word
+from its number ("Sky", docs/card-words.md), or the name the owner gives. The
+tabs stand in the order this browser met the cards (`lib/cardNumbers.js`).
 
 **Each card has one tab** (`components/card/CardTabs.jsx`, worked out in
 `lib/cardTabs.js`):
@@ -37,7 +37,7 @@ the small arrow on the other tabs, or with a right-click:
 - Rename, update, check the lights, blink, flash and Wi-Fi.
 
 **The save button names its card** when there is more than one ("Save to
-Card 2"). If that card plays another layout, it asks first in the same menu.
+Sky"). If that card plays another layout, it asks first in the same menu.
 
 **One link at a time.** Studio still holds one card connection, one write
 authority and one live stream. The other tabs are read about every 30 seconds

@@ -1600,7 +1600,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     && !pendingInstallationVerification && !onVerifyFirmware && !hasResumableCommissioning(commissioningFlow)
     && !installIntentOpen && !cardRoute.has('task') && !cardRoute.has('intent') && !wiringTestActive && !cardBlackedOut
     && ['disconnected', 'connecting', 'verifying', 'reconnecting', 'confirming'].includes(cardLifecycle?.state);
-  // The title is the card's name (its own, else a label, else "Card 1b44"),
+  // The title is the card's name (its own, else a label, else its word, "Steel"),
   // never the project's: every project is "Untitled Project" until renamed.
   // An address or an id is never a name.
   const cardName = homeName.title || [cardLink?.card?.name].find(name => name && !/^(\d{1,3}\.){3}\d{1,3}$|^lw-|\.local$/i.test(name))

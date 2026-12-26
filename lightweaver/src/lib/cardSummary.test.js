@@ -19,7 +19,7 @@ describe('deriveCardSummary', () => {
   it('names the card, its firmware and its project in that order', () => {
     const summary = deriveCardSummary({ ...base, firmwareStatus: current, link: matches });
     assert.deepEqual(summary.rows.map(row => row.id), ['card', 'firmware', 'project']);
-    assert.equal(summary.rows[0].title, 'Card 4f7c');
+    assert.equal(summary.rows[0].title, 'Sky');
     assert.equal(summary.rows[0].detail, ID);
     assert.equal(summary.firmware.text, 'Firmware 1.2.19, build 3205');
     assert.equal(summary.firmware.verdict, 'Up to date');
