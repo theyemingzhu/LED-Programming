@@ -277,7 +277,7 @@ test('a card on the USB cable is listed beside the one on Wi-Fi, and joins the W
   await plugged.getByRole('button', { name: 'Join this Wi-Fi' }).click();
   await expect(page.getByTestId('found-card').filter({ hasText: 'Found Mandala' })).toBeVisible({ timeout: 40_000 });
   await expect(plugged).toHaveCount(0);
-  await expect(page.getByTestId('found-card').filter({ hasText: 'Found Mandala' })).toContainText('On Wi-Fi');
+  await expect(page.getByTestId('found-card').filter({ hasText: 'Found Mandala' })).toContainText(/[A-Z][a-z]+ · On Wi-Fi/);
   await shot(page, 'usb-joined');
   const sent = await page.evaluate(() => (window as any).__cable.sent);
   expect(new Set(sent.map((request: any) => request.command))).toEqual(new Set(['hello', 'scan', 'provision', 'status']));
@@ -294,7 +294,7 @@ test('a cable the browser has not been shown yet takes one press and the browser
   await expect(page.getByTestId('usb-card')).toHaveCount(0);
   // The cable was not looked at, and the screen says so.
   await expect(page.getByTestId('find-card-where')).toHaveText('1 card on Wi-Fi. USB cable not checked yet.', { timeout: 20_000 });
-  await expect(page.getByTestId('found-card')).toContainText('On Wi-Fi');
+  await expect(page.getByTestId('found-card')).toContainText(/[A-Z][a-z]+ · On Wi-Fi/);
   await shot(page, 'usb-not-checked');
   await page.getByRole('button', { name: 'It is on a USB cable' }).click();
   const plugged = page.getByTestId('usb-card');

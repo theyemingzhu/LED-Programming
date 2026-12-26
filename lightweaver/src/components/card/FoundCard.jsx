@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ProjectPreview } from '../projects/ProjectPreview.jsx';
+import { cardDisplayName } from '../../lib/cardDisplayName.js';
 import { projectSummary } from '../../lib/projectSummary.js';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { PiecePicker } from './PiecePicker.jsx';
@@ -15,7 +16,7 @@ function openDesign(project) {
 
 /**
  * One card that answered, or a wiped one that was recognised, with what can be
- * done about it. It names pieces, never ids.
+ * done about it. It names pieces and the card’s word, never ids.
  */
 export function FoundCard({ card, find, onUpdate }) {
   const [step, setStep] = useState('choices');
@@ -92,7 +93,7 @@ export function FoundCard({ card, find, onUpdate }) {
     <section className="found-card" data-testid="found-card" aria-label={title}>
       <ProjectPreview summary={piece?.summary} />
       <div className="found-card-body">
-        <h3>{title} <span className="found-card-where">On Wi-Fi</span></h3>
+        <h3>{title} <span className="found-card-where">{cardDisplayName(card.id, undefined, { cardName: card.cardName })} · On Wi-Fi</span></h3>
         {mine?.message && !busy && <p className="card-connection-failure" role="alert">{mine.message}</p>}
         {body}
       </div>
