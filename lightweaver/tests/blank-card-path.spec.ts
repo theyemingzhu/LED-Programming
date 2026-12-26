@@ -8,6 +8,7 @@ import { LibraryFixture, portable } from './harness/libraryFixture';
 import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
+import { normalizeOwnerSet } from '../src/lib/ownerSetShape.js';
 import { testBaseURL } from './testPort.mjs';
 
 test.describe.configure({ timeout: 180000 });
@@ -237,6 +238,9 @@ test('a card taking over keeps the piece, its place and its order; a second one 
   const { library, cards, tree } = await open(page, request);
   const place = library.seedPlace('Gallery');
   const old = library.seedArtwork({ name: 'Tree by the door', placeId: place.id, projectId: tree.id, cardId: 'lw-0123456789a9', position: 2 });
+  // What it played on its old card, before someone turned it off.
+  const resume = { look: 'aurora', brightness: 0.25, on: false, mode: 'look', updatedAt: '2026-12-20T10:00:00.000Z' };
+  library.ownerSets.set(old.id, { set: { ...normalizeOwnerSet(null), resume }, version: 1, updatedAt: null });
   await start(page);
   await page.getByTestId('piece-picker').getByRole('button', { name: /^Tree/ }).first().click();
   const question = page.getByTestId('piece-takeover');
@@ -250,6 +254,12 @@ test('a card taking over keeps the piece, its place and its order; a second one 
   await page.getByTestId('usb-wifi-password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
   await expect(page.getByTestId('piece-lit')).toBeVisible({ timeout: 90000 });
+  // It carries on there, never brighter; the lights stay on to be checked.
+  await expect(page.getByTestId('piece-resumed')).toHaveText('Tree by the door picked up where it left off: Aurora, 25%. It was off before, and stays on so you can check the lights.');
+  expect(cards[0].requests.filter(item => item.path === '/api/control' && (item.body as any)?.brightness !== undefined).map(item => (item.body as any).brightness)).toEqual([0.25]);
+  await page.getByTestId('piece-lit').getByRole('button', { name: 'Start fresh instead' }).click();
+  await expect(page.getByTestId('piece-resumed')).toHaveText('Tree by the door starts fresh');
+  await expect.poll(() => 'resume' in library.ownerSets.get(old.id)!.set).toBe(false);
   expect([...library.artworks.values()]).toHaveLength(1);
   expect(library.artworks.get(old.id)).toMatchObject({ cardId: BOARDS[0].cardId, placeId: place.id, position: 2 });
   expect(library.projects.size).toBe(2);

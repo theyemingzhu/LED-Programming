@@ -146,10 +146,12 @@ export function PieceLit({ piece, title: Title, onNext, onOff, onTogether }) {
       <header className="install-intro">
         <Title>{`${setup.name} is playing. Do the lights look right?`}</Title>
         <p>{pageWifiName() ? 'The next card starts at the pictures, with the Wi-Fi already filled in.' : 'The next card starts at the pictures.'} "Something is off" opens the light check.</p>
+        {setup.resumed && <p className="piece-note" role="status" data-testid="piece-resumed">{setup.resumed.sentence}</p>}
       </header>
       <div className="piece-setup-actions">
         <button type="button" className="btn-lg" onClick={onNext}>Yes, next card</button>
         <button type="button" className="btn" onClick={onOff}>Something is off</button>
+        {setup.resumed?.startFresh && <button type="button" className="btn btn-ghost" onClick={() => void piece.startFresh()}>Start fresh instead</button>}
       </div>
       {together.length > 1 && (
         <section className="card piece-question" data-testid="piece-together">

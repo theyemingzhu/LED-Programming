@@ -47,6 +47,11 @@ One question before the install: "Is this card taking over for Tree, or is it a 
 | Lights on | The card reports it is ready and is sending light. It cannot know that a strip is broken |
 | Added to your pieces | The library answered that the piece is saved |
 
+After the last line, a piece that had a card before carries on: Studio sends its last look
+and brightness, says so in one line, and offers "Start fresh instead" (`docs/owner-looks.md`,
+"Carrying on where it left off"). If the card does not take it, the piece plays its start
+look and nothing is said.
+
 Before loading, the card at the new address must show the same card id and card software
 as the one on the cable. Only then does Studio tell it that the new network works
 (`/api/wifi/handoff-ack`) and connect to it with that start-up id.

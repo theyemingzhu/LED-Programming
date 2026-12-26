@@ -680,6 +680,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           connected: connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null,
           onRemember: signedIn ? library.reportArtwork : null,
           readProject: signedIn ? library.readArtworkProject : null,
+          memory: signedIn ? links.memoryOf(place.id) : null,
         };
         // One of the two at a time, so a place is never talked to twice.
         if (wallId && linked.length) {

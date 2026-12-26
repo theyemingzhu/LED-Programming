@@ -14,6 +14,7 @@ import {
 import { PieceSetupStop, reachJoinedCard, runPieceSetup, waitForLight } from '../lib/pieceSetupRun.js';
 import { canManageStudio } from '../lib/studioAccess.js';
 import { connectHelloCardOverWifi } from '../lib/usbCardHelloFollowUp.js';
+import { resumePiece } from './pieceResume.js';
 import { useArtworkSend } from './useArtworkSend.js';
 import { useOptionalCloudLibrary } from './CloudLibraryContext.jsx';
 import { useProject } from './ProjectContext.jsx';
@@ -55,7 +56,7 @@ export function usePieceSetup() {
   useEffect(() => {
     if (!setup.recordFor || setup.recordFor !== currentArtworkId || !setup.card) return;
     patchPieceSetup({ recordFor: '' });
-    recordArtworkVersion({ cardId: setup.card.cardId });
+    recordArtworkVersion({ cardId: setup.card.cardId, resume: false });
   }, [currentArtworkId, recordArtworkVersion, setup.card, setup.recordFor]);
 
   const isOpen = useCallback(id => latest.current.library?.activeRemoteProject?.id === id, []);
@@ -172,7 +173,21 @@ export function usePieceSetup() {
       lib.selectArtwork(made.value.id);
       return { artworkId: made.value.id, placeId, name, network: now.network, cardId };
     },
+    // A piece that had a card before plays what it played there. The person is
+    // about to check the lights, so they stay on.
+    resume: made => resumePiece({
+      library: latest.current.library, keepOn: true,
+      artwork: { id: made.artworkId, name: made.name, cardId: made.cardId, cardAddress: getPieceSetup().card.host },
+      current: () => getPieceSetup().artworkId === made.artworkId,
+    }),
   }), [isOpen, target]);
+
+  const startFresh = useCallback(async () => {
+    const { resumed } = getPieceSetup();
+    if (!resumed?.startFresh) return;
+    patchPieceSetup({ resumed: { sentence: resumed.fresh } });
+    await resumed.startFresh();
+  }, []);
 
   // Pieces play together by default. Only a place that already keeps its own
   // list needs the new pieces added to it.
@@ -188,7 +203,7 @@ export function usePieceSetup() {
 
   const projects = maker ? library.activeProjects || [] : [];
   return {
-    setup, projects, eligible: maker && projects.length > 0, tie, choose, prepare, cardProblem, wiringReady, run, linkTogether,
+    setup, projects, eligible: maker && projects.length > 0, tie, choose, prepare, cardProblem, wiringReady, run, linkTogether, startFresh,
     canTakeOver: maker && canManageStudio(session),
     openId: library?.activeRemoteProject?.id || '',
     wiringOk: wiringIsComplete(project),

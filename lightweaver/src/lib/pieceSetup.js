@@ -65,7 +65,7 @@ export function pieceStepLabel(step, { name = '', network = '' } = {}) {
 //   'lit'     the card plays the piece
 const EMPTY = Object.freeze({
   phase: '', project: null, name: '', takeover: null, card: null, network: '',
-  done: Object.freeze([]), step: '', problem: null, handReason: '', artworkId: '', placeId: '', recordFor: '',
+  done: Object.freeze([]), step: '', problem: null, handReason: '', artworkId: '', placeId: '', recordFor: '', resumed: null,
 });
 
 let state = { ...EMPTY, pieces: [] };

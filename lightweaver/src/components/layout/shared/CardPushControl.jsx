@@ -554,7 +554,7 @@ export function CardPushControl({
         failedAttemptRef.current = null;
         setInstallAlreadyCurrent(true);
         setPushStatus(`This exact project is already on the card · ${attempt.zoneCount} zone${attempt.zoneCount === 1 ? '' : 's'} at ${cleanHost}. Nothing was sent.`);
-        recordArtworkVersion({ cardId: attempt.prepared.cardId });
+        recordArtworkVersion({ cardId: attempt.prepared.cardId, resume: false });
         onInstalled?.();
         // The card may hold the install but no offline copy yet (flashed earlier).
         void writeOfflineBackup(attempt);

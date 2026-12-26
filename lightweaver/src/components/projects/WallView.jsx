@@ -13,6 +13,7 @@ import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
 import { PieceChooser, PlayToggle, choosesByTile } from './WallControls.jsx';
 import WallLooks from './WallLooks.jsx';
+import { usePlaceResume } from './usePlaceResume.js';
 import { usePlaceSession } from './usePlaceSession.js';
 import { usePlaceSet } from './usePlaceSet.js';
 import { useWallPicture } from './useWallPicture.js';
@@ -30,7 +31,7 @@ const lightsLine = count => (count === null ? '' : `${count} ${count === 1 ? 'li
 // lightsOf(artwork): how many lights the library says a piece has, when its lights could not be drawn.
 // onMove(id, position): saves where a piece hangs, answers { ok }. Null for someone who may not.
 // onOrder(ids): saves the order in the place's list of linked pieces, when it has one, so the two agree.
-export default function WallView({ place, artworks: held, readProject, lightsOf = () => null, onMove = null, onOrder = null, onClose, ...session }) {
+export default function WallView({ place, artworks: held, readProject, lightsOf = () => null, onMove = null, onOrder = null, onClose, memory = null, ...session }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const boardRef = useRef(null);
@@ -43,8 +44,9 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, choices, finding, sending, searching, sentence,
-    find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef,
-  } = usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, ...session });
+    find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack,
+  } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, ...session }),
+    { memory, artworks, linkedIds: artworks.map(artwork => artwork.id), target: set.target, options: session });
   const { wall, draw, countOf } = useWallPicture({ artworks, pieces, readProject, play: set.play });
   useEffect(() => { if (sentence) setNote(''); }, [sentence]);
 
@@ -161,6 +163,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
               );
             })}
           </ul>
+          {putBack && <button type="button" className="btn primary" data-testid="wall-put-back" disabled={sending || searching} onClick={() => void putBack()}>Put the wall back as it was</button>}
           {canSearch && <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>}
           {artworks.length >= 2 && <h3>How they play together</h3>}
           {all ? (

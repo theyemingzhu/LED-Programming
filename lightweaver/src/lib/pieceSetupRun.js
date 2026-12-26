@@ -72,7 +72,7 @@ export async function waitForLight(card, { readStatus, wait = sleep, now = Date.
 let running = false;
 export function pieceRunActive() { return running; }
 
-// deps: reach(card), connect(card, bootId), save(), register(), after()
+// deps: reach(card), connect(card, bootId), save(), register(), resume(piece)
 // Picks up at the first line that is not done, so "Try again" never repeats
 // what the card already holds.
 export async function runPieceSetup(deps) {
@@ -98,6 +98,9 @@ export async function runPieceSetup(deps) {
       patchPieceSetup({ artworkId: made.artworkId, placeId: made.placeId, recordFor: made.artworkId,
         pieces: [...getPieceSetup().pieces.filter(piece => piece.artworkId !== made.artworkId), made] });
       finishPieceStep('piece');
+      // What the piece was playing on its last card. The piece plays either way.
+      const resumed = await Promise.resolve(deps.resume?.(made)).catch(() => null);
+      patchPieceSetup({ resumed: resumed || null });
     }
     patchPieceSetup({ phase: 'lit' });
     return true;

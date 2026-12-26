@@ -48,6 +48,28 @@ real cards: the list to walk is `docs/place-set-rehearsal.md`.
 - The button is not there for someone who may not save, or when the list could not be read.
 - Your pieces says "3 pieces play together" under the name of the place.
 
+## Carrying on where it left off
+
+The same row in `place_links` can also hold what the linked pieces were last told to play:
+`playing: { all: { look, brightness } | null, own: { [artwork id]: { look, brightness } } }`.
+Looks are kept by name, because each card has its own ids. `own` holds only pieces that
+play something else than the group.
+
+- It is saved about a second after a press, by whoever may save the list. `PUT
+  /places/:id/link` takes either `{ linked }` or `{ playing }`, never both, so remembering
+  what plays can never change which pieces are linked. Each piece also keeps its own record
+  (`docs/owner-looks.md`).
+- The row holds 2048 characters. Twelve pieces that each play their own look fit with look
+  names up to 51 letters. Beyond that, pieces that are not linked go first, then the last
+  of `own`.
+- When a piece that was found plays something else, All together and the wall view show
+  **Put the wall back as it was**. One press sends every linked piece its look and
+  brightness and then the shared time. Opening the screen sends nothing.
+- The button goes away after any press. On, off and a playlist are not part of the group's
+  record; starting a playlist on all of them clears it.
+
+Code: `lib/placePlaying.js`, `components/projects/usePlaceResume.js`.
+
 ## Who a press is for
 
 One choice, in All together and in the wall view. It is there whenever a place has two or

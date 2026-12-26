@@ -402,7 +402,7 @@
       "id": "led:part:looks",
       "name": "Looks",
       "kind": "page",
-      "for": "Choose what plays, how bright it is, and turn it off or on.",
+      "for": "Choose what plays, how bright it is, and turn it off or on. When the piece gets a new card it carries on where it left off, and Start fresh instead undoes that.",
       "people": [
         "led:person:owner"
       ],
@@ -495,7 +495,7 @@
       "id": "led:part:together",
       "name": "All together",
       "kind": "feature",
-      "for": "Plays the pieces in one home from one screen. Press All for one look and one brightness on every piece, or press a number to change that piece alone. With four pieces or more, the numbers are tiles in the order the pieces hang. Pieces that were set up together play together from the start. Linked pieces is where you choose which ones play together and in what order they hang.",
+      "for": "Plays the pieces in one home from one screen. Press All for one look and one brightness on every piece, or press a number to change that piece alone. With four pieces or more, the numbers are tiles in the order the pieces hang. Pieces that were set up together play together from the start. Linked pieces is where you choose which ones play together and in what order they hang. If the pieces were swapped or started again, Put the wall back as it was gives each one its last look and brightness.",
       "people": [
         "led:person:owner"
       ],
