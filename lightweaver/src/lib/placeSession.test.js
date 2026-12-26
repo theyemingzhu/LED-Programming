@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   boundControlRequest, candidateHosts, controlBody, findPiece, findPlace, findingSentence, lookChoiceLabel,
-  lookChoices, lookIdFor, nothingFoundSentence, placeArtworks, recallScene, sceneActions, sceneFromPieces, sceneSentence,
+  lookChoices, lookIdFor, nothingFoundSentence, pieceFromReads, placeArtworks, recallScene, sceneActions, sceneFromPieces, sceneSentence,
   sendSentence, sendToAll, sendToOne,
 } from './placeSession.js';
 
@@ -242,6 +242,35 @@ test('brightness is clamped to the ceiling the card reports and to zero', async 
   assert.equal(lotus.state.writes[1].body.brightness, 0);
   await sendToAll(pieces, { kind: 'brightness', value: 'bright' }, { fetchImpl });
   assert.equal(lotus.state.writes.length, 2);
+});
+
+test('where a piece hangs is read, sent only to a card that can, and dropped when the piece is told something alone', async () => {
+  const place = { x: 0.5, y: 0, s: 0.5, w: 1, h: 0.5 };
+  const art = { id: 'a', name: 'A', cardId: 'c' };
+  const status = { capabilities: { exactWrites: { version: 1 }, wallPicture: 1 }, bootId: 'b', shapeMap: 'ready', wall: { ...place } };
+  const patterns = { patterns: [{ id: 'one', label: 'One', zones: [{ patternId: 'ocean' }, { patternId: 'ember', mirrorOf: 'z' }] },
+    { id: 'parts', zones: [{ patternId: 'ocean' }, { patternId: 'ember' }] }, { id: 'film', mode: 'sequence' }, { id: 'journey', nativeRecipe: { kind: 'color-journey' } }] };
+  const piece = pieceFromReads(art, 'a.local', status, patterns, null);
+  assert.deepEqual([piece.wallPicture, piece.placesReady, piece.wall], [true, true, place]);
+  assert.deepEqual(piece.looks.filter(look => look.staysOwn).map(look => look.id), ['parts', 'film', 'journey']);
+  const old = pieceFromReads(art, 'a.local', {}, null, null);
+  assert.deepEqual([old.wallPicture, old.placesReady, old.wall], [false, false, null]);
+  assert.equal(pieceFromReads(art, 'a.local', { wall: { x: 'left' } }, null, null).wall, null);
+
+  assert.deepEqual(controlBody(piece, { kind: 'wall', wall: { ...place, extra: 1 } }), { wall: place });
+  assert.deepEqual(controlBody(piece, { kind: 'wall', wall: null }), { wall: null });
+  assert.equal(controlBody(piece, { kind: 'wall', wall: { x: 1 } }), null);
+  assert.equal(controlBody(old, { kind: 'wall', wall: null }), null);
+
+  const sent = [];
+  const fetchImpl = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({}) }; };
+  const look = { kind: 'look-id', lookId: 'one' };
+  await sendToOne(piece, look, { fetchImpl });
+  await sendToOne(piece, { kind: 'brightness', value: 0.3 }, { fetchImpl });
+  await sendToOne(piece, look, { fetchImpl, keepWall: true });
+  await sendToOne({ ...piece, wall: null }, look, { fetchImpl });
+  const told = { patternId: 'one', syncZones: true };
+  assert.deepEqual(sent, [{ wall: null }, told, { brightness: 0.3 }, told, told]);
 });
 
 test('only a look, brightness or play and pause can be sent', () => {

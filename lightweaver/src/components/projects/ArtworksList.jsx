@@ -1,6 +1,8 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
+import { DailyCheck } from '../pieces/DailyCheck.jsx';
+import { cardSoftwareToSend, customerCheckLine, dailyCheckRowLine, softwareQuestion } from '../../lib/dailyCheckWords.js';
 import { DarkReports, useDarkReports } from './DarkReports.jsx';
 import { HandoffCard } from './HandoffCard.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
@@ -160,7 +162,7 @@ function PlugField({ name, value, onChange }) {
   );
 }
 
-function ArtworkEditor({ onPrinted, search, canPlate, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
+function ArtworkEditor({ library, release, onPrinted, search, canPlate, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
   const [name, setName] = useState(artwork.name);
   const [placeId, setPlaceId] = useState(artwork.placeId);
   const [index, setIndex] = useState(Math.max(0, siblings.findIndex(item => item.id === artwork.id)));
@@ -194,6 +196,7 @@ function ArtworkEditor({ onPrinted, search, canPlate, artwork, siblings, places,
       {canPlate && <p className="artworks-hint">{PLATE_HELP}</p>}
       <PlugField name={artwork.name} value={plug} onChange={setPlug} />
       <PrivateLinkRow artwork={artwork} cards={cards} placeName={places.find(place => place.id === artwork.placeId)?.name || ''} onPrinted={onPrinted} />
+      <DailyCheck library={library} artwork={artwork} release={release} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || cardBad}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
@@ -448,6 +451,11 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
     }
   };
 
+  const sendSoftware = (artwork, build) => {
+    if (!window.confirm(softwareQuestion(artwork.name, build))) return;
+    void act(`software-${artwork.id}`, () => library.sendCardSoftware(artwork.id, build), { closeForm: false });
+  };
+
   // Make a place, then its pieces in order. If a piece is refused, keep what was
   // made, say which piece, and read the list again.
   const makePlace = async (name, pieces, projectId) => {
@@ -638,6 +646,10 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
             const summary = readProjectSummary(projects.find(project => project.id === artwork.projectId)?.summary);
             const groups = canAdd && onOpenPiece && checks
               ? pieceCheckGroups({ artwork, summary, checks, release: firmwareRelease, now }) : null;
+            const nightly = canAdd
+              ? dailyCheckRowLine(artwork.dailyCheck, { published: artwork.publishedRevision, now, preparing: library.preparingArtwork === artwork.id })
+              : customerCheckLine(artwork.dailyCheck);
+            const software = isOwner ? cardSoftwareToSend(artwork.dailyCheck, firmwareRelease) : 0;
             return (
               <div className={`artworks-row${canAdd ? ' is-card' : ''}${editingThis ? ' is-editing' : ''}${current ? ' is-current' : ''}`} key={artwork.id} data-testid="artwork-row">
                 <button type="button" className="artworks-pick" aria-current={current ? 'true' : undefined}
@@ -645,6 +657,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
                   {canAdd && <PiecePicture summary={summary} />}
                   <strong>{artwork.name}</strong>
                   <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
+                  {nightly && <span data-testid="artwork-daily">{nightly}</span>}
                   {dark.reports?.some(report => report.artworkId === artwork.id) && <span className="artworks-told" data-testid="artwork-told">Told you it’s dark</span>}
                   {artwork.registryCode && <span data-testid="artwork-plate">{artwork.registryCode}</span>}
                   {current && <em className="artworks-current">Current</em>}
@@ -654,12 +667,16 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
                   <button type="button" className="btn ghost-sm" data-testid="artwork-send"
                     disabled={busy === `send-${artwork.id}`} onClick={() => void sendVersion(artwork, send.version)}>{send.label}</button>
                 )}
+                {software > 0 && (
+                  <button type="button" className="btn ghost-sm" data-testid="artwork-send-software"
+                    disabled={busy === `software-${artwork.id}`} onClick={() => sendSoftware(artwork, software)}>Send card software {software}</button>
+                )}
                 {canManage && editing && !editingThis && (
                   <button type="button" className="btn ghost-sm" aria-label={`Edit ${artwork.name}`}
                     title={cardLabel(artwork.cardId, cards)} onClick={() => setForm({ kind: 'artwork', id: artwork.id })}>Edit</button>
                 )}
                 {canManage && editingThis && (
-                  <ArtworkEditor canPlate={isOwner} onPrinted={() => void record(artwork.id, 'card', true, printedDetail(artwork))} search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
+                  <ArtworkEditor library={library} release={firmwareRelease} canPlate={isOwner} onPrinted={() => void record(artwork.id, 'card', true, printedDetail(artwork))} search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
                     busy={busy === `edit-${artwork.id}`} onClose={() => setForm(null)}
                     onSave={edit => saveArtwork(artwork, inPlace, edit)} onRemove={() => removeArtwork(artwork)} />
                 )}

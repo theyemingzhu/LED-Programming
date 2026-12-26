@@ -19,7 +19,7 @@ import { usePlaceSet } from './usePlaceSet.js';
 import { useWallPicture } from './useWallPicture.js';
 
 const WAYS = [
-  { id: 'one', name: 'One picture', line: 'A look passes from left to right. A seamless picture needs the next card update.' },
+  { id: 'one', name: 'One picture', line: 'One look across all the pieces. Pieces with older card software pass it from left to right.' },
   { id: 'same', name: 'Same look on each', line: 'Each piece plays its own copy, in step.' },
 ];
 
@@ -45,7 +45,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const {
     pieces, reachable, nobody, choices, finding, sending, searching, sentence,
     find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack,
-  } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, ...session }),
+  } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, readProject, ...session }),
     { memory, artworks, linkedIds: artworks.map(artwork => artwork.id), target: set.target, options: session });
   const { wall, draw, countOf } = useWallPicture({ artworks, pieces, readProject, play: set.play });
   useEffect(() => { if (sentence) setNote(''); }, [sentence]);

@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { pairDiscoveredCard } from '../lib/cardPairing.js';
 import { pieceVersionLine } from '../lib/customerHome.js';
+import { customerCheckLine } from '../lib/dailyCheckWords.js';
 import { pieceAnsweredLately } from '../lib/pieceReach.js';
 import { yourPiecesHash } from '../lib/pieceLinks.js';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
@@ -55,6 +56,7 @@ export function CustomerPieceHome({ onOpenCardControl = null }) {
             </div>
             <div className="lw-status-body">
               <p data-testid="customer-piece-version">{artwork ? pieceVersionLine(artwork) : (open?.revision != null ? `Version ${open.revision}` : '')}</p>
+              {customerCheckLine(artwork?.dailyCheck) && <p data-testid="customer-piece-daily">{customerCheckLine(artwork.dailyCheck)}</p>}
               {connected ? (
                 <button type="button" className="btn" data-testid="customer-play-controls" disabled={!onOpenCardControl} onClick={() => onOpenCardControl?.()}>
                   Looks and brightness

@@ -12,7 +12,7 @@
 // directProbingBlocked, components/pieces/PieceRemote.jsx).
 // A card's headline and line together stay under MAX_CARD_WORDS words.
 
-import { setupNetworkSsidForCardId } from './cardIdentity.js';
+import { otherSetupNetworkForCardId, setupNetworkSsidForCardId } from './cardIdentity.js';
 import { helpWords } from './darkPiece.js';
 
 export const MAX_CARD_WORDS = 16;
@@ -200,7 +200,9 @@ export const GUIDE_WIFI_STEPS = [
 // so the card says exactly what to look for in the list.
 export function wifiSteps(cardId = '') {
   const network = setupNetworkSsidForCardId(cardId);
-  return network ? GUIDE_WIFI_STEPS.map(step => (step.id === 'join' ? { ...step, headline: `Join ${network}.`, network } : step)) : GUIDE_WIFI_STEPS;
+  const other = otherSetupNetworkForCardId(cardId);
+  return network ? GUIDE_WIFI_STEPS.map(step => (step.id === 'join'
+    ? { ...step, headline: `Join ${network}.`, network, ...(other ? { line: `Or ${other}, after a card update. No password.` } : {}) } : step)) : GUIDE_WIFI_STEPS;
 }
 
 // The pieces with a card, in the order the list shows them, are the ones that can be played with.

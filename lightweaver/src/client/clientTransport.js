@@ -1,4 +1,5 @@
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning } from './clientPattern.js';
+import { noteSetupNetwork } from '../lib/cardIdentity.js';
 import { connectCardTransport } from '../lib/cardTransport.js';
 import { acquireCardBridgeFromGesture, adoptDiscoveredCardBridgeIdentity, getCardBridgeState, sendCardBridgeRequest, cardBridgeFeatureGap } from '../lib/cardBridge.js';
 import { normalizeCardCustomerControls } from '../lib/cardCustomerControls.js';
@@ -52,7 +53,9 @@ export async function connectClient(host, { bridge = false, expectedCardId = '',
     directAuthority = authority;
     request = (path, options) => authority.request(path, { signal: AbortSignal.timeout(5000), ...options });
   }
-  const status = validateClientStatus(await request('/api/status'), { cardId: expectedCardId });
+  const answer = await request('/api/status');
+  const status = validateClientStatus(answer, { cardId: expectedCardId });
+  noteSetupNetwork(status.cardId, answer?.setupNetwork);
   const identity = { cardId: status.cardId, bootId: status.bootId };
   const session = { host, identity, request, mode: bridge ? 'Card page' : 'Local network', status };
   // Sound levels from the phone's microphone (only offered for a card that says it takes them from this page).

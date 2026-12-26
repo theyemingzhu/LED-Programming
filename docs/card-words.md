@@ -26,3 +26,20 @@ the same name show their words beside it in the card list.
 **Where the number still shows.** Installing, erasing and batch production ask a
 person to check the exact card, so those screens keep the full number. Elsewhere
 it is on hover.
+
+**The card's own Wi-Fi** is called "Lightweaver-" and the word ("Lightweaver-Sky").
+The card software holds the same list, written by
+`lightweaver/scripts/generate-card-words-table.mjs` and compared for every
+possible number by `firmware/lightweaver-controller/tests/card-words.mjs`. The
+card reports the name as `setupNetwork` in its status, its firmware info and its
+USB hello, and Studio remembers it (`noteSetupNetwork` in `lib/cardIdentity.js`).
+
+- The Wi-Fi name does not follow a rename. Printed cards and phones that joined
+  once must keep finding it.
+- Two cards with one word (see above) broadcast one Wi-Fi name. Once joined,
+  Studio still checks the card's number.
+- Older card software uses four characters of the number ("Lightweaver-4F7C") and
+  reports nothing. Until a card has said its name, Studio and the printed card
+  show both names, so a print stays true after a card update.
+- The address `lightweaver-4f7c.local` and the label search tools show keep the
+  number, because no two cards share it.

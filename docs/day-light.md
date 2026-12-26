@@ -41,7 +41,7 @@ piece hands over the time and the clock changes of the next three years. Nothing
 sent when the card is already right within 20 seconds.
 
 - A restart, a crash or a card update keeps the time.
-- A power cut loses it. The piece then plays its saved look at its usual brightness,
+- A power cut loses it. The piece then plays the look last chosen at its usual brightness,
   and the page says so. The next time someone opens the page, it follows the day
   again.
 - With the optional clock part it comes back by itself: a DS3231 board with a coin

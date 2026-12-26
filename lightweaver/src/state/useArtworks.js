@@ -105,7 +105,51 @@ export function useArtworks({ client, session, run }) {
 
   // The owner's own looks and playlists. useOwnerSet keeps the answer.
   const readOwnerSet = useCallback(id => run(() => client.readOwnerSet(id)), [client, run]);
-  const saveOwnerSet = useCallback((id, set, version) => run(() => client.saveOwnerSet(id, set, version)), [client, run]);
+  const saveOwnerSet = useCallback(async (id, set, version) => {
+    const result = await run(() => client.saveOwnerSet(id, set, version));
+    // A piece that checks once a day gets these looks too. Someone choosing looks
+    // saves many times, so the list is read again once they stop.
+    if (result.ok && dailyRef.current?.some(artwork => artwork.id === id && artwork.dailyCheck?.on)) {
+      clearTimeout(settledRef.current);
+      settledRef.current = setTimeout(() => void refreshRef.current(), 4000);
+    }
+    return result;
+  }, [client, run]);
+
+  // The daily check. Turning it on answers the token for the card, once.
+  const turnOnDailyCheck = useCallback(id => mutate(() => client.turnOnDailyCheck(id)), [client, mutate]);
+  const turnOffDailyCheck = useCallback(id => mutate(() => client.turnOffDailyCheck(id)), [client, mutate]);
+  const sendCardSoftware = useCallback((id, build) => mutate(() => client.sendCardSoftware(id, build)), [client, mutate]);
+
+  // What a piece fetches at night is prepared here, in the browser, when the list
+  // says one waits for it: after a version was sent, after looks were saved, or
+  // when the piece reported something new. One at a time, and never twice for
+  // the same thing in one visit.
+  const dailyRef = useRef(null);
+  dailyRef.current = data.artworks;
+  const refreshRef = useRef(refreshArtworks);
+  refreshRef.current = refreshArtworks;
+  const settledRef = useRef(0);
+  const triedRef = useRef(new Set());
+  const [preparing, setPreparing] = useState('');
+  useEffect(() => () => clearTimeout(settledRef.current), []);
+  useEffect(() => {
+    if (typeof __LIGHTWEAVER_BUILD_TARGET__ !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ === 'card-local') return;
+    if (preparing || typeof client?.readDailyCheck !== 'function') return;
+    const keyOf = artwork => [person, artwork.id, artwork.publishedRevision, artwork.dailyCheck.prepare].join('|');
+    const next = data.artworks.find(artwork => artwork.dailyCheck?.needsBuild && !triedRef.current.has(keyOf(artwork)));
+    if (!next) return;
+    triedRef.current.add(keyOf(next));
+    setPreparing(next.id);
+    void (async () => {
+      const result = await run(async () => {
+        const { prepareForNight } = await import('../lib/nightBuild.js');
+        return prepareForNight({ client, artworkId: next.id });
+      });
+      setPreparing('');
+      if (result.ok && result.value) await refreshRef.current();
+    })();
+  }, [client, data.artworks, person, preparing, run]);
 
   // A dark piece. Read when a screen needs it, never on a timer.
   const readHelp = useCallback(id => run(() => client.readHelp(id)), [client, run]);
@@ -177,6 +221,10 @@ export function useArtworks({ client, session, run }) {
     recordCheck,
     readOwnerSet,
     saveOwnerSet,
+    turnOnDailyCheck,
+    turnOffDailyCheck,
+    sendCardSoftware,
+    preparingArtwork: preparing,
     readHelp,
     sendHelp,
     backOn,
@@ -187,6 +235,6 @@ export function useArtworks({ client, session, run }) {
     listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
     selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
     readPlaceLink, savePlaceLink, savePlacePlaying, readArtworkLink, makeArtworkLink, turnOffArtworkLink, listPieceChecks, addOwnCheck, removeOwnCheck, recordCheck,
-    readOwnerSet, saveOwnerSet, readHelp, sendHelp, backOn, listReports, answerReport,
+    readOwnerSet, saveOwnerSet, turnOnDailyCheck, turnOffDailyCheck, sendCardSoftware, preparing, readHelp, sendHelp, backOn, listReports, answerReport,
   ]);
 }

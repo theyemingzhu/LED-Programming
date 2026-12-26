@@ -22,4 +22,9 @@ fs::File lightweaverOpenRecordedMedia(const char* path);
 // Writes capabilities.recordedMediaStore ("sd" | "flash" | "none") and the
 // byte limits that go with it, so Studio can tell where a recording will live.
 void lightweaverReportRecordedMedia(JsonObject capabilities);
+// Copies a position table the daily check fetched into /positions, after the
+// same checks an upload passes. The staged file stays, so a power cut before
+// the restart leaves the whole offer in place. `temp` is on the same filesystem.
+bool lightweaverInstallPositionTable(const char* staged, const char* temp, const char* sha256,
+                                     size_t bytes, String& message);
 #endif

@@ -2,10 +2,10 @@
 // who a press is for: all of them or one. Pure: no timer, no network, no card.
 // Contract: docs/place-set.md.
 //
-// "One picture" is what the Studio preview draws: one pattern over the whole
-// wall. Today's cards cannot play that. Each centers a pattern on its own
-// piece, so on the wall the look is passed from left to right by the shared
-// clock instead, and wallSentence says so.
+// "One picture" is one pattern over the whole wall. A card that says
+// capabilities.wallPicture is told where its piece hangs (wallPlaces) and draws
+// its own part of it. When a piece cannot, the look is passed from left to right
+// by the shared clock instead, and wallSentence says so and names the piece.
 import { buildShapeMap } from './cardShapeMap.js';
 import { getNormBounds, normalizedPatternPoint } from './frameEngine.js';
 import { clockPlan, clockProblems, clockSentence } from './placeClock.js';
@@ -96,8 +96,9 @@ const moved = (pt, place) => {
 //   pieces: [{ id, strips, pxPerMm? }], strips from the piece's project (or none)
 // Every piece keeps its true size: its drawing's own scale turns it into
 // millimeters. A piece with no known strips is a square as big as the largest.
-// Answers { width, height, bounds, pieces: [{ id, placeholder, box, strips, lights }] }
+// Answers { width, height, bounds, pieces: [{ id, placeholder, box, reach, strips, lights }] }
 //   box      { x, y, w, h } on the wall, from its top left corner
+//   reach    how long 1 of the piece's own position table is on the wall
 //   strips   the piece's strips with their points moved onto the wall
 //   lights   [{ x, y }] for every light, in the wall's own 0..1 space (one range
 //            for both axes, as getNormBounds and cardShapeMap have it)
@@ -113,7 +114,7 @@ export function wallLayout(pieces) {
     const own = getNormBounds(pts);
     return {
       id: piece.id, strips, scale, left: own.minX, top: own.minY, placeholder: false,
-      w: own.width * own.range * scale, h: own.height * own.range * scale,
+      reach: own.range * scale, w: own.width * own.range * scale, h: own.height * own.range * scale,
     };
   });
   const largest = Math.max(0, ...drawn.filter(piece => !piece.placeholder).map(piece => Math.max(piece.w, piece.h))) || 1;
@@ -126,7 +127,7 @@ export function wallLayout(pieces) {
     left += piece.w;
     const place = (x, y) => ({ x: box.x + (x - piece.left) * piece.scale, y: box.y + (y - piece.top) * piece.scale });
     return {
-      id: piece.id, placeholder: piece.placeholder, box,
+      id: piece.id, placeholder: piece.placeholder, box, reach: piece.reach ?? null,
       strips: piece.strips.map(strip => ({ ...strip, pts: (strip.pts || []).map(pt => moved(pt, place)) })),
     };
   });
@@ -140,9 +141,50 @@ export function wallLayout(pieces) {
   };
 }
 
-// The position table of each piece in the wall's space, for a card that can
-// play its part of one picture. Nothing sends these yet: they wait for the card
-// update that reads them.
+// What wallLayout needs from a piece's project to say where its card's own
+// position table hangs: the strips that table is made from (cardShapeMap.js).
+export const pieceOutline = project => (listOf(project?.layout?.strips).length
+  ? { strips: project.layout.strips, pxPerMm: project.layout.pxPerMm } : null);
+
+const MIN_WALL_SIDE = 0.001; // the card wants a wall with a height, also for one straight line
+const round6 = value => Math.round(value * 1e6) / 1e6;
+const within1 = value => Math.min(1, Math.max(0, round6(value)));
+
+// Where each card's piece hangs, as POST /api/control { wall } wants it: a light
+// at (u, v) of the piece's own position table is at (x + u*s, y + v*s) on the
+// wall, which fills w by h of the same 0..1 box. A Map from id to
+// { x, y, s, w, h }, or to null for a piece whose strips are not known.
+//   pieces: as wallLayout, left to right
+export function wallPlaces(pieces) {
+  const wall = wallLayout(pieces);
+  const { minX, minY, range } = wall.bounds;
+  return new Map(wall.pieces.map(({ id, placeholder, box, reach }) => [id, placeholder ? null : {
+    x: within1((box.x - minX) / range), y: within1((box.y - minY) / range), s: within1(reach / range),
+    w: Math.max(MIN_WALL_SIDE, within1(wall.width / range)), h: Math.max(MIN_WALL_SIDE, within1(wall.height / range)),
+  }]));
+}
+
+// Does the card already say this place? It keeps the numbers as 32 bit floats.
+export function sameWallPlace(a, b) {
+  if (!a || !b) return !a && !b;
+  return ['x', 'y', 's', 'w', 'h'].every(key => Math.abs(a[key] - b[key]) < 2e-5);
+}
+
+// What keeps the pieces that were found from showing one picture, one entry for
+// each piece: { name, why: 'update' | 'places' | 'drawing' | 'look' }. None: they can.
+//   places: as wallPlaces answers
+export function pictureProblems(pieces, places) {
+  return listOf(pieces).filter(piece => piece?.reachable).flatMap(piece => {
+    const why = !piece.wallPicture || !piece.sharedClock ? 'update'
+      : !piece.placesReady ? 'places'
+        : !places?.get(piece.artworkId) ? 'drawing'
+          : listOf(piece.looks).find(look => look.id === piece.currentLookId)?.staysOwn ? 'look' : '';
+    return why ? [{ name: piece.name, why }] : [];
+  });
+}
+
+// The position table of each piece in the wall's space: what a card shows once
+// it applies its wallPlaces to its own table. The tests hold the two together.
 //   pieces: [{ id, strips, pxPerMm?, compiledWiring }], left to right
 // Answers [{ id, bytes, count, sha256, inactive }] for the pieces that have strips.
 export async function wallShapeMaps(pieces) {
@@ -205,18 +247,39 @@ export function wallClockPlan(pieces, play = 'one') {
     : { startArtworkId: list[0].artworkId, stepMs: RIPPLE_STEP_MS, baseMs: CLOCK_BASE_MS });
 }
 
-const SEAMLESS = 'A seamless picture across the pieces needs the next card update.';
+const joinNames = names => (names.length <= 1 ? (names[0] || '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+// Why it is not one picture, and what would make it one. A piece that was just
+// named as needing a card update is not named again.
+function pictureSentences(problems, list) {
+  const said = new Set(list.filter(result => result.status === 'needs-update').map(result => result.name));
+  const named = why => problems.filter(problem => problem.why === why).map(problem => problem.name);
+  const update = named('update');
+  const unsaid = update.filter(name => !said.has(name));
+  const places = named('places');
+  const drawing = named('drawing');
+  return [
+    unsaid.length ? `One picture across the pieces needs a card update${unsaid.length === problems.length && unsaid.length === list.length ? '' : ` on ${joinNames(unsaid)}`}.` : '',
+    places.length ? `To join one picture, save ${joinNames(places)} to ${places.length === 1 ? 'its card' : 'their cards'} once more.` : '',
+    drawing.length ? `The drawing of ${joinNames(drawing)} could not be read, so there is no one picture yet.` : '',
+    named('look').length && problems.every(problem => problem.why === 'look') ? 'This look cannot be one picture across the pieces.' : '',
+  ].filter(Boolean);
+}
 
 // One plain account of what the wall does after sendClock: `results` as it answers them.
-export function wallSentence(results, play = 'one') {
+//   picture   every piece that was found shows its part of one picture
+//   problems  why it does not, as pictureProblems answers
+export function wallSentence(results, play = 'one', { picture = false, problems: why = [] } = {}) {
   const list = listOf(results);
   if (!list.length) return '';
   if (play === 'same') return clockSentence(list);
   const changed = list.filter(result => result.status === 'changed').length;
   const problems = clockProblems(list);
+  if (picture && changed === list.length) return `Playing one picture across the ${list.length} pieces.`;
+  if (picture && changed >= 2) return [`Playing one picture on ${changed} of ${list.length}.`, ...problems].join(' ');
   const lead = changed < 2 ? 'Not playing left to right yet.'
     : changed === list.length ? 'Playing left to right.' : `Playing left to right on ${changed} of ${list.length}.`;
-  return [lead, ...problems, ...(changed < 2 ? [] : [SEAMLESS])].join(' ');
+  return [lead, ...problems, ...(changed < 2 ? [] : pictureSentences(listOf(why), list))].join(' ');
 }
 
 // The look every piece that was found plays now, or null when they differ.

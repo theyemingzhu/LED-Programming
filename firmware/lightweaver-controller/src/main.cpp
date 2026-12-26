@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <WiFi.h>
 #include <ArduinoJson.h>
 #include <FastLED.h>
 #include <SD.h>
@@ -12,11 +13,13 @@
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverPatterns.h"
 #include "LightweaverSharedClock.h"
+#include "LightweaverResumeCard.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverFirmwareBootHealth.h"
+#include "LightweaverFirmwareTrial.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverOutputPolicy.h"
 #include "LightweaverSmoothDim.h"
@@ -39,7 +42,9 @@
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverCardWords.h"
 #include "LightweaverVersionStamp.h"
+#include "LightweaverDailyCheck.h"
 #include <Preferences.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
@@ -542,6 +547,35 @@ static void initActiveZoneMirrors() {
 // frame sizes. 16 KB leaves room; status reports memory.loopStackMinFree.
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
+// Versions that start badly on purpose, to prove on the test card that it goes
+// back to its old software (docs/firmware-return.md). Only the bad-start-*
+// environments in platformio.ini set this; a numbered build refuses it.
+//   1 crashes in setup()   2 hangs in setup()   3 fails its own check
+//   4 crashes 20 s after every start
+//   5 crashes in setup(), and lets the Arduino core approve it first, as every
+//     version up to 1.9.1 did
+#ifndef LW_BENCH_BAD_START
+#define LW_BENCH_BAD_START 0
+#endif
+#if LW_BENCH_BAD_START && defined(LW_BUILD_NUMBER) && LW_BUILD_NUMBER > 0
+#error "LW_BENCH_BAD_START is for the test card only"
+#endif
+#define LW_BENCH_HEALTH_FAILS (LW_BENCH_BAD_START == 3)
+static void lightweaverBenchBadStart(int where) {
+#if LW_BENCH_BAD_START == 1 || LW_BENCH_BAD_START == 5
+  if (where == 1) abort();
+#elif LW_BENCH_BAD_START == 2
+  if (where == 1) for (;;) delay(1000);
+#elif LW_BENCH_BAD_START == 4
+  // The bench puts this version in over USB, so nothing armed its trial.
+  if (where == 1 && lightweaverFirmwareBootProbationActive()) {
+    armLightweaverFirmwareTrial(LW_BUILD_ID, false);
+  }
+  if (where == 2 && millis() > 20000) abort();
+#endif
+  (void)where;
+}
+
 void setup() {
   // Keep the USB version stamp in the image. `used` only stops the compiler
   // dropping it; nothing else reads lwVersionStamp, so the linker's section
@@ -558,6 +592,9 @@ void setup() {
   // Store what the previous start-up left behind before anything else can
   // fail, then start this start-up's own breadcrumb.
   lightweaverCrashRecorderBoot();
+  // A new version that keeps crashing goes back to the old one from here.
+  beginLightweaverFirmwareTrial(!firmwareBootProbation && lightweaverCrashLoopDetected());
+  lightweaverBenchBadStart(1);
   Serial.begin(115200);
   // A standalone card or one on the CH340 cable may never open native CDC.
   // Logging already checks Serial, so it need not delay either startup path.
@@ -679,8 +716,13 @@ void setup() {
     // behaviour (a playlist waited for play) on purpose. Never in safe mode,
     // on a provisional bench setup, on a candidate boot, with a recovery
     // pending, or after a crash loop: those keep their own startup.
-    const bool timelineBootAutostart = timelineBootMayAutostart(loadResult.bootedCandidate);
+    // Carry on with what a person last chose (docs/resume.md). A look they stayed
+    // on keeps the playlist waiting, as it did before the restart.
+    const LightweaverResumeStart resume = lightweaverResumeBegin(loadResult.bootedCandidate);
+    const bool timelineBootAutostart =
+        timelineBootMayAutostart(loadResult.bootedCandidate) && !resume.hold;
     currentLookIndex = findStartupLook();
+    if (resume.lookIndex >= 0) currentLookIndex = static_cast<uint8_t>(resume.lookIndex);
     if (timelineBootAutostart) {
       const int16_t firstMomentLook = timelineStartupLookIndex();
       if (firstMomentLook >= 0 && firstMomentLook < lookCount) {
@@ -693,7 +735,12 @@ void setup() {
       if (loadResult.bootedCandidate) rollbackCandidateBeforeRestart("candidate startup frame failed");
       return;
     }
-    if (runtimeConfig.provisionalProject && !loadResult.bootedCandidate) {
+    lightweaverResumeApplyBrightness(resume);
+    if (resume.off) {
+      // Still at fade 0: stay dark, and let "on" fade the look in.
+      blackedOut = true;
+      runtimeSetBlackout(true);
+    } else if (runtimeConfig.provisionalProject && !loadResult.bootedCandidate) {
       // A provisional (Find-my-strips bench) setup must not silently relight
       // the whole strip on an unattended boot. fadeScale stays 0: the internal
       // renderer holds dark, while Studio streaming (external source ignores
@@ -767,7 +814,7 @@ void setup() {
     confirmLightweaverFirmwareBootHealth(
         loadResult.ok, projectRepositoryReady,
         savedConfigHealthy,
-        projectRepositoryReady, errorCode == ERROR_NONE,
+        projectRepositoryReady, errorCode == ERROR_NONE && !LW_BENCH_HEALTH_FAILS,
         true, webRuntimeServing, watchdogReady,
         loadResult.storageKnownBlank ? runtimeOutputDriverReady() : runtimeOutputReady(), true,
         lightweaverProjectRepository().currentHead().c_str());
@@ -800,6 +847,9 @@ void loop() {
   bool recoveryHoldActive = int32_t(recoveryHoldUntilMs - now) > 0;
   handleLightweaverWeb();
   handleLightweaverFirmwareBootHealth();
+  handleLightweaverFirmwareTrial(now, WiFi.status() == WL_CONNECTED);
+  lightweaverResumeTick(millis());
+  lightweaverBenchBadStart(2);
   lightweaverShapeMapService(runtimeConfig);
   // A web request can arm recovery inside handleLightweaverWeb(). Re-read the
   // deadline in this same loop tick so no stale stream/error/AP frame can
@@ -1455,6 +1505,7 @@ void handleControlEvent(ControlEventType event) {
     if (eventIndex < 6) controlEventCounts[eventIndex]++;
     lastControlEvent = event;
     lastControlEventAt = millis();
+    lightweaverDailyCheckPersonUsedPiece();
   }
   if (event == CONTROL_NEXT_LOOK) {
     // While a Moment plays, the button goes to the next Moment and the
@@ -1464,10 +1515,9 @@ void handleControlEvent(ControlEventType event) {
     selectLook(currentLookIndex == 0 ? lookCount - 1 : currentLookIndex - 1);
   } else if (event == CONTROL_BLACKOUT) {
     if (blackedOut) {
-      blackedOut = false;
       if (runtimeConfig.provisionalProject)
         provisionalNativeArmedZones = nativeArmAllZones(runtimeConfig.zoneCount);
-      fadeTo(1.0f, looks[currentLookIndex].fadeInMs);
+      runtimeSetBlackout(false);  // also the parts, which "off" from a phone or a resume darkens
     } else {
       fadeTo(0.0f, looks[currentLookIndex].fadeOutMs);
       clearPhysicalLeds();
@@ -1476,6 +1526,7 @@ void handleControlEvent(ControlEventType event) {
   } else if (event == CONTROL_BRIGHTER || event == CONTROL_DIMMER) {
     manualBrightness = applyRotaryBrightness(manualBrightness, event, controls.brightnessStep);
   }
+  lightweaverResumeNoteControl(event);
 }
 
 void selectLook(int index) {
@@ -2067,6 +2118,80 @@ static bool renderFlowZone(const ZoneConfig& zone, const LookConfig* look,
   return true;
 }
 
+// One picture over several pieces (LightweaverWallPicture.h): whether this frame
+// is drawn on the wall, and how. Set once at the start of each frame.
+static lightweaver::WallView wallView;
+static lightweaver::WallDrawing wallDrawing = lightweaver::WallDrawing::Own;
+
+// On the wall only when every zone that draws plays the same look. A piece
+// whose parts play different looks keeps them, and so does a bench project.
+static void prepareWallFrame() {
+  wallDrawing = lightweaver::WallDrawing::Own;
+  const lightweaver::WallPlace& place = runtimeWallPlace();
+  if (!place.set || runtimeConfig.provisionalProject) return;
+  const lightweaver::ShapeMapState& table = lightweaver::shapeMapState();
+  if (!lightweaver::wallViewPrepare(place, table.pixels, table.count, totalPixels,
+                                    table.spanX, table.spanY, wallView)) return;
+  const ZoneConfig* shared = nullptr;
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
+    const ZoneConfig& zone = runtimeConfig.zones[i];
+    if (zone.rangeCount == 0 || lwZoneSourceOnly(zone) ||
+        activeZoneMirrorSource[i] != LW_ZONE_NO_MIRROR) continue;
+    if (shared && !(zone.patternId == shared->patternId)) return;
+    shared = &zone;
+  }
+  if (!shared) return;
+  if (isSupportedCompiledPattern(shared->patternId)) {
+    wallDrawing = wallDrawingFor(shared->patternId);
+  } else if (const LookConfig* look = findLookById(shared->patternId)) {
+    wallDrawing = wallDrawingFor(look->preset);
+  }
+}
+
+// One zone, and the zones that mirror it, drawn from where their lights are on
+// the wall. The wall's line borrows the flow scratch: a zone is drawn either on
+// a flow or on the wall. The pattern clock also stands in for the card's
+// uptime, so Breathe is in step on every piece.
+static bool renderWallZone(const ZoneConfig& zone, uint8_t zoneIndex, const LookConfig* look,
+                           const PatternModifiers& mods) {
+  static_assert(LW_FLOW_MAX_SAMPLES >= lightweaver::kWallLineSamples, "the wall's line fits the flow scratch");
+  const uint32_t clock = mods.patternClockMs;
+  const uint8_t scale = uint8_t(constrain(int(zone.brightness * 255.0f), 0, 255));
+  const bool line = wallDrawing == lightweaver::WallDrawing::Line;
+  lightweaver::WallSlice slice{0, 0};
+  if (line && !zone.blackout) {
+    slice = lightweaver::wallLineSlice(wallView);
+    PatternCoordinateContext context;
+    context.logicalStart = slice.first;
+    context.logicalCount = lightweaver::kWallLineSamples;
+    if (!renderPatternInto(zone, look, mods, flowScratch, slice.count, 0, clock, &context)) return false;
+    if (scale < 255) {
+      for (uint16_t sample = 0; sample < slice.count; sample++) flowScratch[sample].nscale8(scale);
+    }
+  }
+  bool any = false;
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
+    if (i != zoneIndex && activeZoneMirrorSource[i] != zoneIndex) continue;
+    const ZoneConfig& target = runtimeConfig.zones[i];
+    for (uint8_t r = 0; r < target.rangeCount; r++) {
+      const PixelRange& range = target.ranges[r];
+      if (!lwZoneRangeUsable(range, totalPixels)) continue;
+      if (zone.blackout || target.blackout) {
+        fill_solid(leds + range.start, range.count, CRGB::Black);
+      } else if (line) {
+        lightweaver::wallSampleLine(wallView, slice, flowScratch, leds, range.start, range.count);
+      } else {
+        PatternCoordinateContext context;
+        context.wall = &wallView;
+        if (!renderZoneSlice(zone, look, mods, range.start, range.count, clock, &context)) continue;
+        lightweaver::wallDarkenInactive(wallView, leds, range.start, range.count);
+      }
+      any = true;
+    }
+  }
+  return any;
+}
+
 bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float speedScale) {
   if (zone.rangeCount == 0) return false;
   if (!nativeArmZoneVisible(runtimeConfig.provisionalProject,
@@ -2096,10 +2221,13 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   mods.driftHueMax = zone.driftHueMax;
   // Evolve: the pace leans faster and slower on slow clocks before the zone's
   // clock advances (so motion stays continuous), and the colours lean a little.
+  // On a wall those slow clocks follow the zone's own, which every piece shares.
   float clockSpeed = mods.speed;
+  const bool onWall = wallDrawing != lightweaver::WallDrawing::Own;
   if (zoneIndex < LW_MAX_ZONES && (activeZoneEvolve & (1u << zoneIndex))) {
-    clockSpeed *= lightweaver::evolvePace(now);
-    mods.hueShift = wrapLookHue(mods.hueShift, lightweaver::evolveHue(now));
+    const uint32_t slowNow = onWall ? zoneAnimationClocks[zoneIndex].virtualMs : now;
+    clockSpeed *= lightweaver::evolvePace(slowNow);
+    mods.hueShift = wrapLookHue(mods.hueShift, lightweaver::evolveHue(slowNow));
   }
   mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, clockSpeed);
   mods.hasPatternClock = true;
@@ -2123,6 +2251,8 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
       mods.bankPaletteCount = runtimeConfig.palettes[index - 1].count;
     }
   }
+
+  if (onWall) return renderWallZone(zone, zoneIndex, look, mods);
 
   // Flow zone: the pattern is drawn along the flow's line, not along the zone.
   // Strict validation refuses a flow on a kaleidoscope or source-only zone and
@@ -2262,6 +2392,7 @@ bool renderCurrentLook(bool force) {
   const float speedScale = liveLookTuning.speedScale == 1.0f
       ? 1.0f : lookTuningSpeedRange().clamp(liveLookTuning.speedScale);
   bool anyRendered = false;
+  prepareWallFrame();
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
     if (activeZoneMirrorSource[i] != LW_ZONE_NO_MIRROR) continue;
     // A source-only zone (layer arrangements) only names pixels other zones
@@ -2270,7 +2401,9 @@ bool renderCurrentLook(bool force) {
     if (renderZone(runtimeConfig.zones[i], i, now, speedScale)) anyRendered = true;
   }
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
-    if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR) continue;
+    // On the wall the source zone has drawn its mirrors from their own places.
+    if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR ||
+        wallDrawing != lightweaver::WallDrawing::Own) continue;
     if (renderMirrorZone(runtimeConfig.zones[i], i)) anyRendered = true;
   }
   // The canvas now holds the look unmixed. In the loop the layer mixes go on
@@ -3118,6 +3251,11 @@ String runtimeCardId() {
   return String(cardId);
 }
 
+String runtimeSetupNetwork() {
+  return String(lightweaver::kSetupNetworkPrefix) +
+         lightweaver::cardWord(static_cast<uint16_t>(ESP.getEfuseMac() & 0xffff));
+}
+
 String runtimeBootId() { return bootId; }
 
 // Transitions that can genuinely contradict or corrupt what the strip is
@@ -3270,6 +3408,7 @@ bool runtimePlaybackReady() {
 }
 
 void runtimeMarkRestartPending() {
+  lightweaverResumeBeforeRestart();
   restartTransitionPending = true;
   if (ledOutputsReady) clearPhysicalLeds();
 }
@@ -3379,6 +3518,8 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["wallPicture"] = lightweaver::LW_WALL_PICTURE_VERSION;
+  lightweaverResumeReport(doc);
   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
   // Carry on, playlistGoto and power-on play (docs/timeline.md).
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
@@ -3387,9 +3528,11 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["directionSavesDirectly"] = 1;
   doc["capabilities"]["segmentsSaveDirectly"] = 1;
   doc["cardName"] = runtimeCardName();
+  doc["setupNetwork"] = runtimeSetupNetwork();
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
   doc["capabilities"]["clientFrameStream"] = 1;
+  lightweaverDailyCheckReport(doc.as<JsonObject>(), false);
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;
@@ -3645,6 +3788,7 @@ bool runtimeClearProject(String& message) {
     restartTransitionPending = false;
     return false;
   }
+  lightweaverResumeForget();
   return true;
 }
 
@@ -4539,6 +4683,16 @@ bool runtimePlaylistNext() { return timelineMoveTo(1, 0); }
 bool runtimePlaylistPrevious() { return timelineMoveTo(-1, 0); }
 
 uint8_t runtimePlaylistMomentCount() { return timelineMomentCount; }
+
+// A Moment just asked for is not on the lights until the next loop pass, so it
+// is read from the player and not from activePatternId.
+String runtimeHeldLookId() {
+  if (!timelineOwned || !timelinePlayer.started || timelineMomentCount == 0) {
+    // One part changed on its own: the look under it is still the choice.
+    return activePatternId.length() || !lookCount ? activePatternId : looks[currentLookIndex].id;
+  }
+  return runtimeConfig.playlist.entries[timelineMomentEntry[lwTimelineCurrent(timelinePlayer)]].patternId;
+}
 
 // playlistGoto: a position in the playing order, from its beginning, with a
 // 1000 ms blend. The caller has checked the range.

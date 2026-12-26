@@ -1,8 +1,11 @@
 #include "LightweaverSmoothDim.h"
 #include "LightweaverEvolve.h"
+#include "LightweaverDailyCheck.h"
 #include "LightweaverSharedClock.h"
+#include "LightweaverResumeCard.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
+#include "LightweaverOwnerRecords.h"
 #include "LightweaverMic.h"
 #include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverSoundLevels.h"
@@ -3601,6 +3604,14 @@ size_t runtimeConfigSaveLimitBytes(lightweaver::ConfigStoreMode mode) {
 }
 }
 
+String runtimeStoredProjectJson() {
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, true)) return String();
+  String json = readKnownGood(prefs);
+  prefs.end();
+  return json;
+}
+
 const char* runtimeConfigStoreName() {
   return lightweaver::configStoreModeName(runtimeConfigStoreModeNow());
 }
@@ -4090,6 +4101,41 @@ void clearPersistedLiveLookRecord() {
   if (!prefs.begin(NVS_NAMESPACE, false)) return;
   if (prefs.isKey(NVS_LIVE_LOOK_KEY)) prefs.remove(NVS_LIVE_LOOK_KEY);
   prefs.end();
+}
+
+bool saveRuntimeConfigJsonKeepingOwnerRecords(const String& json, RuntimeConfig& config, String& message) {
+  using lightweaver::OwnerRecord;
+  struct Held { const char* key; OwnerRecord kind; String json; } held[] = {
+      {CLIENT_PLAYLIST_KEY, OwnerRecord::Playlist, String()},
+      {CLIENT_PATTERN_KEY, OwnerRecord::Patterns, String()},
+      {LOOK_TUNING_KEY, OwnerRecord::Tuning, String()},
+  };
+  const String oldDigest = config.configDigest;
+  // The ids of now, in order: look tuning is stored by place, not by id.
+  JsonDocument oldIds(lwPsramJsonAllocator());
+  for (uint8_t i = 0; i < config.lookCount; ++i) oldIds.add(config.looks[i].id);
+  Preferences prefs;
+  if (prefs.begin(NVS_NAMESPACE, true)) {
+    for (auto& record : held) if (prefs.isKey(record.key)) record.json = prefs.getString(record.key, "");
+    prefs.end();
+  }
+  if (!saveRuntimeConfigJson(json, config, message)) return false;
+  // From here the project is in. A record that cannot be kept is let go.
+  const String installId = currentConfirmedInstallationId();
+  for (auto& record : held) {
+    JsonDocument doc(lwPsramJsonAllocator());
+    if (!record.json.length() || deserializeJson(doc, record.json) ||
+        !lightweaver::ownerRecordMoveTo(doc, record.kind, oldDigest.c_str(), config.configDigest.c_str(), installId.c_str(),
+            [&config](const char* id) { return installedClientPatternIndex(config, String(id)); },
+            [&oldIds](uint8_t index) { return oldIds[index].as<const char*>(); })) continue;
+    String moved;
+    serializeJson(doc, moved);
+    if (!prefs.begin(NVS_NAMESPACE, false)) break;
+    if (clientRecordLeavesProjectRoom(prefs, record.key, moved.length()) &&
+        prefs.putString(record.key, moved) != moved.length()) prefs.remove(record.key);
+    prefs.end();
+  }
+  return true;
 }
 
 String currentConfirmedInstallationId() {
@@ -4828,15 +4874,19 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["wallPicture"] = lightweaver::LW_WALL_PICTURE_VERSION;
+  lightweaverResumeReport(doc);
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;
   doc["capabilities"]["directionSavesDirectly"] = 1;
   doc["capabilities"]["segmentsSaveDirectly"] = 1;
   doc["cardName"] = runtimeCardName();
+  doc["setupNetwork"] = runtimeSetupNetwork();
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
   doc["capabilities"]["clientFrameStream"] = 1;
+  lightweaverDailyCheckReport(doc.as<JsonObject>(), true);
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;
@@ -4855,6 +4905,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   // "missing" (shape looks then play a calm 1D drift).
   doc["shapeMap"] = lightweaver::shapeMapStatusName(
       lightweaver::shapeMapStatusFor(config.shapeMapSha.c_str()));
+  runtimeWriteWallPlace(doc["wall"].to<JsonVariant>());
   doc["shapeRenderMicros"] = lightweaver::shapeMapState().renderMicros;
   doc["mic"] = lightweaverMicStatusName();
   doc["soundSource"] = lightweaver::soundLevels().sourceName(millis());

@@ -41,11 +41,12 @@ export async function resumePiece({ library, artwork, keepOn = false, current })
   };
 }
 
-/** The same, said where the person is now. */
+/** The same, said where the person is now. Answers whether anything was put back. */
 export async function resumePieceWithNotice(ask) {
   dismissNoticeKey(KEY);
   const done = await resumePiece(ask).catch(() => null);
-  if (!done) return;
+  if (!done) return false;
   const say = (title, action = null) => publishNotice({ key: KEY, testId: KEY, tone: 'info', source: KEY, title, action });
   say(done.sentence, { label: 'Start fresh instead', onSelect: () => { say(done.fresh); void done.startFresh(); } });
+  return true;
 }

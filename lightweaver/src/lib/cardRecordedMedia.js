@@ -153,7 +153,22 @@ function authHeaders(identity, capability) {
   };
 }
 
-export async function installRecordedMediaForRuntimePackage(runtimePackage, {
+// The recordings and the position table a package names, sent and read back. A
+// package whose only extra is a table no look needs (`optional`, for one picture
+// over several pieces) answers null when it could not be sent: the save goes on,
+// and the card says it has no table.
+export async function installRecordedMediaForRuntimePackage(runtimePackage, options = {}) {
+  const assets = runtimePackage?.mediaAssets || [];
+  if (!assets.length || !assets.every(asset => asset.optional === true)) return installMediaAssets(runtimePackage, options);
+  try {
+    return await installMediaAssets(runtimePackage, options);
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    return null;
+  }
+}
+
+async function installMediaAssets(runtimePackage, {
   host, transport, signal, project, confirmPairing = () => true,
   onProgress = () => {},
   readEvidence = readCardProjectEvidence,

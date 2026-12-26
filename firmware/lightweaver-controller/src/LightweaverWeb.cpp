@@ -21,9 +21,12 @@
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverResume.h"
+#include "LightweaverResumeCard.h"
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverFirmwareUpdate.h"
+#include "LightweaverDailyCheck.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverProjectRepository.h"
 #include "LightweaverCrashRecorder.h"
@@ -356,7 +359,12 @@ void scheduleApTeardown(uint32_t generation);
 // Studio feature-detects, so a pre-v7 card simply keeps reloading the tab.
 constexpr int LW_BRIDGE_VERSION = 9;
 
-String apSsid() {
+// The card's own Wi-Fi. It never follows a rename: printed cards and phones that
+// joined it once must keep finding it.
+String apSsid() { return runtimeSetupNetwork(); }
+
+// The label search tools show. It keeps the number, which no two cards share.
+String mdnsInstanceName() {
   uint64_t mac = ESP.getEfuseMac();
   char suffix[5];
   snprintf(suffix, sizeof(suffix), "%04X", uint16_t(mac & 0xffff));
@@ -381,6 +389,8 @@ String sanitizeHostname(const String& raw) {
 // make every call ambiguous.
 void sendCors() {
   lightweaverCrashNoteActivity(server.uri().c_str());
+  // Someone does something with this piece: nothing changes under their hands.
+  if (server.method() == HTTP_POST) lightweaverDailyCheckPersonUsedPiece();
   String origin = server.header("Origin");
   const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
@@ -713,6 +723,13 @@ String studioBridgeScript() {
                   "else if(m.type==='card-name'){const p=m.payload||{};"
                     "if(typeof p.cardName!=='string'||typeof p.expectedCardId!=='string'||typeof p.expectedBootId!=='string'||!p.expectedCardId||!p.expectedBootId)throw lwBridgeError('invalid-payload','card name and exact card identity required');"
                     "const r=await fetch('/api/exact/v1/card-name',{method:'POST',headers:{'Content-Type':'application/json','X-Lightweaver-Card-Id':p.expectedCardId,'X-Lightweaver-Boot-Id':p.expectedBootId},body:JSON.stringify({cardName:p.cardName})});"
+                    "response=await r.json().catch(()=>({ok:false}));"
+                    "if(!r.ok||response.ok===false)throw lwBridgeError(response.reason||(!r.ok?'http':'runtime-rejected'),response.error||response.reason||('HTTP '+r.status))}"
+                  // daily-check: the link between this card and its artwork, on the
+                  // same footing and through the same exact-write route.
+                  "else if(m.type==='daily-check'){const p=m.payload||{};"
+                    "if(!('token' in p)||(p.token!==null&&typeof p.token!=='string')||typeof p.expectedCardId!=='string'||typeof p.expectedBootId!=='string'||!p.expectedCardId||!p.expectedBootId)throw lwBridgeError('invalid-payload','token and exact card identity required');"
+                    "const r=await fetch('/api/exact/v1/daily-check',{method:'POST',headers:{'Content-Type':'application/json','X-Lightweaver-Card-Id':p.expectedCardId,'X-Lightweaver-Boot-Id':p.expectedBootId},body:JSON.stringify({token:p.token})});"
                     "response=await r.json().catch(()=>({ok:false}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(response.reason||(!r.ok?'http':'runtime-rejected'),response.error||response.reason||('HTTP '+r.status))}"
                   "else if(m.type==='owner-capability'){response=await post('/api/owner/capability',m.payload||{})}"
@@ -1755,9 +1772,7 @@ String jsonQuotedString(const String& text) {
   return quoted;
 }
 
-void handleStatus() {
-  if (handleLightweaverCardStudioHandoff(server, runtimeCardId())) return;
-  sendCors();
+String statusBody() {
   String body = runtimeStatusJson(
     *runtimeConfigPtr,
     *errorCodePtr,
@@ -1807,7 +1822,13 @@ void handleStatus() {
                   ",\"playlist\":" + runtimePlaylistStatusJson() + "}";
     body = body.substring(0, lastBrace) + tail;
   }
-  server.send(200, "application/json", body);
+  return body;
+}
+
+void handleStatus() {
+  if (handleLightweaverCardStudioHandoff(server, runtimeCardId())) return;
+  sendCors();
+  server.send(200, "application/json", statusBody());
 }
 
 // The 423 every gated route answers with: the same body the playback routes
@@ -2699,6 +2720,7 @@ static void handlePlaylistControl(JsonDocument& doc) {
     server.send(422, "application/json", "{\"ok\":false,\"error\":\"playlist not configured or unavailable\"}");
     return;
   }
+  lightweaverResumeNoteLook();
   sendPlaylistControlReply();
 }
 
@@ -2735,6 +2757,7 @@ static void handlePlaylistGotoControl(JsonDocument& doc) {
     server.send(422, "application/json", "{\"ok\":false,\"error\":\"playlist not configured or unavailable\"}");
     return;
   }
+  lightweaverResumeNoteLook();
   sendPlaylistControlReply();
 }
 
@@ -2776,6 +2799,7 @@ void handleLookTuningControl(JsonObjectConst request) {
     return;
   }
   LookTuning next = runtimeLookTuning();
+  const float brightnessBefore = next.brightnessScale;
   JsonObjectConst changes = request["changes"].as<JsonObjectConst>();
   if (!patchLookTuning(changes, next) ||
       (!runtimeLookTuningMotionAvailable() &&
@@ -2788,12 +2812,119 @@ void handleLookTuningControl(JsonObjectConst request) {
     server.send(422, "application/json", "{\"ok\":false,\"error\":\"look tuning is unavailable\"}");
     return;
   }
+  if (!changes["brightnessScale"].isNull()) {
+    lightweaverResumeNoteLookBrightness(brightnessBefore, next.brightnessScale);
+  }
   JsonDocument out;
   out["ok"] = true;
   out["cardId"] = runtimeCardId();
   out["bootId"] = runtimeBootId();
   out["stateRevision"] = runtimeAdvanceStateRevision();
   runtimeWriteLookTuning(out["lookTuning"].to<JsonObject>());
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
+// capability resumeState. { resume: { look, brightness, state } } makes this card
+// carry on where the card it replaces was. Written at once: nobody will press
+// anything afterwards. A look this project does not have is left out.
+void handleResumeControl(JsonDocument& doc) {
+  JsonObjectConst wanted = doc["resume"].as<JsonObjectConst>();
+  bool held = false, off = false;
+  bool valid = !wanted.isNull() && server.args() == 0 && wanted["brightness"].is<float>() &&
+      (wanted["look"].isNull() || wanted["look"].is<const char*>()) &&
+      lightweaver::resumeStateFromName(wanted["state"].as<const char*>(), held, off);
+  for (JsonPair field : doc.as<JsonObject>()) {
+    const String key = field.key().c_str();
+    // The card page marks what it relays for Studio.
+    if (key != "resume" && key != "expectedCardId" && key != "lwFromStudio") valid = false;
+  }
+  const float brightness = valid ? wanted["brightness"].as<float>() : 0.0f;
+  const String look = String(wanted["look"] | "");
+  if (!(brightness > 0.0f) || brightness > 1.0f || look.length() > lightweaver::kResumeLookMax) valid = false;
+  if (valid && !doc["expectedCardId"].isNull() &&
+      (!doc["expectedCardId"].is<const char*>() ||
+       doc["expectedCardId"].as<String>() != runtimeCardId())) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this is not the card the request was made for\"}");
+    return;
+  }
+  if (!valid) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"resume takes a look id, a brightness above 0 and up to 1, and playing, paused or off, sent on its own\"}");
+    return;
+  }
+  if (!lightweaverResumeTake(look, brightness, held, off)) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this card has no project of its own yet\"}");
+    return;
+  }
+  JsonDocument out;
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  out["bootId"] = runtimeBootId();
+  out["stateRevision"] = runtimeAdvanceStateRevision();
+  lightweaverResumeWrite(out["resume"].to<JsonObject>());
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
+// capability wallPicture. { wall: { x, y, s, w, h } } says where this piece hangs
+// on a wall of several pieces, { wall: null } takes it off again
+// (docs/card-daily-check.md, section 1). On its own, like clockMs. It changes no
+// look and no clock; the next frame is drawn from it.
+void handleWallPlaceControl(JsonDocument& doc) {
+  bool valid = server.args() == 0;
+  for (JsonPair field : doc.as<JsonObject>()) {
+    const String key = field.key().c_str();
+    // The card page marks what it relays for Studio.
+    if (key != "wall" && key != "expectedCardId" && key != "lwFromStudio") valid = false;
+  }
+  if (valid && !doc["expectedCardId"].isNull() &&
+      (!doc["expectedCardId"].is<const char*>() ||
+       doc["expectedCardId"].as<String>() != runtimeCardId())) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this is not the card the request was made for\"}");
+    return;
+  }
+  lightweaver::WallPlace place;
+  JsonVariantConst wall = doc["wall"];
+  if (valid && !wall.isNull()) {
+    JsonObjectConst values = wall.as<JsonObjectConst>();
+    valid = wall.is<JsonObjectConst>() && values.size() == 5 && values["x"].is<float>() &&
+        values["y"].is<float>() && values["s"].is<float>() && values["w"].is<float>() &&
+        values["h"].is<float>();
+    if (valid) {
+      place.x = values["x"].as<float>();
+      place.y = values["y"].as<float>();
+      place.s = values["s"].as<float>();
+      place.w = values["w"].as<float>();
+      place.h = values["h"].as<float>();
+      place.set = true;
+      valid = lightweaver::wallPlaceValid(place);
+    }
+  }
+  const lightweaver::ShapeMapState& table = lightweaver::shapeMapState();
+  if (valid && place.set) {
+    if (!table.pixels) {
+      server.send(409, "application/json", "{\"ok\":false,\"error\":\"this card does not know where the lights of its piece are\"}");
+      return;
+    }
+    valid = lightweaver::wallPlaceFits(place, table.spanX, table.spanY);
+  }
+  if (!valid) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"wall must be null or { x, y, s, w, h } that keeps the piece inside the wall, sent on its own\"}");
+    return;
+  }
+  const bool changed = !lightweaver::wallPlaceSame(place, runtimeWallPlace());
+  if (!runtimeSetWallPlace(place)) {
+    server.send(500, "application/json", "{\"ok\":false,\"error\":\"the card could not keep this\"}");
+    return;
+  }
+  JsonDocument out;
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  out["bootId"] = runtimeBootId();
+  out["stateRevision"] = changed ? runtimeAdvanceStateRevision() : runtimeStateRevision();
+  runtimeWriteWallPlace(out["wall"].to<JsonVariant>());
   String body;
   serializeJson(out, body);
   server.send(200, "application/json", body);
@@ -2808,7 +2939,8 @@ void handleSharedClockControl(JsonDocument& doc) {
   bool valid = doc["clockMs"].is<uint32_t>() && server.args() == 0;
   for (JsonPair field : doc.as<JsonObject>()) {
     const String key = field.key().c_str();
-    if (key != "clockMs" && key != "expectedCardId") valid = false;
+    // The card page marks what it relays for Studio.
+    if (key != "clockMs" && key != "expectedCardId" && key != "lwFromStudio") valid = false;
   }
   if (valid && !doc["expectedCardId"].isNull() &&
       (!doc["expectedCardId"].is<const char*>() ||
@@ -2880,6 +3012,17 @@ void handleControlPost() {
   if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
     handleSharedClockControl(doc);
     return;
+  }
+  if (!doc["resume"].isNull()) {
+    handleResumeControl(doc);
+    return;
+  }
+  // A null here is an instruction, so the key is looked for and not its value.
+  for (JsonPair field : doc.as<JsonObject>()) {
+    if (strcmp(field.key().c_str(), "wall") == 0) {
+      handleWallPlaceControl(doc);
+      return;
+    }
   }
   if (!doc["lookTuning"].isNull()) {
     if (doc.size() != 1 || server.args() != 0) {
@@ -3122,6 +3265,7 @@ void handleControlPost() {
     return;
   }
 
+  const float zoneBrightnessBefore = selectionRequested ? -1.0f : lightweaverResumeZoneBrightness();
   uint32_t appliedStateRevision = runtimeStateRevision();
   bool transactionApplied = applyPreparedControlTransaction(
       selectionRequested,
@@ -3184,6 +3328,10 @@ void handleControlPost() {
   // above) pauses the playlist: the owner's hand wins. See the contract's
   // "Any manual look change ... PAUSES the playlist" rule.
   if (selectionRequested) playlistPauseForManualChange();
+  // What a person chose is what the piece comes back with (docs/resume.md).
+  if (selectionRequested) lightweaverResumeNoteLook();
+  if (hasControlField(doc, "brightness")) lightweaverResumeNoteZoneBrightness(zoneBrightnessBefore);
+  if (hasControlField(doc, "blackout") && zoneTarget.length() == 0) lightweaverResumeNotePower();
   // Echo current state back
   uint8_t affectedOutputCount =
       runtimeAffectedOutputCount(zoneTarget, runtimeGetSyncZones(), operationScope);
@@ -3294,6 +3442,7 @@ void handleRecoverLights() {
     return;
   }
   server.send(200, "application/json", runtimeRecoverLights(patternId, brightness, syncZones));
+  lightweaverResumeNoteRecovery();
 }
 
 void handleIdentify() {
@@ -3543,6 +3692,43 @@ void handleCardNamePost() {
   server.send(200, "application/json", body);
 }
 
+// The link of the daily check (docs/card-daily-check.md, "The link"): a token to
+// turn it on, null to turn it off. Reached like card-name above. The token is
+// never sent back, never reported and never printed.
+void handleDailyCheckPost() {
+  sendCors();
+  // It decides which website account this card listens to, so a page from
+  // somewhere else may not set it, even blindly.
+  const String origin = server.header("Origin");
+  if (origin.length() && !corsOriginAllowed(origin) && origin != String("http://") + server.hostHeader()) {
+    server.send(403, "application/json", "{\"ok\":false,\"error\":\"this page may not change the daily check\"}");
+    return;
+  }
+  JsonDocument doc;
+  if (!server.hasArg("plain") || server.arg("plain").length() > 256 ||
+      deserializeJson(doc, server.arg("plain")) || !doc.is<JsonObject>() ||
+      doc.size() != 1 || doc.as<JsonObjectConst>()["token"].isUnbound() ||
+      !(doc["token"].isNull() || doc["token"].is<const char*>())) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"token must be text or null\"}");
+    return;
+  }
+  String message;
+  const char* token = doc["token"].isNull() ? "" : doc["token"].as<const char*>();
+  const LightweaverDailyCheckLink result =
+      lightweaverDailyCheckSetToken(token, !doc["token"].isNull(), message);
+  JsonDocument response;
+  response["ok"] = result == LightweaverDailyCheckLink::Saved;
+  response[result == LightweaverDailyCheckLink::Saved ? "message" : "error"] = message;
+  response["cardId"] = runtimeCardId();
+  response["bootId"] = runtimeBootId();
+  lightweaverDailyCheckReport(response.as<JsonObject>(), true);
+  response["on"] = response["dailyCheck"]["on"];
+  String body;
+  serializeJson(response, body);
+  server.send(result == LightweaverDailyCheckLink::Saved ? 200
+              : result == LightweaverDailyCheckLink::BadToken ? 400 : 500, "application/json", body);
+}
+
 // Clear the saved project WITHOUT touching WiFi or the owner's rename — the
 // "clear temporary setup" Studio offers on a bench-discovery card (findings
 // 2026-08-06 #1/#5b). Same confirmation-token shape as handleFactoryReset so
@@ -3578,8 +3764,7 @@ void handleClearProject() {
   ESP.restart();
 }
 
-void handleFirmwareInfo() {
-  sendCors();
+String firmwareInfoBody() {
   // The bridge protocol version belongs to the card page's bridge script
   // (this file), not the runtime — splice it into the runtime info JSON so
   // Studio can gate v1 features (frame streaming) on what the card actually
@@ -3623,7 +3808,12 @@ void handleFirmwareInfo() {
     info = String();
     serializeJson(capabilitiesInfo, info);
   }
-  server.send(200, "application/json", info);
+  return info;
+}
+
+void handleFirmwareInfo() {
+  sendCors();
+  server.send(200, "application/json", firmwareInfoBody());
 }
 
 void handleClientPlaylistGet() {
@@ -3903,7 +4093,7 @@ void announceMdns(const String& hostname) {
   if (mdnsUp) MDNS.end();
   mdnsUp = MDNS.begin(hostname.c_str());
   if (mdnsUp) {
-    MDNS.setInstanceName(apSsid().c_str());
+    MDNS.setInstanceName(mdnsInstanceName().c_str());
     MDNS.addService("http", "tcp", 80);
     // Advertise the WLED service type so the Pi proxy / Studio discovery
     // (which browses _wled._tcp) finds the card without extra configuration.
@@ -4462,6 +4652,7 @@ void writeUsbCardSummary(JsonDocument& response) {
   response["projectFingerprint"] = usbBoundedText(cfg.projectFingerprint, 96);
   response["hasProject"] = runtimeKnownGoodProject();
   response["cardName"] = usbBoundedText(runtimeCardName(), lightweaver::kCardNameMaxBytes);
+  response["setupNetwork"] = runtimeSetupNetwork();
 }
 
 bool usbWifiIdentityMatches(JsonDocument& request) {
@@ -4682,6 +4873,30 @@ String runtimeRecipeCapabilities() {
   return serialized;
 }
 
+String lightweaverStatusBody() { return statusBody(); }
+String lightweaverFirmwareInfoBody() { return firmwareInfoBody(); }
+bool lightweaverSaveProjectBeforeRestart(const String& json, String& message) {
+  // Step for step what handleConfigPost does once the wiring is known to be the
+  // same; tests/daily-check.mjs compares the two.
+  // Nobody is there to choose again, so what a person chose is kept: the look
+  // through resume, the playlist and tuning through the save itself.
+  lightweaverResumeKeepThroughSave(true);
+  lightweaverCrashNoteSave(true);
+  const bool ok = saveRuntimeConfigJsonKeepingOwnerRecords(json, *runtimeConfigPtr, message);
+  lightweaverCrashNoteSave(false);
+  if (!ok) {
+    lightweaverResumeKeepThroughSave(false);
+    return false;
+  }
+  runtimeApplySavedConfig();
+  runtimeMarkRestartPending();
+  runtimeArmConfigRestartFallback();
+  return true;
+}
+bool lightweaverProjectChangesWiring(const String& json, bool& changes, String& message) {
+  return runtimeConfigJsonChangesWiring(json, *runtimeConfigPtr, changes, message);
+}
+
 bool corsOriginAllowed(const String& origin) {
   if (!origin.length()) return false;
   // EXACT origins only. Suffix matching (".mandalacodes.com",
@@ -4807,6 +5022,8 @@ void setupLightweaverWeb(RuntimeConfig& config, ErrorCode& errorCode, uint16_t& 
   server.on("/api/reset-wifi", HTTP_POST, handleResetWifi);
   server.on("/api/card-name", HTTP_OPTIONS, handleOptions);
   server.on("/api/card-name", HTTP_POST, handleCardNamePost);
+  server.on("/api/daily-check", HTTP_OPTIONS, handleOptions);
+  server.on("/api/daily-check", HTTP_POST, handleDailyCheckPost);
   server.on("/api/clear-project", HTTP_OPTIONS, handleOptions);
   server.on("/api/clear-project", HTTP_POST, handleClearProject);
   server.on("/api/rename", HTTP_OPTIONS, handleOptions);
@@ -4882,6 +5099,7 @@ void handleLightweaverWeb() {
   if (!usbWifiJoinStartAt) maintainConnectivity();
   handleLightweaverHttpFrameStream();
   handleLightweaverFirmwareUpdate();
+  handleLightweaverDailyCheck();
   const uint32_t nowMs = millis();
   if (WiFi.status() == WL_CONNECTED
       && (lastMdnsAnnounceMs == 0 || nowMs - lastMdnsAnnounceMs >= lightweaver::LW_MDNS_REANNOUNCE_MS)) {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -29,6 +30,9 @@ import {
   handleLibraryPagesRequest,
 } from '../functions/api/library/[[path]].js';
 import { handleLibraryRequest } from '../functions/api/library/_shared/router.js';
+import { hashLinkToken, makeLinkToken } from '../functions/api/library/_shared/artworkLinks.js';
+import { readBuildBody } from '../functions/api/library/_shared/dailyCheck.js';
+import { handlePiecePagesRequest } from '../functions/api/piece/[[path]].js';
 
 const ACCESS_ENV = {
   ACCESS_TEAM_DOMAIN: 'https://lightweaver-test.cloudflareaccess.com',
@@ -454,6 +458,7 @@ async function localBindings() {
     '0020_studio_access_links.sql',
     '0021_owner_sets.sql',
     '0022_place_links.sql',
+    '0023_daily_check.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -2045,4 +2050,93 @@ test('D1 private links: one live link per artwork, lookup by hash, public reads 
   await store.deleteArtwork({ id: hall.id, actor: owner, idempotencyKey: key() });
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM artwork_links WHERE artwork_id = ?').bind(hall.id).first()).n, 0);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM artwork_links WHERE artwork_id = ?').bind(tree.id).first()).n, 1);
+});
+
+test('the daily check on D1: two linked pieces fetch, change together and are cleaned up', async t => {
+  const { mf, db, bucket } = await localBindings();
+  t.after(() => mf.dispose());
+  let now = Date.parse('2026-12-27T09:30:00Z'); // half past three in the morning in Austin
+  const env = {
+    PROJECTS_DB: db, PROJECT_BLOBS: bucket,
+    ASSETS: { fetch: async () => Response.json({ buildNumber: 3600, firmwareVersion: '1.10.0', buildId: 'd'.repeat(40) }) },
+  };
+  const store = createD1R2LibraryStore(env, { now: () => now });
+  const actor = { email: 'owner@example.test', role: 'owner', subject: 'access-owner' };
+  let keys = 0;
+  const key = () => `daily-${keys += 1}`;
+  const place = await store.createPlace({ place: { name: 'Austin' }, actor, idempotencyKey: key() });
+  const outputs = [{ id: 'out1', pin: 18, pixels: 400, segments: [{ id: 'a', count: 400, direction: 'forward' }] }];
+  const pieces = [];
+  for (const [index, name] of ['left', 'right'].entries()) {
+    const saved = await store.createProject({ title: name, project: portableProject({ id: `doc-${name}` }), actor, idempotencyKey: key() });
+    const cardId = `lw-00000000000${index}`;
+    const artwork = await store.createArtwork({ artwork: { name, placeId: place.id, projectId: saved.id, cardId, position: index }, actor, idempotencyKey: key() });
+    await store.publishArtwork({ id: artwork.id, revision: 1, actor, idempotencyKey: key() });
+    const token = makeLinkToken();
+    const turned = await store.turnOnDailyCheck({ id: artwork.id, tokenHash: await hashLinkToken(token), actor, idempotencyKey: key() });
+    assert.equal(turned.dailyCheck.on, true);
+    pieces.push({ id: artwork.id, cardId, token, document: `doc-${name}`, held: '', revision: 3 });
+  }
+  const call = async (piece, method, path, body) => handlePiecePagesRequest({
+    env,
+    request: new Request(`https://led.mandalacodes.com${path}`, {
+      method, headers: { authorization: `Bearer ${piece.token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+    }),
+  }, { store });
+  const ask = async (piece, staged = '', last = null) => {
+    now += 1000;
+    const response = await call(piece, 'POST', '/api/piece/check', {
+      v: 1, cardId: piece.cardId, staged, last, status: { resume: { look: 'ocean', brightness: 0.5, state: 'playing' } },
+      info: {
+        buildNumber: 3500, firmwareVersion: '1.9.1', buildId: 'a'.repeat(40), capabilities: { dailyCheck: 1 }, limits: {}, outputs, ledType: 'WS2812B',
+        maxMilliamps: 2000, piece: { id: piece.document }, projectRevision: piece.revision, projectFingerprint: piece.held,
+      },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  for (const piece of pieces) {
+    assert.equal((await ask(piece)).offer, null);
+    const check = await store.readDailyCheck({ id: piece.id, identity: actor });
+    piece.wanted = createHash('sha256').update(piece.id).digest('hex');
+    const build = await readBuildBody({
+      revision: check.revision, ownerSetVersion: check.ownerSetVersion, evidenceKey: check.evidenceKey, files: [],
+      config: { led: { type: 'WS2812B', maxMilliamps: 2000, outputs }, piece: { id: piece.document }, looks: [], projectFingerprint: piece.wanted },
+    });
+    await store.saveDailyBuild({ id: piece.id, build, identity: actor });
+  }
+  now += 5 * 60_000;
+  for (const piece of pieces) {
+    piece.offer = (await ask(piece)).offer;
+    const response = await call(piece, 'GET', piece.offer.config.url);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), piece.offer.config.sha256);
+    assert.equal(JSON.parse(bytes).projectRevision, 4);
+  }
+  assert.equal((await ask(pieces[0], pieces[0].offer.id)).switchInS, null);
+  assert.equal((await ask(pieces[1], pieces[1].offer.id)).switchInS, 900);
+  now += 60_000;
+  const first = await ask(pieces[0], pieces[0].offer.id);
+  assert.equal(first.switchInS, 839);
+  now += 1_000_000;
+  for (const piece of pieces) {
+    Object.assign(piece, { held: piece.wanted, revision: 4 });
+    assert.equal((await ask(piece, '', { offer: piece.offer.id, result: 'installed', reason: '' })).offer, null);
+  }
+  const list = (await store.listArtworks({ identity: actor })).artworks;
+  assert.deepEqual(list.map(item => [item.dailyCheck.looks, item.installedRevision, item.resume.look]), [['holds', 1, 'ocean'], ['holds', 1, 'ocean']]);
+
+  const chosen = await store.chooseDailySoftware({ id: pieces[0].id, build: null, readPublished: async () => null, actor, idempotencyKey: key() });
+  assert.equal(chosen.dailyCheck.software, null);
+  const off = await store.turnOffDailyCheck({ id: pieces[0].id, actor, idempotencyKey: key() });
+  assert.deepEqual(off.dailyCheck, { on: false });
+  assert.equal((await call(pieces[0], 'GET', pieces[0].offer.config.url)).status, 404);
+  const moved = await store.updateArtwork({ id: pieces[1].id, changes: { cardId: 'lw-00000000000f' }, actor, idempotencyKey: key() });
+  assert.deepEqual(moved.dailyCheck, { on: false });
+  assert.equal(moved.resume.look, 'ocean');
+  for (const piece of pieces) await store.deleteArtwork({ id: piece.id, actor, idempotencyKey: key() });
+  await store.deletePlace({ id: place.id, actor, idempotencyKey: key() });
+  for (const table of ['artwork_daily_checks', 'artwork_builds', 'place_rounds']) {
+    assert.equal(await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first('n'), 0, table);
+  }
 });

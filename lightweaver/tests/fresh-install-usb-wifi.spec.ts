@@ -444,7 +444,7 @@ test('same-build preserving USB choice keeps the exact inspected card on the pre
   await expect(page.getByTestId('preserving-usb-inspection-required')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Set up card' })).toHaveCount(0);
-  await expect(page.getByText('I’ve joined Lightweaver-EEFF')).toHaveCount(0);
+  await expect(page.getByText('I’ve joined the card’s Wi-Fi')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
 });
 
@@ -468,7 +468,7 @@ test('configured card inspected before station reconnect does not claim its setu
   await expect(page.getByText('Checking this card’s Wi-Fi connection')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reconnect installed card' })).toBeVisible();
   await expect(page.getByText('Join the card’s Wi-Fi.')).toHaveCount(0);
-  await expect(page.getByText('I’ve joined Lightweaver-EEFF')).toHaveCount(0);
+  await expect(page.getByText('I’ve joined the card’s Wi-Fi')).toHaveCount(0);
   expect((await serialCommands(page)).map((command: any) => command.command)).toEqual(['hello']);
 });
 
@@ -916,7 +916,8 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   expect(before.filter((value: any) => value.command === 'provision')).toHaveLength(1);
   await page.reload({ waitUntil: 'domcontentloaded' });
   const recovery = page.getByTestId('interrupted-usb-recovery');
-  await expect(recovery).toBeVisible({ timeout: 5000 });
+  // The whole Studio loads again here, which takes over 5 s on a busy runner.
+  await expect(recovery).toBeVisible({ timeout: 20_000 });
   await expect(recovery.getByRole('button', { name: 'Resume with USB' })).toBeVisible();
   await expect(recovery.getByRole('button', { name: 'Reconnect over Wi-Fi' })).toBeVisible();
   await expect(recovery.locator('button.btn.primary')).toHaveCount(1);

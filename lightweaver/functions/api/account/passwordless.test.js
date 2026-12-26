@@ -33,7 +33,7 @@ async function fixture(t) {
   });
   t.after(() => miniflare.dispose());
   const db = await miniflare.getD1Database('PROJECTS_DB');
-  for (const name of ['0001_cloud_project_library', '0002_account_access', '0003_account_session_generation', '0006_project_bound_card', '0007_project_summary', '0009_project_shares', '0010_artworks', '0011_artwork_registry_code', '0012_account_staff_list', '0015_artwork_card_place', '0016_artwork_reports']) {
+  for (const name of ['0001_cloud_project_library', '0002_account_access', '0003_account_session_generation', '0006_project_bound_card', '0007_project_summary', '0009_project_shares', '0010_artworks', '0011_artwork_registry_code', '0012_account_staff_list', '0015_artwork_card_place', '0016_artwork_reports', '0021_owner_sets', '0022_place_links', '0023_daily_check']) {
     const migration = await readFile(new URL(`../../../migrations/${name}.sql`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
       await db.prepare(statement).run();
@@ -2371,7 +2371,7 @@ test('removing a listed worker before code verification prevents login', async t
 async function studioRoles(t) {
   const f = await fixture(t);
   await f.migrateAndLink();
-  for (const file of ['0013_place_scenes', '0014_artwork_links', '0017_piece_checks', '0019_studio_admin', '0022_place_links']) {
+  for (const file of ['0013_place_scenes', '0014_artwork_links', '0017_piece_checks', '0019_studio_admin']) {
     const sql = await readFile(new URL(`../../../migrations/${file}.sql`, import.meta.url), 'utf8');
     for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) {
       await f.db.prepare(statement).run();

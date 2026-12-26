@@ -19,7 +19,8 @@ menu, then History, and restore the version you want.
    its card)" and press Replace card. It keeps its looks, plate, private link
    and people.
 3. Press the artwork to open its project, then Card setup and settings, then
-   Save to card.
+   Save to card. If the website knows the look and brightness the old card had,
+   the new one carries on with them (`docs/resume.md`). It starts lit.
 
 **A card works but the internet does not.** The card keeps its own copy of the
 strips and wiring, without the artwork picture. Studio opens it on connect.
@@ -63,6 +64,9 @@ A new database table must be added to `BACKUP_TABLES` in
 `tests/recovery-drill.mjs`; the drill fails until it is.
 
 ## Not covered here
+
+The daily check of each piece (`docs/card-daily-check.md`) is left out on purpose: its token
+belongs to the card. After a restore, turn "Checks once a day" on again beside the piece.
 
 The art site's registry of plates has its own locked archive and its own guide
 (`docs/registry-custodian-guide.md` in that repository).

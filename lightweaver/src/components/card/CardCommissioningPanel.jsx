@@ -1588,7 +1588,7 @@ export function CardCommissioningPanel({
                 : detection.state === 'failed' || autoReconnect.state === 'exhausted'
                   ? 'Studio did not find this exact card within the bounded search. Use Reconnect installed card after confirming this device is on the same Wi-Fi.'
                   : 'Studio continues automatically once this exact card answers.'}</p>
-              <button type="button" className="btn" onClick={useSetupNetworkPathInstead}>{setupSsid ? `No: the card is showing ${setupSsid}` : 'No: the card is showing its setup hotspot'}</button>
+              <button type="button" className="btn" onClick={useSetupNetworkPathInstead}>{setupSsid ? `No: the card is showing ${setupNetworkLabel}` : 'No: the card is showing its setup hotspot'}</button>
             </div>
           )}
           {!flow.cardAcknowledgedAt && !['found', 'return-to-gallery'].includes(detection.state) && inspectedCardNetworkUnconfirmed && flow.networkState === 'setup-required' && (
@@ -1603,7 +1603,7 @@ export function CardCommissioningPanel({
             <div className="card-commissioning-network" data-post-flash="inconclusive">
               <p role="status"><strong>Join the card&rsquo;s Wi-Fi.</strong> Open this device&rsquo;s Wi-Fi settings and join <strong>{setupNetworkLabel}</strong>. Return to this Studio tab when it is connected.</p>
               <div className="card-connection-actions">
-                <button type="button" className="btn primary" onClick={confirmSetupNetwork}>{setupSsid ? `I’ve joined ${setupSsid}` : 'I’ve joined the setup network'}</button>
+                <button type="button" className="btn primary" onClick={confirmSetupNetwork}>I’ve joined the card’s Wi-Fi</button>
                 <button type="button" className="btn" onClick={reconnectInstalledCard} disabled={reconnecting} data-testid="post-flash-on-wifi">{reconnecting ? 'Looking on gallery Wi-Fi…' : 'I don’t see that network'}</button>
               </div>
             </div>
@@ -1620,7 +1620,7 @@ export function CardCommissioningPanel({
               <p className="card-commissioning-hotspot-wait" role="status" data-testid="setup-hotspot-wait">
                 <strong>{hotspotWait.headline}</strong> {hotspotWait.detail}
               </p>
-              <button type="button" className="btn primary" onClick={confirmSetupNetwork}>{setupSsid ? `I’ve joined ${setupSsid}` : 'I’ve joined the setup network'}</button>
+              <button type="button" className="btn primary" onClick={confirmSetupNetwork}>I’ve joined the card’s Wi-Fi</button>
               {hotspotWait.phase === 'overdue' && (
                 <button type="button" className="btn" onClick={reconnectInstalledCard} disabled={reconnecting} data-testid="setup-hotspot-no-network">
                   {reconnecting ? 'Reconnecting…' : 'There is no such network. Look for the card on my Wi-Fi'}

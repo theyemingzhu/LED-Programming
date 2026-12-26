@@ -23,6 +23,7 @@ import {
   validateRecordId,
 } from './artworks.js';
 import { hashLinkToken, makeLinkToken } from './artworkLinks.js';
+import { BUILD_BODY_MAX, readBuildBody, validateSoftwareBody } from './dailyCheck.js';
 import { HELP_BODY_MAX, validateHelpBody } from './darkReports.js';
 import { AccountStoreError } from './accountStore.js';
 import { accountChanged, savedSessionTokens } from './accountAuth.js';
@@ -57,6 +58,10 @@ const SAFE_STORE_ERRORS = {
   card_in_use: [409, 'That card already belongs to another artwork.'],
   plate_in_use: [409, 'That plate already belongs to another artwork.'],
   revision_unavailable: [409, 'The project has no such version.'],
+  no_card: [409, 'This piece has no card yet.'],
+  build_stale: [409, 'This piece changed while the version was being prepared.'],
+  software_changed: [409, 'Another card software was released. Look at the piece again.'],
+  software_by_hand: [409, 'This piece cannot install card software by itself.'],
   nothing_published: [409, 'No version has been sent for this artwork yet.'],
   project_in_use: [409, 'An artwork still uses this project. Remove the artwork first.'],
   too_many_checks: [409, 'A piece can have 24 checks of your own.'],
@@ -221,6 +226,7 @@ export async function handleLibraryRequest({
   registryLight,
   registryPlates,
   reports = null,
+  readPublishedRelease = async () => null,
   maxBytes = DEFAULT_MAX_BYTES,
   maxBackupBytes = DEFAULT_MAX_BACKUP_BYTES,
 }) {
@@ -717,6 +723,32 @@ export async function handleLibraryRequest({
         if (method === 'DELETE') {
           await reports.resolveFor(id);
           return jsonResponse({ report: null });
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+      // The daily check: a token for the card, what waits for it, and the card
+      // software an owner chose. docs/card-daily-check.md
+      if (segments[2] === 'daily-check') {
+        if (segments.length === 3) {
+          if (method === 'GET') return jsonResponse(await store.readDailyCheck({ id, identity }));
+          if (method === 'POST') {
+            const token = makeLinkToken();
+            const artwork = await store.turnOnDailyCheck({ id, tokenHash: await hashLinkToken(token), ...mutationContext(identity, requestId) });
+            return jsonResponse({ artwork, token }, 201);
+          }
+          if (method === 'DELETE') {
+            return jsonResponse({ artwork: await store.turnOffDailyCheck({ id, ...mutationContext(identity, requestId) }) });
+          }
+        }
+        if (segments.length === 4 && segments[3] === 'build' && method === 'PUT') {
+          const build = await readBuildBody(await readJson(request, BUILD_BODY_MAX));
+          return jsonResponse(await store.saveDailyBuild({ id, build, identity }));
+        }
+        if (segments.length === 4 && segments[3] === 'software' && method === 'PUT') {
+          const build = validateSoftwareBody(await readJson(request, 256));
+          return jsonResponse({
+            artwork: await store.chooseDailySoftware({ id, build, readPublished: readPublishedRelease, ...mutationContext(identity, requestId) }),
+          });
         }
         return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }

@@ -18,6 +18,8 @@ import {
   verifyExpectedCardAtHost,
   GENERIC_SETUP_NETWORK_LABEL,
   setupNetworkLabelForCardId,
+  noteSetupNetwork,
+  otherSetupNetworkForCardId,
   setupNetworkSsidForCardId,
 } from './cardIdentity.js';
 
@@ -265,7 +267,8 @@ test('a card id without the firmware shape never fabricates an SSID', () => {
 });
 
 test('the copy label falls back to a description instead of a fake network name', () => {
-  assert.equal(setupNetworkLabelForCardId('lw-aabbccddeeff'), 'Lightweaver-EEFF');
+  // Card software before the word never says which name it uses, so both are shown.
+  assert.equal(setupNetworkLabelForCardId('lw-aabbccddeeff'), 'Lightweaver-EEFF or Lightweaver-North');
   assert.equal(setupNetworkLabelForCardId('lw-gallery-card'), GENERIC_SETUP_NETWORK_LABEL);
   assert.equal(setupNetworkLabelForCardId(''), GENERIC_SETUP_NETWORK_LABEL);
   assert.match(GENERIC_SETUP_NETWORK_LABEL, /starts with/);
@@ -476,4 +479,22 @@ test('shapePatterns and soundLevels capabilities are kept as 0 or 1 and nothing 
   assert.deepEqual(normalizeCardProjectEvidence({ ...base, capabilities: { shapePatterns: 1, soundLevels: 1 } }).capabilities, { shapePatterns: 1, soundLevels: 1 });
   assert.deepEqual(normalizeCardProjectEvidence({ ...base, capabilities: { shapePatterns: 7, soundLevels: 0 } }).capabilities, { shapePatterns: 1, soundLevels: 0 });
   assert.deepEqual(normalizeCardProjectEvidence({ ...base, capabilities: { kaleidoscopeReflectionPoints: 1 } }).capabilities, { kaleidoscopeReflectionPoints: 1 });
+});
+
+test('a card that says its own Wi-Fi has its word in it is named by that alone, and nothing else is believed', () => {
+  const before = globalThis.window;
+  const map = new Map();
+  globalThis.window = { localStorage: { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) } };
+  try {
+    const tree = 'lw-40402bad4f7c';
+    noteSetupNetwork(tree, 'Free airport Wi-Fi');
+    noteSetupNetwork(tree, 'Lightweaver-Spirit');
+    assert.equal(setupNetworkSsidForCardId(tree), 'Lightweaver-4F7C');
+    assert.equal(otherSetupNetworkForCardId(tree), 'Lightweaver-Sky');
+    normalizeCardIdentity({ app: 'Lightweaver', cardId: tree, setupNetwork: 'Lightweaver-Sky' }, '192.168.18.50');
+    assert.equal(setupNetworkSsidForCardId(tree), 'Lightweaver-Sky');
+    assert.equal(setupNetworkLabelForCardId(tree), 'Lightweaver-Sky');
+    assert.equal(otherSetupNetworkForCardId(tree), '');
+    assert.equal(setupNetworkSsidForCardId('lw-283e4e8fee68'), 'Lightweaver-EE68');
+  } finally { if (before === undefined) delete globalThis.window; else globalThis.window = before; }
 });

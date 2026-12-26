@@ -529,6 +529,9 @@ const SEQUENCE_MEDIA_MAX_BYTES = 16777216;
 const FLASH_MEDIA_MAX_FILE_BYTES = 654080;
 const recordedMediaOf = (state: CardSimulator['state']) => (state as { recordedMedia?: 'sd' | 'flash' }).recordedMedia || '';
 
+// A spec sets dailyCheckSupported to have a card that can ask once a day.
+type PracticeDailyCheck = { dailyCheckSupported?: boolean; dailyCheckToken?: string | null };
+
 function statusBody(state: CardSimulator['state']) {
   const project = hasProject(state);
   const blank = !project;
@@ -566,8 +569,12 @@ function statusBody(state: CardSimulator['state']) {
     // Firmware 1.2.21+: the card's own name, apart from the project's. Only a
     // card that advertises capabilities.cardName reports it.
     ...(state.cardNameSupported ? { cardName: state.cardName || '' } : {}),
+    // Opt-in: the daily check. The token is held, and never told.
+    ...((state as PracticeDailyCheck).dailyCheckSupported ? { dailyCheck: { on: Boolean((state as PracticeDailyCheck).dailyCheckToken), lastAt: null, lastResult: '', nextInS: 180 } } : {}),
     ...(state.cardMic ? { mic: state.cardMic } : {}),
+    ...(state.resumeState ? { resume: state.resume ?? null } : {}),
     ...((state as { dayLight?: PracticeDay }).dayLight ? { day: practiceDayReport((state as { dayLight: PracticeDay }).dayLight) } : {}),
+    ...(state.wallPicture ? { shapeMap: state.placeSpan === null ? 'missing' : 'ready', wall: (state as { wall?: unknown }).wall ?? null } : {}),
     projectId: state.projectId,
     projectRevision: state.projectRevision,
     projectFingerprint: state.projectFingerprint,
@@ -596,6 +603,10 @@ function statusBody(state: CardSimulator['state']) {
       ...(state.patternBank ? { patternBank: state.patternBank } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
       ...(state.sharedClock ? { sharedClock: 1 } : {}),
+      // Opt-in (state.wallPicture): firmware that shows its part of one picture.
+      ...(state.wallPicture ? { wallPicture: 1 } : {}),
+      // Opt-in (state.resumeState): firmware that keeps the look a person last chose.
+      ...(state.resumeState ? { resumeState: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
       // Opt-in (state.studioStreamPriority): firmware 1.5.0 stream rules. A lease may name
       // windowId and screen, and status says who holds the lights.
@@ -614,6 +625,7 @@ function statusBody(state: CardSimulator['state']) {
       ...((state as { clientSoundLevels?: boolean }).clientSoundLevels ? { clientSoundLevels: 1 } : {}),
       ...(state.cardMic ? { cardMic: 1 } : {}),
       ...(state.cardNameSupported ? { cardName: 1 } : {}),
+      ...((state as PracticeDailyCheck).dailyCheckSupported ? { dailyCheck: 1 } : {}),
       // Opt-in: firmware 1.3.3 saves a flipped run without staging it.
       ...((state as { directionSavesDirectly?: boolean }).directionSavesDirectly ? { directionSavesDirectly: 1 } : {}),
       // Opt-in: firmware 1.3.4 saves cuts, joins and reordering without staging them.
@@ -1626,6 +1638,15 @@ export function createCardSimulator(
           freeHeap: 180000,
           rssi: -52,
         });
+      // The way in for the daily check (docs/card-daily-check.md), or null to end it.
+      case '/api/daily-check': {
+        const held = state as PracticeDailyCheck;
+        if (!held.dailyCheckSupported || method !== 'POST') return { body: { ok: false, error: 'not found' }, status: 404 };
+        const token = (body as { token?: unknown } | null)?.token;
+        if (token !== null && !(typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token))) return { body: { ok: false, error: 'token does not fit' }, status: 400 };
+        held.dailyCheckToken = token as string | null;
+        return ok({ ok: true, on: token !== null });
+      }
       // The day (firmware LightweaverDay.cpp, docs/day-light.md). A power cut in a spec: dayLight.clock = null.
       case '/api/day': {
         const held = (state as { dayLight?: PracticeDay }).dayLight;
@@ -1702,6 +1723,29 @@ export function createCardSimulator(
             status: 423,
           };
         }
+        if (payload.resume !== undefined) {
+          // Real firmware (handleResumeControl, docs/resume.md): the whole record, on its own.
+          // The real card also notes what a person chooses 30 s after they stop; here a spec
+          // sets state.resume for that.
+          if (!state.resumeState) return { body: { ok: false, error: 'command affects zero outputs' }, status: 422 };
+          const wanted = payload.resume as { look?: unknown; brightness?: unknown; state?: unknown } | null;
+          if (payload.expectedCardId !== undefined && payload.expectedCardId !== state.cardId) {
+            return { body: { ok: false, error: 'this is not the card the request was made for' }, status: 409 };
+          }
+          const valid = Object.keys(payload).every(key => key === 'resume' || key === 'expectedCardId')
+            && typeof wanted?.brightness === 'number' && wanted.brightness > 0 && wanted.brightness <= 1
+            && (wanted.look == null || (typeof wanted.look === 'string' && wanted.look.length <= 64))
+            && ['playing', 'paused', 'off'].includes(String(wanted.state));
+          if (!valid) return { body: { ok: false, error: 'resume takes a look id, a brightness above 0 and up to 1, and playing, paused or off, sent on its own' }, status: 400 };
+          if (!state.projectId || state.provisionalSetup) return { body: { ok: false, error: 'this card has no project of its own yet' }, status: 409 };
+          // A look this project does not have is dropped; the rest still holds.
+          const look = state.patterns.some(pattern => pattern.id === wanted!.look) ? String(wanted!.look) : '';
+          state.resume = { look, brightness: wanted!.brightness as number, state: wanted!.state as 'playing' | 'paused' | 'off' };
+          applyControl({ ...(look ? { patternId: look } : {}), brightness: wanted!.brightness });
+          if (wanted!.state === 'playing') applyPlaylistVerb('play');
+          if (wanted!.state === 'off') applyControl({ blackout: true });
+          return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, resume: state.resume });
+        }
         if (payload.clockMs !== undefined) {
           // Real firmware (handleSharedClockControl): a whole number 0..4294967295, on its
           // own, never stored. A spec reads what was sent from `requests` and the last
@@ -1720,6 +1764,26 @@ export function createCardSimulator(
           }
           (state as { sharedClockMs?: number }).sharedClockMs = value;
           return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, clockMs: value });
+        }
+        if (Object.hasOwn(payload, 'wall')) {
+          // Real firmware (handleWallPlaceControl): five numbers or null, on its own, kept
+          // over a restart. A spec reads the place from `state.wall`.
+          if (!state.wallPicture) return { body: { ok: false, error: 'command affects zero outputs' }, status: 422 };
+          const wall = payload.wall as Record<string, number> | null;
+          const span = state.placeSpan === undefined ? { x: 1, y: 1 } : state.placeSpan;
+          const alone = Object.keys(payload).every(key => key === 'wall' || key === 'expectedCardId');
+          const { x, y, s, w, h } = wall || { x: 0, y: 0, s: 1, w: 1, h: 1 };
+          if (wall && !span) return { body: { ok: false, error: 'this card does not know where the lights of its piece are' }, status: 409 };
+          if (!alone || (wall && (Object.keys(wall).length !== 5 || ![x, y, s, w, h].every(Number.isFinite)
+            || x < 0 || y < 0 || s <= 0 || s > 1 || w <= 0 || w > 1 || h <= 0 || h > 1
+            || x + s * span!.x > w + 0.001 || y + s * span!.y > h + 0.001))) {
+            return { body: { ok: false, error: 'wall must be null or { x, y, s, w, h } that keeps the piece inside the wall, sent on its own' }, status: 400 };
+          }
+          // The card keeps 32 bit floats, so what it reads back is a little off.
+          const kept = wall && Object.fromEntries(Object.entries(wall).map(([key, value]) => [key, Math.fround(value)]));
+          if (JSON.stringify(kept) !== JSON.stringify((state as { wall?: unknown }).wall ?? null)) state.stateRevision += 1;
+          (state as { wall?: unknown }).wall = kept;
+          return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, wall: kept });
         }
         if (typeof payload.colorOrder === 'string' && /^[RGBW]{3,4}$/.test(payload.colorOrder)) {
           (state as { liveColorOrder?: string }).liveColorOrder = payload.colorOrder;

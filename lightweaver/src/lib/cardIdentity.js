@@ -1,6 +1,7 @@
 import { normalizeCardKaleidoscopeMappings } from './cardRuntimeContract.js';
 import { classifyCardReadiness, isStaleFirmwareMismatch } from './cardReadiness.js';
 import { supportsCardName } from './cardNameRules.js';
+import { bornCardWord } from './cardWords.js';
 
 export const CARD_IDENTITY_STORAGE_KEY = 'lw_card_identity_v1';
 export const CARD_IDENTITY_FORGOT_AT_KEY = 'lw_card_identity_forgot_at_v1';
@@ -73,6 +74,7 @@ function scaffoldFreeName(value) {
 
 export function normalizeCardIdentity(payload = {}, host = '') {
   const source = payload && typeof payload === 'object' ? payload : {};
+  if (source.setupNetwork) noteSetupNetwork(source.cardId, source.setupNetwork);
   const resolvedHost = normalizeHost(host || source.host || source.wifi?.ip || source.wifi?.hostname || source.piece?.hostname);
   const hostnameCandidate = cleanText(source.hostname || source.wifi?.hostname || source.piece?.hostname, 253).toLowerCase();
   const hostname = hostnameCandidate === 'lightweaver' || hostnameCandidate === 'lightweaver.local'
@@ -259,6 +261,9 @@ function normalizeEvidenceCapabilities(value) {
     ...(Object.hasOwn(value, 'cardMic')
       ? { cardMic: Number.isFinite(Number(value.cardMic)) && Number(value.cardMic) >= 1 ? 1 : 0 }
       : {}),
+    ...(Object.hasOwn(value, 'wallPicture')
+      ? { wallPicture: Number.isFinite(Number(value.wallPicture)) && Number(value.wallPicture) >= 1 ? 1 : 0 }
+      : {}),
     ...(Object.hasOwn(value, 'warmFade')
       ? { warmFade: Number.isFinite(Number(value.warmFade)) && Number(value.warmFade) >= 1 ? 1 : 0 }
       : {}),
@@ -289,16 +294,12 @@ function maximumMappedPixel(value) {
   ), 0);
 }
 
-// Setup-hotspot name. The firmware derives both identities from the SAME eFuse
-// MAC, so the exact SSID is a pure function of the card id Studio already holds
-// — no extra firmware field is required:
+// The name of the card's own Wi-Fi. Card software that names it by the card's
+// word ("Lightweaver-Sky", docs/card-words.md) reports it as `setupNetwork`, and
+// Studio remembers that per card. Older software never reports it and uses the
+// last four characters of the card id in capitals ("Lightweaver-4F7C").
 //
-//   apSsid()        (LightweaverWeb.cpp)  "Lightweaver-" + %04X of (mac & 0xffff)
-//   runtimeCardId() (main.cpp)            "lw-"          + %012llx of (mac & 0xffffffffffff)
-//
-// The low 16 bits are the last four hex characters of the 12-digit card id, so
-// uppercasing that suffix reproduces the SSID byte for byte. Only derive it
-// from a card id that actually has the firmware's shape; anything else (a
+// Only derive a name from a card id that has the firmware's shape; anything else (a
 // remembered nickname, a test fixture, a truncated id) returns '' so callers
 // fall back to honest copy instead of naming a network that does not exist.
 export const SETUP_NETWORK_SSID_PREFIX = 'Lightweaver-';
@@ -308,7 +309,40 @@ export function setupNetworkSsidForCardId(cardId = '') {
   const source = typeof cardId === 'string' ? cardId : cleanText(cardId?.id || cardId?.cardId, 64);
   const match = FIRMWARE_CARD_ID_PATTERN.exec(cleanText(source, 64));
   if (!match) return '';
-  return `${SETUP_NETWORK_SSID_PREFIX}${match[1].slice(-4).toUpperCase()}`;
+  return reportedSetupNetwork(source) || `${SETUP_NETWORK_SSID_PREFIX}${match[1].slice(-4).toUpperCase()}`;
+}
+
+const SETUP_NETWORK_KEY = 'lw_card_setup_network_v1:';
+const setupNetworkKey = cardId => SETUP_NETWORK_KEY + cleanText(cardId, 64).toLowerCase();
+
+/** The name with the card's word, as newer card software calls its Wi-Fi. */
+function wordSetupNetwork(cardId) {
+  const word = bornCardWord(cleanText(cardId, 64));
+  return word ? SETUP_NETWORK_SSID_PREFIX + word : '';
+}
+
+function reportedSetupNetwork(cardId) {
+  try {
+    const name = defaultStorage()?.getItem(setupNetworkKey(cardId)) || '';
+    return name && name === wordSetupNetwork(cardId) ? name : '';
+  } catch { return ''; }
+}
+
+/** Keep what a card says its own Wi-Fi is called. Anything unexpected is ignored. */
+export function noteSetupNetwork(cardId, name) {
+  if (!name || name !== wordSetupNetwork(cardId)) return;
+  try {
+    const storage = defaultStorage();
+    if (storage?.getItem(setupNetworkKey(cardId)) !== name) storage?.setItem(setupNetworkKey(cardId), name);
+  } catch { /* Both names are shown instead. */ }
+}
+
+/**
+ * The other name to look for, or ''. A card nobody has heard the new name from
+ * may still get a card update after this was read or printed.
+ */
+export function otherSetupNetworkForCardId(cardId = '') {
+  return reportedSetupNetwork(cardId) ? '' : wordSetupNetwork(cardId);
 }
 
 // Copy helper: the exact SSID when Studio can prove it, otherwise a truthful
@@ -316,7 +350,9 @@ export function setupNetworkSsidForCardId(cardId = '') {
 export const GENERIC_SETUP_NETWORK_LABEL = `the card’s own Wi-Fi network (its name starts with “${SETUP_NETWORK_SSID_PREFIX}”)`;
 
 export function setupNetworkLabelForCardId(cardId = '') {
-  return setupNetworkSsidForCardId(cardId) || GENERIC_SETUP_NETWORK_LABEL;
+  const id = typeof cardId === 'string' ? cardId : cardId?.id || cardId?.cardId || '';
+  const other = otherSetupNetworkForCardId(id);
+  return [setupNetworkSsidForCardId(id), other].filter(Boolean).join(' or ') || GENERIC_SETUP_NETWORK_LABEL;
 }
 
 export function compareCardIdentity(expected = {}, actual = {}) {

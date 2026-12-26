@@ -5,6 +5,7 @@
 #include "LightweaverProvisioningPolicy.h"
 #include "LightweaverLookTuning.h"
 #include "LightweaverOutputColorConfig.h"
+#include "LightweaverWallPicture.h"
 
 struct RuntimeConfig;
 
@@ -74,6 +75,14 @@ uint32_t runtimeStateRevision();
 // capability sharedClock: set every zone's animation clock (milliseconds) as of
 // now. Applied at the next frame. Writes nothing to storage.
 void runtimeSetSharedClock(uint32_t clockMs);
+// capability wallPicture: where this piece hangs when several pieces show one
+// picture (LightweaverWallPicture.cpp). Kept over a restart, written only when
+// it changed; false when it could not be kept, and then nothing changed. The
+// draw loop reads it at the start of each frame. Loop task only, like the
+// web handler that sets it.
+const lightweaver::WallPlace& runtimeWallPlace();
+bool runtimeSetWallPlace(const lightweaver::WallPlace& place);
+void runtimeWriteWallPlace(JsonVariant target);
 void runtimeSetSyncZones(bool on);
 bool runtimeGetSyncZones();
 String runtimeZonesJson();
@@ -104,6 +113,8 @@ float runtimeGetSpeed();
 int16_t runtimeGetHueShift();
 bool runtimeIsBlackedOut();
 String runtimeCardId();
+// The card's own Wi-Fi: "Lightweaver-" and the card's word (docs/card-words.md).
+String runtimeSetupNetwork();
 bool runtimeSequenceFileInUse(const String& file);
 String runtimeBootId();
 const char* runtimeProvisioningPhase();
@@ -214,6 +225,9 @@ String runtimePlaylistStatusJson();
 // Timeline (docs/timeline.md): Moments in the playing order, a goto by
 // position, and a rebuild after the playlist changes without a config apply.
 uint8_t runtimePlaylistMomentCount();
+// The look the piece is on: the Moment while the playlist has the lights, else
+// the look a person chose, or the pattern they tried.
+String runtimeHeldLookId();
 bool runtimePlaylistGoto(uint8_t position);
 void runtimeTimelineRebuild();
 // Call once per loop() tick.

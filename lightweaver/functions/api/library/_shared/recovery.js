@@ -32,7 +32,9 @@ const RAW_REVISION_COLUMNS = [...REVISION_COLUMNS, 'object_key'];
 // `parents` are the rows a record cannot exist without. A record whose parent
 // did not come back is left out and counted, and the rest still goes in.
 // Left out of a backup on purpose: passwords, sessions, sign-in codes, share
-// links (they expire) and access requests. docs/recovery.md
+// links (they expire), access requests, and the daily check (artwork_daily_checks,
+// artwork_builds, place_rounds): a card's way in is turned on again beside the
+// card, and the rest is made again by itself. docs/recovery.md
 export const BACKUP_TABLES = {
   accounts: {
     owner: true,
@@ -51,7 +53,7 @@ export const BACKUP_TABLES = {
     owner: true, key: ['id'], parents: { place_id: 'places', project_id: 'projects' },
     columns: ['id', 'name', 'place_id', 'position', 'project_id', 'card_id', 'published_revision', 'published_at', 'published_by',
       'installed_revision', 'installed_at', 'firmware_version', 'build_number', 'seen_at', 'created_at', 'updated_at',
-      'registry_code', 'card_hostname', 'card_address', 'plug_note'],
+      'registry_code', 'card_hostname', 'card_address', 'plug_note', 'resume'],
   },
   artwork_access: {
     owner: true, key: ['id'], parents: { account_id: 'accounts', place_id: 'places', artwork_id: 'artworks' },

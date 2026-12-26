@@ -120,8 +120,10 @@ assert.match(
 );
 
 // firmware-info carries bridgeVersion so Studio can gate before any handshake
-const fwInfoStart = web.indexOf('void handleFirmwareInfo()');
-assert.notEqual(fwInfoStart, -1, 'LightweaverWeb.cpp should define handleFirmwareInfo()');
+// handleFirmwareInfo() sends what firmwareInfoBody() builds; the daily check sends the same.
+assert.match(web, /void handleFirmwareInfo\(\) \{\s*sendCors\(\);\s*server\.send\(200, "application\/json", firmwareInfoBody\(\)\);/);
+const fwInfoStart = web.indexOf('String firmwareInfoBody()');
+assert.notEqual(fwInfoStart, -1, 'LightweaverWeb.cpp should define firmwareInfoBody()');
 const fwInfoEnd = web.indexOf('\n}', fwInfoStart);
 const fwInfo = web.slice(fwInfoStart, fwInfoEnd);
 assert.match(fwInfo, /\\"bridgeVersion\\":/, 'firmware-info JSON gains a bridgeVersion field');
