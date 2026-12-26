@@ -79,3 +79,17 @@ with one button: "Put it on the Wi-Fi" (`UsbCard.jsx`, `lib/usbCards.js`).
   another card" is on the short home and in Card settings.
 
 Not tried on a real card.
+
+## Set up a new card
+
+"Set up a new card" stands on the Card page, also while another card is connected
+(`components/card/NewCard.jsx`, address `intent=new-card`). It is for a card on the
+USB cable that should start empty.
+
+- The connected card stays connected and is never the target. If it is the one on
+  the cable, Studio says so before anything restarts.
+- Before the erase, Studio shows the card's number and whose card it was.
+- The setup record is an inspection, so the design that is open is never sent to
+  the new card, also after a reload.
+- Once the card is on the Wi-Fi, Studio asks what goes on it: the piece it had,
+  another saved piece, or a new one. Nothing is written before that press.

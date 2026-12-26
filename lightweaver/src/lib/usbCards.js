@@ -100,7 +100,9 @@ export async function scanFromUsbCard(usb, { signal, session, wait = sleep, now 
 // The card holds a new network open until something on it answers. Studio does
 // that only after the card at that address showed the card id and card software
 // that the cable reported.
-async function reach(hello, host, { signal, readStatus, acknowledge, wait, now }) {
+export async function meetJoinedCard(hello, host, {
+  signal, readStatus = readJoinedCardStatus, acknowledge = acknowledgeJoinedCard, wait = sleep, now = Date.now,
+} = {}) {
   const until = now() + REACH_WAIT_MS;
   let acknowledged = false;
   let problem = 'The card joined the Wi-Fi, but this computer cannot reach it. Put this computer on the same Wi-Fi, then look again.';
@@ -141,5 +143,5 @@ export async function putUsbCardOnWifi(usb, credentials, {
   if (joined.state === 'pending') return { ok: false, message: 'The card has not joined that Wi-Fi yet. Leave the cable in, wait a moment, then try again.' };
   if (joined.state !== 'station') return { ok: false, message: joined.message };
   onJoined();
-  return reach(usb.hello, joined.stationIp, { signal, readStatus, acknowledge, wait, now });
+  return meetJoinedCard(usb.hello, joined.stationIp, { signal, readStatus, acknowledge, wait, now });
 }

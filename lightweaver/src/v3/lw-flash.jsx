@@ -6,6 +6,7 @@ import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
 import { WipedCardNote } from '../components/card/WipedCardNote.jsx';
+import { CardOnCable, NewCardIntro, NewCardReady } from '../components/card/NewCard.jsx';
 import { hasErasedBootArea } from '../lib/usbFirmwareIdentity.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, currentStartupUsbSearch, describeUsbHello, otherUsbCardChoice, startupUsbCardChoice, switchToUsbCard, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
@@ -36,6 +37,7 @@ import { readCardWiringCandidateEvidence } from '../lib/cardWiringSafety.js';
 import {
   beginCardCommissioning,
   CARD_COMMISSIONING_CHANGED_EVENT,
+  clearCardCommissioning,
   commissioningReconnectHost,
   completeCardInstall,
   readCardCommissioning,
@@ -1641,7 +1643,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     return onTitle ? null : <Heading>{children}</Heading>;
   }
 
-  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onTitle, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false }) {
+  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onTitle, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false, newCard = false }) {
     const { serializeProject, flushProjectAutosave, markProjectPersisted, projectLifecycle } = useProject();
     const capabilities = detectInstallerCapabilities();
     const preservingFixture = import.meta.env.DEV ? window.__LW_PRESERVING_UPDATE_FIXTURE__ || null : null;
@@ -1651,7 +1653,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const [reinstallRequested, setReinstallRequested] = useState(false);
     const [cardState, setCardState] = useState({ state: 'idle', hardware: null, error: '' });
     const [eraseConfirmed, setEraseConfirmed] = useState(false);
-    const [factoryResetTarget, setFactoryResetTarget] = useState(null);
+    const [factoryResetTarget, setFactoryResetTarget] = useState(newCard ? '' : null);
+    // A new card is set up from the cable, whichever card is connected. The
+    // connected one is never the target, and no open design is sent to the new
+    // one: what goes on it is asked at the end.
+    const [newCardJoined, setNewCardJoined] = useState(null);
+    const connectedCardId = isCardLinkConnected(cardLink) ? cardLink.card?.id || '' : '';
     const factoryReset = factoryResetTarget !== null;
     const [progress, setProgress] = useState(0);
     const [installState, setInstallState] = useState('idle');
@@ -1696,6 +1703,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       // A Card Home update click selects the release step without changing a
       // saved commissioning flow. Ordinary visits still resume that flow.
       if (updateIntent) return 'install-safely';
+      if (newCard) return 'connect-card';
       const stage = readCardCommissioning()?.stage;
       return interruptedInstallFlowId || stage === 'set-up-card' || stage === 'check-lights' ? stage : 'connect-card';
     });
@@ -1950,7 +1958,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       && !hasPendingUsbFirmwareRecovery(preservingCard.id);
     const recoveryOptions = Boolean(uncertainUsbRecovery && preservingMode === 'usb' && preservingCard);
     useEffect(() => {
-      if (cardState.state !== 'error' || retryOpenHere || recoveryOptions) return undefined;
+      if (cardState.state !== 'error' || retryOpenHere || recoveryOptions || newCard) return undefined;
       publishNotice({
         key: 'automatic-install-card-error',
         tone: 'error',
@@ -1958,7 +1966,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         source: 'automatic-install-card',
       });
       return () => dismissNoticeKey('automatic-install-card-error');
-    }, [cardState.state, cardState.error, retryOpenHere, recoveryOptions]);
+    }, [cardState.state, cardState.error, retryOpenHere, recoveryOptions, newCard]);
 
     // A read and a write cannot share the USB line, so every path that takes
     // the card back — installing, or letting the card go — waits for an
@@ -2452,6 +2460,21 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             return;
           }
         }
+        const refuseConnectedCard = id => {
+          const live = getCardLinkState();
+          if (!newCard || !isCardLinkConnected(live) || live.card?.id !== id) return;
+          const own = new Error('The card on the cable is the one you are connected to. Nothing was erased. Plug in the card you want to set up, then look again.');
+          own.code = 'wrong-usb-card';
+          throw own;
+        };
+        // A running card says who it is without a restart, so the connected
+        // card is recognised before the check that would restart it.
+        if (newCard && !previous && navigator.serial?.requestPort) {
+          helloPort = await selectEspSerialPort({ suppliedPort, signal });
+          const hello = await helloUsbCard({ port: helloPort, signal });
+          if (!mountedRef.current) return;
+          if (hello) refuseConnectedCard(hello.cardId);
+        }
         const inspectPort = (port, previous = null) => replaceInstallConnection({
           previous,
           connect: () => {
@@ -2471,6 +2494,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           await releaseInspectedConnection(connection.loader, connection.transport);
           return;
         }
+        try { refuseConnectedCard(hardware.cardId); } catch (error) {
+          await releaseInspectedConnection(connection.loader, connection.transport);
+          throw error;
+        }
         const expectedInspectionCard = factoryReset ? factoryResetTarget : uncertainUsbRecovery ? recoveryCard.id : preservingTarget;
         if (expectedInspectionCard && hardware.cardId !== expectedInspectionCard) {
           await releaseInspectedConnection(connection.loader, connection.transport);
@@ -2483,7 +2510,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // A silent cable can bypass the running application's identity check.
         // ROM identifies the board, but never authorizes replacing a pairing.
         // Release USB during the decision, then check the same port AND ID again.
-        const choiceChanged = () => !expectedInspectionCard && (superseded() || !selection.current() || (setupChoice
+        // A new card is judged by itself, so a change of the other link is no reason to stop.
+        const choiceChanged = () => !expectedInspectionCard && !newCard && (superseded() || !selection.current() || (setupChoice
           && (hardware.cardId !== setupChoice.id || connection.transport?.device !== setupChoice.port
             || !canCheckOtherHardware(setupChoice))));
         if (choiceChanged()) {
@@ -2491,7 +2519,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           stopChangedSetup();
           return;
         }
-        if (!expectedInspectionCard && !setupChoice && pairedId && pairedId !== hardware.cardId) {
+        if (!expectedInspectionCard && !newCard && !setupChoice && pairedId && pairedId !== hardware.cardId) {
           const otherHardware = { id: hardware.cardId, pairedId, selection, port: connection.transport?.device, route: window.location.href };
           const released = await releaseInspectedConnection(connection.loader, connection.transport);
           if (!mountedRef.current || signal.aborted) return;
@@ -2773,6 +2801,17 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           setPreservingUsbStationHost(postFlashNetwork.stationIp);
         }
         setInstallState('complete');
+        return;
+      }
+      if (newCard && postFlashNetwork.state === 'station' && postFlashNetwork.stationIp) {
+        // The setup record only guarded the write. Closing it here means that
+        // no later visit can offer the open design to this card.
+        await clearCardCommissioning({ flowId: context.flow.flowId }).catch(() => {});
+        wifiInstallRef.current = null;
+        if (!mountedRef.current) return;
+        setCommissioning(null);
+        setInstallState('complete');
+        setNewCardJoined({ cardId: context.expected.cardId, buildId: context.expected.buildId, host: postFlashNetwork.stationIp });
         return;
       }
       // USB has already proved that this exact card joined Wi-Fi. If browser
@@ -3236,10 +3275,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const wifiForm = (
       <section className="card install-action-card usb-wifi-form" data-testid="usb-wifi-setup">
         <div className="install-action-copy">
-          {installState !== 'wifi-setup' && <h2>{factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation (optional)'}</h2>}
+          {installState !== 'wifi-setup' && <h2>{newCard ? 'Wi-Fi for this card' : factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation (optional)'}</h2>}
           <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.'
             : factoryReset && installState !== 'wifi-setup'
-              ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
+              ? newCard ? 'Use the 2.4 GHz Wi-Fi this computer is on. Leave this blank to pick from a list after the install.'
+                : 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
               : installState !== 'wifi-setup'
                 ? 'Use your home or gallery 2.4 GHz Wi-Fi, or leave both fields blank to scan after installation. Keep USB connected.'
                 : 'Use your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
@@ -3322,6 +3362,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const install = async () => {
       if (!eraseConfirmed || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
+      if (newCard && cardState.hardware.cardId === connectedCardId) return;
       installingRef.current = true;
       setWifiPasswordVisible(false);
       setInstallState('installing');
@@ -3349,7 +3390,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const record = await persistProject();
         const started = beginCardCommissioning({
           source: 'web-serial',
-          operation: 'install-current-release',
+          // An inspected card is never sent a project, also after a reload.
+          operation: newCard ? 'inspect-card' : 'install-current-release',
           strategy: 'clean-recovery',
           projectRecord: record,
           projectRevision: projectLifecycle.editedRevision,
@@ -3600,6 +3642,15 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       );
     }
 
+    if (newCardJoined) return (
+      <div className={`install-flow${embedded ? ' embedded' : ''}`}><div className="install-task">
+        <header className="install-intro">
+          <InstallTaskTitle embedded={embedded} onTitle={onTitle}>Your new card is ready</InstallTaskTitle>
+        </header>
+        <NewCardReady joined={newCardJoined} />
+      </div></div>
+    );
+
     if (installState === 'wifi-setup') return (
       <div className={`install-flow${embedded ? ' embedded' : ''}`}><div className="install-task">
         <header className="install-intro">
@@ -3702,7 +3753,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </div>
         </div>}
         <div className="install-action-copy">
-          <h2>{cardState.state === 'ready' ? 'USB card confirmed' : 'Find your connected card'}</h2>
+          <h2>{cardState.state === 'ready' ? 'USB card confirmed' : newCard ? 'Find the card on the cable' : 'Find your connected card'}</h2>
           {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT}{!cardState.fromFind && ' Select the card’s serial port to check its identity.'}</p>}
           {recoveryOptions && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
@@ -3728,11 +3779,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             ? chooseDifferentCard : () => findCard({ preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '' })}
           disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
           {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card'
-            : cardState.fromFind ? 'Choose USB port' : cardState.otherCard || cardState.otherHardware ? 'Choose another USB port' : 'Find connected card'}
+            : cardState.fromFind ? 'Choose USB port' : cardState.otherCard || cardState.otherHardware ? 'Choose another USB port' : newCard ? 'Find the card on USB' : 'Find connected card'}
         </button>
+        {newCard && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
         {!cardState.fromFind && resetOption}
         {cardState.state === 'ready' && (
           <div className="install-check-ok" data-testid="install-card-identity">
+            {newCard && <CardOnCable cardId={cardState.hardware.cardId} />}
             <dl>
               <dt>Card</dt><dd>{cardState.hardware.cardId}</dd>
               <dt>Hardware</dt><dd>ESP32-S3 · 16 MB</dd>
@@ -3752,7 +3805,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             {usbFirmwareRead.state === 'identity-only' && <p role="status">USB verified the card’s identity. Check its running firmware above.</p>}
           </div>
         )}
-        {!preservingMode && releaseReady && (
+        {!preservingMode && releaseReady && (!newCard || cardState.state === 'ready') && (
           <div className={`install-update-plan is-${updatePlan.state}`} data-testid="install-update-plan" role="status">
             <div className="install-firmware-summary">
               <span>{lastKnown ? 'Last known firmware' : 'Current firmware'}</span>
@@ -3771,7 +3824,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     return (
       <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
         <div className={reviewInstall ? 'install-task install-review' : 'install-task'}>
-          {!configuredUpdate && <CardCommissioningSteps
+          {!configuredUpdate && !newCard && <CardCommissioningSteps
             stage={stepperStage}
             needsInstall={bootAreaErased}
             disabled={wifiUpdateActive || wifiReadbackPending || cardState.state === 'finding'
@@ -3796,8 +3849,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           )}
 
           {!(preservingMode && (recoveryOptions || hasPendingUsbFirmwareRecovery(preservingCard?.id))) && <header className="install-intro">
-            <InstallTaskTitle embedded={embedded} onTitle={onTitle}>{factoryReset ? 'Factory reset and reinstall' : preservingMode ? 'Update Lightweaver' : 'Install Lightweaver'}</InstallTaskTitle>
-            {factoryReset && <p>Factory reset permanently removes Wi-Fi, projects, patterns, wiring, and settings from the card.
+            <InstallTaskTitle embedded={embedded} onTitle={onTitle}>{newCard ? 'Set up a new card' : factoryReset ? 'Factory reset and reinstall' : preservingMode ? 'Update Lightweaver' : 'Install Lightweaver'}</InstallTaskTitle>
+            {newCard && <NewCardIntro connectedId={connectedCardId} connectedName={cardLink.readiness?.projectName} />}
+            {factoryReset && !newCard && <p>Factory reset permanently removes Wi-Fi, projects, patterns, wiring, and settings from the card.
               {cardState.state !== 'ready' && ' Connect the card by USB to verify it before erasing.'}</p>}
             {!preservingMode && releaseState.state !== 'ready' && <div className={`install-release ${releaseState.state}`} role="status">
               {releaseState.state === 'loading' && 'Verifying the official Lightweaver release…'}
@@ -3891,7 +3945,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           {cardState.state === 'ready' && !preservingMode && releaseReady && (
             <section className="card install-action-card install-confirm">
               <div className="install-action-copy">
-                <h2>Confirm the reset</h2>
+                <h2>{newCard ? 'Erase this card' : 'Confirm the reset'}</h2>
                 <p>Installing Lightweaver erases the card's current firmware, Wi-Fi details, patterns, and settings. Your Studio project stays here.</p>
               </div>
               <label>
