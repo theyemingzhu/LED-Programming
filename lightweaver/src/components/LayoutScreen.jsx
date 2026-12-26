@@ -20,7 +20,7 @@ import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { CanvasToolButtons, PaintLiveToolButton, StageToolButton } from './layout/canvas/CanvasTools.jsx';
 import { ToolNames } from './layout/shared/ToolNames.jsx';
 import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
-import { WIRING_TOOL_IDS, setWirePref, useWirePrefs } from './layout/wire/wireToolsStore.js';
+import { WIRING_TOOL_IDS, setWirePref, useWireColorsOn, useWirePrefs } from './layout/wire/wireToolsStore.js';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
 import { TOUCH_QUERY, useMediaMatch } from '../lib/useMediaMatch.js';
@@ -44,7 +44,7 @@ import { useGroupings } from './layout/hooks/useGroupings.js';
 import { selectedOverlayIn, useSelectedOverlay } from './layout/layers/overlayStore.js';
 import { activeGrouping } from '../lib/groupings.js';
 import { arrangeTints, wiringTints } from './layout/layers/layerTints.js';
-import { wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerWithCut } from '../lib/wiringMarker.js';
+import { wiringColourCheckColours, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerWithCut } from '../lib/wiringMarker.js';
 import { WireHoverDescription } from './layout/shared/WireHoverDescription.jsx';
 import { DrawModePanel } from './layout/modes/DrawModePanel.jsx';
 import { SIDE_TAB_STORAGE_KEY, advancedBackLabel, canLeaveDetailsFlow, detailsFlowName, initialSideTab, legacyInspectorDefault, selectionInLayersPanel, shouldRememberSideTab } from '../lib/layoutSideTab.js';
@@ -847,7 +847,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, [tintsActive, layersMode, state.gpioColors, groupings, strips]);
   // While counting pixels in Wiring: the picked strips show white with a blue first
   // and red last pixel on the artwork (none picked: every strip), whatever the Light toggle says.
+  const wireColorsOn = useWireColorsOn();
   const wiringMarker = useMemo(() => {
+    const coloursOf = wireColorsOn ? wiringColourCheckColours : wiringMarkerColours;
     // Dividing at an LED shows the cut, in either mode: white up to it, red on the LED after it.
     if (tintsActive && cutPreview) {
       const cut = wiringMarkerWithCut(strips, cutPreview);
@@ -857,9 +859,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     // One strip (the guide's), several (a pin under test), or every strip (Check wiring).
     // Drawn as the real strip shows it, so a flipped strip's blue moves to its other end.
     const marked = (Array.isArray(guideStripId) ? guideStripId : guideStripId ? [guideStripId] : []).filter(id => strips.some(strip => strip.id === id));
-    if (marked.length) return wiringMarkerOnArtwork(wiringMarkerColours(strips, { selectedIds: new Set(marked) }), compiledWiring);
-    return wiringMarkerOnArtwork(wiringMarkerColours(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
-  }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring]);
+    if (marked.length) return wiringMarkerOnArtwork(coloursOf(strips, { selectedIds: new Set(marked) }), compiledWiring);
+    return wiringMarkerOnArtwork(coloursOf(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
+  }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring, wireColorsOn]);
   const canvasStrips = starterStripsSuppressed ? [] : strips;
   // The side panel's width, dragged from its left edge like an Illustrator dock.
   const [sideWidth, setSideWidth] = useState(() => {
@@ -1477,7 +1479,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               <svg viewBox="0 0 16 6" aria-hidden="true"><path d="M2 1.5h12M2 4.5h12"/></svg>
             </button>
             {layersMode === 'wiring'
-              ? <WireToolButtons tool={tool} onTool={setTool} onOpenSpecs={() => setSpecsOpen(true)} cardHost={cardHost}/>
+              ? <WireToolButtons tool={tool} onTool={setTool} onOpenSpecs={() => setSpecsOpen(true)}/>
               : <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide}/>}
             <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
             <div className="tb-group la-create-tools" role="group" aria-label="Create layout">

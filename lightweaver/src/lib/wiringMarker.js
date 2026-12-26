@@ -39,6 +39,17 @@ export function wiringMarkerColours(strips = [], { selectedIds = null } = {}) {
 }
 
 /**
+ * The color check: every selected strip (none selected: all) in three equal parts, red, green
+ * and blue from its first LED. Same shape and same rules as wiringMarkerColours.
+ */
+export function wiringColourCheckColours(strips = [], { selectedIds = null } = {}) {
+  const marks = wiringMarkerColours(strips, { selectedIds });
+  const parts = ['red', 'green', 'blue'];
+  for (const [id, list] of marks) marks.set(id, list.map((mark, index) => (mark === 'dim' ? mark : parts[Math.min(2, Math.floor((index * 3) / list.length))])));
+  return marks;
+}
+
+/**
  * Where a strip would be cut: the LEDs up to and including `afterLed` are white and the LED right
  * after the cut is red; the rest of the strip is dim. `afterLed` is a whole number from 1 to
  * count - 1 (the first part ends at that LED); anything else returns null (nothing to show).
@@ -75,7 +86,7 @@ const hex2 = value => value.toString(16).padStart(2, '0');
  * runs puts its blue and red on the right physical lights. Returns [] when the wiring
  * cannot be followed.
  */
-export function wiringMarkerPhysicalFrame(strips = [], compiledWiring = null, { selectedIds = null, level = WIRING_MARKER_DEFAULT_LEVEL } = {}) {
+export function wiringMarkerPhysicalFrame(strips = [], compiledWiring = null, { selectedIds = null, level = WIRING_MARKER_DEFAULT_LEVEL, colourCheck = false } = {}) {
   strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!compiledWiring?.ok || !Array.isArray(compiledWiring.pixels) || !compiledWiring.pixels.length) return [];
   const asked = Number.isFinite(Number(level)) ? Math.round(Number(level)) : WIRING_MARKER_DEFAULT_LEVEL;
@@ -83,10 +94,11 @@ export function wiringMarkerPhysicalFrame(strips = [], compiledWiring = null, { 
   const paint = {
     white: hex2(value) + hex2(value) + hex2(value),
     red: hex2(value) + '0000',
+    green: '00' + hex2(value) + '00',
     blue: '0000' + hex2(value),
     dim: '000000',
   };
-  const marks = wiringMarkerColours(strips, { selectedIds });
+  const marks = (colourCheck ? wiringColourCheckColours : wiringMarkerColours)(strips, { selectedIds });
   const logical = [];
   for (const strip of strips || []) for (const mark of marks.get(strip.id) || []) logical.push(paint[mark]);
   return playbackSlotsInStripFrame(compiledWiring, strips || []).map(source => (source >= 0 ? logical[source] || paint.dim : paint.dim));

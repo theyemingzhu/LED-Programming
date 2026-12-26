@@ -166,6 +166,34 @@ test('Wiring: Check wiring lights every strip blue to red on the card, follows a
   expect(await status()).toMatchObject({ currentLookId: 'installed-evening' });
 });
 
+test('Wiring: Check colors lights each strip red, green and blue, and two answers fix a swapped order', async ({ page }) => {
+  const { card, status } = await openLayoutWithCard(page);
+  await page.getByTestId('mode-wiring').click();
+  await expect(page.getByTestId('wire-live')).toBeEnabled({ timeout: 15_000 });
+  const colors = page.getByTestId('wire-colors-check');
+  await colors.click();
+  await expect(colors).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('wire-colors')).toContainText('red, then green, then blue');
+  const kinds = () => {
+    const frame = (card.frames.at(-1) || []).map(String);
+    return ['400000', '004000', '000040'].map(hex => frame.filter(value => value.toLowerCase() === hex).length);
+  };
+  await expect.poll(async () => Math.min(...kinds())).toBeGreaterThan(0);
+  expect(new Set((card.frames.at(-1) || []).map(String)).size).toBe(3);
+
+  // The piece shows green where red was sent, and red where green was sent.
+  await page.getByTestId('wire-colors-no').click();
+  await page.getByTestId('wire-colors-G').click();
+  await page.getByTestId('wire-colors-R').click();
+  await expect(page.getByTestId('wire-colors')).toContainText('Fixed');
+  // The lights stay on the check while the order changes: nothing goes dark.
+  expect(await status()).toMatchObject({ streaming: true });
+  await page.getByTestId('wire-colors-yes').click();
+  await expect(page.getByTestId('wire-colors')).toHaveCount(0);
+  await expect.poll(async () => (await status()).streaming, { timeout: 3000 }).toBe(false);
+  expect(await status()).toMatchObject({ currentLookId: 'installed-evening' });
+});
+
 test('Wiring: when the card still holds earlier wiring, Test lights still lights the shared wire, keeps the extra one dark and says what differs', async ({ page }) => {
   const { card } = await openLayoutWithCard(page);
   await page.getByTestId('mode-wiring').click();
