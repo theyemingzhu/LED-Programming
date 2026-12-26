@@ -14,11 +14,11 @@ const lit = frame => [...(frame?.values() || [])].some(strip => strip?.leds?.som
 export const playPad = (update, grouping, columnId) => playComp(update, grouping, columnId);
 
 // `onPick(columnId)` may take a tap for itself (the song strip, giving a part its look).
-export function StagePads({ groupings, update, strips, viewBox, liveFrameRef, onPick = null }) {
+export function StagePads({ groupings, update, strips, art = strips, viewBox, liveFrameRef, onPick = null }) {
   const grouping = activeGrouping(groupings);
   const columns = useMemo(() => columnsOf(grouping), [grouping]);
   const frames = useCompFrames({ groupings, groupingId: grouping?.id, columns, strips, enabled: Boolean(grouping), fps: 8 });
-  const round = useMemo(() => pieceShape(strips, viewBox) === 'round', [strips, viewBox]);
+  const round = useMemo(() => pieceShape(art, viewBox) === 'round', [art, viewBox]);
   const openId = grouping ? activeColumnId(grouping) : null;
   // A comp whose layers name no look of their own has no thumbnail to draw. Its
   // pad shows what the canvas showed while it played, and keeps that.
@@ -36,7 +36,7 @@ export function StagePads({ groupings, update, strips, viewBox, liveFrameRef, on
         return (
           <button key={column.id} type="button" className="stg-btn stg-pad" data-testid={`stage-pad-${index + 1}`} aria-pressed={playing}
                   title={playing ? `${column.name} is playing` : `Play ${column.name}`} onClick={() => { if (!onPick?.(column.id)) playPad(update, grouping, column.id); }}>
-            <span className="stg-pad-art"><PieceCanvas strips={strips} frame={pictureOf(column.id)} viewBox={viewBox} round={round} tight label=""/></span>
+            <span className="stg-pad-art"><PieceCanvas strips={art} frame={pictureOf(column.id)} viewBox={viewBox} round={round} tight label=""/></span>
             <span className="stg-pad-words">
               <span className="stg-pad-name">{column.name}</span>
               <span className="stg-pad-sub">{playing ? 'Playing' : 'Comp'}</span>

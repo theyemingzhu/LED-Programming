@@ -4,7 +4,6 @@
 // Studio saved on this phone. Null means the player keeps its colour swatch.
 import { pieceShape } from '../lib/pieceLooks.js';
 import { sanitizeProjectId } from '../lib/projectIdentity.js';
-import { physicalStrips } from '../lib/stripTwins.js';
 
 export const SHAPE_STORE_KEY = 'lw_player_shape_v1';
 // Studio's saved projects (state/ProjectContext.jsx and lib/projectStorage.js). Read only.
@@ -15,7 +14,7 @@ function readJson(storage, key) {
 }
 
 function shapeOfProject(project) {
-  const shape = pieceShape(physicalStrips(project?.layout?.strips || []));
+  const shape = pieceShape(project?.layout?.strips);
   return shape.points.length ? shape : null;
 }
 

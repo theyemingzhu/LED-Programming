@@ -4,7 +4,7 @@ import { StripPopover } from './StripPopover.jsx';
 import { CanvasRulers } from './CanvasRulers.jsx';
 import { WallView } from './WallView.jsx';
 import './canvas-chrome.css';
-import { isTwin, physicalStrips, withTwinFrames } from '../../../lib/stripTwins.js';
+import { isTwin, physicalStrips, shownTwins, withTwinFrames } from '../../../lib/stripTwins.js';
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
 import { DOT_REACH, stripDotAt, stripOuterEnd } from '../../../lib/stripDots.js';
 import {
@@ -273,6 +273,7 @@ export function LayoutCanvas({
   const paintOn = paint.active && draw.mode === 'draw' && !draw.drawMode;
   const paintNow = usePaintLiveClock(paintOn);
   const paintStrips = useMemo(() => hardware.filter(strip => !hidden[strip.id]), [hardware, hidden]);
+  const compArt = useMemo(() => [...paintStrips, ...shownTwins(strips, hidden)], [paintStrips, strips, hidden]);
   const paintBounds = useMemo(() => (paintOn ? ledBounds(paintStrips) : null), [paintOn, paintStrips]);
   const paintOverlay = useMemo(
     () => normalizeOverlay({ id: 'paint-live', picture: takePicture(LIVE_TAKE_ID, paint.fold, 0), blend: 'add', amount: 1 }),
@@ -1786,7 +1787,7 @@ export function LayoutCanvas({
         {overlayActive && overlayCanvas.selected && !wallView && !paintOn && !isEditingGesture && compsView !== 'all' && (
           <OverlayBar canvas={overlayCanvas} strips={hardware} svgRef={svgRef} stageRef={stageRef}/>
         )}
-        {compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} viewBox={viewBox}/>}
+        {compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} art={compArt} viewBox={viewBox}/>}
         </div>{/* .stage */}
 
         {showSvgWiring && svgWireMessage && <p className="la-svg-wire-feedback" role="status">{svgWireMessage}</p>}

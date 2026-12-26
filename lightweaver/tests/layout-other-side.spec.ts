@@ -122,3 +122,31 @@ test('the trunk lies on the middle line, so it has no left or right copy', async
   await expect(page.getByTestId('strip-pop-across')).toBeDisabled();
   await expect(page.getByTestId('strip-pop-across')).toContainText('lies on the middle line');
 });
+
+test('the other side also lights on Patterns, and the card gets nothing extra', async ({ page }) => {
+  await openTree(page);
+  await doubleClickLed(page, 'strip-1', 90);
+  await page.getByTestId('strip-pop-across').click();
+  await expect.poll(async () => (await layout(page)).strips.length).toBe(parts.length + 1);
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  const stage = page.locator('[data-preview-view-box]').first();
+  await expect(stage).toBeVisible();
+  const total = parts.reduce((sum, [, , points]) => sum + points.length, 0);
+  await expect(stage).toHaveAttribute('data-preview-led-count', String(total));
+  // Only the twin reaches the far left, so light there is the twin's.
+  const lit = () => stage.locator('canvas').first().evaluate((canvas: any) => {
+    const { width, height } = canvas;
+    const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    const [vx, , vw, vh] = canvas.closest('[data-preview-view-box]').dataset.previewViewBox.split(' ').map(Number);
+    const scale = Math.min(width / vw, height / vh);
+    const at = (x: number) => (width - vw * scale) / 2 + (x - vx) * scale;
+    const bright = (from: number, to: number) => {
+      let best = 0;
+      for (let y = 0; y < height; y += 1) for (let x = Math.max(0, Math.round(from)); x < Math.min(width, to); x += 1) best = Math.max(best, data[(y * width + x) * 4], data[(y * width + x) * 4 + 1], data[(y * width + x) * 4 + 2]);
+      return best;
+    };
+    return { left: bright(at(160), at(240)), right: bright(at(560), at(640)) };
+  });
+  await expect.poll(async () => { const { left, right } = await lit(); return left > 120 && right > 120; }).toBe(true);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/4-patterns.png` });
+});

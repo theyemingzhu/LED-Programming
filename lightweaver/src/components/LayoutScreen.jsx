@@ -1552,7 +1552,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
         <LayoutCanvas {...canvasProps} stageCard={showCard} showOnly={makeShow.stage === 'trying'}/>
         {makeShow.stage === 'choose' && makeShow.reading && (
-          <MakeShow reading={makeShow.reading} strips={makeShow.strips} start={makeShow.trying?.choice} existing={makeShow.existing}
+          <MakeShow reading={makeShow.reading} strips={makeShow.strips} art={makeShow.art} start={makeShow.trying?.choice} existing={makeShow.existing}
                     onUse={makeShow.use} onClose={makeShow.closeChooser}/>
         )}
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
