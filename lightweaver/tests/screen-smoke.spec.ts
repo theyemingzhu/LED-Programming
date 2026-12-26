@@ -297,7 +297,7 @@ test('an unreachable paired card without a remembered address opens setup-networ
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('card-link-status')).toContainText('Not connected');
 
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog).not.toContainText('Lightweaver-XXXX');
   await expect(dialog).toContainText('name starts with');
@@ -818,7 +818,7 @@ test('wrong-card recovery only adopts after the explicit secondary action', asyn
     const { connectCardLink } = await import('/src/lib/cardLink.js');
     (window as any).__connectCardLinkForWrongCardTest = connectCardLink;
   });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await page.evaluate(() => {
     (window as any).__connectCardLinkForWrongCardTest('lightweaver.local');
   });
