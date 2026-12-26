@@ -2529,6 +2529,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     editKey: projectLifecycle.editedRevision,
     loadKey: projectLifecycle.generation,
     pending: Boolean(saveSurface) && holdsDesign && isCardTransportConnected(cardLink),
+    stored: holdsDesign && isCardTransportConnected(cardLink) && projectLifecycleLabel === 'Installed on card',
     held: view === 'card' || wiringNeedsTest || wireTestOn || installActive || hardwareOperationActive || commissioningActive
       || new URLSearchParams(routeHash.slice(1)).get('stage') === 'open',
     saving: cardSavePending,

@@ -6,8 +6,9 @@ const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET
 // Stores the open design on the piece it belongs to once the owner has been
 // still for two minutes (lib/keepOnPiece.js). `editKey` changes with every edit
 // and `loadKey` with every project load, so a load is never taken for an edit.
-// `pending` is true only while the piece holds an older version of this design.
-export function useKeepOnPiece({ active = true, projectId = '', editKey, loadKey, pending, held = false, saving = false, save }) {
+// `pending` is true only while the piece holds an older version of this design,
+// `stored` only while it holds this one: a card that drops out is neither.
+export function useKeepOnPiece({ active = true, projectId = '', editKey, loadKey, pending, stored = false, held = false, saving = false, save }) {
   const [owed, setOwed] = useState(readKeepOwed);
   const [tries, setTries] = useState(0);
   const seen = useRef({ projectId, loadKey, editKey });
@@ -28,10 +29,8 @@ export function useKeepOnPiece({ active = true, projectId = '', editKey, loadKey
     return () => clearTimeout(timer);
   }, [due, editKey, tries]);
   // Stored: nothing is owed until the next edit.
-  const wasPending = useRef(false);
   useEffect(() => {
-    if (wasPending.current && !pending && owed.includes(projectId)) { setOwed(setKeepOwed(projectId, false)); setTries(0); }
-    wasPending.current = pending;
-  }, [pending, owed, projectId]);
+    if (stored && !pending && owed.includes(projectId)) { setOwed(setKeepOwed(projectId, false)); setTries(0); }
+  }, [stored, pending, owed, projectId]);
   return { failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
 }

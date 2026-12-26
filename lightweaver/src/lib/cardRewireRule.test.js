@@ -120,3 +120,9 @@ test('reasons have plain words for the owner', () => {
   assert.equal(cardRewireReasonText(['direction']), 'flips a strip');
   assert.equal(cardRewireReasonText([]), 'changes the wiring');
 });
+
+test('the same wires under a name with capitals are not a rewire', () => {
+  const run = id => ({ outputs: [{ id: 'out1', pin: 16, pixels: 4, segments: [{ id: `${id}-1`, count: 2 }, { id: `${id}-2`, count: 2 }] }] });
+  assert.equal(cardRewire(run('run-mandala'), { led: run('run-Mandala') }).staged, false);
+  assert.deepEqual(cardRewire(run('run-mandala'), { led: run('run-other') }).reasons, ['order']);
+});
