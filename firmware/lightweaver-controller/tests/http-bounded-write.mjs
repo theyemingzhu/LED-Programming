@@ -69,7 +69,7 @@ for (const handler of ['handlePatterns', 'sendClientPattern', 'handleClientPlayl
 
 // --- Project-scaled documents live in PSRAM -----------------------------------
 const psram = {
-  'LightweaverWeb.cpp': [web, ['handlePatterns', 'handleClientPlaylistGet', 'handleFirmwareInfo', 'handleStatus',
+  'LightweaverWeb.cpp': [web, ['handlePatterns', 'handleClientPlaylistGet', 'firmwareInfoBody', 'statusBody',
     'sendClientPattern', 'handleWiringCandidate', 'appendTargetedZoneControlAcknowledgement',
     'handleClientPatternPost', 'handleClientPlaylistPost', 'handleConfigPost']],
   'LightweaverStorage.cpp': [storage, ['loadJsonString', 'upgradeLegacyNvsWiringDigest',

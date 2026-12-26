@@ -74,16 +74,30 @@ a night when something is being installed.
 - The website address is fixed in the card software: `https://led.mandalacodes.com`. The
   certificate is checked against a bundle of public roots inside the card. No fallback to an
   unchecked connection, ever.
+- The token is exactly 43 characters. The card answers `{ ok, message | error, cardId, bootId,
+  dailyCheck }`; 400 for anything else in the body, 403 for a foreign page. The same message goes
+  over the card page's bridge as `daily-check` `{ token, expectedCardId, expectedBootId }`. A
+  factory reset forgets the token; project saves and card updates keep it.
+- `lastAt` and `nextInS` are null while the check is off; `lastAt` is also null until the first
+  ask after a restart. `lastResult` is a short fixed text (`ok`, `staged`, `refused`, `failed`,
+  or what went wrong).
+- The card has no calendar, so it cannot tell that a certificate has expired. It does check the
+  chain and the name. The roots come from `scripts/generate-root-bundle.mjs` in the firmware.
 - Changing the artwork's card, removing it or turning the check off revokes the token.
 
 ### When
 
-- First: 3 minutes after start, so a restart or a new power plug is also "ask now". After that,
+- First: 3 minutes after start, so a restart or a new power plug is also "ask now". About 20 seconds after
+  a new token. After that,
   whenever the last answer said (`nextInS`), about 03:30 at the piece, spread over 40 minutes. The server works out local
   night from the request's time zone. The card keeps no calendar. The card clamps `nextInS` to
   300..90000. With no or a bad answer: again after 6 hours, at most 4 tries a day.
 - A crash loop must not become polling: at most 6 checks in 24 hours counted across restarts,
-  except while an install is under way (max 24 more that night).
+  except while an install is under way (max 24 more that night). The count is kept in NVS and
+  uses the `Date` header of the answers. An ask that cannot be counted is not made.
+- While something is staged or half fetched, a missing answer is tried again after 10 minutes,
+  within those extra asks. A download gets 3 tries for each offer, 10 minutes apart; then it is
+  `failed`. A refusal or failure is told after 5 minutes.
 
 ### Ask and answer
 
@@ -92,8 +106,18 @@ a night when something is being installed.
 ```
 { "v": 1, "cardId", "info": <the card's own /api/firmware-info>, "status": <its /api/status,
   without network names or addresses>, "staged": "<offer id or ''>",
-  "last": { "offer": "<id>", "result": "installed|refused|failed|returned", "reason": "" } }
+  "last": null | { "offer": "<id>", "result": "installed|refused|failed|returned", "reason": "" } }
 ```
+
+- `last` is null when there is nothing new. Otherwise it is sent until one good answer came back,
+  so the same result can arrive twice. `reason` is one plain line.
+- Left out of `info` and `status` at every depth: `wifi`, `ssid`, `bssid`, `password`, `ip`,
+  `stationIp`, `gateway`, `dns`, `mac`, `host`, `hostname`, `origin`, `networkIdentity`, `rssi`,
+  `token`, `capability`, `ownerSessionId`, `streamWindow`, `streamScreen`,
+  `savedPasswordAvailable`. If the body would pass 32 KB, the long tables go too:
+  `kaleidoscopeMappings`, `recipeCapabilities`, `crash`, `lastCrash`.
+- The card takes a plain `200` with a length or in chunks. Anything else, a redirect or a compressed
+  body too, counts as a bad answer. Cookies are ignored and never sent back.
 
 Answer, at most 8 KB: `{ "v": 1, "nextInS": 76000, "offer": null | OFFER, "switchInS": null | N }`
 
@@ -107,6 +131,13 @@ OFFER = { "id": "<at most 40 characters, changes when its content changes>",
 
 All urls are paths on the same website and need the same token, except the signed public
 firmware files. `GET /api/piece/offer/<offer id>/config` and `/file/<sha256>`.
+
+- `config` is at most 64 KB. `files` holds at most 4, each with `kind: "positions"` and
+  `file: "/positions/<sha256>.lwpos"`. Anything else is refused.
+- `manifestUrl` is always `/firmware/release-manifest.json`, and that signed manifest must carry
+  the offered build number.
+- An offer id that was installed or refused, or a project that came back, is not taken again.
+  To try once more, give it a new id.
 
 - **Two steps.** The card first *stages*: downloads, checks every size and hash, and keeps the
   files (project: LittleFS; software: the unused slot, never the running one). It then asks
@@ -128,10 +159,18 @@ firmware files. `GET /api/piece/offer/<offer id>/config` and `/file/<sha256>`.
 
 - *Project*: the same path a normal save takes (validate, write, restart), keeping resume. A
   config whose wiring differs from what the card holds is refused, never staged for a light
-  check. If the card cannot start the new project, the old one stays or comes back.
+  check. Wiring here means what the card itself holds back in a normal save: number of outputs,
+  GPIO, LED type. If the card cannot start the new project, the old one stays or comes back.
+- The project before it is kept for the first 2 minutes. If the card falls into a crash loop in
+  that time it is put back and `returned` is reported. `installed` is reported after those 2
+  minutes. Looks and playlists changed on the card's own page are cleared, as with every save.
+- A card with no project refuses one: the first project is always given by a person. A wiring
+  test that is waiting for its light check holds a project back.
+- While new card software is on trial the card asks but takes nothing in.
 - *Software*: same signed ticket checks as an update started by a person: signature, no
   downgrade, image hash at write and on read-back. Then `armLightweaverFirmwareTrial(build,
-  true)` and restart. Only with `LW_SELF_INSTALL=1`.
+  true)` and restart. Only with `LW_SELF_INSTALL=1`; a
+  card built without it answers `refused`.
 - All network work runs in its own task. It must never hold up the lights or the card's own
   page, and it stops when a person starts an update or a save.
 

@@ -1,5 +1,6 @@
 #include "LightweaverSmoothDim.h"
 #include "LightweaverEvolve.h"
+#include "LightweaverDailyCheck.h"
 #include "LightweaverSharedClock.h"
 #include "LightweaverResumeCard.h"
 #include "LightweaverPsramJson.h"
@@ -3602,6 +3603,14 @@ size_t runtimeConfigSaveLimitBytes(lightweaver::ConfigStoreMode mode) {
 }
 }
 
+String runtimeStoredProjectJson() {
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, true)) return String();
+  String json = readKnownGood(prefs);
+  prefs.end();
+  return json;
+}
+
 const char* runtimeConfigStoreName() {
   return lightweaver::configStoreModeName(runtimeConfigStoreModeNow());
 }
@@ -4840,6 +4849,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
   doc["capabilities"]["clientFrameStream"] = 1;
+  lightweaverDailyCheckReport(doc.as<JsonObject>(), true);
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;

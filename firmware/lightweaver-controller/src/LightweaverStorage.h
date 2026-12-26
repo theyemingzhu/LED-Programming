@@ -491,6 +491,8 @@ void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config);
 // saved a file), or "unavailable" (the project was saved as a file but the
 // filesystem is not mounted; saves are refused).
 const char* runtimeConfigStoreName();
+// The saved project exactly as it was written; empty when there is none.
+String runtimeStoredProjectJson();
 bool suppressSdProjectAutorunAfterFactoryReset(String& message);
 bool clearRuntimeProjectStorage(String& message);
 // Removes every /lw-config slot file and temp copy, leaving NVS alone. The

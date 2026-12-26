@@ -107,8 +107,12 @@ assert.match(media, /for \(const char\* folderPath : \{"\/sequences", "\/positio
 // --- Power loss: bytes land in staging only; one rename publishes ------------
 assert.match(media, /if \(!lwMediaDiscardStaging\(fs, LW_MEDIA_STAGING_PATH\)\)/);
 assert.match(media, /File temp = fs\.open\(g_transfer\.temp\.c_str\(\), FILE_APPEND\);/);
-assert.equal((code(media).match(/FILE_(WRITE|APPEND)/g) || []).length, 2,
-  'the only writes are the staging create and the staging append');
+assert.equal((code(media).match(/FILE_(WRITE|APPEND)/g) || []).length, 3,
+  'the only writes are the staging create, the staging append and the daily check\'s own staging copy');
+const install = media.slice(media.indexOf('bool lightweaverInstallPositionTable('), media.indexOf('void registerLightweaverMedia('));
+assert.match(install, /LittleFS\.open\(temp, FILE_WRITE\)/, 'the daily check writes its copy outside /positions');
+assert.match(install, /admitFlashMedia\(bytes, status, message\)[\s\S]*hashFile\(LittleFS, temp, [\s\S]*readHash != sha256[\s\S]*LittleFS\.rename\(temp, path/,
+  'it is admitted, copied and hashed before the one rename that makes it playable');
 const verified = media.indexOf('actualHash != g_transfer.hash || !validMediaHeader(fs, g_transfer.temp, g_transfer.file, actualBytes)');
 const promoted = media.indexOf('lwMediaPromote(fs, g_transfer.temp.c_str(), g_transfer.file.c_str())');
 assert.ok(verified !== -1 && promoted !== -1 && verified < promoted,

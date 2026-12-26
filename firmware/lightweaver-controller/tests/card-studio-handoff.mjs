@@ -15,7 +15,7 @@ const compatibilityDefault = source.match(/#ifndef LW_CARD_STUDIO_HANDOFF_V1\s*#
 assert.match(main, /"lw-%012llx"/);
 assert.match(main, /ESP\.getEfuseMac\(\) & 0xFFFFFFFFFFFFULL/);
 assert.match(source, /#ifndef LW_CARD_STUDIO_HANDOFF_V1\s*#define LW_CARD_STUDIO_HANDOFF_V1 0/);
-assert.match(web, /void handleStatus\(\) \{\s*if \(handleLightweaverCardStudioHandoff\(server, runtimeCardId\(\)\)\) return;\s*sendCors\(\);\s*String body = runtimeStatusJson/);
+assert.match(web, /void handleStatus\(\) \{\s*if \(handleLightweaverCardStudioHandoff\(server, runtimeCardId\(\)\)\) return;\s*sendCors\(\);\s*server\.send\(200, "application\/json", statusBody\(\)\);/);
 assert.doesNotMatch(handler, /Location|sendCardStudioFallback|sendCardStudioAsset\(/);
 
 const directory = mkdtempSync(join(tmpdir(), 'lw-handoff-gate-'));

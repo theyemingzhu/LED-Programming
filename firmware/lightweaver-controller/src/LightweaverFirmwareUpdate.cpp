@@ -15,6 +15,7 @@
 #include <mbedtls/sha256.h>
 
 #include "LightweaverCardStudio.h"
+#include "LightweaverDailyCheck.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverFirmwareTrial.h"
 #include "LightweaverFirmwareUpdateGrant.h"
@@ -83,7 +84,6 @@ const esp_partition_t* g_updatePartition = nullptr;
 mbedtls_sha256_context g_imageSha;
 bool g_imageShaActive = false;
 bool g_updateChangedBlackout = false;
-bool g_bootHandoffArmed = false;
 uint32_t g_rebootAtMs = 0;
 
 const char* phaseLabel(FirmwareUpdatePhase phase) {
@@ -581,11 +581,6 @@ void abortInactiveWrite(const String& reason, bool failed) {
   if (g_otaHandle) esp_ota_abort(g_otaHandle);
   g_otaHandle = 0;
   g_updatePartition = nullptr;
-  if (g_bootHandoffArmed) {
-    cancelLightweaverFirmwareBootHealthHandoff();
-    cancelLightweaverFirmwareTrial();
-    g_bootHandoffArmed = false;
-  }
   if (g_imageShaActive) { mbedtls_sha256_free(&g_imageSha); g_imageShaActive = false; }
   g_transfer.reset();
   g_leaseId = String();
@@ -737,6 +732,8 @@ void handlePreflight() {
     }
     sendUpdateError(409, FirmwareUpdateResult::ConcurrentMutation, detail); return;
   }
+  // The other slot is about to be this person's: the card's own check lets go.
+  lightweaverDailyCheckPersonTakesOver();
   FirmwareUpdateBinding binding = updateBinding(doc.as<JsonVariantConst>());
   const bool softwareGrantRequested =
       String(doc["grantPayload"] | "").length() ||
@@ -908,7 +905,8 @@ bool partitionContainsString(const esp_partition_t* partition, size_t length,
     carry = min(static_cast<size_t>(63), available);
     memmove(buffer, buffer + available - carry, carry);
     offset += count;
-    delay(0);
+    // A whole tick now and then: on core 0 the idle task feeds the watchdog.
+    delay(offset % 65536 == 0 ? 1 : 0);
   }
   return false;
 }
@@ -929,13 +927,46 @@ bool partitionImageDigest(const esp_partition_t* partition, size_t length,
       mbedtls_sha256_free(&context); return false;
     }
     offset += count;
-    delay(0);
+    // A whole tick now and then: on core 0 the idle task feeds the watchdog.
+    delay(offset % 65536 == 0 ? 1 : 0);
   }
   uint8_t hash[32] = {};
   const bool ok = mbedtls_sha256_finish_ret(&context, hash) == 0;
   mbedtls_sha256_free(&context);
   if (ok) digest = hexDigest(hash);
   return ok;
+}
+
+// The two last steps of an install, the same for an update a person sends and
+// for one the card fetched itself (LW_SELF_INSTALL).
+//
+// First: the slot holds exactly the signed release, read back byte by byte.
+bool slotHoldsRelease(const esp_partition_t* slot, const VerifiedTicket& ticket) {
+  String readbackDigest;
+  return partitionImageDigest(slot, ticket.imageSize, readbackDigest) &&
+      readbackDigest == ticket.imageSha256 &&
+      partitionContainsString(slot, ticket.imageSize, ticket.buildId) &&
+      partitionContainsString(slot, ticket.imageSize, ticket.firmwareVersion);
+}
+
+// Then: point the next start at that slot, with both ways back armed before the
+// slot is chosen. False leaves the running version in charge and nothing armed.
+bool startReleaseNext(const esp_partition_t* slot, const VerifiedTicket& ticket,
+                      const String& projectHead, const String& correlation,
+                      bool needsWifi, String& error) {
+  if (!armLightweaverFirmwareBootHealth(ticket.buildId.c_str(),
+          projectHead.c_str(), correlation.c_str())) {
+    error = "boot probation handoff failed";
+  } else if (!armLightweaverFirmwareTrial(ticket.buildId.c_str(), needsWifi)) {
+    error = "trial record write failed";
+  } else if (esp_ota_set_boot_partition(slot) != ESP_OK) {
+    error = "pending boot slot selection failed";
+  } else {
+    return true;
+  }
+  cancelLightweaverFirmwareBootHealthHandoff();
+  cancelLightweaverFirmwareTrial();
+  return false;
 }
 
 void handleCommit() {
@@ -965,31 +996,18 @@ void handleCommit() {
     sendUpdateError(409, FirmwareUpdateResult::ImageRejected); return;
   }
   g_otaHandle = 0;
-  String readbackDigest;
-  if (!partitionImageDigest(g_updatePartition, g_ticket.imageSize, readbackDigest) ||
-      readbackDigest != g_ticket.imageSha256 ||
-      !partitionContainsString(g_updatePartition, g_ticket.imageSize, g_ticket.buildId) ||
-      !partitionContainsString(g_updatePartition, g_ticket.imageSize, g_ticket.firmwareVersion)) {
+  if (!slotHoldsRelease(g_updatePartition, g_ticket)) {
     abortInactiveWrite("embedded firmware identity mismatch", true);
     sendUpdateError(409, FirmwareUpdateResult::ImageRejected); return;
   }
   g_status.rebootCorrelation = makeRandomId("reboot");
-  if (!armLightweaverFirmwareBootHealth(g_ticket.buildId.c_str(),
-          binding.expectedProjectHead.c_str(), g_status.rebootCorrelation.c_str())) {
-    abortInactiveWrite("boot probation handoff failed", true);
-    sendUpdateError(500, FirmwareUpdateResult::PlatformFailure); return;
-  }
-  g_bootHandoffArmed = true;
   // A person is watching this install, so a router that is off must not undo it.
-  if (!armLightweaverFirmwareTrial(g_ticket.buildId.c_str(), false)) {
-    abortInactiveWrite("trial record write failed", true);
+  String startError;
+  if (!startReleaseNext(g_updatePartition, g_ticket, binding.expectedProjectHead,
+          g_status.rebootCorrelation, false, startError)) {
+    abortInactiveWrite(startError, true);
     sendUpdateError(500, FirmwareUpdateResult::PlatformFailure); return;
   }
-  if (esp_ota_set_boot_partition(g_updatePartition) != ESP_OK) {
-    abortInactiveWrite("pending boot slot selection failed", true);
-    sendUpdateError(500, FirmwareUpdateResult::PlatformFailure); return;
-  }
-  g_bootHandoffArmed = false;  // Boot health now owns the reboot correlation.
   g_status.pendingSlot = partitionLabel(g_updatePartition);
   g_status.lastError = String();
   g_transfer.markPendingReboot();
@@ -1182,6 +1200,53 @@ void lightweaverFirmwareUpdateSetBootEvidence(FirmwareUpdatePhase phase,
   g_status.activeSlot = partitionLabel(esp_ota_get_running_partition());
   g_status.pendingSlot = String();
 }
+#if LW_SELF_INSTALL
+// The same checks as handlePreflight makes, for a ticket the card fetched
+// itself. `signatureText` is base64url, as published.
+bool lightweaverCheckSignedRelease(const uint8_t* ticketBytes, size_t ticketLength,
+                                   const char* signatureText, const char* buildId,
+                                   LightweaverSignedRelease& release, String& error) {
+  uint8_t signature[LW_FIRMWARE_UPDATE_SIGNATURE_BYTES] = {};
+  uint8_t digest[32] = {};
+  if (!decodeBase64UrlSignature(signatureText, signature) ||
+      !sha256Bytes(ticketBytes, ticketLength, digest)) {
+    error = "ticket or signature encoding rejected"; return false;
+  }
+  FirmwareUpdateBinding binding;
+  binding.releaseBuildId = buildId;
+  binding.ticketSha256 = hexDigest(digest);
+  VerifiedTicket ticket;
+  if (!parseAndVerifyTicket(ticketBytes, ticketLength, signature, binding, ticket, error)) return false;
+  release.firmwareVersion = ticket.firmwareVersion;
+  release.buildId = ticket.buildId;
+  release.buildNumber = ticket.buildNumber;
+  release.imageSize = ticket.imageSize;
+  release.imageSha256 = ticket.imageSha256;
+  return true;
+}
+
+static VerifiedTicket ticketOf(const LightweaverSignedRelease& release) {
+  VerifiedTicket ticket;
+  ticket.firmwareVersion = release.firmwareVersion;
+  ticket.buildId = release.buildId;
+  ticket.buildNumber = release.buildNumber;
+  ticket.imageSize = release.imageSize;
+  ticket.imageSha256 = release.imageSha256;
+  return ticket;
+}
+
+bool lightweaverSlotHoldsRelease(const LightweaverSignedRelease& release) {
+  return slotHoldsRelease(esp_ota_get_next_update_partition(nullptr), ticketOf(release));
+}
+
+bool lightweaverStartReleaseNext(const LightweaverSignedRelease& release, String& error) {
+  if (lightweaverFirmwareUpdateActive()) { error = "a person is updating the card"; return false; }
+  // Nobody is there, so a version that cannot join the Wi-Fi has to come back.
+  return startReleaseNext(esp_ota_get_next_update_partition(nullptr), ticketOf(release),
+                          lightweaverProjectRepository().currentHead(), makeRandomId("reboot"),
+                          true, error);
+}
+#endif
 #else
 void registerLightweaverFirmwareUpdate(WebServer&) {}
 void handleLightweaverFirmwareUpdate() {}
