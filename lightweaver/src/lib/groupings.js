@@ -99,7 +99,7 @@ function uniqueId(prefix, taken) {
 }
 
 // Custom swatch ids count up from s1 whatever else the table holds.
-function freshSwatchId(swatches) {
+export function freshSwatchId(swatches) {
   let n = 1;
   while (swatches[`s${n}`]) n += 1;
   return `s${n}`;
@@ -575,7 +575,7 @@ function normalizeColumns(raw, { ownLayers, live, overlayIds, targetExists }) {
       if (overlay) cells[row.id] = cellOf(overlay);
     }
     columns.push({
-      id, name: text(item.name).slice(0, 60) || `Comp ${columns.length + 1}`,
+      id, name: text(item.name).slice(0, 60) || `Comp ${columns.length + 1}`, ...(item.locked === true ? { locked: true } : {}),
       looks, ...(Object.keys(lookOn).length ? { lookOn } : {}),
       stripLooks: normalizeStripLooks(item.stripLooks, live), cells,
     });

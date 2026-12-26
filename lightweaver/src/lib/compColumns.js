@@ -80,7 +80,8 @@ function setGrouping(state, groupingId, change) {
   return { ...state, groupings: state.groupings.map(item => (item.id === groupingId ? next : item)) };
 }
 
-function freshColumnId(columns) {
+/** An id no column of the list has. */
+export function freshColumnId(columns) {
   const taken = new Set(columns.map(column => column.id));
   let n = columns.length + 1;
   while (taken.has(`c${n}`)) n += 1;
@@ -125,8 +126,9 @@ export function addColumn(state, groupingId, { name = '', copyFrom = null } = {}
   const columns = columnsForEdit(kept);
   const source = columns.find(column => column.id === copyFrom) || columns.find(column => column.id === activeColumnId(kept)) || columns[0];
   const id = freshColumnId(columns);
+  const { locked: _locked, ...copied } = JSON.parse(JSON.stringify(source)); // a copy is always open (lib/compLock.js)
   const made = {
-    ...JSON.parse(JSON.stringify(source)),
+    ...copied,
     id,
     name: text(name).slice(0, 60) || `Comp ${columns.length + 1}`,
   };
@@ -153,7 +155,7 @@ export function removeColumn(state, groupingId, columnId) {
     const columns = kept.columns.filter(column => column.id !== columnId);
     const activeId = kept.columnId === columnId ? columns[0].id : kept.columnId;
     const next = withColumns(kept, columns, activeId, kept.overlayRows || []);
-    return columns.length === 1 ? collapse(next) : next;
+    return columns.length === 1 && !columns[0].locked ? collapse(next) : next;
   });
 }
 
@@ -338,7 +340,7 @@ export function mergeEqualComps(state, playlist = []) {
       const sourceOrder = allLayers(source.layers).map(layer => layer.id);
       const remap = new Map(sourceOrder.map((id, index) => [id, hostOrder[index]]));
       const parts = hasColumns(source)
-        ? source.columns.map(column => ({ id: column.id, name: column.name, view: plainGrouping(materialiseColumn(source, column)) }))
+        ? source.columns.map(column => ({ id: column.id, name: column.name, locked: column.locked === true, view: plainGrouping(materialiseColumn(source, column)) }))
         : [{ id: 'c1', name: source.name, view: source }];
       let firstId = null;
       let firstOfSource = null;
@@ -348,7 +350,7 @@ export function mergeEqualComps(state, playlist = []) {
         (part.view.overlays || []).forEach((overlay, index) => {
           if (!rows[index] && rows.length < MAX_OVERLAYS) rows.push({ id: overlay.id, name: overlay.name });
         });
-        columns.push(columnFromTree(part.view, id, part.name, remap, rows));
+        columns.push({ ...columnFromTree(part.view, id, part.name, remap, rows), ...(part.locked ? { locked: true } : {}) });
         if (!firstId) firstId = id;
         if (part.id === (source.columnId || 'c1')) firstOfSource = id;
         repoint.set(`${source.id}\u0000${part.id}`, { groupingId: first.id, columnId: id, layerMap: remap });

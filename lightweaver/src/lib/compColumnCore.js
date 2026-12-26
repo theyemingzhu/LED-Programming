@@ -10,7 +10,8 @@
 //     looks:   { [layerId]: look },        // a layer's own pattern in this column
 //     lookOn:  { [layerId]: false },       // only the layers whose pattern is switched off
 //     stripLooks: { [stripId]: look },
-//     cells:   { [rowId]: cell } }]        // an overlay without id and name
+//     cells:   { [rowId]: cell },          // an overlay without id and name
+//     locked:  true }]                     // only on a kept comp (lib/compLock.js)
 //   grouping.columnId    the ACTIVE column
 //   grouping.overlayRows = [{ id, name }]  overlay rows shared by every column
 //
