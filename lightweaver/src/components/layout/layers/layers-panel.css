@@ -602,7 +602,8 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .lyr-arrow-gap { width: 2px; }
 .lyr-row .lyr-name { padding: 2px 4px 2px 2px; }
 /* The pattern over everything, above the list. */
-.lyr-row-whole { border-bottom: 1px solid var(--border-hair); cursor: pointer; }
+/* It stays in sight while the list scrolls under it. */
+.lyr-row-whole { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--border-hair); background: var(--bg-panel); cursor: pointer; }
 .lyr-row-tool { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); }
 .lyr-row-tool:hover:not(:disabled) { background: var(--bg-elev-2); color: var(--text-hi); }
 .lyr-row-tool:disabled { opacity: 0.35; }
