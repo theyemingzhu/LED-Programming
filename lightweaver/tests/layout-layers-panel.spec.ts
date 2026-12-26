@@ -277,7 +277,7 @@ async function arrangeFourLayers(page: any) {
 
 test.describe('a finger picks rows up by holding', () => {
   // Tall enough that the rows being dragged sit clear of the bottom edge, where a held drag scrolls the list.
-  test.use({ hasTouch: true, viewport: { width: 1280, height: 1000 } });
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 1400 } });
 
   test('holding a layer row and dragging above the first reorders; a quick swipe does not', async ({ page }) => {
     const rows = await arrangeFourLayers(page);

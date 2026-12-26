@@ -34,8 +34,8 @@ export function useFollowArtwork({ state, strips, groupings, liveFrameRef = null
   const allowed = card.connected && Boolean(compiledWiring?.ok);
   const live = useLiveFrameStream({
     running: liveWanted && inFront && allowed && !wiringHeld,
-    // Naming a card lets the lights get ready for it, so only one that answers is named.
-    host: card.connected ? card.host || '' : '', cardId, projectId,
+    // Naming a card lets the lights get ready for it, so only one that answers and is this piece is named.
+    host: card.connected && !notThisPiece ? card.host || '' : '', cardId, projectId,
     getFrame: () => now.current.fit(layoutPhysicalFrame(liveFrameRef?.current, now.current.strips, now.current.compiledWiring)),
   });
   useEffect(() => { if (!inFront || !allowed || (streamOwner && streamOwner !== 'arrange')) setLiveWanted(false); }, [inFront, allowed, streamOwner]);
