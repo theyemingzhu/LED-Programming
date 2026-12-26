@@ -2,7 +2,6 @@ import { createCardFrameStream } from './cardFrameStream.js';
 import { getActiveCardTransportAuthority } from './cardTransport.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
 import { canPushDirectlyToCard, normalizeCardHost, readStoredCardHost } from './cardConnection.js';
-import { readStudioStripProfile } from './patternLabPreviewCalibration.js';
 
 // The session the lights director runs. A plain frame stream never changes the
 // card's look, playlist or zones: it only covers the canvas, and the card
@@ -46,7 +45,9 @@ export function createLeanLightsSession({
   validateCurrent = () => true,
   onStateChange = null,
   createStream = options => createCardFrameStream(options),
-  getColorProfile = readStudioStripProfile,
+  // Frames go out as the artwork shows them. The card applies its own saved
+  // strip colour, so Live and the saved look come out the same.
+  getColorProfile = null,
   failureGraceMs = LEAN_FAILURE_GRACE_MS,
   stallMs = LEAN_STALL_MS,
   now = () => Date.now(),

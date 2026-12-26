@@ -6,6 +6,7 @@
 import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 
 import { IconClose, IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.jsx';
+import { openCardLinkWhenReady } from '../../lib/cardWaitPage.js';
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices } from '../../lib/placeSession.js';
@@ -91,7 +92,7 @@ function PieceRow({ piece, spot = '', page, nobody }) {
     <li className="place-row" data-testid="place-row" data-found={piece.reachable ? 'yes' : 'no'}>
       {spot && <span className="place-spot">{spot}</span>}
       {!piece.reachable && page ? (
-        <a className="place-own-page" data-testid="place-own-page" href={page} target="_blank" rel="noopener noreferrer">Open {piece.name}</a>
+        <a className="place-own-page" data-testid="place-own-page" href={page} target="_blank" rel="noopener noreferrer" onClick={event => openCardLinkWhenReady(event, page)}>Open {piece.name}</a>
       ) : <strong>{piece.name}</strong>}
       {piece.reachable ? <span className="place-plays">{playsNow(piece)}</span>
         : !nobody && <span className="place-missing">not found on this network</span>}

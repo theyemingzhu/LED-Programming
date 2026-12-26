@@ -11,6 +11,7 @@ import { mapSceneExpressionPreviewFrame } from '../lib/sceneExpressionFrame.js';
 import { createSceneExpressionPreviewRenderer } from '../lib/sceneExpressionFlow.js';
 import { bakeSceneExpressionFlow, estimateSceneExpressionFlowRecording, verifySceneExpressionFlowBake } from '../lib/sceneExpressionRecording.js';
 import { PatternPreview } from '../v3/PatternPreview.jsx';
+import { shownTwins, withTwinSegments } from '../lib/stripTwins.js';
 import {
   addSceneAssignment, addSceneStep, createSceneExpression, DEFAULT_CARD_COLOR, moveSceneStep,
   moveSceneFlowArea, reverseSceneFlowArea, setSceneAssignmentDomain,
@@ -169,6 +170,7 @@ export default function SceneExpressionEditor({
       palette: state.color.kind === 'palette' ? state.color.colors : null,
     };
   }), [playbackResolvedStep, project.strips, scene.defaults]);
+  const twins = useMemo(() => shownTwins(project.allStrips, project.hidden), [project.allStrips, project.hidden]);
   const previewStrips = useMemo(() => buildPatternPreviewSegments({
     strips: project.strips,
     patchBoard: project.patchBoard,
@@ -190,8 +192,8 @@ export default function SceneExpressionEditor({
     : previewAvailabilityBase;
   const effectivePlaying = playing && previewAvailability.ok && !playback.ended;
   const previewViewBox = useMemo(
-    () => fitPreviewViewBox(previewStrips, project.viewBox),
-    [previewStrips, project.viewBox],
+    () => fitPreviewViewBox(withTwinSegments(previewStrips, twins), project.viewBox),
+    [previewStrips, twins, project.viewBox],
   );
   const availableScenes = storedScenes.some(item => item.id === scene.id) ? storedScenes : [...storedScenes, scene];
   const hasFlow = scene.steps.some(step => step.assignments.some(item => item.selection?.domain === 'continuous'));
@@ -529,6 +531,7 @@ export default function SceneExpressionEditor({
           {previewStrips.length ? <PatternPreview
             patternId="aurora" playing={effectivePlaying}
             strips={previewRenderer?.ok ? previewStrips.map(segment => ({ ...segment, patternId: undefined })) : previewStrips}
+            twins={twins}
             compiledFn={previewRenderer?.ok ? previewRenderer.compiledFn : null}
             symmetry={project.layoutSymmetry} sidesMirrored={project.sidesMirrored}
             viewBox={previewViewBox} hidden={project.hidden} controlledTime={elapsedMs / 1000} motionSmoothing="off"

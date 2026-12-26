@@ -33,6 +33,6 @@ export function drawLook(look, { capabilities = null, held = null } = {}) {
 /** The piece's shape for the large light and for the tiles. */
 export function glowShapes(strips) {
   const preview = createProjectPreviewStrip({ strips: Array.isArray(strips) ? strips : [] });
-  const shape = max => tileShapePoints(preview.pts, { max, offIndexes: preview.offIndexes });
+  const shape = max => tileShapePoints(preview.pts, { max, offIndexes: preview.offIndexes, twins: preview.twins });
   return { stage: shape(260), tile: shape(110) };
 }

@@ -90,10 +90,12 @@ function TileCanvas({ tile, geometry, subscribe }) {
     const colors = paint(t);
     geometry.runs.forEach((run, at) => {
       const bytes = colors[at];
-      run.dots.forEach((dot, i) => {
+      const dab = (dot, i) => {
         ctx.fillStyle = `rgb(${bytes[i * 3]} ${bytes[i * 3 + 1]} ${bytes[i * 3 + 2]})`;
         ctx.beginPath(); ctx.arc(dot.x * scale + ox, dot.y * scale + oy, radius, 0, 6.2832); ctx.fill();
-      });
+      };
+      run.dots.forEach(dab);
+      run.twins.forEach(dot => dab(dot, dot.of));
     });
   }, [paint, geometry]);
   useEffect(() => {
@@ -116,10 +118,10 @@ function TileCanvas({ tile, geometry, subscribe }) {
   return <canvas ref={canvasRef} className="xp-canvas" aria-hidden="true"/>;
 }
 
-export function ExploreWall({ groupings, update, strips, scope, onClose, onEditTile = null, closeRef = null, yieldTo = false, tileDrag = null }) {
+export function ExploreWall({ groupings, update, strips, art = strips, scope, onClose, onEditTile = null, closeRef = null, yieldTo = false, tileDrag = null }) {
   // What the visit plays on was fixed when it opened; the arrangement may change under it as tiles are tried.
   const { groupingId, grouping, targets, scopeLabel } = scope;
-  const geometry = useMemo(() => buildExploreGeometry({ strips, grouping, targets }), [strips, grouping, targets]);
+  const geometry = useMemo(() => buildExploreGeometry({ strips: art, grouping, targets }), [art, grouping, targets]);
   const [wildness, setWildness] = useState(0.4);
   const [locks, setLocks] = useState({ colour: false, motion: false, shape: false });
   const [parent, setParent] = useState(scope.parent?.recipe ? scope.parent : null); // { recipe, name } the wall is relatives of, or null (the Builder or a coded swatch can start it)

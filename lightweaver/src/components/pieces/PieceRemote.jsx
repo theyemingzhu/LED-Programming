@@ -87,7 +87,7 @@ const KEEP_BRIGHTNESS_MS = 1000;
 export default function PieceRemote({ secure = pageIsSecure(), permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
   const readOnly = useReadOnlyArtwork();
-  const { strips, serializeProject, compiledWiring } = useProject();
+  const { strips, allStrips, serializeProject, compiledWiring } = useProject();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connected = isCardLinkConnected(cardLink)
     ? { cardId: String(cardLink?.card?.id || cardLink?.readiness?.cardId || ''), host: cardLink?.host || '' }
@@ -282,8 +282,8 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     return () => element.removeEventListener('change', onChange);
   }, [reachable]);
 
-  const shape = useMemo(() => pieceShape(strips), [strips]);
-  const shapes = useMemo(() => glowShapes(strips), [strips]);
+  const shape = useMemo(() => pieceShape(allStrips), [allStrips]);
+  const shapes = useMemo(() => glowShapes(allStrips), [allStrips]);
   const project = useMemo(() => serializeProject(), [serializeProject]);
   const capabilities = piece?.capabilities || lastHeld?.capabilities || null;
   const drawOf = useCallback(look => drawLook(look, { capabilities, held: (piece?.looks || lastHeld?.looks)?.find(item => item.id === look.id) }), [capabilities, piece?.looks, lastHeld?.looks]);

@@ -24,6 +24,7 @@ import {
 import { carvedGeometry, drawCarvedPiece } from '../lib/carvedPiece.js';
 import { DEMO_STRIPS, PALETTE_DEFAULT } from '../data.js';
 import { normalizeProjectRenderStrips } from '../lib/renderGeometry.js';
+import { lineLights, twinRuns } from '../lib/stripTwins.js';
 
 function hexToNorm(hex) {
   const n = parseInt(hex.replace('#', ''), 16);
@@ -188,8 +189,20 @@ function renderFrame(canvas, t, p) {
     };
   });
 
+  // Twins join the drawing only: the frame handed on stays the card's own lights.
+  const drawnById = new Map(stripData.map(sd => [sd.id, sd]));
+  for (const run of p.twinLines) {
+    const source = drawnById.get(visibleStrips[run.line]?.id);
+    if (!source) continue;
+    stripData.push({
+      id: run.id, mirrorOf: source.mirrorOf ?? source.id, spacing: source.spacing, pathData: '', x: 0, y: 0,
+      leds: run.lights.map(({ x, y, from }) => ({ ...source.leds[from], x, y })),
+    });
+  }
+
   if (p.carved) {
-    if (canvas._carvedStrips !== visibleStrips) {
+    if (canvas._carvedStrips !== visibleStrips || canvas._carvedTwins !== p.twinLines) {
+      canvas._carvedTwins = p.twinLines;
       canvas._carvedStrips = visibleStrips;
       canvas._carvedGeometry = carvedGeometry(stripData.map(sd => sd.leds));
     }
@@ -422,6 +435,9 @@ export function PatternPreview({
   // `mirrorOf` (Patterns segments) are mirrored on their own.
   symmetry = null,
   sidesMirrored = true,
+  // Twins (lib/stripTwins.js): strips on the same wire as another one. Drawn with
+  // its light, and never part of `onFrame`, which holds only what the card plays.
+  twins = null,
   // Let looks that react to sound hear the shared sound source (live previews only).
   reactToSound = false,
 }) {
@@ -547,6 +563,11 @@ export function PatternPreview({
     [activeStrips, hidden],
   );
 
+  const twinLines = useMemo(
+    () => (useRealStrips ? twinRuns(visibleStrips, twins, lineLights) : []),
+    [useRealStrips, visibleStrips, twins],
+  );
+
   const normBounds = useMemo(() => getNormBounds(activeStrips.flatMap(s => s.pts)), [activeStrips]);
 
   const medianSpacing = useMemo(() => {
@@ -572,6 +593,7 @@ export function PatternPreview({
   // Refresh propsRef every render — RAF closure always reads fresh values
   propsRef.current = {
     patternId, playing, speed, glow, dotSize, dotCeiling, bpm, resolvedParams, patternParamsById, paletteNorm, compactRibbon, carved,
+    twinLines,
     activeFn, blendFn, blendAmount, blendType, blendPatternId,
     usesCallbackRenderer,
     perStripFns, perStripPalettes, visibleStrips, normBounds, medianSpacing, pixelCount,

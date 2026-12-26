@@ -1,0 +1,145 @@
+// Cards on a USB cable, for "Find my card". A cable gives a card power and lets
+// it say who it is, but Studio controls a card over Wi-Fi. So a card found here
+// is offered one thing: put it on the Wi-Fi. Only the Wi-Fi details are sent.
+// Nothing here restarts, installs, erases or writes a project.
+import { helloUsbCard } from './usbCardHello.js';
+import { openUsbWifiSession, usbWifiErrorMessage } from './usbWifiProvisioning.js';
+import { usableCardStationIp } from './cardPostFlashNetwork.js';
+import { acknowledgeJoinedCard, readJoinedCardStatus } from './joinedCard.js';
+import { getActiveUsbInspection } from './usbInspection.js';
+
+export const USB_CARD_PORTS = [
+  { usbVendorId: 0x303a, usbProductId: 0x1001 },
+  { usbVendorId: 0x1a86, usbProductId: 0x7523 },
+];
+const LIST_WAIT_MS = 2_500;
+const SCAN_WAIT_MS = 20_000;
+const REACH_WAIT_MS = 45_000;
+const REACH_EVERY_MS = 1_500;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function isCardPort(port) {
+  if (!port || port.connected === false || port.readable || port.writable) return false;
+  try {
+    const info = port.getInfo();
+    return USB_CARD_PORTS.some(known => known.usbVendorId === info.usbVendorId && known.usbProductId === info.usbProductId);
+  } catch { return false; }
+}
+
+/** What a card said over the cable, as a row beside the cards found on Wi-Fi. */
+export function usbCardRow(hello, port) {
+  return {
+    id: hello.cardId, name: '', label: '', cardName: hello.cardName || '', host: '',
+    projectId: hello.projectId || '', projectTitle: hello.projectName || '',
+    // A card that does not say whether it holds a piece is never called empty.
+    noProject: hello.hasProject === false || (hello.hasProject == null && hello.freshInstallEligible === true),
+    exactWrites: true, incompatible: false,
+    usb: { port, hello, onWifi: Boolean(usableCardStationIp(hello.wifi?.stationIp)),
+      canJoin: hello.usbWifiChange === true || hello.freshInstallEligible === true },
+  };
+}
+
+async function askPort(port, { signal, hello = helloUsbCard }) {
+  const reply = await hello({ port, signal }).catch(() => null);
+  return reply?.cardId ? usbCardRow(reply, port) : null;
+}
+
+/** Every card on a cable this browser was already allowed to use. Never asks. */
+export async function readUsbCards({ serial = globalThis.navigator?.serial, signal, hello } = {}) {
+  if (typeof serial?.getPorts !== 'function' || getActiveUsbInspection()) return [];
+  const ports = await Promise.race([Promise.resolve(serial.getPorts()).catch(() => []), sleep(LIST_WAIT_MS).then(() => [])]);
+  if (signal?.aborted || !Array.isArray(ports)) return [];
+  const rows = await Promise.all(ports.filter(isCardPort).map(port => askPort(port, { signal, hello })));
+  return signal?.aborted ? [] : rows.filter(Boolean);
+}
+
+/** The browser's own list of USB devices. Must be called straight from a press. */
+export async function chooseUsbCard({ serial = globalThis.navigator?.serial, signal, hello } = {}) {
+  if (typeof serial?.requestPort !== 'function') return { ok: false, message: 'USB needs Chrome or Edge on a computer.' };
+  if (getActiveUsbInspection()) return { ok: false, message: 'Another USB task is using this card. Finish that first.' };
+  let port;
+  try { port = await serial.requestPort({ filters: USB_CARD_PORTS }); } catch (error) {
+    return { ok: false, message: error?.name === 'NotFoundError' ? '' : 'The browser did not open its USB list. Try again.' };
+  }
+  if (!isCardPort(port)) return { ok: false, message: 'That USB connection is in use. Close other programs that use it, then try again.' };
+  const card = await askPort(port, { signal, hello });
+  return card ? { ok: true, card } : {
+    ok: false, message: 'The card on the cable did not answer. If it has sockets marked USB and COM, use COM. Then try again.',
+  };
+}
+
+function open({ port, hello }, { signal, session = openUsbWifiSession }) {
+  const { cardId, firmwareVersion, buildId, buildNumber } = hello;
+  return session({ port, signal, helloReadyTimeoutMs: 6_000, expected: { cardId, firmwareVersion, buildId, buildNumber } });
+}
+
+/** The networks this card can hear, strongest first, each name once. */
+export async function scanFromUsbCard(usb, { signal, session, wait = sleep, now = Date.now } = {}) {
+  let cable;
+  try {
+    cable = await open(usb, { signal, session });
+    const until = now() + SCAN_WAIT_MS;
+    let refresh = true;
+    while (!signal?.aborted) {
+      const result = await cable.scan({ refresh }).catch(error => { if (error?.code === 'busy') return null; throw error; });
+      if (result) refresh = false;
+      if (result && !result.scanning) {
+        const best = new Map();
+        for (const network of [...result.networks].sort((a, b) => b.rssi - a.rssi)) {
+          if (network.ssid && !best.has(network.ssid)) best.set(network.ssid, network);
+        }
+        return [...best.values()];
+      }
+      if (now() >= until) break;
+      await wait(700);
+    }
+    return [];
+  } finally { await cable?.close(); }
+}
+
+// The card holds a new network open until something on it answers. Studio does
+// that only after the card at that address showed the card id and card software
+// that the cable reported.
+async function reach(hello, host, { signal, readStatus, acknowledge, wait, now }) {
+  const until = now() + REACH_WAIT_MS;
+  let acknowledged = false;
+  let problem = 'The card joined the Wi-Fi, but this computer cannot reach it. Put this computer on the same Wi-Fi, then look again.';
+  while (!signal?.aborted) {
+    let status = null;
+    try { status = await readStatus(host); } catch (error) {
+      if (error?.reason === 'network-denied') {
+        problem = 'The card joined the Wi-Fi. This browser is not allowed to look on your Wi-Fi. Open this site’s settings, set Local network access to Allow, then look again.';
+        break;
+      }
+    }
+    if (status && status.cardId !== hello.cardId) { problem = 'Another card answered at the new address. Look again.'; break; }
+    if (status?.bootId && status.buildId === hello.buildId) {
+      const wifi = status.wifi || {};
+      if (wifi.transitionPending !== true) return { ok: true, host, status };
+      if (!acknowledged && ['handoff-ready', 'handoff-abandoned'].includes(wifi.transition) && wifi.handoffGeneration > 0) {
+        acknowledged = await acknowledge(host, { bootId: status.bootId, handoffGeneration: wifi.handoffGeneration }) === true;
+      }
+    }
+    if (now() >= until) break;
+    await wait(REACH_EVERY_MS);
+  }
+  return { ok: false, joined: true, message: problem };
+}
+
+/** Give the card its Wi-Fi over the cable, then meet it there. */
+export async function putUsbCardOnWifi(usb, credentials, {
+  signal, session, onJoined = () => {}, readStatus = readJoinedCardStatus, acknowledge = acknowledgeJoinedCard, wait = sleep, now = Date.now,
+} = {}) {
+  let cable;
+  let joined;
+  try {
+    cable = await open(usb, { signal, session });
+    joined = await cable.join(credentials);
+  } catch (error) {
+    return { ok: false, message: usbWifiErrorMessage(error?.code) };
+  } finally { await cable?.close(); }
+  if (joined.state === 'pending') return { ok: false, message: 'The card has not joined that Wi-Fi yet. Leave the cable in, wait a moment, then try again.' };
+  if (joined.state !== 'station') return { ok: false, message: joined.message };
+  onJoined();
+  return reach(usb.hello, joined.stationIp, { signal, readStatus, acknowledge, wait, now });
+}

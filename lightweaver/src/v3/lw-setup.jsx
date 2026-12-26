@@ -150,6 +150,8 @@ export function SetupScreen({
   onOpenLocalHandoff = null,
   onVerifyFirmware,
   pairingInDialog = false,
+  // Counts the presses of "Find another card" on the short home.
+  findAnother = 0,
   onOpenInstallerConnection = onOpenConnectionCenter,
   cardLink,
   cardLifecycle,
@@ -913,6 +915,15 @@ export function SetupScreen({
     void find.look(options);
   };
 
+  const findAnotherRow = useRef(null);
+  const findAnotherLook = useRef(null);
+  findAnotherLook.current = () => find.look({ others: true });
+  useEffect(() => {
+    if (!findAnother) return;
+    void findAnotherLook.current();
+    requestAnimationFrame(() => findAnotherRow.current?.scrollIntoView({ block: 'nearest' }));
+  }, [findAnother]);
+
   const onImportFile = event => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -1639,10 +1650,12 @@ export function SetupScreen({
               ? <section className="lw-status-body" data-testid="card-installed-home" aria-label="Installed project">{body}</section>
               : <div className="lw-status-body">{body}</div>}
             {connectedChoice && <FoundCard key={connectedChoice.id} card={connectedChoice} find={find} onUpdate={() => go('#screen=card&section=install')} />}
-            {!connectedChoice && find.elsewhere && !installIntentOpen && !setupTask && (
-              <div className="find-card is-connected" data-testid="design-card-elsewhere">
-                <p>{projectDisplayName} plays on another card.</p>
-                <FindCardPanel find={find} label={`Switch to ${projectDisplayName}’s card`} onLook={findMyCard} onStop={find.stop} stopLabel="Stop" quiet onOpenHere={onOpenLocalHandoff} onOptions={() => onOpenConnectionCenter?.()} />
+            {!connectedChoice && find.connected && !installIntentOpen && !setupTask && (
+              <div className="find-card is-connected" ref={findAnotherRow} data-testid={find.elsewhere ? 'design-card-elsewhere' : 'find-another-card'}>
+                {find.elsewhere && <p>{projectDisplayName} plays on another card.</p>}
+                <FindCardPanel find={find} label={find.elsewhere ? `Switch to ${projectDisplayName}’s card` : 'Find another card'}
+                  onLook={options => findMyCard(find.elsewhere ? options : { ...options, others: true })} onStop={find.stop} stopLabel="Stop" quiet canUseUsb={canUseUsb}
+                  onOpenHere={onOpenLocalHandoff} onOptions={() => onOpenConnectionCenter?.()} />
               </div>
             )}
             {renderTodoStrip()}

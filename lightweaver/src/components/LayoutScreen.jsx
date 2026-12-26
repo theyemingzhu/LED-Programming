@@ -515,6 +515,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     startStripMove, movingStripIds, stripDragSuppressClickRef,
     selectionBox, rotateDrag, startSelectionRotate, startSelectionScale, scaleDrag, pivot,
     reflectDrag, reflectPending, applyReflect, cancelReflect,
+    stripPop, openStripPop, closeStripPop, chooseStripPop,
     boundingBox, setBoundingBox, showSelection, setShowSelection,
     stripEndHandles, endDrag, startStripEndDrag,
     handleSvgMouseDown, handleSvgClick, handleSvgDblClick, handleSvgMouseMove,
@@ -938,12 +939,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     setMenuSlot(canvasChrome ? document.querySelector('[data-topbar-menus]') : null);
     return () => setLayoutMenusActive(false);
   }, [canvasChrome]);
-  const { fromBehind } = useWirePrefs();
+  const { fromBehind, wires } = useWirePrefs();
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menuContext = {
     ...viewOptions,
     openStage,
     wireNumbers: wireNumbersShown, onToggleWireNumbers: layersMode === 'wiring' ? () => setWireNumbersShown(writeWireNumbersShown(!wireNumbersShown)) : null,
+    wires, onToggleWires: wiringTools ? () => setWirePref('wires', !wires) : null,
     fromBehind, onToggleFromBehind: wiringTools ? () => setWirePref('fromBehind', !fromBehind) : null,
     artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
     theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)),
@@ -1058,6 +1060,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       isEditingGesture, isPanning, rubberBand, movingStripIds,
       selectionBox, rotateDrag, scaleDrag, pivot, boundingBox, showSelection, stripEndHandles, endDrag,
       reflectDrag, reflectPending, applyReflect, cancelReflect,
+      stripPop, closeStripPop, chooseStripPop,
       dragOver, cursorSvgPt, zoom, hoveredSubPathId,
       tool, spaceHeld, altHeld, guides, note,
     },
@@ -1065,7 +1068,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
       handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
       handleDragOver, handleDragLeave, handleDrop,
-      startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
+      startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip, openStripPop,
       togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
       onZoomBy: compactRow ? zoomByFactor : null,
       onFitBoard: resetView,
@@ -1550,7 +1553,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
         <LayoutCanvas {...canvasProps} stageCard={showCard} showOnly={makeShow.stage === 'trying'}/>
         {makeShow.stage === 'choose' && makeShow.reading && (
-          <MakeShow reading={makeShow.reading} strips={makeShow.strips} start={makeShow.trying?.choice} existing={makeShow.existing}
+          <MakeShow reading={makeShow.reading} strips={makeShow.strips} art={makeShow.art} start={makeShow.trying?.choice} existing={makeShow.existing}
                     onUse={makeShow.use} onClose={makeShow.closeChooser}/>
         )}
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>

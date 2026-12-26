@@ -15,7 +15,7 @@ export default function BreatheStage({ points, frameRef, className = '', label =
     const canvas = ref.current;
     const context = canvas?.getContext('2d');
     if (!context || !points.length) return undefined;
-    const places = breathePoints(points);
+    const places = breathePoints(points.map(point => points[point.of] || point)); // a twin breathes with its source
     const preview = createBreatheLight();
     const breath = breathById('calm');
     let placed = []; let width = 0; let height = 0; let timer = 0; let drawn = 0;

@@ -9,13 +9,24 @@ const STILLS = 600;
 const best = new Map();
 
 /** The piece as the tiles need it, from its lights in wiring order. Null without places. */
-export function tilePiece(pts, { offIndexes = [] } = {}) {
+export function tilePiece(pts, { offIndexes = [], twins = [] } = {}) {
   const off = new Set(offIndexes);
   const placed = (Array.isArray(pts) ? pts : []).filter((pt, i) => pt && !off.has(i)
     && [pt.x, pt.y].every(value => value !== null && value !== '' && Number.isFinite(Number(value))));
-  const geometry = placed.length > 1 ? carvedGeometry([placed], { most: TILE_LIGHTS }) : null;
+  const place = new Map(placed.map((pt, i) => [pt, i]));
+  const copies = twins.filter(twin => place.has(pts[twin.of]));
+  const geometry = placed.length > 1 ? carvedGeometry([placed, copies], { most: TILE_LIGHTS }) : null;
   if (!geometry) return null;
-  const points = geometry.lights.map(({ x, y, i }) => ({ x, y, p: i / (placed.length - 1), i }));
+  const real = geometry.lights.filter(({ i }) => i < placed.length);
+  const points = real.map(({ x, y, i }) => ({ x, y, p: i / (placed.length - 1), i }));
+  // A small picture leaves lights out, so a twin light takes the drawn one nearest to the light it copies.
+  for (const { x, y, i } of geometry.lights) {
+    if (i < placed.length) continue;
+    const source = place.get(pts[copies[i - placed.length].of]);
+    let of = 0;
+    points.slice(0, real.length).forEach((point, k) => { if (Math.abs(point.i - source) < Math.abs(points[of].i - source)) of = k; });
+    points.push({ x, y, p: points[of].p, i, of });
+  }
   return { geometry, points };
 }
 
@@ -32,7 +43,7 @@ export function fullMoment(look, piece) {
   const key = `${look.patternId}|${look.palette.join()}|${piece.geometry.key}`;
   if (best.has(key)) return best.get(key);
   const step = Math.max(1, Math.floor(piece.points.length / 90));
-  const some = piece.points.filter((_, i) => i % step === 0);
+  const some = piece.points.filter((point, i) => point.of === undefined && i % step === 0);
   let found = { sum: -1, t: MOMENTS[0] };
   for (const t of MOMENTS) {
     const sum = renderTileShapePixels({ ...look, points: some, t })?.reduce((all, c) => all + c.r + c.g + c.b, 0) ?? -1;

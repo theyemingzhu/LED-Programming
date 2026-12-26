@@ -1,6 +1,7 @@
-// Studio-owned output profile. It is persisted in browser storage, separately
-// from project recipes and card configuration, and is opt-in at creative send
-// boundaries only.
+// Pattern Lab's "Match my strip". It is kept in browser storage, apart from
+// projects and card configuration, and only Pattern Lab's own preview uses it.
+// Off until the owner turns it on: a tint nobody asked for made the piece
+// differ from the screen.
 export const STUDIO_STRIP_PROFILE_STORAGE_KEY = 'lw_studio_strip_profile_v1';
 export const DEFAULT_STUDIO_STRIP_PROFILE = Object.freeze({ red: 1, green: 0.62, blue: 0.65 });
 export const NEUTRAL_PATTERN_LAB_CALIBRATION = Object.freeze({ red: 1, green: 1, blue: 1 });
@@ -21,12 +22,12 @@ export function normalizePatternLabPreviewCalibration(value = {}) {
 }
 
 export function readStudioStripProfile(storage = globalThis.localStorage) {
-  if (!storage) return { ...DEFAULT_STUDIO_STRIP_PROFILE };
+  if (!storage) return { ...NEUTRAL_PATTERN_LAB_CALIBRATION };
   try {
     const raw = storage.getItem(STUDIO_STRIP_PROFILE_STORAGE_KEY);
-    return raw ? normalizePatternLabPreviewCalibration(JSON.parse(raw)) : { ...DEFAULT_STUDIO_STRIP_PROFILE };
+    return raw ? normalizePatternLabPreviewCalibration(JSON.parse(raw)) : { ...NEUTRAL_PATTERN_LAB_CALIBRATION };
   } catch {
-    return { ...DEFAULT_STUDIO_STRIP_PROFILE };
+    return { ...NEUTRAL_PATTERN_LAB_CALIBRATION };
   }
 }
 

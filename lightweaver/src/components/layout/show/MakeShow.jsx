@@ -11,11 +11,11 @@ export const SHOW_LENGTHS = Object.freeze([
   Object.freeze({ id: 'evening', minutes: 180, name: 'All evening' }),
 ]);
 
-function MoodCard({ mood, plan, strips, picked, onPick, onUse }) {
+function MoodCard({ mood, plan, art, picked, onPick, onUse }) {
   const [comp, setComp] = useState(0);
   return (
     <button type="button" className={`shw-mood${picked ? ' is-picked' : ''}`} aria-pressed={picked} data-testid={`show-mood-${mood.id}`} onClick={onPick} onDoubleClick={onUse}>
-      <ShowPicture strips={strips} plan={plan} label={`Your piece playing ${mood.name}`} onComp={setComp}/>
+      <ShowPicture strips={art} plan={plan} label={`Your piece playing ${mood.name}`} onComp={setComp}/>
       <span className="shw-mood-text"><strong>{mood.name}</strong><span>{mood.line}</span></span>
       <span className="shw-mood-comps" aria-hidden="true">
         {plan.comps.map((item, index) => <i key={item.name} className={index === comp ? 'is-on' : ''}/>)}
@@ -29,7 +29,7 @@ function MoodCard({ mood, plan, strips, picked, onPick, onUse }) {
  * The step after dropping artwork in: how the piece was read on the left, and
  * six finished shows playing on it on the right. Nothing is written until one is used.
  */
-export function MakeShow({ reading, strips, start, existing, onUse, onClose }) {
+export function MakeShow({ reading, strips, art = strips, start, existing, onUse, onClose }) {
   const [readingId, setReadingId] = useState(start?.readingId || reading.recommended);
   const [moodId, setMoodId] = useState(start?.moodId || SHOW_MOODS[0].id);
   const [lengthId, setLengthId] = useState(start?.lengthId || 'quarter');

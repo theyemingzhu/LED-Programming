@@ -37,3 +37,45 @@ the window opens only once something answers at that address.
 
 Tests: `tests/find-card-one-screen.spec.ts` (Real-timing practice card). Set
 `LW_FIND_SHOTS=<folder>` to save pictures of each screen.
+
+## When a card's own page does open in a window
+
+Some routes still open the card's page after a press: "Open card page" in
+Patterns, first Wi-Fi setup, and a saved link. Where the browser lets Studio ask
+the card (`canAskCardFirst`), that window first shows Studio's own dark page
+(`public/card-wait.html`). `sendCardWindow` moves it once the card answers, and
+never before, so a dead address is never loaded and nothing flips back and forth.
+Every navigation of a card window goes through `sendCardWindow`.
+
+What this cannot cover: Safari, iPhone and iPad, and a browser where Local
+network access is not allowed. There Studio cannot ask, so the window goes
+straight to the card, as before.
+
+The strip with the address and "Not secure" is drawn by the browser on every
+page outside Studio, also in the installed app. Studio cannot recolor or remove
+it; staying in Studio is the only way not to see it.
+
+## The first card found is not the wanted one
+
+"Look for another card" stands under a found card at once. It lists every card
+on the Wi-Fi and keeps the ones already found. It connects to nothing by itself.
+
+## A card on a USB cable
+
+A cable gives a card power and lets it say who it is. Studio controls a card over
+Wi-Fi. So a card on a cable stands in the same list, marked "on the USB cable",
+with one button: "Put it on the Wi-Fi" (`UsbCard.jsx`, `lib/usbCards.js`).
+
+- "Find my card" reads every USB card this browser was already allowed to use. It
+  asks nothing. A new one takes one press, "It is on a USB cable", and the
+  browser's own list, once.
+- The card says which networks it hears. The person picks one and types the
+  password. It goes to that card over the cable and is not saved in Studio.
+- Nothing is installed or erased, and no project is written. Card software before
+  1.2.21 that holds a piece cannot do this; the row then shows the phone steps.
+- Once the card answers at its new address with the same card id and card software,
+  it becomes an ordinary found card with "Open".
+- It does not matter which card Studio is set to, or that one is connected: "Find
+  another card" is on the short home and in Card settings.
+
+Not tried on a real card.
