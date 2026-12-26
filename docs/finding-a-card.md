@@ -86,6 +86,21 @@ with one button: "Put it on the Wi-Fi" (`UsbCard.jsx`, `lib/usbCards.js`).
 
 Not tried on a real card.
 
+### When the cable does not work at once
+
+- **Studio's own hold gives way** (`lib/usbPortHold.js`). A press ends a quiet
+  check, waits for anything else to finish, and closes a port left open with
+  nobody on it. A running install is never interrupted. If the page still cannot
+  let go, it says so and offers a reload; it never blames another program for that.
+- **Another Studio window** is asked over a browser channel. It lets go of a quiet
+  check, or keeps an install and is then named. Only when no window answers does
+  Studio say that another program may have the cable.
+- **A silent card** gets 8 seconds after a press, because opening the cable can
+  restart it. On a COM socket (a CH340 bridge) Studio first lets go of the two
+  control lines, which are wired to reset and BOOT. Cards answer on that socket
+  since card software 1.8.1; an older one plays and stays silent there. A card in
+  BOOT mode never answers either. "Set up a new card" reads both.
+
 ## Set up a new card
 
 "Set up a new card" stands on the Card page, also while another card is connected

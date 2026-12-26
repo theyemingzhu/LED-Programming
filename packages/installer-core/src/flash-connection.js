@@ -22,6 +22,11 @@ export function blockSerialPort(port, message = UNRELEASED_PORT_MESSAGE) {
   if (port) pendingPortCleanup.set(port, { message, state: 'failed' });
 }
 
+/** For a port that has since been seen closed, so an old failure cannot bar it for good. */
+export function clearSerialPortBlock(port) {
+  if (serialPortCleanupState(port) === 'failed') pendingPortCleanup.delete(port);
+}
+
 export function quarantineSerialPort(port, cleanup, pendingMessage, failedMessage = UNRELEASED_PORT_MESSAGE) {
   const lease = { message: pendingMessage, state: 'pending' };
   pendingPortCleanup.set(port, lease);

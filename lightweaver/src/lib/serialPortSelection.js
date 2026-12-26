@@ -45,6 +45,19 @@ export async function openEspSerial(port, open, { signal, deadline = Infinity } 
   }
 }
 
+// On a USB-UART bridge both control lines can be on after an open, and they are
+// wired to the card's reset and BOOT pins. Windows drivers then hold a healthy
+// card down, so it plays nothing and says nothing. RTS goes first: DTR first
+// would pull reset for a moment. Never throws; a driver without it is left alone.
+export async function releaseUartLines(port) {
+  if (!isCh340Port(port) || typeof port.setSignals !== 'function') return;
+  const release = (async () => {
+    await port.setSignals({ requestToSend: false });
+    await port.setSignals({ dataTerminalReady: false });
+  })().catch(() => {});
+  await Promise.race([release, new Promise(resolve => setTimeout(resolve, 300))]);
+}
+
 // Sustained full-image readback on the Windows CH340 dropped bytes at
 // 921600. Use the tested lower line rate from the first connection.
 export function espFlashBaudRate(port) {
