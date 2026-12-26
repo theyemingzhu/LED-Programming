@@ -45,13 +45,15 @@ export function liveCardStatus({ lifecycle, surface, savePending = false, connec
 function CardTab({ tab, live, edited, streaming, open, badge, switches, switching, onPress, onMenu, tabRef }) {
   const connected = tab.dot === 'on' || tab.dot === 'problem';
   const word = live?.quiet ? live.word : tab.status;
+  // The paired card on its way back, before the link itself says so.
+  const connecting = tab.dot === 'off' && live?.quiet && live.word === 'Connecting';
   // The tab is announced as the card, what is on it, and whether it answers.
   const name = [tab.name, tab.piece, word].filter(Boolean).join(' · ');
   const status = tab.isLive && live?.quiet ? { 'data-lifecycle-state': live.state, 'data-needs-save': 'false' } : null;
   const chip = tab.isLive && (connected || live?.tooOld);
   const testId = chip ? 'card-project-chip' : status ? 'card-link-status' : 'card-tab';
   return (
-    <span className={`ct-tab${edited ? ' is-edited' : ''}${open ? ' is-open' : ''}`} data-card={tab.id} data-dot={switching ? 'busy' : tab.dot} data-edited={edited || undefined}
+    <span className={`ct-tab${edited ? ' is-edited' : ''}${open ? ' is-open' : ''}`} data-card={tab.id} data-dot={switching || connecting ? 'busy' : tab.dot} data-edited={edited || undefined}
       onContextMenu={event => { event.preventDefault(); onMenu(); }}>
       <button ref={tabRef} type="button" className="ct-main" data-testid={testId} {...(chip ? null : status)}
         data-needs-you={live?.needsYou || undefined}
@@ -116,9 +118,9 @@ function AddMenu({ onFindCard, onNewLayout }) {
   };
   return (
     <>
-      <button ref={anchorRef} type="button" className="ct-add" data-testid="card-tabs-add" aria-label="Add a card or a layout" title="Add a card or a layout" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setMessage(''); setOpen(value => !value); }}>{PLUS}</button>
+      <button ref={anchorRef} type="button" className="ct-add" data-testid="card-tabs-add" aria-label="Add new" title="Add new" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setMessage(''); setOpen(value => !value); }}>{PLUS}</button>
       {open && createPortal(
-        <div ref={popRef} className="card-summary ct-list ct-adds" role="dialog" aria-label="Add a card or a layout" style={place || undefined}>
+        <div ref={popRef} className="card-summary ct-list ct-adds" role="dialog" aria-label="Add new" style={place || undefined}>
           <button type="button" data-testid="card-tabs-find" onClick={() => go(onFindCard)}><span><strong>Connect a new card</strong>On this Wi-Fi or on a USB cable</span></button>
           <button type="button" data-testid="card-tabs-new-layout" disabled={busy} onClick={start}><span><strong>{busy ? 'Saving the open one…' : 'New layout'}</strong>The open one is saved first</span></button>
           {message && <p className="cs-message" role="status">{message}</p>}
@@ -192,7 +194,10 @@ export function CardTabs({
     openCard(tab.id);
   };
   // Only a card that answers and holds a layout can be switched to in one press.
-  const switches = tab => Boolean(actions.manage) && !tab.isLive && edited?.id !== tab.id && tab.dot === 'on' && Boolean(tab.piece) && !tab.empty;
+  // The connected one too, when something else is open, like a new layout; a
+  // layout that only the card holds is a choice, and its menu asks.
+  const switches = tab => Boolean(actions.manage) && edited?.id !== tab.id && tab.dot === 'on' && Boolean(tab.piece) && !tab.empty
+    && (!tab.isLive || (connected && Boolean(tab.saved?.item)));
   const press = async tab => {
     if (switchingId) return;
     if (!switches(tab)) { openMenu(tab); return; }
@@ -244,7 +249,8 @@ export function CardTabs({
       {!live && firmwareBadge}
       {!status.quiet && control}
       {onFindCard && <AddMenu onFindCard={onFindCard} onNewLayout={newLayout} />}
-      <span className="card-status-announcement" role="status" aria-live="polite">{status.quiet ? status.word : ''}</span>
+      {/* A state that asks for a press announces itself (CardStatusControl). */}
+      {status.quiet && <span className="card-status-announcement" role="status" aria-live="polite">{status.word}</span>}
       {open && createPortal(
         <CardTabMenu key={open.id + firstStep + notice} firstStep={firstStep} notice={notice} id={menuId} tab={open} anchorRef={anchorRef} onClose={close} live={open.isLive ? liveMenu : null}
           statusWord={open.isLive && status.quiet ? status.word : open.status} surface={surface} onSurface={onOpenCardControl}

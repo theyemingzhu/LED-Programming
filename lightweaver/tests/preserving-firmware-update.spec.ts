@@ -637,7 +637,7 @@ test('[usb-unknown-recovery] legacy sending session with no old boot resets exac
   await panel.getByTestId('preserving-usb-wifi-resume').click();
   await expect(page.getByTestId('usb-wifi-setup')).toBeVisible();
   await expect(page.getByTestId('usb-wifi-status')).toContainText('Exact card and firmware verified');
-  await expect(page.getByTestId('footer-firmware-status')).toContainText('USB verified');
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAccessibleName(/USB verified/);
   await expect(page.getByTestId('footer-firmware-status')).not.toContainText('unknown');
   await expect(page.getByTestId('card-link-status')).not.toHaveText(/Connected/);
   expect(await page.evaluate(() => (window as any).__preservingUsbWifi.romConnects)).toBe(1);

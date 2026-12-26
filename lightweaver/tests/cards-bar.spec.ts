@@ -209,7 +209,7 @@ test('linked cards share one frame, and more cards than fit wait behind one butt
 test('the + offers a new card and a new layout, and the connected card is left alone', async ({ page, baseURL }) => {
   const { cards } = await studio(page, baseURL!);
   await page.getByTestId('card-tabs-add').click();
-  const add = page.getByRole('dialog', { name: 'Add a card or a layout' });
+  const add = page.getByRole('dialog', { name: 'Add new' });
   await expect(add.getByRole('button')).toHaveText([/^Connect a new card/, /^New layout/]);
   await shot(page, '10-add');
   await add.getByTestId('card-tabs-find').click();
@@ -227,6 +227,10 @@ test('the + offers a new card and a new layout, and the connected card is left a
   await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on');
   await expect(tab(page, TREE_CARD)).not.toHaveAttribute('data-edited', 'true');
   await shot(page, '11-new-layout');
+  // One press on the connected card's own tab goes back to what is on it.
+  await press(page, TREE_CARD);
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
+  await expect.poll(() => openId(page)).toBe(tree.id);
   expect(configWrites(cards.tree)).toEqual([]);
   expect(configWrites(cards.mandala)).toEqual([]);
 });

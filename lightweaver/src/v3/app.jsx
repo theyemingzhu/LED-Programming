@@ -61,6 +61,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 import { getCardBridgeState, releaseCardBridge, releaseInheritedBridgeWindowName } from '../lib/cardBridge.js';
 import { bootstrapCardHostFromLocation, canPushDirectlyToCard, readStoredCardHost } from '../lib/cardConnection.js';
 import { pairDiscoveredCard } from '../lib/cardPairing.js';
+import { keepOpenProjectOnCard } from '../lib/cardPicker.js';
 import {
   bootstrapBridgeCallback,
   clearStoredBridgeResult,
@@ -3456,6 +3457,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     return association.ok ? replacement : { ...association, replacementCommitted: true };
   }, [onMatchedCardProjectLoaded, replaceProject]);
   const onNew = useCallback(async () => {
+    // Without this the connected card's piece opens over the empty layout at once.
+    keepOpenProjectOnCard(getCardLinkState());
     const result = await replaceWithNewProject();
     if (result.ok) clearAllProjectAssociations(associationIo);
     return result;

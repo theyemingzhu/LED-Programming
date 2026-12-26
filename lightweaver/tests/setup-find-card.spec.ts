@@ -322,7 +322,7 @@ test('a remembered card with a slow initial reply shows connection progress befo
   }
 
   const footer = page.getByTestId('card-link-status');
-  const spinner = footer.locator('.lw-notice-spinner');
+  const spinner = page.locator('.ct-tab[data-dot="busy"]');
   try {
     await expect(footer).toHaveAccessibleName(/Connecting|Checking card/i);
     await expect(spinner).toBeVisible();
@@ -916,7 +916,7 @@ test('Studio disconnect stays disconnected through reload and can find the same 
   await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
   await page.goto('/#screen=card&section=overview');
   const footer = page.getByTestId('card-link-status');
-  await expect(footer).toHaveAccessibleName('Matrix piece · Connected');
+  await expect(footer).toHaveAccessibleName(/Matrix piece · Connected$/);
   const saved = await savedProjectAndPairing(page);
   expect(saved.cardId).toBe(card.state.cardId);
   const installed = [card.state.projectId, card.state.projectRevision, card.state.projectFingerprint];
@@ -926,23 +926,23 @@ test('Studio disconnect stays disconnected through reload and can find the same 
   const changeWiring = page.getByTestId('fact-outputs').getByRole('link', { name: 'Change wiring', exact: true });
   await changeWiring.click();
   await page.getByTestId('card-setup-close').click();
-  await expect(footer).toHaveAccessibleName('Matrix piece · Connected');
+  await expect(footer).toHaveAccessibleName(/Matrix piece · Connected$/);
 
   await changeWiring.click();
   await page.getByTestId('card-setup-disconnect').click();
   await expect(page.getByTestId('card-setup-overlay')).toHaveCount(0);
-  await expect(footer).not.toHaveAccessibleName('Matrix piece · Connected', { timeout: 5000 });
+  await expect(footer).not.toHaveAccessibleName(/Matrix piece · Connected$/, { timeout: 5000 });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(footer).toBeVisible();
-  await expect(footer.locator('.card-status-state')).toHaveText('Not connected');
+  await expect(footer).toHaveAccessibleName(/Not connected$/);
   expect(await savedProjectAndPairing(page)).toEqual(saved);
 
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
   const reconnect = page.getByTestId('setup-connect-card');
   await expect(reconnect).toHaveAccessibleName(/Find my card|Reconnect this card/i);
   await reconnect.click();
-  await expect(footer).toHaveAccessibleName('Matrix piece · Connected');
+  await expect(footer).toHaveAccessibleName(/Matrix piece · Connected$/);
   expect(await savedProjectAndPairing(page)).toEqual(saved);
   expect([card.state.projectId, card.state.projectRevision, card.state.projectFingerprint]).toEqual(installed);
   expect(card.requests.slice(before).filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
@@ -970,7 +970,7 @@ for (const missingAck of [false, true]) test(`Studio disconnect releases the HTT
   await find.click();
   await connect.getByTestId('connection-open-card-page').click({ timeout: 15_000 });
   await connect.getByRole('button', { name: 'Connect this card', exact: true }).click({ timeout: 30_000 });
-  await expect(footer).toHaveAccessibleName('Matrix piece · Connected');
+  await expect(footer).toHaveAccessibleName(/Matrix piece · Connected$/);
   const popup = page.context().pages().find(candidate => candidate !== page);
   expect(popup).toBeDefined();
   await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=overview`);
@@ -982,18 +982,18 @@ for (const missingAck of [false, true]) test(`Studio disconnect releases the HTT
   await page.getByTestId('fact-outputs').getByRole('link', { name: 'Change wiring', exact: true }).click();
   await page.getByTestId('card-setup-disconnect').click();
   await expect(page.getByTestId('card-setup-overlay')).toHaveCount(0);
-  await expect(footer).not.toHaveAccessibleName('Matrix piece · Connected');
+  await expect(footer).not.toHaveAccessibleName(/Matrix piece · Connected$/);
   expect(bridge.relays.filter(relay => relay.type === 'release-bridge')).toHaveLength(1);
   await expect.poll(() => popup!.isClosed()).toBe(true);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(footer).toBeVisible();
-  await expect(footer.locator('.card-status-state')).toHaveText('Not connected');
+  await expect(footer).toHaveAccessibleName(/Not connected$/);
   await openCardFromBar(page);
   await expect(connect.getByRole('heading', { name: 'Card disconnected', exact: true })).toBeVisible();
   await connect.getByRole('button', { name: 'Reconnect this card', exact: true }).click({ timeout: 5_000 });
   await connect.getByTestId('connection-open-card-page').click({ timeout: 15_000 });
-  await expect(footer).toHaveAccessibleName('Matrix piece · Connected', { timeout: 30_000 });
+  await expect(footer).toHaveAccessibleName(/Matrix piece · Connected$/, { timeout: 30_000 });
   expect(await savedProjectAndPairing(page)).toEqual(saved);
   expect(card.requests.slice(before).filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
   await page.unrouteAll({ behavior: 'wait' });
