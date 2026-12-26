@@ -938,12 +938,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     setMenuSlot(canvasChrome ? document.querySelector('[data-topbar-menus]') : null);
     return () => setLayoutMenusActive(false);
   }, [canvasChrome]);
-  const { fromBehind } = useWirePrefs();
+  const { fromBehind, wires } = useWirePrefs();
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menuContext = {
     ...viewOptions,
     openStage,
     wireNumbers: wireNumbersShown, onToggleWireNumbers: layersMode === 'wiring' ? () => setWireNumbersShown(writeWireNumbersShown(!wireNumbersShown)) : null,
+    wires, onToggleWires: wiringTools ? () => setWirePref('wires', !wires) : null,
     fromBehind, onToggleFromBehind: wiringTools ? () => setWirePref('fromBehind', !fromBehind) : null,
     artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
     theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)),
