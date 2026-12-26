@@ -1,6 +1,7 @@
 #include "LightweaverWledWebSocket.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverRuntimeApi.h"
+#include "LightweaverResumeCard.h"
 #include "LightweaverSoundLevels.h"
 #include "LightweaverTypes.h"
 #include "LightweaverWeb.h"
@@ -122,8 +123,11 @@ void applyState(uint8_t* payload, size_t length) {
       int ps = doc["ps"].as<int>();
       if (ps >= 0 && ps < lookCount) {
         runtimeSelectPatternById(looks[ps].id);
+        lightweaverResumeNoteLook();
       }
     }
+    if (!doc["bri"].isNull()) lightweaverResumeNoteMaster();
+    if (!doc["on"].isNull()) lightweaverResumeNotePower();
   }
 }
 

@@ -102,6 +102,10 @@ export type CardStateSpec = {
   wallPicture?: boolean;
   /** Does a wallPicture card hold a position table? Then how much of its 0..1 box the piece fills; null for no table. A full square when left out. */
   placeSpan?: { x: number; y: number } | null;
+  /** Firmware that keeps the look a person last chose (capabilities.resumeState, docs/resume.md). Off by default. */
+  resumeState?: boolean;
+  /** What a person last chose on this card, as status reports it. Unset: nobody has yet. */
+  resume?: { look: string; brightness: number; state: 'playing' | 'paused' | 'off' };
   /** Firmware 1.2.18+: GET /api/frame reads the logical pixels (capabilities.frameReadback). */
   frameReadback?: boolean;
   /** Firmware 1.3.0+: shape patterns play natively from a recipe and an LED position table (capabilities.shapePatterns). */

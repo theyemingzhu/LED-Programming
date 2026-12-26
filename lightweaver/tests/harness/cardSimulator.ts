@@ -567,6 +567,7 @@ function statusBody(state: CardSimulator['state']) {
     // card that advertises capabilities.cardName reports it.
     ...(state.cardNameSupported ? { cardName: state.cardName || '' } : {}),
     ...(state.cardMic ? { mic: state.cardMic } : {}),
+    ...(state.resumeState ? { resume: state.resume ?? null } : {}),
     ...((state as { dayLight?: PracticeDay }).dayLight ? { day: practiceDayReport((state as { dayLight: PracticeDay }).dayLight) } : {}),
     ...(state.wallPicture ? { shapeMap: state.placeSpan === null ? 'missing' : 'ready', wall: (state as { wall?: unknown }).wall ?? null } : {}),
     projectId: state.projectId,
@@ -599,6 +600,8 @@ function statusBody(state: CardSimulator['state']) {
       ...(state.sharedClock ? { sharedClock: 1 } : {}),
       // Opt-in (state.wallPicture): firmware that shows its part of one picture.
       ...(state.wallPicture ? { wallPicture: 1 } : {}),
+      // Opt-in (state.resumeState): firmware that keeps the look a person last chose.
+      ...(state.resumeState ? { resumeState: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
       // Opt-in (state.studioStreamPriority): firmware 1.5.0 stream rules. A lease may name
       // windowId and screen, and status says who holds the lights.
@@ -1690,6 +1693,29 @@ export function createCardSimulator(
             },
             status: 423,
           };
+        }
+        if (payload.resume !== undefined) {
+          // Real firmware (handleResumeControl, docs/resume.md): the whole record, on its own.
+          // The real card also notes what a person chooses 30 s after they stop; here a spec
+          // sets state.resume for that.
+          if (!state.resumeState) return { body: { ok: false, error: 'command affects zero outputs' }, status: 422 };
+          const wanted = payload.resume as { look?: unknown; brightness?: unknown; state?: unknown } | null;
+          if (payload.expectedCardId !== undefined && payload.expectedCardId !== state.cardId) {
+            return { body: { ok: false, error: 'this is not the card the request was made for' }, status: 409 };
+          }
+          const valid = Object.keys(payload).every(key => key === 'resume' || key === 'expectedCardId')
+            && typeof wanted?.brightness === 'number' && wanted.brightness > 0 && wanted.brightness <= 1
+            && (wanted.look == null || (typeof wanted.look === 'string' && wanted.look.length <= 64))
+            && ['playing', 'paused', 'off'].includes(String(wanted.state));
+          if (!valid) return { body: { ok: false, error: 'resume takes a look id, a brightness above 0 and up to 1, and playing, paused or off, sent on its own' }, status: 400 };
+          if (!state.projectId || state.provisionalSetup) return { body: { ok: false, error: 'this card has no project of its own yet' }, status: 409 };
+          // A look this project does not have is dropped; the rest still holds.
+          const look = state.patterns.some(pattern => pattern.id === wanted!.look) ? String(wanted!.look) : '';
+          state.resume = { look, brightness: wanted!.brightness as number, state: wanted!.state as 'playing' | 'paused' | 'off' };
+          applyControl({ ...(look ? { patternId: look } : {}), brightness: wanted!.brightness });
+          if (wanted!.state === 'playing') applyPlaylistVerb('play');
+          if (wanted!.state === 'off') applyControl({ blackout: true });
+          return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, resume: state.resume });
         }
         if (payload.clockMs !== undefined) {
           // Real firmware (handleSharedClockControl): a whole number 0..4294967295, on its

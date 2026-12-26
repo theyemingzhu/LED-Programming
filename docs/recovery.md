@@ -19,7 +19,8 @@ menu, then History, and restore the version you want.
    its card)" and press Replace card. It keeps its looks, plate, private link
    and people.
 3. Press the artwork to open its project, then Card setup and settings, then
-   Save to card.
+   Save to card. If the website knows the look and brightness the old card had,
+   the new one carries on with them (`docs/resume.md`). It starts lit.
 
 **A card works but the internet does not.** The card keeps its own copy of the
 strips and wiring, without the artwork picture. Studio opens it on connect.

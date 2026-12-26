@@ -39,6 +39,8 @@ Studio never sends a field to a card that does not report the capability.
 
 ## 2. Resume
 
+In detail, with every case: `docs/resume.md`.
+
 - What is kept: the id of the look a person last chose, the brightness they set, and whether it
   was playing, paused or off. Local and small. Written once, 30 s after the last change, and
   only if it differs. A brightness sent by a glow or a mood that is put back within 30 s is
