@@ -18,7 +18,7 @@ export function PiecePicker({ items, onPick, onCancel, disabled = false }) {
           ))}
         </ul>
       )}
-      <button type="button" className="btn" disabled={disabled} onClick={onCancel}>Back</button>
+      {onCancel && <button type="button" className="btn" disabled={disabled} onClick={onCancel}>Back</button>}
     </div>
   );
 }
