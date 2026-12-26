@@ -359,7 +359,12 @@ void scheduleApTeardown(uint32_t generation);
 // Studio feature-detects, so a pre-v7 card simply keeps reloading the tab.
 constexpr int LW_BRIDGE_VERSION = 9;
 
-String apSsid() {
+// The card's own Wi-Fi. It never follows a rename: printed cards and phones that
+// joined it once must keep finding it.
+String apSsid() { return runtimeSetupNetwork(); }
+
+// The label search tools show. It keeps the number, which no two cards share.
+String mdnsInstanceName() {
   uint64_t mac = ESP.getEfuseMac();
   char suffix[5];
   snprintf(suffix, sizeof(suffix), "%04X", uint16_t(mac & 0xffff));
@@ -4088,7 +4093,7 @@ void announceMdns(const String& hostname) {
   if (mdnsUp) MDNS.end();
   mdnsUp = MDNS.begin(hostname.c_str());
   if (mdnsUp) {
-    MDNS.setInstanceName(apSsid().c_str());
+    MDNS.setInstanceName(mdnsInstanceName().c_str());
     MDNS.addService("http", "tcp", 80);
     // Advertise the WLED service type so the Pi proxy / Studio discovery
     // (which browses _wled._tcp) finds the card without extra configuration.
@@ -4647,6 +4652,7 @@ void writeUsbCardSummary(JsonDocument& response) {
   response["projectFingerprint"] = usbBoundedText(cfg.projectFingerprint, 96);
   response["hasProject"] = runtimeKnownGoodProject();
   response["cardName"] = usbBoundedText(runtimeCardName(), lightweaver::kCardNameMaxBytes);
+  response["setupNetwork"] = runtimeSetupNetwork();
 }
 
 bool usbWifiIdentityMatches(JsonDocument& request) {

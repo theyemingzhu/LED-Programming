@@ -42,6 +42,7 @@
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverCardWords.h"
 #include "LightweaverVersionStamp.h"
 #include "LightweaverDailyCheck.h"
 #include <Preferences.h>
@@ -3250,6 +3251,11 @@ String runtimeCardId() {
   return String(cardId);
 }
 
+String runtimeSetupNetwork() {
+  return String(lightweaver::kSetupNetworkPrefix) +
+         lightweaver::cardWord(static_cast<uint16_t>(ESP.getEfuseMac() & 0xffff));
+}
+
 String runtimeBootId() { return bootId; }
 
 // Transitions that can genuinely contradict or corrupt what the strip is
@@ -3522,6 +3528,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["directionSavesDirectly"] = 1;
   doc["capabilities"]["segmentsSaveDirectly"] = 1;
   doc["cardName"] = runtimeCardName();
+  doc["setupNetwork"] = runtimeSetupNetwork();
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
   doc["capabilities"]["clientFrameStream"] = 1;

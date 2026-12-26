@@ -55,6 +55,7 @@ bool usbWifiJoinFailed=false,knownGood=false,safeMode=false,persistOk=true,pendi
 bool usbWifiFallbackKept=false,usbWifiRollbackPending=false,usbWifiPreviousRestored=false,webJoinRequiresFence=false,webJoinWaitsForPriorStop=false,stashOk=true,restoreOk=true;
 int stashes=0,discards=0,restores=0,fenceJoins=0;String cardNameStub,lastSaved;
 String runtimeCardName(){return cardNameStub;}
+String runtimeSetupNetwork(){return "Lightweaver-Sky";}
 bool stashPreviousWifiCredentials(Config& c,String&){stashes++;return stashOk && c.wifi.proven;}
 bool discardPreviousWifiCredentials(){discards++;return true;}
 bool restorePreviousWifiCredentials(Config* c,String&){if(!restoreOk)return false;restores++;c->wifi.ssid="Home";c->wifi.proven=true;return true;}
@@ -138,7 +139,7 @@ int main(){
  auto summary=send(request("hello")+"}");
  assert(summary["usbWifiChange"]==true && summary["freshInstallEligible"]==false && summary["hasProject"]==true);
  assert(summary["projectId"]=="owner-project" && summary["projectName"]=="Gallery wall" && summary["projectRevision"]==7);
- assert(summary["projectFingerprint"]=="0123456789abcdef" && summary["cardName"]=="Hallway");
+ assert(summary["projectFingerprint"]=="0123456789abcdef" && summary["cardName"]=="Hallway" && summary["setupNetwork"]=="Lightweaver-Sky");
  assert(send(request("status")+"}")["cardName"]=="Hallway");
  cfg.pieceName=String(200,'a');cfg.pieceId=String(200,'b');cfg.projectFingerprint=String(300,'c');
  auto bounded=send(request("hello")+"}");

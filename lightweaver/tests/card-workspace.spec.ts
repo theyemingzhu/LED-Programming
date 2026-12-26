@@ -464,9 +464,9 @@ test('Card overview opens a visible Wi-Fi form and explains the next step after 
   // The preserving installer remains the execution surface. The overview now
   // proves that every entrance resolves through the same exact Setup task first.
   await page.goto('/#screen=card&section=install', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Wi-Fi setup' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
   const commissioning = page.locator('.card-commissioning');
   await expect(commissioning).toContainText('choose your gallery Wi-Fi');
   await expect(commissioning).toContainText('192.168.4.1');
@@ -539,7 +539,7 @@ test('AP setup waits for a verified join and offers a bounded manual gallery rec
   await page.goto('/#screen=card&section=install', { waitUntil: 'domcontentloaded' });
   await seedCommissioningFlow(page, 'wifi');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
 
   const commissioning = page.locator('.card-commissioning');
   await expect(commissioning.locator('.card-commissioning-next-steps > li')).toHaveCount(2);
@@ -589,8 +589,8 @@ test('WiFi setup names the card’s real hotspot instead of a placeholder suffix
   await expect(commissioning).toContainText('Lightweaver-EEFF');
   await expect(commissioning).not.toContainText('Lightweaver-XXXX');
 
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
-  await expect(commissioning).toContainText('Card setup hotspot: Lightweaver-EEFF.');
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
+  await expect(commissioning).toContainText('Card setup hotspot: Lightweaver-EEFF or Lightweaver-North.');
   await expect(commissioning).not.toContainText('Lightweaver-XXXX');
 });
 
@@ -609,13 +609,13 @@ test('a card that kept its WiFi through the flash never shows the hotspot step',
   await expect(page.getByRole('button', { name: /Open the card at 192\.168\.18\.70/ })).toBeVisible();
 
   // None of the hotspot instructions may appear: there is no hotspot.
-  await expect(page.getByRole('button', { name: /I.ve joined Lightweaver-EEFF/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /I.ve joined the card.s Wi-Fi/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open Wi-Fi setup' })).toHaveCount(0);
   await expect(commissioning).not.toContainText('The clean installation reset Wi-Fi');
 
   // The owner keeps an escape if their eyes disagree with the serial evidence.
   await page.getByRole('button', { name: /No: the card is showing Lightweaver-EEFF/ }).click();
-  await expect(page.getByRole('button', { name: 'I\u2019ve joined Lightweaver-EEFF', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true })).toBeVisible();
 });
 
 test('a genuinely factory-blank card still gets the unchanged hotspot step', async ({ page }) => {
@@ -625,13 +625,13 @@ test('a genuinely factory-blank card still gets the unchanged hotspot step', asy
 
   const commissioning = page.locator('.card-commissioning');
   await expect(commissioning).toContainText('The clean installation reset Wi-Fi');
-  await expect(page.getByRole('button', { name: 'I\u2019ve joined Lightweaver-EEFF', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true })).toBeVisible();
   // No station claim and no "we could not tell" hedging on a card Studio watched
   // come up as a hotspot.
   await expect(commissioning.locator('[data-post-flash="station"]')).toHaveCount(0);
   await expect(commissioning.locator('[data-post-flash="inconclusive"]')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'I\u2019ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open Wi-Fi setup' })).toBeVisible();
 });
 
@@ -687,7 +687,7 @@ test('an inconclusive post-flash observation guides the exact hotspot and keeps 
   const onWifi = page.getByTestId('post-flash-on-wifi');
   await expect(onWifi).toBeVisible();
   await expect(onWifi).not.toHaveClass(/primary/);
-  const joined = page.getByRole('button', { name: 'I\u2019ve joined Lightweaver-EEFF', exact: true });
+  const joined = page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true });
   await expect(joined).toHaveClass(/primary/);
   await expect(commissioning.locator('[data-post-flash="station"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reconnect installed card', exact: true })).toHaveCount(0);
@@ -712,7 +712,7 @@ test('an opened setup tab that never reaches the card explains why instead of sp
   await seedCommissioningFlow(page, 'wifi');
   await page.reload({ waitUntil: 'domcontentloaded' });
 
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
   await page.getByRole('button', { name: 'Open Wi-Fi setup' }).click();
 
   await expect(page.locator('.card-commissioning')).toContainText('The card setup page has closed', { timeout: 15000 });
@@ -745,7 +745,7 @@ test('once 192.168.4.1 is gone Studio continues on the remembered home-network a
   await seedCommissioningFlow(page, 'wifi');
   await page.reload({ waitUntil: 'domcontentloaded' });
 
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
   await page.getByRole('button', { name: 'Open Wi-Fi setup' }).click();
 
   await expect(page.locator('.card-commissioning')).toContainText('The card setup page has closed.', { timeout: 15000 });
@@ -903,7 +903,7 @@ test('reality-driven detection replaces the dead 192.168.4.1 link with the resto
 
   // The Wi-Fi task renders inline on Card Home.
   await page.getByRole('button', { name: 'Continue Wi-Fi setup', exact: true }).click();
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
 
   // While the card is still on its setup AP (unreachable on the LAN — the
   // beforeEach aborts every card host) the dead-AP fallback link is the only
@@ -940,7 +940,7 @@ test('a wrong card answering on the LAN never auto-advances setup past the ident
   await page.reload({ waitUntil: 'domcontentloaded' });
 
   await page.getByRole('button', { name: 'Continue Wi-Fi setup', exact: true }).click();
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
 
   // A different card (mismatched identity) answers /api/status in station
   // transport. The safety gate must reject it: the detection poll keeps waiting
@@ -981,7 +981,7 @@ test('retained pre-install card identity cannot bypass the explicit WiFi handoff
   await seedCommissioningFlow(page, 'wifi');
 
   await page.getByRole('button', { name: 'Continue Wi-Fi setup', exact: true }).click();
-  await page.getByRole('button', { name: 'I’ve joined Lightweaver-EEFF', exact: true }).click();
+  await page.getByRole('button', { name: 'I’ve joined the card’s Wi-Fi', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Restore saved project', exact: true })).toHaveCount(0);
   await expect(page.getByText(/Card setup hotspot: Lightweaver-EEFF/i)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Wi-Fi setup' })).toBeVisible();

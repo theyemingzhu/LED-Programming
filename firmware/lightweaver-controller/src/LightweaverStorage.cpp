@@ -4882,6 +4882,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["directionSavesDirectly"] = 1;
   doc["capabilities"]["segmentsSaveDirectly"] = 1;
   doc["cardName"] = runtimeCardName();
+  doc["setupNetwork"] = runtimeSetupNetwork();
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
   doc["capabilities"]["clientFrameStream"] = 1;

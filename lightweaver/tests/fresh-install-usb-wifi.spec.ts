@@ -444,7 +444,7 @@ test('same-build preserving USB choice keeps the exact inspected card on the pre
   await expect(page.getByTestId('preserving-usb-inspection-required')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Set up card' })).toHaveCount(0);
-  await expect(page.getByText('I’ve joined Lightweaver-EEFF')).toHaveCount(0);
+  await expect(page.getByText('I’ve joined the card’s Wi-Fi')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
 });
 
@@ -468,7 +468,7 @@ test('configured card inspected before station reconnect does not claim its setu
   await expect(page.getByText('Checking this card’s Wi-Fi connection')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reconnect installed card' })).toBeVisible();
   await expect(page.getByText('Join the card’s Wi-Fi.')).toHaveCount(0);
-  await expect(page.getByText('I’ve joined Lightweaver-EEFF')).toHaveCount(0);
+  await expect(page.getByText('I’ve joined the card’s Wi-Fi')).toHaveCount(0);
   expect((await serialCommands(page)).map((command: any) => command.command)).toEqual(['hello']);
 });
 

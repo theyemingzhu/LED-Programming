@@ -113,6 +113,8 @@ float runtimeGetSpeed();
 int16_t runtimeGetHueShift();
 bool runtimeIsBlackedOut();
 String runtimeCardId();
+// The card's own Wi-Fi: "Lightweaver-" and the card's word (docs/card-words.md).
+String runtimeSetupNetwork();
 bool runtimeSequenceFileInUse(const String& file);
 String runtimeBootId();
 const char* runtimeProvisioningPhase();
