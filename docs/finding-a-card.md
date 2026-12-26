@@ -37,3 +37,25 @@ the window opens only once something answers at that address.
 
 Tests: `tests/find-card-one-screen.spec.ts` (Real-timing practice card). Set
 `LW_FIND_SHOTS=<folder>` to save pictures of each screen.
+
+## When a card's own page does open in a window
+
+Some routes still open the card's page after a press: "Open card page" in
+Patterns, first Wi-Fi setup, and a saved link. Where the browser lets Studio ask
+the card (`canAskCardFirst`), that window first shows Studio's own dark page
+(`public/card-wait.html`). `sendCardWindow` moves it once the card answers, and
+never before, so a dead address is never loaded and nothing flips back and forth.
+Every navigation of a card window goes through `sendCardWindow`.
+
+What this cannot cover: Safari, iPhone and iPad, and a browser where Local
+network access is not allowed. There Studio cannot ask, so the window goes
+straight to the card, as before.
+
+The strip with the address and "Not secure" is drawn by the browser on every
+page outside Studio, also in the installed app. Studio cannot recolor or remove
+it; staying in Studio is the only way not to see it.
+
+## The first card found is not the wanted one
+
+"Look for another card" stands under a found card at once. It lists every card
+on the Wi-Fi and keeps the ones already found. It connects to nothing by itself.

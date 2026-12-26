@@ -6,13 +6,13 @@ import { findAndConnectCard } from '../lib/cardFind.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { cardForProject, describeFoundCard, lastPieceForCard } from '../lib/cardMemory.js';
 import { findCardById, stopQuietCardSearch } from '../lib/cardFindById.js';
-import { readCardPickerRecords } from '../lib/cardPicker.js';
+import { readCardPickerRecords, searchPickerCards } from '../lib/cardPicker.js';
 import { isCardLinkConnected } from '../lib/cardLink.js';
 import { directReach } from '../lib/cardReach.js';
 import { useFoundCard } from './useFoundCard.js';
 
 const SLOW_AFTER_MS = 40_000;
-const IDLE = { busy: false, slow: false, pairing: false, ended: false, message: '', pageHost: '', localHandoff: null };
+const IDLE = { busy: false, slow: false, pairing: false, listing: false, ended: false, message: '', pageHost: '', localHandoff: null };
 const NO_ANSWER = 'No card answered. Check that the piece has power and that this device is on the same Wi-Fi, then look again.';
 const NETWORK_MESSAGES = {
   denied: 'This browser is not allowed to look on your Wi-Fi. Open this site’s settings, set Local network access to Allow, then look again.',
@@ -45,21 +45,24 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   }, []);
   const reset = useCallback(() => { stop(); setFound([]); setChosen(null); }, [stop]);
 
-  const look = async ({ pair = false, cardPage = false } = {}) => {
-    if (run.current) return;
+  // `others` looks for every card here, whichever piece is wanted, and keeps
+  // the ones already on the list.
+  const look = async ({ pair = false, cardPage = false, others = false } = {}) => {
+    if (run.current && !others) return;
+    run.current?.abort();
     stopQuietCardSearch();
     const controller = new AbortController();
     run.current = controller;
     const { signal } = controller;
     const current = () => run.current === controller && !signal.aborted;
     const note = card => {
-      if (!current() || !card || (card.id === targetId && card.exactWrites)) return;
+      if (!current() || !card || (!others && card.id === targetId && card.exactWrites)) return;
       const row = { ...card, incompatible: card.incompatible || !card.exactWrites };
       setFound(list => [...list.filter(other => other.id !== row.id), row]);
     };
-    setFound([]);
+    if (!others) setFound([]);
     setChosen(null);
-    setState({ ...IDLE, busy: true, pairing: pair });
+    setState({ ...IDLE, busy: true, pairing: pair, listing: others });
     const onProgress = message => { if (current()) setState(value => ({ ...value, message })); };
     const end = result => {
       if (current()) setState({ ...IDLE, ended: !result.ok, message: result.message || '', pageHost: result.cardPageHost || '', localHandoff: result.localHandoff || null });
@@ -71,6 +74,14 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     const slow = setTimeout(() => { if (current()) setState(value => ({ ...value, slow: true })); }, SLOW_AFTER_MS);
     try {
       let result;
+      if (others) {
+        onProgress('Looking for other cards on your Wi-Fi.');
+        const known = new Set(found.map(card => card.id));
+        const search = await searchPickerCards({ sweep: true, accountCards: memory.accountCards, signal, onCard: note });
+        const fresh = search.cards.some(card => !known.has(card.id));
+        end({ ok: false, message: fresh ? '' : 'No other card answered. Check that the other piece has power and is on this Wi-Fi.' });
+        return;
+      }
       if (pair || cardPage) {
         result = await findAndConnectCard({ link: cardLink || {}, pair, bridgeFirst: cardPage, signal, onProgress });
       } else {

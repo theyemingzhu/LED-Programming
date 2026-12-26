@@ -172,3 +172,22 @@ test('creating a new piece keeps the card as it is until the new piece is saved 
   expect(card.state.projectId).toBe(tree.id);
   expect(writes(card).filter((request: any) => request.path === '/api/config')).toEqual([]);
 });
+
+test('the first card found is not the wanted one: one press lists every other card here', async ({ page, baseURL }) => {
+  const { card } = await studio(page, baseURL!);
+  const second = createPracticeCard({ ...cardState('installed-different'), projectId: 'lwproj-lotus', projectName: 'Lotus', exactWrites: true, ownerNoTouch: true } as any, {
+    timing: 'real', cardId: 'lw-0a0b0c0d0e0f', overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
+  }).card;
+  await page.getByTestId('setup-connect-card').click();
+  await expect(page.getByTestId('found-card')).toHaveAccessibleName('Found Tree', { timeout: 40_000 });
+  const again = page.getByRole('button', { name: 'Look for another card' });
+  await expect(again).not.toHaveAttribute('aria-disabled', 'true');
+  await second.install(page, ['192.168.18.201']);
+  await shot(page, 'look-for-another');
+  await again.click();
+  await expect(page.getByTestId('found-card')).toHaveCount(2, { timeout: 40_000 });
+  await expect(page.getByTestId('found-card').nth(1)).toContainText('Lotus');
+  await shot(page, 'two-cards');
+  expect(await opened(page)).toEqual([]);
+  expect([...writes(card), ...writes(second)]).toEqual([]);
+});
