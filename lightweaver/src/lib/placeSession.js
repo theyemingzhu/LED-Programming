@@ -17,6 +17,11 @@
 //   { clockMs }                      the shared animation clock (a card that
 //                                    says capabilities.sharedClock), sent by
 //                                    placeClock.js only on a person's press
+//   { wall: { x, y, s, w, h } | null } where the piece hangs when several show
+//                                    one picture (a card that says
+//                                    capabilities.wallPicture), and null to
+//                                    take it off. A look or the playlist sent
+//                                    to one piece takes it off first.
 //
 // Every write is bound to the card it was read from. A card that advertises
 // exact writes (capabilities.exactWrites.version 1) gets the exact route with
@@ -30,7 +35,7 @@ import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnect
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
-export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
+export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock', 'wall']);
 export const MAX_CLOCK_MS = 4294967295;
 export const PLAYLIST_VERBS = Object.freeze(['play', 'pause']);
 
@@ -111,6 +116,20 @@ async function readJson(fetchImpl, url, init, timeoutMs) {
   }
 }
 
+// Where a card says its piece hangs, or null when it is not on a wall.
+const WALL_KEYS = ['x', 'y', 's', 'w', 'h'];
+function wallPlaceOf(value) {
+  if (!value || typeof value !== 'object' || !WALL_KEYS.every(key => typeof value[key] === 'number' && Number.isFinite(value[key]))) return null;
+  return Object.fromEntries(WALL_KEYS.map(key => [key, value[key]]));
+}
+
+// A recording, a color journey, and a look whose parts play different patterns
+// stay the piece's own on a wall (docs/place-set.md).
+function staysOwn(entry) {
+  const drawn = (Array.isArray(entry?.zones) ? entry.zones : []).filter(zone => !zone?.mirrorOf).map(zone => text(zone?.patternId)).filter(Boolean);
+  return entry?.mode === 'sequence' || entry?.nativeRecipe?.kind === 'color-journey' || new Set(drawn).size > 1;
+}
+
 // Turn the three reads into the facts the panel and the writes need.
 export function pieceFromReads(artwork, host, status, patterns, zones) {
   const looks = (Array.isArray(patterns?.patterns) ? patterns.patterns : [])
@@ -119,6 +138,7 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
       name: text(entry?.label) || text(entry?.id),
       // The patterns this look draws, one per zone, for showing it. Kept apart from id.
       patternIds: (Array.isArray(entry?.zones) ? entry.zones : []).map(zone => text(zone?.patternId)).filter(Boolean),
+      ...(staysOwn(entry) ? { staysOwn: true } : {}),
     }))
     .filter(entry => entry.id);
   const zone = (Array.isArray(zones?.zones) ? zones.zones : []).find(item => unit(item?.brightness) !== null);
@@ -137,6 +157,11 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     reachable: true,
     exact: supportsExactCardWrites(status),
     sharedClock: Number(status?.capabilities?.sharedClock) >= 1,
+    // Can its card draw a part of one picture, does it know where its lights are,
+    // and where it hangs now (null: it plays by itself).
+    wallPicture: Number(status?.capabilities?.wallPicture) >= 1,
+    placesReady: status?.shapeMap === 'ready',
+    wall: wallPlaceOf(status?.wall),
     bootId: text(status?.bootId),
     // 'brownout' when the card's last crash was a loss of power under load.
     // What this card can play and hold, for the owner's own looks (lib/ownerSet.js).
@@ -162,7 +187,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
 function notFound(artwork, reason) {
   return {
     artworkId: artwork.id, name: text(artwork.name), cardId: text(artwork.cardId),
-    host: '', reachable: false, reason, exact: false, sharedClock: false, bootId: '', firmwareBuild: null,
+    host: '', reachable: false, reason, exact: false, sharedClock: false,
+    wallPicture: false, placesReady: false, wall: null, bootId: '', firmwareBuild: null,
     looks: [], currentLookId: '', brightness: null, ceiling: null, playing: false, blackout: false,
   };
 }
@@ -289,6 +315,12 @@ export function controlBody(piece, action) {
     if (!piece.sharedClock || !Number.isInteger(value) || value < 0 || value > MAX_CLOCK_MS) return null;
     return { clockMs: value };
   }
+  if (action?.kind === 'wall') {
+    if (!piece.wallPicture) return null;
+    if (action.wall === null) return { wall: null };
+    const wall = wallPlaceOf(action.wall);
+    return wall ? { wall } : null;
+  }
   return null;
 }
 
@@ -365,8 +397,15 @@ export async function sendToAll(pieces, action, {
   return { results, spreadMs };
 }
 
-// Send to a single piece, with the same binding and clamp.
-export async function sendToOne(piece, action, options = {}) {
+// What a piece told by itself plays is its own, not a part of a wide picture.
+const OWN_KINDS = ['look', 'look-id', 'playlist'];
+export const leavesWall = (piece, action) => Boolean(piece?.reachable && piece.wall && OWN_KINDS.includes(action?.kind));
+
+// Send to a single piece, with the same binding and clamp. A piece that is part
+// of one picture is taken off the wall first; if that fails, the look still goes.
+// `keepWall`: the caller settles the wall itself, after telling every piece.
+export async function sendToOne(piece, action, { keepWall = false, ...options } = {}) {
+  if (!keepWall && leavesWall(piece, action) && controlBody(piece, action)) await sendToAll([piece], { kind: 'wall', wall: null }, options);
   const { results } = await sendToAll([piece], action, options);
   return results[0];
 }
@@ -469,13 +508,15 @@ export function sceneActions(scene, pieces) {
 // does not have. skipped: nothing to do on this piece.
 export async function recallScene(scene, pieces, options = {}) {
   const { plans, problems } = sceneActions(scene, pieces);
-  const sent = await Promise.all(plans.map(async ({ piece, actions }) => {
+  const sent = await Promise.all(plans.map(async ({ piece: planned, actions }) => {
+    let piece = planned;
     const base = { artworkId: piece.artworkId, name: piece.name, actions: [] };
     const missing = problems.find(problem => problem.artworkId === piece.artworkId && problem.kind === 'no-look');
     for (const action of actions) {
       const result = await sendToOne(piece, action, options);
       if (result.status !== 'changed') return { ...base, status: 'failed', ...(missing ? { lookName: missing.lookName } : {}) };
       base.actions.push(action);
+      if (!options.keepWall && leavesWall(piece, action)) piece = { ...piece, wall: null }; // taken off once
     }
     if (missing) return { ...base, status: base.actions.length ? 'partial' : 'skipped', lookName: missing.lookName };
     return { ...base, status: actions.length ? 'changed' : 'skipped' };

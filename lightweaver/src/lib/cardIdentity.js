@@ -259,6 +259,9 @@ function normalizeEvidenceCapabilities(value) {
     ...(Object.hasOwn(value, 'cardMic')
       ? { cardMic: Number.isFinite(Number(value.cardMic)) && Number(value.cardMic) >= 1 ? 1 : 0 }
       : {}),
+    ...(Object.hasOwn(value, 'wallPicture')
+      ? { wallPicture: Number.isFinite(Number(value.wallPicture)) && Number(value.wallPicture) >= 1 ? 1 : 0 }
+      : {}),
     ...(Object.hasOwn(value, 'warmFade')
       ? { warmFade: Number.isFinite(Number(value.warmFade)) && Number(value.warmFade) >= 1 ? 1 : 0 }
       : {}),

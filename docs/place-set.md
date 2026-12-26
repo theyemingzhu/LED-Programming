@@ -68,28 +68,52 @@ whenever a place has two or more pieces.
 
 | | What is sent after a look |
 |---|---|
-| One picture | the same look to each card, then each card's clock, 600 ms later for each step to the right |
+| One picture, when every found piece can join it | the same look to each card, where each piece hangs (only if the card does not say so already), then the same clock to all |
+| One picture, when one cannot | the same look to each card, then each card's clock, 600 ms later for each step to the right |
 | Same look on each | the same look to each card, then the same clock to all |
 
 These are chosen in the wall view and count only under All. If a mood gives the pieces
 different looks, they start together in both cases.
 
+A piece keeps its part of one picture until something says otherwise. It is taken off the wall
+(`{ "wall": null }`, only to a card that reports a place) when "Same look on each" is chosen,
+when a mood gives the pieces different looks, when a ripple is sent, when that piece alone is
+given a look or play, when it is unlinked, and when another piece cannot join. Linking or
+reordering while one picture plays fits the pieces again. Opening the screen, looking again
+and choosing a piece send nothing.
+
 ## What the cards can do
 
-- A seamless picture is **not possible on today's cards**. Each card draws its look over its
-  own lights only. "One picture" is a look that passes from left to right, and the screen
-  says so after a press.
+- **One picture** needs the `wallPicture` capability, which comes with the next card update
+  (`docs/card-daily-check.md`, section 1). Each card is told where its piece hangs and draws only
+  its own part, so nothing is sent while it plays. Not yet tried on a real card.
+- Until every piece that was found can do it, a look passes from left to right instead. The
+  screen says so and names the piece that needs a card update.
+- The card must know where the lights of its piece are. Every save to a card that reports
+  `wallPicture` brings that table. A piece saved before its card update has to be saved once more,
+  and the screen says so. If the table does not go through, the save itself still does.
+- How a look crosses the wall (`wallDrawingFor` in `LightweaverPatterns.cpp`):
+
+  | Look | On the wall |
+  |---|---|
+  | Most looks | drawn once on a line of 256 steps as wide as the wall; each light takes the color at its own place across |
+  | Shapes and the signature collection | drawn from where each light is on the wall, centered on the wall |
+  | Looks with single sparks | each light by itself, so sparks stay single and differ from piece to piece. The list of built-in ones is `kWallSparkLooks` in `LightweaverWallPicture.h`; a bank look or recipe counts when it has a layer of sparks |
+  | Color journeys, recordings, live pictures, a look whose parts play different patterns | the piece's own, as without a wall |
+
+- On a wall Breathe and Evolve follow the shared clock. Bedtime and Fire to embers count from when
+  the look began on that card, so a card that restarted later is behind until the look is sent again.
+- Mirrored parts of a piece show what belongs at their own place on the wall.
 - The clock needs the `sharedClock` capability (`docs/place-shared-clock.md`). Cards have
   it from card software 1.5.0 (firmware build 3356, 2026-12-15). An older card still gets
   the look, without the clock, and the screen names it: "needs a card update first."
 - Nothing corrects the clocks by itself. Cards drift apart slowly, and a card that lost
   power starts its own clock. The next look or mood sent to All puts them in step again.
   Brightness, off and play do not.
-- The preview in Studio does show the real one picture: one pattern over all the lights in
-  the wall's own space. It shows what is meant, not what today's cards show.
-- `wallShapeMaps` in `lib/placeSet.js` makes a position table for each piece measured in
-  the space of the whole wall. With it, a card can draw its own part of one picture.
-  Nothing sends these tables yet.
+- The preview draws one picture the way the cards do. It shows what is meant also when the
+  cards still pass the look from left to right.
+- `wallPlaces` in `lib/placeSet.js` works out where each piece hangs. `wallShapeMaps` makes the
+  same positions the long way round, and a test holds the two within two steps of the table.
 
 ## The wall view
 
@@ -109,4 +133,8 @@ asked for less motion, and stops when the view closes.
 - `components/projects/usePlaceSession.js`: finding and sending, one copy for both screens.
 - `components/projects/WallView.jsx`, `WallBoard.jsx`, `WallStrip.jsx`, `WallLooks.jsx`,
   `WallControls.jsx` (the row of buttons and the play button).
-- Tests: `lib/placeSet.test.js`, `tests/place-wall.spec.ts`.
+- Card: `LightweaverWallPicture.h` (the sums), `LightweaverWallPicture.cpp` (what is kept),
+  `renderWallZone` in `main.cpp`.
+- Tests: `lib/placeSet.test.js`, `tests/place-wall.spec.ts`, and
+  `firmware/lightweaver-controller/tests/wall-picture.mjs`, which draws three cards side by side
+  and compares them with one card that holds every light.

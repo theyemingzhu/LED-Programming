@@ -29,7 +29,7 @@ function squareProject(name: string) {
 const SQUARES = ['Lotus', 'Tree', 'Rings'].map(name => ({ name, project: squareProject(name) }));
 const TREE_AND_MANDALA = [{ name: 'Tree', project: treeProject() }, { name: 'Mandala', project: mandalaProject() }];
 
-async function wallFixture(page: Page, role: 'owner' | 'worker' | 'customer', { sharedClock = false, made = SQUARES as { name: string; project: any }[] } = {}) {
+async function wallFixture(page: Page, role: 'owner' | 'worker' | 'customer', { sharedClock = false, wallPicture = [] as boolean[], made = SQUARES as { name: string; project: any }[] } = {}) {
   const fixture = new LibraryFixture(role === 'customer' ? 'customer' : role, role === 'owner' ? undefined : 'person@example.test');
   if (role !== 'owner') fixture.addAccount('person', role, { displayName: 'Person', mustChangePassword: false });
   const place = fixture.seedPlace('Austin wall');
@@ -39,7 +39,7 @@ async function wallFixture(page: Page, role: 'owner' | 'worker' | 'customer', { 
     const artwork = fixture.seedArtwork({ name, placeId: place.id, projectId: project.id, cardId, position, publishedRevision: 1, installedRevision: 1, cardHostname: `${cardId}.local`, cardAddress: `192.168.1.${30 + position}` });
     if (role === 'customer') fixture.grantArtworks('person', { artworkId: artwork.id });
     return createPracticeCard({
-      ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true, patterns: LOOKS, currentIndex: 0, currentId: LOOKS[0].id, sharedClock,
+      ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true, patterns: LOOKS, currentIndex: 0, currentId: LOOKS[0].id, sharedClock, wallPicture: wallPicture[position] === true,
     } as any, { cardId }).card;
   });
   await fixture.install(page);
@@ -96,7 +96,7 @@ test('from a phone: All plays every piece, a number plays that piece alone, and 
 
   // All: one press reaches every piece, and the look passes from left to right.
   await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
-  await expect(sentence).toHaveText('Changed on 3 of 3. Playing left to right. A seamless picture across the pieces needs the next card update.');
+  await expect(sentence).toHaveText('Changed on 3 of 3. Playing left to right. One picture across the pieces needs a card update.');
   expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean', 'ocean']);
   const clocks = cards.map(card => (card.state as any).sharedClockMs);
   expect([clocks[0] - clocks[1], clocks[1] - clocks[2]]).toEqual([600, 600]);
@@ -200,7 +200,7 @@ test('two pieces of any shape hang as one wall: a tree and a mandala, true to si
   expect(tree.x + tree.width).toBeLessThan(mandala.x);
 
   await wall.getByRole('button', { name: 'Aurora' }).click();
-  await expect(page.getByTestId('wall-sentence')).toHaveText('Changed on 2 of 2. Playing left to right. A seamless picture across the pieces needs the next card update.');
+  await expect(page.getByTestId('wall-sentence')).toHaveText('Changed on 2 of 2. Playing left to right. One picture across the pieces needs a card update.');
   expect(cards.map(card => card.state.currentId)).toEqual(['aurora', 'aurora']);
   // Both pieces are drawn lit.
   const lit = await wall.getByTestId('wall-piece').locator('canvas').evaluateAll(items => items.map(item => {
@@ -214,6 +214,62 @@ test('two pieces of any shape hang as one wall: a tree and a mandala, true to si
   await wall.getByRole('button', { name: 'Ember' }).click();
   await expect(page.getByTestId('wall-sentence')).toHaveText('Changed on Mandala.');
   expect(cards.map(card => card.state.currentId)).toEqual(['aurora', 'ember']);
+});
+
+test('cards that can show their part of one picture are told where they hang, once, and come off the wall again', async ({ page }) => {
+  const { cards, place } = await wallFixture(page, 'owner', { sharedClock: true, wallPicture: [true, true, true] });
+  const wall = await openWall(page, place.id);
+  const said = page.getByTestId('wall-sentence');
+  const walls = () => cards.map(card => controls(card).filter((request: any) => 'wall' in request.body).map((request: any) => request.body.wall));
+  for (const card of cards) expect(controls(card)).toHaveLength(0);
+
+  await wall.getByRole('button', { name: 'Ocean' }).click();
+  await expect(said).toHaveText('Changed on 3 of 3. Playing one picture across the 3 pieces.');
+  // Three squares of 300 with 60 between them: 1020 across. One time on every card.
+  const places = walls().map(list => list[0]);
+  expect(walls().map(list => list.length)).toEqual([1, 1, 1]);
+  places.forEach((at, index) => {
+    expect(at.x).toBeCloseTo((index * 360) / 1020, 5);
+    expect([at.y, at.s, at.w, at.h].map(value => Math.round(value * 1000))).toEqual([0, 294, 1000, 294]);
+  });
+  expect(new Set(cards.map(card => (card.state as any).sharedClockMs)).size).toBe(1);
+  // The look goes first, then the wall, then the time.
+  expect(controls(cards[0]).map((request: any) => Object.keys(request.body)[0])).toEqual(['patternId', 'wall', 'clockMs']);
+
+  // Another look: they already hang there. After a fresh look at the cards too.
+  await wall.getByRole('button', { name: 'Aurora' }).click();
+  await expect(said).toHaveText('Changed on 3 of 3. Playing one picture across the 3 pieces.');
+  await wall.getByRole('button', { name: 'Look again' }).click();
+  await expect(page.getByTestId('wall-found')).toHaveText('3 of 3 found', { timeout: 30000 });
+  await wall.getByRole('button', { name: 'Ocean' }).click();
+  await expect(said).toHaveText('Changed on 3 of 3. Playing one picture across the 3 pieces.');
+  expect(walls().map(list => list.length)).toEqual([1, 1, 1]);
+
+  // One piece alone takes only that piece off, before its look.
+  await choice(wall, '2, Middle, Tree').click();
+  await wall.getByRole('button', { name: 'Plasma' }).click();
+  await expect(said).toHaveText('Changed on Tree.');
+  expect(walls().map(list => list.at(-1) === null)).toEqual([false, true, false]);
+  expect(controls(cards[1]).slice(-2).map((request: any) => Object.keys(request.body)[0])).toEqual(['wall', 'patternId']);
+
+  // Same look on each: nobody keeps a part.
+  await choice(wall, 'All').click();
+  await wall.getByRole('button', { name: 'Ocean' }).click();
+  await expect(said).toHaveText('Changed on 3 of 3. Playing one picture across the 3 pieces.');
+  expect(cards.map(card => Boolean((card.state as any).wall))).toEqual([true, true, true]);
+  await wall.getByTestId('wall-way-same').click();
+  await expect(said).toHaveText('3 pieces are in step.');
+  expect(cards.map(card => (card.state as any).wall)).toEqual([null, null, null]);
+});
+
+test('one card that cannot join keeps the look passing from left to right, and is named', async ({ page }) => {
+  const { cards, place } = await wallFixture(page, 'owner', { sharedClock: true, wallPicture: [true, true, false] });
+  const wall = await openWall(page, place.id);
+  await wall.getByRole('button', { name: 'Ocean' }).click();
+  await expect(page.getByTestId('wall-sentence')).toHaveText('Changed on 3 of 3. Playing left to right. One picture across the pieces needs a card update on Rings.');
+  const clocks = cards.map(card => (card.state as any).sharedClockMs);
+  expect([clocks[0] - clocks[1], clocks[1] - clocks[2]]).toEqual([600, 600]);
+  for (const card of cards) expect(controls(card).some((request: any) => 'wall' in request.body)).toBe(false);
 });
 
 test('an owner opens the wall, says how it plays, and reorders the pieces', async ({ page }) => {
@@ -365,6 +421,24 @@ test('a customer links two of three pieces: All reaches those two, and the third
 
   await panel.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByTestId('your-pieces-linked')).toHaveText('2 pieces play together');
+});
+
+test('unlinking a piece takes it off the wall, and the other two are fitted again', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { cards } = await wallFixture(page, 'customer', { sharedClock: true, wallPicture: [true, true, true] });
+  const panel = await openCustomerPanel(page);
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3. Playing one picture across the 3 pieces.');
+  await openLinking(panel);
+  await plays(panel, 'Tree').click();
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByTestId('link-step')).toHaveCount(0);
+  await expect.poll(() => (cards[1].state as any).wall).toBe(null);
+  // Two squares of 300 with 60 between them: the right one starts at 360 of 660.
+  await expect.poll(() => (cards[2].state as any).wall?.x).toBeCloseTo(360 / 660, 5);
+  expect((cards[0].state as any).wall).toMatchObject({ x: 0, w: 1 });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Playing one picture across the 2 pieces.');
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean', 'ocean']);
 });
 
 test('the order of the linked pieces is dragged or moved with the arrow keys, and is there after a reload', async ({ page }) => {

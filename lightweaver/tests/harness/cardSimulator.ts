@@ -568,6 +568,7 @@ function statusBody(state: CardSimulator['state']) {
     ...(state.cardNameSupported ? { cardName: state.cardName || '' } : {}),
     ...(state.cardMic ? { mic: state.cardMic } : {}),
     ...((state as { dayLight?: PracticeDay }).dayLight ? { day: practiceDayReport((state as { dayLight: PracticeDay }).dayLight) } : {}),
+    ...(state.wallPicture ? { shapeMap: state.placeSpan === null ? 'missing' : 'ready', wall: (state as { wall?: unknown }).wall ?? null } : {}),
     projectId: state.projectId,
     projectRevision: state.projectRevision,
     projectFingerprint: state.projectFingerprint,
@@ -596,6 +597,8 @@ function statusBody(state: CardSimulator['state']) {
       ...(state.patternBank ? { patternBank: state.patternBank } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
       ...(state.sharedClock ? { sharedClock: 1 } : {}),
+      // Opt-in (state.wallPicture): firmware that shows its part of one picture.
+      ...(state.wallPicture ? { wallPicture: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
       // Opt-in (state.studioStreamPriority): firmware 1.5.0 stream rules. A lease may name
       // windowId and screen, and status says who holds the lights.
@@ -1706,6 +1709,26 @@ export function createCardSimulator(
           }
           (state as { sharedClockMs?: number }).sharedClockMs = value;
           return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, clockMs: value });
+        }
+        if (Object.hasOwn(payload, 'wall')) {
+          // Real firmware (handleWallPlaceControl): five numbers or null, on its own, kept
+          // over a restart. A spec reads the place from `state.wall`.
+          if (!state.wallPicture) return { body: { ok: false, error: 'command affects zero outputs' }, status: 422 };
+          const wall = payload.wall as Record<string, number> | null;
+          const span = state.placeSpan === undefined ? { x: 1, y: 1 } : state.placeSpan;
+          const alone = Object.keys(payload).every(key => key === 'wall' || key === 'expectedCardId');
+          const { x, y, s, w, h } = wall || { x: 0, y: 0, s: 1, w: 1, h: 1 };
+          if (wall && !span) return { body: { ok: false, error: 'this card does not know where the lights of its piece are' }, status: 409 };
+          if (!alone || (wall && (Object.keys(wall).length !== 5 || ![x, y, s, w, h].every(Number.isFinite)
+            || x < 0 || y < 0 || s <= 0 || s > 1 || w <= 0 || w > 1 || h <= 0 || h > 1
+            || x + s * span!.x > w + 0.001 || y + s * span!.y > h + 0.001))) {
+            return { body: { ok: false, error: 'wall must be null or { x, y, s, w, h } that keeps the piece inside the wall, sent on its own' }, status: 400 };
+          }
+          // The card keeps 32 bit floats, so what it reads back is a little off.
+          const kept = wall && Object.fromEntries(Object.entries(wall).map(([key, value]) => [key, Math.fround(value)]));
+          if (JSON.stringify(kept) !== JSON.stringify((state as { wall?: unknown }).wall ?? null)) state.stateRevision += 1;
+          (state as { wall?: unknown }).wall = kept;
+          return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, wall: kept });
         }
         if (typeof payload.colorOrder === 'string' && /^[RGBW]{3,4}$/.test(payload.colorOrder)) {
           (state as { liveColorOrder?: string }).liveColorOrder = payload.colorOrder;
