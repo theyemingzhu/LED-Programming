@@ -63,6 +63,7 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
               {find.usbBusy ? 'Reading the cable…' : 'It is on a USB cable'}
             </button>
           )}
+          {find.usbReload && <button type="button" className="btn primary" data-testid="find-usb-reload" onClick={() => window.location.reload()}>Reload the page</button>}
           {ended && find.pageHost && (
             <button type="button" className="btn" data-testid="setup-open-card-page" onClick={() => onLook({ cardPage: true })}>Open the card’s own page</button>
           )}

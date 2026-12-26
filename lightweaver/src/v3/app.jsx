@@ -166,6 +166,7 @@ import { beginStudioHardwareOperation, STUDIO_HARDWARE_OPERATION_EVENT, withStud
 import { getRunningStudioRelease } from '../lib/studioRelease.js';
 import { footerVersionReport, studioBuildLabel } from '../lib/footerVersionReport.js';
 import { bootstrapStudioCardConnection, droppedCardHost } from '../lib/studioCardBootstrap.js';
+import { answerForCable } from '../lib/usbPortHold.js';
 import { captureUsbSelection } from '../lib/usbCardHelloFollowUp.js';
 import { CONNECTED_CARD_LINK_STATES, setupTaskRoute } from '../lib/setupJourney.js';
 import { assembleSetupJourney } from '../lib/setupJourneyInputs.js';
@@ -1981,6 +1982,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const expiry = setTimeout(() => setStartupUsbChoice(null), 30000);
     return () => clearTimeout(expiry);
   }, [startupUsbChoice]);
+  // Another window may ask for a USB cable this one still holds.
+  useEffect(() => answerForCable(), []);
   useEffect(() => {
     // F28 — the card page's "Edit in Studio" handoff can leave THIS tab
     // itself carrying the shared card-bridge window name (see

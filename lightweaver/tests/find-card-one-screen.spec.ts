@@ -194,10 +194,10 @@ test('the first card found is not the wanted one: one press lists every other ca
 
 // A card that is plugged in and not on the Wi-Fi. It answers over the cable
 // only, and takes a network name and password there.
-async function cable(page: Page, { granted = true, old = false, silent = false }: { granted?: boolean; old?: boolean; silent?: boolean } = {}) {
+async function cable(page: Page, { granted = true, old = false, silent = false, held = '' }: { granted?: boolean; old?: boolean; silent?: boolean; held?: '' | 'left-open' | 'stuck' | 'other-program' } = {}) {
   const spec = { ...cardState('installed-different'), projectId: mandala.id, projectName: 'Mandala', exactWrites: true, ownerNoTouch: true } as any;
   const { card } = createPracticeCard(spec, { timing: 'real', cardId: MANDALA_CARD, overrides: { spontaneousSilence: null, unsettledAfterRestart: null } });
-  await page.addInitScript(({ spec, cardId, granted, old, silent, project }) => {
+  await page.addInitScript(({ spec, cardId, granted, old, silent, held, project }) => {
     const log = (window as any).__cable = { chooser: 0, sent: [] as any[] };
     let sink: ReadableStreamDefaultController<Uint8Array>;
     let joined = false;
@@ -206,6 +206,8 @@ async function cable(page: Page, { granted = true, old = false, silent = false }
       connected: true, readable: null, writable: null,
       getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
       open: async () => {
+        // One cable, one user, in every window of this browser.
+        if (held === 'other-program' || localStorage.getItem('test_cable_held')) throw new DOMException('Failed to open serial port.', 'NetworkError');
         let partial = '';
         port.readable = new ReadableStream({ start(controller) { sink = controller; } });
         port.writable = new WritableStream({ write(bytes) {
@@ -229,14 +231,22 @@ async function cable(page: Page, { granted = true, old = false, silent = false }
           }) + '\n'));
         } });
       },
-      close: async () => { port.readable = port.writable = null; },
+      close: async () => {
+        if (port.readable?.locked) throw new TypeError('locked');
+        port.readable = port.writable = null;
+        if (held === 'left-open') localStorage.removeItem('test_cable_held');
+      },
     };
+    if (held === 'left-open' || held === 'stuck') {
+      port.readable = new ReadableStream(); port.writable = new WritableStream();
+      if (held === 'stuck') port.readable.getReader();
+    }
     Object.defineProperty(navigator, 'serial', { configurable: true, value: {
       addEventListener() {}, removeEventListener() {},
       getPorts: async () => (granted || log.chooser ? [port] : []),
       requestPort: async () => { log.chooser += 1; return port; },
     } });
-  }, { spec, cardId: MANDALA_CARD, granted, old, silent, project: { projectId: mandala.id, projectName: 'Mandala' } });
+  }, { spec, cardId: MANDALA_CARD, granted, old, silent, held, project: { projectId: mandala.id, projectName: 'Mandala' } });
   return card;
 }
 
@@ -421,4 +431,42 @@ test('a card on the cable that says nothing is named as such, never as no card',
   await expect(page.getByTestId('find-card-where')).toContainText('The card on the USB cable did not answer.', { timeout: 20_000 });
   await expect(page.locator('.find-card').getByTestId('set-up-new-card')).toBeVisible();
   await shot(page, 'usb-silent');
+});
+
+test('a cable this page left open is let go by itself, and the card is read', async ({ page, baseURL }) => {
+  await cable(page, { granted: false, held: 'left-open' });
+  await studio(page, baseURL!);
+  await page.getByTestId('setup-connect-card').click();
+  await page.getByTestId('find-usb-card').click();
+  await expect(page.getByTestId('usb-card')).toHaveAccessibleName(/Found Mandala/, { timeout: 15_000 });
+  await expect(page.getByTestId('find-usb-note')).toHaveCount(0);
+});
+
+test('a cable this page cannot let go of offers a reload, and another program is named as one', async ({ page, baseURL }) => {
+  await cable(page, { granted: false, held: 'stuck' });
+  await studio(page, baseURL!);
+  await page.getByTestId('setup-connect-card').click();
+  await page.getByTestId('find-usb-card').click();
+  await expect(page.getByTestId('find-usb-note')).toContainText('This page still holds the cable', { timeout: 15_000 });
+  await expect(page.getByTestId('find-usb-reload')).toBeVisible();
+  await shot(page, 'usb-stuck');
+  await cable(page, { granted: false, held: 'other-program' });
+  await page.getByTestId('find-usb-reload').click();
+  await page.getByTestId('setup-connect-card').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
+  await expect(page.getByTestId('find-usb-note')).toContainText('Another program may be using it', { timeout: 15_000 });
+  await expect(page.getByTestId('find-usb-reload')).toHaveCount(0);
+  await expect(page.locator('.find-card').getByTestId('set-up-new-card')).toHaveCount(0);
+});
+
+test('a second Studio window that left the cable open gives it to this one', async ({ page, baseURL, context }) => {
+  await cable(page, { granted: false });
+  await studio(page, baseURL!);
+  await page.evaluate(() => localStorage.setItem('test_cable_held', '1'));
+  const other = await context.newPage();
+  await cable(other, { held: 'left-open' });
+  await studio(other, baseURL!);
+  await page.getByTestId('setup-connect-card').click();
+  await page.getByTestId('find-usb-card').click();
+  await expect(page.getByTestId('usb-card')).toHaveAccessibleName(/Found Mandala/, { timeout: 25_000 });
 });
