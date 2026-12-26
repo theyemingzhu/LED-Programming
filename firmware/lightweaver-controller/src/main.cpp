@@ -2103,6 +2103,80 @@ static bool renderFlowZone(const ZoneConfig& zone, const LookConfig* look,
   return true;
 }
 
+// One picture over several pieces (LightweaverWallPicture.h): whether this frame
+// is drawn on the wall, and how. Set once at the start of each frame.
+static lightweaver::WallView wallView;
+static lightweaver::WallDrawing wallDrawing = lightweaver::WallDrawing::Own;
+
+// On the wall only when every zone that draws plays the same look. A piece
+// whose parts play different looks keeps them, and so does a bench project.
+static void prepareWallFrame() {
+  wallDrawing = lightweaver::WallDrawing::Own;
+  const lightweaver::WallPlace& place = runtimeWallPlace();
+  if (!place.set || runtimeConfig.provisionalProject) return;
+  const lightweaver::ShapeMapState& table = lightweaver::shapeMapState();
+  if (!lightweaver::wallViewPrepare(place, table.pixels, table.count, totalPixels,
+                                    table.spanX, table.spanY, wallView)) return;
+  const ZoneConfig* shared = nullptr;
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
+    const ZoneConfig& zone = runtimeConfig.zones[i];
+    if (zone.rangeCount == 0 || lwZoneSourceOnly(zone) ||
+        activeZoneMirrorSource[i] != LW_ZONE_NO_MIRROR) continue;
+    if (shared && !(zone.patternId == shared->patternId)) return;
+    shared = &zone;
+  }
+  if (!shared) return;
+  if (isSupportedCompiledPattern(shared->patternId)) {
+    wallDrawing = wallDrawingFor(shared->patternId);
+  } else if (const LookConfig* look = findLookById(shared->patternId)) {
+    wallDrawing = wallDrawingFor(look->preset);
+  }
+}
+
+// One zone, and the zones that mirror it, drawn from where their lights are on
+// the wall. The wall's line borrows the flow scratch: a zone is drawn either on
+// a flow or on the wall. The pattern clock also stands in for the card's
+// uptime, so Breathe is in step on every piece.
+static bool renderWallZone(const ZoneConfig& zone, uint8_t zoneIndex, const LookConfig* look,
+                           const PatternModifiers& mods) {
+  static_assert(LW_FLOW_MAX_SAMPLES >= lightweaver::kWallLineSamples, "the wall's line fits the flow scratch");
+  const uint32_t clock = mods.patternClockMs;
+  const uint8_t scale = uint8_t(constrain(int(zone.brightness * 255.0f), 0, 255));
+  const bool line = wallDrawing == lightweaver::WallDrawing::Line;
+  lightweaver::WallSlice slice{0, 0};
+  if (line && !zone.blackout) {
+    slice = lightweaver::wallLineSlice(wallView);
+    PatternCoordinateContext context;
+    context.logicalStart = slice.first;
+    context.logicalCount = lightweaver::kWallLineSamples;
+    if (!renderPatternInto(zone, look, mods, flowScratch, slice.count, 0, clock, &context)) return false;
+    if (scale < 255) {
+      for (uint16_t sample = 0; sample < slice.count; sample++) flowScratch[sample].nscale8(scale);
+    }
+  }
+  bool any = false;
+  for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
+    if (i != zoneIndex && activeZoneMirrorSource[i] != zoneIndex) continue;
+    const ZoneConfig& target = runtimeConfig.zones[i];
+    for (uint8_t r = 0; r < target.rangeCount; r++) {
+      const PixelRange& range = target.ranges[r];
+      if (!lwZoneRangeUsable(range, totalPixels)) continue;
+      if (zone.blackout || target.blackout) {
+        fill_solid(leds + range.start, range.count, CRGB::Black);
+      } else if (line) {
+        lightweaver::wallSampleLine(wallView, slice, flowScratch, leds, range.start, range.count);
+      } else {
+        PatternCoordinateContext context;
+        context.wall = &wallView;
+        if (!renderZoneSlice(zone, look, mods, range.start, range.count, clock, &context)) continue;
+        lightweaver::wallDarkenInactive(wallView, leds, range.start, range.count);
+      }
+      any = true;
+    }
+  }
+  return any;
+}
+
 bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float speedScale) {
   if (zone.rangeCount == 0) return false;
   if (!nativeArmZoneVisible(runtimeConfig.provisionalProject,
@@ -2132,10 +2206,13 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   mods.driftHueMax = zone.driftHueMax;
   // Evolve: the pace leans faster and slower on slow clocks before the zone's
   // clock advances (so motion stays continuous), and the colours lean a little.
+  // On a wall those slow clocks follow the zone's own, which every piece shares.
   float clockSpeed = mods.speed;
+  const bool onWall = wallDrawing != lightweaver::WallDrawing::Own;
   if (zoneIndex < LW_MAX_ZONES && (activeZoneEvolve & (1u << zoneIndex))) {
-    clockSpeed *= lightweaver::evolvePace(now);
-    mods.hueShift = wrapLookHue(mods.hueShift, lightweaver::evolveHue(now));
+    const uint32_t slowNow = onWall ? zoneAnimationClocks[zoneIndex].virtualMs : now;
+    clockSpeed *= lightweaver::evolvePace(slowNow);
+    mods.hueShift = wrapLookHue(mods.hueShift, lightweaver::evolveHue(slowNow));
   }
   mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, clockSpeed);
   mods.hasPatternClock = true;
@@ -2159,6 +2236,8 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
       mods.bankPaletteCount = runtimeConfig.palettes[index - 1].count;
     }
   }
+
+  if (onWall) return renderWallZone(zone, zoneIndex, look, mods);
 
   // Flow zone: the pattern is drawn along the flow's line, not along the zone.
   // Strict validation refuses a flow on a kaleidoscope or source-only zone and
@@ -2298,6 +2377,7 @@ bool renderCurrentLook(bool force) {
   const float speedScale = liveLookTuning.speedScale == 1.0f
       ? 1.0f : lookTuningSpeedRange().clamp(liveLookTuning.speedScale);
   bool anyRendered = false;
+  prepareWallFrame();
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
     if (activeZoneMirrorSource[i] != LW_ZONE_NO_MIRROR) continue;
     // A source-only zone (layer arrangements) only names pixels other zones
@@ -2306,7 +2386,9 @@ bool renderCurrentLook(bool force) {
     if (renderZone(runtimeConfig.zones[i], i, now, speedScale)) anyRendered = true;
   }
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
-    if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR) continue;
+    // On the wall the source zone has drawn its mirrors from their own places.
+    if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR ||
+        wallDrawing != lightweaver::WallDrawing::Own) continue;
     if (renderMirrorZone(runtimeConfig.zones[i], i)) anyRendered = true;
   }
   // The canvas now holds the look unmixed. In the loop the layer mixes go on
@@ -3415,6 +3497,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["wallPicture"] = lightweaver::LW_WALL_PICTURE_VERSION;
   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
   // Carry on, playlistGoto and power-on play (docs/timeline.md).
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;

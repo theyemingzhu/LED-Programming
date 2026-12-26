@@ -5,6 +5,7 @@
 #include "LightweaverProvisioningPolicy.h"
 #include "LightweaverLookTuning.h"
 #include "LightweaverOutputColorConfig.h"
+#include "LightweaverWallPicture.h"
 
 struct RuntimeConfig;
 
@@ -74,6 +75,14 @@ uint32_t runtimeStateRevision();
 // capability sharedClock: set every zone's animation clock (milliseconds) as of
 // now. Applied at the next frame. Writes nothing to storage.
 void runtimeSetSharedClock(uint32_t clockMs);
+// capability wallPicture: where this piece hangs when several pieces show one
+// picture (LightweaverWallPicture.cpp). Kept over a restart, written only when
+// it changed; false when it could not be kept, and then nothing changed. The
+// draw loop reads it at the start of each frame. Loop task only, like the
+// web handler that sets it.
+const lightweaver::WallPlace& runtimeWallPlace();
+bool runtimeSetWallPlace(const lightweaver::WallPlace& place);
+void runtimeWriteWallPlace(JsonVariant target);
 void runtimeSetSyncZones(bool on);
 bool runtimeGetSyncZones();
 String runtimeZonesJson();

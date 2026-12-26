@@ -31,8 +31,10 @@ assert.match(storage, /doc\["capabilities"\]\["evolve"\] = lightweaver::LW_EVOLV
 const main = read('src/main.cpp');
 assert.match(main, /doc\["capabilities"\]\["evolve"\] = lightweaver::LW_EVOLVE_VERSION;/);
 assert.match(main, /activeZoneEvolve = activeZoneSet == 0 \?/, 'a zone set has no evolve of its own');
-assert.match(main, /clockSpeed \*= lightweaver::evolvePace\(now\);[\s\S]*?advanceZoneAnimationClock\(zoneIndex, now, clockSpeed\)/,
+assert.match(main, /clockSpeed \*= lightweaver::evolvePace\(slowNow\);[\s\S]*?advanceZoneAnimationClock\(zoneIndex, now, clockSpeed\)/,
   'the pace bends the speed before the clock advances, so motion stays continuous');
+assert.match(main, /slowNow = onWall \? zoneAnimationClocks\[zoneIndex\]\.virtualMs : now;/,
+  'real time, except when several pieces show one picture and share a clock');
 assert.match(main, /if \(activeZoneSet == 0 && \(runtimeConfig\.zoneEvolve & \(1u << i\)\)\) obj\["evolve"\] = true;/, 'zones read back evolve');
 assert.match(read('src/LightweaverWeb.cpp'), /if \(cfg\.looks\[i\]\.zoneEvolve & \(1u << zoneIndex\)\) z\["evolve"\] = true;/, 'looks read back evolve');
 

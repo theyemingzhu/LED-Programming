@@ -4828,6 +4828,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["wallPicture"] = lightweaver::LW_WALL_PICTURE_VERSION;
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;
@@ -4855,6 +4856,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   // "missing" (shape looks then play a calm 1D drift).
   doc["shapeMap"] = lightweaver::shapeMapStatusName(
       lightweaver::shapeMapStatusFor(config.shapeMapSha.c_str()));
+  runtimeWriteWallPlace(doc["wall"].to<JsonVariant>());
   doc["shapeRenderMicros"] = lightweaver::shapeMapState().renderMicros;
   doc["mic"] = lightweaverMicStatusName();
   doc["soundSource"] = lightweaver::soundLevels().sourceName(millis());

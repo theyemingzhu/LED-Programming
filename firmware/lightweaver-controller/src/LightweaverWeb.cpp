@@ -2799,6 +2799,67 @@ void handleLookTuningControl(JsonObjectConst request) {
   server.send(200, "application/json", body);
 }
 
+// capability wallPicture. { wall: { x, y, s, w, h } } says where this piece hangs
+// on a wall of several pieces, { wall: null } takes it off again
+// (docs/card-daily-check.md, section 1). On its own, like clockMs. It changes no
+// look and no clock; the next frame is drawn from it.
+void handleWallPlaceControl(JsonDocument& doc) {
+  bool valid = server.args() == 0;
+  for (JsonPair field : doc.as<JsonObject>()) {
+    const String key = field.key().c_str();
+    if (key != "wall" && key != "expectedCardId") valid = false;
+  }
+  if (valid && !doc["expectedCardId"].isNull() &&
+      (!doc["expectedCardId"].is<const char*>() ||
+       doc["expectedCardId"].as<String>() != runtimeCardId())) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this is not the card the request was made for\"}");
+    return;
+  }
+  lightweaver::WallPlace place;
+  JsonVariantConst wall = doc["wall"];
+  if (valid && !wall.isNull()) {
+    JsonObjectConst values = wall.as<JsonObjectConst>();
+    valid = wall.is<JsonObjectConst>() && values.size() == 5 && values["x"].is<float>() &&
+        values["y"].is<float>() && values["s"].is<float>() && values["w"].is<float>() &&
+        values["h"].is<float>();
+    if (valid) {
+      place.x = values["x"].as<float>();
+      place.y = values["y"].as<float>();
+      place.s = values["s"].as<float>();
+      place.w = values["w"].as<float>();
+      place.h = values["h"].as<float>();
+      place.set = true;
+      valid = lightweaver::wallPlaceValid(place);
+    }
+  }
+  const lightweaver::ShapeMapState& table = lightweaver::shapeMapState();
+  if (valid && place.set) {
+    if (!table.pixels) {
+      server.send(409, "application/json", "{\"ok\":false,\"error\":\"this card does not know where the lights of its piece are\"}");
+      return;
+    }
+    valid = lightweaver::wallPlaceFits(place, table.spanX, table.spanY);
+  }
+  if (!valid) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"wall must be null or { x, y, s, w, h } that keeps the piece inside the wall, sent on its own\"}");
+    return;
+  }
+  const bool changed = !lightweaver::wallPlaceSame(place, runtimeWallPlace());
+  if (!runtimeSetWallPlace(place)) {
+    server.send(500, "application/json", "{\"ok\":false,\"error\":\"the card could not keep this\"}");
+    return;
+  }
+  JsonDocument out;
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  out["bootId"] = runtimeBootId();
+  out["stateRevision"] = changed ? runtimeAdvanceStateRevision() : runtimeStateRevision();
+  runtimeWriteWallPlace(out["wall"].to<JsonVariant>());
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
 // capability sharedClock. { clockMs: whole number 0..4294967295 } puts every
 // zone's animation clock at that value as of now. The body is the number on its
 // own (the exact-write ids may ride along as expectedCardId). It sets no look,
@@ -2880,6 +2941,13 @@ void handleControlPost() {
   if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
     handleSharedClockControl(doc);
     return;
+  }
+  // A null here is an instruction, so the key is looked for and not its value.
+  for (JsonPair field : doc.as<JsonObject>()) {
+    if (strcmp(field.key().c_str(), "wall") == 0) {
+      handleWallPlaceControl(doc);
+      return;
+    }
   }
   if (!doc["lookTuning"].isNull()) {
     if (doc.size() != 1 || server.args() != 0) {
