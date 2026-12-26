@@ -24,7 +24,10 @@ export function useFollowArtwork({ state, strips, groupings, liveFrameRef = null
   const wiringGuard = useCardWiringGuard(card);
   const now = useRef(null);
   now.current = { strips, compiledWiring, fit: wiringGuard.fit };
-  const wiringHeld = wiringGuard.noSharedPin || (wiringGuard.otherPiece && wiringGuard.blocked);
+  // A card that says it holds another project is another piece, and an empty one
+  // is nobody's yet. Both are left alone, also when that happens while following.
+  const notThisPiece = card.connected && (wiringGuard.otherPiece || wiringGuard.emptyCard);
+  const wiringHeld = wiringGuard.noSharedPin || notThisPiece;
   const [liveWanted, setLiveWanted] = useState(false);
   const [problem, setProblem] = useState('');
   const streamOwner = useLiveStreamOwner();
@@ -36,6 +39,7 @@ export function useFollowArtwork({ state, strips, groupings, liveFrameRef = null
     getFrame: () => now.current.fit(layoutPhysicalFrame(liveFrameRef?.current, now.current.strips, now.current.compiledWiring)),
   });
   useEffect(() => { if (!inFront || !allowed || (streamOwner && streamOwner !== 'arrange')) setLiveWanted(false); }, [inFront, allowed, streamOwner]);
+  useEffect(() => { if (notThisPiece) setLiveWanted(false); }, [notThisPiece]);
   useEffect(() => { if (!liveWanted) releaseLiveStream('arrange'); }, [liveWanted]);
   useEffect(() => () => releaseLiveStream('arrange'), []);
   useEffect(() => { setLiveWanted(false); }, [projectId, cardId]);
@@ -47,10 +51,9 @@ export function useFollowArtwork({ state, strips, groupings, liveFrameRef = null
     setProblem(found);
     setLiveWanted(false);
   }, [live, liveWanted]);
-  // A card that says it holds another project is another piece, and is left alone.
   const stopped = useFollowStopped(groupings, why => { if (why === 'stop') setLiveWanted(false); });
   // Coming back from Wiring takes the lights straight from its marker, with no gap.
-  const auto = !stopped && inFront && allowed && !wiringGuard.otherPiece && !wiringGuard.emptyCard && !liveWanted && !problem && (!streamOwner || streamOwner === 'wiring') && live?.state !== 'stopping';
+  const auto = !stopped && inFront && allowed && !notThisPiece && !liveWanted && !problem && (!streamOwner || streamOwner === 'wiring') && live?.state !== 'stopping';
   useEffect(() => {
     if (!auto) return;
     claimLiveStream('arrange');

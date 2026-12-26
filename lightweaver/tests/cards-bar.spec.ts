@@ -342,6 +342,10 @@ test('a change still waiting is never stored on its card after that card was era
   await change('fire');
   await page.waitForTimeout(6000);
   expect(configWrites(cards.tree), 'the other piece stays on its card').toHaveLength(before);
-  await expect(page.getByTestId('piece-status')).not.toHaveAttribute('data-follow', 'follows');
+  await expect(page.locator('[data-follow="follows"]')).toHaveCount(0);
+  const frames = () => cards.tree.requests.filter((request: any) => request.path === '/api/stream/frame').length;
+  const sent = frames();
+  await page.waitForTimeout(2000);
+  expect(frames(), 'and its lights are left alone').toBe(sent);
   expect(cards.mandala.requests.filter((request: any) => request.method === 'POST' && request.path === '/api/config')).toEqual([]);
 });
