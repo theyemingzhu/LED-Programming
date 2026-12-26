@@ -1,0 +1,15 @@
+/* "Checks once a day": the artwork's page, its editor and Card Home. The switch
+   is the one owners know from Follow the day and All together. */
+.daily-check { display: grid; flex: 1 1 100%; gap: var(--space-2); min-width: 0; }
+.daily-check p { margin: 0; color: var(--text-mid); font-size: var(--text-small); overflow-wrap: anywhere; }
+.daily-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-h); cursor: pointer; }
+.daily-switch strong { color: var(--text-hi); font-size: var(--text-body); font-weight: 600; }
+.daily-check .daily-switch input { appearance: none; position: relative; flex: none; width: var(--space-12); height: var(--space-6); min-height: 0; margin: 0; padding: 0; border: 1px solid var(--control-edge); border-radius: var(--space-3); background: var(--control-fill); cursor: pointer; }
+.daily-check .daily-switch input::before { content: ''; position: absolute; top: 50%; left: var(--space-1); width: var(--space-4); height: var(--space-4); margin: 0; border: 0; border-radius: 50%; background: var(--text-mid); clip-path: none; opacity: 1; transform: translateY(-50%); transition: left 160ms ease-out; }
+.daily-check .daily-switch input::after { display: none; }
+.daily-check .daily-switch input:checked { border-color: var(--action-edge); background: var(--action-fill); }
+.daily-check .daily-switch input:checked::before { left: calc(100% - var(--space-4) - var(--space-1)); background: var(--action-ink); }
+.daily-check .daily-switch input:disabled { cursor: default; opacity: .55; }
+.daily-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.piece-daily { padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
+@media (prefers-reduced-motion: reduce) { .daily-check .daily-switch input::before { transition: none; } }

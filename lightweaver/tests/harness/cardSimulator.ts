@@ -529,6 +529,9 @@ const SEQUENCE_MEDIA_MAX_BYTES = 16777216;
 const FLASH_MEDIA_MAX_FILE_BYTES = 654080;
 const recordedMediaOf = (state: CardSimulator['state']) => (state as { recordedMedia?: 'sd' | 'flash' }).recordedMedia || '';
 
+// A spec sets dailyCheckSupported to have a card that can ask once a day.
+type PracticeDailyCheck = { dailyCheckSupported?: boolean; dailyCheckToken?: string | null };
+
 function statusBody(state: CardSimulator['state']) {
   const project = hasProject(state);
   const blank = !project;
@@ -566,6 +569,8 @@ function statusBody(state: CardSimulator['state']) {
     // Firmware 1.2.21+: the card's own name, apart from the project's. Only a
     // card that advertises capabilities.cardName reports it.
     ...(state.cardNameSupported ? { cardName: state.cardName || '' } : {}),
+    // Opt-in: the daily check. The token is held, and never told.
+    ...((state as PracticeDailyCheck).dailyCheckSupported ? { dailyCheck: { on: Boolean((state as PracticeDailyCheck).dailyCheckToken), lastAt: null, lastResult: '', nextInS: 180 } } : {}),
     ...(state.cardMic ? { mic: state.cardMic } : {}),
     ...(state.resumeState ? { resume: state.resume ?? null } : {}),
     ...((state as { dayLight?: PracticeDay }).dayLight ? { day: practiceDayReport((state as { dayLight: PracticeDay }).dayLight) } : {}),
@@ -620,6 +625,7 @@ function statusBody(state: CardSimulator['state']) {
       ...((state as { clientSoundLevels?: boolean }).clientSoundLevels ? { clientSoundLevels: 1 } : {}),
       ...(state.cardMic ? { cardMic: 1 } : {}),
       ...(state.cardNameSupported ? { cardName: 1 } : {}),
+      ...((state as PracticeDailyCheck).dailyCheckSupported ? { dailyCheck: 1 } : {}),
       // Opt-in: firmware 1.3.3 saves a flipped run without staging it.
       ...((state as { directionSavesDirectly?: boolean }).directionSavesDirectly ? { directionSavesDirectly: 1 } : {}),
       // Opt-in: firmware 1.3.4 saves cuts, joins and reordering without staging them.
@@ -1618,6 +1624,15 @@ export function createCardSimulator(
           freeHeap: 180000,
           rssi: -52,
         });
+      // The way in for the daily check (docs/card-daily-check.md), or null to end it.
+      case '/api/daily-check': {
+        const held = state as PracticeDailyCheck;
+        if (!held.dailyCheckSupported || method !== 'POST') return { body: { ok: false, error: 'not found' }, status: 404 };
+        const token = (body as { token?: unknown } | null)?.token;
+        if (token !== null && !(typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token))) return { body: { ok: false, error: 'token does not fit' }, status: 400 };
+        held.dailyCheckToken = token as string | null;
+        return ok({ ok: true, on: token !== null });
+      }
       // The day (firmware LightweaverDay.cpp, docs/day-light.md). A power cut in a spec: dayLight.clock = null.
       case '/api/day': {
         const held = (state as { dayLight?: PracticeDay }).dayLight;

@@ -1,6 +1,9 @@
 # One card update for linked pieces: the contract
 
 Status: being built (2026-12-26). Nothing here is live and nothing has run on a real card.
+The website and Studio side of section 3 is built and tested against the practice card and a
+local database. The deploy applies migration `0023_daily_check.sql` before the new code; the
+artwork list needs it.
 It covers three card features that ship in one card update, so a piece far away needs one
 visit. The way back from a bad version is separate and comes first: `docs/firmware-return.md`.
 
@@ -68,7 +71,10 @@ a night when something is being installed.
 
 - Studio makes a token for an artwork (32 random bytes, base64url) and gives it to the card on
   the local network: `POST /api/daily-check { "token": "..." }`, usual origin allowlist and exact
-  write guard. `{ "token": null }` turns it off. The website stores only the SHA-256.
+  write guard. `{ "token": null }` turns it off. The card answers `{ "ok": true, "on": true|false }`;
+  any other answer and Studio revokes the token again. The website stores only the SHA-256.
+  Studio sends it only over a direct connection, never through the card page's bridge, and
+  keeps no copy.
 - The card never reports the token. `/api/status` says `dailyCheck: { on, lastAt, lastResult,
   nextInS }` with times as seconds ago or ahead, not clock times.
 - The website address is fixed in the card software: `https://led.mandalacodes.com`. The
@@ -129,6 +135,8 @@ OFFER = { "id": "<at most 40 characters, changes when its content changes>",
   "software": { "build", "version", "manifestUrl" } }          (software)
 ```
 
+Offer ids are `p<revision>-<20 hex of the content>-<power limit>` and `s<build>-<build id>`.
+
 All urls are paths on the same website and need the same token, except the signed public
 firmware files. `GET /api/piece/offer/<offer id>/config` and `/file/<sha256>`.
 
@@ -146,7 +154,8 @@ firmware files. `GET /api/piece/offer/<offer id>/config` and `/file/<sha256>`.
 - A single piece gets `switchInS: 5` as soon as it is staged.
 - **All or wait.** For linked pieces the server gives `switchInS` only when every linked piece
   has staged the same round. Until then the answer is `switchInS: null` and `nextInS: 600`,
-  for at most 2 hours, then it waits for the next night. The switch moment is fixed once, 15
+  for at most 2 hours, then it waits for the next night. It asks again after 600 s only while a
+  missing piece is still due within those 2 hours; otherwise it goes straight to the next night. The switch moment is fixed once, 15
   minutes ahead, so each piece hears it at its next ask. A piece that misses it switches when
   it next asks. One piece that stays away holds the others back, and Studio names it.
 - **Software before looks.** While any linked piece needs card software, no project is offered.
@@ -185,7 +194,28 @@ firmware files. `GET /api/piece/offer/<offer id>/config` and `/file/<sha256>`.
   number. A release alone never reaches a piece by itself.
 - Records for each artwork: when it last asked, what it runs, its look and brightness, what it
   has staged, and the last result with a plain sentence.
-- `POST` limits: body size, one check a minute for each token, constant answer for any bad token.
+- `POST` limits: body size, one check a minute and 20 an hour for each token, constant answer for
+  any bad token. An ask within the minute that brings news (another `staged`, a new `last`) is
+  taken. One too many answers 429 with `{ "v": 1, "nextInS": 300, "offer": null, "switchInS": null }`.
+- **Prepared in a browser.** Building a config takes 15 ms of processor time for 400 lights and
+  21 ms for 2000 (measured, Node 22), more than the 10 ms a request may use on the smallest
+  Cloudflare plan. So the maker's Studio, or the owner's page after they save looks, builds it
+  and stores it (`lib/nightBuild.js`, `PUT .../daily-check/build`). A check itself takes 2 to 4 ms.
+  The server sets only the revision and the power limit, which never goes above what the card
+  has. A customer's browser may only store a build that differs in looks from one a maker
+  prepared. Nothing prepared yet means nothing is offered, and Studio says so.
+- **When it goes wrong.** A refusal, or a project the card had to take back, is final for that
+  content. Other failures get a second try after 6 hours, then no more. Software that was given
+  up, or that is no longer the published release, does not block looks and stays visible.
+- **Who holds others back.** A piece that was sent something and is silent, unprepared, failed or
+  has a problem. A linked piece with its check off counts only when it reports another version
+  than the one sent.
+
+Routes: `docs/remote-artworks.md`. Pure rules: `functions/api/library/_shared/dailyCheck.js`.
+
+Known gaps: a playlist an owner made on the card's own page is cleared by a project write, as it
+is by a save, and the check has no field to keep it. A project saved from Studio beside the card
+can differ in fingerprint from the prepared one, which costs one extra restart that night.
 
 ### What Studio shows
 
@@ -193,7 +223,19 @@ On the artwork (Artworks list, its page and Card Home), in the style already the
 "Checks once a day" with a switch; "Last asked today at 03:41"; what is waiting ("Version 12
 goes to all three tonight"); what is in the way ("Left has not asked since Tuesday, so the
 others are waiting"). A maker's button "Send card software N" beside "Send this version", with a
-plain sentence. A customer sees only "Up to date" or "New looks arrive tonight".
+plain sentence. A customer sees only "Up to date" or "New looks arrive tonight". Times are shown
+in the viewer's own time, so night at the piece may read as an afternoon.
+
+The maker's way, once per piece and then from anywhere:
+
+1. Beside the piece, with its card connected: Card Home, Card settings, turn on "Checks once a
+   day". An owner or a worker may do this. It can be turned off from anywhere.
+2. Far away: "Send this version" as always. Leave Studio open until the line no longer says it
+   is being prepared.
+3. The Artworks list says when it goes, or which piece is in the way. The next morning it says
+   that it arrived.
+4. Card software goes the same way with "Send card software N", one piece at a time, by an owner
+   only, and only for cards that report `selfInstall`.
 
 ## 4. Live from far away
 

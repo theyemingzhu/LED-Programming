@@ -65,5 +65,8 @@ A new database table must be added to `BACKUP_TABLES` in
 
 ## Not covered here
 
+The daily check of each piece (`docs/card-daily-check.md`) is left out on purpose: its token
+belongs to the card. After a restore, turn "Checks once a day" on again beside the piece.
+
 The art site's registry of plates has its own locked archive and its own guide
 (`docs/registry-custodian-guide.md` in that repository).

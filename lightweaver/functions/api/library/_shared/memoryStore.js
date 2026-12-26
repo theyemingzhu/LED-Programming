@@ -3,6 +3,7 @@ import { publicOwnerSet } from './ownerSets.js';
 import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { projectSummary, readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createLibraryBackup } from './backup.js';
+import { createDailyChecks } from './dailyCheckService.js';
 import { createProjectId } from '../../../../src/lib/projectModel.js';
 import {
   SHARE_ACTIVE_LIMIT,
@@ -136,6 +137,9 @@ export function createMemoryLibraryStore(seed = {}) {
   const ownerSets = new Map();
   const placeScenes = new Map();
   const placeLinks = new Map();
+  const dailyChecks = new Map();
+  const builds = new Map();
+  const placeRounds = new Map();
   const shareRedeems = new Map();
   const usedIdempotencyKeys = new Set(seed.idempotencyKeys || []);
   let mutationTail = Promise.resolve();
@@ -990,9 +994,11 @@ export function createMemoryLibraryStore(seed = {}) {
     }
   }
 
-  function artworkAnswer(artwork, identity) {
+  function artworkRow(artwork) {
     const project = projects.get(artwork.projectId);
-    return publicArtworkFromRow({
+    const check = dailyChecks.get(artwork.id) || {};
+    const build = builds.get(artwork.id) || {};
+    return {
       id: artwork.id,
       name: artwork.name,
       place_id: artwork.placeId,
@@ -1013,7 +1019,101 @@ export function createMemoryLibraryStore(seed = {}) {
       plug_note: artwork.plugNote,
       seen_at: artwork.seenAt,
       latest_revision: project?.revision,
-    }, { redactAudit: role(identity) === 'customer' });
+      resume: artwork.resume,
+      token_hash: check.tokenHash,
+      token_card_id: check.cardId,
+      turned_on_at: check.turnedOnAt,
+      software: check.software,
+      daily_state: check.state,
+      owner_set_version: ownerSets.get(artwork.id)?.version || 0,
+      build_project_id: build.projectId,
+      build_revision: build.revision,
+      build_owner_set_version: build.ownerSetVersion,
+      build_evidence_key: build.evidenceKey,
+      build_document_id: build.documentId,
+      build_fingerprint: build.fingerprint,
+      build_wiring: build.wiring,
+      build_problem: build.problem,
+      linked_payload: placeLinks.get(artwork.placeId)?.payload,
+      round_payload: placeRounds.get(artwork.placeId),
+    };
+  }
+
+  const daily = createDailyChecks({
+    fail: (code, message, status) => { throw storeError(code, message, status); },
+    nowMs: () => Date.parse(timestamp()),
+    async rowsOfPlace({ tokenHash, id }) {
+      const own = [...artworks.values()].find(item => (tokenHash ? dailyChecks.get(item.id)?.tokenHash === tokenHash : item.id === id));
+      return own ? [...artworks.values()].filter(item => item.placeId === own.placeId).map(artworkRow) : [];
+    },
+    readBuild: async id => builds.get(id) || null,
+    readEvidence: async id => JSON.parse(dailyChecks.get(id)?.evidence || 'null'),
+    async saveCheck({ id, tokenHash, state, evidence, seen }) {
+      const check = dailyChecks.get(id);
+      if (check?.tokenHash === tokenHash) Object.assign(check, { state: JSON.stringify(state), evidence: JSON.stringify(evidence) });
+      noteReport(artworks.get(id), seen);
+    },
+    async saveRound({ placeId, before, payload }) {
+      if ((placeRounds.get(placeId) ?? null) !== before) return false;
+      placeRounds.set(placeId, payload);
+      return true;
+    },
+    async saveBuild({ id, projectId, build }) { builds.set(id, { ...build, projectId }); },
+    async saveToken({ id, cardId, tokenHash, idempotencyKey }) {
+      requireUnusedKey(idempotencyKey);
+      dailyChecks.set(id, { tokenHash, cardId, turnedOnAt: timestamp(), state: '{}', evidence: null, software: dailyChecks.get(id)?.software });
+      acceptKey(idempotencyKey);
+    },
+    async clearToken({ id, idempotencyKey }) {
+      requireUnusedKey(idempotencyKey);
+      dailyChecks.delete(id);
+      acceptKey(idempotencyKey);
+    },
+    async saveSoftware({ id, software, idempotencyKey }) {
+      requireUnusedKey(idempotencyKey);
+      if (dailyChecks.has(id)) dailyChecks.get(id).software = software ? JSON.stringify(software) : null;
+      acceptKey(idempotencyKey);
+    },
+  });
+
+  async function publicArtworks(list, identity) {
+    const isCustomer = role(identity) === 'customer';
+    const rows = list.map(artworkRow);
+    const views = await daily.views(rows, { isCustomer });
+    return rows.map(row => publicArtworkFromRow(row, { redactAudit: isCustomer, dailyCheck: views[row.id] }));
+  }
+
+  const artworkAnswer = async (artwork, identity) => (await publicArtworks([artwork], identity))[0];
+
+  async function readDailyCheck({ id, identity }) {
+    visibleArtwork(id, identity);
+    return daily.readDailyCheck({ id });
+  }
+
+  async function saveDailyBuild({ id, build, identity }) {
+    visibleArtwork(id, identity);
+    return daily.saveDailyBuild({ id, build, identity });
+  }
+
+  async function turnOnDailyCheck({ actor, ...args }) {
+    const record = visibleArtwork(args.id, actor);
+    requireSharedRole(actor);
+    await daily.turnOnDailyCheck({ actor, ...args });
+    return artworkAnswer(record, actor);
+  }
+
+  async function turnOffDailyCheck({ actor, ...args }) {
+    const record = visibleArtwork(args.id, actor);
+    requireSharedRole(actor);
+    await daily.turnOffDailyCheck({ actor, ...args });
+    return artworkAnswer(record, actor);
+  }
+
+  async function chooseDailySoftware({ actor, ...args }) {
+    const record = visibleArtwork(args.id, actor);
+    requireOwner(actor);
+    await daily.chooseDailySoftware({ actor, ...args });
+    return artworkAnswer(record, actor);
   }
 
   function compareArtworksInPlaces(left, right) {
@@ -1028,7 +1128,7 @@ export function createMemoryLibraryStore(seed = {}) {
     const visiblePlaces = [...places.values()].filter(place => canSeePlace(place, identity));
     return {
       places: visiblePlaces.sort(compareByName).map(publicPlaceFromRow),
-      artworks: visibleArtworks.sort(compareArtworksInPlaces).map(artwork => artworkAnswer(artwork, identity)),
+      artworks: await publicArtworks(visibleArtworks.sort(compareArtworksInPlaces), identity),
     };
   }
 
@@ -1067,6 +1167,7 @@ export function createMemoryLibraryStore(seed = {}) {
       if (scene.placeId === id) placeScenes.delete(sceneId);
     }
     placeLinks.delete(id);
+    placeRounds.delete(id);
     places.delete(id);
     acceptKey(idempotencyKey);
     return { deleted: true };
@@ -1138,12 +1239,16 @@ export function createMemoryLibraryStore(seed = {}) {
       record.publishedBy = null;
       record.installedRevision = null;
       record.installedAt = null;
+      record.resume = null;
+      builds.delete(id);
     }
     if (next.cardId !== record.cardId) {
       record.cardHostname = null;
       record.cardAddress = null;
       // A different card holds nothing yet, whatever the card before it held.
       for (const field of ['installedRevision', 'installedAt', 'firmwareVersion', 'buildNumber', 'seenAt']) record[field] = null;
+      dailyChecks.delete(id);
+      builds.delete(id);
     }
     // Where the card was seen, sent with the change, is kept after the clear above.
     if (next.cardId && changes.cardHostname !== undefined) record.cardHostname = changes.cardHostname;
@@ -1167,6 +1272,8 @@ export function createMemoryLibraryStore(seed = {}) {
     }
     artworkChecks.delete(id);
     ownerSets.delete(id);
+    dailyChecks.delete(id);
+    builds.delete(id);
     artworks.delete(id);
     acceptKey(idempotencyKey);
     return { deleted: true };
@@ -1192,13 +1299,13 @@ export function createMemoryLibraryStore(seed = {}) {
     return readPublishedArtworkRecord(visibleArtwork(id, identity), identity);
   }
 
-  function readPublishedArtworkRecord(record, identity) {
+  async function readPublishedArtworkRecord(record, identity) {
     if (record.publishedRevision === null) {
       throw storeError('nothing_published', 'No version has been sent for this artwork yet.', 409);
     }
     const source = projects.get(record.projectId)?.revisions.find(item => item.revision === record.publishedRevision);
     if (!source) throw storeError('revision_unavailable', 'The project has no such version.', 409);
-    return { artwork: artworkAnswer(record, identity), project: clone(source.document) };
+    return { artwork: await artworkAnswer(record, identity), project: clone(source.document) };
   }
 
   async function reportArtwork({ id, report, identity }) {
@@ -1206,6 +1313,11 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   function applyReport(record, report, identity) {
+    noteReport(record, report);
+    return artworkAnswer(record, identity);
+  }
+
+  function noteReport(record, report) {
     const seenAt = timestamp();
     record.seenAt = seenAt;
     if (report.installedRevision !== undefined) {
@@ -1216,7 +1328,7 @@ export function createMemoryLibraryStore(seed = {}) {
     if (report.buildNumber !== undefined) record.buildNumber = report.buildNumber;
     if (report.hostname !== undefined) record.cardHostname = report.hostname;
     if (report.address !== undefined) record.cardAddress = report.address;
-    return artworkAnswer(record, identity);
+    if (report.resume !== undefined) record.resume = JSON.stringify(report.resume);
   }
 
   // Build, test and hand over checks. Not audited, like reports.
@@ -1576,6 +1688,13 @@ export function createMemoryLibraryStore(seed = {}) {
     readPieceVersion,
     readPiecePublished,
     reportPiece: args => serializeMutation(() => reportPiece(args)),
+    readDailyCheck,
+    saveDailyBuild: args => serializeMutation(() => saveDailyBuild(args)),
+    turnOnDailyCheck: args => serializeMutation(() => turnOnDailyCheck(args)),
+    turnOffDailyCheck: args => serializeMutation(() => turnOffDailyCheck(args)),
+    chooseDailySoftware: args => serializeMutation(() => chooseDailySoftware(args)),
+    checkIn: args => serializeMutation(() => daily.checkIn(args)),
+    readOffer: daily.readOffer,
     listArtworkGrants,
     grantArtworkAccess: args => serializeMutation(() => grantArtworkAccess(args)),
     revokeArtworkAccess: args => serializeMutation(() => revokeArtworkAccess(args)),

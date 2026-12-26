@@ -745,6 +745,37 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'artwork', isArtwork, result.status);
     },
 
+    // The daily check: what a browser needs to prepare a version, the prepared
+    // version, the switch, and the card software an owner chose. The token goes
+    // to the card at once and is kept nowhere. docs/card-daily-check.md
+    async readDailyCheck(id) {
+      const { payload, status } = await send(artworkPath(id, '/daily-check'));
+      if (!isRecord(payload) || typeof payload.on !== 'boolean') throw invalidResponse(status);
+      return payload;
+    },
+
+    async saveDailyBuild(id, build, { requestId: mutationRequestId } = {}) {
+      return (await send(artworkPath(id, '/daily-check/build'), { method: 'PUT', body: build, mutationRequestId })).payload;
+    },
+
+    async turnOnDailyCheck(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/daily-check'), { method: 'POST', body: {}, mutationRequestId });
+      return {
+        artwork: resultField(result.payload, 'artwork', isArtwork, result.status),
+        token: resultField(result.payload, 'token', value => typeof value === 'string' && Boolean(value), result.status),
+      };
+    },
+
+    async turnOffDailyCheck(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/daily-check'), { method: 'DELETE', body: {}, mutationRequestId });
+      return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
+    async sendCardSoftware(id, build, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/daily-check/software'), { method: 'PUT', body: { build }, mutationRequestId });
+      return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
     // Build, test and hand over checks: { own: [{ id, label }], results: { [artworkId]:
     // { [checkId]: { done, detail, updatedAt } } }, claimed: [artworkId] }.
     async listPieceChecks() {

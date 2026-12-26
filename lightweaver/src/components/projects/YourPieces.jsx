@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { NOTHING_SENT_SENTENCE, nothingSentError } from '../../lib/artworkSend.js';
 import { groupPieces, pieceVersionLine } from '../../lib/customerHome.js';
+import { customerCheckLine } from '../../lib/dailyCheckWords.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
 import { createStudioRouteStore, ownerGuideHash, ownerHash } from '../../lib/studioRoute.js';
@@ -254,6 +255,7 @@ function PiecesList() {
                     <span className="your-pieces-name">
                       <strong>{artwork.name}</strong>
                       <span>{pieceVersionLine(artwork)}</span>
+                      {customerCheckLine(artwork.dailyCheck) && <span data-testid="your-piece-daily">{customerCheckLine(artwork.dailyCheck)}</span>}
                     </span>
                     <IconChevron size={16} />
                   </button>

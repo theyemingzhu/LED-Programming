@@ -51,6 +51,7 @@ import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
 import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
 import { keepProjectForCardControls } from '../lib/cardPicker.js';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
+import { CardDailyCheck } from './CardDailyCheck.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
@@ -1650,6 +1651,7 @@ export function SetupScreen({
             {startActions}
             {!openingInstalled && !offerSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} reviewingSave={Boolean(installAction || reviewingInstall || sceneDraftReview)} />}
             <CheckForNewVersion />
+            <CardDailyCheck release={firmwareReleaseManifest} />
             {chooseSavedProject ? (
               <div className="lw-saved-choice">
                 <p>{resolution.resolved.source === 'cloud' ? 'The online copy' : 'The copy saved in this browser'} matches this card. Studio saves your open project before opening the copy in Patterns. The lights stay as they are.</p>
