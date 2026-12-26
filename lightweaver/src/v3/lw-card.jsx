@@ -1349,6 +1349,9 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       (show ? settingsHeading : projectHeading).current?.focus({ preventScroll: true });
     });
   };
+  // One press from the short home to the next card: the list is in Card settings.
+  const [findAnother, setFindAnother] = useState(0);
+  const findAnotherCard = () => { toggleSettings(true); setFindAnother(count => count + 1); };
   const lightCount = cardReportedLedCount(installed);
   const studioLightCount = studioTypedLedCount(currentProject);
   const differentCount = cardLifecycle?.state === 'length-mismatch'
@@ -1486,6 +1489,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
         {...cardProps}
         onOpenLocalHandoff={onOpenLocalHandoff}
         firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
+        findAnother={findAnother}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
         startOwnsPrimary={showPublicWorkerStart}
@@ -1703,6 +1707,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                   Load another project
                 </button>
                 <button className="lw-link" type="button" aria-controls="card-settings" onClick={() => toggleSettings(true)}>Card settings</button>
+                <button className="lw-link" type="button" data-testid="playback-find-another" onClick={findAnotherCard}>Find another card</button>
               </div>
             </section>
           )}

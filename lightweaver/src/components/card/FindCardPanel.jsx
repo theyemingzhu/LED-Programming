@@ -2,6 +2,7 @@ import React from 'react';
 import { ProjectPreview } from '../projects/ProjectPreview.jsx';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { FoundCard } from './FoundCard.jsx';
+import { UsbCard } from './UsbCard.jsx';
 import './find-card.css';
 
 /** The search and its answer, on one screen, always with one thing to do next. */
@@ -14,6 +15,8 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
   // The first card found need not be the wanted one, so the way to the next
   // one is there at once, not only after the search gives up.
   const others = cards.length > 0 && !pairing;
+  // The browser lets a site see a USB device only after the person picks it once.
+  const offerUsb = canUseUsb && !pairing && (busy || ended) && !cards.some(card => card.usb);
   const looking = busy && !(others && !find.listing);
   return (
     <div className="find-card">
@@ -29,7 +32,8 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
       {ended && cards.length > 0 && !chosen && !find.message && target && !cards.some(card => card.id === find.targetId) && (
         <p role="status">{target} did not answer. {cards.length === 1 ? 'This card did.' : 'These cards did.'}</p>
       )}
-      {cards.map(card => <FoundCard key={card.id} card={card} find={find} onUpdate={onOptions} />)}
+      {cards.map(card => card.usb ? <UsbCard key={card.id} card={card} find={find} /> : <FoundCard key={card.id} card={card} find={find} onUpdate={onOptions} />)}
+      {find.usbNote && <p role="status" data-testid="find-usb-note">{find.usbNote}</p>}
       {ended && !cards.length && find.message && (
         <p className="card-connection-failure" role="status" data-testid="setup-pair-failure">{find.message}</p>
       )}
@@ -41,6 +45,11 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
             {looking ? (pairing ? 'Connecting…' : 'Looking…') : others ? 'Look for another card' : ended ? 'Look again' : label}
           </button>
           {busy && !pairing && <button type="button" className="btn" onClick={onStop}>{stopLabel}</button>}
+          {offerUsb && (
+            <button type="button" className="btn" data-testid="find-usb-card" aria-disabled={find.usbBusy || undefined} onClick={find.usbBusy ? undefined : find.lookOnUsb}>
+              {find.usbBusy ? 'Reading the cable…' : 'It is on a USB cable'}
+            </button>
+          )}
           {ended && find.pageHost && (
             <button type="button" className="btn" data-testid="setup-open-card-page" onClick={() => onLook({ cardPage: true })}>Open the card’s own page</button>
           )}
@@ -49,7 +58,7 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
           )}
           {ended && (
             <button type="button" className="btn" data-testid="setup-connect-manual" onClick={onOptions}>
-              {canUseUsb && !cards.length ? 'Use a USB cable instead' : 'Card connection options'}
+              Card connection options
             </button>
           )}
         </div>
