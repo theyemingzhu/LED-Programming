@@ -5,7 +5,7 @@ import { footerVersionReport, studioBuildLabel } from './footerVersionReport.js'
 const release = { buildNumber: 3310, buildId: 'abcdef123456', sourceRevision: 'abcdef123456'.padEnd(40, '0') };
 
 test('the Studio label says whether this is the newest build', () => {
-  assert.equal(studioBuildLabel(release, { status: 'current' }), 'Studio 3310 ✓');
+  assert.equal(studioBuildLabel(release, { status: 'current' }), 'Studio 3310');
   assert.equal(studioBuildLabel(release, { status: 'update-ready', buildNumber: 3312 }), 'Studio 3310 → 3312');
   assert.equal(studioBuildLabel(release, { status: 'checking' }), 'Studio 3310');
   assert.equal(studioBuildLabel(release, { status: 'unknown' }), 'Studio 3310');

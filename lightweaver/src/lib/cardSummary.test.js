@@ -19,7 +19,7 @@ describe('deriveCardSummary', () => {
   it('names the card, its firmware and its project in that order', () => {
     const summary = deriveCardSummary({ ...base, firmwareStatus: current, link: matches });
     assert.deepEqual(summary.rows.map(row => row.id), ['card', 'firmware', 'project']);
-    assert.equal(summary.rows[0].title, 'Card 4f7c');
+    assert.equal(summary.rows[0].title, 'Sky');
     assert.equal(summary.rows[0].detail, ID);
     assert.equal(summary.firmware.text, 'Firmware 1.2.19, build 3205');
     assert.equal(summary.firmware.verdict, 'Up to date');
@@ -40,7 +40,7 @@ describe('deriveCardSummary', () => {
     assert.equal(summary.showUpdate, true);
     assert.equal(summary.showLater, true);
     assert.equal(summary.primary, 'update');
-    assert.equal(summary.autoOpen, true);
+    assert.equal(summary.autoOpen, false, 'the tab says Update ready; nothing opens over the page');
     assert.equal(summary.dot, true);
   });
 
@@ -52,7 +52,8 @@ describe('deriveCardSummary', () => {
   });
 
   it('opens by itself only on a Card screen, only once, and only when something needs the owner', () => {
-    const input = { ...base, firmwareStatus: older, link: differs };
+    const input = { ...base, firmwareStatus: null, tooOld: true, tooOldText: 'Update this card first.', link: differs };
+    assert.equal(deriveCardSummary({ ...base, firmwareStatus: older, link: differs, onCardScreen: true }).autoOpen, false);
     // Card Home already shows the project line: a differing project alone only raises the dot.
     const projectOnly = deriveCardSummary({ ...base, firmwareStatus: current, link: differs, onCardScreen: true });
     assert.equal(projectOnly.autoOpen, false);

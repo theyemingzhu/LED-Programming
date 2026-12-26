@@ -35,23 +35,25 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await expect(page.getByTestId('comps-grid-body')).toBeVisible();
   await expect(page.locator('[data-testid^="comp-head-"]')).toHaveCount(1);
   await expect(page.locator('[data-testid^="comp-head-"]').first()).toHaveAttribute('data-playing', 'true');
-  const firstRow = page.locator('[data-grid-cell][data-cell-kind="layer"]').first();
+  const firstRow = page.locator('[data-grid-cell][data-cell-kind="layer"]:not([data-row-id="whole"])').first();
   await expect(firstRow).toHaveAttribute('data-swatch-id', 'plasma');
   await expect(firstRow).toContainText('Plasma'); // the open comp's column shows names
 
-  // A second comp starts as a copy of the first and becomes the one playing; its name is ready to type.
+  // Plus keeps the first comp, with its name ready to type, and goes on in an open copy.
   await page.getByTestId('comp-add').click();
   await expect(page.locator('[data-testid^="comp-head-"]')).toHaveCount(2);
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Night');
   await page.keyboard.press('Enter');
   const heads = page.locator('[data-testid^="comp-head-"]');
-  await expect(heads.nth(1)).toContainText('Night');
+  await expect(heads.nth(0)).toContainText('Night');
+  await expect(heads.nth(0)).toHaveAttribute('data-locked', 'true');
+  await expect(heads.nth(1)).toContainText('Comp 2');
   await expect(heads.nth(1)).toHaveAttribute('data-playing', 'true');
   await expect(page.getByTestId('comp-live-c2')).toBeVisible();
 
   // A different swatch in the second comp only: select its cell, then click a swatch.
-  const layerCells = (column: number) => page.locator(`[data-grid-cell][data-cell-kind="layer"]`).nth(column);
+  const layerCells = (column: number) => page.locator(`[data-grid-cell][data-cell-kind="layer"]:not([data-row-id="whole"])`).nth(column);
   const rowId = (await layerCells(0).getAttribute('data-row-id'))!;
   const cellOf = (columnIndex: number) => page.locator(`[data-grid-cell][data-row-id="${rowId}"]`).nth(columnIndex);
   await cellOf(1).click();
@@ -77,7 +79,7 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await page.keyboard.type('Calm');
   await page.keyboard.press('Enter');
   await expect(heads.nth(0)).toContainText('Calm');
-  await expect.poll(async () => (await groupingOf(page))?.columns?.map((column: any) => column.name)).toEqual(['Calm', 'Night']);
+  await expect.poll(async () => (await groupingOf(page))?.columns?.map((column: any) => column.name)).toEqual(['Calm', 'Comp 2']);
 
   // Add the second comp to the Timeline: the Moment names its column.
   await heads.nth(1).click({ button: 'right' });
@@ -92,6 +94,8 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await expect(page.getByTestId('comps-grid')).toHaveAttribute('data-open', 'false');
   await page.getByTestId('comps-grid-toggle').click();
   await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'false');
+  // Calm was kept with plus; unlocked, the take lands in it and not in a copy.
+  await page.getByTestId('comp-lock-c1').click();
   await page.getByTestId('comp-paint-row').click();
   await expect(page.getByTestId('paint-live-touch')).toBeVisible();
   // Done is in the Control bar, beside Record.
@@ -127,7 +131,7 @@ test('a swatch let go on a cell sets that comp only, and the cell says where it 
   const heads = page.locator('[data-testid^="comp-head-"]');
   await expect(heads).toHaveCount(2);
   await heads.nth(0).click();
-  const cells = page.locator('[data-grid-cell][data-cell-kind="layer"]');
+  const cells = page.locator('[data-grid-cell][data-cell-kind="layer"]:not([data-row-id="whole"])');
   const swatch = page.getByTestId('pattern-swatch-ocean');
   await swatch.scrollIntoViewIfNeeded();
   const from = (await swatch.boundingBox())!;

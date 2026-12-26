@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import type { Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
@@ -117,7 +118,7 @@ for (const scenario of [
         });
       }
 
-      await page.getByRole('tab', { name: /Saved looks/ }).click();
+      await openSavedLooks(page);
       await page.getByRole('button', { name: `Edit ${lookName}`, exact: true }).click();
       const editor = page.getByTestId('stack-save-bar');
       await expect(editor).toBeVisible();

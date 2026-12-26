@@ -39,6 +39,8 @@ real cards: the list to walk is `docs/place-set-rehearsal.md`.
 - One piece alone is not linked to anything. With fewer than two linked pieces, every piece
   is on its own and the screen says "Link pieces to play them together."
 - A piece added to a place that already has a list starts on its own.
+  Except when it was just set up from a blank card and the maker pressed "Play them
+  together": then it joins the end of the list (`docs/blank-card-path.md`).
 - **Linked pieces**, a button in All together, opens the step where this is set: a card for
   each piece with Blink and "Plays with the others". The linked cards are dragged into order
   (by the handle on a touch screen, or with the arrow keys). Nothing is saved until Done, and
@@ -46,10 +48,40 @@ real cards: the list to walk is `docs/place-set-rehearsal.md`.
 - The button is not there for someone who may not save, or when the list could not be read.
 - Your pieces says "3 pieces play together" under the name of the place.
 
+## Carrying on where it left off
+
+The same row in `place_links` can also hold what the linked pieces were last told to play:
+`playing: { all: { look, brightness } | null, own: { [artwork id]: { look, brightness } } }`.
+Looks are kept by name, because each card has its own ids. `own` holds only pieces that
+play something else than the group.
+
+- It is saved about a second after a press, by whoever may save the list. `PUT
+  /places/:id/link` takes either `{ linked }` or `{ playing }`, never both, so remembering
+  what plays can never change which pieces are linked. Each piece also keeps its own record
+  (`docs/owner-looks.md`).
+- The row holds 2048 characters. Twelve pieces that each play their own look fit with look
+  names up to 51 letters. Beyond that, pieces that are not linked go first, then the last
+  of `own`.
+- When a piece that was found plays something else, All together and the wall view show
+  **Put the wall back as it was**. One press sends every linked piece its look and
+  brightness and then the shared time. Opening the screen sends nothing.
+- The button goes away after any press. On, off and a playlist are not part of the group's
+  record; starting a playlist on all of them clears it.
+
+Code: `lib/placePlaying.js`, `components/projects/usePlaceResume.js`.
+
 ## Who a press is for
 
-One row of buttons, All, 1, 2, 3, in All together and in the wall view. It is there
-whenever a place has two or more pieces.
+One choice, in All together and in the wall view. It is there whenever a place has two or
+more linked pieces.
+
+- **Two or three pieces**: one row of buttons, All, 1, 2, 3, with Left, Middle and Right.
+- **Four or more**: "All 6" over numbered tiles in wall order, six in a row, so twelve make two
+  rows. A line under them says who the next press is for: "Playing on all 6" or "Playing on 3 ·
+  Mandala". Under All every tile has an edge; with one piece chosen only that one stands out. A
+  piece that was not found has a dim, dashed tile, and can still be chosen. In the wall view the
+  tiles head the side panel, so the bar stays one row. A link holds at most 12 pieces.
+- The arrow keys, Home and End move the choice in both, in wall order.
 
 - **All**: one look list (the looks every found piece has), one brightness, one play
   button, the moods, and a row for each piece that says what it plays.
@@ -132,7 +164,7 @@ asked for less motion, and stops when the view closes.
   `OwnPiece.jsx`: the controls of a piece on its own.
 - `components/projects/usePlaceSession.js`: finding and sending, one copy for both screens.
 - `components/projects/WallView.jsx`, `WallBoard.jsx`, `WallStrip.jsx`, `WallLooks.jsx`,
-  `WallControls.jsx` (the row of buttons and the play button).
+  `WallControls.jsx` (`PieceChooser`, the row or the tiles, and the play button).
 - Card: `LightweaverWallPicture.h` (the sums), `LightweaverWallPicture.cpp` (what is kept),
   `renderWallZone` in `main.cpp`.
 - Tests: `lib/placeSet.test.js`, `tests/place-wall.spec.ts`, and

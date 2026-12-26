@@ -63,7 +63,10 @@ on the Wi-Fi and keeps the ones already found. It connects to nothing by itself.
 ## A card on a USB cable
 
 A cable gives a card power and lets it say who it is. Studio controls a card over
-Wi-Fi. So a card on a cable stands in the same list, marked "on the USB cable",
+Wi-Fi. Every found card says where it was met: "On Wi-Fi" or "On USB cable". One
+line under the list says what was looked at, for example "1 card on Wi-Fi. USB
+cable not checked yet.", so an unchecked cable never reads as an empty one. A
+card on a cable stands in the same list,
 with one button: "Put it on the Wi-Fi" (`UsbCard.jsx`, `lib/usbCards.js`).
 
 - "Find my card" reads every USB card this browser was already allowed to use. It
@@ -75,7 +78,24 @@ with one button: "Put it on the Wi-Fi" (`UsbCard.jsx`, `lib/usbCards.js`).
   1.2.21 that holds a piece cannot do this; the row then shows the phone steps.
 - Once the card answers at its new address with the same card id and card software,
   it becomes an ordinary found card with "Open".
+- A card that is plugged in and silent is said to be so, never read as no card.
+- A card that has joined a network does not show its own `Lightweaver-XXXX` one.
+  An older card in that state is not given the phone steps, which need it.
 - It does not matter which card Studio is set to, or that one is connected: "Find
   another card" is on the short home and in Card settings.
 
 Not tried on a real card.
+
+## Set up a new card
+
+"Set up a new card" stands on the Card page, also while another card is connected
+(`components/card/NewCard.jsx`, address `intent=new-card`). It is for a card on the
+USB cable that should start empty.
+
+- The connected card stays connected and is never the target. If it is the one on
+  the cable, Studio says so before anything restarts.
+- Before the erase, Studio shows the card's number and whose card it was.
+- The setup record is an inspection, so the design that is open is never sent to
+  the new card, also after a reload.
+- Once the card is on the Wi-Fi, Studio asks what goes on it: the piece it had,
+  another saved piece, or a new one. Nothing is written before that press.

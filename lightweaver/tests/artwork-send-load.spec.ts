@@ -11,6 +11,7 @@ import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 import { readFile } from 'node:fs/promises';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
+import { normalizeOwnerSet } from '../src/lib/ownerSetShape.js';
 import { useOwnerLayout } from './harness/ownerLayout';
 
 test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
@@ -273,11 +274,14 @@ async function customerAtCard(page: Page, { publishedRevision = 2, installedRevi
 }
 
 test('a customer at the card sees the new version, loads it in one press, and the row then reads that version', async ({ page }) => {
-  const { fixture, artwork } = await customerAtCard(page);
+  const { fixture, card, artwork } = await customerAtCard(page);
 
   await expect(page.getByTestId('card-project-link-line')).toHaveText('New version from the maker', { timeout: 60000 });
   await expect(page.getByTestId('card-project-link-primary')).toHaveText('Load version 2');
   await expect(page.getByTestId('card-project-link-secondary')).toHaveCount(0);
+  // What the piece was last told to play (docs/owner-looks.md, "Carrying on where it left off").
+  const resume = { look: 'aurora', brightness: 0.3, on: true, mode: 'look', updatedAt: '2026-12-20T10:00:00.000Z' };
+  fixture.ownerSets.set(artwork.id, { set: { ...normalizeOwnerSet(null), resume }, version: 1, updatedAt: null });
 
   await page.getByTestId('card-project-link-primary').click();
   await confirmLightsIfAsked(page);
@@ -290,6 +294,10 @@ test('a customer at the card sees the new version, loads it in one press, and th
   await page.locator('aside.rail').getByRole('button', { name: 'Your pieces' }).click();
   await expect(page.getByTestId('your-pieces-row').first()).toContainText(/Version 2/);
   expect(fixture.reports.some(report => report.installedRevision === 2)).toBe(true);
+  await expect(page.getByTestId('piece-resume')).toContainText('Lotus picked up where it left off: Aurora, 30%', { timeout: 30000 });
+  await expect(page.getByTestId('piece-resume').getByRole('button', { name: 'Start fresh instead' })).toBeVisible();
+  const levels = card.requests.filter(request => request.path === '/api/control' && (request.body as any)?.brightness !== undefined).map(request => (request.body as any).brightness);
+  expect(levels).toEqual([0.3]);
 });
 
 test('a customer holding a version cannot reach Layout or Patterns, and nothing is saved online', async ({ page }) => {

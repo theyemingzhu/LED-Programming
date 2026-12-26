@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from './studioTest';
 import { openControls } from './helpers/pattern-lab';
 
@@ -86,7 +87,7 @@ test('a supported mapped journey enters the project with its authored timing int
   await expect(page.getByTestId('pattern-lab-verdict')).toHaveAttribute('data-classification', 'live-on-card');
   await handoff.getByRole('button', { name: 'Add to Looks', exact: true }).click();
   await expect(page).toHaveURL(/screen=pattern(?:&|$)/);
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   await page.getByTestId('project-stack-card').getByRole('button', { name: 'Edit Amber violet drift' }).click();
   await expect(page.getByTestId('look-name')).toHaveValue('Amber violet drift');
   await expect.poll(() => page.evaluate(() => {
@@ -100,7 +101,7 @@ test('a supported mapped journey enters the project with its authored timing int
     return project.devices.standaloneController.looks.find((look: any) => look.patternLabRecipe?.base?.kind === 'color-journey');
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const journeyStack = page.getByTestId('project-stack-card').filter({ hasText: 'Amber violet drift' });
   await journeyStack.getByRole('button', { name: 'Select Amber violet drift' }).click();
   await expect(journeyStack.getByRole('button', { name: 'Select Amber violet drift' })).toHaveAttribute('aria-pressed', 'true');

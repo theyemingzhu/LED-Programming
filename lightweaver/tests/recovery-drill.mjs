@@ -74,7 +74,7 @@ async function furnish(place) {
   await store.grantArtworkAccess({ targetAccount: keeper, artworkId: piece.id, placeId: null, actor, idempotencyKey: key() });
   await store.createArtworkLink({ id: piece.id, tokenHash: 'a'.repeat(64), actor, idempotencyKey: key() });
   await store.createPlaceScene({ placeId: home.id, scene: { name: 'Evening', payload: { version: 1, pieces: [], playing: null } }, actor, idempotencyKey: key() });
-  await store.savePlaceLink({ placeId: home.id, linked: [piece.id], actor, idempotencyKey: key() });
+  await store.savePlaceLink({ placeId: home.id, change: { linked: [piece.id] }, actor, idempotencyKey: key() });
   const check = await store.addOwnCheck({ label: 'Oil the frame', identity: actor });
   const insert = (sql, ...values) => env.PROJECTS_DB.prepare(sql).bind(...values).run();
   const at = '2026-12-01T00:00:00.000Z';

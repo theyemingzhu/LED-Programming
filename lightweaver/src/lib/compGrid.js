@@ -5,7 +5,7 @@
 //           panel lists them (strips are not rows).
 //   cells   what one comp plays on one row.
 
-import { allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf } from './groupings.js';
+import { WHOLE_PIECE, WHOLE_PIECE_NAME, allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf, layerRef, patternStateOf } from './groupings.js';
 import { activeColumnId, addOverlayRow, columnView, columnsOf, hasColumns, setOverlayCell } from './compColumns.js';
 import { MAX_OVERLAYS } from './overlays.js';
 import { rowsForEdit } from './compColumnCore.js';
@@ -19,7 +19,11 @@ export function gridOverlayRows(grouping) {
 /** The layer rows, in the Layers panel's order: [{ id, name, depth, parentId, parentName, sides, mirrorOfName }]. */
 export function gridLayerRows(grouping) {
   const names = new Map(allLayers(grouping?.layers || []).map(layer => [layer.id, layer.name]));
-  return flattenGrouping(grouping).filter(row => row.type === 'layer').map(({ layer, depth, parentId }) => ({
+  // A group is one row: what it holds shows again when it is ungrouped.
+  const inGroup = new Set(allLayers(grouping?.layers || []).filter(layer => layer.group && !layer.mirrorOf)
+    .flatMap(layer => allLayers(layer.children.filter(node => node.children)).map(item => item.id)));
+  return flattenGrouping(grouping).filter(row => row.type === 'layer' && !inGroup.has(row.layer.id)).map(({ layer, depth, parentId }) => ({
+    ...(layer.group ? { group: true } : {}),
     id: layer.id,
     name: layer.name,
     depth,
@@ -30,17 +34,45 @@ export function gridLayerRows(grouping) {
   }));
 }
 
+/** The row above the layers: one pattern over the whole piece. */
+export const WHOLE_ROW = { id: WHOLE_PIECE, name: WHOLE_PIECE_NAME, depth: 0, parentId: null, parentName: '', sides: 0, mirrorOfName: '' };
+
+// The first pattern a row holds inside: of its strips, and for a group (one row
+// here) of the layers in it too. A playing one goes before one that waits.
+function insidePattern(view, row, layer) {
+  const found = [];
+  const walk = node => {
+    for (const child of node.children) {
+      const ref = child.stripId ? `strip:${child.stripId}` : layerRef(child.id);
+      const swatchId = child.stripId ? view.stripLooks?.[child.stripId]?.swatchId : row.group && child.look?.swatchId;
+      if (swatchId) found.push({ swatchId, playing: patternStateOf(view, ref) === 'playing' });
+      if (row.group && child.children) walk(child);
+    }
+  };
+  walk(layer);
+  return found.find(item => item.playing) || found[0] || null;
+}
+
 /**
  * What a comp plays on a layer: { kind: 'look', swatchId } | { kind: 'off', swatchId }
- * | { kind: 'mirror', name } | { kind: 'follows', name }. `view` is columnView of that comp.
+ * | { kind: 'mirror', name } | { kind: 'follows', name }
+ * | { kind: 'inside', swatchId, waiting } (its strips, or a group's layers, have patterns of their own). `view` is columnView of that comp.
  */
 export function layerCell(view, row) {
+  if (row.id === WHOLE_PIECE) {
+    const now = patternStateOf(view, layerRef(WHOLE_PIECE));
+    return now === 'none' ? { kind: 'follows', name: '' } : { kind: now === 'playing' ? 'look' : 'off', swatchId: view.whole.look.swatchId };
+  }
   const layer = allLayers(view?.layers || []).find(item => item.id === row.id);
   if (!layer) return { kind: 'follows', name: row.parentName };
   if (layer.mirrorOf) return { kind: 'mirror', name: row.mirrorOfName };
-  if (layer.look?.swatchId && layer.lookOn === false) return { kind: 'off', swatchId: layer.look.swatchId };
+  // Switched off, waiting under a group, or shown nowhere: the pattern is kept but does not play.
+  if (layer.look?.swatchId && patternStateOf(view, layerRef(layer.id)) !== 'playing') return { kind: 'off', swatchId: layer.look.swatchId };
   if (layer.look?.swatchId) return { kind: 'look', swatchId: layer.look.swatchId };
-  return { kind: 'follows', name: row.parentName };
+  // No pattern of its own, but its strips (or, in a group, its layers) have theirs.
+  const inside = insidePattern(view, row, layer);
+  if (inside) return { kind: 'inside', swatchId: inside.swatchId, waiting: !inside.playing };
+  return { kind: 'follows', name: patternStateOf(view, layerRef(WHOLE_PIECE)) === 'playing' && !row.parentName ? WHOLE_PIECE_NAME.toLowerCase() : row.parentName };
 }
 
 const BLEND_NAMES = { cover: 'Cover', add: 'Add', shape: 'Shape' };
@@ -83,6 +115,18 @@ export function placeTakeCell(state, groupingId, cell) {
   }
   const made = addOverlayRow(state, groupingId, { cell, columnId });
   return { state: made.state, rowId: made.rowId, columnId, full: !made.rowId };
+}
+
+/** The row that takes a pattern dropped on `rowId`: a mirrored layer has none of its own, so the layer it copies takes it. */
+export function patternRowOf(grouping, rowId) {
+  const layers = allLayers(grouping?.layers || []);
+  const layer = layers.find(item => item.id === rowId);
+  return layer?.mirrorOf && layers.some(item => item.id === layer.mirrorOf) ? layer.mirrorOf : rowId;
+}
+
+/** Every comp of every arrangement, in order: [{ groupingId, column, solo }]. `solo`: the arrangement has one comp. */
+export function allComps(state) {
+  return (state?.groupings || []).flatMap(grouping => columnsOf(grouping).map(column => ({ groupingId: grouping.id, column, solo: !hasColumns(grouping) })));
 }
 
 export const FULL_OVERLAYS_SENTENCE = `This comp has ${MAX_OVERLAYS} overlays. Remove one to add this take; it is saved in Yours.`;

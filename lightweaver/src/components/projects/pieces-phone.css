@@ -89,6 +89,7 @@
 /* Which pieces play together: the line on Your pieces, the way in, the step itself, and the pieces on their own. */
 .your-pieces-linked { margin: var(--space-1) 0 var(--space-2); color: var(--text-mid); font-size: var(--text-small); }
 .place-now { display: flex; align-items: center; gap: var(--space-2); }
+.place-put-back { align-self: stretch; justify-content: center; min-height: var(--control-h-touch); }
 .place-now .place-playing { flex: 1 1 auto; min-width: 0; }
 .place-now .place-link { flex: none; margin-left: auto; }
 .link-step { display: flex; flex-direction: column; gap: var(--space-3); }

@@ -26,6 +26,7 @@ edit of it (`lib/ownerSetShape.js`, `lib/ownerSet.js`):
 | `names`, `order` | New names and the order |
 | `playlists`, `playing` | Looks in an order, seconds each, blend time; the one last started |
 | `sent` | The playlist last put on the card, as it was then, and the card's `revision` of it |
+| `resume` | What the piece was last told to play. Only there once someone pressed something |
 
 It has no field for strips, wiring, power or layout. An empty set is the piece as
 it arrived. A new version from the maker keeps the set.
@@ -121,6 +122,36 @@ A made look needs a card with `layerRecipes` (1.5.0 or newer).
 
 When the maker loads a version from Studio, the card gets the maker's looks. The
 Looks screen then says what is missing, and one press puts the owner's back.
+
+## Carrying on where it left off
+
+The card is hardware. What a piece was playing belongs to the piece, so it is kept
+online, in the set's `resume`:
+`{ look, brightness 0 to 1, on, mode: 'look' | 'playlist', updatedAt }`. The server
+refuses a record that is not exactly that.
+
+- **Kept** only after a press in the app: a look, brightness (a second after the last
+  change), on or off, a playlist, here or in All together. It is the piece's own answer
+  after the press. The piece sends nothing by itself. A save that fails is not said and
+  never holds up the lights; the next press saves again.
+- **Put back** after a project was written to the card and the card answers: the first
+  install on a new or replaced card, "Load version N", restoring a card, and "Put on the
+  piece". Also when an owner opens the piece and its card started again after the last
+  press and sits on its first look. A maker's ordinary save to a card does not do it.
+- **Order:** look, then brightness, then the playlist or off, with the ordinary control
+  calls. Brightness is never above what was remembered, nor above the card's own limit.
+- **A look that is gone:** the start look stays and one sentence says so.
+- **A light check comes next** (new card, restore): a piece that was off stays on for it,
+  and the sentence says so.
+- One quiet line, "Tree picked up where it left off: Moss, 40%", and "Start fresh
+  instead". That forgets the record and plays the start look. Looks and layout stay.
+  "As it arrived" forgets it too.
+
+Not covered: a setup that waits for a wiring check on the card, a new version loaded in
+the phone player, and brightness on an iPhone, where it is set on the piece's own page.
+
+Code: `lib/pieceResume.js`, `state/pieceResume.js`. Tests: `lib/pieceResume.test.js`,
+`tests/carry-on.spec.ts`.
 
 ## The day
 

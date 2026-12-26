@@ -80,6 +80,8 @@ import {
 } from '../../lib/cardCommissioningFlow.js';
 import { describeSetupHotspotWait, SETUP_HOTSPOT_RESCAN_MS } from '../../lib/setupHotspotWait.js';
 import { usableCardStationIp } from '../../lib/cardPostFlashNetwork.js';
+import { useOptionalCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import { resumePieceWithNotice } from '../../state/pieceResume.js';
 
 // The card's soft-AP address. Only reachable while this device is joined to the
 // card's own setup hotspot.
@@ -253,6 +255,7 @@ export function CardCommissioningPanel({
   readCandidateEvidence = readCardWiringCandidateEvidence,
 }) {
   const { projectLifecycle, serializeProject, markProjectInstalled } = useProject();
+  const library = useOptionalCloudLibrary();
   const projectAuthorityRef = useRef(null);
   projectAuthorityRef.current = {
     generation: projectLifecycle.generation,
@@ -1015,6 +1018,12 @@ export function CardCommissioningPanel({
     error.code = 'commissioning-save-failed';
     throw error;
   };
+  // The project is on the card again: carry on where the piece left off. The
+  // light check comes next, so a piece that was off stays on for it.
+  const resumeRestored = () => {
+    const artwork = library?.artworks?.find(item => item.cardId === flow.expectedCard.id);
+    if (artwork) void resumePieceWithNotice({ library, artwork, keepOn: true });
+  };
   const restore = async () => {
     const requestedGeneration = projectLifecycle.generation;
     if (restoreState === 'working' || !flow.cardAcknowledgedAt) return;
@@ -1066,6 +1075,7 @@ export function CardCommissioningPanel({
           }, requestedGeneration);
           setFlow(next);
           setRestoreState('complete');
+          resumeRestored();
           return;
         } catch (error) {
           if (error?.code === 'commissioning-save-failed') throw error;
@@ -1156,6 +1166,7 @@ export function CardCommissioningPanel({
       }, requestedGeneration);
       setFlow(next);
       setRestoreState('complete');
+      resumeRestored();
     } catch (error) {
       setFailure(error?.message || 'Studio could not restore the saved project. Reconnect the same card and try again.');
       setRestoreState('idle');

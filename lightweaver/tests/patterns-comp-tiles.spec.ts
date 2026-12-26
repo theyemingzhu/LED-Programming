@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -33,7 +34,7 @@ async function seed(page: Page) {
   });
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
 }
 
 test('tiles say Timeline and open in Layout', async ({ page }) => {
@@ -65,6 +66,7 @@ test('the open comp offers Feel and Sound and marks reacting rows', async ({ pag
   await seed(page);
   await page.getByTestId('comp-chip').filter({ hasText: 'Pulsing' }).getByRole('button', { name: /Preview the comp/ }).click();
   await expect(page.getByTestId('comp-player').getByTestId('sound-mark')).toHaveCount(1);
+  await page.getByTestId('comp-cell-c1-g1-l').click();
   const pane = page.getByTestId('comp-tune-pane');
   if (await pane.count()) {
     await expect(pane.getByTestId('feel-row')).toBeVisible();
@@ -89,7 +91,7 @@ test('every comp of one arrangement has its own tile, and opens, plays and joins
     localStorage.setItem('lw_autosave_v3_backup', text);
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const tiles = page.getByTestId('comp-chip');
   await expect(tiles).toHaveCount(2);
   const dawn = tiles.filter({ hasText: 'Dawn' });

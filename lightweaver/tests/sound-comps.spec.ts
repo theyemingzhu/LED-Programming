@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -68,7 +69,7 @@ test('a reacting comp shows the sound mark on its tile and Timeline Moment, and 
   await seedTwoComps(page);
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const chips = page.getByTestId('comp-chip');
   await expect(chips).toHaveCount(2);
   // On the tile's name. The open comp also lists its layers below, each with its own mark.
@@ -100,7 +101,7 @@ test('Listen shows for a reacting comp, the open comp preview follows the microp
   await seedTwoComps(page);
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const chips = page.getByTestId('comp-chip');
 
   // The plain comp: no Listen, and its preview holds still.

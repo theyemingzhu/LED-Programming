@@ -399,8 +399,38 @@ export function sceneForViewer(scene, visibleArtworkIds) {
 
 export const LINKED_PIECES_MAX = 12;
 
+// The longest payload the table takes (migration 0022).
+export const PLACE_LINK_MAX = 2048;
+const PLAYING_LOOK_MAX = 80;
+
+function playingEntry(value) {
+  requireObject(value, 'What a piece was playing');
+  refuseUnknown(value, ['look', 'brightness'], 'piece that was playing');
+  if (typeof value.brightness !== 'number' || !(value.brightness >= 0 && value.brightness <= 1)) fail('Brightness must be a number from 0 to 1.');
+  return { look: sceneText(value.look, 'look name', PLAYING_LOOK_MAX), brightness: Math.floor(value.brightness * 1000 + 1e-6) / 1000 };
+}
+
+function validatePlaying(playing) {
+  if (playing === null) return null;
+  requireObject(playing, 'What the pieces were playing');
+  refuseUnknown(playing, ['all', 'own'], 'list of what was playing');
+  requireObject(playing.own, 'The looks of single pieces');
+  const own = Object.entries(playing.own);
+  if (own.length > LINKED_PIECES_MAX) fail(`At most ${LINKED_PIECES_MAX} pieces can play together.`);
+  return {
+    all: nullable(playing.all) ? null : playingEntry(playing.all),
+    own: Object.fromEntries(own.map(([id, entry]) => [recordId(id, 'artwork'), playingEntry(entry)])),
+  };
+}
+
+// A save changes one of the two: { linked } or { playing }, never both. So
+// remembering what the pieces play cannot reorder or unlink them.
 export function validatePlaceLinkBody(body) {
   requireObject(body, 'The list of linked pieces');
+  if (body.playing !== undefined && body.linked === undefined) {
+    refuseUnknown(body, ['playing'], 'list of what was playing');
+    return { playing: validatePlaying(body.playing) };
+  }
   refuseUnknown(body, ['linked'], 'list of linked pieces');
   if (!Array.isArray(body.linked)) fail('The linked pieces must be a list.');
   if (body.linked.length > LINKED_PIECES_MAX) fail(`At most ${LINKED_PIECES_MAX} pieces can play together.`);
@@ -409,10 +439,31 @@ export function validatePlaceLinkBody(body) {
   return { linked };
 }
 
-function linkedIds(payload) {
-  if (!payload) return null;
-  const { linked } = JSON.parse(payload);
-  return Array.isArray(linked) ? linked : [];
+// { linked, playing } as stored. No list means every piece is linked; a place can
+// remember what it played before anyone made a list.
+function storedLink(payload) {
+  if (!payload) return { linked: null, playing: null };
+  const { linked, playing } = JSON.parse(payload);
+  return { linked: Array.isArray(linked) ? linked : playing === undefined ? [] : null, playing: playing || null };
+}
+const linkedIds = payload => storedLink(payload).linked;
+
+// The payload after a save of `linked` or of `playing`; the other part stays.
+// Looks of pieces that are not linked any more are dropped first. If the rest is
+// still too long, single looks go from the end: those pieces then follow the others.
+export function nextPlaceLinkPayload({ change, payload, inPlace, visible }) {
+  const stored = storedLink(payload);
+  const linked = change.linked !== undefined ? change.linked : stored.linked;
+  let playing = stored.playing;
+  if (change.playing !== undefined) {
+    // What someone cannot see stays as it is.
+    const hidden = Object.entries(stored.playing?.own || {}).filter(([id]) => inPlace.has(id) && !visible.has(id));
+    playing = change.playing && { all: change.playing.all, own: { ...Object.fromEntries(hidden), ...change.playing.own } };
+  }
+  const own = Object.entries(playing?.own || {}).filter(([id]) => inPlace.has(id) && (!linked || linked.includes(id)));
+  const write = () => JSON.stringify({ ...(linked ? { linked } : {}), ...(playing ? { playing: { all: playing.all, own: Object.fromEntries(own) } } : linked ? {} : { playing: null }) });
+  while (own.length && write().length > PLACE_LINK_MAX) own.pop();
+  return write();
 }
 
 // Whether this person may save `linked` over the stored list. inPlace and
@@ -429,9 +480,11 @@ export function placeLinkRefusal({ linked, payload, inPlace, visible, isMaker })
 // What a person receives: only the pieces they can see, null when there is no
 // list, and whether a save of theirs would be accepted.
 export function publicPlaceLink({ payload, inPlace, visible, isMaker }) {
-  const stored = linkedIds(payload);
+  const { linked: stored, playing } = storedLink(payload);
+  const seen = id => inPlace.has(id) && visible.has(id);
   return {
-    linked: stored && stored.filter(id => inPlace.has(id) && visible.has(id)),
+    linked: stored && stored.filter(seen),
+    ...(playing ? { playing: { all: playing.all, own: Object.fromEntries(Object.entries(playing.own).filter(([id]) => seen(id))) } } : {}),
     canChange: !placeLinkRefusal({ linked: [], payload, inPlace, visible, isMaker }),
   };
 }

@@ -19,7 +19,7 @@
 //   { kind: 'plain' } (a recording, which Studio cannot draw itself: the open
 //   arrangement).
 
-import { allLayers, groupingLines, normalizeGroupings, resolveGrouping, setLayerLook, setStripLook } from './groupings.js';
+import { WHOLE_PIECE, allLayers, groupingLines, normalizeGroupings, resolveGrouping, setLayerLook, setStripLook } from './groupings.js';
 import { layerTransitionStartMs, lightAmount, momentState, warpedMs } from './timeline.js';
 import { mirrorSourceIndex } from './mirrorFrame.js';
 import { columnView, firstColumnId, selectColumn } from './compColumns.js';
@@ -138,6 +138,7 @@ export function resolvedGroupingForSource(groupingsState, source) {
     for (const layer of allLayers(view?.layers || [])) {
       if (!layer.mirrorOf) next = setLayerLook(next, base.id, layer.id, { swatchId: source.patternId });
     }
+    if (view?.whole) next = setLayerLook(next, base.id, WHOLE_PIECE, { swatchId: source.patternId });
     for (const stripId of Object.keys(view?.stripLooks || {})) next = setStripLook(next, base.id, stripId, null);
   }
   return resolveGrouping(next, (drawn ? columnView(next, base.id, columnId) : null) || next.groupings.find(item => item.id === base.id));
@@ -145,7 +146,7 @@ export function resolvedGroupingForSource(groupingsState, source) {
 
 /** The lines a Wipe or Dissolve spreads over, from a resolved arrangement (see mixFrames). `order` is every strip id in wiring order. */
 export function lightLines(grouping, order = null) {
-  const lines = groupingLines(grouping);
+  const lines = groupingLines(grouping, order);
   return {
     lines: new Map(lines.players.map(({ layer, stripIds }) => [layer.id, stripIds])),
     mirrors: lines.mirrors.map(({ stripIds, sourceStripIds, source, flip }) => ({ stripIds, sourceStripIds, sourceLayerId: source.id, flip })),
@@ -154,9 +155,9 @@ export function lightLines(grouping, order = null) {
 }
 
 /** Strip id -> player layer id, for the strips a layer change can reach. */
-export function stripLayerMap(grouping) {
+export function stripLayerMap(grouping, order = null) {
   const map = new Map();
-  for (const { layer, stripIds } of groupingLines(grouping).players) for (const id of stripIds) map.set(id, layer.id);
+  for (const { layer, stripIds } of groupingLines(grouping, order).players) for (const id of stripIds) map.set(id, layer.id);
   return map;
 }
 

@@ -174,8 +174,8 @@ test('Wiring marks the picked strip with white chips, a blue first pixel and a r
   expect(count).toBeGreaterThan(2);
   await expect(chips.nth(Math.floor(count / 2))).toHaveAttribute('data-marker', 'white');
 
-  // No card is connected: Live waits out of sight until there is a card to play on.
-  await expect(page.getByTestId('wire-live')).toHaveCount(0);
+  // No card is connected: the top bar says so in words.
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'away');
 });
 
 test('a Timeline Moment names its arrangement, and that arrangement tab counts it', async ({ page }) => {
@@ -276,8 +276,8 @@ async function arrangeFourLayers(page: any) {
 }
 
 test.describe('a finger picks rows up by holding', () => {
-  // Tall enough that the rows being dragged sit clear of the bottom edge, where a held drag scrolls the list.
-  test.use({ hasTouch: true, viewport: { width: 1280, height: 900 } });
+  // The second row sits at the bottom edge of the list, where a drag scrolls it. A hold alone must not.
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 1000 } });
 
   test('holding a layer row and dragging above the first reorders; a quick swipe does not', async ({ page }) => {
     const rows = await arrangeFourLayers(page);
@@ -297,6 +297,7 @@ test.describe('a finger picks rows up by holding', () => {
     await touchEvent(page, second!, 'pointerdown', { y: startY });
     await page.waitForTimeout(450);
     await expect(rows.nth(1)).toHaveAttribute('data-held', 'true');
+    expect(await page.locator('.lyr-scroll').evaluate((list: HTMLElement) => list.scrollTop)).toBe(0);
     const targetY = boxes[0].top + 3;
     for (let step = 1; step <= 6; step += 1) {
       await touchEvent(page, second!, 'pointermove', { y: startY + ((targetY - startY) * step) / 6 });
@@ -531,19 +532,22 @@ test('Alt with the arrow keys moves a focused Wiring row one step along the wire
   await expect(rows.nth(1)).toBeFocused();
 });
 
-test('Arrange shows no Live key until a card is connected', async ({ page }) => {
+test('Arrange says the piece is not connected, and has no Live button', async ({ page }) => {
   await openArrange(page);
-  await expect(page.getByTestId('arrange-live')).toHaveCount(0);
+  await expect(page.getByTestId('piece-status')).toContainText('Piece not connected');
+  await expect(page.getByRole('button', { name: 'Live', exact: true })).toHaveCount(0);
 });
 
-test('the Arrange footer is a total and four icon buttons, and Live sits in the top bar beside Save to card', async ({ page }) => {
+test('the Arrange footer is a total and six icon buttons', async ({ page }) => {
   await arrangeFourLayers(page);
   // The Comps foot shares the class, so pick the one that holds the totals.
   const foot = page.locator('[data-testid="layers-panel"] .lyr-foot').filter({ has: page.getByTestId('layer-totals') });
   await expect(foot.getByTestId('layer-total-leds')).toHaveText(/^\d+$/);
   await expect(foot.getByTestId('layer-totals')).toContainText('LEDs');
   await expect(foot.locator('input')).toHaveCount(0);
-  await expect(foot.getByRole('button')).toHaveCount(4);
+  await expect(foot.getByRole('button')).toHaveCount(6);
+  await expect(foot.getByTestId('layer-mirror')).toBeVisible();
+  await expect(foot.getByTestId('layer-group')).toBeVisible();
   await expect(foot.getByTestId('layer-new')).toBeVisible();
   await expect(foot.getByTestId('layer-new-overlay')).toBeVisible();
   await expect(foot.getByTestId('layer-kaleidoscope')).toBeVisible();
@@ -555,10 +559,6 @@ test('the Arrange footer is a total and four icon buttons, and Live sits in the 
   await expect(page.getByTestId('layer-menu-new-layer')).toBeVisible();
   await expect(page.getByTestId('layer-menu-new-sublayer')).toBeVisible();
   await page.keyboard.press('Escape');
-  // Live's slot is in the top bar beside Save to card; the key itself waits for a card.
-  const cardGroup = page.locator('header.topbar .top-card').filter({ has: page.getByTestId('layout-check-and-install') });
-  await expect(cardGroup.locator('[data-live-slot]')).toHaveCount(1);
-  await expect(cardGroup.getByTestId('arrange-live')).toHaveCount(0);
 });
 
 // Symmetry lives in Arrange now: a button beside Mirror opens the same control

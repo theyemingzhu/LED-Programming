@@ -18,6 +18,8 @@
 .found-card > .project-preview { flex: none; display: block; width: 112px; aspect-ratio: 7 / 6; border-radius: var(--r-md); background: var(--bg-elev); }
 .found-card-body { display: grid; flex: 1 1 auto; gap: var(--space-3); min-width: 0; }
 .found-card h3 { margin: 0; color: var(--text-hi); font-size: var(--text-section); font-weight: 600; overflow-wrap: anywhere; }
+.found-card-where { display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text-hi); font-size: var(--text-caption); font-weight: 400; vertical-align: middle; white-space: nowrap; }
+.find-card .find-card-where { color: var(--text-mid); font-size: var(--text-body); }
 .found-card p { color: var(--text-mid); font-size: var(--text-body); }
 .found-card-actions .btn { height: auto; max-width: 100%; padding-block: var(--space-2); line-height: normal; white-space: normal; }
 .found-card-actions .btn.is-even { flex: 1 1 130px; border-color: var(--accent-line); color: var(--text-hi); }

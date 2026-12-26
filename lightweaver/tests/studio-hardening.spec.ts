@@ -532,7 +532,7 @@ test('Pattern card write is pending, disables conflicts, and exposes retry after
     await new Promise(resolve => setTimeout(resolve, 1500));
     await route.fulfill({ status: 503, json: { ok: false } });
   });
-  const save = page.getByTitle('Install the current look on the card');
+  const save = page.getByTestId('pattern-install-on-card');
   await save.click();
   await expect(save).toBeDisabled();
   await expect(page.getByRole('button', { name: /Card tools/ })).toBeDisabled();
@@ -557,7 +557,7 @@ test('Pattern confirms the exact draft revision installed on the card', async ({
   // The card already holds this project before Save, so "installation is
   // recorded" is true from the start. Wait for the save itself: the posted
   // project and the installation moving to the new fingerprint.
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
   await expect.poll(() => installedConfig?.projectFingerprint || null).not.toBeNull();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').installation?.projectFingerprint || null)).toBe(installedConfig.projectFingerprint);
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
@@ -578,7 +578,7 @@ test('Pattern acknowledgement does not install an unrelated edit made while pend
   await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').click();
   const acknowledged = page.waitForResponse(response => response.url().endsWith('/api/config'));
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
   await page.evaluate(() => { window.location.hash = 'screen=settings'; });
   const name = page.locator('.set-row', { hasText: 'Project name' }).locator('input');
   await name.fill('Edited during card write');
@@ -596,7 +596,7 @@ test('staged light test restores the last Studio-confirmed look after a lost act
 
   await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').press('Enter');
-  await page.getByTitle('Install the current look on the card').press('Enter');
+  await page.getByTestId('pattern-install-on-card').press('Enter');
   await waitForOceanOnCard(card);
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
   const confirmedConfig = card.installedConfig();
@@ -646,7 +646,7 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
 
   await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').click();
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
   await waitForOceanOnCard({ installedConfig: () => installedConfig });
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
   await expect.poll(() => controls.length).toBeGreaterThan(0);
@@ -918,7 +918,7 @@ test('installer invalidates signoff when the installed revision changes', async 
   await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
   await expect.poll(() => card.installedConfig()?.projectFingerprint || null).not.toBe(fingerprintBefore);
   await waitForOceanOnCard(card);
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);

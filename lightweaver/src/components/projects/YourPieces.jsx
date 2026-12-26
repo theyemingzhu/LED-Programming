@@ -287,7 +287,7 @@ function PiecesList() {
           const place = places.find(item => item.id === together);
           const inPlace = groups.find(group => group.place.id === together)?.artworks.filter(artwork => artwork.cardId) || [];
           return place && links.linkOf(place.id) ? (
-            <PlacePanel place={place} artworks={inPlace} link={links.linkOf(place.id)} onSaveLink={linked => links.save(place.id, linked)} cards={library.cards || []}
+            <PlacePanel place={place} artworks={inPlace} link={links.linkOf(place.id)} memory={links.memoryOf(place.id)} onSaveLink={linked => links.save(place.id, linked)} cards={library.cards || []}
               connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
               scenes={library.listPlaceScenes ? { list: library.listPlaceScenes } : null}
               onRemember={library.reportArtwork || null}

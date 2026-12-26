@@ -5,6 +5,7 @@
 //  - Recover lights restarts the card on purpose and waits for it to return,
 //    instead of "did not reconnect in time" after 15 s.
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import type { Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID, MATRIX_HOST } from './harness/cardStates';
@@ -44,7 +45,7 @@ async function bootOverBridge(page: Page, hash: string) {
     localStorage.setItem('lw_chip_card_host', host);
   }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID, host: MATRIX_HOST });
   await page.goto(`${STUDIO_ORIGIN}/`, { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const center = page.getByRole('dialog', { name: 'Connect Lightweaver', exact: true });
   await expect(center).toBeVisible();
   await center.locator('summary').click();
@@ -68,7 +69,7 @@ test('bridge: a save whose reply times out is sent once, and ends Saved after th
   card.answerAfter('/api/config', 8000, 1);
   await startFalseFailureWatch(page);
   await button.click();
-  await expect(button).toHaveText(/Saved/, { timeout: 70000 });
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 70000 });
   expect(await falseFailures(page)).toEqual([]);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config'), 'the save is never sent twice').toHaveLength(1);
 });

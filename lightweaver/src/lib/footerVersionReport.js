@@ -2,12 +2,11 @@
 // into a report. The footer is on every screen, so this is the single place
 // that answers "which Studio, which card firmware, and is the card live?".
 
-// The suffix after the build number. "✓" only when the freshness check proved
-// this tab runs the build its server publishes; "local" for a dev server, where
+// The suffix after the build number. A tab that runs the newest build says
+// nothing more: the green dot beside it already does. "local" for a dev server, where
 // a matching marker proves nothing about the live site.
 export function studioBuildSuffix(freshness, { local = false } = {}) {
   if (local) return 'local';
-  if (freshness?.status === 'current') return '✓';
   if (freshness?.status === 'update-ready' && Number.isSafeInteger(freshness.buildNumber)) {
     return `→ ${freshness.buildNumber}`;
   }

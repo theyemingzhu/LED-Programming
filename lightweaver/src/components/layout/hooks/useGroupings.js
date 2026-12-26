@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { guardLockedComps } from '../../../lib/compLock.js';
 import { groupingsAreEmpty, normalizeGroupings } from '../../../lib/groupings.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 
@@ -35,8 +36,10 @@ export function useGroupings(projectId, strips) {
 
   const update = useCallback((change, { history = true } = {}) => {
     const current = normalizeGroupings(latest.current, stripsRef.current);
-    const next = typeof change === 'function' ? change(current) : change;
-    if (!next || next === current) return;
+    const wanted = typeof change === 'function' ? change(current) : change;
+    if (!wanted || wanted === current) return;
+    // A locked comp never changes: the write lands in a new copy (lib/compLock.js).
+    const next = guardLockedComps(current, wanted);
     if (JSON.stringify(next) === JSON.stringify(current)) return;
     latest.current = next;
     updateLayoutGroupings(next, { history });

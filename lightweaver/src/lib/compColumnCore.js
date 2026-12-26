@@ -9,8 +9,12 @@
 //   grouping.columns = [{ id: 'c1', name: 'Night',
 //     looks:   { [layerId]: look },        // a layer's own pattern in this column
 //     lookOn:  { [layerId]: false },       // only the layers whose pattern is switched off
+//     covers:  { [layerId]: true },        // only the layers that play over the patterns inside them
 //     stripLooks: { [stripId]: look },
-//     cells:   { [rowId]: cell } }]        // an overlay without id and name
+//     whole:   { look, on: false when hidden },  // the pattern over the whole piece, when there is one
+//     cells:   { [rowId]: cell },          // an overlay without id and name
+//     locked:  true,                       // only on a kept comp (lib/compLock.js)
+//     lookId:  'evening' }]                // only on a comp made from an earlier saved look (lib/lookToComp.js)
 //   grouping.columnId    the ACTIVE column
 //   grouping.overlayRows = [{ id, name }]  overlay rows shared by every column
 //
@@ -45,11 +49,12 @@ const emptyColumn = (id, name) => ({ id, name, looks: {}, stripLooks: {}, cells:
 function paintLooks(layers, column) {
   return layers.map(layer => {
     const own = layer.mirrorOf ? null : column.looks?.[layer.id] || null;
-    const { look: _look, lookOn: _on, ...rest } = layer;
+    const { look: _look, lookOn: _on, covers: _covers, ...rest } = layer;
     return {
       ...rest,
       look: own,
       ...(own && column.lookOn?.[layer.id] === false ? { lookOn: false } : {}),
+      ...(own && column.covers?.[layer.id] ? { covers: true } : {}),
       children: layer.children.map(node => (isStrip(node) ? node : paintLooks([node], column)[0])),
     };
   });
@@ -62,12 +67,13 @@ const cellOverlays = (grouping, column) => (grouping.overlayRows || [])
 /** The grouping with `column`'s looks, strip looks and overlays poured into its tree. */
 export function materialiseColumn(grouping, column) {
   if (!column) return grouping;
-  const { overlays: _overlays, ...rest } = grouping;
+  const { overlays: _overlays, whole: _whole, ...rest } = grouping;
   const overlays = cellOverlays(grouping, column);
   return {
     ...rest,
     layers: paintLooks(grouping.layers, column),
     stripLooks: { ...(column.stripLooks || {}) },
+    ...(column.whole ? { whole: column.whole } : {}),
     ...(overlays.length ? { overlays } : {}),
   };
 }
@@ -77,20 +83,46 @@ export function materialiseColumn(grouping, column) {
 function looksFromTree(layers, previous) {
   const looks = {};
   const lookOn = {};
+  const covers = {};
   const walk = list => {
     for (const layer of list) {
       if (layer.mirrorOf) {
         if (previous.looks?.[layer.id]) looks[layer.id] = previous.looks[layer.id];
         if (previous.lookOn?.[layer.id] === false) lookOn[layer.id] = false;
+        if (previous.covers?.[layer.id]) covers[layer.id] = true;
       } else if (layer.look) {
         looks[layer.id] = layer.look;
         if (layer.lookOn === false) lookOn[layer.id] = false;
+        if (layer.covers) covers[layer.id] = true;
       }
       walk(layer.children.filter(node => !isStrip(node)));
     }
   };
   walk(layers);
-  return { looks, lookOn };
+  return { looks, ...flagFields(lookOn, covers) };
+}
+
+// The on/off and cover flags as a column stores them: left out when empty.
+const flagFields = (lookOn, covers) => ({
+  ...(Object.keys(lookOn).length ? { lookOn } : {}),
+  ...(Object.keys(covers).length ? { covers } : {}),
+});
+
+// What the mirror layers of a grouping without columns put aside, as a column.
+function heldColumn(layers) {
+  const column = emptyColumn('c1', '');
+  const walk = list => {
+    for (const layer of list) {
+      if (layer.mirrorOf && layer.held?.look) {
+        column.looks[layer.id] = layer.held.look;
+        if (layer.held.lookOn === false) column.lookOn = { ...column.lookOn, [layer.id]: false };
+        if (layer.held.covers) column.covers = { ...column.covers, [layer.id]: true };
+      }
+      walk(layer.children.filter(node => !isStrip(node)));
+    }
+  };
+  walk(layers);
+  return column;
 }
 
 const cellOf = ({ id: _id, name: _name, ...cell }) => cell;
@@ -110,8 +142,9 @@ export function pruneColumn(column, layerIds) {
     if (kept.length === targets.length) { cells[rowId] = cell; continue; }
     cells[rowId] = { ...cell, targets: kept };
   }
-  const { lookOn: _old, ...rest } = column;
-  return { ...rest, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), cells };
+  const covers = Object.fromEntries(Object.entries(column.covers || {}).filter(([id]) => alive.has(id) && looks[id]));
+  const { lookOn: _old, covers: _covers, ...rest } = column;
+  return { ...rest, looks, ...flagFields(lookOn, covers), cells };
 }
 
 // Rows in the order they show: the rows the tree lists take their old slots in
@@ -145,12 +178,12 @@ export function harvestColumn(grouping) {
   const overlays = Array.isArray(grouping.overlays) ? grouping.overlays : [];
   const rows = harvestRows(grouping.overlayRows || [], overlays);
   const cells = Object.fromEntries(overlays.map(overlay => [overlay.id, cellOf(overlay)]));
-  const { looks, lookOn } = looksFromTree(grouping.layers, active);
+  const fromTree = looksFromTree(grouping.layers, active);
   const layerIds = new Set(layerIdsOf(grouping.layers));
   const columns = grouping.columns.map(column => {
     if (column.id !== active.id) return pruneColumn(column, layerIds);
-    const { lookOn: _old, ...rest } = column;
-    return { ...rest, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), stripLooks: { ...(grouping.stripLooks || {}) }, cells };
+    const { lookOn: _old, covers: _covers, whole: _whole, ...rest } = column;
+    return { ...rest, ...fromTree, stripLooks: { ...(grouping.stripLooks || {}) }, ...(grouping.whole ? { whole: grouping.whole } : {}), cells };
   });
   const used = new Set(columns.flatMap(column => Object.keys(column.cells || {})));
   return { ...grouping, columns, columnId: active.id, overlayRows: rows.filter(row => used.has(row.id)) };
@@ -172,11 +205,12 @@ export function plainGrouping(grouping) {
 /** A grouping's columns in the stored shape, the implicit one included (for building columns). */
 export function columnsForEdit(grouping) {
   if (hasColumns(grouping)) return grouping.columns;
-  const { looks, lookOn } = looksFromTree(grouping.layers, emptyColumn('c1', ''));
+  const fromTree = looksFromTree(grouping.layers, heldColumn(grouping.layers));
   const overlays = Array.isArray(grouping.overlays) ? grouping.overlays : [];
   return [{
-    id: 'c1', name: grouping.name, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}),
+    id: 'c1', name: grouping.name, ...fromTree,
     stripLooks: { ...(grouping.stripLooks || {}) },
+    ...(grouping.whole ? { whole: grouping.whole } : {}),
     cells: Object.fromEntries(overlays.map(overlay => [overlay.id, cellOf(overlay)])),
   }];
 }

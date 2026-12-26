@@ -50,7 +50,7 @@ test('Patterns Save, card has no room: Studio says so, the card keeps its projec
   await expect(page.getByText(NO_ROOM_WORDS).first(), 'Studio names the cause: no room').toBeVisible({ timeout: 20_000 });
   const quiet = await stopQuietWatch(page);
   expect.soft(holds(practice.card), 'the card kept the project it had').toEqual(before);
-  await expect.soft(button).not.toHaveText(/^\W*Saved\W*$/);
+  await expect.soft(button).not.toHaveAttribute('data-save-state', 'on-card');
   await expect.soft(page.getByText('Installed on card', { exact: true })).toHaveCount(0);
   expect.soft(await notTakenSeen(page), 'a refusal is not "did not answer"').toEqual([]);
   expect.soft(quiet.gapMs, `longest wait with nothing on screen began at: ${quiet.gapText}`).toBeLessThan(QUIET_LIMIT_MS);
@@ -59,7 +59,7 @@ test('Patterns Save, card has no room: Studio says so, the card keeps its projec
   await expect(button).toBeEnabled({ timeout: 10_000 });
   await startQuietWatch(page, '\\bSaved\\b|has not come back|Not saved|did not');
   await button.click();
-  await expect(button, 'the retry ends Saved').toHaveText(/Saved/, { timeout: 60_000 });
+  await expect(button, 'the retry ends Saved').toHaveAttribute('data-save-state', 'on-card', { timeout: 60_000 });
   const retry = await stopQuietWatch(page);
   await expect.soft(page.getByText(NO_ROOM_WORDS), 'the no-room line is gone after a clean save').toHaveCount(0);
   expect.soft(holds(practice.card).projectFingerprint).toBe(lastSent(practice.card).projectFingerprint);

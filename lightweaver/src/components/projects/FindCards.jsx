@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
 import {
-  defaultFoundNames, foundKnownSentence, newFoundCards, planFoundPieces, shortCardId,
+  defaultFoundNames, foundKnownSentence, newFoundCards, planFoundPieces,
 } from '../../lib/artworkSetup.js';
+import { cardDisplayName } from '../../lib/cardDisplayName.js';
+import { giveCardWords } from '../../lib/cardWords.js';
 import { BROWSER_ASK_SENTENCE, localNetworkAnswer } from '../../lib/placeSession.js';
 import { foundRow, glowFoundCard, glowFoundSentence, moveCard, orderedFresh } from '../../lib/linkPieces.js';
 
@@ -17,8 +19,9 @@ function rememberedHosts(artworks) {
   return artworks.flatMap(artwork => [artwork.cardAddress, artwork.cardHostname]).filter(Boolean);
 }
 
+// The card's name, else its word ("Sky"), never a part of its number.
 function foundTitle(card) {
-  return card.cardName || card.label || '';
+  return card.cardName || card.label || cardDisplayName(card.id);
 }
 
 // "Find cards on this Wi-Fi": one press runs the card search once, lists the
@@ -83,6 +86,7 @@ export function FindCards({
       const { fresh, known } = newFoundCards(result.cards, artworks);
       setFound(result.cards);
       setChecked({});
+      giveCardWords(result.cards.map(card => card.id));
       setOrder(fresh.map(card => card.id));
       setNames(defaultFoundNames(fresh));
       setPhase('done');
@@ -123,9 +127,9 @@ export function FindCards({
     setOrder(next);
     const nextIncluded = next.filter(cardId => checked[cardId] !== false);
     const number = foundRow({ inPlace, included: nextIncluded, placeCount }).numberOf.get(id);
-    setAnnounce(number ? `Piece ${number} of ${row.total}` : `Card ${shortCardId(id, next)} moved. It is not included.`);
+    setAnnounce(number ? `Piece ${number} of ${row.total}` : `${foundTitle(fresh.find(card => card.id === id) || { id })} moved. It is not included.`);
   };
-  const glowCard = async (card, short) => {
+  const glowCard = async (card, name) => {
     if (glowing) return;
     stopGlow();
     const mine = new AbortController();
@@ -137,7 +141,7 @@ export function FindCards({
     if (glowController.current !== mine || mine.signal.aborted) return;
     glowController.current = null;
     setGlowing('');
-    setGlowSentence(glowFoundSentence(short, status));
+    setGlowSentence(glowFoundSentence(name, status));
   };
 
   if (phase === 'searching') {
@@ -168,9 +172,8 @@ export function FindCards({
           <p className="artworks-hint">Drag the pieces into the order they hang. Press Glow to see which is which.</p>
           <div className="artworks-found-tiles">
             {fresh.map((card, index) => {
-              const own = foundTitle(card);
+              const name = foundTitle(card);
               const number = row.numberOf.get(card.id);
-              const short = shortCardId(card.id, ids);
               return (
                 <div className="artworks-found-tile" key={card.id} data-testid="found-card"
                   onDragOver={event => { if (dragId.current) event.preventDefault(); }}
@@ -182,12 +185,12 @@ export function FindCards({
                   }}>
                   <div className="artworks-found-tile-top">
                     <label className="artworks-found-pick">
-                      <input type="checkbox" aria-label={own ? `Include ${own} (${short})` : `Include card ${short}`} checked={checked[card.id] !== false}
+                      <input type="checkbox" aria-label={`Include ${name}`} checked={checked[card.id] !== false}
                         onChange={event => setChecked(value => ({ ...value, [card.id]: event.target.checked }))} />
                       {number && <span className="artworks-found-number" aria-hidden="true">{number}</span>}
-                      <span className="artworks-found-short" title={own ? `${own} (${short})` : short}>{own ? `${own} (${short})` : short}</span>
+                      <span className="artworks-found-short" title={card.id}>{name}</span>
                     </label>
-                    <button type="button" className="btn ghost-sm artworks-found-handle" draggable aria-label={`Move card ${short}`}
+                    <button type="button" className="btn ghost-sm artworks-found-handle" draggable aria-label={`Move ${name}`}
                       title="Drag, or press the left and right arrow keys"
                       onDragStart={event => { dragId.current = card.id; event.dataTransfer?.setData('text/plain', card.id); }}
                       onDragEnd={() => { dragId.current = ''; }}
@@ -199,11 +202,11 @@ export function FindCards({
                       <span aria-hidden="true">{'\u2194'}</span>
                     </button>
                   </div>
-                  <input className="pm-input" aria-label={`Piece name for card ${short}`} maxLength={80}
+                  <input className="pm-input" aria-label={`Piece name for ${name}`} maxLength={80}
                     value={names[card.id] ?? ''} onChange={event => setNames(value => ({ ...value, [card.id]: event.target.value }))} />
                   <div className="artworks-found-tile-foot">
-                    <button type="button" className="btn ghost-sm" aria-label={`Glow card ${short}`}
-                      disabled={Boolean(glowing)} onClick={() => void glowCard(card, short)}>
+                    <button type="button" className="btn ghost-sm" aria-label={`Glow ${name}`}
+                      disabled={Boolean(glowing)} onClick={() => void glowCard(card, name)}>
                       {glowing === card.id ? 'Glowing' : 'Glow'}
                     </button>
                     {startId === card.id && <span className="artworks-found-start">Ripple starts here</span>}

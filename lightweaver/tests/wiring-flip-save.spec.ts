@@ -21,6 +21,8 @@ async function flipAndSave(page: Page, directionSavesDirectly: boolean) {
   await waitForCardProject(page);
   const outputs = async () => ((await card.handleBridge('status', {})).response as { outputs: Array<{ segments: Array<{ direction: string }> }> }).outputs;
   expect((await outputs())[0].segments[0].direction).toBe('forward');
+  // Studio keeps an edit on the card by itself after a quiet while; shorter here.
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 1200; });
   await page.getByTestId('mode-wiring').click();
   await toggleSpecs(page);
   await page.getByTestId('unlock-wiring').click();
@@ -28,7 +30,6 @@ async function flipAndSave(page: Page, directionSavesDirectly: boolean) {
   const flip = page.locator('[data-wire-row]').first().locator('[data-testid^="wire-flip-"]');
   await flip.click();
   await expect(flip).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Save to card', exact: true }).first().click();
   return { card, outputs };
 }
 
@@ -43,5 +44,7 @@ test('a flip saves straight to a 1.3.3 card and the card plays it reversed', asy
 
 test('an older card still stages a flip for a light test', async ({ page }) => {
   const { card } = await flipAndSave(page, false);
+  // This one needs its lights looked at, so Studio asks for a press instead of storing it.
+  await page.getByRole('button', { name: 'Save to card', exact: true }).first().click();
   await expect.poll(() => card.requests.some(r => r.method === 'POST' && r.path === '/api/wiring/candidate'), { timeout: 45_000 }).toBe(true);
 });

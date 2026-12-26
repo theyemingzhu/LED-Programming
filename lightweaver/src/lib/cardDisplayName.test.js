@@ -8,8 +8,8 @@ describe('cardDisplayName', () => {
   it('uses the label the owner gave this card in the picker', () => {
     assert.equal(cardDisplayName('lw-b0fe81f61b44', store({ 'lw_card_picker_label_v1:lw-b0fe81f61b44': '  Hall lotus ' })), 'Hall lotus');
   });
-  it('falls back to the last four characters of the id', () => {
-    assert.equal(cardDisplayName('lw-b0fe81f64f7c', store({})), 'Card 4f7c');
+  it('falls back to the word of the card', () => {
+    assert.equal(cardDisplayName('lw-b0fe81f64f7c', store({})), 'Sky');
     assert.equal(shortCardName('lw-b0fe81f64f7c'), 'Card 4f7c');
   });
   it('keeps descriptive card ids distinct when they share the same generic suffix', () => {
@@ -21,10 +21,10 @@ describe('cardDisplayName', () => {
     assert.equal(cardDisplayName('lw-b0fe81f64f7c', store({
       'lw_card_picker_label_v1:lw-other': 'Other',
       'lw_card_picker_label_v1:lw-b0fe81f64f7c': '   ',
-    })), 'Card 4f7c');
+    })), 'Sky');
   });
   it('survives blocked storage and an unknown card', () => {
-    assert.equal(cardDisplayName('lw-b0fe81f64f7c', { getItem() { throw new Error('blocked'); } }), 'Card 4f7c');
+    assert.equal(cardDisplayName('lw-b0fe81f64f7c', { getItem() { throw new Error('blocked'); } }), 'Sky');
     assert.equal(cardDisplayName('', store({})), '');
     assert.equal(cardDisplayName(undefined, store({})), '');
   });

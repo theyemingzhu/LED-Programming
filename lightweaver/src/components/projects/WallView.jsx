@@ -11,8 +11,9 @@ import { lookChoices } from '../../lib/placeSession.js';
 import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, sharedLook, spotLabel } from '../../lib/placeSet.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
-import { PieceChooser, PlayToggle } from './WallControls.jsx';
+import { PieceChooser, PlayToggle, choosesByTile } from './WallControls.jsx';
 import WallLooks from './WallLooks.jsx';
+import { usePlaceResume } from './usePlaceResume.js';
 import { usePlaceSession } from './usePlaceSession.js';
 import { usePlaceSet } from './usePlaceSet.js';
 import { useWallPicture } from './useWallPicture.js';
@@ -30,7 +31,7 @@ const lightsLine = count => (count === null ? '' : `${count} ${count === 1 ? 'li
 // lightsOf(artwork): how many lights the library says a piece has, when its lights could not be drawn.
 // onMove(id, position): saves where a piece hangs, answers { ok }. Null for someone who may not.
 // onOrder(ids): saves the order in the place's list of linked pieces, when it has one, so the two agree.
-export default function WallView({ place, artworks: held, readProject, lightsOf = () => null, onMove = null, onOrder = null, onClose, ...session }) {
+export default function WallView({ place, artworks: held, readProject, lightsOf = () => null, onMove = null, onOrder = null, onClose, memory = null, ...session }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const boardRef = useRef(null);
@@ -43,8 +44,9 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, choices, finding, sending, searching, sentence,
-    find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef,
-  } = usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, readProject, ...session });
+    find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack,
+  } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, readProject, ...session }),
+    { memory, artworks, linkedIds: artworks.map(artwork => artwork.id), target: set.target, options: session });
   const { wall, draw, countOf } = useWallPicture({ artworks, pieces, readProject, play: set.play });
   useEffect(() => { if (sentence) setNote(''); }, [sentence]);
 
@@ -122,14 +124,17 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   };
 
   const said = note || sentence;
+  // Two or three choices fit the bar. Tiles need room, so they head the side panel.
+  const tiles = choosesByTile(artworks.length);
+  const chooser = artworks.length >= 2 && <PieceChooser artworks={artworks} pieces={pieces} target={set.target} onChange={set.setTarget} />;
   return (
     <CloudLibraryDialogPortal dialogRef={dialogRef} initialFocusRef={closeRef} onClose={onClose}>
-      <section ref={dialogRef} className="wall-view" role="dialog" aria-modal="true" aria-labelledby="wall-view-title" data-testid="wall-view">
+      <section ref={dialogRef} className={`wall-view${tiles ? ' has-tiles' : ''}`} role="dialog" aria-modal="true" aria-labelledby="wall-view-title" data-testid="wall-view">
         <header className="wall-bar">
           <h2 id="wall-view-title">{place.name}</h2>
           <span className="wall-bar-count">{artworks.length} {artworks.length === 1 ? 'piece' : 'pieces'}</span>
           <span className="wall-bar-grow" />
-          {artworks.length >= 2 && <PieceChooser artworks={artworks} target={set.target} onChange={set.setTarget} />}
+          {!tiles && chooser}
           <span className="wall-found" role="status" data-testid="wall-found" data-all={pieces && !finding && reachable.length === artworks.length ? 'true' : undefined}>
             {finding || !pieces ? 'Looking for the pieces' : foundSentence(pieces)}
           </span>
@@ -139,6 +144,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
         </header>
 
         <aside className="wall-side" aria-label="The set">
+          {tiles && chooser}
           <h3>Pieces in this set</h3>
           <ul className="wall-cards">
             {artworks.map((artwork, index) => {
@@ -157,6 +163,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
               );
             })}
           </ul>
+          {putBack && <button type="button" className="btn primary" data-testid="wall-put-back" disabled={sending || searching} onClick={() => void putBack()}>Put the wall back as it was</button>}
           {canSearch && <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>}
           {artworks.length >= 2 && <h3>How they play together</h3>}
           {all ? (

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { readFile } from 'node:fs/promises';
 import { createCardSimulator } from './harness/cardSimulator';
 import { createPracticeCard } from './harness/practiceTiming';
@@ -636,7 +637,7 @@ test('[usb-unknown-recovery] legacy sending session with no old boot resets exac
   await panel.getByTestId('preserving-usb-wifi-resume').click();
   await expect(page.getByTestId('usb-wifi-setup')).toBeVisible();
   await expect(page.getByTestId('usb-wifi-status')).toContainText('Exact card and firmware verified');
-  await expect(page.getByTestId('footer-firmware-status')).toContainText('USB verified');
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAccessibleName(/USB verified/);
   await expect(page.getByTestId('footer-firmware-status')).not.toContainText('unknown');
   await expect(page.getByTestId('card-link-status')).not.toHaveText(/Connected/);
   expect(await page.evaluate(() => (window as any).__preservingUsbWifi.romConnects)).toBe(1);
@@ -886,7 +887,7 @@ test('[usb-lan-recovery] Setup verifies an interrupted USB transfer over the car
   await expect(footer).toContainText('Verify firmware');
   await expect(footer).not.toHaveAttribute('aria-haspopup', 'dialog');
   await page.screenshot({ path: testInfo.outputPath('verify-firmware-footer.png') });
-  await footer.click();
+  await openCardFromBar(page);
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
   await expect(page).toHaveURL(/section=install/);
   await expect(footer).toHaveRole('status');
@@ -904,7 +905,7 @@ test('[usb-lan-recovery] Setup verifies an interrupted USB transfer over the car
   await panel.getByRole('button', { name: 'Factory reset and reinstall' }).click();
   await expect(panel).toHaveCount(0);
   await expect(footer).toHaveAccessibleName('Verify firmware');
-  await footer.click();
+  await openCardFromBar(page);
   await expect(footer).toHaveRole('status');
   const networkCheck = panel.getByRole('button', { name: 'Check running firmware over local network' });
   await networkCheck.click();
@@ -1314,7 +1315,7 @@ test('preserving update: navigation cannot discard an active update lifecycle or
   await expect(page).toHaveURL(/screen=layout/);
   const footer = page.getByTestId('card-link-status');
   await expect(footer).toHaveAccessibleName(/Updating card/);
-  await footer.click();
+  await openCardFromBar(page);
   await expect(page.getByRole('dialog', { name: /connect lightweaver/i })).toBeVisible();
   await expect(page.getByRole('dialog', { name: /controls/i })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -2690,7 +2691,7 @@ test('a new Studio tab retains the exact interrupted USB verification warning', 
   expect(recovery).toEqual({
     cardId, buildId: release.buildId, phase: 'verification-unknown', hasWifiAttempt: false, hasTabSession: false,
   });
-  await reopened.getByTestId('card-link-status').click();
+  await openCardFromBar(reopened);
   await expect(reopened.getByTestId('preserving-usb-recovery')).toContainText('Not verified after USB transfer');
   await expect(reopened.getByRole('button', { name: 'Check running firmware over local network' })).toBeVisible();
   await expect(reopened.getByRole('button', { name: 'Start preserving update' })).toHaveCount(0);
@@ -2733,7 +2734,7 @@ test('a retired USB target needs exclusive, fresh evidence before keeping differ
   await reopened.goto(overview, { waitUntil: 'domcontentloaded' });
   const footer = reopened.getByTestId('card-link-status');
   await expect(footer).toHaveAccessibleName('Verify firmware');
-  await footer.click();
+  await openCardFromBar(reopened);
   const panel = reopened.getByTestId('preserving-update-panel');
   const check = panel.getByRole('button', { name: 'Check running firmware over local network' });
   const keep = panel.getByRole('button', { name: 'Keep running firmware' });

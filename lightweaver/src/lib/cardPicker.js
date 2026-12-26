@@ -20,7 +20,7 @@ import { activateCardTransport, probeCardTransport, probeKnownStation, revokeAct
 import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
-import { pickCardName } from './cardDisplayName.js';
+import { pickCardName, unnamedCardName } from './cardDisplayName.js';
 import { localNetworkAnswer } from './localNetworkPermission.js';
 
 const HARDWARE_ID = /^lw-[a-f\d]{12}$/;
@@ -41,13 +41,14 @@ function cleanText(value, length) {
 
 /**
  * The name shown for a picker card: its own name, else this browser's label,
- * else the account's name (account rows arrive as labels), else the project's.
+ * else the account's name (account rows arrive as labels), else its word ("Sky").
+ * What it plays is a separate line, never its name.
  */
 export function pickerCardName(card) {
   return pickCardName({
     cardName: card?.cardName,
     label: card?.label,
-    fallback: card?.name || 'Lightweaver',
+    fallback: (HARDWARE_ID.test(card?.id || '') && unnamedCardName(card.id)) || card?.name || 'Lightweaver',
   });
 }
 
@@ -450,6 +451,14 @@ export function keepProjectForCardControls(link) {
   if (!controlsOnlySelection || controlsOnlySelection.id !== link?.card?.id) return false;
   const saved = link.expectedCard?.pickerSelectionId ? link.expectedCard : readPersistedCardIdentity();
   return saved?.id === controlsOnlySelection.id && saved.pickerSelectionId === controlsOnlySelection.pickerSelectionId;
+}
+
+/** The person asked for an empty layout while this card is connected, so its piece does not open over it. */
+export function keepOpenProjectOnCard(link) {
+  const id = link?.card?.id;
+  if (!id) return;
+  const saved = link.expectedCard?.pickerSelectionId ? link.expectedCard : readPersistedCardIdentity();
+  controlsOnlySelection = { id, pickerSelectionId: saved?.id === id ? saved.pickerSelectionId : undefined };
 }
 
 function selectionId() {

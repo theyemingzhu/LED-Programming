@@ -12,10 +12,10 @@ const link = (readiness = {}, extra = {}) => ({
   ...extra,
 });
 
-test('an unnamed card is titled by its short id, not by the project', () => {
+test('an unnamed card is titled by its word, not by the project', () => {
   resetCardHomeNameForTests();
   const result = deriveCardHomeName({ link: link(), storage: store() });
-  assert.equal(result.title, 'Card 1b44');
+  assert.equal(result.title, 'Steel');
   assert.equal(result.named, false);
   assert.equal(result.takesName, true);
   assert.equal(result.project, 'Untitled Project');
@@ -32,7 +32,7 @@ test('the card name wins over a browser label and an account name', () => {
 test('a card without the capability never has its cardName read', () => {
   resetCardHomeNameForTests();
   const result = deriveCardHomeName({ link: link({ capabilities: {}, cardName: 'Hall lotus' }), storage: store() });
-  assert.equal(result.title, 'Card 1b44');
+  assert.equal(result.title, 'Steel');
   assert.equal(result.takesName, false);
 });
 
@@ -65,7 +65,7 @@ test('a refused write says so in a sentence and keeps the browser label', async 
   });
   assert.equal(result.ok, false);
   assert.match(result.failure, /could not take it/);
-  assert.equal(deriveCardHomeName({ link: link(), storage: store() }).title, 'Card 1b44');
+  assert.equal(deriveCardHomeName({ link: link(), storage: store() }).title, 'Steel');
 });
 
 test('a card without the capability saves to this browser and the account only', async () => {
@@ -85,5 +85,5 @@ test('a card without the capability saves to this browser and the account only',
 
 test('the footer summary names the card by its own name', () => {
   assert.equal(deriveCardSummary({ cardId: ID, cardName: 'Hallway', storage: store() }).name, 'Hallway');
-  assert.equal(deriveCardSummary({ cardId: ID, storage: store() }).name, 'Card 1b44');
+  assert.equal(deriveCardSummary({ cardId: ID, storage: store() }).name, 'Steel');
 });

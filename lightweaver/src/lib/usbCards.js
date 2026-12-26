@@ -13,13 +13,16 @@ export const USB_CARD_PORTS = [
   { usbVendorId: 0x1a86, usbProductId: 0x7523 },
 ];
 const LIST_WAIT_MS = 2_500;
+const BUSY_WAIT_MS = 4_000;
 const SCAN_WAIT_MS = 20_000;
 const REACH_WAIT_MS = 45_000;
 const REACH_EVERY_MS = 1_500;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function isCardPort(port) {
-  if (!port || port.connected === false || port.readable || port.writable) return false;
+const isFree = port => !port.readable && !port.writable;
+
+function isCardDevice(port) {
+  if (!port || port.connected === false) return false;
   try {
     const info = port.getInfo();
     return USB_CARD_PORTS.some(known => known.usbVendorId === info.usbVendorId && known.usbProductId === info.usbProductId);
@@ -45,11 +48,16 @@ async function askPort(port, { signal, hello = helloUsbCard }) {
 }
 
 /** Every card on a cable this browser was already allowed to use. Never asks. */
-export async function readUsbCards({ serial = globalThis.navigator?.serial, signal, hello } = {}) {
+export async function readUsbCards({ serial = globalThis.navigator?.serial, signal, hello, onPorts = () => {}, busyWaitMs = BUSY_WAIT_MS } = {}) {
   if (typeof serial?.getPorts !== 'function' || getActiveUsbInspection()) return [];
   const ports = await Promise.race([Promise.resolve(serial.getPorts()).catch(() => []), sleep(LIST_WAIT_MS).then(() => [])]);
   if (signal?.aborted || !Array.isArray(ports)) return [];
-  const rows = await Promise.all(ports.filter(isCardPort).map(port => askPort(port, { signal, hello })));
+  const cables = ports.filter(isCardDevice);
+  onPorts(cables.length);
+  // Studio's own check at start may still hold the port for a moment.
+  const until = Date.now() + busyWaitMs;
+  while (!signal?.aborted && Date.now() < until && !cables.every(isFree)) await sleep(150);
+  const rows = await Promise.all(cables.filter(isFree).map(port => askPort(port, { signal, hello })));
   return signal?.aborted ? [] : rows.filter(Boolean);
 }
 
@@ -59,12 +67,12 @@ export async function chooseUsbCard({ serial = globalThis.navigator?.serial, sig
   if (getActiveUsbInspection()) return { ok: false, message: 'Another USB task is using this card. Finish that first.' };
   let port;
   try { port = await serial.requestPort({ filters: USB_CARD_PORTS }); } catch (error) {
-    return { ok: false, message: error?.name === 'NotFoundError' ? '' : 'The browser did not open its USB list. Try again.' };
+    return { ok: false, message: error?.name === 'NotFoundError' ? 'No USB device was picked. If the list was empty, this computer does not see the card. Use a cable that carries data, not only power, then try again.' : 'The browser did not open its USB list. Try again.' };
   }
-  if (!isCardPort(port)) return { ok: false, message: 'That USB connection is in use. Close other programs that use it, then try again.' };
+  if (!isCardDevice(port) || !isFree(port)) return { ok: false, message: 'That USB connection is in use. Close other programs that use it, then try again.' };
   const card = await askPort(port, { signal, hello });
   return card ? { ok: true, card } : {
-    ok: false, message: 'The card on the cable did not answer. If it has sockets marked USB and COM, use COM. Then try again.',
+    ok: false, silent: true, message: 'The card on the cable did not answer. Unplug it, plug it in again and wait ten seconds. If it has sockets marked USB and COM, use COM. A new or empty card stays silent until Lightweaver is put on it.',
   };
 }
 
@@ -100,7 +108,9 @@ export async function scanFromUsbCard(usb, { signal, session, wait = sleep, now 
 // The card holds a new network open until something on it answers. Studio does
 // that only after the card at that address showed the card id and card software
 // that the cable reported.
-async function reach(hello, host, { signal, readStatus, acknowledge, wait, now }) {
+export async function meetJoinedCard(hello, host, {
+  signal, readStatus = readJoinedCardStatus, acknowledge = acknowledgeJoinedCard, wait = sleep, now = Date.now,
+} = {}) {
   const until = now() + REACH_WAIT_MS;
   let acknowledged = false;
   let problem = 'The card joined the Wi-Fi, but this computer cannot reach it. Put this computer on the same Wi-Fi, then look again.';
@@ -141,5 +151,5 @@ export async function putUsbCardOnWifi(usb, credentials, {
   if (joined.state === 'pending') return { ok: false, message: 'The card has not joined that Wi-Fi yet. Leave the cable in, wait a moment, then try again.' };
   if (joined.state !== 'station') return { ok: false, message: joined.message };
   onJoined();
-  return reach(usb.hello, joined.stationIp, { signal, readStatus, acknowledge, wait, now });
+  return meetJoinedCard(usb.hello, joined.stationIp, { signal, readStatus, acknowledge, wait, now });
 }

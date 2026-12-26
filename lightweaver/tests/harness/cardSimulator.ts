@@ -735,9 +735,13 @@ function statusBody(state: CardSimulator['state']) {
       dithering: false,
     },
     wifi: {
-      transport: 'station', hostname: 'lightweaver', ip: '192.168.18.70',
-      transition: 'none', phase: 'connected', transitionPending: false,
-      apActive: false, stationIp: '192.168.18.70', handoffGeneration: 0,
+      transport: 'station', hostname: 'lightweaver', ip: state.stationIp || '192.168.18.70',
+      // Just joined over USB: the card waits in handoff-ready until a browser on
+      // its new network acknowledges it (firmware handleWifiHandoffAck).
+      ...(state.wifiHandoffGeneration
+        ? { transition: 'handoff-ready', phase: 'connected', transitionPending: true, apActive: true, handoffGeneration: state.wifiHandoffGeneration }
+        : { transition: state.stationIp ? 'station' : 'none', phase: 'connected', transitionPending: false, apActive: false, handoffGeneration: 0 }),
+      stationIp: state.stationIp || '192.168.18.70',
       phaseStartedMs: 0, lastAttemptMs: 0, attemptCount: 1, lastError: '',
       networkBindingsPending: false, wledListenerReady: true,
       artnetListenerReady: true, lastBindingAttemptMs: 0, configured: true,
@@ -1303,13 +1307,16 @@ export function createCardSimulator(
     const nextPixels = Number(led.pixels ?? state.pixels);
     const outputs = configOutputs(led.outputs);
     const nextPin = Number(outputs[0]?.pin ?? state.pin);
+    const wasBlank = !hasProject(state) && !(state.pixels > 0);
     const piece = (payload.piece || {}) as Record<string, unknown>;
     state.pixels = nextPixels;
     state.pin = nextPin;
     // A flipped run is reported back as the real card reports it, so a lone
     // output keeps its saved direction once one of its runs plays reversed.
     const anyReversed = outputs.some(output => output.segments.some(segment => segment.direction === 'reverse'));
-    if (outputs.length) state.explicitOutputs = outputs.length > 1 || state.explicitOutputs || anyReversed ? copyOutputs(outputs) : null;
+    // A lone output cut into several runs is reported back with its cuts too.
+    const anyCut = outputs.some(output => output.segments.length > 1);
+    if (outputs.length) state.explicitOutputs = outputs.length > 1 || state.explicitOutputs || anyReversed || anyCut ? copyOutputs(outputs) : null;
     state.projectId = String(piece.id || payload.projectId || state.projectId);
     state.projectName = String(piece.name || state.projectName);
     state.projectRevision = Number(payload.projectRevision ?? state.projectRevision);
@@ -1331,6 +1338,13 @@ export function createCardSimulator(
         id: String(look.id || ''),
         label: String(look.label || look.id || ''),
       })).filter(entry => entry.id);
+      // Firmware findStartupLook: a card that takes its first project starts it
+      // at the saved starting look, else the first one. It does not stay dark.
+      if (wasBlank && payload.provisional !== true && state.patterns.length) {
+        const start = state.patterns.findIndex(pattern => pattern.id === String(payload.startupPatternId || ''));
+        state.currentIndex = Math.max(start, 0);
+        state.currentId = state.patterns[state.currentIndex].id;
+      }
     }
     if (state.explicitOutputs) {
       state.installedLooks = looks.map(look => ({ ...look }));
@@ -2004,6 +2018,14 @@ export function createCardSimulator(
         }
         state.cardName = name;
         return ok({ ok: true, cardName: name, cardId: state.cardId, bootId: state.bootId });
+      }
+      case '/api/wifi/handoff-ack': {
+        // Firmware: 409 unless the start-up id and the join number are current.
+        const current = Boolean(state.wifiHandoffGeneration) && payload.bootId === state.bootId
+          && payload.handoffGeneration === state.wifiHandoffGeneration;
+        if (!current) return { body: { ok: false, error: 'handoff generation is not current' }, status: 409 };
+        state.wifiHandoffGeneration = 0;
+        return ok({ ok: true, accepted: true });
       }
       case '/api/config': {
         // The firmware's actual rule (LightweaverStorage.cpp

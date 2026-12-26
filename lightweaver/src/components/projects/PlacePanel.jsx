@@ -15,8 +15,9 @@ import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { LinkPieces } from './LinkPieces.jsx';
 import { OwnPiece } from './OwnPiece.jsx';
-import { PieceChooser, PlayToggle } from './WallControls.jsx';
+import { PieceChooser, PlayToggle, choosesByTile } from './WallControls.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
+import { usePlaceResume } from './usePlaceResume.js';
 import { usePlaceSession } from './usePlaceSession.js';
 import { usePlaceSet } from './usePlaceSet.js';
 
@@ -106,7 +107,9 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   onOpenWall = null,
   // Which pieces play together, { linked: [id] | null, canChange }, and how that is saved:
   // (ids) => Promise of { ok }. Without them every piece is linked, in the order it hangs.
-  link = null, onSaveLink = null, ...session }) {
+  link = null, onSaveLink = null,
+  // Keeps what the pieces were told to play (usePlaceLinks.js memoryOf).
+  memory = null, ...session }) {
   const { linked, own } = useMemo(() => placeMembers(inPlace, link), [inPlace, link]);
   const artworks = useMemo(() => [...linked, ...own], [linked, own]);
   const linkedIds = useMemo(() => linked.map(artwork => artwork.id), [linked]);
@@ -122,8 +125,9 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const {
     pieces, reachable, nobody, missing, choices, allOff, blocked, chosen, send, finding, sending, searching, sentence, spread,
     find, searchWifi, canSearch, sendAll, sendOne, glow, allLook, setAllLook, slider, setSlider, sliderRef,
-    arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene, blink, hush,
-  } = usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, linked: linkedIds, readProject, ...session });
+    arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene, blink, hush, putBack,
+  } = usePlaceResume(usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, linked: linkedIds, readProject, ...session }),
+    { memory, artworks, linkedIds, target: set.target, options: session });
   // Who the controls are for: every piece that was found, or the chosen one.
   const heard = all ? reachable : reachable.filter(piece => piece.artworkId === set.target);
   const everyPiece = own.length ? 'the linked pieces' : 'every piece';
@@ -161,19 +165,20 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
               <Suspense fallback={<div className="place-wall-strip" />}>
                 <WallStrip artworks={linked} pieces={wallPieces} readProject={readProject} play={set.play} target={set.target} onChoose={set.setTarget} />
               </Suspense>
-              <PieceChooser artworks={linked} target={set.target} onChange={set.setTarget} />
+              <PieceChooser artworks={linked} pieces={wallPieces} target={set.target} onChange={set.setTarget} />
             </>
           )}
           {pieces && (heard.length > 0 || canLink) && (
             <div className="place-now">
               {heard.length > 0 ? <p className="place-panel-line place-playing" data-testid="place-playing">
-                {off ? (all ? (own.length ? 'The linked pieces are off' : 'Every piece is off') : `${forWhom} is off`) : playing ? <>Playing <strong>{playing}</strong> on {forWhom}</>
+                {off ? (all ? (own.length ? 'The linked pieces are off' : 'Every piece is off') : `${forWhom} is off`) : playing ? (choosesByTile(linked.length) ? <>Look: <strong>{playing}</strong></> : <>Playing <strong>{playing}</strong> on {forWhom}</>)
                   : all ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
               </p> : !linked.length && <p className="place-panel-line place-playing" data-testid="place-not-linked">Link pieces to play them together.</p>}
               {canLink && <button ref={linkRef} type="button" className="btn ghost-sm place-link" data-testid="place-link"
                 title="Choose which pieces play together, and their order" onClick={() => { hush(); setLinking(true); }}>Linked pieces</button>}
             </div>
           )}
+          {putBack && <button type="button" className="btn primary place-put-back" data-testid="place-put-back" disabled={sending || searching} onClick={() => void putBack()}>Put the wall back as it was</button>}
           {heard.length > 0 && (
             <>
               <Suspense fallback={null}><WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={playing} disabled={sending}

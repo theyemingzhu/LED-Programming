@@ -3,15 +3,10 @@ import { getFirstInstallState, setFirstInstallState, subscribeFirstInstallState 
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useArtworkSend } from '../../state/useArtworkSend.js';
 import { StackSectionLinks } from '../patterns/StackSectionLink.jsx';
-import { pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope } from '../../lib/cardPushClient.js';
-import { connectedCardCapabilities, connectedCardConfigLimitBytes } from '../../lib/cardCapabilityEvidence.js';
-import { prepareCardDeployment, waitForCardDeploymentVerification, correlateCardDeploymentReadinessEvidence, CARD_RESTART_WAIT_MS } from '../../lib/cardDeployment.js';
-import { prepareCardStoragePayload } from '../../lib/cardStoragePayload.js';
-import { withStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
 import { acquireCardWriteLease } from '../../lib/cardWriteLease.js';
 import { readPersistedCardIdentity } from '../../lib/cardIdentity.js';
-import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled } from '../../lib/cardLink.js';
-import { normalizeReact } from '../../lib/soundReaction.js';
+import { getCardLinkState } from '../../lib/cardLink.js';
+import { saveProjectToBlankCard } from '../../lib/blankCardSave.js';
 
 // First install on a blank card: one whole-project save.
 //
@@ -24,7 +19,7 @@ import { normalizeReact } from '../../lib/soundReaction.js';
 // again" — which leaves the card blank, and used to offer only Find my strips,
 // looping the owner (real card, 2026-11-22).
 //
-// The write itself is pushConfigToCard's factory-blank path, the same one batch
+// The write itself (lib/blankCardSave.js) is pushConfigToCard's factory-blank path, the same one batch
 // production uses (src/v3/lw-production.jsx): it proves the exact paired card
 // and fresh factory-blank authority before it posts anything.
 //
@@ -52,88 +47,13 @@ export function BlankCardFirstInstall({ host, transport, board, controller, clas
     onStart?.();
     let ok = false;
     try {
-      await withStudioHardwareOperation('install-project', async () => {
-        const revision = projectLifecycle.editedRevision;
-        const generation = projectLifecycle.generation;
-        // A project with several arrangements may need the card's zone sets,
-        // which depend on what this card reports. Only then is it asked, and a
-        // card that does not answer is built for as an older one.
-        let capabilities = connectedCardCapabilities();
-        // A swatch that reacts to sound also needs it: the reaction table is
-        // written only for a card that says it plays one.
-        const reacts = Object.values(compiledWiring?.groupings?.swatches || {}).some(swatch => normalizeReact(swatch?.react) !== null);
-        if (!capabilities && (compiledWiring?.groupings?.groupings?.length > 1 || reacts)) {
-          try {
-            capabilities = (await readCardProjectEvidence({ host: cleanHost, transport: transport || getCardLinkState().transport }))?.capabilities;
-          } catch { capabilities = undefined; }
-        }
-        const prepared = prepareCardDeployment({
-          projectId,
-          projectName,
-          projectRevision: revision,
-          strips,
-          patchBoard: board,
-          wiring,
-          compiledWiring,
-          standaloneController: controller,
-        }, (() => {
-          // The read-back below checks the exact paired card. Without its
-          // identity it threw "Exact card identity is required before
-          // installation" after a write that had landed (practice card,
-          // tests/blank-card-one-write.spec.ts; D10 on the real card).
-          const identity = readPersistedCardIdentity();
-          const card = getCardLinkState().card || {};
-          return { cardId: identity?.id || card.cardId || '', buildId: identity?.buildId || card.buildId || '', capabilities };
-        })());
-        prepareCardStoragePayload(prepared.runtimePackage, { maxBytes: connectedCardConfigLimitBytes() });
-        const link = getCardLinkState();
-        const fromBootId = link.validatedBootId || link.readiness?.bootId || '';
-        noteCardRestartPlanned();
-        try {
-          const pushed = await pushConfigToCard(prepared.runtimePackage, {
-            host: cleanHost,
-            transport: transport || link.transport,
-            autoDiscover: false,
-            reboot: 'if-needed',
-            allowProjectChange: true,
-            allowLayoutChange: true,
-            factoryBlank: true,
-          });
-          // A blank card's first save restarts the card only when the reply
-          // says so (reboot: 'if-needed'), the same rule CardPushControl
-          // follows. Waiting for a restart that never came held the card link
-          // on "restarting" for the full 45 s and then flashed "Not connected"
-          // (find-strips-combined way in 1, Fast).
-          const restarting = pushed?.rebooting === true || pushed?.requiresReboot === true;
-          if (!restarting) noteCardRestartSettled();
-          setState({ status: 'pending', message: restarting ? 'Restarting the card…' : 'Checking the card…' });
-          const verification = await waitForCardDeploymentVerification(prepared, {
-            // Project evidence joined with the card's status, as the ordinary
-            // install reads it (CardPushControl readReadyDeploymentEvidence):
-            // project evidence alone carries no readiness, so requireReady
-            // could never pass and a landed install read as failed.
-            readEvidence: async () => {
-              const route = { host: cleanHost, transport: transport || link.transport };
-              const [project, status] = await Promise.all([readCardProjectEvidence(route), readCardStatusEnvelope(route)]);
-              return { ...correlateCardDeploymentReadinessEvidence(project, status), readiness: status };
-            },
-            restartWaitMs: restarting ? CARD_RESTART_WAIT_MS : 0,
-            restartFromBootId: restarting ? fromBootId : '',
-            requireReady: true,
-          });
-          markProjectInstalled({
-            revision,
-            generation,
-            cardId: verification.cardId,
-            projectRevision: prepared.config.projectRevision,
-            projectFingerprint: prepared.config.projectFingerprint,
-          });
-          // The piece this card belongs to now holds this version. Without this
-          // a new card that replaced a lost one read as holding nothing.
-          recordArtworkVersion({ cardId: verification.cardId });
-        } finally {
-          noteCardRestartSettled();
-        }
+      await saveProjectToBlankCard({
+        projectId, projectName, strips, wiring, compiledWiring, projectLifecycle, markProjectInstalled,
+        board, controller, host: cleanHost, transport,
+        onMessage: message => setState({ status: 'pending', message }),
+        // The piece this card belongs to now holds this version. Without this
+        // a new card that replaced a lost one read as holding nothing.
+        onInstalled: installedId => recordArtworkVersion({ cardId: installedId }),
       });
       setState({ status: 'confirmed', message: 'Installed on card. Next, check the lights.' });
       ok = true;

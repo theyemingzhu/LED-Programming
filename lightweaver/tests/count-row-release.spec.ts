@@ -88,7 +88,9 @@ test('a count the card refuses for room leaves the count row usable and names th
   await expect(page.getByTestId('setup-open-patterns')).toContainText('Back to Layout');
   await expect(page.getByTestId('setup-open-layout')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('kept-count.png') });
-  const writes = () => card.requests.filter(r => r.method === 'POST').map(r => r.path);
+  // The lights followed Layout on the way here. Letting go of them stores nothing.
+  const letsGo = (body: unknown) => JSON.stringify(body) === JSON.stringify({ cancelStream: true });
+  const writes = () => card.requests.filter(r => r.method === 'POST' && !(r.path === '/api/control' && letsGo(r.body))).map(r => r.path);
   expect(writes()).toEqual(['/api/config']);
   expect(card.state.pixels, 'the card kept its count').toBe(before);
 

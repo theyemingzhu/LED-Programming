@@ -27,6 +27,10 @@ function squareProject(name: string) {
 }
 
 const SQUARES = ['Lotus', 'Tree', 'Rings'].map(name => ({ name, project: squareProject(name) }));
+// One hex digit, so a wall may have up to 16 cards.
+const cardIdAt = (position: number) => `lw-0123456789b${position.toString(16)}`;
+const NAMES = ['Lotus', 'Tree', 'Mandala', 'Rings', 'Fern', 'Moon', 'River', 'Star', 'Shell', 'Leaf', 'Wave', 'Dune'];
+const squares = (count: number) => NAMES.slice(0, count).map(name => ({ name, project: squareProject(name) }));
 const TREE_AND_MANDALA = [{ name: 'Tree', project: treeProject() }, { name: 'Mandala', project: mandalaProject() }];
 
 async function wallFixture(page: Page, role: 'owner' | 'worker' | 'customer', { sharedClock = false, wallPicture = [] as boolean[], made = SQUARES as { name: string; project: any }[] } = {}) {
@@ -34,7 +38,7 @@ async function wallFixture(page: Page, role: 'owner' | 'worker' | 'customer', { 
   if (role !== 'owner') fixture.addAccount('person', role, { displayName: 'Person', mustChangePassword: false });
   const place = fixture.seedPlace('Austin wall');
   const cards = made.map(({ name, project: drawing }, position) => {
-    const cardId = `lw-0123456789b${position}`;
+    const cardId = cardIdAt(position);
     const project = fixture.seed(name, { revisions: [drawing] });
     const artwork = fixture.seedArtwork({ name, placeId: place.id, projectId: project.id, cardId, position, publishedRevision: 1, installedRevision: 1, cardHostname: `${cardId}.local`, cardAddress: `192.168.1.${30 + position}` });
     if (role === 'customer') fixture.grantArtworks('person', { artworkId: artwork.id });
@@ -43,7 +47,7 @@ async function wallFixture(page: Page, role: 'owner' | 'worker' | 'customer', { 
     } as any, { cardId }).card;
   });
   await fixture.install(page);
-  for (const [index, card] of cards.entries()) await card.install(page, [`lw-0123456789b${index}.local`, `192.168.1.${30 + index}`]);
+  for (const [index, card] of cards.entries()) await card.install(page, [`${cardIdAt(index)}.local`, `192.168.1.${30 + index}`]);
   return { fixture, cards, place };
 }
 
@@ -551,6 +555,104 @@ test('the wall view shows the linked pieces, and an owner who moves one keeps th
   expect(hung.indexOf('Rings')).toBeLessThan(hung.indexOf('Lotus'));
 });
 
+// The tiles of a wall of four pieces or more: top and left of each, without the All button.
+const tileBoxes = (view: Locator) => view.getByTestId('place-chooser').getByRole('radio')
+  .evaluateAll(items => items.slice(1).map(item => item.getBoundingClientRect().toJSON()));
+
+test('three pieces keep the row of words, four get tiles', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { fixture, place } = await wallFixture(page, 'customer', { made: squares(4) });
+  const panel = await openCustomerPanel(page);
+  await expect(panel.getByRole('radio')).toHaveText(['All 4', '1', '2', '3', '4']);
+  fixture.placeLinks.set(place.id, idsOf(fixture, NAMES.slice(0, 3)));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('your-pieces').getByRole('button', { name: 'All together' }).click({ timeout: 60000 });
+  await found(page);
+  await expect(panel.getByRole('radio')).toHaveText(['All', '1Left', '2Middle', '3Right']);
+  await expect(panel.getByTestId('place-who')).toHaveCount(0);
+  await expect(panel.locator('.place-tiles')).toHaveCount(0);
+});
+
+test('six pieces: numbered tiles in the linked order, one or all, and a look reaches only who is chosen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const { fixture, cards, place } = await wallFixture(page, 'customer', { sharedClock: true, made: squares(6) });
+  // The saved order is not the order they hang in, and it wins.
+  fixture.placeLinks.set(place.id, idsOf(fixture, ['Tree', 'Lotus', 'Mandala', 'Rings', 'Fern', 'Moon']));
+  await cards[5].goOffline();
+  const panel = await openCustomerPanel(page);
+  const who = panel.getByTestId('place-who');
+  const radios = panel.getByRole('radiogroup', { name: 'Which pieces' }).getByRole('radio');
+  await expect(radios).toHaveText(['All 6', '1', '2', '3', '4', '5', '6']);
+  await expect(choice(panel, 'Piece 1, Tree')).toHaveAttribute('title', 'Tree');
+  await expect(choice(panel, 'Piece 2, Lotus')).toBeVisible();
+  await expect(choice(panel, 'Piece 6, Moon, not found on this network')).toHaveAttribute('data-found', 'no');
+  await expect(choice(panel, 'All 6')).toHaveAttribute('aria-checked', 'true');
+  await expect(who).toHaveText('Playing on all 6');
+  // One row, inside a small screen, each big enough for a thumb.
+  const boxes = await tileBoxes(panel);
+  expect(new Set(boxes.map(box => box.y)).size).toBe(1);
+  for (const box of boxes) { expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44); }
+  expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  const edge = (name: string) => choice(panel, name).evaluate(item => getComputedStyle(item).borderColor);
+  const included = await edge('Piece 1, Tree');
+
+  // Piece 3 alone. Choosing sends nothing, and the look goes to that card only.
+  await choice(panel, 'Piece 3, Mandala').click();
+  await expect(who).toHaveText('Playing on 3 · Mandala');
+  await expect(panel.getByRole('radio', { checked: true })).toHaveText(['3']);
+  expect(await edge('Piece 1, Tree')).not.toBe(included);
+  for (const card of cards) expect(controls(card)).toHaveLength(0);
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Plasma' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on Mandala.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 1, 0, 0, 0]);
+  await expect(panel.getByTestId('place-playing')).toHaveText('Look: Plasma');
+
+  // The arrow keys walk the tiles in order and come round through All.
+  await choice(panel, 'Piece 3, Mandala').press('ArrowRight');
+  await expect(choice(panel, 'Piece 4, Rings')).toBeFocused();
+  await expect(who).toHaveText('Playing on 4 · Rings');
+  await page.keyboard.press('End');
+  await expect(choice(panel, 'Piece 6, Moon, not found on this network')).toBeFocused();
+  await expect(panel.getByTestId('place-row')).toHaveText(/Open Moon.*not found on this network/);
+  await page.keyboard.press('ArrowRight');
+  await expect(choice(panel, 'All 6')).toBeFocused();
+  await expect(who).toHaveText('Playing on all 6');
+
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(page.getByTestId('place-sentence')).toContainText('Changed on 5 of 6.');
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean', 'ocean', 'ocean', 'ocean', 'ember']);
+});
+
+test('twelve pieces make two rows of six, and All reaches every one', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { cards } = await wallFixture(page, 'customer', { sharedClock: true, made: squares(12) });
+  const panel = await openCustomerPanel(page);
+  await expect(panel.getByRole('radio')).toHaveText(['All 12', ...NAMES.map((_, index) => `${index + 1}`)]);
+  const boxes = await tileBoxes(panel);
+  const rows = [...new Set(boxes.map(box => box.y))];
+  expect(rows.map(y => boxes.filter(box => box.y === y).length)).toEqual([6, 6]);
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora' }).click();
+  await expect(page.getByTestId('place-sentence')).toContainText('Changed on 12 of 12.', { timeout: 30000 });
+  expect(cards.map(card => card.state.currentId)).toEqual(NAMES.map(() => 'aurora'));
+  await choice(panel, 'Piece 12, Dune').click();
+  await expect(panel.getByTestId('place-who')).toHaveText('Playing on 12 · Dune');
+});
+
+test('the wall view has the same tiles, in the side panel, and the bar stays one row', async ({ page }) => {
+  const { cards, place } = await wallFixture(page, 'owner', { sharedClock: true, made: squares(6) });
+  const wall = await openWall(page, place.id, 6);
+  await expect(wall.locator('.wall-bar').getByRole('radio')).toHaveCount(0);
+  const boxes = await tileBoxes(wall.locator('.wall-side'));
+  expect(new Set(boxes.map(box => box.y)).size).toBe(1);
+  for (const box of boxes) expect(box.width).toBeGreaterThanOrEqual(44);
+  await wall.getByTestId('wall-piece').nth(2).press('Enter');
+  await expect(choice(wall, 'Piece 3, Mandala')).toHaveAttribute('aria-checked', 'true');
+  await expect(wall.getByTestId('place-who')).toHaveText('Playing on 3 · Mandala');
+  await wall.getByRole('button', { name: 'Ocean' }).click();
+  await expect(page.getByTestId('wall-sentence')).toHaveText('Changed on Mandala.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 1, 0, 0, 0]);
+});
+
 test.describe('wall screenshots', () => {
   test.skip(!process.env.LW_SHOT, 'screenshots are made on request');
   test.use({ deviceScaleFactor: 2 });
@@ -590,6 +692,24 @@ test.describe('wall screenshots', () => {
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${dir}built-phone-one-piece.png` });
   });
+
+  for (const [count, name, one] of [[3, 'built-chooser-3', ''], [6, 'built-chooser-6-one', 'Piece 3, Mandala'], [12, 'built-chooser-12-all', '']] as [number, string, string][]) {
+    test(`screenshot the chooser with ${count} pieces`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await wallFixture(page, 'customer', { sharedClock: true, made: squares(count) });
+      const panel = await openCustomerPanel(page);
+      await panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora' }).click();
+      await expect(page.getByTestId('place-sentence')).toContainText('Playing left to right.', { timeout: 30000 });
+      if (one) {
+        await choice(panel, one).click();
+        await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+        await expect(page.getByTestId('place-sentence')).toContainText('Changed on');
+      }
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${dir}${name}.png` });
+    });
+  }
+  test('screenshot the wall view with 6 pieces', ({ page }) => shootWall(page, 'built-chooser-wall-6', squares(6), ['Piece 3, Mandala', 'Ocean']));
 
   test('screenshot linking', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });

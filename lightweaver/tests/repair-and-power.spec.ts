@@ -88,7 +88,7 @@ test('without a card the guide still finds the light by asking, and Back undoes 
   await expect(page.getByTestId('power-page')).toBeVisible();
 });
 
-test('with a card the question is on the real lights, dim, and closing gives the card its own look back', async ({ page }) => {
+test('with a card the question is on the real lights, dim, and leaving gives the card its own look back', async ({ page }) => {
   const { card } = createPracticeCard({
     ...cardState('playing'), currentId: 'installed-evening', currentIndex: 0,
     patterns: [{ id: 'installed-evening', label: 'Evening' }],
@@ -105,6 +105,8 @@ test('with a card the question is on the real lights, dim, and closing gives the
   const strips = guide.locator('[data-testid^="fault-strip-"]');
   if (await strips.count()) await strips.first().click();
   await expect(guide.getByTestId('fault-step-look')).toBeVisible();
+  // Before the question the lights followed Layout at the look's own brightness.
+  const asked = card.frames.length;
 
   // The real light that is dead, and a person who answers from the frames the card got.
   const kinds = () => (card.frames.at(-1) || []).map((hex: string) => {
@@ -119,9 +121,13 @@ test('with a card the question is on the real lights, dim, and closing gives the
     await guide.getByTestId(kinds()[dead] === 'white' ? 'fault-no' : 'fault-yes').click();
   }
   await expect(guide.getByTestId('fault-answer')).toContainText(`light ${dead + 1} on`);
-  for (const hex of card.frames.flat()) for (const at of [0, 2, 4]) expect(parseInt(String(hex).slice(at, at + 2), 16)).toBeLessThanOrEqual(96);
+  for (const hex of card.frames.slice(asked).flat()) for (const at of [0, 2, 4]) expect(parseInt(String(hex).slice(at, at + 2), 16)).toBeLessThanOrEqual(96);
 
+  // Closing gives the lights back to Layout, which they follow while it is open.
+  // Leaving Layout gives the card its own look back.
   await guide.getByTestId('fault-close').click();
+  await expect(guide).toHaveCount(0);
+  await page.evaluate(() => { window.location.hash = '#screen=card'; });
   await expect.poll(async () => (await status()).streaming).toBe(false);
   expect(await status()).toMatchObject({ currentLookId: 'installed-evening' });
 });

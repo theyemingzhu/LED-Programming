@@ -82,7 +82,6 @@
 /* Arriving from a Layout section, the way back stays (layout-section-overview.spec.ts:7). */
 .pm.pm-workspace.pm-studio[data-layers] .pm-section-footer > :not([data-testid="return-to-layout-section"]) { display: none; }
 .pl-comps { flex: none; max-height: var(--pl-comps-max-h); overflow: auto; border-top: 1px solid var(--border); }
-.pl-comps .cg { padding-right: 0; }
 
 @media (min-width: 1101px) {
   .pm.pm-workspace.pm-studio[data-layers] .pm-grid { grid-template-columns: minmax(0, var(--pl-library-w)) minmax(0, 1fr) var(--pl-dock-w); gap: 0; }

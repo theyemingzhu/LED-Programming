@@ -145,6 +145,8 @@ export class LibraryFixture {
   // Which pieces of a place play together: the saved list by place id, and every save sent.
   placeLinks = new Map<string, string[]>();
   linkSaves: string[][] = [];
+  // What the linked pieces were last told to play, by place id.
+  placePlaying = new Map<string, any>();
   artworks = new Map<string, StoredArtwork>();
   // Plates the registry offers on the Edit form, and the searches asked of it.
   registryPlates: Array<{ code: string; title: string; edition: string }> = [];
@@ -1226,14 +1228,16 @@ export class LibraryFixture {
         const seen = new Set(this.visibleArtworks(account).filter(artwork => artwork.placeId === segments[1]).map(artwork => artwork.id));
         const stored = this.placeLinks.get(segments[1])?.filter(id => this.artworks.get(id)?.placeId === segments[1]);
         const allowed = (ids: string[]) => maker || ids.every(id => seen.has(id));
-        const wanted: string[] = method === 'PUT' ? request.postDataJSON().linked : [];
+        const sent = method === 'PUT' ? request.postDataJSON() : null;
+        const wanted: string[] = sent?.linked ?? Object.keys(sent?.playing?.own ?? {});
         if (!this.places.has(segments[1]) || (!maker && !seen.size) || (method === 'PUT' && !allowed([...wanted, ...(stored || [])]))) {
           await json(route, { error: { code: 'not_found', message: 'The requested library record was not found.' } }, 404);
           return;
         }
-        if (method === 'PUT') { this.placeLinks.set(segments[1], wanted); this.linkSaves.push(wanted); }
-        const now = method === 'PUT' ? wanted : stored;
-        await json(route, { linked: now ? now.filter(id => seen.has(id)) : null, canChange: allowed(now || []) });
+        if (sent?.linked) { this.placeLinks.set(segments[1], wanted); this.linkSaves.push(wanted); } else if (sent) this.placePlaying.set(segments[1], sent.playing);
+        const now = sent?.linked ?? stored;
+        const playing = this.placePlaying.get(segments[1]);
+        await json(route, { linked: now ? now.filter(id => seen.has(id)) : null, canChange: allowed(now || []), ...(playing ? { playing: structuredClone(playing) } : {}) });
         return;
       }
       if (segments[0] === 'places' && segments[2] === 'scenes') {

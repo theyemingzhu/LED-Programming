@@ -21,6 +21,7 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  nextPlaceLinkPayload,
   placeLinkRefusal,
   publicPlaceLink,
   publicSceneFromRow,
@@ -1579,14 +1580,14 @@ export function createMemoryLibraryStore(seed = {}) {
     return publicPlaceLink(placeLinkFacts(placeId, identity));
   }
 
-  async function savePlaceLink({ placeId, linked, actor, idempotencyKey }) {
+  async function savePlaceLink({ placeId, change, actor, idempotencyKey }) {
     visiblePlace(placeId, actor);
     requireUnusedKey(idempotencyKey);
     const facts = placeLinkFacts(placeId, actor);
-    const refused = placeLinkRefusal({ linked, ...facts });
+    const refused = placeLinkRefusal({ linked: change.linked || Object.keys(change.playing?.own || {}), ...facts });
     if (refused === 'not_found') throw notFound();
     if (refused) throw storeError(refused, 'Every linked piece must be an artwork of this place.', 400);
-    const payload = JSON.stringify({ linked });
+    const payload = nextPlaceLinkPayload({ change, ...facts });
     placeLinks.set(placeId, { payload, updatedAt: timestamp() });
     acceptKey(idempotencyKey);
     return publicPlaceLink({ ...facts, payload });

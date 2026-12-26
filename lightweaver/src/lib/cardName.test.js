@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CARD_NAME_MAX_BYTES, CARD_RENAME_LATER_SENTENCE, CardNameError, cardKnownToTakeName, cardNameFromStatus, cardNameWriteRoute, cardRenameNotice, supportsCardNameBridge, writeCardNameViaBridge, normalizeCardNameInput, supportsCardName, writeCardName,
 } from './cardName.js';
-import { cardDisplayName, pickCardName, shortCardName } from './cardDisplayName.js';
+import { cardDisplayName, pickCardName } from './cardDisplayName.js';
 import { normalizeCardReadiness } from './cardReadiness.js';
 import { normalizeCardIdentity } from './cardIdentity.js';
 import { pickerCardName } from './cardPicker.js';
@@ -73,7 +73,7 @@ test('one rule names a card: its own name, then this browser, then the account, 
   assert.equal(cardDisplayName(id, store(label)), 'Mine');
   assert.equal(cardDisplayName(id, store(label), { cardName: 'Live name' }), 'Live name');
   assert.equal(cardDisplayName(id, store({}), { accountName: 'Theirs' }), 'Theirs');
-  assert.equal(cardDisplayName(id, store({})), shortCardName(id));
+  assert.equal(cardDisplayName(id, store({})), 'Steel');
   assert.equal(pickerCardName({ cardName: 'Hallway', label: 'Mine', name: 'Hall lotus' }), 'Hallway');
   assert.equal(pickerCardName({ cardName: '', label: 'Mine', name: 'Hall lotus' }), 'Mine');
   assert.equal(pickerCardName({ name: 'Hall lotus' }), 'Hall lotus');

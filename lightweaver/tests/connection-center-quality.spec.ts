@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { allowLocalNetwork, installFakeCardBridge, installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
@@ -164,7 +165,7 @@ test('a remembered card offers read-only USB address recovery beside Wi-Fi recon
   });
   await seedRememberedCard(page);
   await installOpenSpy(page);
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('button', { name: 'Find this card over USB' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Look for the card again' })).toBeVisible();
@@ -190,7 +191,7 @@ test('paired USB lookup reuses one grant and stops at a wrong card without a sec
     };
   }, USB_HELLO);
   await seedRememberedCard(page);
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   const initial = await page.evaluate(() => (window as any).__portCalls.opens);
   await dialog.getByRole('button', { name: 'Find this card over USB' }).click();
@@ -214,16 +215,15 @@ test('closing Connect cancels a pending USB search without a late chooser or car
     (window as any).__LW_HELLO_USB_CARD_FOR_TEST__ = async () => { trace.reads++; return hello; };
   }, USB_HELLO);
   await seedRememberedCard(page);
-  const connect = page.getByRole('button', { name: 'Connect Lightweaver' });
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
-  await connect.click();
+  await openCardFromBar(page);
   const find = dialog.getByRole('button', { name: 'Find this card over USB' });
   await find.click();
   await expect(dialog.getByRole('button', { name: /Reading card over USB/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await page.evaluate(() => (window as any).__closedLookup.release());
-  await connect.click();
+  await openCardFromBar(page);
   await expect(find).toBeEnabled();
   expect(await page.evaluate(() => {
     const { prompts, reads } = (window as any).__closedLookup;
@@ -245,15 +245,14 @@ test('a late cable choice after Escape cannot take over a reopened Connect panel
     };
   }, USB_HELLO);
   await seedRememberedCard(page);
-  const connect = page.getByRole('button', { name: 'Connect Lightweaver' });
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   const find = dialog.getByRole('button', { name: 'Find this card over USB' });
-  await connect.click();
+  await openCardFromBar(page);
   await find.click();
   await expect.poll(() => page.evaluate(() => (window as any).__lateSelection.prompts)).toBe(1);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await connect.click();
+  await openCardFromBar(page);
   await find.click();
   await expect(dialog.getByTestId('usb-hello-result')).toContainText(USB_HELLO.cardId);
   await page.evaluate(() => (window as any).__lateSelection.release());
@@ -266,7 +265,7 @@ async function openWithFakeHello(page, hello) {
     (window as any).__LW_HELLO_USB_CARD_FOR_TEST__ = async () => h;
   }, hello);
   await seedRememberedCard(page);
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await dialog.getByRole('button', { name: 'Find this card over USB' }).click();
   await expect(dialog.getByTestId('usb-hello-result')).toBeVisible();
@@ -290,7 +289,7 @@ test('a USB hello without usbWifiChange does not offer Change Wi-Fi over USB', a
 test('a browser without Web Serial says USB needs Chrome or Edge, with a known card', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined }));
   await seedRememberedCard(page);
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByTestId('usb-needs-chrome')).toHaveText('USB needs Chrome or Edge on a computer. This browser can still reach the card over Wi-Fi.');
   await expect(dialog.getByRole('button', { name: 'Find this card over USB' })).toHaveCount(0);
@@ -313,7 +312,7 @@ test('an unresolved paired local name reconnects through its remembered station 
   }, { hosts: [stationIp] });
   await page.goto(`${STUDIO_ORIGIN}/#screen=layout`, { waitUntil: 'domcontentloaded' });
   await seedRememberedCard(page);
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'no-answer', host: 'gallery-card.local' });
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   const retry = dialog.getByRole('button', { name: 'Look for the card again' });
@@ -341,7 +340,7 @@ test('an unresolved paired local name reconnects through its remembered station 
 });
 
 async function openInstallationDoor(page) {
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   // Fail at the DEFAULT card host, not the remembered address. cardLink drops
   // any later card-verified whose host differs from the one pinned here
   // ('card-verified' returns prev when prev.host !== event.host), so a door
@@ -444,7 +443,7 @@ test('announces asynchronous connection states without repeating card metadata',
 
 test('normalizes a bare local card name before validation and storage', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('lw_chip_card_host', '192.168.4.1'));
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await page.getByText('Connection details', { exact: true }).click();
   const host = page.getByLabel('Card hostname');
 
@@ -462,7 +461,7 @@ test('normalizes a bare local card name before validation and storage', async ({
 
 test('renders verified card behavior through the new orchestrator state', async ({ page }) => {
   const connect = await prepareVerifiedBridge(page);
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await connect();
 
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
@@ -498,7 +497,7 @@ test('a connect-intent panel closes itself when the link becomes established whi
 });
 
 test('a blank connected card renders one route-out line to Card Home, not a strips remedy', async ({ page }) => {
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, {
     type: 'card-verified', via: 'bridge', host: 'lightweaver.local',
     card: { id: 'lw-blank-card', firmwareVersion: '1.4.0', buildId: 'a'.repeat(40) },
@@ -526,7 +525,7 @@ test('connected outdated firmware routes the update out to the install section w
     (window as any).__hardwareOperations = 0;
     window.addEventListener('lw-hardware-operation-active', () => { (window as any).__hardwareOperations += 1; });
   });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await connect();
 
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
@@ -543,7 +542,7 @@ test('connected outdated firmware routes the update out to the install section w
 
 test('connected outdated firmware can be deferred without losing the verified card', async ({ page }) => {
   const connect = await prepareVerifiedBridge(page, { buildNumber: signedRelease.buildNumber - 1 });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await connect();
 
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
@@ -560,7 +559,7 @@ test('connected current firmware does not show an update prompt', async ({ page 
     buildNumber: signedRelease.buildNumber,
     buildId: signedRelease.buildId,
   });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await connect();
 
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
@@ -584,7 +583,7 @@ test('direct older firmware routes the update out beneath the right-aligned buil
     bootId: 'boot-direct-older', runtimePhase: 'ready', knownGoodProject: true,
     commandReady: true, playbackReady: true, outputReady: true,
   };
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeVisible();
   await page.route('http://lightweaver.local/api/status', route => route.fulfill({ json: status }));
@@ -620,7 +619,7 @@ test('direct current firmware keeps the inline update action hidden', async ({ p
     bootId: 'boot-direct-current', runtimePhase: 'ready', knownGoodProject: true,
     commandReady: true, playbackReady: true, outputReady: true,
   };
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeVisible();
   await page.route('http://lightweaver.local/api/status', route => route.fulfill({ json: status }));
@@ -653,7 +652,7 @@ test('F25: a direct-connect project mismatch names the verdict, never "still ver
     // project at a different revision" scenario.
     projectFingerprint: 'f'.repeat(64),
   };
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeVisible();
   await page.route('http://lightweaver.local/api/status', route => route.fulfill({ json: status }));
@@ -679,7 +678,7 @@ test('F25: a direct-connect card still confirming readiness keeps the waiting co
     // incomplete, not a decided verdict — the copy must stay honest that
     // Studio is still checking.
   };
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeVisible();
   await page.route('http://lightweaver.local/api/status', route => route.fulfill({ json: status }));
@@ -699,7 +698,7 @@ test('identified incompatible firmware shows the found card, installed versus cu
     bootId: 'boot-old-contract',
     runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true,
   };
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeVisible();
   await page.route('http://lightweaver.local/api/status', route => route.fulfill({ json: status }));
@@ -720,7 +719,7 @@ test('identified incompatible firmware shows the found card, installed versus cu
 });
 
 test('an unreachable card stays a network or permission failure and does not guess its firmware', async ({ page }) => {
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await page.clock.install();
   await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
@@ -743,7 +742,7 @@ test('ready-browser-usb opens the fixed local install screen', async ({ page }) 
     Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await page.getByRole('button', { name: 'Inspect card over USB' }).click();
 
   await expect(page).toHaveURL(/#screen=flash&mode=install$/);
@@ -770,7 +769,7 @@ test('secure iframe escapes to the fixed canonical installer in a new top-level 
     document.body.append(frame);
   });
   const studio = page.frameLocator('#embedded-studio');
-  await studio.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(studio);
   // The installation door, reached the way it is reachable now — see
   // openInstallationDoor. The frame has its own card link, so the recovery
   // verdict has to be dispatched inside it.
@@ -963,7 +962,7 @@ test('missing native Bridge does not expose an unsigned download', async ({ page
     Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'native-bridge-missing' });
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'install-native-bridge');
   await expect(actionRegion(page)).toContainText(/signed installer is not yet available/i);
@@ -1155,7 +1154,7 @@ test('wrong-card and ordinary no-answer recovery alternate the paired IP and loc
   // Wi-Fi as its recovery route when it cannot reach the paired card.
   await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined }));
   await installOpenSpy(page);
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'wrong-card' });
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'wrong-card');
   await expect(page.getByRole('button', { name: 'Use this card instead' })).toBeVisible();
@@ -1176,7 +1175,7 @@ test('wrong-card and ordinary no-answer recovery alternate the paired IP and loc
     }));
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'no-answer', host: '192.168.18.70' });
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'recoverable-failure');
   await page.clock.install();
@@ -1235,7 +1234,7 @@ test('every unreachable-card state escapes a stale IP through the paired local n
       }));
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+    await openCardFromBar(page);
     await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason, host: '192.168.18.70' });
     await page.getByRole('button', { name: /Try again|Look for the card again/ }).click();
     await expect.poll(() => page.evaluate(() => (window as any).__cardFetchCalls.join(' '))).toContain('http://gallery-card.local/');
@@ -1256,7 +1255,7 @@ test('the observed eight-pixel double flash bypasses stale LAN addresses for cus
     }));
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
 
   await page.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' }).click();
 
@@ -1289,7 +1288,7 @@ test('setup-network instructions stay in one full-width vertical column', async 
       }));
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+    await openCardFromBar(page);
     await page.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' }).click();
 
     const list = actionRegion(page).getByRole('list');
@@ -1317,7 +1316,7 @@ test('card update uses install when browser USB is usable; safe recovery routes 
     Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'firmware-too-old' });
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'needs-card-update');
   await page.getByRole('button', { name: 'Update card' }).click();
@@ -1329,7 +1328,7 @@ test('card update uses install when browser USB is usable; safe recovery routes 
   // otherwise the fused footer correctly routes straight to Setup instead of
   // opening the connection dialog this assertion is about.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'recovery-unconfirmed' });
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'needs-safe-recovery');
   // An uncertain operation is a lifecycle question: the panel renders one
@@ -1347,7 +1346,7 @@ test('safe recovery without browser USB is the same route-out, never a Bridge re
     Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'recovery-unconfirmed' });
 
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'needs-safe-recovery');
@@ -1364,7 +1363,7 @@ test('old firmware without browser USB offers the real Bridge update path', asyn
     Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined });
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'firmware-too-old' });
 
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'needs-card-update');
@@ -1376,7 +1375,7 @@ test('working setup card gives concise AP guidance and continues through 192.168
   await installOpenSpy(page);
   await page.evaluate(() => localStorage.setItem('lw_chip_card_host', '192.168.4.1'));
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  await openCardFromBar(page);
 
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'recoverable-failure');
   await expect(actionRegion(page)).not.toContainText('Lightweaver-XXXX');

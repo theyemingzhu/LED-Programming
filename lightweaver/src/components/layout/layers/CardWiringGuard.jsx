@@ -34,12 +34,16 @@ export function useCardWiringGuard(card, { order = 'physical' } = {}) {
   // design must not light it by itself, so there a difference still holds the stream.
   const cardProjectId = card?.status?.projectId || '';
   const otherPiece = Boolean(cardProjectId && projectId && cardProjectId !== projectId);
+  // An empty card (new, or just erased) belongs to no piece yet. It stays as it
+  // is until someone chooses what goes on it.
+  const emptyCard = !cardProjectId;
   return {
     ...guard,
     blocked,
     fit,
     noSharedPin,
     otherPiece,
+    emptyCard,
     noteTry: () => setTried(true),
     allow: () => setAllowedFor(guard.sentence),
     // The line shows once something wanted the lights and was held back.

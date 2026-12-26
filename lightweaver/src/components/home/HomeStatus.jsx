@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { cardIdAtHand, getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { cardDisplayName } from '../../lib/cardDisplayName.js';
 import { projectAccountLabel } from '../../lib/projectAccountLabel.js';
 import { studioRoleLabel } from '../../lib/studioAccess.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
@@ -9,7 +10,7 @@ export function connectedCardOf(cardLink) {
   if (!isCardLinkConnected(cardLink)) return null;
   const id = String(cardLink?.card?.id || cardLink?.readiness?.cardId || '');
   const named = cardLink?.readiness?.cardNameSupported === true ? String(cardLink.readiness.cardName || '').trim() : '';
-  return { id, label: named || id || String(cardLink?.card?.hostname || cardLink?.host || 'Card') };
+  return { id, label: cardDisplayName(id, undefined, { cardName: named }) || String(cardLink?.card?.hostname || cardLink?.host || 'Card') };
 }
 
 export function useOnline() {

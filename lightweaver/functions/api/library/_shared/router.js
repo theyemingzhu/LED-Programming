@@ -557,8 +557,8 @@ export async function handleLibraryRequest({
         if (segments[2] === 'link') {
           if (method === 'GET') return jsonResponse(await store.readPlaceLink({ placeId, identity }));
           if (method === 'PUT') {
-            const { linked } = validatePlaceLinkBody(await readJson(request, 4096));
-            return jsonResponse(await store.savePlaceLink({ placeId, linked, ...mutationContext(identity, requestId) }));
+            const change = validatePlaceLinkBody(await readJson(request, 4096));
+            return jsonResponse(await store.savePlaceLink({ placeId, change, ...mutationContext(identity, requestId) }));
           }
           return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
         }

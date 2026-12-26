@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { MIN_TAP } from './harness/tapSize';
 
 // The guided Setup ladder, walked without hardware. The card is a route mock and
@@ -104,7 +105,7 @@ test('bottom-left attention opens the exact Setup task instead of a competing co
   }, { cardId: CARD_ID, host: CARD_HOST, readiness: commissionedStatus() });
   const status = page.getByTestId('card-link-status');
   await expect(status).toHaveAccessibleName(/Needs attention/);
-  await status.click();
+  await openCardFromBar(page);
   await expect(page).toHaveURL(/#screen=card&section=setup&task=recover-operation$/);
   await expect(page.getByTestId('setup-phase-connect')).toHaveAttribute('aria-current', 'step');
   await expect(page.getByTestId('setup-active-task')).toBeVisible();

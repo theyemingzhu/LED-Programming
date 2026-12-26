@@ -749,7 +749,7 @@ test('verified Install persists the auditioned section assignment in Studio', as
   await page.getByTestId('section-target-patch-default-inner-circle').click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="plasma"]').click();
   await setRangeValue(page.getByTestId('look-brightness-slider'), '0.42');
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
 
   await expect.poll(() => page.evaluate(() => Boolean(JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').installation))).toBe(true);
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
@@ -782,7 +782,7 @@ test('project breadcrumb does not claim installation on a connected card holding
   await gotoSavedProjectPatterns(page, project);
   await page.getByTestId('section-target-patch-default-inner-circle').click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="plasma"]').click();
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
   const badge = page.getByTestId('project-lifecycle-label');
   await expect(badge).toHaveText('Installed on card');
 
@@ -920,7 +920,7 @@ test('GPIO pattern workflow keeps same and different section choices through Kee
 
   await page.getByTestId('section-target-patch-default-inner-circle').click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="plasma"]').click();
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
   await expect.poll(() => configRequests.length).toBe(1);
   const installed = configRequests[0];
   expect(installed.led.outputs.map(output => [output.pin, output.pixels])).toEqual([[16, 27], [17, 17]]);
@@ -1061,7 +1061,7 @@ test('rapid duplicate Install clicks start only one card write', async ({ page }
   });
   await gotoSavedProjectPatterns(page, project);
 
-  const install = page.getByTitle('Install the current look on the card');
+  const install = page.getByTestId('pattern-install-on-card');
   await expect(install).toBeEnabled();
   await Promise.all([
     install.dispatchEvent('click'),
@@ -1094,7 +1094,7 @@ test('a saved edit of the installed project can be installed on the same card', 
     }));
   }, { id: cardId, projectFingerprint: fingerprint });
   await gotoSavedProjectPatterns(page, project);
-  await expect(page.getByTitle('Install the current look on the card')).toBeEnabled();
+  await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled();
 
   await page.locator('.pm-cards .pmcard[data-pattern-id="aurora"]').click();
   await setRangeValue(page.getByTestId('look-brightness-slider'), '0.3');
@@ -1117,8 +1117,8 @@ test('a saved edit of the installed project can be installed on the same card', 
     (await import('/src/lib/cardLink.js')).getCardLinkState().readiness?.cardId
   ))).toBe(cardId);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').installation)).toBeNull();
-  await expect(page.getByTitle('Install the current look on the card')).toBeEnabled();
-  await page.getByTitle('Install the current look on the card').click();
+  await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled();
+  await page.getByTestId('pattern-install-on-card').click();
 
   await expect.poll(() => configRequests.length).toBe(1);
   expect(configRequests[0].piece.id).toBe(project.id);
@@ -1147,7 +1147,7 @@ test('Patterns opens and starts the wiring light test for a changed same-GPIO se
   await gotoSavedProjectPatterns(page, project);
   await issueRegisteredPatternAuthorization(page);
 
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
 
   await expect(page).toHaveURL(/#screen=card&section=setup&task=install-project&next=patterns/);
   await expect(page.getByRole('heading', { name: 'Save this project to the card' })).toBeVisible();
@@ -1169,7 +1169,7 @@ test('Patterns routes an unexpected staged reply to the existing candidate witho
   await gotoSavedProjectPatterns(page, project);
   await issueRegisteredPatternAuthorization(page);
 
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
 
   await expect(page).toHaveURL(/#screen=card&section=setup&task=install-project&next=patterns&resume=candidate/);
   await expect(page.getByRole('heading', { name: 'Save this project to the card' })).toBeVisible();
@@ -1297,7 +1297,7 @@ test('an edit made during verification remains a draft above the installed snaps
   await gotoSavedProjectPatterns(page, project);
 
   const innerTarget = page.getByTestId('section-target-patch-default-inner-circle');
-  const install = page.getByTitle('Install the current look on the card');
+  const install = page.getByTestId('pattern-install-on-card');
   await innerTarget.click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="plasma"]').click();
   await install.click();
@@ -1343,9 +1343,9 @@ test('a rejected Install preserves canonical Studio state and the current draft'
 
   await page.getByTestId('section-target-patch-default-inner-circle').click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="plasma"]').click();
-  await page.getByTitle('Install the current look on the card').click();
+  await page.getByTestId('pattern-install-on-card').click();
 
-  await expect(page.getByTitle('Install the current look on the card')).toHaveText(/Retry card save/);
+  await expect(page.getByTestId('pattern-install-on-card')).toHaveText(/Retry card save/);
   await expect(page.getByTestId('pattern-preview-meta')).toContainText('Plasma');
   await page.waitForTimeout(650);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
@@ -1420,7 +1420,7 @@ for (const [label, capabilities] of [
     await page.getByTestId('section-target-patch-default-inner-circle').click();
     await page.locator('.pm-cards .pmcard[data-pattern-id="warm-fade"]').click();
     await setRangeValue(page.getByTestId('look-speed-slider'), '868');
-    await page.getByTitle('Install the current look on the card').click();
+    await page.getByTestId('pattern-install-on-card').click();
 
     if (capabilities) {
       await expect.poll(() => cardWrites.at(-1)?.zones?.find(zone => zone.id === 'default-inner-circle'))

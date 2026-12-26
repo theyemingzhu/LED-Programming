@@ -26,7 +26,7 @@ async function seed(page: Page) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Ocean');
   await page.keyboard.press('Enter');
-  const rowId = (await page.locator('[data-grid-cell][data-cell-kind="layer"]').first().getAttribute('data-row-id'))!;
+  const rowId = (await page.locator('[data-grid-cell][data-cell-kind="layer"]:not([data-row-id="whole"])').first().getAttribute('data-row-id'))!;
   await page.locator(`[data-grid-cell][data-row-id="${rowId}"]`).nth(1).click();
   await page.getByTestId('pattern-swatch-ocean').click();
   await page.getByTestId('comp-add').click();

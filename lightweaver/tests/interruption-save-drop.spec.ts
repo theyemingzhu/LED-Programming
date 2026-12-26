@@ -49,7 +49,7 @@ for (const backAfterMs of [20_000, 45_000]) {
     expect(holds(practice.card).projectFingerprint, 'the card holds the save').toBe(sent.projectFingerprint);
 
     // Within 30 s of the card answering again, Studio says Saved.
-    await expect(button).toHaveText(/Saved/, { timeout: backAfterMs + 30_000 });
+    await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: backAfterMs + 30_000 });
     const quiet = await stopQuietWatch(page);
     expect(await notTakenSeen(page), 'Studio said the card did not take a save it held').toEqual([]);
     expect(quiet.gapMs, `longest wait with nothing on screen began at: ${quiet.gapText}`).toBeLessThan(QUIET_LIMIT_MS);
