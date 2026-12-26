@@ -2733,9 +2733,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           return { ok: false, reason: 'association-handoff-failed' };
         }
         if (captured.remoteId) {
-          const result = await cloudLibrary.saveNow({
+          // Waits out a save already on its way, so a switch right after an edit is never refused.
+          const result = await cloudLibrary.settleOnlineSave({
             expectedRemoteId: captured.remoteId,
-            expectedMarker: captured.marker,
+            marker: captured.marker,
           });
           return result?.ok ? { ok: true, destination: 'cloud' } : result;
         }
