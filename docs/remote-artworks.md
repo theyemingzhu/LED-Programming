@@ -51,6 +51,18 @@ artwork_access(
   UNIQUE (account_id, place_id), UNIQUE (account_id, artwork_id))
 ```
 
+Migration `0022_place_links.sql` adds which pieces of a place play together:
+
+```
+place_links(
+  place_id TEXT PK REFERENCES places(id),
+  payload TEXT NOT NULL,          -- { "linked": [artwork id, ...] }, left to right, at most 12
+  updated_by, updated_at)
+```
+
+No row means every piece with a card is linked, in the order of `position`. Removing a place
+removes its row. Rules: `docs/place-set.md`.
+
 Deleting a place is refused while it holds artworks. Deleting an artwork removes
 its grants. Nothing here deletes a project.
 
@@ -64,6 +76,7 @@ its grants. Nothing here deletes a project.
 | Publish a version | yes | yes | no (403) | no |
 | Add places and artworks | yes | yes | no (403) | no |
 | Change, move, rename, remove places and artworks | yes | no (403) | no | no |
+| Link pieces of a place | yes | yes | only when they see every piece named and every piece already listed | no (404) |
 | Manage grants | native owner only | no | no | no |
 
 A worker may add a place or an artwork, so a helper on site can register fresh
@@ -85,6 +98,8 @@ no hand-made grant. See `docs/registry-keepers.md`.
 | `POST /places` | `{ name }` | `201 { place }` |
 | `PUT /places/:id` | `{ name }` | `{ place }` |
 | `DELETE /places/:id` | | `{ deleted: true }`, `409 place_not_empty` |
+| `GET /places/:id/link` | | `{ linked: [artwork id] or null, canChange }`, the pieces the caller can see; null when no list was saved |
+| `PUT /places/:id/link` | `{ linked: [artwork id] }`, 0 to 12, no doubles | the same answer; `400 link_piece_unknown` (owner or worker naming a piece of another place), `409 link_changed` |
 | `POST /artworks` | `{ name, placeId, projectId, cardId?, position? }` | `201 { artwork }`, `409 card_in_use` |
 | `PUT /artworks/:id` | any of `{ name, placeId, projectId, cardId, position }` (`cardId: null` clears) | `{ artwork }` |
 | `DELETE /artworks/:id` | | `{ deleted: true }` |

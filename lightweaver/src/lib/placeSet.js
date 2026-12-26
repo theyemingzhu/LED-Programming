@@ -25,6 +25,26 @@ export function orderPieces(pieces) {
     .sort((a, b) => ((a?.position ?? 0) - (b?.position ?? 0)) || text(a?.name).localeCompare(text(b?.name)));
 }
 
+// Which pieces of a place play together, and which are on their own. `link` is
+// the list kept with the place, { linked: [id] | null }. Without one, every
+// piece is linked in the order it hangs. One piece alone is not linked to
+// anything, so then all of them are on their own. Ids nobody knows are skipped.
+//   { linked: [artwork], own: [artwork] }, each from left to right
+export function placeMembers(artworks, link = null) {
+  const ordered = orderPieces(artworks);
+  const list = link?.linked;
+  if (ordered.length < 2 || !Array.isArray(list)) return { linked: ordered, own: [] };
+  const linked = [...new Set(list)].map(id => ordered.find(artwork => artwork.id === id)).filter(Boolean);
+  if (linked.length < 2) return { linked: [], own: ordered };
+  return { linked, own: ordered.filter(artwork => !linked.includes(artwork)) };
+}
+
+// "3 pieces play together", or nothing to say.
+export function togetherLine(artworks, link = null) {
+  const { linked } = placeMembers(artworks, link);
+  return linked.length >= 2 ? `${linked.length} pieces play together` : '';
+}
+
 // What the piece at `index` of `total` is called: always a number from 1, and
 // Left and Right for two, Left, Middle, Right for three. More have only numbers.
 export function pieceSpot(index, total) {

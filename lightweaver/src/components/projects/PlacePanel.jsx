@@ -9,9 +9,11 @@ import { IconClose, IconPause, IconPlay, IconPower, IconRefresh } from '../card/
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices } from '../../lib/placeSession.js';
-import { ALL_PIECES, pieceSpot, sharedLook, spotLabel } from '../../lib/placeSet.js';
+import { ALL_PIECES, pieceSpot, placeMembers, sharedLook, spotLabel } from '../../lib/placeSet.js';
 import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
+import { LinkPieces } from './LinkPieces.jsx';
+import { OwnPiece } from './OwnPiece.jsx';
 import { PieceChooser, PlayToggle } from './WallControls.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
 import { usePlaceSession } from './usePlaceSession.js';
@@ -82,29 +84,56 @@ function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave,
   );
 }
 
-export function PlacePanel({ place, artworks, onClose, scenes = null, canEditScenes = false,
+// A piece of the list. One that was not found offers its own page, if an address is known.
+function PieceRow({ piece, spot = '', page, nobody }) {
+  return (
+    <li className="place-row" data-testid="place-row" data-found={piece.reachable ? 'yes' : 'no'}>
+      {spot && <span className="place-spot">{spot}</span>}
+      {!piece.reachable && page ? (
+        <a className="place-own-page" data-testid="place-own-page" href={page} target="_blank" rel="noopener noreferrer">Open {piece.name}</a>
+      ) : <strong>{piece.name}</strong>}
+      {piece.reachable ? <span className="place-plays">{playsNow(piece)}</span>
+        : !nobody && <span className="place-missing">not found on this network</span>}
+    </li>
+  );
+}
+
+export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, canEditScenes = false,
   // Reads the project a piece plays, to draw its lights: (artwork) => Promise of a project or null.
   readProject = null,
   // Opens the wall view on a wide screen. Null for someone who does not make pieces.
-  onOpenWall = null, ...session }) {
+  onOpenWall = null,
+  // Which pieces play together, { linked: [id] | null, canChange }, and how that is saved:
+  // (ids) => Promise of { ok }. Without them every piece is linked, in the order it hangs.
+  link = null, onSaveLink = null, ...session }) {
+  const { linked, own } = useMemo(() => placeMembers(inPlace, link), [inPlace, link]);
+  const artworks = useMemo(() => [...linked, ...own], [linked, own]);
+  const linkedIds = useMemo(() => linked.map(artwork => artwork.id), [linked]);
+  const [linking, setLinking] = useState(false);
+  const linkRef = useRef(null);
   const savedPages = useMemo(() => new Map(artworks.map(artwork => [artwork.id, pieceOwnPageHref(artwork)])), [artworks]);
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
-  const set = usePlaceSet(place.id, artworks);
-  const canChoose = artworks.length >= 2;
+  const set = usePlaceSet(place.id, linked);
+  const canChoose = linked.length >= 2;
+  const canLink = Boolean(onSaveLink) && link?.canChange === true && artworks.length >= 2;
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, missing, choices, allOff, blocked, chosen, send, finding, sending, searching, sentence, spread,
     find, searchWifi, canSearch, sendAll, sendOne, glow, allLook, setAllLook, slider, setSlider, sliderRef,
-    arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene,
-  } = usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, ...session });
+    arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene, blink, hush,
+  } = usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, linked: linkedIds, ...session });
   // Who the controls are for: every piece that was found, or the chosen one.
   const heard = all ? reachable : reachable.filter(piece => piece.artworkId === set.target);
-  const forWhom = all ? 'every piece' : chosen?.name;
+  const everyPiece = own.length ? 'the linked pieces' : 'every piece';
+  const forWhom = all ? everyPiece : chosen?.name;
   const playing = pieces ? sharedLook(heard) : null;
   const off = all ? allOff : chosen?.blackout === true;
   // A chosen piece that was found needs no list; one that was not keeps its line and its link.
-  const rows = !pieces ? null : nobody || all || !canChoose ? pieces : pieces.filter(piece => piece === chosen && !piece.reachable);
+  const wallPieces = pieces?.filter(piece => linkedIds.includes(piece.artworkId)) || [];
+  const ownPieces = pieces?.filter(piece => !linkedIds.includes(piece.artworkId)) || [];
+  const rows = nobody || all || !canChoose ? wallPieces : wallPieces.filter(piece => piece === chosen && !piece.reachable);
+  const closeLinking = () => { setLinking(false); hush(); requestAnimationFrame(() => linkRef.current?.focus()); };
   const hasSavedPage = missing.some(piece => savedPages.get(piece.artworkId));
 
   return (
@@ -114,7 +143,7 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
           aria-labelledby="place-panel-title" data-testid="place-panel">
           <div className="place-panel-head">
             <h2 id="place-panel-title">{place.name}</h2>
-            {onOpenWall && canChoose && <button type="button" className="btn ghost-sm place-open-wall" data-testid="place-open-wall" title="See the pieces as one wall" onClick={onOpenWall}>Open the wall</button>}
+            {onOpenWall && canChoose && !linking && <button type="button" className="btn ghost-sm place-open-wall" data-testid="place-open-wall" title="See the pieces as one wall" onClick={onOpenWall}>Open the wall</button>}
             <button type="button" className="btn ghost-sm place-icon" aria-label="Look again" title="Check known addresses again"
               disabled={finding || sending || searching} onClick={() => void find()}><IconRefresh size={16} /></button>
             <button ref={closeRef} type="button" className="btn ghost-sm" onClick={onClose}>Close</button>
@@ -122,20 +151,30 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
           <p className="place-panel-line" role="status" data-testid="place-finding">
             {finding ? findingSentence(artworks.length) : ''}
           </p>
+          {linking ? (
+            <LinkPieces artworks={artworks} linked={artworks.map(artwork => artwork.id).filter(id => (link?.linked || linkedIds).includes(id))} pieces={pieces}
+              busy={finding || sending || searching} sentence={sentence} onBlink={piece => void blink(piece)} onSave={onSaveLink} onDone={closeLinking} />
+          ) : (<>
           {canChoose && pieces && !nobody && (
             <>
               <Suspense fallback={<div className="place-wall-strip" />}>
-                <WallStrip artworks={artworks} pieces={pieces} readProject={readProject} play={set.play} target={set.target} onChoose={set.setTarget} />
+                <WallStrip artworks={linked} pieces={wallPieces} readProject={readProject} play={set.play} target={set.target} onChoose={set.setTarget} />
               </Suspense>
-              <PieceChooser artworks={artworks} target={set.target} onChange={set.setTarget} />
+              <PieceChooser artworks={linked} target={set.target} onChange={set.setTarget} />
             </>
+          )}
+          {pieces && (heard.length > 0 || canLink) && (
+            <div className="place-now">
+              {heard.length > 0 ? <p className="place-panel-line place-playing" data-testid="place-playing">
+                {off ? (all ? (own.length ? 'The linked pieces are off' : 'Every piece is off') : `${forWhom} is off`) : playing ? <>Playing <strong>{playing}</strong> on {forWhom}</>
+                  : all ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
+              </p> : !linked.length && <p className="place-panel-line place-playing" data-testid="place-not-linked">Link pieces to play them together.</p>}
+              {canLink && <button ref={linkRef} type="button" className="btn ghost-sm place-link" data-testid="place-link"
+                title="Choose which pieces play together, and their order" onClick={() => { hush(); setLinking(true); }}>Linked pieces</button>}
+            </div>
           )}
           {heard.length > 0 && (
             <>
-              <p className="place-panel-line place-playing" data-testid="place-playing">
-                {off ? `${all ? 'Every piece' : forWhom} is off` : playing ? <>Playing <strong>{playing}</strong> on {forWhom}</>
-                  : all ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
-              </p>
               <Suspense fallback={null}><WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={playing} disabled={sending}
                 label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} /></Suspense>
               <div className="place-controls" data-testid="place-controls">
@@ -151,7 +190,7 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
               </div>
             </>
           )}
-          {pieces && !nobody && scenes && (all || !canChoose) && (
+          {pieces && !nobody && scenes && linked.length > 0 && (all || !canChoose) && (
             <ScenesBlock scenes={{ loading: sceneLoading }} canEdit={canEditScenes} items={sceneItems} busy={sceneBusy}
               disabled={sending || sceneBusy} onRecall={scene => void recall(scene)}
               onSave={saveScene} onRemove={removeScene} />
@@ -216,22 +255,24 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
           {nobody && hasSavedPage && (
             <p className="place-saved-note">Saved addresses can change. Check the name on the page that opens.</p>
           )}
-          {rows?.length > 0 && (
+          {rows.length > 0 && (
             <ul className="place-rows" data-testid="place-rows">
-              {rows.map(piece => (
-                <li key={piece.artworkId} className="place-row" data-testid="place-row" data-found={piece.reachable ? 'yes' : 'no'}>
-                  {canChoose && <span className="place-spot">{spotLabel(pieceSpot(pieces.indexOf(piece), pieces.length))}</span>}
-                  {!piece.reachable && savedPages.get(piece.artworkId) ? (
-                    <a className="place-own-page" data-testid="place-own-page" href={savedPages.get(piece.artworkId)}
-                      target="_blank" rel="noopener noreferrer">Open {piece.name}</a>
-                  ) : <strong>{piece.name}</strong>}
-                  {piece.reachable ? <span className="place-plays">{playsNow(piece)}</span>
-                    : !nobody && <span className="place-missing">not found on this network</span>}
-                </li>
-              ))}
+              {rows.map(piece => <PieceRow key={piece.artworkId} piece={piece} page={savedPages.get(piece.artworkId)} nobody={nobody}
+                spot={canChoose ? spotLabel(pieceSpot(wallPieces.indexOf(piece), wallPieces.length)) : ''} />)}
             </ul>
           )}
-          {pieces && !nobody && all && <GuidePointer steps={['together-look']} inline />}
+          {ownPieces.length > 0 && (
+            <section className="own-pieces" aria-label="Pieces on their own" data-testid="own-pieces">
+              {linked.length > 0 && <h3>On their own</h3>}
+              <ul>
+                {ownPieces.map(piece => (piece.reachable
+                  ? <OwnPiece key={piece.artworkId} piece={piece} disabled={sending || searching} onSend={action => sendOne(piece, action)} />
+                  : <PieceRow key={piece.artworkId} piece={piece} page={savedPages.get(piece.artworkId)} nobody={nobody} />))}
+              </ul>
+            </section>
+          )}
+          {pieces && !nobody && all && linked.length > 0 && <GuidePointer steps={['together-look']} inline />}
+          </>)}
         </section>
       </div>
     </CloudLibraryDialogPortal>

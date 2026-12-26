@@ -8,6 +8,8 @@ import { createStudioRouteStore, ownerGuideHash, ownerHash } from '../../lib/stu
 import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
 import { PiecePicture } from '../pieces/PieceProgress.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
+import { usePlaceLinks } from './usePlaceLinks.js';
+import { togetherLine } from '../../lib/placeSet.js';
 import { OwnerGuide } from '../pieces/OwnerGuide.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
 import { OwnerHelpLine } from '../pieces/OwnerHelpLine.jsx';
@@ -98,6 +100,10 @@ function PiecesList() {
     document.querySelector(`[data-piece-id="${CSS.escape(namedId)}"]`)?.scrollIntoView?.({ block: 'center' });
   }, [namedId, library.artworksLoaded]);
   const groups = groupPieces(places, artworks);
+  const links = usePlaceLinks(library, groups.filter(group => canTogether(group.artworks)).map(group => group.place.id), together);
+  // Said once the list is known, so the number never changes under the reader.
+  const linkedLine = (place, inPlace) => (canTogether(inPlace) && links.linkOf(place.id)
+    ? togetherLine(inPlace.filter(artwork => artwork.cardId), links.linkOf(place.id)) : '');
   // The link names a plate this account does not have.
   const notYours = library.artworksLoaded && Boolean(named.plate) && !named.artworkId && !artworks.some(isNamed);
   const who = session.email || session.displayName || session.username || '';
@@ -232,6 +238,7 @@ function PiecesList() {
                 )}
               </div>
             )}
+            {linkedLine(place, inPlace) && <p className="your-pieces-linked" data-testid="your-pieces-linked">{linkedLine(place, inPlace)}</p>}
             {inPlace.map(artwork => {
               const playerUrl = pieceOpenPlayerUrl(artwork);
               const recordUrl = pieceRecordUrl(artwork.registryCode);
@@ -277,8 +284,8 @@ function PiecesList() {
         {together && (() => {
           const place = places.find(item => item.id === together);
           const inPlace = groups.find(group => group.place.id === together)?.artworks.filter(artwork => artwork.cardId) || [];
-          return place ? (
-            <PlacePanel place={place} artworks={inPlace} cards={library.cards || []}
+          return place && links.linkOf(place.id) ? (
+            <PlacePanel place={place} artworks={inPlace} link={links.linkOf(place.id)} onSaveLink={linked => links.save(place.id, linked)} cards={library.cards || []}
               connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
               scenes={library.listPlaceScenes ? { list: library.listPlaceScenes } : null}
               onRemember={library.reportArtwork || null}

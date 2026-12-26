@@ -1449,3 +1449,14 @@ All together has one row, All, 1, 2, 3, and the same controls act on whatever is
 **Open:** not on a real card; the list to walk is `docs/place-set-rehearsal.md`. Passing
 from left to right works from card software 1.5.0. A seamless picture needs cards that
 take a position table in the wall's space.
+
+**Later the same day, the owner links the pieces:** Adrian asked for the linking to be easy
+in the client's own screens, for any two pieces. The list of linked pieces, in order, is one
+row per place on the website, so every screen agrees. A customer may save it only when they
+can see every piece it names and every piece already in it.
+
+**Rejected, with reasons:**
+- **Keeping the list per browser.** A phone and a laptop in one home would play different
+  sets. What stays per browser is only who the next press is for.
+- **Letting customers change `position`.** It is the maker's record of where a piece hangs,
+  and changing an artwork is an owner's act. The list wins on screen when there is one.

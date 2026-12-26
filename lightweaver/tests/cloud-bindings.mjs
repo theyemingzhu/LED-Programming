@@ -453,6 +453,7 @@ async function localBindings() {
     '0019_studio_admin.sql',
     '0020_studio_access_links.sql',
     '0021_owner_sets.sql',
+    '0022_place_links.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -1890,6 +1891,71 @@ test('D1 scenes: save, list, rename, limits, customer filtering and cleanup run 
   await store.deletePlace({ id: other.id, actor: owner, idempotencyKey: key() });
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM place_scenes WHERE place_id = ?').bind(other.id).first()).n, 0);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM place_scenes WHERE place_id = ?').bind(place.id).first()).n, 23);
+});
+
+test('D1 linked pieces: who may save which list, a race, and cleanup run on real SQL', async t => {
+  const { mf, db, bucket } = await localBindings();
+  t.after(() => mf.dispose());
+  const store = createD1R2LibraryStore({ PROJECTS_DB: db, PROJECT_BLOBS: bucket });
+  const accountStore = createD1AccountStore({ PROJECTS_DB: db }, { passwordIterations: 1 });
+  const people = {};
+  for (const [name, role] of [['link-owner', 'owner'], ['link-keeper', 'customer'], ['link-stranger', 'customer']]) {
+    people[name] = await accountStore.createAccount({ username: name, displayName: name, role, temporaryPassword: 'temporary-passphrase' });
+  }
+  const who = name => ({ accountId: people[name].id, role: people[name].role, email: name, subject: name });
+  const owner = who('link-owner'); const keeper = who('link-keeper'); const stranger = who('link-stranger');
+  const worker = { role: 'worker', email: 'worker@example.test', subject: 'worker' };
+  const key = () => crypto.randomUUID();
+  const project = await store.createProject({ title: 'Linked', project: portableProject({ id: 'lwproj-linked' }), actor: owner, idempotencyKey: key() });
+  const place = await store.createPlace({ place: { name: 'Austin' }, actor: owner, idempotencyKey: key() });
+  const other = await store.createPlace({ place: { name: 'Berlin' }, actor: owner, idempotencyKey: key() });
+  const add = (name, home, registryCode = null) => store.createArtwork({ artwork: { name, placeId: home.id, projectId: project.id, cardId: null, registryCode }, actor: owner, idempotencyKey: key() });
+  const tree = await add('Tree', place); const moon = await add('Moon', place, 'AR-7K2M9QXP'); const rings = await add('Rings', place); const stray = await add('Stray', other);
+  const save = (actor, linked) => store.savePlaceLink({ placeId: place.id, linked, actor, idempotencyKey: key() });
+  const read = identity => store.readPlaceLink({ placeId: place.id, identity });
+  const code = expected => error => error.code === expected;
+
+  assert.deepEqual(await read(owner), { linked: null, canChange: true });
+  assert.deepEqual(await save(worker, [moon.id, tree.id]), { linked: [moon.id, tree.id], canChange: true });
+  assert.deepEqual(await save(owner, [tree.id, moon.id]), { linked: [tree.id, moon.id], canChange: true });
+  await assert.rejects(save(owner, [tree.id, stray.id]), code('link_piece_unknown'));
+  await assert.rejects(read(stranger), code('not_found'));
+  await assert.rejects(save(stranger, []), code('not_found'));
+
+  // By a hand-made grant alone the keeper sees one of the two; with the plate, both.
+  await store.grantArtworkAccess({ targetAccount: people['link-keeper'], artworkId: tree.id, actor: owner, idempotencyKey: key() });
+  assert.deepEqual(await read(keeper), { linked: [tree.id], canChange: false });
+  for (const linked of [[], [tree.id], [moon.id, tree.id]]) await assert.rejects(save(keeper, linked), code('not_found'));
+  const plated = { ...keeper, keptPlateCodes: ['AR-7K2M9QXP'] };
+  assert.deepEqual(await save(plated, [moon.id, tree.id]), { linked: [moon.id, tree.id], canChange: true });
+  await assert.rejects(save(plated, [moon.id, rings.id]), code('not_found'));
+
+  // Two saves at once: one row is left, holding a list somebody saved.
+  const race = await Promise.allSettled([save(owner, [tree.id, moon.id]), save(owner, [rings.id, tree.id])]);
+  assert.ok(race.some(result => result.status === 'fulfilled'));
+  for (const result of race) if (result.status === 'rejected') assert.equal(result.reason.code, 'link_changed');
+  const rows = (await db.prepare('SELECT * FROM place_links').all()).results;
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].place_id, rows[0].updated_by], [place.id, 'link-owner']);
+  // The list was changed between this person's read and their save: refused, not overwritten.
+  const swapped = { ...env(db, async () => db.prepare('UPDATE place_links SET payload = ?').bind(JSON.stringify({ linked: [rings.id] })).run()), PROJECT_BLOBS: bucket };
+  await assert.rejects(createD1R2LibraryStore(swapped).savePlaceLink({ placeId: place.id, linked: [tree.id], actor: plated, idempotencyKey: key() }), code('link_changed'));
+  assert.deepEqual((await read(owner)).linked, [rings.id]);
+
+  // Removing a place removes its list explicitly, and only its own.
+  await store.savePlaceLink({ placeId: other.id, linked: [stray.id], actor: owner, idempotencyKey: key() });
+  await store.deleteArtwork({ id: stray.id, actor: owner, idempotencyKey: key() });
+  await store.deletePlace({ id: other.id, actor: owner, idempotencyKey: key() });
+  assert.deepEqual((await db.prepare('SELECT place_id FROM place_links').all()).results, [{ place_id: place.id }]);
+
+  // A database that runs `before` once, just ahead of the first batch.
+  function env(real, before) {
+    let done = false;
+    return { PROJECTS_DB: {
+      prepare: sql => real.prepare(sql),
+      batch: async statements => { if (!done) { done = true; await before(); } return real.batch(statements); },
+    } };
+  }
 });
 
 test('D1 private links: one live link per artwork, lookup by hash, public reads and report, and cleanup run on real SQL', async t => {

@@ -29,7 +29,8 @@ const lightsLine = count => (count === null ? '' : `${count} ${count === 1 ? 'li
 
 // lightsOf(artwork): how many lights the library says a piece has, when its lights could not be drawn.
 // onMove(id, position): saves where a piece hangs, answers { ok }. Null for someone who may not.
-export default function WallView({ place, artworks: held, readProject, lightsOf = () => null, onMove = null, onClose, ...session }) {
+// onOrder(ids): saves the order in the place's list of linked pieces, when it has one, so the two agree.
+export default function WallView({ place, artworks: held, readProject, lightsOf = () => null, onMove = null, onOrder = null, onClose, ...session }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const boardRef = useRef(null);
@@ -59,7 +60,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   // Save a new order. If one piece is refused, the ones already moved go back.
   const moveTo = async ids => {
     const changes = positionChanges(held, ids);
-    if (!changes.length) return;
+    if (ids.join('|') === artworks.map(artwork => artwork.id).join('|') || (!changes.length && !onOrder)) return;
     setOrder(ids);
     setNote('');
     const done = [];
@@ -68,6 +69,10 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
       const result = await onMove(change.id, change.position);
       if (!result?.ok) { refused = result || {}; break; }
       done.push(change);
+    }
+    if (!refused && onOrder) {
+      const result = await onOrder(ids);
+      if (!result?.ok) refused = result || {};
     }
     for (const change of refused ? done.reverse() : []) await onMove(change.id, change.before);
     setOrder(null);

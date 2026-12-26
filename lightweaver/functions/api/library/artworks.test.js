@@ -1339,3 +1339,82 @@ test('piece checks: a piece counts as claimed only when the registry says so, an
   ctx.registry.held = async () => { throw new Error('down'); };
   assert.deepEqual(await claimed(), []);
 });
+
+// ---- Which pieces of a place play together --------------------------------
+
+test('linked pieces: no list yet, a save, a new order, nothing linked, and bad lists are refused', async () => {
+  const ctx = await setup();
+  const { place, a, b, c } = await placeOfThree(ctx);
+  const path = `/places/${place.id}/link`;
+  const put = (linked, who = ctx.who.owner) => ctx.call(who, 'PUT', path, { linked });
+  assert.deepEqual(await ctx.call(ctx.who.owner, 'GET', path), { status: 200, body: { linked: null, canChange: true } });
+  assert.deepEqual(await put([c.id, a.id]), { status: 200, body: { linked: [c.id, a.id], canChange: true } });
+  assert.deepEqual((await ctx.call(ctx.who.worker, 'GET', path)).body, { linked: [c.id, a.id], canChange: true });
+  assert.deepEqual((await put([a.id, c.id, b.id], ctx.who.worker)).body.linked, [a.id, c.id, b.id]);
+  for (const few of [[b.id], []]) assert.deepEqual((await put(few)).body.linked, few);
+
+  const other = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Berlin' })).body.place;
+  const stray = (await ctx.call(ctx.who.owner, 'POST', '/artworks', { name: 'Stray', placeId: other.id, projectId: ctx.project.id })).body.artwork;
+  for (const bad of [[a.id, stray.id], [a.id, 'nobody']]) {
+    const refused = await put(bad);
+    assert.deepEqual([refused.status, refused.body.error.code], [400, 'link_piece_unknown']);
+  }
+  for (const body of [{}, { linked: a.id }, { linked: [a.id, a.id] }, { linked: [a.id, 3] }, { linked: [], more: 1 },
+    { linked: Array.from({ length: 13 }, (_, index) => `art-${index}`) }]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'PUT', path, body)).status, 400, JSON.stringify(body));
+  }
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body.linked, []);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', path, { linked: [] })).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/places/missing/link')).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', `${path}/x`)).status, 404);
+});
+
+test('linked pieces: a customer links only what they can see, and never changes a list with a piece they cannot see', async () => {
+  const ctx = await setup();
+  const { place, a, b, c } = await placeOfThree(ctx);
+  const path = `/places/${place.id}/link`;
+  const put = linked => ctx.call(ctx.who.keeper, 'PUT', path, { linked });
+  const grant = async artwork => (await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: artwork.id })).body.grant;
+  // No access: the same answer as a place that does not exist.
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', path)).status, 404);
+  assert.equal((await put([])).status, 404);
+
+  await grant(a);
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', path)).body, { linked: null, canChange: true });
+  // A hidden piece and one that does not exist cannot be told apart.
+  for (const linked of [[a.id, b.id], [b.id], [a.id, 'nobody']]) {
+    const refused = await put(linked);
+    assert.deepEqual([refused.status, refused.body.error.code], [404, 'not_found']);
+  }
+  await grant(b);
+  assert.deepEqual((await put([b.id, a.id])).body, { linked: [b.id, a.id], canChange: true });
+
+  // The maker links the third piece too: this person sees their two and changes nothing.
+  await ctx.call(ctx.who.owner, 'PUT', path, { linked: [c.id, a.id, b.id] });
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', path)).body, { linked: [a.id, b.id], canChange: false });
+  for (const linked of [[b.id, a.id], [a.id], []]) assert.equal((await put(linked)).status, 404);
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body.linked, [c.id, a.id, b.id]);
+
+  // A piece that has left the place locks nobody out.
+  await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${c.id}`);
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', path)).body, { linked: [a.id, b.id], canChange: true });
+  assert.equal((await put([b.id, a.id])).status, 200);
+});
+
+test('linked pieces: the keeper of plates may link those pieces, and the list goes with its place', async () => {
+  const { ctx, place, mine, theirs, kept } = await keeperSetup();
+  const path = `/places/${place.id}/link`;
+  const put = linked => ctx.call(ctx.who.keeper, 'PUT', path, { linked });
+  assert.equal((await put([mine.id, theirs.id])).status, 404);
+  kept.add(PLATE_B);
+  assert.deepEqual((await put([theirs.id, mine.id])).body.linked, [theirs.id, mine.id]);
+  kept.delete(PLATE_B);
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', path)).body, { linked: [mine.id], canChange: false });
+  assert.equal((await put([])).status, 404);
+  for (const artwork of [mine, theirs]) {
+    await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: null });
+    await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`);
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}`)).status, 200);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', path)).status, 404);
+});

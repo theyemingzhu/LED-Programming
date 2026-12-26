@@ -303,6 +303,180 @@ test('the wall address gives a customer nothing but their own list', async ({ pa
   await expect(page.getByTestId('wall-view')).toHaveCount(0);
 });
 
+const linkCards = (panel: Locator) => panel.getByTestId('link-card').locator('strong');
+const plays = (panel: Locator, name: string) => panel.getByRole('switch', { name: `${name} plays with the others` });
+const idsOf = (fixture: LibraryFixture, names: string[]) => names.map(name => [...fixture.artworks.values()].find(artwork => artwork.name === name)!.id);
+async function openLinking(panel: Locator) {
+  await panel.getByRole('button', { name: 'Linked pieces', exact: true }).click();
+  await expect(panel.getByTestId('link-step')).toBeVisible();
+}
+
+test('a customer links two of three pieces: All reaches those two, and the third keeps its own controls', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { fixture, cards } = await wallFixture(page, 'customer', { sharedClock: true });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces-linked')).toHaveText('3 pieces play together', { timeout: 60000 });
+  const panel = await openCustomerPanel(page);
+  await openLinking(panel);
+  await expect(panel.getByTestId('link-card')).toHaveCount(3);
+  await expect(panel.getByTestId('link-card').nth(1)).toContainText('2 · Middle · found');
+
+  // Blink shows which piece on the wall it is: that one dips, the others are told nothing.
+  await panel.getByRole('button', { name: 'Blink Tree' }).click();
+  await expect(panel.getByTestId('link-sentence')).toHaveText('Tree dipped and came back.', { timeout: 15000 });
+  expect(cards.map(card => controls(card).length > 0)).toEqual([false, true, false]);
+
+  await plays(panel, 'Tree').click();
+  await expect(panel.getByTestId('link-card').nth(1)).toContainText('On its own · found');
+  await expect(panel.getByTestId('link-card').nth(2)).toContainText('2 · Right');
+  expect(fixture.linkSaves).toEqual([]);
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByTestId('link-step')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Linked pieces', exact: true })).toBeFocused();
+  expect(fixture.linkSaves).toEqual([idsOf(fixture, ['Lotus', 'Rings'])]);
+
+  await expect(panel.getByRole('radio')).toHaveCount(3);
+  await expect(choice(panel, '2, Right, Rings')).toBeVisible();
+  await expect(panel.getByTestId('place-wall-strip').locator('.wall-piece')).toHaveCount(2);
+  const treeSaw = controls(cards[1]).length;
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(page.getByTestId('place-sentence')).toContainText('Changed on 2 of 2. Playing left to right.');
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ember', 'ocean']);
+  await panel.getByLabel('Brightness on all').fill('40');
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 2.');
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Ocean on the linked pieces');
+  await panel.getByRole('button', { name: 'All off' }).click();
+  await expect(panel.getByRole('button', { name: 'All on' })).toBeVisible();
+  expect(controls(cards[1])).toHaveLength(treeSaw);
+
+  // The third piece, on its own: its look, its brightness, off, and not one word to the two.
+  const own = panel.getByTestId('own-piece');
+  await expect(own).toHaveCount(1);
+  const before = [0, 2].map(index => controls(cards[index]).length);
+  await own.getByLabel('Look for Tree').selectOption({ label: 'Plasma' });
+  await expect.poll(() => cards[1].state.currentId).toBe('plasma');
+  await expect(own.getByLabel('Brightness of Tree')).toBeEnabled();
+  await own.getByLabel('Brightness of Tree').fill('25');
+  await expect.poll(() => controls(cards[1]).at(-1).body).toEqual({ brightness: 0.25 });
+  await expect(own.getByLabel('Brightness of Tree')).toHaveValue('25');
+  await own.getByRole('button', { name: 'Turn off Tree' }).click();
+  await expect.poll(() => controls(cards[1]).at(-1).body).toEqual({ blackout: true });
+  expect([0, 2].map(index => controls(cards[index]).length)).toEqual(before);
+
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('your-pieces-linked')).toHaveText('2 pieces play together');
+});
+
+test('the order of the linked pieces is dragged or moved with the arrow keys, and is there after a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { fixture } = await wallFixture(page, 'customer', { sharedClock: true });
+  let panel = await openCustomerPanel(page);
+  await openLinking(panel);
+  const box = async (index: number) => (await panel.getByTestId('link-card').nth(index).boundingBox())!;
+  const [first, last] = [await box(0), await box(2)];
+  await page.mouse.move(first.x + 20, first.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 20, last.y + last.height, { steps: 6 });
+  await page.mouse.up();
+  await expect(linkCards(panel)).toHaveText(['Tree', 'Rings', 'Lotus']);
+  // The handle keeps the focus, so a second press moves the same piece again.
+  const handle = panel.getByRole('button', { name: /^Move Lotus/ });
+  await handle.press('ArrowLeft');
+  await expect(linkCards(panel)).toHaveText(['Tree', 'Lotus', 'Rings']);
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  await expect(linkCards(panel)).toHaveText(['Tree', 'Lotus', 'Rings']);
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(choice(panel, '1, Left, Tree')).toBeVisible();
+  expect(fixture.linkSaves).toEqual([idsOf(fixture, ['Tree', 'Lotus', 'Rings'])]);
+  // The place itself is the maker's: where the pieces hang there did not move.
+  expect([...fixture.artworks.values()].map(artwork => artwork.position)).toEqual([0, 1, 2]);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('your-pieces').getByRole('button', { name: 'All together' }).click({ timeout: 60000 });
+  await found(page);
+  panel = page.getByTestId('place-panel');
+  await expect(choice(panel, '1, Left, Tree')).toBeVisible();
+  await expect(choice(panel, '2, Middle, Lotus')).toBeVisible();
+  // Done with nothing changed saves nothing.
+  await openLinking(panel);
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByTestId('link-step')).toHaveCount(0);
+  expect(fixture.linkSaves).toHaveLength(1);
+});
+
+test('with nothing linked each piece has its own controls, and a save that fails changes nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { fixture, cards } = await wallFixture(page, 'customer');
+  const panel = await openCustomerPanel(page);
+  await openLinking(panel);
+  for (const name of ['Lotus', 'Tree', 'Rings']) await plays(panel, name).click();
+  // Everything fits the small screen, and a thumb can press it.
+  expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  for (const name of ['Blink Tree', 'Done', 'Cancel']) expect((await panel.getByRole('button', { name }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  let refuse = true;
+  await page.route('**/api/library/places/*/link', route => (refuse && route.request().method() === 'PUT'
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unavailable', message: 'The library is not available.' } }) }) : route.fallback()));
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByTestId('link-sentence')).toHaveText('Not saved, so the pieces are linked as they were. The library is not available.');
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('radio')).toHaveCount(4);
+  refuse = false;
+
+  await openLinking(panel);
+  for (const name of ['Lotus', 'Tree', 'Rings']) await plays(panel, name).click();
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByTestId('place-not-linked')).toHaveText('Link pieces to play them together.');
+  await expect(panel.getByTestId('place-chooser')).toHaveCount(0);
+  await expect(panel.getByTestId('place-wall-strip')).toHaveCount(0);
+  await expect(panel.getByTestId('own-piece')).toHaveCount(3);
+  expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  await panel.getByLabel('Look for Rings').selectOption({ label: 'Aurora' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on Rings.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 1]);
+  expect(fixture.linkSaves).toEqual([[]]);
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('your-pieces-linked')).toHaveCount(0);
+
+  // And back again.
+  await page.getByTestId('your-pieces').getByRole('button', { name: 'All together' }).click();
+  await openLinking(panel);
+  for (const name of ['Rings', 'Lotus']) await plays(panel, name).click();
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel.getByRole('radio')).toHaveCount(3);
+});
+
+test('someone who sees only some of the linked pieces sees those, and is not offered a change', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { fixture, place } = await wallFixture(page, 'customer');
+  fixture.placeLinks.set(place.id, idsOf(fixture, ['Rings', 'Tree', 'Lotus']));
+  const lotus = idsOf(fixture, ['Lotus'])[0];
+  fixture.artworkGrants = fixture.artworkGrants.filter(grant => grant.artworkId !== lotus);
+  const panel = await openCustomerPanel(page);
+  await expect(panel.getByRole('radio')).toHaveCount(3);
+  await expect(choice(panel, '1, Left, Rings')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Linked pieces', exact: true })).toHaveCount(0);
+  await expect(panel).not.toContainText('Lotus');
+});
+
+test('the wall view shows the linked pieces, and an owner who moves one keeps the list and the place in one order', async ({ page }) => {
+  const { fixture, place } = await wallFixture(page, 'owner', { sharedClock: true });
+  fixture.placeLinks.set(place.id, idsOf(fixture, ['Rings', 'Lotus']));
+  const wall = await openWall(page, place.id, 2);
+  expect(await order(page)).toEqual(['Rings', 'Lotus']);
+  await wall.getByTestId('wall-piece').nth(0).press('ArrowRight');
+  await expect(page.getByTestId('wall-sentence')).toHaveText('The order is saved.');
+  expect(await order(page)).toEqual(['Lotus', 'Rings']);
+  expect(fixture.placeLinks.get(place.id)).toEqual(idsOf(fixture, ['Lotus', 'Rings']));
+  await wall.getByTestId('wall-piece').nth(0).press('ArrowRight');
+  await expect.poll(() => fixture.placeLinks.get(place.id)).toEqual(idsOf(fixture, ['Rings', 'Lotus']));
+  const hung = [...fixture.artworks.values()].sort((a, b) => a.position - b.position).map(artwork => artwork.name);
+  expect(hung.indexOf('Rings')).toBeLessThan(hung.indexOf('Lotus'));
+});
+
 test.describe('wall screenshots', () => {
   test.skip(!process.env.LW_SHOT, 'screenshots are made on request');
   test.use({ deviceScaleFactor: 2 });
@@ -341,5 +515,25 @@ test.describe('wall screenshots', () => {
     await expect(page.getByTestId('place-sentence')).toHaveText('Changed on Tree.');
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${dir}built-phone-one-piece.png` });
+  });
+
+  test('screenshot linking', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await wallFixture(page, 'customer', { sharedClock: true });
+    const panel = await openCustomerPanel(page);
+    await panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora' }).click();
+    await expect(page.getByTestId('place-sentence')).toContainText('Playing left to right.');
+    await openLinking(panel);
+    await plays(panel, 'Rings').click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${dir}built-link-step.png` });
+    await panel.getByRole('button', { name: 'Done' }).click();
+    await expect(panel.getByRole('radio')).toHaveCount(3);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${dir}built-link-done.png` });
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('your-pieces-linked')).toHaveText('2 pieces play together');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${dir}built-your-pieces-linked.png` });
   });
 });

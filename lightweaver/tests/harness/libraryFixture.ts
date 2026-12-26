@@ -142,6 +142,9 @@ export class LibraryFixture {
   // Places, artworks and who may see them, answered the way the library does.
   places = new Map<string, { id: string; name: string }>();
   scenes = new Map<string, StoredScene>();
+  // Which pieces of a place play together: the saved list by place id, and every save sent.
+  placeLinks = new Map<string, string[]>();
+  linkSaves: string[][] = [];
   artworks = new Map<string, StoredArtwork>();
   // Plates the registry offers on the Edit form, and the searches asked of it.
   registryPlates: Array<{ code: string; title: string; edition: string }> = [];
@@ -1208,6 +1211,23 @@ export class LibraryFixture {
       }
       if (segments[0] === 'cards' && segments.length === 1 && method === 'GET') {
         await json(route, { cards: structuredClone(this.accountCards) });
+        return;
+      }
+      if (segments[0] === 'places' && segments[2] === 'link') {
+        // The library's own rule: a customer must see every piece they name and every piece already listed.
+        const account = this.username ? this.accounts.get(this.username) : null;
+        const maker = !account || account.role === 'owner' || account.role === 'worker';
+        const seen = new Set(this.visibleArtworks(account).filter(artwork => artwork.placeId === segments[1]).map(artwork => artwork.id));
+        const stored = this.placeLinks.get(segments[1])?.filter(id => this.artworks.get(id)?.placeId === segments[1]);
+        const allowed = (ids: string[]) => maker || ids.every(id => seen.has(id));
+        const wanted: string[] = method === 'PUT' ? request.postDataJSON().linked : [];
+        if (!this.places.has(segments[1]) || (!maker && !seen.size) || (method === 'PUT' && !allowed([...wanted, ...(stored || [])]))) {
+          await json(route, { error: { code: 'not_found', message: 'The requested library record was not found.' } }, 404);
+          return;
+        }
+        if (method === 'PUT') { this.placeLinks.set(segments[1], wanted); this.linkSaves.push(wanted); }
+        const now = method === 'PUT' ? wanted : stored;
+        await json(route, { linked: now ? now.filter(id => seen.has(id)) : null, canChange: allowed(now || []) });
         return;
       }
       if (segments[0] === 'places' && segments[2] === 'scenes') {

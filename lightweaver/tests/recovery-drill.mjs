@@ -74,6 +74,7 @@ async function furnish(place) {
   await store.grantArtworkAccess({ targetAccount: keeper, artworkId: piece.id, placeId: null, actor, idempotencyKey: key() });
   await store.createArtworkLink({ id: piece.id, tokenHash: 'a'.repeat(64), actor, idempotencyKey: key() });
   await store.createPlaceScene({ placeId: home.id, scene: { name: 'Evening', payload: { version: 1, pieces: [], playing: null } }, actor, idempotencyKey: key() });
+  await store.savePlaceLink({ placeId: home.id, linked: [piece.id], actor, idempotencyKey: key() });
   const check = await store.addOwnCheck({ label: 'Oil the frame', identity: actor });
   const insert = (sql, ...values) => env.PROJECTS_DB.prepare(sql).bind(...values).run();
   const at = '2026-12-01T00:00:00.000Z';
@@ -85,7 +86,7 @@ async function furnish(place) {
 }
 
 const TABLES = ['accounts', 'account_sign_in_emails', 'projects', 'project_revisions', 'project_assignments', 'places', 'artworks',
-  'artwork_access', 'artwork_links', 'artwork_owner_sets', 'artwork_reports', 'place_scenes', 'piece_checks', 'artwork_checks', 'account_cards'];
+  'artwork_access', 'artwork_links', 'artwork_owner_sets', 'artwork_reports', 'place_scenes', 'place_links', 'piece_checks', 'artwork_checks', 'account_cards'];
 const NOT_COMPARED = new Set(['object_key', 'current_object_key', 'photo_key', 'password_hash', 'session_generation']);
 
 async function contents(db, tables = TABLES) {

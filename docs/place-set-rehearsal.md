@@ -58,6 +58,22 @@ Card software on piece 1: ________  piece 2: ________  Date: ________
 - [ ] **17.** Press 2, then reload the page and open "All together" again. **See:** 2 is still
   chosen.
 
+Linking, as the owner of the pieces does it. Sign in on a phone with a customer account that has
+both pieces.
+
+- [ ] **17a.** Open Your pieces. **See:** "2 pieces play together" under the name of the place.
+- [ ] **17b.** Press "All together", then "Linked pieces". **See:** a card for each piece, both
+  switched on, and "found" on both.
+- [ ] **17c.** Press Blink on each card. **See:** that piece dims for a moment, and only that one.
+- [ ] **17d.** Drag the second card above the first by its handle, then press Done. **See:** 1 is now the
+  other piece.
+- [ ] **17e.** Open the same place on the computer. **See:** the same order there.
+- [ ] **17f.** On the phone press "Linked pieces", switch one piece off and press Done. **See:** "Link
+  pieces to play them together." and each piece with its own look and brightness.
+- [ ] **17g.** Change the look of one. **See:** only that piece changes.
+- [ ] **17h.** Press "Linked pieces", switch it on again, put the order right and press Done. Press All, then
+  a look. **See:** both pieces change.
+
 ## B. Faults on purpose. You can run this today
 
 - [ ] **18.** With both pieces playing in step, pull the plug of piece 2. **See:** piece 1 keeps
@@ -131,7 +147,7 @@ Do this after every line in A and B is ticked.
 - [ ] **35.** Leave the studio computer on, on the same Wi-Fi as the pieces, set not to sleep. Point a
   camera at both pieces. Go somewhere else, on another network.
 - [ ] **36.** Connect to the studio computer by remote control. **See:** its screen and the camera.
-- [ ] **37.** Walk A again, lines 5 to 17, through the remote computer. Nobody touches the pieces.
+- [ ] **37.** Walk A again, lines 5 to 17h, through the remote computer. Nobody touches the pieces.
 - [ ] **38.** Walk B again, lines 18 to 27. One person in the studio may pull the plug and switch the
   router, and does nothing else. **See:** remote control also comes back after the router line.
 - [ ] **39.** Restart the studio computer from far away. **See:** you can connect again with nobody

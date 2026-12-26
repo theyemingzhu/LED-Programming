@@ -12,7 +12,7 @@
 
 /* All, 1, 2, 3: who the next press is for (PieceChooser). One box, one row. */
 .place-chooser {
-  display: flex; gap: 2px; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 2px; overflow-x: auto;
+  display: flex; gap: calc(var(--space-1) / 2); min-width: 0; max-width: 100%; box-sizing: border-box; padding: calc(var(--space-1) / 2); overflow-x: auto;
   border: 1px solid var(--control-edge); border-radius: var(--r-lg); background: var(--control-fill);
 }
 .place-chooser button {

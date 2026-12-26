@@ -74,6 +74,10 @@ export const BACKUP_TABLES = {
     owner: true, key: ['id'], parents: { place_id: 'places' },
     columns: ['id', 'place_id', 'name', 'payload', 'created_by', 'created_at', 'updated_at'],
   },
+  place_links: {
+    owner: true, key: ['place_id'], parents: { place_id: 'places' },
+    columns: ['place_id', 'payload', 'updated_by', 'updated_at'],
+  },
   piece_checks: { owner: true, key: ['id'], columns: ['id', 'label', 'created_by', 'created_at'] },
   artwork_checks: {
     owner: true, key: ['artwork_id', 'check_id'], parents: { artwork_id: 'artworks' },

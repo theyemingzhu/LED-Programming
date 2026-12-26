@@ -4,6 +4,8 @@ import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { DarkReports, useDarkReports } from './DarkReports.jsx';
 import { HandoffCard } from './HandoffCard.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
+import { usePlaceLinks } from './usePlaceLinks.js';
+import { placeMembers } from '../../lib/placeSet.js';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
 import { canManageStudio } from '../../lib/studioAccess.js';
@@ -26,6 +28,8 @@ import { wallPlaceFromHash, withWall, withoutWall } from '../../lib/homeRoute.js
 import { createStudioRouteStore } from '../../lib/studioRoute.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
+// One place is open at a time, so its list of linked pieces is read when it opens.
+const NO_PLACES = [];
 // A place as one wall, full screen. Web app only.
 const WallView = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('./WallView.jsx'));
 
@@ -310,6 +314,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   const canAdd = signedIn && (role === 'owner' || role === 'worker');
   const isCustomer = role === 'customer';
   const wallId = canAdd && WallView ? wallPlaceFromHash(wallHash) : '';
+  const links = usePlaceLinks(library, NO_PLACES, signedIn ? wallId || together || '' : '');
   // Build, test and hand over: the maker's own view of each piece.
   const { checks, record } = usePieceChecks(library, canAdd);
   const dark = useDarkReports(library, canAdd);
@@ -659,7 +664,9 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
       {(together || wallId) && (() => {
         const place = places.find(item => item.id === (wallId || together));
         const inPlace = grouped.find(group => group.place.id === place?.id)?.artworks.filter(artwork => artwork.cardId) || [];
-        if (!place) return null;
+        const link = links.linkOf(place?.id);
+        if (!place || (signedIn && !link)) return null;
+        const { linked } = placeMembers(inPlace, link);
         const session = {
           place, artworks: inPlace, cards,
           connected: connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null,
@@ -667,15 +674,17 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           readProject: signedIn ? library.readArtworkProject : null,
         };
         // One of the two at a time, so a place is never talked to twice.
-        if (wallId) {
+        if (wallId && linked.length) {
           return (
             <Suspense fallback={null}>
-              <WallView {...session} onClose={closeWall}
+              <WallView {...session} artworks={linked} onClose={closeWall}
+                onOrder={link?.linked ? ids => links.save(place.id, ids) : null}
                 lightsOf={artwork => readProjectSummary(projects.find(project => project.id === artwork.projectId)?.summary)?.leds ?? null}
                 onMove={isOwner ? (id, position) => library.updateArtwork(id, { position }) : null} />
             </Suspense>
           );
         }
+        // Also what the wall's address opens when every piece of the place is on its own.
         return (
           <PlacePanel {...session}
             scenes={signedIn ? {
@@ -683,7 +692,8 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
             } : null}
             canEditScenes={signedIn && (role === 'owner' || role === 'worker')}
             onOpenWall={canAdd && WallView ? () => openWall(place.id) : null}
-            onClose={() => setTogether(null)} />
+            link={link} onSaveLink={signedIn ? ids => links.save(place.id, ids) : null}
+            onClose={() => { setTogether(null); if (wallId) routeStore.replace(withoutWall(routeStore.read())); }} />
         );
       })()}
     </section>

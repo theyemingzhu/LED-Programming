@@ -8,14 +8,43 @@ real cards: the list to walk is `docs/place-set-rehearsal.md`.
 
 ## What a set is
 
-- A set is a place (`docs/remote-artworks.md`) with two or more pieces that have a card.
-  There is no new record: the wall is a view of the place.
-- The order from left to right is the artworks' own `position`. Two pieces read Left and
-  Right. Three read Left, Middle, Right. Four or more have only their numbers.
+- A set is two or more pieces of a place (`docs/remote-artworks.md`) that have a card and
+  are linked. The wall is a view of the place, not a second drawing.
+- Which pieces are linked, and their order from left to right, is the place's own list
+  (next section). A place without a list has every piece linked, in the order of the
+  artworks' `position`. Two pieces read Left and Right. Three read Left, Middle, Right. Four or more have only their numbers.
 - Pieces are drawn at their true sizes beside each other, from the size each project gives.
-- Only an owner can change the order. A worker sees it. Dragging a piece, or the arrow
-  keys on it, saves each changed `position` through the normal artwork update. If one
-  save is refused, the ones already saved are put back and the old order stays.
+- In the wall view only an owner can change the order. A worker sees it. Dragging a piece,
+  or the arrow keys on it, saves each changed `position` through the normal artwork update,
+  and the place's list too when there is one, so the two never disagree. If one save is
+  refused, the ones already saved are put back and the old order stays.
+
+## Which pieces are linked
+
+- One list per place, in the library, so a phone and a laptop agree (table `place_links`,
+  `GET` and `PUT /places/:id/link`, in `docs/remote-artworks.md`). It names pieces from
+  left to right.
+- **Who may read it:** anyone who can see the place or one of its pieces. They receive only
+  the pieces they can see.
+- **Who may save it:** an owner, a worker, or a customer who can see every piece in the new
+  list and every piece in the saved one, by grant or by plate. So nobody reorders or unlinks
+  a listed piece they cannot see. Anything else answers 404. A piece that has left the place
+  does not count.
+- While a place has no list yet, there is nothing saved to protect: a customer who sees only
+  some of its pieces may make the first list, with those pieces. The rest are then on their
+  own until an owner, a worker or someone who sees them all links them again.
+- A piece that is not in the list is **on its own**. It is left out of All, the picture, the
+  row of buttons, the moods and the wall view. It has its own look, brightness, play and off at the end
+  of All together.
+- One piece alone is not linked to anything. With fewer than two linked pieces, every piece
+  is on its own and the screen says "Link pieces to play them together."
+- A piece added to a place that already has a list starts on its own.
+- **Linked pieces**, a button in All together, opens the step where this is set: a card for
+  each piece with Blink and "Plays with the others". The linked cards are dragged into order
+  (by the handle on a touch screen, or with the arrow keys). Nothing is saved until Done, and
+  then once. A customer's order never changes `position`.
+- The button is not there for someone who may not save, or when the list could not be read.
+- Your pieces says "3 pieces play together" under the name of the place.
 
 ## Who a press is for
 
@@ -74,6 +103,9 @@ asked for less motion, and stops when the view closes.
 
 - `lib/placeSet.js`: order, wall layout, the choice, clock plan, sentences. Plain functions.
 - `lib/wallPicture.js`: a piece's lights and the colors on them.
+- `functions/api/library/_shared/artworks.js`: `placeLinkRefusal`, the rule for saving the list.
+- `components/projects/usePlaceLinks.js` and `LinkPieces.jsx`: the list, and the step that sets it.
+  `OwnPiece.jsx`: the controls of a piece on its own.
 - `components/projects/usePlaceSession.js`: finding and sending, one copy for both screens.
 - `components/projects/WallView.jsx`, `WallBoard.jsx`, `WallStrip.jsx`, `WallLooks.jsx`,
   `WallControls.jsx` (the row of buttons and the play button).

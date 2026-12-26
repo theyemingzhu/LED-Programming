@@ -39,6 +39,9 @@ export function usePlaceSession({
   // How the pieces play together, 'one' | 'same' (lib/placeSet.js), and who a
   // press is for: 'all' or one piece's artwork id.
   wallPlay = 'one', target = ALL_PIECES,
+  // The ids of the pieces that play together. Null means all of them. The others
+  // are found and can be told something one by one, and are not part of "all".
+  linked = null,
 }) {
   const [readPieces, setPieces] = useState(null);
   const [finding, setFinding] = useState(true);
@@ -62,6 +65,10 @@ export function usePlaceSession({
   scenesRef.current = scenes;
   // Always in the order of the place, also when a person has just changed it.
   const pieces = useMemo(() => readPieces && artworks.map(artwork => readPieces.find(piece => piece.artworkId === artwork.id)).filter(Boolean), [readPieces, artworks]);
+  const linkedRef = useRef(linked);
+  linkedRef.current = linked;
+  // The pieces that play together, out of any list of pieces.
+  const together = list => (list || []).filter(piece => !linkedRef.current || linkedRef.current.includes(piece.artworkId));
   const piecesRef = useRef(null);
   piecesRef.current = pieces;
   const options = useMemo(() => ({ cards, connected, ...(fetchImpl ? { fetchImpl } : {}) }), [cards, connected, fetchImpl]);
@@ -72,7 +79,7 @@ export function usePlaceSession({
   const targetRef = useRef(target);
   targetRef.current = target;
   // What the slider shows: the chosen piece's brightness, or the middle of all.
-  const levelOf = list => averageBrightness(list.filter(piece => targetRef.current === ALL_PIECES || piece.artworkId === targetRef.current));
+  const levelOf = list => averageBrightness(targetRef.current === ALL_PIECES ? together(list) : list.filter(piece => piece.artworkId === targetRef.current));
   const onRememberRef = useRef(onRemember);
   onRememberRef.current = onRemember;
 
@@ -164,8 +171,11 @@ export function usePlaceSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const choices = useMemo(() => (pieces ? lookChoices(pieces) : []), [pieces]);
-  const reachable = pieces ? pieces.filter(piece => piece.reachable) : [];
+  const linkedKey = linked ? linked.join('|') : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const choices = useMemo(() => (pieces ? lookChoices(together(pieces)) : []), [pieces, linkedKey]);
+  // The pieces that play together and answered.
+  const reachable = together(pieces).filter(piece => piece.reachable);
   // Off while anything is lit; On only when every piece reached is dark.
   const allOff = reachable.length > 0 && reachable.every(piece => piece.blackout === true);
 
@@ -190,7 +200,7 @@ export function usePlaceSession({
   }));
 
   // The piece a ripple starts from: the one chosen, else the middle one.
-  const startId = reachable.some(piece => piece.artworkId === rippleFrom) ? rippleFrom : (middlePiece(pieces || [])?.artworkId || '');
+  const startId = reachable.some(piece => piece.artworkId === rippleFrom) ? rippleFrom : (middlePiece(together(pieces))?.artworkId || '');
   const startRef = useRef(startId);
   startRef.current = startId;
   const rippling = target === ALL_PIECES && arrive === 'ripple' && reachable.length >= 2;
@@ -215,7 +225,7 @@ export function usePlaceSession({
   // to, unless a ripple is on.
   const CLOCK_BASE_MS = 600000;
   const inStep = async ({ wall = false } = {}) => {
-    const now = piecesRef.current || [];
+    const now = together(piecesRef.current);
     const ripple = ripplingRef.current;
     if (wall && !ripple) return wallInStep(now);
     if (now.filter(piece => piece.reachable && piece.sharedClock).length < 2) return '';
@@ -233,8 +243,8 @@ export function usePlaceSession({
     setSentence('');
     // Brightness is dragged, and Off should not travel, so both go out at once.
     const { results, spreadMs } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
-      ? await sendRipple(piecesRef.current, () => action, { startArtworkId: startRef.current, signal: stopRef.current?.signal, ...optionsRef.current })
-      : await sendToAll(piecesRef.current, action, optionsRef.current);
+      ? await sendRipple(together(piecesRef.current), () => action, { startArtworkId: startRef.current, signal: stopRef.current?.signal, ...optionsRef.current })
+      : await sendToAll(together(piecesRef.current), action, optionsRef.current);
     if (!live.current) return;
     apply(results, action);
     const step = action.kind === 'look' ? await inStep({ wall }) : '';
@@ -261,8 +271,8 @@ export function usePlaceSession({
     setSending(true);
     setSentence('');
     const results = ripplingRef.current
-      ? (await recallRipple(scene.payload, piecesRef.current, { startArtworkId: startRef.current, signal: stopRef.current?.signal, ...optionsRef.current })).results
-      : await recallScene(scene.payload, piecesRef.current, optionsRef.current);
+      ? (await recallRipple(scene.payload, together(piecesRef.current), { startArtworkId: startRef.current, signal: stopRef.current?.signal, ...optionsRef.current })).results
+      : await recallScene(scene.payload, together(piecesRef.current), optionsRef.current);
     if (!live.current) return;
     const next = piecesRef.current.map(piece => {
       const result = results.find(item => item.artworkId === piece.artworkId);
@@ -271,7 +281,7 @@ export function usePlaceSession({
     show(next);
     setSlider(levelOf(next));
     // A mood says nothing about the time when the cards cannot take one.
-    const timed = (piecesRef.current || []).filter(piece => piece.reachable && piece.sharedClock).length >= 2;
+    const timed = together(piecesRef.current).filter(piece => piece.reachable && piece.sharedClock).length >= 2;
     const step = await inStep({ wall: timed });
     if (!live.current) return;
     setSentence([sceneSentence(results, scene.name), step].filter(Boolean).join(' '));
@@ -289,7 +299,7 @@ export function usePlaceSession({
     if (sending || searching || !piecesRef.current) return;
     setSending(true);
     setSentence('');
-    const { results } = await sendGlow(piecesRef.current, { startArtworkId: startRef.current, signal: stopRef.current?.signal, refresh: readAgain, ...optionsRef.current });
+    const { results } = await sendGlow(together(piecesRef.current), { startArtworkId: startRef.current, signal: stopRef.current?.signal, refresh: readAgain, ...optionsRef.current });
     if (!live.current) return;
     setSentence(glowSentence(results));
     setSending(false);
@@ -298,7 +308,7 @@ export function usePlaceSession({
   // Another way for the wall to play, for the look it plays now.
   const playAs = async play => {
     wallPlayRef.current = play;
-    if (sending || searching || !(piecesRef.current || []).some(piece => piece.reachable)) return;
+    if (sending || searching || !together(piecesRef.current).some(piece => piece.reachable)) return;
     setSending(true);
     setSentence('');
     const step = await inStep({ wall: true });
@@ -324,7 +334,7 @@ export function usePlaceSession({
     if (!api || sceneBusy) return false;
     setSceneBusy(true);
     setSentence('');
-    const payload = sceneFromPieces(piecesRef.current || []);
+    const payload = sceneFromPieces(together(piecesRef.current));
     const result = existing
       ? await api.update(place.id, existing.id, { payload })
       : await api.create(place.id, { name, payload });
@@ -353,15 +363,16 @@ export function usePlaceSession({
 
   // Choosing sends nothing. The slider then shows the chosen piece, and what was
   // said about the last press is gone.
-  const choseRef = useRef(target);
+  const choice = `${target}:${linkedKey}`;
+  const choseRef = useRef(choice);
   useEffect(() => {
-    if (choseRef.current === target) return;
-    choseRef.current = target;
+    if (choseRef.current === choice) return;
+    choseRef.current = choice;
     const now = piecesRef.current || [];
     setSlider(levelOf(now));
     if (now.some(piece => piece.reachable)) setSentence('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target]);
+  }, [choice]);
 
   // The slider applies on release: the browser's own change event, not input.
   // A callback ref, because the slider comes and goes with the chosen piece.
@@ -377,11 +388,15 @@ export function usePlaceSession({
     stopSlider.current = () => element.removeEventListener('change', onChange);
   }, []);
 
-  const nobody = pieces && !reachable.length;
+  const nobody = pieces && !pieces.some(piece => piece.reachable);
   const missing = pieces?.filter(piece => !piece.reachable) || [];
   const canSearch = missing.length > 0 && !finding && !sending && !searching && !blocked;
 
+  // Nothing more to say about the last press. That no piece was found stays said.
+  const hush = () => { if (pieces?.some(piece => piece.reachable)) setSentence(''); };
+
   return {
+    hush,
     pieces, reachable, nobody, missing, choices, allOff, blocked,
     finding, sending, searching, sentence, spread,
     find, searchWifi, canSearch,

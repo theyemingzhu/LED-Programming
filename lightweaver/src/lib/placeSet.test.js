@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getNormBounds, normalizedPatternPoint } from './frameEngine.js';
 import { parseShapeMap } from './cardShapeMap.js';
 import {
-  dropIndex, foundSentence, orderPieces, pieceSpot, placeTarget, positionChanges, readPlaceSet, sharedLook, spotLabel,
+  dropIndex, foundSentence, orderPieces, pieceSpot, placeMembers, placeTarget, positionChanges, readPlaceSet, sharedLook, spotLabel, togetherLine,
   wallClockPlan, wallLayout, wallSentence, wallShapeMaps, writePlaceSet,
 } from './placeSet.js';
 import { RIPPLE_STEP_MS } from './placeRipple.js';
@@ -195,4 +195,23 @@ test('what the wall plays, and how many pieces were found', () => {
   assert.equal(sharedLook([piece('a', { currentLookId: 'gone' })]), null);
   assert.equal(sharedLook([]), null);
   assert.equal(foundSentence([piece('a'), piece('b', { reachable: false })]), '1 of 2 found');
+});
+
+test('the linked pieces come from the list of the place, else from where the pieces hang', () => {
+  const art = (id, position) => ({ id, name: id, position });
+  const place = [art('c', 2), art('a', 0), art('b', 1)];
+  const ids = link => { const { linked, own } = placeMembers(place, link); return [linked, own].map(list => list.map(item => item.id).join('')); };
+  assert.deepEqual(ids(null), ['abc', '']);
+  assert.deepEqual(ids({ linked: null }), ['abc', '']);
+  assert.deepEqual(ids({ linked: ['c', 'a'] }), ['ca', 'b']);
+  // Unknown and doubled ids are skipped; a piece with nobody beside it is on its own.
+  assert.deepEqual(ids({ linked: ['gone', 'b', 'b', 'a'] }), ['ba', 'c']);
+  assert.deepEqual(ids({ linked: ['b', 'gone'] }), ['', 'abc']);
+  assert.deepEqual(ids({ linked: [] }), ['', 'abc']);
+  // A place with one piece has nothing to link.
+  assert.deepEqual(placeMembers([art('a', 0)], { linked: [] }), { linked: [art('a', 0)], own: [] });
+  assert.equal(togetherLine(place), '3 pieces play together');
+  assert.equal(togetherLine(place, { linked: ['a', 'c'] }), '2 pieces play together');
+  assert.equal(togetherLine(place, { linked: ['a'] }), '');
+  assert.equal(togetherLine([art('a', 0)]), '');
 });

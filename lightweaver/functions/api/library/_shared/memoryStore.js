@@ -20,6 +20,8 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  placeLinkRefusal,
+  publicPlaceLink,
   publicSceneFromRow,
   SCENES_PER_PLACE,
   sceneForViewer,
@@ -133,6 +135,7 @@ export function createMemoryLibraryStore(seed = {}) {
   const artworkChecks = new Map();
   const ownerSets = new Map();
   const placeScenes = new Map();
+  const placeLinks = new Map();
   const shareRedeems = new Map();
   const usedIdempotencyKeys = new Set(seed.idempotencyKeys || []);
   let mutationTail = Promise.resolve();
@@ -1063,6 +1066,7 @@ export function createMemoryLibraryStore(seed = {}) {
     for (const [sceneId, scene] of [...placeScenes]) {
       if (scene.placeId === id) placeScenes.delete(sceneId);
     }
+    placeLinks.delete(id);
     places.delete(id);
     acceptKey(idempotencyKey);
     return { deleted: true };
@@ -1446,6 +1450,36 @@ export function createMemoryLibraryStore(seed = {}) {
     }
   }
 
+  // ---- Which pieces of a place play together ------------------------------
+
+  function placeLinkFacts(placeId, identity) {
+    const here = [...artworks.values()].filter(item => item.placeId === placeId);
+    return {
+      payload: placeLinks.get(placeId)?.payload ?? null,
+      inPlace: new Set(here.map(item => item.id)),
+      visible: new Set(here.filter(item => canSeeArtwork(item, identity)).map(item => item.id)),
+      isMaker: role(identity) === 'owner' || role(identity) === 'worker',
+    };
+  }
+
+  async function readPlaceLink({ placeId, identity }) {
+    visiblePlace(placeId, identity);
+    return publicPlaceLink(placeLinkFacts(placeId, identity));
+  }
+
+  async function savePlaceLink({ placeId, linked, actor, idempotencyKey }) {
+    visiblePlace(placeId, actor);
+    requireUnusedKey(idempotencyKey);
+    const facts = placeLinkFacts(placeId, actor);
+    const refused = placeLinkRefusal({ linked, ...facts });
+    if (refused === 'not_found') throw notFound();
+    if (refused) throw storeError(refused, 'Every linked piece must be an artwork of this place.', 400);
+    const payload = JSON.stringify({ linked });
+    placeLinks.set(placeId, { payload, updatedAt: timestamp() });
+    acceptKey(idempotencyKey);
+    return publicPlaceLink({ ...facts, payload });
+  }
+
   async function listPlaceScenes({ placeId, identity }) {
     visiblePlace(placeId, identity);
     const scenes = scenesOf(placeId).map(scene => publicSceneFromRow(sceneRow(scene)));
@@ -1545,6 +1579,8 @@ export function createMemoryLibraryStore(seed = {}) {
     listArtworkGrants,
     grantArtworkAccess: args => serializeMutation(() => grantArtworkAccess(args)),
     revokeArtworkAccess: args => serializeMutation(() => revokeArtworkAccess(args)),
+    readPlaceLink,
+    savePlaceLink: args => serializeMutation(() => savePlaceLink(args)),
     listPlaceScenes,
     createPlaceScene: args => serializeMutation(() => createPlaceScene(args)),
     updatePlaceScene: args => serializeMutation(() => updatePlaceScene(args)),

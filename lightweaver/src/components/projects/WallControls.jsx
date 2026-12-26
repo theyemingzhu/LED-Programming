@@ -8,7 +8,7 @@ import { ALL_PIECES, pieceSpot } from '../../lib/placeSet.js';
 export function PieceChooser({ artworks, target, onChange }) {
   const ref = useRef(null);
   const options = [
-    { id: ALL_PIECES, text: 'All', name: 'All', title: 'Every piece together' },
+    { id: ALL_PIECES, text: 'All', name: 'All', title: 'These pieces together' },
     ...artworks.map((artwork, index) => {
       const { number, label } = pieceSpot(index, artworks.length);
       return { id: artwork.id, text: number, label, name: [number, label, artwork.name].filter(Boolean).join(', '), title: artwork.name };
