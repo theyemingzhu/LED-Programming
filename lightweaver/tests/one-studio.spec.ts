@@ -11,6 +11,7 @@
 // so that rule is parked on round2/f39b-tab-lock (branched from the full
 // build), not shipped here.
 import { expect, test } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
@@ -153,7 +154,7 @@ test.describe('F39 — one Studio at a time', () => {
     await openConnectedStudio(page, card, marker);
 
     const releaseReply = card.holdNextReply('/api/control');
-    await page.getByTestId('card-link-status').click();
+    await openCardFromBar(page);
     await expect(page.getByTestId('card-link-status')).toContainText('Sending…');
 
     await markWindow(page);

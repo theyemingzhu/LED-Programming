@@ -125,9 +125,15 @@ export function useFoundCard() {
     return started?.ok ? { ok: true } : { ok: false, message: started?.reason === 'cancelled' ? '' : 'Studio could not start a new piece. Nothing was changed on the card.' };
   }, [cardActions, prepare]);
 
+  // A layout with no card yet. The open one is saved first; no card is asked anything.
+  const newLayout = useCallback(async () => {
+    if (!await saveOpenWork()) return { ok: false, message: 'Studio could not save the open layout first, so nothing changed.' };
+    return await cardActions?.startNewPiece?.() || { ok: false };
+  }, [cardActions, saveOpenWork]);
+
   return {
     memory, pieces, starter, project, remoteId: cloud?.activeRemoteProject?.id || '',
     saveOpenWork, openItem: item => cardActions?.openPieceItem?.(item),
-    openPiece, putPiece, newPiece,
+    openPiece, putPiece, newPiece, newLayout,
   };
 }

@@ -5,6 +5,7 @@
 //  - Recover lights restarts the card on purpose and waits for it to return,
 //    instead of "did not reconnect in time" after 15 s.
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import type { Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID, MATRIX_HOST } from './harness/cardStates';
@@ -44,7 +45,7 @@ async function bootOverBridge(page: Page, hash: string) {
     localStorage.setItem('lw_chip_card_host', host);
   }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID, host: MATRIX_HOST });
   await page.goto(`${STUDIO_ORIGIN}/`, { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const center = page.getByRole('dialog', { name: 'Connect Lightweaver', exact: true });
   await expect(center).toBeVisible();
   await center.locator('summary').click();

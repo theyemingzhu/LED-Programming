@@ -87,6 +87,15 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
     void look();
     return result;
   };
+  // No answer is not the end: the connection window has the other ways in, like
+  // the card's own page, which Safari and phones need.
+  const connectOrShow = async () => {
+    const result = await connect();
+    if (result.ok || !onSurface) return result;
+    onClose(true);
+    onSurface('connection-center');
+    return null;
+  };
   const withCard = (label, then) => task(label, async () => {
     if (!tab.isLive || !connected) {
       const result = await connect();
@@ -196,9 +205,9 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
         <div className="cs-actions ct-actions">
           {tab.dot === 'off' && (
             <button type="button" className="btn primary" data-testid="card-menu-connect" disabled={Boolean(busy)}
-              onClick={() => (tab.isLive && onSurface ? (onClose(false), onSurface()) : task('connect', connect))}>{busy === 'connect' ? 'Connecting…' : 'Connect'}</button>
+              onClick={() => (tab.isLive && onSurface ? (onClose(true), onSurface()) : task('connect', connectOrShow))}>{busy === 'connect' ? 'Connecting…' : 'Connect'}</button>
           )}
-          {tab.isLive && tab.dot === 'busy' && onSurface && <button type="button" className="btn" data-testid="card-menu-connect" onClick={() => { onClose(false); onSurface(); }}>Show the connection</button>}
+          {tab.isLive && tab.dot !== 'off' && (tab.dot === 'busy' || surface === 'connection-center') && onSurface && <button type="button" className="btn" data-testid="card-menu-connect" onClick={() => { onClose(true); onSurface(); }}>Show the connection</button>}
           {primary && <button type="button" className="btn primary" data-testid="card-summary-project-primary" disabled={Boolean(busy)} onClick={() => runLink(primary)}>{primaryWords}</button>}
           {!tab.isLive && !isEdited && tab.dot === 'on' && !tab.empty && canChange && (
             <button type="button" className="btn primary" data-testid="card-menu-edit" disabled={Boolean(busy)} onClick={edit}>{busy === 'edit' ? 'Opening…' : tab.piece ? `Edit ${tab.piece}` : 'Edit what is on it'}</button>
@@ -208,7 +217,7 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
           )}
           {summary?.showUpdate && <button type="button" className={`btn${primary ? '' : ' primary'}`} data-testid="card-summary-update" onClick={() => { onClose(false); live.onStartUpdate?.(); }}>Update card</button>}
           {canPut && tab.dot !== 'off' && <button type="button" className="btn" data-testid="card-menu-put" disabled={Boolean(busy)} onClick={() => setStep({ kind: 'confirm', item: openItem })}>Put {openName} on this card</button>}
-          {tab.isLive && connected && surface === 'card-control' && <button type="button" className="btn" data-testid="card-menu-controls" onClick={() => { onClose(false); onSurface(); }}>Looks and brightness</button>}
+          {tab.isLive && connected && surface === 'card-control' && <button type="button" className="btn" data-testid="card-menu-controls" onClick={() => { onClose(true); onSurface(); }}>Looks and brightness</button>}
           {canChange && tab.dot !== 'off' && <button type="button" className="cs-link" data-testid="card-menu-choose" disabled={Boolean(busy)} onClick={() => setStep({ kind: 'pick' })}>Choose another…</button>}
           {secondary && <button type="button" className="cs-link" data-testid="card-summary-project-secondary" disabled={Boolean(busy)} onClick={() => runLink(secondary)}>{secondary.label}</button>}
           {summary?.showLater && <button type="button" className="cs-link" data-testid="card-summary-later" onClick={() => { onClose(false); live.onLater?.(); }}>Later</button>}

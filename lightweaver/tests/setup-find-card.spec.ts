@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { writeFile } from 'node:fs/promises';
 import { allowLocalNetwork, installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { CARD_HOSTS } from './harness/cardSimulator';
@@ -69,7 +70,7 @@ test('ordinary pairing of a configured playing card leads with connection and ha
     await page.route(`http://${host}/api/status`, route => available ? route.fallback() : route.abort('connectionrefused'));
   }
   await startStudio(page, baseURL!, false);
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const dialog = connectPanel(page);
   available = true;
   await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
@@ -872,7 +873,7 @@ test('closing connection options cancels the attempt while its card page is stil
   const direct = await refuseDirect(page);
   const bridge = await installPracticeCardPopup(page, card, { hosts: CARD_HOSTS, shouldServe: () => false });
   await startStudio(page, baseURL!, true, '', undefined, setup, false);
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const dialog = connectPanel(page);
   await dialog.locator('summary').click();
   await page.clock.install();
@@ -965,7 +966,7 @@ for (const missingAck of [false, true]) test(`Studio disconnect releases the HTT
   const footer = page.getByTestId('card-link-status');
   const connect = page.getByRole('dialog', { name: 'Connect Lightweaver', exact: true });
   const find = connect.getByRole('button', { name: 'Find card already on Wi-Fi', exact: true });
-  await footer.click();
+  await openCardFromBar(page);
   await find.click();
   await connect.getByTestId('connection-open-card-page').click({ timeout: 15_000 });
   await connect.getByRole('button', { name: 'Connect this card', exact: true }).click({ timeout: 30_000 });
@@ -988,7 +989,7 @@ for (const missingAck of [false, true]) test(`Studio disconnect releases the HTT
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(footer).toBeVisible();
   await expect(footer.locator('.card-status-state')).toHaveText('Not connected');
-  await footer.click();
+  await openCardFromBar(page);
   await expect(connect.getByRole('heading', { name: 'Card disconnected', exact: true })).toBeVisible();
   await connect.getByRole('button', { name: 'Reconnect this card', exact: true }).click({ timeout: 5_000 });
   await connect.getByTestId('connection-open-card-page').click({ timeout: 15_000 });

@@ -237,7 +237,7 @@ test('incident replay: Test Strip open, card holds the strip-finding setup', asy
   expect(await libraryNames(page)).toContain('Test Strip');
 });
 
-test('incident replay: the footer chip marks the strip-finding setup as differing from Test Strip', async ({ page }) => {
+test('incident replay: the card tab names the strip-finding setup, not Test Strip', async ({ page }) => {
   const card = strip41Card();
   await card.install(page);
   await seedTestStrip(page);
@@ -245,7 +245,8 @@ test('incident replay: the footer chip marks the strip-finding setup as differin
   await expect(page.getByTestId('card-project-link')).toBeVisible({ timeout: 40000 });
   const chip = page.getByTestId('card-project-chip');
   await expect(chip).toBeVisible();
-  await expect(chip).toContainText('differs');
+  await expect(chip).not.toContainText('Test Strip');
+  await expect(page.locator('.ct-tab[data-edited]')).toHaveCount(0);
 });
 
 test('signed out, card holds Gallery Lotus with the layout backup: open the offline copy', async ({ page }) => {
@@ -261,7 +262,8 @@ test('signed out, card holds Gallery Lotus with the layout backup: open the offl
 
   const chip = page.getByTestId('card-project-chip');
   await expect(chip).toContainText('Gallery Lotus');
-  await expect(chip).toContainText('differs');
+  // Another layout is open, so this card is not the one being edited.
+  await expect(page.locator('.ct-tab[data-edited]')).toHaveCount(0);
 
   await primary.click();
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name), { timeout: 30000 }).toBe('Gallery Lotus');

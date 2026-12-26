@@ -33,7 +33,7 @@ import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
 import { cardEditIntentForPattern } from '../lib/cardCustomerControlContract.js';
-import { CardTabs } from '../components/card/CardTabs.jsx';
+import { CardTabs, UPDATE_MARK } from '../components/card/CardTabs.jsx';
 import { CardTabsProvider, useCardTabs } from './CardTabsContext.jsx';
 import { useSetupJourney } from '../hooks/useSetupJourney.js';
 import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.js';
@@ -859,8 +859,6 @@ function freshnessPresentation(runningRelease, freshness, { local = false } = {}
 // dev server too, but it stands in for production, so it keeps the real states.
 const STUDIO_RUNS_LOCAL = Boolean(import.meta.env?.DEV) && !import.meta.env?.VITE_LW_TEST_SERVER;
 
-// "Card firmware" shortens to "Card" on a phone (CSS hides the word), so the
-// build number itself is never what the ellipsis eats.
 function CopyVersionsButton({ getReport }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -905,9 +903,11 @@ function FirmwareStatusControl({ status, installedBuildId, releaseBuildId, relea
     installedBuildId ? `Installed revision ${installedBuildId}.` : 'No installed card revision is connected.',
     releaseBuildId ? `Signed release revision ${releaseBuildId}.` : `Signed release unavailable: ${releaseError || 'unknown'}.`,
   ].join(' ');
+  // An update that was started and not yet proven asks to be looked at, not started again.
+  const words = status.state === 'pending' ? 'Check update' : 'Update ready';
   const common = { 'data-testid': 'footer-firmware-status', 'data-state': status.state };
   return status.actionable
-    ? <button type="button" {...common} className="sb-card-firmware" title={details} aria-label={`Update ready. ${details}`} onClick={onOpenFirmwareUpdate}>Update ready</button>
+    ? <button type="button" {...common} className="sb-card-firmware" title={words} aria-label={`${words}. ${details}`} onClick={onOpenFirmwareUpdate}>{UPDATE_MARK}<span className="sr-only">{words}</span></button>
     : <span {...common} className="sb-card-firmware sr-only" role="status">{status.label}</span>;
 }
 
@@ -3986,7 +3986,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       <ShortcutSheet />
 
       <StatusBar
-        onFindCard={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate ? openConnectionCenter : undefined}
+        onFindCard={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate ? manageCardsFromCardControl : undefined}
         cardTabActions={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate ? {
           manage: manageCardsFromCardControl,
           update: () => openSetupTask('update-firmware'),

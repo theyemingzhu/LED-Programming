@@ -55,4 +55,6 @@ test('one row: what does not fit goes behind "more", never the edited card', () 
   assert.deepEqual(shown.map(tab => tab.id), ['c0', 'c1', 'c7']);
   assert.equal(hidden.length, 6);
   assert.deepEqual(fitCardTabs(tabs, { width: 100, tabWidth: 150, keep: ['c7'] }).shown.map(tab => tab.id), ['c7']);
+  // Short names take little room, so more of them stay in sight.
+  assert.equal(fitCardTabs(tabs, { width: 520, tabWidth: tab => (tab.id === 'c0' ? 140 : 70) }).shown.length, 5);
 });

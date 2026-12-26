@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
 
@@ -152,7 +153,7 @@ async function connectOverBridge(page, stateId: string, baseURL: string) {
   // This fixture exercises the bridge fallback while the direct route is unavailable.
   await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=setup`, { waitUntil: 'domcontentloaded' });
 
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const center = page.getByRole('dialog', { name: 'Connect Lightweaver', exact: true });
   await expect(center).toBeVisible();
   await center.locator('summary').click();

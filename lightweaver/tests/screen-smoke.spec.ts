@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { blockMainFrameServiceWorkers } from './harness/mainFrameServiceWorkerBlock';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -185,8 +186,7 @@ test('footer shows the current Studio build on desktop and phone', async ({ page
   await expect.poll(() => markerRequests).toBe(1);
 
   const beacon = page.getByTestId('studio-freshness');
-  // ✓ only once the live marker proved this is the newest build.
-  await expect(beacon).toHaveText(`Studio ${STUDIO_BUILD_NUMBER} ✓`);
+  await expect(beacon).toHaveText(`Studio ${STUDIO_BUILD_NUMBER}`);
   await expect(beacon).toHaveAttribute('title', new RegExp(`revision ${STUDIO_SOURCE_REVISION.slice(0, 12)}`));
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -224,7 +224,7 @@ test('new production waits for installer and destructive card operations, flushe
     };
   });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('studio-freshness')).toHaveText(`Studio ${STUDIO_BUILD_NUMBER} ✓`);
+  await expect(page.getByTestId('studio-freshness')).toHaveText(`Studio ${STUDIO_BUILD_NUMBER}`);
   await expect.poll(() => markerRequests).toBe(1);
   await page.evaluate(() => {
     localStorage.removeItem('lw_autosave_v3');
@@ -403,7 +403,7 @@ test('opening while the card is recovering renders the busy recovery action dire
     { type: 'operation-recovering' },
   ]);
   await expect(page.getByTestId('card-link-status')).toContainText('Recovering');
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await expect(page.getByRole('button', { name: 'Continue in Setup' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'My card already lights up' })).toHaveCount(0);
 });
@@ -483,7 +483,7 @@ test('working-card search uses the direct route and waits for explicit pairing',
   await pair.click();
   await expect(dialog.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Direct card.*Connected/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /· Connected/ })).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe(directCard.cardId);
   expect(directRequests.every(method => method === 'GET')).toBe(true);
   expect(popup.navigations).toEqual([]);
@@ -556,7 +556,7 @@ test('direct wrong-card adoption is explicit and reverifies before Connected', a
   const storedCardId = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id);
   const status = page.getByTestId('card-link-status');
   await expect(status).toHaveAccessibleName(/Wrong card/);
-  await status.click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog).toContainText('Found direct card');
   expect(await storedCardId()).toBe(expectedId);
@@ -605,7 +605,7 @@ test('a paired card reporting a factory status surfaces "Needs project", not gre
   await expect(status).toHaveAccessibleName(/Needs project/);
   await expect(status).not.toHaveAccessibleName(/· Connected/);
 
-  await status.click();
+  await openCardFromBar(page);
   await expect(page).toHaveURL(/#screen=card&section=setup/);
   await expect(page.getByTestId('card-workspace-heading')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
@@ -656,8 +656,8 @@ test('card status control distinguishes verifying, blank, and command-ready stat
     readiness: readyStatus(card.id, { bootId: 'boot-ready', ...readyProject }),
   };
   await dispatchCardLinkEvents(page, [readyEvent, readyEvent]);
-  await expect(status).toHaveAccessibleName(/Status card.*Connected/);
-  await expect(status).toHaveClass(/is-connected/);
+  await expect(status).toHaveAccessibleName(/· Connected/);
+  await expect(status).toHaveAttribute('data-lifecycle-state', 'ready');
 });
 
 test('blank-card choice reaches Flash install when Web Serial is supported', async ({ page }) => {
@@ -707,8 +707,7 @@ test('status control announces state and dialog expansion', async ({ page }) => 
   const status = page.getByTestId('card-link-status');
   await expect(status).toHaveAccessibleName(/Not connected/);
   await expect(status).toHaveAttribute('aria-expanded', 'false');
-  await expect(status).toHaveAttribute('aria-controls', 'card-connection-center');
-  await status.click();
+  await openCardFromBar(page);
   await expect(status).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(status).toHaveAttribute('aria-expanded', 'false');

@@ -190,7 +190,7 @@ test('a card with no power is gray, says what to do, and its layout can still be
 });
 
 test('linked cards share one frame, and more cards than fit wait behind one button in one row', async ({ page, baseURL }) => {
-  await studio(page, baseURL!, { linked: true, extra: 9 });
+  await studio(page, baseURL!, { linked: true, extra: 16 });
   await expect(page.locator('.ct-slot[data-linked]')).toHaveCount(2, { timeout: 20_000 });
   await expect(page.getByRole('img', { name: 'Linked cards' })).toBeVisible();
   for (const width of [1440, 1024]) {
@@ -203,7 +203,32 @@ test('linked cards share one frame, and more cards than fit wait behind one butt
   }
   await page.getByTestId('card-tabs-more').click();
   await page.getByRole('dialog', { name: 'More cards' }).getByRole('button').last().click();
-  await expect(menu(page)).toContainText('Card 11');
+  await expect(menu(page)).toContainText('Card 18');
+});
+
+test('the + offers a new card and a new layout, and the connected card is left alone', async ({ page, baseURL }) => {
+  const { cards } = await studio(page, baseURL!);
+  await page.getByTestId('card-tabs-add').click();
+  const add = page.getByRole('dialog', { name: 'Add a card or a layout' });
+  await expect(add.getByRole('button')).toHaveText([/^Connect a new card/, /^New layout/]);
+  await shot(page, '10-add');
+  await add.getByTestId('card-tabs-find').click();
+  await expect(add).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find cards' })).toBeVisible();
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on');
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('card-tabs-add').click();
+  await add.getByTestId('card-tabs-new-layout').click();
+  await expect(add).toHaveCount(0, { timeout: 20_000 });
+  await expect.poll(() => openId(page)).not.toBe(tree.id);
+  // Both cards keep their tab and what is on them; neither is being edited.
+  await expect(tab(page, TREE_CARD)).toContainText('Tree');
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on');
+  await expect(tab(page, TREE_CARD)).not.toHaveAttribute('data-edited', 'true');
+  await shot(page, '11-new-layout');
+  expect(configWrites(cards.tree)).toEqual([]);
+  expect(configWrites(cards.mandala)).toEqual([]);
 });
 
 test('on a phone the tabs sit in the status line and the menu is a sheet from below', async ({ page, baseURL }) => {
@@ -212,7 +237,7 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
   // Two cards are both in sight beside the Studio number, never "1 more".
   await expect(tab(page, MANDALA_CARD)).toBeVisible();
   await expect(page.getByTestId('studio-freshness')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId('card-tabs-find')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('card-tabs-add')).toBeInViewport({ ratio: 1 });
   await shot(page, '7-phone');
   await press(page, TREE_CARD);
   await expect(menu(page)).toBeVisible();

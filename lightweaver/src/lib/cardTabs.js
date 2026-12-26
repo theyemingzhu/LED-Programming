@@ -81,12 +81,23 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
  * sight; the rest go behind "N more". Order never changes.
  */
 export function fitCardTabs(tabs, { width = Infinity, tabWidth = 150, moreWidth = 64, keep = [] } = {}) {
-  if (tabs.length * tabWidth <= width) return { shown: tabs, hidden: [] };
-  const room = Math.max(1, Math.floor((width - moreWidth) / tabWidth));
-  const must = new Set(keep.filter(Boolean).slice(0, room));
-  let free = room - tabs.filter(tab => must.has(tab.id)).length;
-  const shown = tabs.filter(tab => must.has(tab.id) || (free > 0 && free-- > 0));
-  return { shown, hidden: tabs.filter(tab => !shown.includes(tab)) };
+  const size = typeof tabWidth === 'function' ? tabWidth : () => tabWidth;
+  if (tabs.reduce((sum, tab) => sum + size(tab), 0) <= width) return { shown: tabs, hidden: [] };
+  const inSight = new Set();
+  let room = width - moreWidth;
+  const take = (tab, always = false) => {
+    if (!tab || inSight.has(tab.id) || (!always && size(tab) > room)) return;
+    inSight.add(tab.id);
+    room -= size(tab);
+  };
+  keep.filter(Boolean).forEach((id, index) => take(tabs.find(tab => tab.id === id), index === 0));
+  if (!inSight.size) take(tabs[0], true);
+  // In order, and no later short one jumps ahead of a longer one that did not fit.
+  for (const tab of tabs) {
+    if (!inSight.has(tab.id) && size(tab) > room) break;
+    take(tab);
+  }
+  return { shown: tabs.filter(tab => inSight.has(tab.id)), hidden: tabs.filter(tab => !inSight.has(tab.id)) };
 }
 
 /** Linked cards of the account, as card ids in wall order. */

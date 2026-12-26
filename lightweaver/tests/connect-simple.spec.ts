@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { cardState } from './harness/cardStates';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
@@ -287,7 +288,7 @@ test('a found factory card on the setup AP can pair before opening its preservin
     });
   }, status);
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName('Found, pair');
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe(cardId);
   await page.goto('/#screen=card&section=install', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('preserving-update-panel')).toBeVisible({ timeout: 15000 });

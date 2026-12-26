@@ -12,6 +12,7 @@ import { usePlaceLinks } from '../components/projects/usePlaceLinks.js';
 import { cardDisplayName } from '../lib/cardDisplayName.js';
 import { cardHomeNameVersion, subscribeCardHomeName } from '../lib/cardHomeName.js';
 import { canPushDirectlyToCard } from '../lib/cardConnection.js';
+import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
 import { mergeAccountCards, readCardPickerRecords } from '../lib/cardPicker.js';
 import { numberCards } from '../lib/cardNumbers.js';
@@ -76,7 +77,8 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   const cloudProjects = cloud?.activeProjects || EMPTY;
 
   const linkedId = String(link?.card?.id || link?.readiness?.cardId || '').trim();
-  const liveId = linkedId || String(link?.expectedCard?.id || '').trim();
+  // Before anything answers, Studio's own card is the one this browser is paired with.
+  const liveId = linkedId || String(link?.expectedCard?.id || readPersistedCardIdentity()?.id || '').trim();
   const connected = isCardTransportConnected(link);
   const readiness = link?.readiness?.cardId === liveId ? link.readiness : null;
 

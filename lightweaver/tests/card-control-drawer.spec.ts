@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 
 const CARD_ID = 'lw-drawer-card';
 const PROJECT_ID = 'drawer-gallery-project';
@@ -106,7 +107,7 @@ test('same-card readiness changes discard delayed drawer reads and reload the cu
   await verifyCard(page, projectFingerprint);
   const footer = page.getByTestId('card-link-status');
   await expect(footer).toHaveAccessibleName(/Gallery Lightweaver.*Connected/);
-  await footer.click();
+  await openCardFromBar(page);
   const drawer = page.getByRole('dialog', { name: 'Gallery Lightweaver controls' });
   const progress = drawer.getByRole('status').filter({ hasText: 'Reading the card controls…' });
   await expect(progress.locator('.lw-notice-spinner')).toBeVisible({ timeout: 1_000 });
@@ -214,7 +215,7 @@ test('a connected footer opens customer card controls without a popup', async ({
 
   const footer = page.getByTestId('card-link-status');
   await expect(footer).toHaveAccessibleName(/Gallery Lightweaver.*Connected/);
-  await footer.click();
+  await openCardFromBar(page);
   const drawer = page.getByRole('dialog', { name: 'Gallery Lightweaver controls' });
   await expect(drawer).toBeVisible();
   const phonePlayer = drawer.getByRole('link', { name: 'Open phone player' });
@@ -258,8 +259,8 @@ test('a connected footer opens customer card controls without a popup', async ({
   await expect(blackout).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
-  await expect(footer).toBeFocused();
-  await footer.click();
+  await expect(page.getByTestId('card-project-chip')).toBeFocused();
+  await openCardFromBar(page);
   await expect(drawer).toBeVisible();
 
   const speed = drawer.getByRole('slider', { name: 'Speed' });
@@ -286,7 +287,7 @@ test('a connected footer opens customer card controls without a popup', async ({
   await drawer.getByRole('button', { name: 'Reconnect' }).click();
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toBeVisible();
   await page.getByRole('button', { name: 'Close connection center' }).click();
-  await footer.click();
+  await openCardFromBar(page);
   await expect(page).toHaveURL(/#screen=card&section=setup/);
   await expect(page.getByTestId('card-workspace-heading')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
@@ -294,7 +295,7 @@ test('a connected footer opens customer card controls without a popup', async ({
     const { getSharedCardLink } = await import('/src/lib/cardLink.js');
     getSharedCardLink().dispatch({ type: 'operation-confirmed' });
   });
-  await footer.click();
+  await openCardFromBar(page);
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'Warm palette' })).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'Cool palette' })).toBeVisible();

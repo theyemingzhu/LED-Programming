@@ -12,6 +12,7 @@
 // Practice card Fast throughout (docs/practice-card.md), except where a cut
 // waits on the card: those use the measured real-card restart silence.
 import { test, expect, type Page } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
 import { guardRealCard, recordJourney } from './ux/journeyRecorder';
@@ -237,11 +238,11 @@ test('[C5] once paired, the chip still opens the card connection dialog', async 
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   const chip = page.getByTestId('card-link-status');
   await expect(chip).toContainText(/Found/, { timeout: 20_000 });
-  await chip.click();
+  await openCardFromBar(page);
   await expect.poll(() => page.evaluate(async () => String((await import('/src/lib/cardLink.js')).getSharedCardLink().getState()?.state || '')), { timeout: 15_000 })
     .toMatch(/^connected-/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await chip.click();
+  await openCardFromBar(page);
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10_000 });
 });
 

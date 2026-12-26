@@ -191,7 +191,7 @@ test('after Find Connected Card the footer names the same bench firmware the pan
   await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Find connected card' }).click();
 
-  await expect(page.getByTestId('footer-firmware-status')).toHaveText(`Card firmware dev → ${manifest.buildNumber} · USB verified`);
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAccessibleName(new RegExp(`Update ready.*Card firmware dev → ${manifest.buildNumber} · USB verified`));
   await expect(page.getByTestId('footer-firmware-status')).not.toContainText('unknown');
 });
 

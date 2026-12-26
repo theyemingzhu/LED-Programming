@@ -16,7 +16,7 @@ a name the owner gives replaces it.
   edited.
 - The dot is green when the card answers, gray when it does not, red when it
   has a problem. The words are on hover and for screen readers.
-- "Update ready" shows only when that card needs one. Its menu has the numbers.
+- A small arrow mark ("Update ready" on mouse-over) shows only when that card needs one. Its menu has the numbers.
 - "Live" is amber and shows only while the card follows the screen. The tab only
   reports it; the menu has no switch for it.
 

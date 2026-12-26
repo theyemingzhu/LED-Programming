@@ -11,6 +11,7 @@
 // Every test titles itself with the J id from the plan's acceptance table so a
 // failure names the scenario it blocks.
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import type { Page } from '@playwright/test';
 import { createCardSimulator, seedWiringDivergedProject, type CardSimulator } from './harness/cardSimulator';
 import {
@@ -630,7 +631,7 @@ test('[J16-blackout] a card-side blackout is surfaced on Card Home and Patterns,
     'Patterns must say the lights are off through the same footer chip Card Home used',
   ).toHaveText('Connected · Lights off', { timeout: CONNECT_BUDGET_MS });
 
-  await chip.click();
+  await openCardFromBar(page);
 
   await expect
     .poll(() => card.requests.some(entry => entry.path === '/api/recover-lights'), {

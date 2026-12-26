@@ -11,9 +11,9 @@
 .ct-tab { min-width: 0; display: flex; align-items: center; height: var(--card-tab-h); border: 1px solid var(--border-soft); border-radius: var(--r-sm); background: var(--bg-elev); color: var(--text-mid); }
 .ct-tab:hover, .ct-tab.is-open { border-color: var(--border); color: var(--text-hi); }
 .ct-tab.is-edited { background: var(--card-tab-fill); border-color: var(--card-tab-line); color: var(--card-tab-ink); }
-.ct-main { min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 0 var(--space-2); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
+.ct-main { min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 5px; padding: 0 calc(var(--space-3) / 2); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
 .ct-main:focus-visible, .ct-add:focus-visible, .ct-more:focus-visible, .ct-update:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; border-radius: var(--r-sm); }
-.ct-arrow { flex: none; align-self: stretch; display: grid; place-items: center; width: var(--space-6); margin-inline-start: calc(-1 * var(--space-1)); padding: 0; border: 0; background: transparent; color: var(--text-lo); cursor: pointer; }
+.ct-arrow { flex: none; align-self: stretch; display: grid; place-items: center; width: var(--tag-h); margin-inline-start: calc(-1 * var(--space-1)); padding: 0; border: 0; background: transparent; color: var(--text-lo); cursor: pointer; }
 .ct-arrow:hover, .ct-tab.is-open .ct-arrow { color: var(--text-hi); }
 .ct-arrow:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; border-radius: var(--r-sm); }
 .ct-status { display: inline-flex; align-items: center; flex: none; }
@@ -23,13 +23,12 @@
 [data-dot="busy"] > .ct-main .ct-dot { animation: ct-busy 1.2s ease-in-out infinite; }
 @keyframes ct-busy { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { [data-dot="busy"] > .ct-main .ct-dot { animation: none; } }
-.ct-pic { flex: none; display: grid; width: 22px; height: var(--badge-h); }
-.ct-pic .project-preview { width: 22px; height: var(--badge-h); border: 0; background: transparent; }
-.ct-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-hi); }
+.ct-name { flex: 0 1 auto; min-width: 0; max-width: calc(var(--space-12) * 3); overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-hi); }
 .is-edited .ct-name { color: inherit; }
-.ct-piece { flex: 0 2 auto; min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.ct-piece { flex: 0 2 auto; min-width: 0; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
 .ct-live { flex: none; padding: 0 var(--space-1); border-radius: 100px; background: var(--live); color: var(--live-solid-ink); font-weight: 600; font-size: var(--text-micro); line-height: var(--badge-h); }
-.ct-update, .status-bar .ct-tab button.sb-card-firmware { flex: none; height: var(--tag-h); min-height: 0; margin-inline-end: 3px; padding: 0 var(--space-2); border: 1px solid var(--accent-line); border-radius: 100px; background: var(--bg-sel); color: var(--accent-hi); font: inherit; font-size: var(--text-micro); font-weight: 600; line-height: calc(var(--tag-h) - 2 * var(--hair)); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.ct-update, .status-bar .ct-tab button.sb-card-firmware { flex: none; display: grid; place-items: center; width: var(--badge-h); height: var(--badge-h); min-width: 0; min-height: 0; margin-inline-end: 5px; padding: 0; border: 1px solid var(--accent-line); border-radius: 50%; background: var(--bg-sel); color: var(--accent-hi); cursor: pointer; }
+.ct-update:hover, .status-bar .ct-tab button.sb-card-firmware:hover { border-color: var(--accent-hi); }
 .ct-add, .ct-more { flex: none; display: grid; place-items: center; height: var(--card-tab-h); border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-mid); font: inherit; font-size: var(--text-caption); cursor: pointer; }
 .ct-add { width: 24px; }
 .ct-more { padding: 0 var(--space-2); border-color: var(--border-soft); white-space: nowrap; }
@@ -52,6 +51,11 @@
 .ct-check { min-height: var(--card-row-h); display: flex; align-items: center; gap: var(--space-2); }
 .ct-list { width: 240px; gap: 0; padding: var(--space-2); }
 .ct-list button { min-height: var(--card-row-h); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-hi); font: inherit; text-align: left; cursor: pointer; }
+/* What it does, over what to know first. */
+.ct-adds button { min-height: calc(var(--card-row-h) + var(--space-4)); }
+.ct-adds button span { display: grid; }
+.ct-adds button strong { color: var(--text-hi); }
+.ct-adds button:disabled { opacity: 0.6; }
 .ct-list button:hover { background: var(--bg-elev); }
 .ct-list button span { color: var(--text-mid); }
 
@@ -70,10 +74,10 @@
 .status-bar:has(.ct-bar) { flex-wrap: nowrap; }
 .status-bar:has(.ct-bar) .sb-freshness { flex: 0 0 auto; }
 @media (max-width: 640px) {
-  /* No room for the words, and a second dot would read as a second status: the
+  /* No room for the mark, and a second dot would read as a second status: the
      menu says it. Still there for a screen reader. */
   .status-bar .ct-tab button.sb-card-firmware, .ct-update { position: absolute; width: var(--hair); height: var(--hair); min-width: 0; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
   .ct-more, .ct-add { height: var(--card-tab-h-phone); min-height: var(--card-tab-h-phone); }
-  .ct-pic, .ct-tab:not(.is-edited) .ct-piece { display: none; }
+  .ct-tab:not(.is-edited) .ct-piece { display: none; }
   .ct-main { padding-inline: var(--space-2) var(--space-1); }
 }

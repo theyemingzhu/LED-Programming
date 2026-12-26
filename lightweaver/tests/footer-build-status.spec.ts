@@ -126,9 +126,8 @@ test('footer reduces telemetry to card, firmware, Studio and Test strip controls
   const footer = page.locator('.status-bar');
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
   await expect(page.getByTestId('card-link-status')).not.toContainText('Gallery card');
-  await expect(page.getByTestId('footer-firmware-status')).toHaveText(
-    `Card firmware ${release.buildNumber - 1} → ${release.buildNumber}`,
-  );
+  await expect(page.getByTestId('footer-firmware-status')).toHaveText('Update ready');
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAccessibleName(new RegExp(`Card firmware ${release.buildNumber - 1} → ${release.buildNumber}`));
   await expect(page.getByTestId('studio-freshness')).toContainText(`Studio ${studioBuild}`);
   await expect(footer).not.toContainText('GPIO');
   await expect(footer).not.toContainText('pixels');
@@ -155,9 +154,10 @@ test('the short-strip preview control is absent from the card screen', async ({ 
   await expect(page.getByTestId('studio-freshness')).toBeVisible();
 });
 
-test('desktop footer is one row in Card, Firmware, Studio, Test strip order', async ({ page }) => {
+test('desktop footer is one row in Card, Studio, Test strip order, with a card\'s update on its own tab', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openStudio(page, { buildNumber: release.buildNumber, buildId: release.buildId });
+  await openStudio(page, { buildNumber: release.buildNumber - 1, buildId: 'a'.repeat(40) });
+  await expect(page.locator('.ct-tab[data-card]').getByTestId('footer-firmware-status')).toHaveText('Update ready');
 
   const layout = await page.locator('.status-bar').evaluate(node => {
     const selectors = ['.sb-card', '[data-testid="footer-firmware-status"]', '[data-testid="studio-freshness"]', '[data-testid="test-strip-control"]'];
@@ -166,24 +166,21 @@ test('desktop footer is one row in Card, Firmware, Studio, Test strip order', as
       order: [...node.children].map(child => child.matches('.sb-card') ? 'card' : child.getAttribute('data-testid')).filter(Boolean),
       centers: boxes.map(box => Math.round(box.top + (box.height / 2))),
       lefts: boxes.map(box => box.left),
-      cardWidth: boxes[0].width,
-      cardRight: boxes[0].right,
-      firmwareLeft: boxes[1].left,
+      tabWidth: node.querySelector('.ct-tab').getBoundingClientRect().width,
       testRight: boxes[3].right,
       footerWidth: node.getBoundingClientRect().width,
       footerRight: node.getBoundingClientRect().right,
     };
   });
-  // Relative order of the four controls this test is about. The footer also
+  // Relative order of the controls this test is about. The footer also
   // carries the offline-update control, which renders only in some states, so
   // an exact-equality assertion here fails on an unrelated footer addition
   // rather than on the ordering it is meant to protect.
-  const subjects = ['card', 'footer-firmware-status', 'studio-freshness', 'test-strip-control'];
+  const subjects = ['card', 'studio-freshness', 'test-strip-control'];
   expect(layout.order.filter(id => subjects.includes(id))).toEqual(subjects);
   expect(new Set(layout.centers).size).toBe(1);
   expect(layout.lefts).toEqual([...layout.lefts].sort((a, b) => a - b));
-  expect(layout.cardWidth).toBeLessThan(300);
-  expect(layout.firmwareLeft - layout.cardRight).toBeGreaterThan(layout.footerWidth * 0.25);
+  expect(layout.tabWidth).toBeLessThan(300);
   expect(layout.footerRight - layout.testRight).toBeLessThanOrEqual(16);
 });
 
@@ -197,7 +194,7 @@ test('outdated firmware opens the canonical install route without starting hardw
   await openStudio(page, { buildNumber: release.buildNumber - 1, buildId: 'a'.repeat(40) });
 
   const firmware = page.getByTestId('footer-firmware-status');
-  await expect(firmware).toHaveText(`Card firmware ${release.buildNumber - 1} → ${release.buildNumber}`);
+  await expect(firmware).toHaveText('Update ready');
   await expect(firmware).toHaveRole('button');
   await firmware.click();
 
@@ -205,12 +202,12 @@ test('outdated firmware opens the canonical install route without starting hardw
   expect(await page.evaluate(() => (window as any).__hardwareOperations)).toBe(0);
 });
 
-test('phone footer keeps firmware and Studio identities visible without overflow', async ({ page }) => {
+test('phone footer keeps the card and Studio visible without overflow, and says the firmware to a screen reader', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openStudio(page, { buildNumber: release.buildNumber, buildId: release.buildId });
 
   await expect(page.getByTestId('footer-firmware-status')).toHaveText(`Card firmware ${release.buildNumber} ✓`);
-  await expect(page.getByTestId('footer-firmware-status')).toBeVisible();
+  await expect(page.getByTestId('card-link-status')).toBeVisible();
   await expect(page.getByTestId('studio-freshness')).toBeVisible();
   const dimensions = await page.locator('.status-bar').evaluate(node => ({
     clientWidth: node.clientWidth,
@@ -224,13 +221,13 @@ for (const connected of [false, true]) test(`narrow phones show the full build n
   await openStudio(page, connected ? { buildNumber: release.buildNumber - 1, buildId: 'a'.repeat(40) } : null);
   const firmware = page.getByTestId('footer-firmware-status');
   await expect(firmware).toHaveText(connected
-    ? `Card firmware ${release.buildNumber - 1} → ${release.buildNumber}`
+    ? 'Update ready'
     : `Card firmware unknown · latest ${release.buildNumber}`);
   await expect(page.getByTestId('studio-freshness')).toContainText(`Studio ${studioBuild}`);
   await page.evaluate(() => document.fonts.ready);
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 740 });
-    for (const id of ['card-link-status', 'footer-firmware-status', 'studio-freshness', 'copy-versions']) {
+    for (const id of ['card-link-status', 'studio-freshness', 'copy-versions']) {
       const field = page.getByTestId(id);
       await expect(field).toBeInViewport({ ratio: 1 });
       const clipped = await field.evaluate(el => el.scrollWidth - el.clientWidth);
@@ -241,13 +238,13 @@ for (const connected of [false, true]) test(`narrow phones show the full build n
       const b = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
     })).toBe(true);
-    await expect(firmware).toHaveAccessibleName(new RegExp(`Card firmware .*${release.buildNumber}`));
+    if (connected) await expect(firmware).toHaveAccessibleName(new RegExp(`Card firmware .*${release.buildNumber}`));
   }
 });
 
 test('footer exposes a legacy card as an actionable update', async ({ page }) => {
   await openStudio(page, { buildNumber: 0, buildId: 'a'.repeat(40) });
-  await expect(page.getByTestId('footer-firmware-status')).toHaveText(`Card firmware legacy → ${release.buildNumber}`);
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAccessibleName(new RegExp(`Update ready.*Card firmware legacy → ${release.buildNumber}`));
 });
 
 test('footer exposes a newer development card without offering an update', async ({ page }) => {
@@ -361,7 +358,7 @@ test('an older connected card gets a one-button update in the card summary that 
   // Layout keeps its panel clear: the footer chip and its dot are the only notice there.
   await expect(page.getByTestId('footer-firmware-status')).toHaveAttribute('data-state', 'update-available');
   await expect(page.getByTestId('card-summary')).toHaveCount(0);
-  await expect(page.getByTestId('card-summary-dot')).toBeVisible();
+  await expect(page.getByTestId('card-project-chip')).toHaveAttribute('data-needs-you', 'true');
   await page.evaluate(() => { window.location.hash = '#screen=card'; });
   await expect(page.getByTestId('play-patterns')).toBeVisible();
   await expect(page.getByTestId('card-summary')).toHaveCount(0);

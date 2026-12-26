@@ -1497,7 +1497,7 @@ Contract: `docs/cards-bar.md`.
   Changed the same day when he asked for "5 times less fiddly than even Apple products":
   switching is the most common act and can be undone with one press on the other tab.
 - **One firmware number on the right of the bar.** With two cards it cannot be true for
-  both. Each tab says "Update ready" only when its card needs it.
+  both. Each tab carries a small "Update ready" mark only when its card needs it.
 - **Naming a card after its layout.** A swap would rename the card.
 - **Dragging a layout onto a tab.** Not built; the button does it, also on a phone.
 
