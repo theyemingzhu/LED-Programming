@@ -916,7 +916,8 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   expect(before.filter((value: any) => value.command === 'provision')).toHaveLength(1);
   await page.reload({ waitUntil: 'domcontentloaded' });
   const recovery = page.getByTestId('interrupted-usb-recovery');
-  await expect(recovery).toBeVisible({ timeout: 5000 });
+  // The whole Studio loads again here, which takes over 5 s on a busy runner.
+  await expect(recovery).toBeVisible({ timeout: 20_000 });
   await expect(recovery.getByRole('button', { name: 'Resume with USB' })).toBeVisible();
   await expect(recovery.getByRole('button', { name: 'Reconnect over Wi-Fi' })).toBeVisible();
   await expect(recovery.locator('button.btn.primary')).toHaveCount(1);

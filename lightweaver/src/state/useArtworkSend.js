@@ -8,9 +8,6 @@ import {
   planArtworkSend,
   readOnlyArtworkFrom,
 } from '../lib/artworkSend.js';
-import { postPreviewRestoreControl } from '../lib/cardLiveControl.js';
-import { readCardStatusEnvelope } from '../lib/cardPushClient.js';
-import { normalizeCardReadiness } from '../lib/cardReadiness.js';
 import { resumeTakeover } from '../lib/cardResume.js';
 import { artworkLightFrom } from '../lib/artworkLight.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
@@ -42,12 +39,17 @@ function whenCardAnswers(run) {
 // A new card in this piece carries on with the look and brightness the old one
 // had (docs/resume.md). The card is read again right before, so a look chosen
 // in the meantime wins. Without an answer the project's own start look stays,
-// which is what a new card plays anyway, so a failure says nothing.
+// which is what a new card plays anyway, so a failure says nothing. The code that
+// talks to the card is loaded only here, for the rare new card.
 async function carryOnWhereItWas(job) {
   try {
     const link = getCardLinkState();
     const ask = readiness => resumeTakeover({ artwork: job.artwork, readiness, cardId: job.cardId });
     if (!stillOnCard(job) || !ask(link.readiness)) return;
+    const [{ postPreviewRestoreControl }, { readCardStatusEnvelope }, { normalizeCardReadiness }] = await Promise.all([
+      import('../lib/cardLiveControl.js'), import('../lib/cardPushClient.js'), import('../lib/cardReadiness.js'),
+    ]);
+    if (!stillOnCard(job)) return;
     const { host } = link;
     const transport = link.state === 'connected-bridge' ? 'bridge' : 'direct';
     const request = ask(normalizeCardReadiness(await readCardStatusEnvelope({ host, transport })));
