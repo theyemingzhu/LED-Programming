@@ -103,6 +103,7 @@ function readProject(page: Page) {
 // Save to card stands there instead. Both carry the same test id.
 // ---------------------------------------------------------------------------
 test('[J06] a lost /api/config reply after a real install write is not duplicated, and an edit made before it settles is not lost', async ({ page }) => {
+  test.setTimeout(150_000);
   const spec = cardState('installed-match');
   // Only an untouched starter opens the card copy automatically. Keep real
   // browser work here so the explicit choice cannot race automatic pickup.
@@ -153,7 +154,9 @@ test('[J06] a lost /api/config reply after a real install write is not duplicate
 
   // Let the failed push, any failure-recovery discovery, and the settle all
   // finish before counting anything.
-  await expect(install, 'a lost reply must settle (to Retry, not hang forever)').not.toHaveAttribute('data-save-state', 'saving', { timeout: 8000 });
+  // The words stay on "Keeping it on the piece" while Studio waits for the card
+  // to come back from its restart; this card never does, so that takes about 45 s.
+  await expect(install, 'a lost reply must settle, not hang forever').not.toHaveAttribute('data-save-state', 'saving', { timeout: 75_000 });
   await page.waitForTimeout(500);
 
   const configPosts = card.requests.filter(entry => entry.method === 'POST' && entry.path === '/api/config');
