@@ -1,19 +1,24 @@
+import { physicalStrips, shownTwins, twinRuns } from './stripTwins.js';
+
 // About 30 pictures a second. Kept under two 60 Hz screen frames (33.3 ms), because their
 // spacing wobbles by a millisecond and a missed one makes the motion stutter.
 export const PREVIEW_FRAME_MS = 29;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-export function createProjectPreviewStrip({ compiledWiring = null, strips = [], hidden = {} } = {}) {
+// `twins` are the places of the twin lights ({ x, y, of }): `of` is the light in
+// `pts` each one copies. They are only drawn, so nothing else here counts them.
+export function createProjectPreviewStrip({ compiledWiring = null, strips = [], hidden = {}, twins = shownTwins(strips, hidden) } = {}) {
   const compiledPixels = compiledWiring?.pixels || [];
   const samples = compiledPixels.length
     ? compiledPixels
-    : strips.flatMap(strip => hidden[strip.id] ? [] : (strip.pixels || []).map((pixel, sourceLed) => ({ ...pixel, stripId: strip.id, sourceLed, inactive: false })));
+    : physicalStrips(strips).flatMap(strip => hidden[strip.id] ? [] : (strip.pixels || []).map((pixel, sourceLed) => ({ ...pixel, stripId: strip.id, sourceLed, inactive: false })));
   return {
     id: 'project-preview',
     pts: samples.map((sample, index) => ({ x: sample.x, y: sample.y, p: samples.length > 1 ? index / (samples.length - 1) : 0.5 })),
     offIndexes: samples.map((sample, index) => sample.inactive || sample.stripId === null ? index : -1).filter(index => index >= 0),
     order: samples.map(sample => sample.inactive || sample.stripId === null ? 'inactive' : `${sample.stripId}:${sample.sourceLed}`),
+    twins: twinRuns([samples], twins, line => line).flatMap(run => run.lights.map(({ x, y, from }) => ({ x, y, of: from }))),
     brightness: 1,
     speed: 1,
   };

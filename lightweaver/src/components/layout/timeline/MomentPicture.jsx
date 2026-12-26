@@ -11,7 +11,7 @@ export function MomentPicture({ moment, arrangements, piece, seconds }) {
   );
   return (
     <span className="tl-moment-pic" data-testid={`timeline-picture-${moment.id}`} aria-hidden="true">
-      <PieceCanvas strips={piece.strips} frame={frame} viewBox={piece.viewBox} round={piece.round} tight/>
+      <PieceCanvas strips={piece.art} frame={frame} viewBox={piece.viewBox} round={piece.round} tight/>
     </span>
   );
 }

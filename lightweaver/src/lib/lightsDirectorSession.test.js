@@ -335,3 +335,25 @@ test('a brief miss on a stream that was on the lights never reads as starting: i
   assert.equal(session.status().delivered, false);
   assert.ok(session.status().stalledMs > 1500, 'past 1.5 s it says stalled, so the line says Reconnecting');
 });
+
+// The piece must show the artwork's own colours. A browser-wide tint used to be
+// multiplied in here, so orange turned red on the wall and Live differed from
+// the saved look (2026-12-26). The card's saved strip colour is the only one.
+test('Live sends the artwork colours untouched, whatever Pattern Lab has stored', async () => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map([['lw_studio_strip_profile_v1', JSON.stringify({ red: 1, green: 0.62, blue: 0.65 })]]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => values.get(key) ?? null, setItem() {}, removeItem() {} } });
+  try {
+    let options = null;
+    const session = createLeanLightsSession({
+      host: '192.168.4.1', authority: null,
+      setIntervalImpl: () => 1, clearIntervalImpl: () => {},
+      createStream: given => { options = given; return { start: () => true, push: () => true, stop: async () => {}, getStats: () => ({}) }; },
+    });
+    await session.start(['ff8c28']);
+    assert.equal(typeof options.getColorProfile === 'function' ? options.getColorProfile() : options.getColorProfile, null);
+    await session.stop();
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'localStorage', saved); else delete globalThis.localStorage;
+  }
+});

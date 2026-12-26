@@ -20,6 +20,7 @@ import { SoundMark, SoundRow } from '../components/layout/layers/SoundRow.jsx';
 import { FeelRow } from '../components/layout/layers/FeelRow.jsx';
 import { compReactsToSound } from '../lib/soundSpread.js';
 import { compOverlayStops } from '../lib/compOverlayPreview.js';
+import { withTwinSegments } from '../lib/stripTwins.js';
 import { placedLookGradient } from '../lib/placedSwatches.js';
 import './comp-overlays.css';
 
@@ -170,7 +171,7 @@ function CompPlayers({ groupings, groupingId, update, stripName }) {
 }
 
 export function CompShelf({
-  groupings, update, standaloneController, setStandaloneController, selectedId, onSelect, segments, viewBox, stripName = id => id,
+  groupings, update, standaloneController, setStandaloneController, selectedId, onSelect, segments, twins = [], viewBox, stripName = id => id,
   disabled = false, previewOptions,
 }) {
   const playing = useMemo(() => playingComps(groupings), [groupings]);
@@ -216,7 +217,7 @@ export function CompShelf({
                 {compReactsToSound(groupings, grouping.id, columnId) && <SoundMark inline/>}
               </button>
               <div className="project-stack-art" aria-hidden="true"  data-testid="comp-art">
-                <LookArtwork segments={art} viewBox={viewBox}
+                <LookArtwork segments={withTwinSegments(art, twins)} viewBox={viewBox}
                              colorsForTarget={id => mixed?.get(id) || art.find(segment => (segment.targetId || segment.id) === id)?.palette || null}/>
               </div>
               {top && <p className="comp-note comp-overlay-note" data-testid="comp-overlay-note">{OVERLAY_CARD_NOTE}</p>}

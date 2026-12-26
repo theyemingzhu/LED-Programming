@@ -166,7 +166,7 @@ test('Wiring: Check wiring lights every strip blue to red on the card, follows a
   expect(await status()).toMatchObject({ currentLookId: 'installed-evening' });
 });
 
-test('Wiring: when the card still holds earlier wiring, Check wiring holds the lights back, says why, and Test anyway goes ahead', async ({ page }) => {
+test('Wiring: when the card still holds earlier wiring, Test lights still lights the shared wire, keeps the extra one dark and says what differs', async ({ page }) => {
   const { card } = await openLayoutWithCard(page);
   await page.getByTestId('mode-wiring').click();
   await expect(page.getByTestId('wire-live')).toBeEnabled({ timeout: 15_000 });
@@ -177,29 +177,32 @@ test('Wiring: when the card still holds earlier wiring, Check wiring holds the l
   // Matching wiring shows no warning.
   await expect(page.getByTestId('wiring-card-differs')).toHaveCount(0);
 
-  // The card is found holding a second data wire this project does not have:
-  // a frame laid out for one wire would spill onto the other.
+  // The card is found holding a second data wire this project does not have.
+  // The test used to be held back here with its reason at the foot of the
+  // panel, which read as a dead button (2026-12-26, the tree).
   const held = (await card.handleBridge('status', {})).response.outputs[0];
   card.state.explicitOutputs = [
-    { ...held },
     { id: 'out2', pin: held.pin === 17 ? 18 : 17, pixels: 12, segments: [{ id: 'run-extra', count: 12, direction: 'forward' }] },
+    { ...held },
   ];
-  const line = page.getByTestId('wiring-card-differs');
   // Studio reads the card's wiring on its 5 second status poll; let one pass
   // so the press below is judged against what the card holds now.
   await page.waitForTimeout(7000);
   await page.getByTestId('wire-check').click();
-  await expect(line).toBeVisible();
-  expect(card.frames.length).toBe(0);
+  await expect(page.getByTestId('wire-check')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => card.frames.length).toBeGreaterThan(0);
+  const kinds = card.frames.at(-1)!.map(markerKind);
+  expect(kinds).toHaveLength(12 + Number(held.pixels));
+  expect(kinds.slice(0, 12).every(kind => kind === 'dark')).toBe(true);
+  expect(kinds[12]).toBe('blue');
+  expect(kinds.at(-1)).toBe('red');
+
+  const line = page.getByTestId('wiring-card-differs');
   await expect(line).toContainText('is on the card but not in this project');
   await expect(page.getByTestId('wiring-card-save')).toBeVisible();
-  await page.waitForTimeout(800);
-  expect(card.frames.length).toBe(0);
-
-  await page.getByTestId('wiring-card-anyway').click();
-  await expect(line).toHaveCount(0);
-  await page.getByTestId('wire-check').click();
-  await expect.poll(() => card.frames.length).toBeGreaterThan(0);
+  // It sits with the button, not at the foot of the panel.
+  const [button, words] = [await page.getByTestId('wire-check').boundingBox(), await line.boundingBox()];
+  expect(words!.y - (button!.y + button!.height)).toBeLessThan(60);
 });
 
 // Responsiveness. These run on the Real-timing practice card, with its random

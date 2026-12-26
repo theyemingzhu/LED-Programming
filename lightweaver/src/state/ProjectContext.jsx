@@ -549,7 +549,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
 
   // `strips` is the hardware: twins (strips that only mirror another strip's
   // drawing) are left out, so every count, wiring list, export and card write
-  // that reads it ignores them. Only the Layout canvas reads `allStrips`.
+  // that reads it ignores them. Anything that DRAWS the piece reads `allStrips`
+  // and paints the twins with their source's light (lib/stripTwins.js, twinRuns).
   // The same array when there are no twins, so old projects change nothing.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
 

@@ -91,3 +91,54 @@ export function withTwinFrames(frame, strips) {
   }
   return next;
 }
+
+// ── Drawing twins ───────────────────────────────────────────────────────────
+// Everywhere the piece is drawn outside Layout, the lights come from hardware
+// only. These add the twins to the DRAWING: each twin light says which light it
+// copies, so it is never rendered, counted or sent, only painted again.
+
+const placesOf = strip => strip?.pixels || strip?.pts || [];
+
+// The twins to draw: a twin goes with its source when that is hidden.
+export const shownTwins = (strips, hidden = {}) => (strips || [])
+  .filter(strip => isTwin(strip) && !strip.hidden && !hidden?.[strip.id] && !hidden?.[strip.twinOf]);
+
+// Where each twin light gets its colour. `lines` are the drawn lines of lights,
+// `lightsOf(line)` gives a line's lights as [{ stripId, sourceLed }] in the order
+// drawn (a line may hold several strips, or part of one). Answers
+// [{ id, line, lights: [{ x, y, from }] }]: neighbours on one line stay together,
+// `line` is its place in `lines` and `from` the light's place on it.
+export function twinRuns(lines, twins, lightsOf) {
+  if (!twins?.length) return [];
+  const at = new Map();
+  (lines || []).forEach((line, index) => lightsOf(line).forEach((light, from) => {
+    const key = `${light.stripId}:${light.sourceLed}`;
+    if (!at.has(key)) at.set(key, { line: index, from });
+  }));
+  return twins.flatMap(twin => {
+    const runs = [];
+    let gap = true;
+    placesOf(twin).forEach((place, led) => {
+      const hit = at.get(`${twin.twinOf}:${led}`);
+      if (!hit) { gap = true; return; }
+      if (gap || runs.at(-1).line !== hit.line) runs.push({ id: `${twin.id}:${runs.length}`, line: hit.line, lights: [] });
+      gap = false;
+      runs.at(-1).lights.push({ x: Number(place.x) || 0, y: Number(place.y) || 0, from: hit.from });
+    });
+    return runs;
+  });
+}
+
+// A strip, or a preview segment whose pixels name the strip they come from.
+export const lineLights = line => placesOf(line)
+  .map((pixel, index) => ({ stripId: pixel.stripId ?? line.id, sourceLed: pixel.sourceLed ?? index }));
+
+// Preview segments for a still drawing, with one more for every run of a twin.
+export function withTwinSegments(segments, twins) {
+  const runs = twinRuns(segments, twins, lineLights);
+  if (!runs.length) return segments;
+  return [...segments, ...runs.map(run => {
+    const { id, targetId, palette } = segments[run.line];
+    return { id: run.id, targetId: targetId || id, palette, pixels: run.lights };
+  })];
+}
