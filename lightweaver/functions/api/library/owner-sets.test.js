@@ -83,6 +83,14 @@ for (const [name, make, who] of [['the live database', sqlStore, person('c1')], 
     assert.equal((await call(who, 'PUT', path, { set: [], baseVersion: 2 })).status, 400);
     assert.equal((await call(who, 'PUT', path, { set: {} })).status, 400);
     assert.equal((await call(who, 'POST', path, {})).status, 405);
+    // What the piece was playing: kept whole, or refused. A set without it has no such field.
+    const resume = { look: 'tide', brightness: 0.4, on: true, mode: 'look', updatedAt: '2026-12-26T10:00:00.000Z' };
+    assert.deepEqual((await call(who, 'PUT', path, { set: { ...SET, resume }, baseVersion: 2 })).body.set.resume, resume);
+    assert.deepEqual((await call(who, 'GET', path)).body.set.resume, resume);
+    for (const bad of [{ ...resume, brightness: 2 }, { ...resume, brightness: '0.4' }, { ...resume, look: 'x'.repeat(97) }, { ...resume, on: 'yes' }, { ...resume, mode: 'x' }, { ...resume, updatedAt: 'now' }, { ...resume, wiring: {} }, 'tide']) {
+      assert.equal((await call(who, 'PUT', path, { set: { resume: bad }, baseVersion: 3 })).status, 400, JSON.stringify(bad));
+    }
+    assert.equal('resume' in (await call(who, 'PUT', path, { set: SET, baseVersion: 3 })).body.set, false);
   });
 }
 

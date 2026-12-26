@@ -1911,7 +1911,7 @@ test('D1 linked pieces: who may save which list, a race, and cleanup run on real
   const other = await store.createPlace({ place: { name: 'Berlin' }, actor: owner, idempotencyKey: key() });
   const add = (name, home, registryCode = null) => store.createArtwork({ artwork: { name, placeId: home.id, projectId: project.id, cardId: null, registryCode }, actor: owner, idempotencyKey: key() });
   const tree = await add('Tree', place); const moon = await add('Moon', place, 'AR-7K2M9QXP'); const rings = await add('Rings', place); const stray = await add('Stray', other);
-  const save = (actor, linked) => store.savePlaceLink({ placeId: place.id, linked, actor, idempotencyKey: key() });
+  const save = (actor, linked) => store.savePlaceLink({ placeId: place.id, change: { linked }, actor, idempotencyKey: key() });
   const read = identity => store.readPlaceLink({ placeId: place.id, identity });
   const code = expected => error => error.code === expected;
 
@@ -1919,6 +1919,13 @@ test('D1 linked pieces: who may save which list, a race, and cleanup run on real
   assert.deepEqual(await save(worker, [moon.id, tree.id]), { linked: [moon.id, tree.id], canChange: true });
   assert.deepEqual(await save(owner, [tree.id, moon.id]), { linked: [tree.id, moon.id], canChange: true });
   await assert.rejects(save(owner, [tree.id, stray.id]), code('link_piece_unknown'));
+  // What they play sits in the same row and leaves the list alone, and the other way round.
+  const playing = { all: { look: 'Moss', brightness: 0.4 }, own: { [moon.id]: { look: 'Tide', brightness: 0.3 } } };
+  assert.deepEqual(await store.savePlaceLink({ placeId: place.id, change: { playing }, actor: owner, idempotencyKey: key() }), { linked: [tree.id, moon.id], playing, canChange: true });
+  await save(owner, [tree.id, moon.id]);
+  assert.deepEqual(await read(owner), { linked: [tree.id, moon.id], playing, canChange: true });
+  await assert.rejects(store.savePlaceLink({ placeId: place.id, change: { playing }, actor: stranger, idempotencyKey: key() }), code('not_found'));
+  await store.savePlaceLink({ placeId: place.id, change: { playing: null }, actor: owner, idempotencyKey: key() });
   await assert.rejects(read(stranger), code('not_found'));
   await assert.rejects(save(stranger, []), code('not_found'));
 
@@ -1939,11 +1946,11 @@ test('D1 linked pieces: who may save which list, a race, and cleanup run on real
   assert.deepEqual([rows[0].place_id, rows[0].updated_by], [place.id, 'link-owner']);
   // The list was changed between this person's read and their save: refused, not overwritten.
   const swapped = { ...env(db, async () => db.prepare('UPDATE place_links SET payload = ?').bind(JSON.stringify({ linked: [rings.id] })).run()), PROJECT_BLOBS: bucket };
-  await assert.rejects(createD1R2LibraryStore(swapped).savePlaceLink({ placeId: place.id, linked: [tree.id], actor: plated, idempotencyKey: key() }), code('link_changed'));
+  await assert.rejects(createD1R2LibraryStore(swapped).savePlaceLink({ placeId: place.id, change: { linked: [tree.id] }, actor: plated, idempotencyKey: key() }), code('link_changed'));
   assert.deepEqual((await read(owner)).linked, [rings.id]);
 
   // Removing a place removes its list explicitly, and only its own.
-  await store.savePlaceLink({ placeId: other.id, linked: [stray.id], actor: owner, idempotencyKey: key() });
+  await store.savePlaceLink({ placeId: other.id, change: { linked: [stray.id] }, actor: owner, idempotencyKey: key() });
   await store.deleteArtwork({ id: stray.id, actor: owner, idempotencyKey: key() });
   await store.deletePlace({ id: other.id, actor: owner, idempotencyKey: key() });
   assert.deepEqual((await db.prepare('SELECT place_id FROM place_links').all()).results, [{ place_id: place.id }]);

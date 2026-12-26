@@ -6,6 +6,8 @@ import {
   canonicalStudioHash,
   cardRouteFromHash,
   createStudioRouteStore,
+  pieceSetupFromHash,
+  pieceSetupHash,
   DEFAULT_CARD_SECTION,
   FIRST_RUN_CARD_SECTION,
   isBridgeCallbackHash,
@@ -373,4 +375,20 @@ test('the two workshop windows are part of the Layout address and of no other sc
   assert.equal(canonicalStudioHash('#screen=layout&bench=power', 'layout'), '#screen=layout&bench=power');
   assert.equal(canonicalStudioHash('#screen=layout&bench=other', 'layout'), '#screen=layout');
   assert.equal(canonicalStudioHash('#screen=pattern&bench=power', 'pattern'), '#screen=pattern');
+});
+
+test('a card and a piece chosen on another screen reach the install screen and go no further', () => {
+  const none = { another: false, projectId: '', cardId: '' };
+  const hash = pieceSetupHash({ projectId: 'lwproj-tree', cardId: 'lw-0123456789b1' });
+  assert.equal(hash, '#screen=flash&mode=install&card=lw-0123456789b1&piece=lwproj-tree');
+  assert.equal(canonicalStudioHash(hash, 'card'), hash);
+  assert.deepEqual(pieceSetupFromHash(hash), { another: false, projectId: 'lwproj-tree', cardId: 'lw-0123456789b1' });
+  assert.deepEqual(pieceSetupFromHash(pieceSetupHash({ cardId: 'lw-0123456789b1', another: true })), { another: true, projectId: '', cardId: 'lw-0123456789b1' });
+  assert.equal(pieceSetupHash(), '#screen=flash&mode=install');
+  // Anything that is not an id, or that belongs to another screen, is nothing.
+  assert.deepEqual(pieceSetupFromHash('#screen=flash&mode=install&card=tree&piece=%3Cb%3E'), none);
+  assert.deepEqual(pieceSetupFromHash('#screen=pieces&piece=artwork-3'), none);
+  assert.equal(canonicalStudioHash(hash, 'layout'), '#screen=layout');
+  assert.equal(canonicalStudioHash('#screen=card&section=overview&card=lw-0123456789b1&piece=x', 'card'), '#screen=card&section=overview');
+  assert.equal(canonicalStudioHash('#screen=pieces&piece=artwork-3', 'pieces'), '#screen=pieces&piece=artwork-3');
 });

@@ -42,6 +42,7 @@ import { ClientLoadError } from '../../client/clientProjectLoad.js';
 import { dayStatusWords, timeWords } from '../../lib/dayLight.js';
 import { canFollowDay, keepTime } from '../../lib/pieceDay.js';
 import { heldPlaylist, pieceSentence, playPlaylist, putLooks, sendThroughPage } from '../../lib/ownerPiece.js';
+import { readStartedAt, resumeOf, resumeSentence, saveResume, sendResume, sendStart, startedFresh } from '../../lib/pieceResume.js';
 import { openPieceWindow } from '../../lib/pieceWindow.js';
 import { keepLastHeld, readLastHeld } from '../../lib/pieceLastHeld.js';
 import { createStudioRouteStore, ownerGuideFromHash, ownerGuideHash, ownerHash, ownerItemFromHash, studioTabFromHash } from '../../lib/studioRoute.js';
@@ -80,6 +81,8 @@ const FALLBACK_HOST = 'lightweaver.local';
 // network, so one press looks a few times before it says anything.
 const LOOKS_AFTER_WIFI = 3;
 const BETWEEN_LOOKS_MS = 2500;
+// Brightness is kept once a person has settled on it.
+const KEEP_BRIGHTNESS_MS = 1000;
 
 export default function PieceRemote({ secure = pageIsSecure(), permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
@@ -216,11 +219,34 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   // what the piece held when that page last carried a press.
   const [lastHeld, setLastHeld] = useState(null);
   useEffect(() => { setLastHeld(blocked && artwork?.id ? readLastHeld(artwork.id) : null); }, [blocked, artwork?.id]);
+  // What the piece was last told to play is kept with the owner's looks, so it
+  // carries on after its card was swapped or wiped (lib/pieceResume.js). Only a
+  // press is kept, and the piece's own answer after it.
+  const [resumed, setResumed] = useState(null); // { sentence, startFresh? }
+  const keeping = useRef(null); // { timer, record }
+  const keepPlaying = useCallback((now, { lookId = '', wait = 0 } = {}) => {
+    const record = resumeOf(now, { lookId });
+    if (!record) return;
+    clearTimeout(keeping.current?.timer);
+    keeping.current = { record, timer: setTimeout(() => { keeping.current = null; change(current => ({ ...current, resume: record })); }, wait) };
+  }, [change]);
+  const forgetPlaying = () => { clearTimeout(keeping.current?.timer); keeping.current = null; change(({ resume: _, ...rest }) => rest); };
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  // Leaving the page within that second does not lose the press.
+  useEffect(() => () => {
+    if (!keeping.current) return;
+    clearTimeout(keeping.current.timer);
+    void saveResume(libraryRef.current, artworkRef.current?.id, keeping.current.record);
+    keeping.current = null;
+  }, []);
   const nextPreview = useRef('');
   useEffect(() => { if (blocked) guidePointer.end(POINTER_STEPS); }, [blocked]);
   const send = async action => {
     if (sending || puttingRef.current || !piece?.reachable) return false;
     setSending(true);
+    setResumed(null);
+    const lookBefore = piece.looks.some(look => look.id === piece.currentLookId) ? piece.currentLookId : set.resume?.look;
     const result = await sendToOne(piece, action, optionsRef.current);
     if (!live.current) return false;
     setSending(false);
@@ -239,7 +265,9 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       if (action.kind === 'playlist') return { ...current, playing: action.verb === 'play' };
       return current;
     });
-    void find({ quiet: true });
+    void find({ quiet: true }).then(found => keepPlaying(found?.reachable ? found : pieceRef.current, {
+      lookId: lookBefore, wait: action.kind === 'brightness' ? KEEP_BRIGHTNESS_MS : 0,
+    }));
     return true;
   };
   const sendRef = useRef(send);
@@ -477,12 +505,33 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   takeOverRef.current = takeOver;
   const onPlaylists = tab === 'playlists';
   useEffect(() => { if (reachable && ready && !puttingRef.current) void takeOverRef.current(); }, [reachable, ready, onPlaylists, seen]);
+  // The card restarted at its own brightness, on its first look. The look is back
+  // already when the piece held it before; the rest of what was remembered follows.
+  const carryOn = async (record, { skipLook = false, say = false } = {}) => {
+    const found = record && await findPiece(artwork, optionsRef.current);
+    if (!found?.reachable) return;
+    const done = await sendResume(found, record, { skipLook, options: optionsRef.current });
+    if (!done || !live.current) return;
+    if (!record.on) setOffHere(true);
+    if (say || done.missing) setResumed({ sentence: resumeSentence(artwork.name, done), startFresh: () => sendStart(done, { options: optionsRef.current }) });
+  };
   const put = (edit = current => current, from = piece) => onPiece('checking', async () => {
+    const fresh = makerSent;
     await takeOver();
     const { resumed, sent } = await putLooks({ piece: from, project, set: playable(change(edit)), onStep: step => { if (live.current) setPutting(step); } });
     void library.reportArtwork(artwork.id, { installedRevision: readOnly.revision });
     if (sent) change(current => noteSent(current, sent));
     if (!resumed && from.playing) throw new ClientLoadError('not-playing', 'Your looks are on the piece. Press Play once more to start it.');
+    // `from` names another look when the press was for that one.
+    // Otherwise it goes on as it was just now, also when that was chosen on the piece;
+    // what was kept counts only for a look the piece did not hold until this save.
+    const kept = keeping.current?.record || change(current => current).resume;
+    if (!kept) return;
+    const asked = from !== piece && { on: true, look: from.playing ? kept.look : from.currentLookId, mode: from.playing ? 'playlist' : 'look' };
+    const was = piece.looks.some(look => look.id === kept.look) && resumeOf(piece, { lookId: kept.look }) || kept;
+    const record = asked ? { ...was, ...asked } : was;
+    await carryOn(record, { skipLook: from.playing === true, say: fresh });
+    if (asked) keepPlaying({ ...piece, looks: [{ id: record.look }], currentLookId: record.look, brightness: record.brightness, playing: from.playing, blackout: false });
   });
   // The same, from a browser that has to go through the piece's own page. The
   // page is opened by the press itself and closes when the work is done.
@@ -511,6 +560,9 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       });
       if (sent) change(current => noteSent(current, sent));
       if (saved) void library.reportArtwork(artwork.id, { installedRevision: readOnly.revision });
+      // Brightness is set on the piece's own page here, so what was kept of it stays.
+      const told = look?.id || next.playlists.find(item => item.id === list?.id)?.entries[0]?.lookId;
+      if (told) keepPlaying({ ...target, looks: [{ id: told }], currentLookId: told, playing: Boolean(list), blackout: false, brightness: next.resume?.brightness ?? target.brightness });
       markGuideSeen(library.session);
       const now = { looks: ownerLooks(project, next).map(({ id, name }) => ({ id, name })), capabilities: found.capabilities };
       keepLastHeld(artwork.id, now);
@@ -531,6 +583,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       await takeOver();
       const sent = await playPlaylist({ piece, playlist: playable(change(choose)).playlists.find(item => item.id === list.id) });
       change(current => noteSent(current, sent));
+      keepPlaying({ ...piece, playing: true, blackout: false }, { lookId: list.entries[0]?.lookId });
     });
   };
   // The maker sent a version after the one this piece holds. A piece nobody has reported on says nothing.
@@ -541,6 +594,37 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     void (blocked ? sendAway({ edit }) : put(edit));
   };
   const busy = sending || Boolean(putting);
+
+  // This piece started again after the last press here and sits on its first look:
+  // its card was swapped, wiped or written where nobody could put things back. Once
+  // for each start of the card, and only from what the account keeps.
+  const carriedOn = useRef('');
+  useEffect(() => {
+    const record = set.resume;
+    if (!reachable || !owner.read || !record || firstLight === 'intro' || puttingRef.current || keeping.current || carriedOn.current === piece.bootId) return;
+    carriedOn.current = piece.bootId;
+    const from = piece;
+    void readStartedAt(from).then(async startedAt => {
+      if (!live.current || pieceRef.current?.bootId !== from.bootId || puttingRef.current || !startedFresh(record, pieceRef.current, startedAt)) return;
+      setSending(true);
+      try { await carryOn(record, { say: true }); } finally { if (live.current) setSending(false); }
+      if (live.current) void find({ quiet: true });
+    });
+    // Once for each start of the card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reachable, piece?.bootId, owner.read, firstLight]);
+  const startFresh = async () => {
+    const start = resumed?.startFresh;
+    if (!start || busy) return;
+    setSending(true);
+    setResumed({ sentence: `${artwork.name} starts fresh` });
+    forgetPlaying();
+    setOffHere(false);
+    await start();
+    if (!live.current) return;
+    setSending(false);
+    void find({ quiet: true });
+  };
 
   const open = away || (reachable && !intro && !helping);
   const breathing = open && tab === 'breathe';
@@ -719,6 +803,12 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         <div className="piece-more" data-testid="piece-more">
           <button type="button" className="btn" data-testid="piece-more-button" onClick={() => { setFirstLight('done'); setGuideView('menu'); }}>{GUIDE_MORE.button}</button>
           <button type="button" className="guide-quiet" data-testid="piece-more-close" onClick={() => setFirstLight('done')}>Not now</button>
+        </div>
+      )}
+      {open && resumed && !putting && (
+        <div className="owner-put" role="status" data-testid="piece-resumed">
+          <p>{resumed.sentence}</p>
+          {resumed.startFresh && <button type="button" className="guide-quiet" data-testid="piece-start-fresh" disabled={busy} onClick={() => void startFresh()}>Start fresh instead</button>}
         </div>
       )}
       {open && (putting || putNote || (['', 'add'].includes(tab) && (makerSent || (difference && !difference.same)))) && (

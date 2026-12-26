@@ -50,7 +50,15 @@ SSID/password entry belongs only to temporary installer state and the USB
 request. Never copy credentials into commissioning records, local/session
 storage, project data, URLs, diagnostics, logs, release files, or public HTTP
 requests. Clear the password after submission and clear temporary inputs when
-leaving the installer. The card retains its existing dedicated Wi-Fi persistence
+leaving the installer.
+
+One exception, in memory only: when a maker sets up saved pieces
+([from a blank card to a piece playing](blank-card-path.md)), the open page keeps
+the network name and password of a successful join for the next card, while the
+tick "Use this for the next card too, until I close this page" is on. Turning it
+off, closing or reloading the page, or a different sign-in forgets them.
+
+The card retains its existing dedicated Wi-Fi persistence
 and proven-credential policy; project import cannot acquire credential authority.
 
 ## USB contract
@@ -71,7 +79,9 @@ network. The response binds its request ID to a Wi-Fi handoff generation.
 `status` must match both that attempt and the runtime identity before Studio
 accepts an associated station address. A retry isolates previous station events
 before attributing a driver disconnect reason to the new attempt. USB never
-acknowledges network handoff or grants a network owner capability.
+acknowledges network handoff or grants a network owner capability. In the piece
+setup Studio sends that acknowledgement over Wi-Fi, after the card at the new
+address has shown the same card id and card software.
 
 ## Required Bench proof — unperformed
 

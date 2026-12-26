@@ -27,6 +27,23 @@
 .place-chooser button[aria-checked="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
 .place-chooser button[aria-checked="true"] span { color: inherit; }
 @media (max-width: 640px) { .place-chooser button { min-height: var(--control-h-touch); padding: 0 var(--space-1); } }
+/* Four pieces or more: All N over numbered tiles, six in a row, in wall order. */
+.place-tiles { display: grid; gap: var(--space-2); min-width: 0; }
+.place-tiles-set { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-1); }
+.place-tiles-set button {
+  min-width: 0; min-height: var(--control-h-touch); padding: 0; border: 1px solid var(--control-edge); border-radius: var(--r-lg);
+  background: var(--control-fill); color: var(--text-hi); font: inherit; font-size: var(--text-small); font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.place-tiles-set button:first-child { grid-column: 1 / -1; margin-bottom: var(--space-1); }
+.place-tiles-set b { font-weight: 600; }
+.place-tiles-set button:hover { background: var(--control-hover); }
+.place-tiles-set[data-all] button { border-color: var(--control-selected-edge); }
+/* Not found right now: it steps back, and can still be chosen. */
+.place-tiles-set button[data-found="no"] { border-style: dashed; background: none; color: var(--text-lo); }
+.place-tiles-set button[data-found="no"] b { font-weight: 400; opacity: .7; }
+.place-tiles-set button[aria-checked="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.place-tiles-set button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.place-tiles-who { margin: 0; overflow: hidden; color: var(--text-hi); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
 .wall-number { position: relative; color: var(--on-plate); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 /* A piece of any shape can have lights in its middle, so the number stands on its own dark plate. */
 .place-wall-strip .wall-number { padding: 0 var(--space-1); border-radius: var(--r-md); background: var(--light-well); }
@@ -48,6 +65,8 @@
   position: fixed; inset: 0; z-index: 1200; display: grid; grid-template: auto minmax(0, 1fr) auto / calc(var(--space-12) * 6) minmax(0, 1fr);
   background: var(--bg-app); color: var(--text-hi); font-family: var(--font-ui); font-size: var(--text-body);
 }
+/* Six tiles a thumb can press need a wider side. */
+.wall-view.has-tiles { grid-template-columns: calc(var(--space-12) * 7) minmax(0, 1fr); }
 .wall-bar {
   grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border); background: var(--bg-panel); white-space: nowrap;
