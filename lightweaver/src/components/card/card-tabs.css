@@ -1,0 +1,79 @@
+/* The cards on the bottom bar (CardTabs.jsx). One row, always. Green, gray and
+   red belong to the dot; the edited tab is the bright brown one with a pencil. */
+.ct-bar { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--space-1); }
+.ct-slot { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); }
+.ct-slot[data-linked] { margin-inline: calc(-1 * var(--space-1) / 2); padding-inline: var(--comp-cell-pad); height: var(--card-linked-h); border-block: 1px solid var(--border-soft); }
+.ct-slot[data-start] { margin-inline-start: 0; border-inline-start: 1px solid var(--border-soft); border-start-start-radius: var(--r-sm); border-end-start-radius: var(--r-sm); }
+.ct-slot[data-end] { margin-inline-end: 0; border-inline-end: 1px solid var(--border-soft); border-start-end-radius: var(--r-sm); border-end-end-radius: var(--r-sm); }
+.ct-linked { flex: none; display: grid; place-items: center; width: 18px; color: var(--text-lo); }
+.ct-bar svg:not(.project-preview), .ct-list svg { width: var(--tag-icon); height: var(--tag-icon); flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.ct-tab { min-width: 0; display: flex; align-items: center; height: var(--card-tab-h); border: 1px solid var(--border-soft); border-radius: var(--r-sm); background: var(--bg-elev); color: var(--text-mid); }
+.ct-tab:hover, .ct-tab.is-open { border-color: var(--border); color: var(--text-hi); }
+.ct-tab.is-edited { background: var(--card-tab-fill); border-color: var(--card-tab-line); color: var(--card-tab-ink); }
+.ct-main { min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 0 var(--space-2); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
+.ct-main:focus-visible, .ct-add:focus-visible, .ct-more:focus-visible, .ct-update:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; border-radius: var(--r-sm); }
+.ct-arrow { flex: none; align-self: stretch; display: grid; place-items: center; width: var(--space-6); margin-inline-start: calc(-1 * var(--space-1)); padding: 0; border: 0; background: transparent; color: var(--text-lo); cursor: pointer; }
+.ct-arrow:hover, .ct-tab.is-open .ct-arrow { color: var(--text-hi); }
+.ct-arrow:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; border-radius: var(--r-sm); }
+.ct-status { display: inline-flex; align-items: center; flex: none; }
+.ct-dot { width: var(--card-dot); height: var(--card-dot); flex: none; border-radius: 50%; background: var(--idle); }
+[data-dot="on"] > .ct-main .ct-dot, .ct-dot[data-dot="on"], [data-dot="on"] > .ct-dot { background: var(--ok); }
+[data-dot="problem"] > .ct-main .ct-dot, .ct-dot[data-dot="problem"], [data-dot="problem"] > .ct-dot { background: var(--danger); }
+[data-dot="busy"] > .ct-main .ct-dot { animation: ct-busy 1.2s ease-in-out infinite; }
+@keyframes ct-busy { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { [data-dot="busy"] > .ct-main .ct-dot { animation: none; } }
+.ct-pic { flex: none; display: grid; width: 22px; height: var(--badge-h); }
+.ct-pic .project-preview { width: 22px; height: var(--badge-h); border: 0; background: transparent; }
+.ct-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-hi); }
+.is-edited .ct-name { color: inherit; }
+.ct-piece { flex: 0 2 auto; min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.ct-live { flex: none; padding: 0 var(--space-1); border-radius: 100px; background: var(--live); color: var(--live-solid-ink); font-weight: 600; font-size: var(--text-micro); line-height: var(--badge-h); }
+.ct-update, .status-bar .ct-tab button.sb-card-firmware { flex: none; height: var(--tag-h); min-height: 0; margin-inline-end: 3px; padding: 0 var(--space-2); border: 1px solid var(--accent-line); border-radius: 100px; background: var(--bg-sel); color: var(--accent-hi); font: inherit; font-size: var(--text-micro); font-weight: 600; line-height: calc(var(--tag-h) - 2 * var(--hair)); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.ct-add, .ct-more { flex: none; display: grid; place-items: center; height: var(--card-tab-h); border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-mid); font: inherit; font-size: var(--text-caption); cursor: pointer; }
+.ct-add { width: 24px; }
+.ct-more { padding: 0 var(--space-2); border-color: var(--border-soft); white-space: nowrap; }
+.ct-add:hover, .ct-more:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+
+.ct-menu { width: min(340px, calc(100vw - 16px)); }
+.ct-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ct-head input { flex: 1; min-width: 0; height: var(--control-h); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text-hi); font: inherit; font-size: var(--text-body); }
+.ct-word { margin-inline-start: auto; color: var(--text-mid); white-space: nowrap; }
+.card-summary .ct-on { flex-direction: row; align-items: center; gap: var(--space-3); }
+.ct-on .project-preview { width: 76px; height: var(--card-pic-h); flex: none; }
+.ct-on p, .ct-confirm p { margin: 0; color: var(--text-mid); }
+.ct-confirm { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-hair); }
+.ct-confirm p { color: var(--text-hi); }
+.ct-rows { display: grid; border-top: 1px solid var(--border-hair); }
+.ct-row { min-height: var(--card-row-h); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border-hair); }
+.ct-row .btn { min-height: var(--card-row-btn-h); height: var(--card-row-btn-h); }
+.ct-more-box summary { cursor: pointer; padding-block: var(--space-1); color: var(--text-mid); }
+.ct-more-box > .cs-link { display: block; }
+.ct-check { min-height: var(--card-row-h); display: flex; align-items: center; gap: var(--space-2); }
+.ct-list { width: 240px; gap: 0; padding: var(--space-2); }
+.ct-list button { min-height: var(--card-row-h); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-hi); font: inherit; text-align: left; cursor: pointer; }
+.ct-list button:hover { background: var(--bg-elev); }
+.ct-list button span { color: var(--text-mid); }
+
+@media (max-width: 640px) {
+  /* The bar is the status line at the top here, and the menu a sheet from below. */
+  .ct-slot { height: var(--card-slot-h-phone); }
+  .ct-tab { height: var(--card-tab-h-phone); }
+  .status-bar .ct-main { min-height: var(--card-tab-h-phone); }
+  .card-summary:is(.ct-menu, .ct-list) { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 78vh; z-index: 80; padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .ct-row { min-height: var(--card-row-h-phone); }
+  .ct-row .btn, .ct-menu .cs-actions .btn { min-height: var(--card-row-btn-h-phone); height: auto; }
+  .ct-list button { min-height: var(--control-h-touch); }
+}
+/* The cards take the room the version leaves them; the version never gives way. */
+.status-bar .sb-card:has(.ct-bar) { flex: 1 1 0; min-width: 0; max-width: none; align-self: stretch; }
+.status-bar:has(.ct-bar) { flex-wrap: nowrap; }
+.status-bar:has(.ct-bar) .sb-freshness { flex: 0 0 auto; }
+@media (max-width: 640px) {
+  /* No room for the words, and a second dot would read as a second status: the
+     menu says it. Still there for a screen reader. */
+  .status-bar .ct-tab button.sb-card-firmware, .ct-update { position: absolute; width: var(--hair); height: var(--hair); min-width: 0; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  .ct-more, .ct-add { height: var(--card-tab-h-phone); min-height: var(--card-tab-h-phone); }
+  .ct-pic, .ct-tab:not(.is-edited) .ct-piece { display: none; }
+  .ct-main { padding-inline: var(--space-2) var(--space-1); }
+}

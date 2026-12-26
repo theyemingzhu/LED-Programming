@@ -3,12 +3,15 @@
 //   1. the card's own name (firmware 1.2.21+, set in the card picker),
 //   2. else the label this browser holds for it,
 //   3. else the name the signed-in account holds,
-//   4. else a fallback: the project's name in the picker, or a short form of the
-//      card's id ("Card 4f7c").
+//   4. else a fallback: the project's name in the picker, or the card's number in
+//      the order this browser met them ("Card 2", cardNumbers.js), or a short form
+//      of its id ("Card 4f7c") for a card with no number yet.
 //
 // The card's own name wins because it is the one thing every browser and every
 // account agrees on. The picker owns writing the label; this only reads the same
 // browser keys.
+
+import { numberedCardName } from './cardNumbers.js';
 
 const LABEL_PREFIX = 'lw_card_picker_label_v1:';
 const CARD_PREFIX = 'lw_card_picker_card_v1:';
@@ -32,6 +35,11 @@ export function shortCardName(cardId) {
   return id ? `Card ${id.slice(-4)}` : '';
 }
 
+/** What a card nobody has named is called. */
+export function unnamedCardName(cardId, storage = defaultStorage()) {
+  return numberedCardName(String(cardId || '').trim(), storage) || shortCardName(cardId);
+}
+
 /** The single precedence rule. Empty strings never win. */
 export function pickCardName({ cardName = '', label = '', accountName = '', fallback = '' } = {}) {
   return clean(cardName, 80) || clean(label, 80) || clean(accountName, 80) || clean(fallback, 128);
@@ -52,5 +60,5 @@ export function cardDisplayName(cardId, storage = defaultStorage(), { cardName =
   try { label = clean(storage?.getItem(`${LABEL_PREFIX}${id}`), 80); }
   catch { /* Storage can be blocked; the short form still names the card. */ }
   if (!own) own = storedCardName(id, storage);
-  return pickCardName({ cardName: own, label, accountName, fallback: shortCardName(id) });
+  return pickCardName({ cardName: own, label, accountName, fallback: unnamedCardName(id, storage) });
 }

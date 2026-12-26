@@ -30,11 +30,11 @@ import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { readStudioAccessVisit } from '../lib/studioAccessLink.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
-import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
 import { cardEditIntentForPattern } from '../lib/cardCustomerControlContract.js';
-import { CardStatusControl } from '../components/card/CardStatusControl.jsx';
+import { CardTabs } from '../components/card/CardTabs.jsx';
+import { CardTabsProvider, useCardTabs } from './CardTabsContext.jsx';
 import { useSetupJourney } from '../hooks/useSetupJourney.js';
 import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.js';
 import { ProjectSaveDialog } from '../components/projects/TopBarProjectDialogs.jsx';
@@ -117,7 +117,6 @@ import {
 } from '../lib/projectAssociation.js';
 import { runProjectSwitchSaveBarrier } from '../lib/projectSwitchSaveBarrier.js';
 import { CardActionsProvider, useCardActions } from './CardActionsProvider.jsx';
-import { CardProjectChip } from './CardProjectChip.jsx';
 import { DesignCard } from './DesignCard.jsx';
 import { CardPickup } from './CardPickup.jsx';
 import { formatBrowserProjectSaveLabel } from '../lib/studioActionStatus.js';
@@ -545,7 +544,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false, loadingLayout = false }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, onReturnOnline = null, returningOnline = false, loadingLayout = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -649,6 +648,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         {!onlineStatus && lifecycleLabel && (
           <span className="proj-status" data-testid="project-lifecycle-label" title={lifecycleLabel}><span className="sr-only">{lifecycleLabel}</span></span>
         )}
+        <EditedOnCard />
         <ProjectSwitcher onOpenItem={onOpenSwitcherItem} onOpenHome={onOpenHome} onOpenFile={onOpenFile} />
       </>}{onlineStatus && (
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
@@ -658,7 +658,6 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {/* The card: its name, then Live and Save to card, which Layout and Patterns each put in the slot. */}
       {!customerHome && <div className="top-card">
-        <CardLiveChip link={cardLink} onOpen={onOpenCard} icon={I.card}/>
         <div className="room-slot room-slot-save" data-room-slot="save" />
       </div>}
       <div className="top-right">
@@ -668,6 +667,14 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
       </div>
     </header>
   );
+}
+
+// Which card the open layout is on. Said only where there is more than one card
+// to mean, and never for a layout that is on none.
+function EditedOnCard() {
+  const cards = useCardTabs();
+  if (!cards || cards.tabs.length < 2 || !cards.edited) return null;
+  return <span className="proj-on-card" data-testid="project-on-card">on {cards.edited.name}</span>;
 }
 
 /* ---------- Left rail: four rooms ---------- */
@@ -854,18 +861,6 @@ const STUDIO_RUNS_LOCAL = Boolean(import.meta.env?.DEV) && !import.meta.env?.VIT
 
 // "Card firmware" shortens to "Card" on a phone (CSS hides the word), so the
 // build number itself is never what the ellipsis eats.
-function firmwareLabelParts(label) {
-  const match = /^Card firmware (.*)$/.exec(label || '');
-  if (!match) return label;
-  // On a small screen the connection control already says no card is
-  // connected. Keep the signed release number and retain the full label
-  // for the title, accessibility tree and copied version report.
-  const latestOnly = /^unknown · (latest \d+)$/.exec(match[1]);
-  return <span className="sb-fw-text">Card<span className="sb-fw-word"> firmware</span> {latestOnly
-    ? <><span className="sb-fw-unpaired">unknown · </span><span className="sb-fw-latest">{latestOnly[1]}</span></>
-    : match[1]}</span>;
-}
-
 function CopyVersionsButton({ getReport }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -902,23 +897,18 @@ function CopyVersionsButton({ getReport }) {
   );
 }
 
+// The connected card's firmware, on its own tab. It speaks up only when there is
+// something to do; the numbers are in the tab's menu, and here for a screen reader.
 function FirmwareStatusControl({ status, installedBuildId, releaseBuildId, releaseError, onOpenFirmwareUpdate }) {
   const details = [
     status.label,
     installedBuildId ? `Installed revision ${installedBuildId}.` : 'No installed card revision is connected.',
     releaseBuildId ? `Signed release revision ${releaseBuildId}.` : `Signed release unavailable: ${releaseError || 'unknown'}.`,
   ].join(' ');
-  const common = {
-    className: `sb-firmware sb-card-firmware is-${status.state}`,
-    'data-testid': 'footer-firmware-status',
-    'data-state': status.state,
-    title: details,
-    'aria-label': details,
-    role: status.actionable ? undefined : 'status',
-  };
+  const common = { 'data-testid': 'footer-firmware-status', 'data-state': status.state };
   return status.actionable
-    ? <button type="button" {...common} onClick={onOpenFirmwareUpdate}>{firmwareLabelParts(status.label)}</button>
-    : <span {...common}>{firmwareLabelParts(status.label)}</span>;
+    ? <button type="button" {...common} className="sb-card-firmware" title={details} aria-label={`Update ready. ${details}`} onClick={onOpenFirmwareUpdate}>Update ready</button>
+    : <span {...common} className="sb-card-firmware sr-only" role="status">{status.label}</span>;
 }
 
 function OfflineStatusControl({ state, onActivate }) {
@@ -966,7 +956,7 @@ function OfflineStatusControl({ state, onActivate }) {
   return <span className={`sb-firmware sb-offline is-${state.status}`} data-testid="offline-update-status" role="status">{label}</span>;
 }
 
-function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, connectionCenterOpen, cardControlOpen, onOpenCardControl, firmwareStatus, firmwareRelease, firmwareReleaseError, onOpenFirmwareUpdate, offlineUpdateState, onActivateOfflineUpdate, testStrip, onToggleTestStrip, onTestStripLengthChange, showTestStrip = true, runningStudioRelease, freshness, cardSavePending = false, connectionOnly = false, cardBlackedOut = false, cardHost = '', ownEditPending = false, restoringCardConnection = false, cardSummary = {} }) {
+function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, connectionCenterOpen, cardControlOpen, onOpenCardControl, firmwareStatus, firmwareRelease, firmwareReleaseError, onOpenFirmwareUpdate, offlineUpdateState, onActivateOfflineUpdate, testStrip, onToggleTestStrip, onTestStripLengthChange, showTestStrip = true, runningStudioRelease, freshness, cardSavePending = false, connectionOnly = false, cardBlackedOut = false, cardHost = '', ownEditPending = false, restoringCardConnection = false, cardSummary = {}, onFindCard, cardTabActions = {} }) {
   // F32: the chip's own recovery — the same request Card Home's banner and
   // the Patterns toolbar button already send, reused through the shell's
   // CardActionsProvider (`recoverLights` wraps
@@ -1005,34 +995,37 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
   return (
     <footer className="status-bar">
       <div className="sb-card">
-        <CardStatusControl
+        <CardTabs
           link={link}
           lifecycle={displayLifecycle}
-          onOpen={onOpenCardControl}
-          open={connectionCenterOpen || cardControlOpen}
           surface={footerSurface}
+          dialogOpen={connectionCenterOpen || cardControlOpen}
+          onOpenCardControl={onOpenCardControl}
           atFirmwareVerification={atFirmwareVerification}
           savePending={cardSavePending}
           connectionOnly={connectionOnly}
-          restoringConnection={restoringCardConnection}
+          restoring={restoringCardConnection}
           blackout={cardBlackedOut}
           onRecoverLights={recoverLights}
           recoveryPending={recoveryPending}
+          firmwareStatus={firmwareStatus}
+          firmwareRelease={firmwareRelease}
+          firmwareBadge={(
+            <FirmwareStatusControl
+              status={firmwareStatus}
+              installedBuildId={installedBuildId}
+              releaseBuildId={firmwareRelease?.buildId}
+              releaseError={firmwareReleaseError}
+              onOpenFirmwareUpdate={onOpenFirmwareUpdate}
+            />
+          )}
+          summary={cardSummary}
+          onFindCard={onFindCard}
+          actions={cardTabActions}
         />
-        <CardProjectChip firmwareStatus={firmwareStatus} {...cardSummary} />
       </div>
 
-      <span className="sb-spring" aria-hidden="true" />
-
       <OfflineStatusControl state={offlineUpdateState} onActivate={onActivateOfflineUpdate} />
-
-      <FirmwareStatusControl
-        status={firmwareStatus}
-        installedBuildId={installedBuildId}
-        releaseBuildId={firmwareRelease?.buildId}
-        releaseError={firmwareReleaseError}
-        onOpenFirmwareUpdate={onOpenFirmwareUpdate}
-      />
 
       {(() => {
         const presentation = freshnessPresentation(runningStudioRelease, freshness, { local: STUDIO_RUNS_LOCAL });
@@ -3900,6 +3893,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         },
       }}
     >
+    <CardTabsProvider link={cardLink} lifecycle={footerLifecycle} blackout={cardBlackedOut} enabled={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate}>
     <div className="app" data-no-rail={!customerHome && !inviteGate && !isPhone ? '' : undefined} data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
         loadingLayout={loadingLayout}
@@ -3925,8 +3919,6 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         onReturnOnline={returnToOnlineStudio ? () => goBackOnline() : undefined}
         returningOnline={returningOnline}
         customerHome={customerHome || inviteGate}
-        cardLink={cardLink}
-        onOpenCard={() => openCardSection(DEFAULT_CARD_SECTION)}
       />
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
         <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />
@@ -3994,6 +3986,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       <ShortcutSheet />
 
       <StatusBar
+        onFindCard={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate ? openConnectionCenter : undefined}
+        cardTabActions={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate ? {
+          manage: manageCardsFromCardControl,
+          update: () => openSetupTask('update-firmware'),
+          check: () => openCardSection('overview'),
+          settings: () => openCardSection('overview'),
+          wifi: () => openSetupTask('configure-wifi'),
+          flash: () => openCardSection('install'),
+        } : {}}
         cardSummary={{
           tooOld: cardLifecycle.state === 'update-required',
           // Only the Card screens may open it by themselves: elsewhere (Layout,
@@ -4017,10 +4018,6 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
             dismissCardUpdate(summaryCardId, firmwareStatus.releaseBuildNumber);
             setUpdatePromptDismissed({ cardId: summaryCardId, build: firmwareStatus.releaseBuildNumber });
           },
-          onManageCards: __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' ? manageCardsFromCardControl : undefined,
-          projectSwitch: !customerHome && !inviteGate && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
-            ? { onOpenItem: openHomeItem, onOpenHome: openHome, onOpenFile }
-            : null,
         }}
         footerSurface={chipSurface}
         connectionOnly={saveInTopBar}
@@ -4176,6 +4173,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         onSignedIn={session => showWorkspaceEvent(`Signed in${session?.displayName ? ` as ${session.displayName}` : ''}`)} />
       <input ref={fileInputRef} data-testid="project-file-input" type="file" accept={PROJECT_IMPORT_ACCEPT} style={{ display: 'none' }} onChange={onFile} />
     </div>
+    </CardTabsProvider>
     </CardActionsProvider>
     </StudioCardStatus.Provider>
   );

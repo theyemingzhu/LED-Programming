@@ -1480,3 +1480,26 @@ on it, or create a new one. "If it's not the right one, we make it the right one
 
 **Open:** not tried on a real card. The search across the Wi-Fi never ran on the live site
 before, because it was limited to http pages, so its time on a real network is unknown.
+
+## 2026-12-26 - Several cards: a tab for each, and one of them is being edited
+
+**Topic:** With the Tree and the Mandala both on, Adrian could not tell which one Studio
+was editing or how to move to the other. "The layouts are separate from the cards." He
+chose a drawing with a tab for each card on the bottom bar.
+
+**Decision:** The bright tab with a pencil is the one being edited. One press on another tab
+switches to it, like a browser tab: it saves first and writes to no card. Swapping what a card
+plays does write, so it has a button that names both pieces and asks once.
+Contract: `docs/cards-bar.md`.
+
+**Rejected, with reasons:**
+- **A press that only opens a menu, with "Edit Tree" inside.** This was the drawing he chose.
+  Changed the same day when he asked for "5 times less fiddly than even Apple products":
+  switching is the most common act and can be undone with one press on the other tab.
+- **One firmware number on the right of the bar.** With two cards it cannot be true for
+  both. Each tab says "Update ready" only when its card needs it.
+- **Naming a card after its layout.** A swap would rename the card.
+- **Dragging a layout onto a tab.** Not built; the button does it, also on a phone.
+
+**Open:** not tried with real cards. Numbers are kept per browser, so two computers can
+number the same cards differently until the cards are named.

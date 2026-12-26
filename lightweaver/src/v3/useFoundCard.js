@@ -24,6 +24,18 @@ const CONNECT_PROBLEMS = {
 };
 const OPEN_PROBLEM = 'The card is connected, but its piece did not open. Nothing was changed on the card. Try again.';
 
+/** Moves Studio's one link to this card. Nothing opens and nothing is written. */
+export async function linkToCard(card) {
+  const live = getCardLinkState();
+  if (isCardLinkConnected(live) && live.card?.id === card.id) return { ok: true };
+  // keepProject: what to open is the person's choice here, so the automatic
+  // pick-up of the card's piece stands back.
+  const result = await selectPickerCard(card, { connect: true, explicitReconnect: true, keepProject: true });
+  if (!result.connected) return { ok: false, message: CONNECT_PROBLEMS[result.reason] || 'The card stopped answering. Check that it has power, then look again.' };
+  if (result.card) rememberPickerCard(result.card);
+  return { ok: true };
+}
+
 export function useFoundCard() {
   const { serializeProject, projectLifecycle, readProjectLifecycle } = useProject();
   const cloud = useOptionalCloudLibrary();
@@ -55,17 +67,6 @@ export function useFoundCard() {
     }));
   }, [memory]);
 
-  const connect = useCallback(async card => {
-    const live = getCardLinkState();
-    if (isCardLinkConnected(live) && live.card?.id === card.id) return { ok: true };
-    // keepProject: what to open is the person's choice here, so the automatic
-    // pick-up of the card's piece stands back.
-    const result = await selectPickerCard(card, { connect: true, explicitReconnect: true, keepProject: true });
-    if (!result.connected) return { ok: false, message: CONNECT_PROBLEMS[result.reason] || 'The card stopped answering. Check that it has power, then look again.' };
-    if (result.card) rememberPickerCard(result.card);
-    return { ok: true };
-  }, []);
-
   // Before anything else takes a card, the piece on it must be saved somewhere.
   const keepPieceOnCard = useCallback(async card => {
     if (card.noProject) return true;
@@ -88,7 +89,7 @@ export function useFoundCard() {
   }, [cardActions, starter]);
 
   const openPiece = useCallback(async card => {
-    const connected = await connect(card);
+    const connected = await linkToCard(card);
     if (!connected.ok) return connected;
     let message = '';
     const report = value => { if (value?.message) message = value.message; };
@@ -96,15 +97,15 @@ export function useFoundCard() {
     const result = await openCardProject({ report, starterCurrent });
     return result?.ok ? { ok: true } : { ok: false, message: message || OPEN_PROBLEM };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connect, openCardProject, starter]);
+  }, [openCardProject, starter]);
 
   const prepare = useCallback(async (card, { withoutCopy = false } = {}) => {
-    const connected = await connect(card);
+    const connected = await linkToCard(card);
     if (!connected.ok) return connected;
     if (!withoutCopy && !await keepPieceOnCard(card)) return { ok: false, reason: 'no-copy' };
     if (!await saveOpenWork()) return { ok: false, message: 'Studio could not save the open design first, so nothing changed.' };
     return { ok: true };
-  }, [connect, keepPieceOnCard, saveOpenWork]);
+  }, [keepPieceOnCard, saveOpenWork]);
 
   const putPiece = useCallback(async (card, item, options) => {
     const ready = await prepare(card, options);
@@ -126,6 +127,7 @@ export function useFoundCard() {
 
   return {
     memory, pieces, starter, project, remoteId: cloud?.activeRemoteProject?.id || '',
+    saveOpenWork, openItem: item => cardActions?.openPieceItem?.(item),
     openPiece, putPiece, newPiece,
   };
 }
