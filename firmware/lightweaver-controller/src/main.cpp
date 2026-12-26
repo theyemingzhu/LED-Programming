@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <WiFi.h>
 #include <ArduinoJson.h>
 #include <FastLED.h>
 #include <SD.h>
@@ -17,6 +18,7 @@
 #include "LightweaverRuntimeApi.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverFirmwareBootHealth.h"
+#include "LightweaverFirmwareTrial.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverOutputPolicy.h"
 #include "LightweaverSmoothDim.h"
@@ -542,6 +544,35 @@ static void initActiveZoneMirrors() {
 // frame sizes. 16 KB leaves room; status reports memory.loopStackMinFree.
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
+// Versions that start badly on purpose, to prove on the test card that it goes
+// back to its old software (docs/firmware-return.md). Only the bad-start-*
+// environments in platformio.ini set this; a numbered build refuses it.
+//   1 crashes in setup()   2 hangs in setup()   3 fails its own check
+//   4 crashes 20 s after every start
+//   5 crashes in setup(), and lets the Arduino core approve it first, as every
+//     version up to 1.9.1 did
+#ifndef LW_BENCH_BAD_START
+#define LW_BENCH_BAD_START 0
+#endif
+#if LW_BENCH_BAD_START && defined(LW_BUILD_NUMBER) && LW_BUILD_NUMBER > 0
+#error "LW_BENCH_BAD_START is for the test card only"
+#endif
+#define LW_BENCH_HEALTH_FAILS (LW_BENCH_BAD_START == 3)
+static void lightweaverBenchBadStart(int where) {
+#if LW_BENCH_BAD_START == 1 || LW_BENCH_BAD_START == 5
+  if (where == 1) abort();
+#elif LW_BENCH_BAD_START == 2
+  if (where == 1) for (;;) delay(1000);
+#elif LW_BENCH_BAD_START == 4
+  // The bench puts this version in over USB, so nothing armed its trial.
+  if (where == 1 && lightweaverFirmwareBootProbationActive()) {
+    armLightweaverFirmwareTrial(LW_BUILD_ID, false);
+  }
+  if (where == 2 && millis() > 20000) abort();
+#endif
+  (void)where;
+}
+
 void setup() {
   // Keep the USB version stamp in the image. `used` only stops the compiler
   // dropping it; nothing else reads lwVersionStamp, so the linker's section
@@ -558,6 +589,9 @@ void setup() {
   // Store what the previous start-up left behind before anything else can
   // fail, then start this start-up's own breadcrumb.
   lightweaverCrashRecorderBoot();
+  // A new version that keeps crashing goes back to the old one from here.
+  beginLightweaverFirmwareTrial(!firmwareBootProbation && lightweaverCrashLoopDetected());
+  lightweaverBenchBadStart(1);
   Serial.begin(115200);
   // A standalone card or one on the CH340 cable may never open native CDC.
   // Logging already checks Serial, so it need not delay either startup path.
@@ -767,7 +801,7 @@ void setup() {
     confirmLightweaverFirmwareBootHealth(
         loadResult.ok, projectRepositoryReady,
         savedConfigHealthy,
-        projectRepositoryReady, errorCode == ERROR_NONE,
+        projectRepositoryReady, errorCode == ERROR_NONE && !LW_BENCH_HEALTH_FAILS,
         true, webRuntimeServing, watchdogReady,
         loadResult.storageKnownBlank ? runtimeOutputDriverReady() : runtimeOutputReady(), true,
         lightweaverProjectRepository().currentHead().c_str());
@@ -800,6 +834,8 @@ void loop() {
   bool recoveryHoldActive = int32_t(recoveryHoldUntilMs - now) > 0;
   handleLightweaverWeb();
   handleLightweaverFirmwareBootHealth();
+  handleLightweaverFirmwareTrial(now, WiFi.status() == WL_CONNECTED);
+  lightweaverBenchBadStart(2);
   lightweaverShapeMapService(runtimeConfig);
   // A web request can arm recovery inside handleLightweaverWeb(). Re-read the
   // deadline in this same loop tick so no stale stream/error/AP frame can

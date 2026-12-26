@@ -16,6 +16,7 @@
 
 #include "LightweaverCardStudio.h"
 #include "LightweaverFirmwareBootHealth.h"
+#include "LightweaverFirmwareTrial.h"
 #include "LightweaverFirmwareUpdateGrant.h"
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverOwnerCapability.h"
@@ -582,6 +583,7 @@ void abortInactiveWrite(const String& reason, bool failed) {
   g_updatePartition = nullptr;
   if (g_bootHandoffArmed) {
     cancelLightweaverFirmwareBootHealthHandoff();
+    cancelLightweaverFirmwareTrial();
     g_bootHandoffArmed = false;
   }
   if (g_imageShaActive) { mbedtls_sha256_free(&g_imageSha); g_imageShaActive = false; }
@@ -594,6 +596,17 @@ void abortInactiveWrite(const String& reason, bool failed) {
   g_status.lastError = reason;
   g_status.receivedBytes = 0;
   g_status.pendingSlot = String();
+}
+
+// Whether the running version is still in its first half hour, and the last
+// version that did not hold.
+void addTrialEvidence(JsonDocument& doc) {
+  const lightweaver::FirmwareTrialRecord& trial = lightweaverFirmwareTrialRecord();
+  doc["trialActive"] = trial.active != 0;
+  if (!trial.failedBuild[0]) return;
+  doc["failedBuildId"] = trial.failedBuild;
+  doc["failedReason"] = trial.failedReason;
+  doc["failedTimes"] = trial.failures;
 }
 
 void sendStatusBody(int status = 200,
@@ -612,6 +625,7 @@ void sendStatusBody(int status = 200,
   doc["restoredFirmwareVersion"] = g_status.restoredFirmwareVersion;
   doc["restoredBuildId"] = g_status.restoredBuildId;
   doc["restoredBuildNumber"] = g_status.restoredBuildNumber;
+  addTrialEvidence(doc);
   if (updateCapability.length()) {
     doc["updateCapability"] = updateCapability;
     doc["updateCapabilityExpiresInMs"] = LW_UPDATE_GRANT_TTL_MS;
@@ -966,6 +980,11 @@ void handleCommit() {
     sendUpdateError(500, FirmwareUpdateResult::PlatformFailure); return;
   }
   g_bootHandoffArmed = true;
+  // A person is watching this install, so a router that is off must not undo it.
+  if (!armLightweaverFirmwareTrial(g_ticket.buildId.c_str(), false)) {
+    abortInactiveWrite("trial record write failed", true);
+    sendUpdateError(500, FirmwareUpdateResult::PlatformFailure); return;
+  }
   if (esp_ota_set_boot_partition(g_updatePartition) != ESP_OK) {
     abortInactiveWrite("pending boot slot selection failed", true);
     sendUpdateError(500, FirmwareUpdateResult::PlatformFailure); return;
@@ -1144,6 +1163,7 @@ String lightweaverFirmwareUpdateStatusJson() {
   doc["restoredFirmwareVersion"] = g_status.restoredFirmwareVersion;
   doc["restoredBuildId"] = g_status.restoredBuildId;
   doc["restoredBuildNumber"] = g_status.restoredBuildNumber;
+  addTrialEvidence(doc);
   String body; serializeJson(doc, body); return body;
 }
 
