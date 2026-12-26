@@ -617,6 +617,7 @@ export default function PatternLabPreview({
           compiledFn={workerFunction}
           palette={recipe.palette}
           strips={displayGeometry.strips}
+          twins={displayGeometry.twins}
           viewBox={displayGeometry.viewBox}
           svgText={displayGeometry.svgText}
           hidden={displayGeometry.hidden}

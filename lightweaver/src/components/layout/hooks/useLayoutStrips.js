@@ -17,6 +17,7 @@ import {
 import { planStarterShapes, distributeLedCounts } from '../../../lib/primitiveStarters.js';
 import { scaleStripGeometry } from '../../../lib/stripScale.js';
 import { movableSelection, selectionMatrix, stripsBounds, transformStrip, transformStrips } from '../../../lib/stripTransform.js';
+import { otherSideOf, withOtherSide } from '../../../lib/otherSide.js';
 import { isTwin, makeTwinStrip, physicalStrips, reflectMatrix, twinsOfStrip, withTwinIds } from '../../../lib/stripTwins.js';
 import { getLockedStripIds } from '../../../lib/layerLocks.js';
 import { moveStripRowsInChain, normalizePatchBoard } from '../../../lib/patchBoard.js';
@@ -255,6 +256,20 @@ export function useLayoutStrips(ctx) {
     return { ids: made.map(strip => strip.id), names: made.map(strip => strip.name), twins: mode === 'twin' ? made : [] };
   }, [hidden, pushLayoutHistory, setStrips, setStripDensities, stripsRef, nextColor, selectStrips, densityFor, placeNewStrips]);
 
+  // "Same light on the other side" (lib/otherSide.js): 'across' or 'down' draws the
+  // strip's twin mirrored over the middle of the piece, 'off' takes it away. Only the
+  // drawing changes: no LEDs, no wiring. One undo step. Returns an error text, or ''.
+  const setOtherSide = useCallback((id, side) => {
+    const current = stripsRef.current;
+    if (otherSideOf(current, id) === side) return '';
+    const made = withOtherSide(current, id, side, { artboard: parsedVb(viewBox), newId: nextStripId(current) });
+    if (made.error) return made.error;
+    pushLayoutHistory();
+    stripsRef.current = made.strips;
+    setStrips(made.strips);
+    return '';
+  }, [pushLayoutHistory, setStrips, stripsRef, viewBox]);
+
   // "Make it a real strip": the twin stops being a drawing of another strip and is
   // wired like any new strip. One undo step.
   const makeTwinReal = useCallback(id => {
@@ -271,7 +286,8 @@ export function useLayoutStrips(ctx) {
   }, [setStrips, setStripDensities, stripsRef, densityFor, placeNewStrips]);
 
   const reverseStrip = (id) => {
-    const newStrips = strips.map(s => s.id === id ? reverseStripPath(s) : s);
+    // A twin follows its source LED for LED, so its path turns around too.
+    const newStrips = strips.map(s => s.id === id || s.twinOf === id ? reverseStripPath(s) : s);
     pushLayoutHistory();
     setStrips(newStrips);
   };
@@ -1174,6 +1190,7 @@ export function useLayoutStrips(ctx) {
     removeStrip,
     transformSelection,
     reflectStrips,
+    setOtherSide,
     makeTwinReal,
     reverseStrip,
     renameStrip,

@@ -182,6 +182,8 @@
   background: var(--bg-panel); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer;
 }
 .la-reflect-choice:hover, .la-reflect-choice:focus-visible { border-color: var(--accent); }
+.la-reflect-choice:disabled { opacity: 0.6; cursor: default; border-color: var(--border); }
+.la-strip-pop-name { padding: 0 var(--space-1); color: var(--text-mid); font-size: var(--text-caption); }
 .la-reflect-label { font-weight: 600; }
 .la-reflect-help { color: var(--text-mid); font-size: var(--text-caption); }
 .la-reflect-cancel { align-self: flex-end; background: transparent; border: 0; color: var(--text-mid); cursor: pointer; padding: var(--space-1) var(--space-2); }

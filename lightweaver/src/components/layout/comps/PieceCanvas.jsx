@@ -75,7 +75,7 @@ export function PieceCanvas({ strips, frame, viewBox, round = false, ring = fals
     const dot = Math.max(0.9, Math.min(3.4, Math.sqrt((box.w * box.h * fit * fit) / total) * (tight ? 0.24 : 0.36)));
     g.globalCompositeOperation = 'lighter';
     for (const strip of strips || []) {
-      const leds = frame?.get(strip.id)?.leds || [];
+      const leds = frame?.get(strip.twinOf || strip.id)?.leds || []; // a twin shows its source's light
       (strip.pixels || []).forEach((px, i) => {
         const led = leds[i];
         if (!led || !(led.r + led.g + led.b > 6)) return;

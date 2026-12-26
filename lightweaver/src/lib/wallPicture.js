@@ -7,13 +7,14 @@ import { drawPattern } from './ownerDraw.js';
 import { EMPTY_OWNER_SET, ownerLooks } from './ownerSet.js';
 import { resolvePreviewPatternId } from './patternPiecePreview.js';
 import { normalizeProjectRenderStrips } from './renderGeometry.js';
-import { physicalStrips } from './stripTwins.js';
+import { physicalStrips, shownTwins } from './stripTwins.js';
 
 // From a piece's project: { strips, pxPerMm, count, looks: Map(look id -> pattern id) }.
 export function pieceDrawing(project) {
   const layout = project?.layout;
   if (!Array.isArray(layout?.strips)) return null;
-  const strips = normalizeProjectRenderStrips(layout.strips, { hidden: layout.hidden || {} });
+  const hidden = layout.hidden || {};
+  const strips = normalizeProjectRenderStrips([...physicalStrips(layout.strips), ...shownTwins(layout.strips, hidden)], { hidden });
   let looks = new Map();
   try {
     looks = new Map(ownerLooks(project, EMPTY_OWNER_SET).map(look => [look.id, look.patternId || look.drawId]));
@@ -48,7 +49,14 @@ function patternOf(patternId) {
 }
 
 // Only where the lights are: a strip's own look or brightness is not part of this picture.
-const bare = piece => piece.strips.map(strip => ({ id: `${piece.id}/${strip.id}`, pts: strip.pts, brightness: 1, speed: 1 }));
+const bare = piece => physicalStrips(piece.strips).map(strip => ({ id: `${piece.id}/${strip.id}`, pts: strip.pts, brightness: 1, speed: 1 }));
+// A twin plays nothing: it shows the light of the strip it copies.
+function onEveryStrip(piece, lit) {
+  if (!lit) return null;
+  const mine = new Map(); let from = 0;
+  for (const strip of physicalStrips(piece.strips)) { mine.set(strip.id, lit.slice(from, from + strip.pts.length)); from += strip.pts.length; }
+  return piece.strips.flatMap(strip => { const source = mine.get(strip.twinOf || strip.id) || []; return strip.pts.map((_, i) => source[i] || [0, 0, 0]); });
+}
 const bytes = ({ r, g, b }) => [r, g, b];
 
 function colors(strips, picture, t, normBounds = null) {
@@ -64,13 +72,13 @@ function colors(strips, picture, t, normBounds = null) {
 //   pictures  one lookPicture for each piece, or `one`: a single picture for the
 //             whole wall, drawn across it in the wall's own space
 export function wallColors({ wall, pictures = [], one = null, t = 0 }) {
-  if (!one) return wall.pieces.map((piece, index) => colors(bare(piece), pictures[index], t));
+  if (!one) return wall.pieces.map((piece, index) => onEveryStrip(piece, colors(bare(piece), pictures[index], t)));
   const all = colors(wall.pieces.flatMap(bare), one, t, wall.bounds);
   let from = 0;
   return wall.pieces.map(piece => {
-    const count = piece.lights.length;
+    const count = physicalStrips(piece.strips).reduce((sum, strip) => sum + strip.pts.length, 0);
     const mine = all && count ? all.slice(from, from + count) : null;
     from += count;
-    return mine;
+    return onEveryStrip(piece, mine);
   });
 }

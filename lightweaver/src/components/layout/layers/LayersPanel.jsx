@@ -1,6 +1,6 @@
 import { publishLockedStripIds } from '../../../lib/layerLocks.js';
 import { releaseTimeline } from '../timeline/timelineEngagement.js';
-import { physicalStrips, twinsOfStrip } from '../../../lib/stripTwins.js';
+import { physicalStrips, shownTwins, twinsOfStrip } from '../../../lib/stripTwins.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -156,6 +156,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // Twins only mirror a strip's drawing. They hold no LEDs and sit in no layer,
   // row or count here; only the selected one reaches Advanced.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
+  const art = useMemo(() => [...strips, ...shownTwins(allStrips, hidden)], [strips, allStrips, hidden]); // pictures of the piece
   const [groupings, writeGroupings] = useGroupings(projectId, strips);
   // Live is on by default (Adrian, 2026-12-19): with a card connected, opening
   // Arrange is enough for the lights to follow. Turning Live off is remembered.
@@ -1587,6 +1588,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     window.addEventListener('lw:edit-swatch', open);
     return () => window.removeEventListener('lw:edit-swatch', open);
   }, []);
+  // "Strip settings" in the box a double-click on a strip opens on the artwork.
+  const revealStripRef = useRef(null);
+  revealStripRef.current = revealStripAdvanced;
+  useEffect(() => {
+    const open = event => { if (event.detail?.stripId) revealStripRef.current?.(event.detail.stripId); };
+    window.addEventListener('lw:strip-settings', open);
+    return () => window.removeEventListener('lw:strip-settings', open);
+  }, []);
   const endSwatchDrag = (event, cancelled) => {
     const current = swatchPending.current;
     if (!current || current.pointerId !== event.pointerId) return;
@@ -2582,7 +2591,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   onToggle={() => chooseLive(!liveWanted)}/>
 
       {explore && exploreSlot && createPortal(
-        <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
+        <ExploreWall groupings={groupings} update={update} strips={strips} art={art} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
                      closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}
                      tileDrag={tile => liftHandlers({ tile, label: tile.name, swatchId: `tile:${tile.id}`, placed: null })}/>,
         exploreSlot,

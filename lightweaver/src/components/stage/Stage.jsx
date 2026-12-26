@@ -3,7 +3,7 @@ import { clearStageLight } from '../../lib/stageLight.js';
 import './stage.css';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { activeGrouping } from '../../lib/groupings.js';
-import { physicalStrips } from '../../lib/stripTwins.js';
+import { physicalStrips, shownTwins } from '../../lib/stripTwins.js';
 import { STAGE_SOURCES, initialStageSources, reduceStageSources, stageSourceSentence } from '../../lib/stageSources.js';
 import { useGroupings } from '../layout/hooks/useGroupings.js';
 import { openPaintLive } from '../layout/canvas/PaintLiveBar.jsx';
@@ -26,6 +26,7 @@ export function Stage({ state, liveFrameRef, onEnter, onDone }) {
   const paint = usePaintLive();
   const strips = useMemo(() => physicalStrips(state.strips || []), [state.strips]);
   const shown = useMemo(() => strips.filter(strip => !state.hidden?.[strip.id]), [strips, state.hidden]);
+  const art = useMemo(() => [...shown, ...shownTwins(state.strips, state.hidden)], [shown, state.strips, state.hidden]);
   const [groupings, update] = useGroupings(projectId, strips);
   const grouping = activeGrouping(groupings);
   const [sources, dispatch] = useReducer(reduceStageSources, undefined, initialStageSources);
@@ -98,7 +99,7 @@ export function Stage({ state, liveFrameRef, onEnter, onDone }) {
         <div data-testid="stage-song-slot">
           <StageSong grouping={grouping} update={update} musicOn={sources.on.music} onNeedMusic={() => dispatch({ type: 'toggle', id: 'music' })}/>
         </div>
-        <StagePads groupings={groupings} update={update} strips={shown} viewBox={state.viewBox} liveFrameRef={liveFrameRef}
+        <StagePads groupings={groupings} update={update} strips={shown} art={art} viewBox={state.viewBox} liveFrameRef={liveFrameRef}
                    onPick={columnId => pickSongLook(columnId, grouping, update)}/>
       </footer>
     </>
