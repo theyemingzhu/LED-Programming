@@ -109,22 +109,26 @@ test('dragging a jumper puts a strip next on the wire and makes the dropped end 
   expect((await runById(page, 'run-strip-8')).physicalDirection).toBe('source-forward');
 });
 
-test('the wire bar has a row for each output and the eye hides the wires on the artwork', async ({ page }) => {
+test('Wiring keeps the whole canvas for the drawing, and the View menu hides the wires on it', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('mode-wiring').click();
-  await expect(page.getByTestId('wire-bar')).toBeVisible();
-  await expect(page.getByTestId('wire-bar-row')).toHaveCount(2);
-  await expect(page.getByTestId('wire-bar-seg')).toHaveCount(8);
-  await expect(page.getByTestId('wire-bar-row').first()).toContainText('80 LEDs');
-  expect(await page.getByTestId('wire-bar').innerText()).not.toMatch(/GPIO/);
+  await expect(page.getByTestId('wire-bar')).toHaveCount(0);
   await expect(page.getByTestId('wire-jumper-line')).toHaveCount(6);
-  await page.getByTestId('wire-bar-eye').click();
+  // What the list says on hover: the power of a pin, the plain wire before a strip.
+  await expect(page.getByTestId('wire-pin-total-16')).toHaveValue('80');
+  await expect(page.getByTestId('wire-pin-total-16')).toHaveAttribute('title', /at full white/);
+  await expect(page.getByTestId('wire-range-strip-2')).toHaveAttribute('title', /mm of plain wire/);
+  await expect(page.getByTestId('wire-range-strip-1')).not.toHaveAttribute('title', /plain wire/);
+  const toggleWires = async () => {
+    await page.getByTestId('layout-canvas-zoom').click();
+    await page.getByRole('menuitemcheckbox', { name: 'Wires', exact: true }).click();
+    await page.keyboard.press('Escape');
+  };
+  await toggleWires();
   await expect(page.getByTestId('wire-jumper-line')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('lw_layout_wires_v1'))).toBe('off');
-  await page.getByTestId('wire-bar-eye').click();
+  await toggleWires();
   await expect(page.getByTestId('wire-jumper-line')).toHaveCount(6);
-  await page.getByTestId('mode-arrange').click();
-  await expect(page.getByTestId('wire-bar')).toHaveCount(0);
 });
 
 test('Reverse flips which end is LED 1, and From behind only mirrors the view', async ({ page }) => {
