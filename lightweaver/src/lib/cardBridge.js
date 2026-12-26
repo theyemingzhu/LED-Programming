@@ -2310,9 +2310,16 @@ export function startCardBridgeSearch({ openHost = '' } = {}) {
   bridgeReservedWindow = target;
   bridgeSearchWindow = target;
   ignoredBridgeWindows.delete(target);
+  let justOpened = '';
   const search = {
     current: () => bridgeSearchWindow === target && !bridgeTargetClosed(target),
     navigate(host) {
+      // The page opened in the click is still loading. Loading the same address
+      // again would throw away its first answer.
+      if (justOpened && justOpened === host && bridgeSearchWindow === target && !bridgeTargetClosed(target)) {
+        justOpened = '';
+        return true;
+      }
       if (bridgeSearchWindow !== target || bridgeTargetClosed(target) || bridgeHandoffCorrelation) return false;
       const next = bridgeReservedWindow === target
         ? navigateReservedCardBridgeWindow(target, host)
@@ -2331,7 +2338,7 @@ export function startCardBridgeSearch({ openHost = '' } = {}) {
       try { target.close?.(); } catch { /* Script-opened window may already be closed. */ }
     },
   };
-  search.navigate(openHost);
+  if (search.navigate(openHost)) justOpened = openHost;
   return search;
 }
 

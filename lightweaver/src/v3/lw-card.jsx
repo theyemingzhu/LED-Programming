@@ -1122,7 +1122,7 @@ function CardResetReview({ cardId, onOpenInstaller }) {
   );
 }
 
-function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
+function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenLocalHandoff, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
   const [installTitle, setInstallTitle] = useState('');
   const homeName = useCardHomeName(cardLink);
@@ -1484,6 +1484,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       {!showPlayback && blackoutNotice}
       <SetupScreen
         {...cardProps}
+        onOpenLocalHandoff={onOpenLocalHandoff}
         firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}

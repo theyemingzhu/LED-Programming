@@ -12,7 +12,7 @@ import { directReach } from '../lib/cardReach.js';
 import { useFoundCard } from './useFoundCard.js';
 
 const SLOW_AFTER_MS = 40_000;
-const IDLE = { busy: false, slow: false, pairing: false, ended: false, message: '', pageHost: '' };
+const IDLE = { busy: false, slow: false, pairing: false, ended: false, message: '', pageHost: '', localHandoff: null };
 const NO_ANSWER = 'No card answered. Check that the piece has power and that this device is on the same Wi-Fi, then look again.';
 const NETWORK_MESSAGES = {
   denied: 'This browser is not allowed to look on your Wi-Fi. Open this site’s settings, set Local network access to Allow, then look again.',
@@ -62,7 +62,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     setState({ ...IDLE, busy: true, pairing: pair });
     const onProgress = message => { if (current()) setState(value => ({ ...value, message })); };
     const end = result => {
-      if (current()) setState({ ...IDLE, ended: !result.ok, message: result.message || '', pageHost: result.cardPageHost || '' });
+      if (current()) setState({ ...IDLE, ended: !result.ok, message: result.message || '', pageHost: result.cardPageHost || '', localHandoff: result.localHandoff || null });
       if (current() && result.ok) onFound();
     };
     const row = memory.accountCards.find(card => card.cardId === targetId);

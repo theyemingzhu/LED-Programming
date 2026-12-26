@@ -29,7 +29,7 @@ function realCard(state: 'playing' | 'factory-blank', cardId = MATRIX_CARD_ID, e
 
 async function startStudio(page: Page, baseURL: string, paired: boolean, address = '', beforeNavigate?: () => Promise<void>, entry = setup, allowed = true) {
   await installHttpsStudio(page, baseURL);
-  if (allowed) await allowLocalNetwork(page);
+  await allowLocalNetwork(page, allowed ? 'granted' : 'denied');
   await page.addInitScript(({ paired, id, firmwareVersion, buildId, host, address }) => {
     if (paired) {
       localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId, hostname: host, address }));
@@ -831,6 +831,7 @@ test('public Find my card keeps USB recovery if the browser blocks the card page
     const response = await route.fetch({ url: `${baseURL}${url.pathname}${url.search}` });
     await route.fulfill({ response });
   });
+  await allowLocalNetwork(page, 'denied');
   await page.addInitScript(() => {
     localStorage.clear();
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
@@ -851,7 +852,6 @@ test('public Find my card keeps USB recovery if the browser blocks the card page
   const find = page.getByTestId('setup-connect-card');
   await find.click();
   const dialog = connectPanel(page);
-  await expect(find).toBeDisabled();
   await expect(dialog).toBeHidden();
   await advanceSearchClock(page, 245_000);
   await expect(page.getByTestId('setup-pair-failure')).toContainText('Local network access');
@@ -954,6 +954,7 @@ for (const missingAck of [false, true]) test(`Studio disconnect releases the HTT
     await page.route(`http://${host}/api/**`, route => route.abort('connectionrefused'));
   }
   await installHttpsStudio(page, baseURL!);
+  await allowLocalNetwork(page, 'denied');
   const bridge = await installPracticeCardPopup(page, {
     relayBridge: (type, payload) => missingAck && type === 'release-bridge'
       ? new Promise<never>(() => {})

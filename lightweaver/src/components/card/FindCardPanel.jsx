@@ -5,7 +5,7 @@ import { FoundCard } from './FoundCard.jsx';
 import './find-card.css';
 
 /** The search and its answer, on one screen, always with one thing to do next. */
-export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, onStop, onOptions, canUseUsb = false, stopLabel = 'Stop and open connection options', quiet = false }) {
+export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, onStop, onOptions, onOpenHere = null, canUseUsb = false, stopLabel = 'Stop and open connection options', quiet = false }) {
   const { busy, pairing, found, chosen, targetPiece } = find;
   const cards = chosen && !found.some(card => card.id === chosen.card.id) ? [chosen.card] : found;
   const target = targetPiece?.name || '';
@@ -38,6 +38,9 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
           {busy && !pairing && <button type="button" className="btn" onClick={onStop}>{stopLabel}</button>}
           {ended && find.pageHost && (
             <button type="button" className="btn" data-testid="setup-open-card-page" onClick={() => onLook({ cardPage: true })}>Open the card’s own page</button>
+          )}
+          {ended && find.localHandoff && onOpenHere && (
+            <button type="button" className="btn" data-testid="setup-open-card-here" title="Studio keeps your open project in this browser. Use Back to return to it." onClick={() => onOpenHere(find.localHandoff)}>Open this card in this tab</button>
           )}
           {ended && (
             <button type="button" className="btn" data-testid="setup-connect-manual" onClick={onOptions}>

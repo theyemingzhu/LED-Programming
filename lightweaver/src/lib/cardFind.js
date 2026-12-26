@@ -83,11 +83,13 @@ function connectionFailure(evidence, popupUnavailable) {
 
 // This browser cannot ask the card anything, so searching on would only make
 // the person wait. The card's own page is offered as a button, never opened.
-function reachFailure(state, host) {
+function reachFailure(state, host, localHandoff) {
+  // A card that takes exact writes only opens in this tab, never in a second window.
+  const page = localHandoff ? { localHandoff } : { cardPageHost: host };
   return state === 'denied'
-    ? { ok: false, reason: 'network-denied', cardPageHost: host,
+    ? { ok: false, reason: 'network-denied', ...page,
       message: 'This browser is not allowed to look on your Wi-Fi. Open this site’s settings, set Local network access to Allow, then look again.' }
-    : { ok: false, reason: 'browser-blocked', cardPageHost: host,
+    : { ok: false, reason: 'browser-blocked', ...page,
       message: 'This browser cannot look for a card on your Wi-Fi. Use Chrome or Edge, or open the card’s own page.' };
 }
 
@@ -313,6 +315,8 @@ export async function findAndConnectCard({
         }
         if (current()) await pauseForCard(1_250, stopped);
       } while (current() && bridgeSearch.current() && (bridgeSearch.host || Date.now() < slice));
+      // A page that answers wrongly at once must not be reloaded without a breath.
+      if (current()) await pauseForCard(1_250, stopped);
     }
   };
   // Only for an owner who asked for the card's own page. Where the browser can
@@ -320,8 +324,10 @@ export async function findAndConnectCard({
   let pageRefused = false;
   const openCardPage = async () => {
     if (exactWritesRequired || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return;
-    const { state } = await reachWork;
-    while (state === 'direct' && current() && !await cardPageAnswers(host, { signal: stopped })) {
+    const { state, permission } = await reachWork;
+    // An open permission question answers nothing: the press decides then.
+    const canAsk = state === 'direct' && (!permission || permission.state === 'granted');
+    while (canAsk && current() && !await cardPageAnswers(host, { signal: stopped })) {
       if (current()) await pauseForCard(1_250, stopped);
     }
     if (!current() || winner) return;
@@ -398,13 +404,14 @@ export async function findAndConnectCard({
     if (observedFailure?.reason === 'wrong-card') {
       getSharedCardLink().dispatch({ type: 'direct-status', connected: false, host: observedFailure.host, reason: 'wrong-card' });
     }
-    if (reachProblem && !observedFailure) return reachFailure(reachProblem, host);
+    if (reachProblem && !observedFailure) return reachFailure(reachProblem, host, localStudioHandoffCandidate(host, persistedCard));
     const failure = connectionFailure(observedFailure, pageRefused);
     if (failure.reason !== 'not-found' || bridgeFirst
       || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return failure;
     const reach = await reachWork;
     if (reach.permission?.state === 'prompt') {
-      return { ...failure, reason: 'network-prompt', message: 'The browser is still asking about your local network. Choose Allow, then look again.' };
+      const handoff = localStudioHandoffCandidate(host, persistedCard);
+      return { ...failure, reason: 'network-prompt', ...(handoff ? { localHandoff: handoff } : { cardPageHost: host }), message: 'The browser is still asking about your local network. Choose Allow, then look again.' };
     }
     // The same-tab way in loads the card's page here. Offer it only while the
     // browser cannot tell us that nothing is there.

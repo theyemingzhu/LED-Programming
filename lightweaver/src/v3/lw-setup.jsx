@@ -147,6 +147,7 @@ export function SetupScreen({
   connected,
   cardHost,
   onOpenConnectionCenter,
+  onOpenLocalHandoff = null,
   onVerifyFirmware,
   pairingInDialog = false,
   onOpenInstallerConnection = onOpenConnectionCenter,
@@ -1175,7 +1176,7 @@ export function SetupScreen({
                   pair={taskId === 'pair-card'}
                   onLook={findMyCard}
                   onStop={stopFindAndOpenOptions}
-                  onOptions={() => onOpenConnectionCenter?.()}
+                  onOpenHere={onOpenLocalHandoff} onOptions={() => onOpenConnectionCenter?.()}
                   canUseUsb={canUseUsb}
                 />
               ) : (
@@ -1641,7 +1642,7 @@ export function SetupScreen({
             {!connectedChoice && find.elsewhere && !installIntentOpen && !setupTask && (
               <div className="find-card is-connected" data-testid="design-card-elsewhere">
                 <p>{projectDisplayName} plays on another card.</p>
-                <FindCardPanel find={find} label={`Switch to ${projectDisplayName}’s card`} onLook={findMyCard} onStop={find.stop} stopLabel="Stop" quiet onOptions={() => onOpenConnectionCenter?.()} />
+                <FindCardPanel find={find} label={`Switch to ${projectDisplayName}’s card`} onLook={findMyCard} onStop={find.stop} stopLabel="Stop" quiet onOpenHere={onOpenLocalHandoff} onOptions={() => onOpenConnectionCenter?.()} />
               </div>
             )}
             {renderTodoStrip()}

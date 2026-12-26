@@ -94,7 +94,7 @@ async function installOpenSpy(page) {
     const originalFetch = window.fetch.bind(window);
     window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (/^http:\/\/(?:lightweaver\.local|192\.168\.4\.1)/.test(url)) {
+      if (/^http:\/\/(?:lightweaver\.local|gallery-card\.local|192\.168\.(?:4\.1|18\.70))\//.test(url)) {
         (window as any).__cardFetchCalls.push(url);
       }
       return originalFetch(input, init);
@@ -1174,10 +1174,8 @@ test('wrong-card and ordinary no-answer recovery alternate the paired IP and loc
   await expect(actionRegion(page)).toHaveAttribute('data-action-id', 'recoverable-failure');
   await page.clock.install();
   await page.getByRole('button', { name: 'Look for the card again' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__openedWindows.at(-1))).toMatchObject({
-    url: expect.stringContaining('http://gallery-card.local/'),
-    target: 'lightweaver-card-bridge',
-  });
+  await expect.poll(() => page.evaluate(() => (window as any).__cardFetchCalls.join(' '))).toContain('http://gallery-card.local/');
+  expect(await page.evaluate(() => (window as any).__openedWindows)).toEqual([]);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_chip_card_host'))).toBe('192.168.18.70');
 
   // An injected link event cannot end the active search. Let its bounded
@@ -1201,10 +1199,8 @@ test('wrong-card and ordinary no-answer recovery alternate the paired IP and loc
   ))).toBe(false);
 
   await page.getByTestId('setup-network-already-on-wifi').click();
-  await expect.poll(() => page.evaluate(() => (window as any).__openedWindows.at(-1))).toMatchObject({
-    url: expect.stringContaining('http://192.168.18.70/'),
-    target: 'lightweaver-card-bridge',
-  });
+  await expect.poll(() => page.evaluate(() => (window as any).__cardFetchCalls.join(' '))).toContain('http://192.168.18.70/');
+  expect(await page.evaluate(() => (window as any).__openedWindows)).toEqual([]);
   await page.clock.fastForward(241_000);
   await expect(page.getByRole('alert').filter({ hasText: 'No reply from the card' })).toBeVisible();
   await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason: 'no-answer', host: 'gallery-card.local' });
@@ -1235,10 +1231,8 @@ test('every unreachable-card state escapes a stale IP through the paired local n
     await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
     await dispatchCardLinkEvent(page, { type: 'bridge-lost', reason, host: '192.168.18.70' });
     await page.getByRole('button', { name: /Try again|Look for the card again/ }).click();
-    await expect.poll(() => page.evaluate(() => (window as any).__openedWindows.at(-1))).toMatchObject({
-      url: expect.stringContaining('http://gallery-card.local/'),
-      target: 'lightweaver-card-bridge',
-    });
+    await expect.poll(() => page.evaluate(() => (window as any).__cardFetchCalls.join(' '))).toContain('http://gallery-card.local/');
+    expect(await page.evaluate(() => (window as any).__openedWindows)).toEqual([]);
   }
 });
 
