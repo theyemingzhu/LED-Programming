@@ -1,4 +1,5 @@
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { normalizePatchBoard } from '../src/lib/patchBoard.js';
@@ -120,7 +121,7 @@ async function expectSavedWifiResponse(page: Page, card: CardSimulator) {
 }
 
 async function connectOverSavedWifi(page: Page, card: CardSimulator) {
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver', exact: true });
   await Promise.all([
     expectSavedWifiResponse(page, card),
@@ -300,7 +301,7 @@ test('returning with only the remembered card recovers its project without writi
   await Promise.all([expectSavedWifiResponse(page, card), page.goto('/#screen=layout')]);
   const connection = page.getByTestId('card-link-status');
   await expect(connection).toHaveAttribute('data-lifecycle-state', 'found-unpaired');
-  await connection.click();
+  await openCardFromBar(page);
   await expect(connection).toContainText('Connected');
   await expect.poll(() => rememberedCardId(page)).toBe(card.state.cardId);
   await expect(page.getByTestId('project-dirty-dot')).toHaveCount(0);

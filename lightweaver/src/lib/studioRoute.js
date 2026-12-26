@@ -255,11 +255,42 @@ export function canonicalStudioHash(hash, view) {
   // Once the owner leaves that section, an ordinary install must resume its
   // saved commissioning stage rather than inherit the earlier update click.
   if (view !== 'card' || params.get('section') !== 'install') params.delete('intent');
+  // The card and piece a setup was opened with stay with the install screen,
+  // which returned above. (`piece` also names a piece on Your pieces.)
+  params.delete('card');
+  if (view === 'card' || screen === 'flash') params.delete('piece');
   // `tab` survives only where it names a real tab of that screen.
   if (!isRouteTab(view, params.get('tab'))) params.delete('tab');
   // `guide` opens one of the owner's guides over their piece.
   if (view !== 'piece' || !OWNER_GUIDES.includes(params.get('guide'))) params.delete('guide');
   return `#${params.toString()}`;
+}
+
+// Setting up a saved piece on a card over USB (docs/blank-card-path.md). The
+// address may say which card (`card=<card id>`) and which piece (`piece=<project
+// id>`), so another screen can hand over a choice that was already made.
+// `piece=another` is "Choose another piece": the card is known, nothing is picked.
+// Neither is ever a lock, and only the install screen reads them.
+const SETUP_CARD_ID = /^lw-[a-f\d]{12}$/;
+const SETUP_PIECE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+export function pieceSetupFromHash(hash) {
+  const params = routeParams(hash);
+  const install = params.get('screen') === 'flash' && params.get('mode') === 'install';
+  const piece = install ? params.get('piece') || '' : '';
+  const card = install ? params.get('card') || '' : '';
+  const another = piece === 'another';
+  return {
+    another,
+    projectId: !another && SETUP_PIECE_ID.test(piece) ? piece : '',
+    cardId: SETUP_CARD_ID.test(card) ? card : '',
+  };
+}
+export function pieceSetupHash({ projectId = '', cardId = '', another = false } = {}) {
+  const params = new URLSearchParams({ screen: 'flash', mode: 'install' });
+  if (SETUP_CARD_ID.test(cardId)) params.set('card', cardId);
+  if (another) params.set('piece', 'another');
+  else if (SETUP_PIECE_ID.test(projectId)) params.set('piece', projectId);
+  return `#${params}`;
 }
 
 // A guide over the piece (#screen=piece&guide=playlists): the picture steps, or

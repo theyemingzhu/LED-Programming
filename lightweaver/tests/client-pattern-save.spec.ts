@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 
 const CARD = 'lw-shared-pattern';
 const PROJECT = 'shared-pattern-project';
@@ -71,7 +72,7 @@ async function openStudioDrawer(page: Page, state: ReturnType<typeof sharedCard>
         projectId, projectRevision: 0, projectFingerprint: fingerprint } };
     const link = getSharedCardLink(); link.dispatch(event); link.dispatch(event);
   }, { cardId: CARD, hash: HASH, fingerprint: state.fingerprint, projectId: PROJECT });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   return page.getByRole('dialog');
 }
 

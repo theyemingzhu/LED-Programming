@@ -3,7 +3,7 @@
 import { makeName, makeRecipe } from './ownerMake.js';
 import { renderBuiltPattern } from './builtPattern.js';
 import { voiceMake, voiceSentence, voiceTraits } from './stageVoice.js';
-import { addBuiltSwatch, allLayers, setLayerLook, setStripLook, unsortedStripIds } from './groupings.js';
+import { WHOLE_PIECE, addBuiltSwatch, allLayers, setLayerLook, setStripLook, unsortedStripIds } from './groupings.js';
 import { activeColumnId, addColumn, columnsOf, setOverlayCell } from './compColumns.js';
 
 export const HUM_MIN_MS = 1400;
@@ -72,6 +72,8 @@ export function keepHumLook(state, recipe, { typed = '', make = null, strips = [
   for (const layer of allLayers(open().layers)) {
     if (!layer.mirrorOf) next = setLayerLook(next, grouping.id, layer.id, look);
   }
+  // A pattern over the whole piece would hide it too.
+  next = setLayerLook(next, grouping.id, WHOLE_PIECE, null);
   // A layer that had its pattern switched off follows its group again, which now plays this.
   for (const stripId of Object.keys(open().stripLooks || {})) next = setStripLook(next, grouping.id, stripId, null);
   for (const stripId of unsortedStripIds(open(), strips)) next = setStripLook(next, grouping.id, stripId, look);

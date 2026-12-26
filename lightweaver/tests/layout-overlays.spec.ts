@@ -1,3 +1,4 @@
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 
 // Overlays on a comp: a placed swatch adds a picture to the open arrangement,
@@ -214,7 +215,7 @@ test('in Patterns a comp with an overlay shows the stacked mark, the top picture
   });
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   const chip = page.getByTestId('comp-chip');
   await expect(chip).toHaveCount(1);
   await expect(chip).toHaveAttribute('data-overlays', '1');
@@ -541,6 +542,8 @@ test('Save as preset makes a swatch in the Overlays tab; dropped on a layer it m
 
   // Dropped on Left: a new overlay there with the preset's options.
   await page.locator('[data-layer-tail]').click();
+  // The click scrolled the short list down, and the Whole piece row stays over its first rows.
+  await page.locator('.lyr-scroll').evaluate(list => { list.scrollTop = 0; });
   await dragTo(page, swatch, page.locator('[data-layer-ref="layer:l1"]'));
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => [overlay.id, overlay.name, overlay.blend, overlay.picture.mode, overlay.picture.repeat, overlay.effects]))
     .toEqual([

@@ -41,12 +41,12 @@ test('double press on Save to card, 1 s apart: one save reaches the card and Stu
   await page.waitForTimeout(1_000);
   await button.click({ force: true });
   await write;
-  await expect(button).toHaveText(/Saved/, { timeout: REAL_RESTART_MS + 40_000 });
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: REAL_RESTART_MS + 40_000 });
   await page.waitForTimeout(5_000);
   const quiet = await stopQuietWatch(page);
   expect.soft(configWrites(practice.card), 'a double press sends one save').toHaveLength(1);
   expect.soft(holds(practice.card).projectFingerprint, 'the card holds the save').toBe(lastSent(practice.card).projectFingerprint);
-  await expect.soft(button).toHaveText(/Saved/);
+  await expect.soft(button).toHaveAttribute('data-save-state', 'on-card');
   expect.soft(await notTakenSeen(page)).toEqual([]);
   expect.soft(quiet.gapMs, `longest wait with nothing on screen began at: ${quiet.gapText}`).toBeLessThan(QUIET_LIMIT_MS);
 });
@@ -80,7 +80,7 @@ test('Save pressed again during the first save\'s restart wait, after an edit: S
     expect.soft(screen, 'and does not say Installed on card').not.toMatch(/Installed on card/);
   } else {
     expect.soft(writes, 'at most the two presses').toBe(2);
-    await expect.soft(button, 'the second save ends Saved').toHaveText(/Saved/);
+    await expect.soft(button, 'the second save ends Saved').toHaveAttribute('data-save-state', 'on-card');
   }
   expect.soft(await notTakenSeen(page)).toEqual([]);
   expect.soft(quiet.gapMs, `longest wait with nothing on screen began at: ${quiet.gapText}`).toBeLessThan(QUIET_LIMIT_MS);
@@ -132,6 +132,6 @@ for (const [action, title] of [
   expect(configWrites(card)).toHaveLength(1);
   expect(holds(card).projectFingerprint).toBe(held.projectFingerprint);
   // The save finished, but it did not include the new selection.
-  await expect(button).toHaveText('Save to card');
+  await expect(button).toHaveAttribute('data-save-state', 'differs');
   await expect(page.getByText('Unsaved changes', { exact: true }).first()).toBeVisible();
 });

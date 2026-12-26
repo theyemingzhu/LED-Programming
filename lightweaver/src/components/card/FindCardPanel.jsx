@@ -3,7 +3,20 @@ import { ProjectPreview } from '../projects/ProjectPreview.jsx';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { FoundCard } from './FoundCard.jsx';
 import { UsbCard } from './UsbCard.jsx';
+import { NewCardLink } from './NewCard.jsx';
 import './find-card.css';
+
+/** Where Studio looked and what it met there, so neither place is left unsaid. */
+function whereItLooked(find, cards, canUseUsb) {
+  const onUsb = cards.filter(card => card.usb).length;
+  const onWifi = cards.length - onUsb + (find.connected ? 1 : 0);
+  const count = number => `${number} ${number === 1 ? 'card' : 'cards'}`;
+  const wifi = onWifi ? `${count(onWifi)} on Wi-Fi` : find.busy ? 'Looking on Wi-Fi' : find.cut ? 'Wi-Fi search stopped' : 'No card found on Wi-Fi';
+  if (!canUseUsb) return `${wifi}.`;
+  const usb = onUsb ? `${count(onUsb)} on a USB cable`
+    : { reading: 'Reading the USB cable', silent: 'The card on the USB cable did not answer' }[find.cableState] || 'USB cable not checked yet';
+  return `${wifi}. ${usb}.`;
+}
 
 /** The search and its answer, on one screen, always with one thing to do next. */
 export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, onStop, onOptions, onOpenHere = null, canUseUsb = false, stopLabel = 'Stop and open connection options', quiet = false }) {
@@ -16,7 +29,7 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
   // one is there at once, not only after the search gives up.
   const others = cards.length > 0 && !pairing;
   // The browser lets a site see a USB device only after the person picks it once.
-  const offerUsb = canUseUsb && !pairing && (busy || ended) && !cards.some(card => card.usb);
+  const offerUsb = canUseUsb && !pairing && (busy || ended || find.connected) && !cards.some(card => card.usb);
   const looking = busy && !(others && !find.listing);
   return (
     <div className="find-card">
@@ -63,6 +76,10 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
           )}
         </div>
       )}
+      {!pairing && !working && (busy || ended || cards.length > 0 || find.connected) && (
+        <p className="find-card-where" data-testid="find-card-where">{whereItLooked(find, cards, canUseUsb)}</p>
+      )}
+      {canUseUsb && !pairing && !working && find.cableState === 'silent' && <p><NewCardLink /></p>}
     </div>
   );
 }

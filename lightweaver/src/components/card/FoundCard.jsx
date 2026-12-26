@@ -92,7 +92,7 @@ export function FoundCard({ card, find, onUpdate }) {
     <section className="found-card" data-testid="found-card" aria-label={title}>
       <ProjectPreview summary={piece?.summary} />
       <div className="found-card-body">
-        <h3>{title}</h3>
+        <h3>{title} <span className="found-card-where">On Wi-Fi</span></h3>
         {mine?.message && !busy && <p className="card-connection-failure" role="alert">{mine.message}</p>}
         {body}
       </div>

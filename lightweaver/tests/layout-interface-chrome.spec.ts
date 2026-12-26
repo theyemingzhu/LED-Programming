@@ -13,7 +13,7 @@ test('Layout chrome uses compact UI type and keeps explanations out of the worki
   await openOneStrip(page);
 
   // Save to card is an icon in the top toolbar now; its name is read out and shown on hover.
-  await expect(page.getByTestId('layout-check-and-install')).toHaveAccessibleName('Save to card');
+  await expect(page.getByTestId('layout-check-and-install')).toContainText('Piece not connected');
   await expect(page.locator('.la-strip-caption')).toHaveCount(0);
 
   const digitWidths = await page.getByRole('spinbutton', { name: 'Line LED count', exact: true }).evaluate(element => {

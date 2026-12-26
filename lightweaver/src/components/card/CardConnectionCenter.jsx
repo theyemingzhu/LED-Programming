@@ -43,6 +43,7 @@ import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { CardPicker } from './CardPicker.jsx';
 import { OtherUsbCard } from './OtherUsbCard.jsx';
 import { WipedCardNote } from './WipedCardNote.jsx';
+import { WipedCardDoors } from './WipedCardDoors.jsx';
 
 function goToInstall() {
   window.location.hash = 'screen=flash&mode=install';
@@ -1024,7 +1025,7 @@ export function CardConnectionCenter({
             Choose another USB port
           </button>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
-          {usbHelloNote && <WipedCardNote cardId={usbEmptyCardId} />}
+          {usbHelloNote && <WipedCardDoors cardId={usbEmptyCardId} onGo={onClose} fallback={<WipedCardNote cardId={usbEmptyCardId} />} />}
           {usbLocatedHost && <button type="button" className="btn primary" disabled={directBusy} onClick={() => connect(usbLocatedHost, { exactHost: true })}>
             Connect over Wi-Fi
           </button>}

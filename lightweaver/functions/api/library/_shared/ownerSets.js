@@ -1,4 +1,4 @@
-import { normalizeOwnerSet } from '../../../../src/lib/ownerSetShape.js';
+import { normalizeOwnerSet, normalizeResume } from '../../../../src/lib/ownerSetShape.js';
 import { LibraryValidationError } from './validation.js';
 
 // The owner set of a piece (docs/owner-looks.md). It is checked with the same
@@ -13,6 +13,10 @@ export function validateOwnerSetBody(body) {
   }
   if (!Number.isSafeInteger(body.baseVersion) || body.baseVersion < 0) {
     throw new LibraryValidationError('invalid_request', 'Say which version these looks were changed from.');
+  }
+  // The rest of a set is cleaned field by field. This one is played by itself later, so it is right or refused.
+  if (body.set.resume !== undefined && body.set.resume !== null && !normalizeResume(body.set.resume)) {
+    throw new LibraryValidationError('invalid_request', 'What the piece was playing could not be read.');
   }
   return { set: normalizeOwnerSet(body.set), baseVersion: body.baseVersion };
 }

@@ -1,4 +1,5 @@
 import { test, expect } from './studioTest';
+import { openCardFromBar } from './harness/cardTab';
 import { blockMainFrameServiceWorkers } from './harness/mainFrameServiceWorkerBlock';
 
 test.use({ serviceWorkers: 'allow' });
@@ -134,7 +135,7 @@ test('three GPIO section patterns stay in Layout and a kept combo installs with 
     return { state: state.state, cardId: state.card?.id };
   })).toEqual({ state: 'connected-direct', cardId: CARD_ID });
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const cardControls = page.getByRole('dialog', { name: `${project.name} controls` });
   await expect(cardControls).toBeVisible();
   await expect(cardControls).toContainText('Connected on local network');

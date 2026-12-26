@@ -30,7 +30,7 @@ test('the Layout controls and status bar share a single live check when the netw
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await waitForCardProject(page);
   await page.getByTestId('mode-wiring').click();
-  await expect(page.getByTestId('wire-live')).toBeEnabled();
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 15_000 });
   // This fixture can offer Save to card in the footer even while connected.
   await expect.poll(() => page.evaluate(async () => {
     const { getCardLinkState } = await import('/src/lib/cardLink.js');
@@ -51,11 +51,10 @@ test('the Layout controls and status bar share a single live check when the netw
     return hosts;
   });
   expect(checked).toHaveLength(1);
-  await expect(page.getByTestId('wire-live')).toBeEnabled();
-  expect(card.frames).toHaveLength(0);
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 15_000 });
 });
 
-test('hovering and focusing a motion swatch with Live off leaves the card alone', async ({ page }) => {
+test('hovering and focusing a motion swatch after Stop lights leaves the card alone', async ({ page }) => {
   // A live session can keep every idle callback busy until its timeout.
   // Reproduce the browser's zero remaining time even on a fast machine.
   await page.addInitScript(() => {
@@ -75,10 +74,9 @@ test('hovering and focusing a motion swatch with Live off leaves the card alone'
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await waitForCardProject(page);
   await page.getByTestId('mode-arrange').click();
-  const live = page.getByTestId('arrange-live');
-  await expect(live).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 15_000 });
   await expect.poll(() => card.frames.length).toBeGreaterThan(0);
-  await live.click();
+  await page.evaluate(async () => { await (await import('/src/lib/lightsHold.js')).suspendLights('stop'); });
   const status = async () => (await card.handleBridge('status', {})).response;
   await expect.poll(async () => (await status()).streaming).toBe(false);
   await page.locator('.lyr-scroll .lyr-row').first().click();
@@ -96,7 +94,6 @@ test('hovering and focusing a motion swatch with Live off leaves the card alone'
   await expect(motion).toHaveAttribute('data-playing', 'true');
   await page.keyboard.press('Tab');
   await expect(motion).not.toHaveAttribute('data-playing', 'true');
-  await expect(live).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => motion.evaluate((node: HTMLCanvasElement) => node.height)).toBeGreaterThan(1);
   expect({ writes: writes(), frames: card.frames.length, look: (await status()).currentLookId }).toEqual(before);
   expect((await status()).streaming).toBe(false);

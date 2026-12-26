@@ -29,7 +29,7 @@ import { isBuiltPatternId, normalizeBuiltPattern, BUILT_ID_PREFIX } from './buil
 import { builtRecipeFor } from './builtPatternRegistry.js';
 import { flowIndexes, flowSampleCount } from './layerFlow.js';
 import { playbackSourceIndices } from './wiringCompiler.js';
-import { groupingLines, kaleidoscopeParts, playsOwnLook, lookWithPattern, normalizeGroupings, resolveGrouping, resolvedActiveGrouping } from './groupings.js';
+import { groupingLines, kaleidoscopeParts, playedGrouping, playsOwnLook, wholePlays, lookWithPattern, normalizeGroupings, resolveGrouping, resolvedActiveGrouping } from './groupings.js';
 import { entryArrangementId, entryColumnId, entryGrouping } from './playlistArrangements.js';
 import { columnView, viewKey } from './compColumns.js';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
@@ -248,7 +248,7 @@ export function cardArrangementOf(groupings, playlist = []) {
 // Does this one arrangement ask the card for anything?
 export function groupingPlays(grouping) {
   if (!grouping) return false;
-  return Boolean(grouping.layers?.length) || Object.keys(grouping.stripLooks || {}).length > 0;
+  return wholePlays(grouping) || Boolean(grouping.layers?.length) || Object.keys(grouping.stripLooks || {}).length > 0;
 }
 
 // The zones a COMP plays: the named arrangement's own zones, swatches resolved,
@@ -280,8 +280,9 @@ export function arrangementCardZones({ groupings, zones = [], compiled, playlist
 
 // The same, for one named arrangement (a grouping, with its swatches resolved
 // when it carries looks). Returns null when that arrangement asks for nothing.
-export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, native = null } = {}) {
-  if (!groupingPlays(grouping) || !compiled?.ok) return null;
+export function arrangementCardZonesForGrouping({ grouping: stored, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, native = null } = {}) {
+  if (!groupingPlays(stored) || !compiled?.ok) return null;
+  const grouping = playedGrouping(stored, [...new Set((compiled.pixels || []).map(pixel => pixel?.stripId).filter(Boolean))]);
   const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping);
   const rangesByStrip = stripRanges(compiled);
   const zoneOfStrip = new Map();

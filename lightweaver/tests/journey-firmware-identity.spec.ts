@@ -139,7 +139,7 @@ test('[F13] a card that came back on a newer signed build reconnects without re-
   await expect(
     page.getByTestId('footer-firmware-status'),
     'the footer must show the build the card came back on',
-  ).toContainText(String(UPDATED_BUILD_NUMBER), { timeout: CONNECT_BUDGET_MS });
+  ).toHaveAttribute('aria-label', new RegExp(String(UPDATED_BUILD_NUMBER)), { timeout: CONNECT_BUDGET_MS });
 
   // D. The remembered identity is rewritten WHOLE. The live failure carried the
   // OLD buildId (…7654b, 1.1.31) beside a buildNumber that had already moved to

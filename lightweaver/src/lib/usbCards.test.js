@@ -12,9 +12,16 @@ const quick = { wait: async () => {} };
 test('reads every allowed cable that is free, and asks nobody', async () => {
   const other = port({ getInfo: () => ({ usbVendorId: 1, usbProductId: 2 }) });
   const serial = { getPorts: async () => [port(), port({ readable: {} }), other], requestPort: () => assert.fail('asked') };
-  const rows = await readUsbCards({ serial, hello: async () => hello });
+  const rows = await readUsbCards({ serial, busyWaitMs: 0, hello: async () => hello });
   assert.deepEqual(rows.map(row => [row.id, row.projectTitle, row.usb.canJoin, row.usb.onWifi]), [[hello.cardId, 'Mandala', true, false]]);
-  assert.deepEqual(await readUsbCards({ serial, hello: async () => null }), []);
+  // A card that is plugged in and silent is told apart from no cable at all.
+  let ports = null;
+  assert.deepEqual(await readUsbCards({ serial, busyWaitMs: 0, hello: async () => null, onPorts: count => { ports = count; } }), []);
+  assert.equal(ports, 2);
+  // One that Studio itself is still reading is waited for, then asked.
+  const held = port({ readable: {} });
+  setTimeout(() => { held.readable = null; }, 20);
+  assert.equal((await readUsbCards({ serial: { getPorts: async () => [held] }, hello: async () => hello })).length, 1);
 });
 
 test('a card that does not say what it holds is never called empty, and an old one cannot join', () => {
@@ -23,11 +30,14 @@ test('a card that does not say what it holds is never called empty, and an old o
   assert.equal(row.usb.canJoin, false);
 });
 
-test('closing the browser’s USB list says nothing; a silent card says what to do', async () => {
+test('an empty USB list says what to check; a silent card says what to do', async () => {
   const closed = { requestPort: async () => { throw Object.assign(new Error(), { name: 'NotFoundError' }); } };
-  assert.deepEqual(await chooseUsbCard({ serial: closed }), { ok: false, message: '' });
+  const none = await chooseUsbCard({ serial: closed });
+  assert.match(none.message, /carries data/);
+  assert.equal(none.silent, undefined);
   const silent = await chooseUsbCard({ serial: { requestPort: async () => port() }, hello: async () => null });
   assert.match(silent.message, /did not answer/);
+  assert.equal(silent.silent, true);
 });
 
 test('networks come strongest first, each name once, and the cable is let go', async () => {

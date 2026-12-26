@@ -4,6 +4,7 @@ import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
 import { FirstCardIntro, FirstRunGuide } from '../components/card/FirstRunGuide.jsx';
 import { currentPlatformCapabilities } from '../lib/platformCapabilities.js';
+import { NewCardLink } from '../components/card/NewCard.jsx';
 import { readFirstRunGuideDone } from '../lib/firstRunGuide.js';
 import { findFirstCardOverUsb } from '../lib/firstCardUsb.js';
 import { deriveCardAction } from '../lib/cardActionAuthority.js';
@@ -1566,7 +1567,8 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   );
   else if (route.section === 'install') content = (
     <AutomaticInstallScreen
-      key={verificationEntry}
+      key={`${verificationEntry}:${cardRoute.get('intent') === 'new-card'}`}
+      newCard={cardRoute.get('intent') === 'new-card'}
       onTitle={setInstallTitle}
       onVerificationRegion={onVerificationRegion}
       embedded
@@ -1604,7 +1606,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     && !pendingInstallationVerification && !onVerifyFirmware && !hasResumableCommissioning(commissioningFlow)
     && !installIntentOpen && !cardRoute.has('task') && !cardRoute.has('intent') && !wiringTestActive && !cardBlackedOut
     && ['disconnected', 'connecting', 'verifying', 'reconnecting', 'confirming'].includes(cardLifecycle?.state);
-  // The title is the card's name (its own, else a label, else "Card 1b44"),
+  // The title is the card's name (its own, else a label, else its word, "Steel"),
   // never the project's: every project is "Untitled Project" until renamed.
   // An address or an id is never a name.
   const cardName = homeName.title || [cardLink?.card?.name].find(name => name && !/^(\d{1,3}\.){3}\d{1,3}$|^lw-|\.local$/i.test(name))
@@ -1708,6 +1710,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                 </button>
                 <button className="lw-link" type="button" aria-controls="card-settings" onClick={() => toggleSettings(true)}>Card settings</button>
                 <button className="lw-link" type="button" data-testid="playback-find-another" onClick={findAnotherCard}>Find another card</button>
+                <NewCardLink />
               </div>
             </section>
           )}
@@ -1743,6 +1746,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" /></svg>
                     Card setup and settings
                   </button>
+                  <NewCardLink />
                   {cardLifecycle?.label === 'Needs attention' && (
                     <p className="card-settings-warning" role="status">Check the card settings before saving to the card.</p>
                   )}
@@ -1766,6 +1770,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                 </div>
               )}
               <div className="card-settings-grid">{content}</div>
+              {playbackHome && !showPlayback && <p><NewCardLink /></p>}
               {playbackHome && !showPlayback && (
                 <div className="card-first-run-options">
                   <section className="card-project-start" aria-label="Choose a project">

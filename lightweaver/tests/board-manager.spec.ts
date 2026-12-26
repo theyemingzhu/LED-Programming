@@ -294,7 +294,10 @@ test('with every direct probe failing, an account card offers Open this card and
     };
   });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  // The account's card has its tab; one that cannot be reached leads on to the
+  // connection window by itself.
+  await page.getByTestId('card-tab').click();
+  await page.getByTestId('card-menu-connect').click();
   const picker = page.getByRole('region', { name: 'Lightweaver cards' });
   const row = picker.locator(`[data-card-id="${cardId}"]`);
   await expect(row).toContainText('Hall lotus', { timeout: 30000 });

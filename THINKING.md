@@ -1461,6 +1461,60 @@ can see every piece it names and every piece already in it.
 - **Letting customers change `position`.** It is the maker's record of where a piece hangs,
   and changing an artwork is an owner's act. The list wins on screen when there is one.
 
+## 2026-12-26 - One press on a blank card, and Wi-Fi typed once
+
+**Topic:** Adrian wants to go from an empty card to a saved piece playing with no extra
+steps, and to do the next card just as easily. A card may be reused for many things: what
+is in the library matters more than what is on the card. He saw a drawing and chose "Build
+it, remember Wi-Fi for the page".
+
+**Decision:** Pick the piece by its picture, then one press, "Install Tree on this card".
+That press is also the go-ahead to write the project and add the piece. The Wi-Fi name and
+password stay in the open page's memory for the next card, with a visible tick that
+forgets them. Contract: `docs/blank-card-path.md`.
+
+**This narrows two earlier rules, and only here.** 2026-08-31: Studio does not write to a
+blank card by itself. It still does not: the person named the piece and the card first.
+And "Studio never saves" the Wi-Fi: still true for storage, but the page now remembers it.
+
+**Rejected, with reasons:**
+- **Keeping the Wi-Fi in the browser or the library.** A password that outlives the page
+  sits on every computer that ever set up a card. Typing it once per session is cheap.
+- **Writing to any blank card that shows up.** It would bring back what 2026-08-31 removed.
+- **Skipping the erase tick for every card.** Only a card read as empty has nothing to lose.
+- **Skipping the light check when the wiring is unfinished.** The card would play on guesses.
+- **Marking "Lights on" when the save lands.** A card can hold the piece and be dark. The
+  line waits for the card to say it is sending light, and the person is still asked.
+
+**Open:** practice card only. The times on a real card, and Chrome's question about devices
+on the network, need one walk with two real cards.
+
+## 2026-12-26 - A piece carries on where it left off
+
+**Topic:** Adrian: the card is just hardware. Any saved piece goes on any card and should
+play what it was playing, also when a card is swapped or emptied.
+
+**Decision:** What a piece was last told to play is kept with the piece online, inside its
+owner set. After a project lands on a card, Studio sends the last look and brightness and
+says so in one line, with "Start fresh instead" beside it. Linked pieces keep the same in
+the row that says which ones are linked, and one press puts them back. Contract:
+`docs/owner-looks.md` and `docs/place-set.md`, "Carrying on where it left off".
+
+**Rejected, with reasons:**
+- **Keeping it on the card only.** The card already comes back to its saved look after a
+  power cut. A new or emptied card has nothing to come back to, and that is this case.
+- **A new table.** The owner set and the list of linked pieces already belong to the right
+  people, are already checked and are already in the backup.
+- **Putting a group back by itself when the screen opens.** Opening a screen would change
+  several pieces in a room where someone may have chosen another look since. One press.
+- **A confirm press for one piece ("Looks right").** The person asked for their piece. One
+  quiet line and a way out is enough.
+- **Sending the remembered brightness as it is.** The card may have a lower limit. It is
+  never sent above either.
+
+**Open:** practice cards only. On a real card a look starts at its own stored brightness, so
+it may show that for a moment before the remembered brightness arrives.
+
 ## 2026-12-26 - Finding a card always leads somewhere
 
 **Topic:** Adrian pressed "Find my card" and met a browser error page twice, then red text
@@ -1480,3 +1534,67 @@ on it, or create a new one. "If it's not the right one, we make it the right one
 
 **Open:** not tried on a real card. The search across the Wi-Fi never ran on the live site
 before, because it was limited to http pages, so its time on a real network is unknown.
+
+## 2026-12-26 - The piece follows the screen, and stores itself
+
+**Topic:** Adrian's tree did not show what the preview showed. Live, Save to card and
+"Saved online" were three different things to know. "I shouldn't have to hit save for it to
+work."
+
+**Decision:** No Live button and no Save to card button in everyday work. The piece follows
+Layout and Patterns whenever its card is connected, and two quiet minutes after an edit
+Studio stores the design on it. Contract: `docs/piece-follows.md`.
+
+**Rejected, with reasons:**
+- **Storing after every edit.** Each store restarts the card and the lights go out for about
+  15 seconds.
+- **Keeping a Save to card button beside it.** Offered; Adrian chose without. It still
+  appears where Studio may not store by itself: a first save, a card changed from another
+  window, wiring that needs its light test, or two failed tries.
+- **Lighting whatever card is connected.** A card that holds another project is another piece.
+
+**Open:** proven on a simulated card, not on a real one.
+
+## 2026-12-26 - One list of comps, and plus keeps the one you like
+
+**Topic:** Adrian could not tell how Layout and Patterns work together: "patterns coming from the
+layout and patterns come in from the pattern section". Comps, arrangements and saved looks were three
+names for one thing, and a click on Patterns filled only the first layer. Adrian approved a drawing of it.
+
+**Decision:** The Comps bar is the one list on both pages, for every arrangement. A Whole piece row is
+selected first on Patterns, so one click covers everything. Plus locks the comp that plays, asks for its
+name, and goes on in a copy. A change to a locked comp from any screen goes into a new copy, at the one
+write path (`lib/compLock.js` in `useGroupings`). A saved look from before opens as a locked comp once.
+
+**Rejected, with reasons:**
+- **A page that wins.** Both pages show the same open comp, so the latest change plays and nothing has
+  to override.
+- **Turning all saved looks into comps by itself.** Each costs a set of zones on the card, and an owner
+  may never open most of them.
+- **Refusing a change to a locked comp.** A message in the way of a try is worse than a copy.
+
+**Open:** Layout's Arrangements panel still names the older idea, and a project with no layers keeps the
+Saved looks tab. Not walked with a real card.
+
+## 2026-12-26 - Several cards: a tab for each, and one of them is being edited
+
+**Topic:** With the Tree and the Mandala both on, Adrian could not tell which one Studio
+was editing or how to move to the other. "The layouts are separate from the cards." He
+chose a drawing with a tab for each card on the bottom bar.
+
+**Decision:** The bright tab with a pencil is the one being edited. One press on another tab
+switches to it, like a browser tab: it saves first and writes to no card. Swapping what a card
+plays does write, so it has a button that names both pieces and asks once.
+Contract: `docs/cards-bar.md`.
+
+**Rejected, with reasons:**
+- **A press that only opens a menu, with "Edit Tree" inside.** This was the drawing he chose.
+  Changed the same day when he asked for "5 times less fiddly than even Apple products":
+  switching is the most common act and can be undone with one press on the other tab.
+- **One firmware number on the right of the bar.** With two cards it cannot be true for
+  both. Each tab carries a small "Update ready" mark only when its card needs it.
+- **Naming a card after its layout.** A swap would rename the card.
+- **Dragging a layout onto a tab.** Not built; the button does it, also on a phone.
+
+**Open:** not tried with real cards. Numbers are kept per browser, so two computers can
+number the same cards differently until the cards are named.

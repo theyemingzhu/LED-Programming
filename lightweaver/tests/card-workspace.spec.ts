@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { testBaseURL } from './testPort.mjs';
 import { installHttpsStudio } from './harness/bridgeTransport';
 import { MIN_TAP } from './harness/tapSize';
@@ -413,26 +414,15 @@ test('wide desktop footer keeps card, firmware, Studio, and test controls in ord
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
   await expect(page.locator('.card-status-summary')).toHaveCount(0);
 
+  // Cards on the left, then the Studio number, then the preview control; nothing overlaps.
   const regions = await page.locator('.status-bar').evaluate(node => {
     const rect = selector => node.querySelector(selector)?.getBoundingClientRect();
-    return {
-      card: rect('.sb-card'),
-      firmware: rect('.sb-firmware'),
-      studio: rect('.sb-freshness'),
-      test: rect('.sb-teststrip'),
-      control: rect('.card-status-control'),
-      copy: rect('.card-status-copy'),
-      state: rect('.card-status-state'),
-    };
+    return { card: rect('.sb-card'), tab: rect('.ct-tab'), add: rect('.ct-add'), studio: rect('.sb-freshness'), test: rect('.sb-teststrip') };
   });
-  expect(regions.card.right).toBeLessThanOrEqual(regions.firmware.left);
-  expect(regions.firmware.right).toBeLessThanOrEqual(regions.studio.left);
+  expect(regions.tab.right).toBeLessThanOrEqual(regions.add.left);
+  expect(regions.add.right).toBeLessThanOrEqual(regions.card.right);
+  expect(regions.card.right).toBeLessThanOrEqual(regions.studio.left);
   expect(regions.studio.right).toBeLessThanOrEqual(regions.test.left);
-  expect(regions.control.right).toBeLessThanOrEqual(regions.card.right);
-  // The footer shows the status word only — the card/project name region it
-  // used to order against was removed deliberately, so there is nothing left
-  // to sit to the left of the state.
-  expect(regions.copy.right).toBeLessThanOrEqual(regions.control.right);
 });
 
 test('Card overview opens a visible Wi-Fi form and explains the next step after joining', async ({ page }) => {
@@ -1889,7 +1879,7 @@ test('direct discovery never auto-adopts; explicit pairing persists identity but
 
   // The owner's press on "Found, pair" IS the explicit pairing
   // (simpler-journeys C5); it still never happens on its own.
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe('lw-explicit-pair');
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
 });

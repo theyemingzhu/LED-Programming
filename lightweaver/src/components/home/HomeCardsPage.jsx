@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import { cardDisplayName } from '../../lib/cardDisplayName.js';
 import {
   cardLinkStatusText, getCardLinkState, isCardLinkConnected, subscribeCardLink,
 } from '../../lib/cardLink.js';
@@ -9,8 +10,7 @@ function connectedCard(link) {
   if (!isCardLinkConnected(link)) return null;
   const card = link?.card || {};
   const id = String(card.id || link?.readiness?.cardId || '');
-  const name = String(card.cardName || card.name || card.label || '');
-  return { id, name: name || id || 'Lightweaver card' };
+  return { id, name: cardDisplayName(id, undefined, { cardName: card.cardName || '' }) || card.name || 'Lightweaver card' };
 }
 
 // Cards: the one connected now, and the cards this account's pieces use.
@@ -41,7 +41,7 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
             <div>
               <div className="home-card-name">{current.name}</div>
               <div className="home-card-meta">
-                {current.id && current.id !== current.name ? `${current.id} · ` : ''}{cardLinkStatusText(link)}
+                {cardLinkStatusText(link)}
               </div>
             </div>
             <button type="button" className="btn primary" onClick={() => onOpenCardHome?.()}>Open Card Home</button>
@@ -62,8 +62,8 @@ export function HomeCardsPage({ onOpenCardHome, onFindCards }) {
           <ul className="home-card-list">
             {known.map(card => (
               <li key={card.id} data-testid="home-known-card">
-                <span className="home-card-name">{card.name || card.id}</span>
-                <span className="home-card-meta">{[card.piece, card.name ? card.id : ''].filter(Boolean).join(' · ')}</span>
+                <span className="home-card-name" title={card.id}>{cardDisplayName(card.id, undefined, { accountName: card.name })}</span>
+                <span className="home-card-meta">{card.piece}</span>
               </li>
             ))}
           </ul>

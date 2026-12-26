@@ -49,8 +49,8 @@ test('Patterns: Save to card through a 14 s restart shows progress, then Saved',
   await startWorkingWatch(page, '[data-testid="pattern-install-on-card"][aria-busy="true"]', 'Restarting (the )?card|Checking card|Sending');
   const startedAt = Date.now();
   await button.click();
-  await expect(page.getByText(/Restarting (the )?card/).first()).toBeVisible({ timeout: 8000 });
-  await expect(button).toHaveText(/Saved/, { timeout: 50000 });
+  await expect(button).toContainText('Keeping it on the piece', { timeout: 8000 });
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 50000 });
   const tookMs = Date.now() - startedAt;
   const working = await stopWorkingWatch(page);
 
@@ -85,8 +85,8 @@ test('Patterns: a pre-save read that times out is retried, and the save succeeds
   // reconnect on the card side), so the first pre-save read times out.
   card.silenceFor(5000);
   await button.click();
-  await expect(button).toHaveText(/Checking card/, { timeout: 1000 });
-  await expect(button).toHaveText(/Saved/, { timeout: 50000 });
+  await expect(button).toHaveAttribute('data-save-state', 'saving', { timeout: 1000 });
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 50000 });
   const working = await stopWorkingWatch(page);
   expect(await falseFailures(page)).toEqual([]);
   expect(working.idleGapMs).toBeLessThan(600);

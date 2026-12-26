@@ -8,6 +8,7 @@
 //     view     a comp as columnView gives it (layers, stripLooks, overlays)
 //     colours  swatchId -> ['#rrggbb', ...] (the look's palette)
 
+import { playedGrouping } from './groupings.js';
 import { lookForStrip } from './canvasChrome.js';
 import { mixOverlays } from './overlays.js';
 
@@ -42,7 +43,8 @@ function layerOffFor(view, stripId) {
   return off;
 }
 
-export function compFrame({ view, strips = [], colours = () => [], t = 0 } = {}) {
+export function compFrame({ view: stored, strips = [], colours = () => [], t = 0 } = {}) {
+  const view = playedGrouping(stored, strips.map(strip => strip.id));
   const base = new Map();
   for (const strip of strips) {
     const count = strip.pixels?.length || 0;

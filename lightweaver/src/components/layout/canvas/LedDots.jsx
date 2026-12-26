@@ -96,7 +96,7 @@ export function LedDots({
     </g>
     {/* Layout is where pixels are placed and counted: with the light
         on, every pixel keeps a crisp centre over its glow. */}
-    {effectiveShowLight && <g style={{ pointerEvents: 'none' }} data-testid={`strip-led-cores-${s.id}`}>
+    {effectiveShowLight && <g style={{ pointerEvents: 'none' }} data-testid={`led-cores-${s.id}`}>
       {s.pixels.map((px, i) => (
         <circle key={i} cx={px.x} cy={px.y} r={annotationScale * 2.4}
                 fill={ledCssColor(leds?.[i], litActive ? PLACED_DARK_LED : (s.color || 'oklch(58% 0.04 70)'))}

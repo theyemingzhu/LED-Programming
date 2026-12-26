@@ -698,7 +698,9 @@ test('an owner saves a scene from three pieces, changes them, and one press brin
   expect([...fixture.scenes.values()][0].payload.pieces[0].lookName).toBe('Drift');
   expect([...fixture.scenes.values()][0].name).toBe('Evening');
 
-  // Nothing repeats by itself, and the words stay plain.
+  // Each piece is read once after a look, to remember what it plays (docs/place-set.md).
+  await expect.poll(() => PIECES.map(piece => fixture.ownerSets.get(ids.get(piece.name)!)?.set.resume?.look)).toEqual(PIECES.map(piece => `${piece.prefix}-drift`));
+  // After that nothing repeats by itself, and the words stay plain.
   const reads = cards.map(card => card.requests.length);
   const listed = () => fixture.requestLog.filter(entry => entry.includes('/scenes')).length;
   const scenesRead = listed();

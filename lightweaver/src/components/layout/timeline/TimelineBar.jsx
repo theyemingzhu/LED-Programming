@@ -443,8 +443,8 @@ export function TimelineBar({ state, onOpenChange = null }) {
   // --- the card ---------------------------------------------------------------
   const installed = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
   // Offline the chip still opens the menu, so Play on the card can be set before a card is connected.
-  // It says just "Card" then: the footer already says the card is not connected.
-  const cardLabel = card.connected ? (installed ? 'On the card' : 'Not on the card yet') : 'Card';
+  // What is on which card is said by the bottom bar and Save to card, not here.
+  const cardLabel = card.connected && installed ? 'On the card' : 'Card';
   const [cardMessage, setCardMessage] = useState('');
   const sendToCard = async verb => {
     try { await postPlaylistControlToCard(verb, cardConnectionOptionsFor(getCardLinkState(), card.host || undefined)); setCardMessage(''); }

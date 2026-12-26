@@ -374,7 +374,7 @@ export function CardFacts({
           {homeName.cardId && (
             <Row
               label="Name"
-              hint={homeName.named ? '' : homeName.takesName ? 'Not named yet' : 'Saved in this browser'}
+              hint={homeName.named || homeName.takesName ? '' : 'Saved in this browser'}
               testId="fact-card-name"
               action={nameDraft === null ? <button type="button" className="lw-ibtn" data-testid="fact-card-name-edit" aria-label="Rename card" title="Rename card" disabled={nameState.busy} onClick={startNameEdit}><Icon.Pencil /></button> : null}
               note={nameState.failure

@@ -1,10 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LwIcon } from '../../icons/lwIcons.jsx';
-import { useProject } from '../../../state/ProjectContext.jsx';
-import { getCardLinkState, subscribeCardLink } from '../../../lib/cardLink.js';
-import { StripColorOrderCheck } from './StripColorOrderCheck.jsx';
 import { InstallerWiringSheetButton } from './InstallerWiringSheet.jsx';
-import { setWirePref, useWirePrefs, useWireTestOn, wireTestHandle } from './wireToolsStore.js';
+import { setWirePref, useWireColorsOn, useWirePrefs, useWireTestOn, wireTestHandle } from './wireToolsStore.js';
 import './wire-tools.css';
 
 // The left strip in Wiring: a toolkit, icons only, each titled with its own name.
@@ -23,7 +20,7 @@ const TOOLS = {
   find: { label: 'Find on the wall', icon: 'findWall', tool: true },
   test: { label: 'Test lights', icon: 'testDots' },
   behind: { label: 'From behind', icon: 'fromBehind' },
-  colour: { label: 'Color order', icon: 'colourOrder' },
+  colour: { label: 'Check colors', icon: 'colourOrder' },
   export: { label: 'Export', icon: 'exportOut' },
 };
 
@@ -38,22 +35,22 @@ function useAway(open, close, rootRef) {
   }, [open, close, rootRef]);
 }
 
-export function WireToolButtons({ tool, onTool, onOpenSpecs, cardHost }) {
+export function WireToolButtons({ tool, onTool, onOpenSpecs }) {
   const { fromBehind } = useWirePrefs();
   const testOn = useWireTestOn();
-  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
-  const { standaloneController, setStandaloneController } = useProject();
-  const [open, setOpen] = useState(null); // 'colour' | 'export'
+  const colorsOn = useWireColorsOn();
+  const [open, setOpen] = useState(null); // 'export'
   const rootRef = useRef(null);
   useAway(Boolean(open), () => setOpen(null), rootRef);
 
   const press = (id, item) => {
     if (item.tool) { onTool(id); return; }
     if (id === 'test') wireTestHandle()?.toggle?.();
+    else if (id === 'colour') wireTestHandle()?.colors?.();
     else if (id === 'behind') setWirePref('fromBehind', !fromBehind);
     else setOpen(current => (current === id ? null : id));
   };
-  const pressed = (id, item) => (item.tool ? tool === id : id === 'test' ? testOn : id === 'behind' ? fromBehind : open === id);
+  const pressed = (id, item) => (item.tool ? tool === id : id === 'test' ? testOn && !colorsOn : id === 'colour' ? colorsOn : id === 'behind' ? fromBehind : open === id);
 
   return (
     <div className="tb-group la-tool-group wt-tools" role="group" aria-label="Wiring tools" ref={rootRef}>
@@ -62,7 +59,7 @@ export function WireToolButtons({ tool, onTool, onOpenSpecs, cardHost }) {
           {index > 0 && <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>}
           {ids.map(id => {
             const item = TOOLS[id];
-            const menu = id === 'colour' || id === 'export';
+            const menu = id === 'export';
             return (
               <span key={id} className="wt-slot">
                 <button type="button" className={`tb-btn icon${pressed(id, item) ? ' active' : ''}`}
@@ -71,11 +68,6 @@ export function WireToolButtons({ tool, onTool, onOpenSpecs, cardHost }) {
                         onClick={() => press(id, item)}>
                   <LwIcon name={item.icon}/>
                 </button>
-                {id === 'colour' && open === 'colour' && (
-                  <div className="la-tool-popout wt-pop" role="dialog" aria-label="Color order" data-testid="wire-colour-pop">
-                    <StripColorOrderCheck quick cardHost={cardHost} cardLink={cardLink} controller={standaloneController} setController={setStandaloneController}/>
-                  </div>
-                )}
                 {id === 'export' && open === 'export' && (
                   <div className="la-tool-popout wt-pop wt-menu" role="menu" aria-label="Export" data-testid="wire-export-menu">
                     <button type="button" role="menuitem" className="btn" data-testid="wire-export-build" title="Build sheet" data-tooltip="Build sheet" onClick={() => { setOpen(null); onOpenSpecs?.(); }}>Build sheet</button>

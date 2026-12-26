@@ -9,6 +9,8 @@ import { Icon, NumberField } from './StripAdvanced.jsx';
 import { usePaintLive } from '../canvas/paintLiveStore.js';
 import { useCompsView } from '../comps/compsGridStore.js';
 import { activeColumnId, columnsOf, hasColumns } from '../../../lib/compColumns.js';
+import { allComps } from '../../../lib/compGrid.js';
+import { useProject } from '../../../state/ProjectContext.jsx';
 import { overlaysOf } from '../../../lib/overlays.js';
 import { pieceShape, squaredViewBox } from '../../../lib/pieceShape.js';
 import './control-bar.css';
@@ -55,6 +57,7 @@ export function ControlBar({
   const [message, setMessage] = useState('');
   const paint = usePaintLive();
   const compsView = useCompsView();
+  const { layoutGroupings } = useProject();
   useEffect(() => setMessage(''), [strip?.id, layerId]);
   // Paint live's options take the bar over (canvas/PaintLiveBar.jsx draws them).
   if (!slot || paint.active) return null;
@@ -149,7 +152,7 @@ export function ControlBar({
     kind = 'all';
     body = <>
       <span className="cb-name" data-testid="control-bar-name">All comps</span>
-      <span className="cb-value cb-quiet" data-testid="control-bar-comp-count">{columnsOf(grouping).length}</span>
+      <span className="cb-value cb-quiet" data-testid="control-bar-comp-count">{allComps(layoutGroupings).length || columnsOf(grouping).length}</span>
     </>;
   } else {
     const layers = allLayers(grouping?.layers || []).length;

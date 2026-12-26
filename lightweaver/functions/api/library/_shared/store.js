@@ -15,6 +15,7 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  nextPlaceLinkPayload,
   placeLinkRefusal,
   publicPlaceLink,
   publicSceneFromRow,
@@ -2353,14 +2354,14 @@ export function createD1R2LibraryStore(env, options = {}) {
     return publicPlaceLink(await placeLinkFacts(placeId, identity));
   }
 
-  async function savePlaceLink({ placeId, linked, actor, idempotencyKey }) {
+  async function savePlaceLink({ placeId, change, actor, idempotencyKey }) {
     await visiblePlaceRow(placeId, actor);
     await unusedKey(idempotencyKey);
     const facts = await placeLinkFacts(placeId, actor);
-    const refused = placeLinkRefusal({ linked, ...facts });
+    const refused = placeLinkRefusal({ linked: change.linked || Object.keys(change.playing?.own || {}), ...facts });
     if (refused === 'not_found') fail('not_found', 'The requested library record was not found.', 404);
     if (refused) fail(refused, 'Every linked piece must be an artwork of this place.', 400);
-    const payload = JSON.stringify({ linked });
+    const payload = nextPlaceLinkPayload({ change, ...facts });
     const updatedAt = timestamp();
     const attemptId = crypto.randomUUID();
     await artworkBatch([

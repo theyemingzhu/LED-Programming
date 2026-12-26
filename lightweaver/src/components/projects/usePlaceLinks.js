@@ -8,8 +8,9 @@ const NOT_READ = { linked: null, canChange: false };
 // a laptop agree. Read once for each place in `placeIds`, and again for the place
 // that is opened. Never on a timer. Contract: docs/place-set.md.
 //   linkOf(id): undefined until it was read, then { linked: [id] | null, canChange }
+//   memoryOf(id): what usePlaceResume.js needs to remember what they play
 //   save(id, linked): the library's answer, { ok, value | error }
-export function usePlaceLinks({ readPlaceLink, savePlaceLink }, placeIds, openId = '') {
+export function usePlaceLinks({ readPlaceLink, savePlaceLink, savePlacePlaying, readOwnerSet, saveOwnerSet }, placeIds, openId = '') {
   const [links, setLinks] = useState({});
   const saves = useRef(0);
   const read = useCallback(async id => {
@@ -30,5 +31,18 @@ export function usePlaceLinks({ readPlaceLink, savePlaceLink }, placeIds, openId
     }
     return result;
   }, [savePlaceLink]);
-  return { linkOf: id => links[id], save };
+  // What the linked pieces were last told to play (usePlaceResume.js). Someone who
+  // may not change the list may not write this either. A miss is not said: the next
+  // press saves again.
+  const memoryOf = id => (readOwnerSet && saveOwnerSet ? {
+    playing: links[id]?.playing || null,
+    savePlaying: links[id]?.canChange && savePlacePlaying ? async playing => {
+      let result = await savePlacePlaying(id, playing);
+      if (result?.error?.code === 'link_changed') result = await savePlacePlaying(id, playing);
+      if (result?.ok) { saves.current += 1; setLinks(now => ({ ...now, [id]: result.value })); }
+      return result;
+    } : null,
+    readOwnerSet, saveOwnerSet,
+  } : null);
+  return { linkOf: id => links[id], save, memoryOf };
 }

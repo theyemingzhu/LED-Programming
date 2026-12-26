@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { settleEndCheck, stopRunAt } from './ux/drivers';
 import { REFERENCE_BOARDS, draftBoard } from '../src/lib/boardProfiles.js';
 import {
@@ -777,7 +778,7 @@ test.describe('a blank card whose firmware applies its first config', () => {
     await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page, { routeToDiscovery: false });
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /Needs project/);
-    await page.getByTestId('card-link-status').click();
+    await openCardFromBar(page);
     // A card that needs a project now enters the single Setup flow instead of
     // opening a second connection dialog with overlapping setup actions.
     const findStrips = page.getByRole('button', { name: 'Find and count the lights' });

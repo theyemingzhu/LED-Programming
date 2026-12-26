@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   attachOffer, artworksWithoutCard, cardHomeAddOffer, defaultFoundNames, foundKnownSentence, localHostname, newFoundCards,
-  normalizeCardId, parsePieceNames, planFoundPieces, privateAddress, seenWhere, shortCardId,
+  normalizeCardId, parsePieceNames, planFoundPieces, privateAddress, seenWhere,
 } from './artworkSetup.js';
 
 test('piece names are trimmed, blank lines dropped, order kept', () => {
@@ -102,12 +102,6 @@ test('where a card was seen keeps only private addresses and .local names', () =
   assert.deepEqual(seenWhere({ host: 'lightweaver.local' }), { cardHostname: 'lightweaver.local' });
   assert.deepEqual(seenWhere({ address: '8.8.8.8', host: '192.168.1.5:81' }), {});
   assert.deepEqual(seenWhere(null), {});
-});
-
-test('short ids grow until they differ', () => {
-  assert.equal(shortCardId(A, [A, B]), '6789A1');
-  assert.equal(shortCardId('lw-b0fe81f61b44', []), 'F61B44');
-  assert.equal(shortCardId('lw-b0fe81f61b44', ['lw-b0fe81f61b44', 'lw-000000f61b44']), '1F61B44');
 });
 
 test('the Card Home line is for a signed in owner or worker on a card no artwork holds, until Not now', () => {

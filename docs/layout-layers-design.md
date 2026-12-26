@@ -197,7 +197,7 @@ Replaces mirror links and mirror halves as the way to make symmetry. Code:
   byte-identical card config.
 - **Legacy mirror links** (`mirrorOf`, `mirrorFlip`) keep playing and keep their
   marks and the Layer options Mirrors choice, so a link can be changed or
-  removed, but nothing can create one. Mirror halves is gone from the panel.
+  removed. Since 2026-12-26 the Mirror button makes them again (below). Mirror halves is gone from the panel.
 
 ## How it plays on the card
 
@@ -335,3 +335,29 @@ zone set (a card holds three beyond the live one). Merging copies with equal
 structure into one set needs the look zone ids remapped by position; not done.
 An older Studio build that opens a project with comps drops the `type: 'comp'`
 entries when it normalises the playlist, because it does not know the type.
+
+## Added 2026-12-26: a pattern over a group or the whole piece
+
+Adrian: "If I put a pattern on GPIO 16, it should play to everything underneath
+that. However, can I hide that pattern and play the individual ones underneath
+it?" Code: `playedGrouping` and the `play...` functions in `lib/groupings.js`.
+
+- **`covers: true`** on a layer with a pattern: everything inside plays it, and
+  what is inside is kept and waits. Without the flag the older rule holds (the
+  smallest thing wins), so projects saved before play as they did.
+- **`whole: { look, on: false, above: [ref] }`** on an arrangement (or on a comp's
+  column) is one pattern over everything, loose strips included, in wiring order.
+  A row chosen after it goes in `above` and plays on top, just there.
+- **The newest choice wins.** `playLayerLook`, `playStripLook` and `playWholeLook`
+  keep the flags. `setLayerLook` and `setStripLook` change a look and nothing else.
+- **`groupingLines` starts from `playedGrouping`**, so the preview, Live and Save to
+  card play the same thing. A card sees ordinary zones; no card update is needed.
+- **The square** at the end of a row: full plays, small waits, crossed out is hidden.
+  One click hides or brings back (`patternClickOf`, `setPatternShown`).
+- **Mirror** (`lib/mirrorPartner.js`) finds the layer whose lights are the reflection
+  of the selected one, the direction, and the strip order that lines up. The copy
+  puts its pattern, flow and order aside in `held`, and unlinking brings them back.
+- **Group** (`groupRows`) makes rows one closed row, `group: true`, named after what
+  is in it, with the first pattern over all of it. `ungroupLayer` undoes it.
+- **Clear** (`clearPatterns`) takes patterns off rows, or off everything, and
+  nothing else.

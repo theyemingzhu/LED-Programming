@@ -64,12 +64,12 @@ export function foundRow({ inPlace = [], included = [], placeCount = 0 } = {}) {
 
 export const GLOW_HOLD_FOUND_MS = 900;
 
-export function glowFoundSentence(short, status) {
-  if (status === 'glowed') return `Card ${short} dipped and came back.`;
-  if (status === 'lights-off') return `Card ${short} has its lights off, so there is nothing to see.`;
-  if (status === 'left') return `Card ${short} was left as it is.`;
+export function glowFoundSentence(name, status) {
+  if (status === 'glowed') return `${name} dipped and came back.`;
+  if (status === 'lights-off') return `${name} has its lights off, so there is nothing to see.`;
+  if (status === 'left') return `${name} was left as it is.`;
   if (status === 'cancelled') return '';
-  return `Card ${short} did not answer.`;
+  return `${name} did not answer.`;
 }
 
 // A temporary piece for a card the search found: where it was seen, nothing more.

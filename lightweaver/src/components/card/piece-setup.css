@@ -1,0 +1,29 @@
+/* From a blank card to a piece playing. Tokens only: src/v3/v3-styles.css. */
+.piece-setup { display: grid; gap: var(--space-4); min-width: 0; }
+.piece-setup .install-intro { padding: 0; }
+.piece-setup .piece-picker ul { padding-inline: 0; }
+.piece-setup .piece-picker li button:has(.piece-picked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.piece-setup .piece-picker li button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* The way out of these pictures is "Install without a saved piece", below. */
+.piece-picked { margin-inline-start: var(--space-2); color: var(--accent); }
+.piece-setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.piece-setup .piece-setup-actions .btn-lg { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.piece-question, .piece-wifi { display: grid; gap: var(--space-3); }
+.install-flow .piece-question h2 { margin: 0; font-size: var(--text-section); letter-spacing: 0; overflow-wrap: anywhere; }
+.piece-question p, .piece-wifi p, .piece-note { margin: 0; color: var(--text-mid); }
+.piece-question .btn[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.piece-setup .piece-problem { margin: 0; color: var(--danger); }
+.piece-wifi-tick { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--control-h); color: var(--text-hi); cursor: pointer; }
+.piece-wifi-tick input { flex: 0 0 auto; inline-size: var(--space-4); block-size: var(--space-4); margin: 0; accent-color: var(--accent); }
+
+.piece-steps, .piece-order { display: grid; gap: var(--space-3); margin: 0; list-style: none; }
+.piece-steps li, .piece-order li { display: grid; grid-template-columns: var(--space-6) minmax(0, 1fr); align-items: center; gap: var(--space-3); color: var(--text-hi); overflow-wrap: anywhere; }
+.piece-order { padding: 0; }
+.piece-order li span { color: var(--text-lo); text-align: center; }
+.piece-steps li[data-state="later"] { color: var(--text-lo); }
+.piece-mark { display: grid; place-items: center; inline-size: var(--space-6); block-size: var(--space-6); border: 1px solid var(--border); border-radius: 50%; font-size: var(--text-small); }
+.piece-steps li[data-state="done"] .piece-mark { border-color: var(--ok); color: var(--ok); }
+.piece-steps li[data-state="stopped"] .piece-mark { border-color: var(--danger); color: var(--danger); }
+.piece-steps li[data-state="now"] .piece-mark { border-color: var(--accent); border-right-color: transparent; animation: piece-turn 1.2s linear infinite; }
+@keyframes piece-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .piece-steps li[data-state="now"] .piece-mark { animation: none; } }

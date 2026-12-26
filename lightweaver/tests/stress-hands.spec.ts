@@ -194,7 +194,7 @@ for (const vp of VIEWPORTS) {
     await page.getByRole('tab', { name: /Saved looks/ }).click().catch(() => {});
     const cards2 = await page.getByTestId('project-stack-card').allTextContents().catch(() => []);
     // Install and compare with the card.
-    const inst = page.getByTitle('Install the current look on the card');
+    const inst = page.getByTestId('pattern-install-on-card');
     const installEnabled = await inst.isEnabled().catch(() => null);
     await inst.click({ timeout: 4000 }).catch(() => {});
     await page.waitForTimeout(4000);
@@ -217,7 +217,7 @@ for (const vp of VIEWPORTS) {
       const lookLabel = `Midsave ${mode}`;
       card.setReplyDelay(3000);
       const postsBefore = card.requests.filter(r => r.method === 'POST').length;
-      const inst = page.getByTitle('Install the current look on the card');
+      const inst = page.getByTestId('pattern-install-on-card');
       const enabled = await inst.isEnabled().catch(() => null);
       await inst.click({ timeout: 4000 }).catch(() => {});
       await page.waitForTimeout(700);
@@ -369,7 +369,7 @@ for (const mode of ['reload', 'leave'] as const) {
     await page.waitForTimeout(800);
     const release = card.holdNextReply('/api/config');
     const postsBefore = card.requests.filter(r => r.method === 'POST').length;
-    const inst = page.getByTitle('Install the current look on the card');
+    const inst = page.getByTestId('pattern-install-on-card');
     await inst.click({ timeout: 4000 }).catch(() => {});
     await page.waitForTimeout(2500);
     const midBusy = await busy(page);

@@ -1,0 +1,261 @@
+// The cards on the bottom bar. One tab is one card; the bright one with the
+// pencil holds the layout being edited. A press on another tab switches to it,
+// like a tab in a browser; nothing is written to a card. A press on the edited
+// tab, the small arrow, or a right-click opens that card's menu.
+// Contract: docs/cards-bar.md.
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { isCardTransportConnected } from '../../lib/cardConnectionFlow.js';
+import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
+import { fitCardTabs } from '../../lib/cardTabs.js';
+import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
+import { useLiveStreamOwner } from '../layout/hooks/useLiveFrameStream.js';
+import { useCardTabs } from '../../v3/CardTabsContext.jsx';
+import { useFoundCard } from '../../v3/useFoundCard.js';
+import { useLiveCardMenu } from '../../v3/useLiveCardMenu.js';
+import { CardStatusControl } from './CardStatusControl.jsx';
+import { CardTabMenu } from './CardTabMenu.jsx';
+import { useDismiss, usePlaceAbove } from './useBarPopover.js';
+import './card-tabs.css';
+
+const PENCIL = <svg className="ct-pencil" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.7-2.900 7.200-7.200 2.200 2.200-7.200 7.200zM9.600 4.200l2.200 2.200"/></svg>;
+const LINKED = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.800 9.200l2.400-2.400M7.400 4.800l1.400-1.400a2.700 2.700 0 0 1 3.800 3.800L11.200 8.600M8.600 11.200l-1.400 1.400a2.700 2.700 0 0 1-3.800-3.800l1.400-1.400"/></svg>;
+const PLUS = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.500v9M3.500 8h9"/></svg>;
+const ARROW = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 10L8 6.500 11.500 10"/></svg>;
+// The card's own update, as a mark; its words are the mouse-over and the menu.
+export const UPDATE_MARK = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11.500V4.500M5 7.500l3-3 3 3"/></svg>;
+const PHONE_TAB_WIDTH = 116;
+// About what a tab takes: its words, and room for the mark, the pencil or arrow, the gaps, and "Following".
+const tabWidth = tab => 84 + Math.min(150, tab.name.length * 7) + Math.min(84, (tab.piece || '').length * 6.5) - (tab.piece ? 0 : 36) + (tab.isLive ? 60 : 0);
+export const OPEN_CARD_MENU = 'lw-open-card-menu';
+
+/** What the connected card says in one word, and whether it asks for a press of its own. */
+export function liveCardStatus({ lifecycle, surface, savePending = false, connectionOnly = false, restoring = false, blackout = false }) {
+  const writesNow = !connectionOnly && !lifecycle?.installedControlsReady && ['length-mismatch', 'content-mismatch'].includes(lifecycle?.state);
+  const needsSave = !connectionOnly && (cardFooterNeedsSave(lifecycle) || writesNow || savePending);
+  const looking = restoring && lifecycle?.state === 'disconnected';
+  const word = savePending && !connectionOnly ? 'Saving to card' : looking ? 'Connecting'
+    : connectionOnly && cardFooterNeedsSave(lifecycle) ? 'Connected' : lifecycle?.label || 'Not connected';
+  const lightsOff = word === 'Connected' && blackout;
+  // Everything else is a press with a name of its own, shown beside the tab.
+  const quiet = !needsSave && !lightsOff && ['card-control', 'connection-center'].includes(surface);
+  return { word, quiet };
+}
+
+function CardTab({ tab, live, edited, streaming, open, badge, switches, switching, onPress, onMenu, tabRef }) {
+  const connected = tab.dot === 'on' || tab.dot === 'problem';
+  const word = live?.quiet ? live.word : tab.status;
+  // The paired card on its way back, before the link itself says so.
+  const connecting = tab.dot === 'off' && live?.quiet && live.word === 'Connecting';
+  // The tab is announced as the card, what is on it, and whether it answers.
+  const name = [tab.name, tab.piece, word].filter(Boolean).join(' · ');
+  const status = tab.isLive && live?.quiet ? { 'data-lifecycle-state': live.state, 'data-needs-save': 'false' } : null;
+  const chip = tab.isLive && (connected || live?.tooOld);
+  const testId = chip ? 'card-project-chip' : status ? 'card-link-status' : 'card-tab';
+  return (
+    <span className={`ct-tab${edited ? ' is-edited' : ''}${open ? ' is-open' : ''}`} data-card={tab.id} data-dot={switching || connecting ? 'busy' : tab.dot} data-edited={edited || undefined}
+      onContextMenu={event => { event.preventDefault(); onMenu(); }}>
+      <button ref={tabRef} type="button" className="ct-main" data-testid={testId} {...(chip ? null : status)}
+        data-needs-you={live?.needsYou || undefined}
+        aria-label={name} aria-current={edited ? 'true' : undefined} aria-busy={switching || undefined} {...(switches ? null : { 'aria-haspopup': 'dialog', 'aria-expanded': open })}
+        title={`${tab.name}: ${word}.${tab.piece ? ` ${tab.piece} is on it.` : tab.empty ? ' Nothing is on it yet.' : ''}${edited ? ' You are editing it.' : switches ? ` Press to edit ${tab.piece}.` : ''}`}
+        onClick={onPress}>
+        {chip && status
+          ? <span className="ct-status" role="img" aria-label={name} data-testid="card-link-status" {...status}><i className="ct-dot" aria-hidden="true" /><span className="sr-only">{word}</span></span>
+          : <><i className="ct-dot" aria-hidden="true" /><span className="sr-only">{word}</span></>}
+        <span className="ct-name">{tab.name}</span>
+        {tab.piece && <span className="ct-piece">{tab.piece}</span>}
+        {streaming && <span className="ct-live">Following</span>}
+        {edited && PENCIL}
+      </button>
+      {badge}
+      {switches && <button type="button" className="ct-arrow" data-testid="card-tab-menu" aria-label={`${tab.name} menu`} title={`${tab.name} menu`} aria-haspopup="dialog" aria-expanded={open} onClick={onMenu}>{ARROW}</button>}
+    </span>
+  );
+}
+
+function MoreCards({ tabs, onPick, edited }) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef(null);
+  const popRef = useRef(null);
+  const close = useCallback(refocus => { setOpen(false); if (refocus) anchorRef.current?.focus(); }, []);
+  const place = usePlaceAbove(anchorRef, open);
+  useDismiss({ open, popRef, anchorRef, onClose: close });
+  return (
+    <>
+      <button ref={anchorRef} type="button" className="ct-more" data-testid="card-tabs-more" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(value => !value)}>{tabs.length} more</button>
+      {open && createPortal(
+        <div ref={popRef} className="card-summary ct-list" role="dialog" aria-label="More cards" style={place || undefined}>
+          {tabs.map(tab => (
+            <button key={tab.id} type="button" data-dot={tab.dot} onClick={() => { close(false); onPick(tab.id); }}>
+              <i className="ct-dot" aria-hidden="true" /><strong>{tab.name}</strong><span>{tab.piece}</span>{edited === tab.id && PENCIL}<span className="sr-only">{tab.status}</span>
+            </button>
+          ))}
+        </div>, document.body)}
+    </>
+  );
+}
+
+// Beside the tabs, for what is not there yet. The connected card stays as it is.
+function AddMenu({ onFindCard, onNewLayout }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const anchorRef = useRef(null);
+  const popRef = useRef(null);
+  const close = useCallback(refocus => { setOpen(false); if (refocus) anchorRef.current?.focus(); }, []);
+  const place = usePlaceAbove(anchorRef, open);
+  useDismiss({ open, popRef, anchorRef, onClose: close });
+  useEffect(() => { if (open) popRef.current?.querySelector('button')?.focus(); }, [open]);
+  const go = then => { close(true); then(); };
+  const start = async () => {
+    setBusy(true);
+    let result;
+    try { result = await onNewLayout(); } catch { result = { ok: false }; }
+    setBusy(false);
+    if (result?.ok || result?.reason === 'cancelled') close(false);
+    else setMessage(result?.message || 'The new layout did not start. Nothing was changed.');
+  };
+  return (
+    <>
+      <button ref={anchorRef} type="button" className="ct-add" data-testid="card-tabs-add" aria-label="Add new" title="Add new" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setMessage(''); setOpen(value => !value); }}>{PLUS}</button>
+      {open && createPortal(
+        <div ref={popRef} className="card-summary ct-list ct-adds" role="dialog" aria-label="Add new" style={place || undefined}>
+          <button type="button" data-testid="card-tabs-find" onClick={() => go(onFindCard)}><span><strong>Connect a new card</strong>On this Wi-Fi or on a USB cable</span></button>
+          <button type="button" data-testid="card-tabs-new-layout" disabled={busy} onClick={start}><span><strong>{busy ? 'Saving the open one…' : 'New layout'}</strong>The open one is saved first</span></button>
+          {message && <p className="cs-message" role="status">{message}</p>}
+        </div>, document.body)}
+    </>
+  );
+}
+
+export function CardTabs({
+  link, lifecycle, surface, dialogOpen = false, onOpenCardControl, atFirmwareVerification, savePending, connectionOnly,
+  restoring, blackout, onRecoverLights, recoveryPending,
+  firmwareStatus, firmwareRelease = null, firmwareBadge = null, summary = {}, onFindCard, actions = {},
+}) {
+  const { tabs, edited, liveId, connected, look } = useCardTabs();
+  const streamOwner = useLiveStreamOwner();
+  const [openId, setOpenId] = useState('');
+  const [firstStep, setFirstStep] = useState('');
+  const anchors = useRef(new Map());
+  const anchorRef = useRef(null);
+  const boxRef = useRef(null);
+  const [width, setWidth] = useState(Infinity);
+  const menuId = useId();
+  const { openPiece, newLayout } = useFoundCard();
+  const [switchingId, setSwitchingId] = useState('');
+  const [notice, setNotice] = useState('');
+  const status = liveCardStatus({ lifecycle, surface, savePending, connectionOnly, restoring, blackout });
+  const liveMenu = useLiveCardMenu({ link, firmwareStatus, summary, open: Boolean(openId) && openId === liveId });
+  const openCard = useCallback((id, step = '') => { anchorRef.current = anchors.current.get(id) || boxRef.current; setFirstStep(step); setNotice(''); setOpenId(id); }, []);
+  const close = useCallback((refocus = false) => { setOpenId(''); if (refocus) anchorRef.current?.focus(); }, []);
+
+  // Save to card asks here before it puts a layout on a card that plays another one.
+  useEffect(() => {
+    const onAsk = event => openCard(event.detail.cardId, event.detail.step);
+    window.addEventListener(OPEN_CARD_MENU, onAsk);
+    return () => window.removeEventListener(OPEN_CARD_MENU, onAsk);
+  }, [openCard]);
+
+  // The Card screens open the connected card's menu by themselves for an update.
+  const { shouldAutoOpen, markAutoOpened, mayStay } = liveMenu;
+  const [autoOpened, setAutoOpened] = useState(false);
+  useEffect(() => {
+    if (!shouldAutoOpen || openId) return;
+    markAutoOpened();
+    setAutoOpened(true);
+    openCard(liveId);
+  }, [shouldAutoOpen, openId, markAutoOpened, openCard, liveId]);
+  useEffect(() => {
+    if (!autoOpened) return;
+    if (!openId) setAutoOpened(false);
+    else if (!mayStay) close(false);
+  }, [autoOpened, openId, mayStay, close]);
+
+  useLayoutEffect(() => {
+    const node = boxRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const { shown, hidden } = fitCardTabs(tabs, { width: width - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130), tabWidth: width < 480 ? PHONE_TAB_WIDTH : tabWidth, keep: [edited?.id, liveId] });
+  // A card opened from "N more" has no tab of its own to hang the menu on.
+  const open = tabs.find(tab => tab.id === openId);
+  const release = firmwareRelease;
+  const updateReady = tab => (tab.isLive ? false : tab.answer
+    && classifyFooterFirmwareStatus({ buildNumber: tab.answer.firmwareBuild, buildId: tab.answer.buildId }, release).actionable === true);
+
+  const openMenu = tab => {
+    if (openId === tab.id) { close(false); return; }
+    setAutoOpened(false);
+    openCard(tab.id);
+  };
+  // Only a card that answers and holds a layout can be switched to in one press.
+  // The connected one too, when something else is open, like a new layout; a
+  // layout that only the card holds is a choice, and its menu asks.
+  const switches = tab => Boolean(actions.manage) && edited?.id !== tab.id && tab.dot === 'on' && Boolean(tab.piece) && !tab.empty
+    && (!tab.isLive || (connected && Boolean(tab.saved?.item)));
+  const press = async tab => {
+    if (switchingId) return;
+    if (!switches(tab)) { openMenu(tab); return; }
+    close(false);
+    setSwitchingId(tab.id);
+    let failure = '';
+    try {
+      const result = await openPiece(tab.record);
+      if (!result?.ok) failure = result?.message || `${tab.piece} did not open. Nothing was changed.`;
+    } catch (error) {
+      failure = error?.message || `${tab.piece} did not open. Nothing was changed.`;
+    }
+    setSwitchingId('');
+    void look();
+    // Its menu says what went wrong and what can be done about it.
+    if (failure) { openCard(tab.id); setNotice(failure); }
+  };
+  const live = tabs.find(tab => tab.isLive);
+  const control = (
+    <CardStatusControl
+      link={link} lifecycle={lifecycle} onOpen={onOpenCardControl} open={dialogOpen} surface={surface}
+      atFirmwareVerification={atFirmwareVerification} savePending={savePending} connectionOnly={connectionOnly}
+      restoringConnection={restoring} blackout={blackout} onRecoverLights={onRecoverLights} recoveryPending={recoveryPending}
+    />
+  );
+
+  return (
+    <div className="ct-bar" ref={boxRef} role="group" aria-label="Your cards" data-testid="card-tabs">
+      {!live && !tabs.length && status.quiet && (
+        <span className="ct-tab" data-dot={restoring ? 'busy' : 'off'}>
+          <button type="button" className="ct-main" data-testid="card-link-status" data-lifecycle-state={lifecycle?.state || ''} data-needs-save="false"
+            aria-label={`Connect Lightweaver · ${status.word}`} aria-haspopup="dialog" aria-expanded={dialogOpen} title="Connect a card" onClick={() => onOpenCardControl?.()}>
+            <i className="ct-dot" aria-hidden="true" /><span className="sr-only">{status.word}</span><span className="ct-name">Connect a card</span>
+          </button>
+        </span>
+      )}
+      {shown.map(tab => (
+        <span key={tab.id} className="ct-slot" data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
+          {tab.groupStart && <span className="ct-linked" title="These cards play together" role="img" aria-label="Linked cards">{LINKED}</span>}
+          <CardTab tab={tab} edited={edited?.id === tab.id} open={openId === tab.id} streaming={tab.isLive && connected && Boolean(streamOwner)}
+            live={tab.isLive ? { ...status, state: lifecycle?.state || '', tooOld: summary.tooOld, needsYou: liveMenu.needsYou } : null}
+            badge={tab.isLive ? firmwareBadge : updateReady(tab)
+              ? <button type="button" className="ct-update" data-testid="card-tab-update" aria-label={`Update ready for ${tab.name}`} title="Update ready" onClick={() => { if (openId !== tab.id) openMenu(tab); }}>{UPDATE_MARK}</button> : null}
+            switches={switches(tab)} switching={switchingId === tab.id} onPress={() => press(tab)} onMenu={() => openMenu(tab)}
+            tabRef={node => { if (node) anchors.current.set(tab.id, node); else anchors.current.delete(tab.id); }} />
+        </span>
+      ))}
+      {hidden.length > 0 && <MoreCards tabs={hidden} edited={edited?.id} onPick={id => press(tabs.find(tab => tab.id === id))} />}
+      {!live && firmwareBadge}
+      {!status.quiet && control}
+      {onFindCard && <AddMenu onFindCard={onFindCard} onNewLayout={newLayout} />}
+      {/* A state that asks for a press announces itself (CardStatusControl). */}
+      {status.quiet && <span className="card-status-announcement" role="status" aria-live="polite">{status.word}</span>}
+      {open && createPortal(
+        <CardTabMenu key={open.id + firstStep + notice} firstStep={firstStep} notice={notice} id={menuId} tab={open} anchorRef={anchorRef} onClose={close} live={open.isLive ? liveMenu : null}
+          statusWord={open.isLive && status.quiet ? status.word : open.status} surface={surface} onSurface={onOpenCardControl}
+          autoOpened={autoOpened} updateReady={updateReady(open)} releaseBuild={release?.buildNumber || firmwareStatus?.releaseBuildNumber || null} actions={actions} connected={open.isLive ? isCardTransportConnected(link) : open.dot === 'on'} />,
+        document.body)}
+    </div>
+  );
+}

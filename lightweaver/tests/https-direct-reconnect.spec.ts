@@ -1,4 +1,6 @@
+import { CARD_WORDS } from '../src/lib/cardWords.js';
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID, MATRIX_HOST } from './harness/cardStates';
 import { installHttpsStudio, installFakeCardBridge, STUDIO_ORIGIN } from './harness/bridgeTransport';
@@ -84,6 +86,9 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
         const headers = request.headers();
         const cardId = headers['x-lightweaver-card-id'];
         const bootId = headers['x-lightweaver-boot-id'];
+        // Layout asks the connected card for its lights again and again while it
+        // follows; that is not a write, and only this card may be asked.
+        if (path === '/api/owner/capability' && host === cards[0].host) return route.abort('blockedbyclient');
         writes.push({ host, path, cardId, bootId });
         if (path === '/api/exact/v1/control' && exactFirmware && host === cards[2].host) {
           const headers = { 'Access-Control-Allow-Origin': '*' };
@@ -122,18 +127,19 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   }, cards[1].host);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${STUDIO_ORIGIN}/#screen=layout`, { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const picker = page.getByRole('region', { name: 'Lightweaver cards' });
   const row = (id: string) => picker.locator(`[data-card-id="${id}"]`);
 
   await picker.getByRole('button', { name: 'Find cards' }).click();
-  await expect(row(cards[0].id)).toContainText(cards[0].name);
-  await expect(row(cards[1].id)).toContainText(cards[1].name);
-  await expect(row(cards[0].id)).toContainText(cards[0].projectId);
+  await expect(row(cards[0].id)).toContainText('Lotus Wall');
   await picker.getByLabel('Card address').fill(cards[2].host);
   await picker.getByRole('button', { name: 'Check address' }).click();
-  await expect(row(cards[2].id)).toContainText(cards[2].name);
   await expect(picker.locator('[data-card-id]')).toHaveCount(3);
+  // These three ids end alike, so they start with one word. None may share it.
+  const words = await picker.locator('[data-card-id] strong').allTextContents();
+  expect(words.every(word => CARD_WORDS.includes(word))).toBe(true);
+  expect(new Set(words).size).toBe(3);
 
   for (const { id } of cards.slice(1)) {
     await row(id).getByRole('button', { name: /Rename/ }).click();
@@ -141,9 +147,8 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
     await row(id).getByRole('button', { name: 'Save name' }).click();
   }
   await expect(row(cards[1].id)).toContainText('Gallery artwork');
-  await expect(row(cards[2].id)).toContainText('Gallery artwork');
-  await expect(row(cards[1].id)).toContainText('221234');
-  await expect(row(cards[2].id)).toContainText('331234');
+  // Two cards given one name are told apart by their words.
+  for (const { id } of cards.slice(1)) await expect(row(id)).toContainText(/Gallery artwork[\s\S]*[A-Z][a-z]+ · /);
   const readsBeforeVerify = reads.get(cards[1].host)!;
   await row(cards[1].id).getByRole('button', { name: /Verify/ }).click();
   await expect(row(cards[1].id)).toContainText('Verified');
@@ -152,7 +157,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   expect(writes).toEqual([]);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await expect(row(cards[2].id)).toContainText('Gallery artwork');
   const bounds = await picker.evaluate(element => {
     const boundary = element.getBoundingClientRect().right;
@@ -174,14 +179,14 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   })), cards[0]);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   await page.getByRole('dialog', { name: 'Lotus Wall controls' }).getByRole('button', { name: 'Manage cards' }).click();
   await expect(row(cards[0].id)).toContainText('Connected');
   await expect(row(cards[0].id)).toContainText(replacementProjectId);
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' }).getByText('Connection details')).toHaveCount(0);
   const writesBeforeVerification = writes.length;
   await row(cards[1].id).getByRole('button', { name: /Verify/ }).click();
-  await expect(picker.getByRole('status')).toContainText('Controls remain connected to Lotus Wall');
+  await expect(picker.getByRole('status')).toContainText('Controls remain connected to Echo');
   await page.getByRole('dialog', { name: 'Connect Lightweaver' }).screenshot({ path: testInfo.outputPath('card-picker-narrow.png') });
   wrongAddress = true;
   await row(cards[2].id).getByRole('button', { name: /Connect/ }).click();
@@ -196,7 +201,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   await expect(row(cards[0].id)).not.toContainText('Connected');
   expect(writes).toHaveLength(writesBeforeVerification);
   await page.getByRole('button', { name: 'Close connection center' }).click();
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const brightness = page.getByRole('dialog', { name: 'River Window controls' }).getByRole('slider', { name: 'Brightness' });
   await expect(brightness).toBeEnabled();
   await brightness.fill('25');

@@ -20,7 +20,7 @@ export function useTimelineFrame({ plan, buildInputs, groupings, enabled, wiring
   const builtA = useMemo(() => (enabled && plan?.a ? build(plan.a) : null), [enabled, keyA, buildInputs, groupings, savedLooks]); // eslint-disable-line react-hooks/exhaustive-deps
   const b = useIsolatedLayoutFrame(built?.inputs || null, plan?.tB ?? 0, plan?.tB ?? 0);
   const a = useIsolatedLayoutFrame(builtA?.inputs || null, plan?.tA ?? 0, plan?.tA ?? 0);
-  const layerOfStrip = useMemo(() => (built?.resolved ? stripLayerMap(built.resolved) : new Map()), [built]);
+  const layerOfStrip = useMemo(() => (built?.resolved ? stripLayerMap(built.resolved, wiringOrder) : new Map()), [built, wiringOrder]);
   const lights = useMemo(() => (built?.resolved ? lightLines(built.resolved, wiringOrder) : null), [built, wiringOrder]);
   const frame = useMemo(() => {
     if (!enabled || !plan || !built || !b.frame?.size) return null;

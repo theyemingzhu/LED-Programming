@@ -7,6 +7,7 @@
 //      look): Save to card is stopped, nothing is sent, the card keeps six;
 //      "Keep the card's looks" restores them and the next save carries six.
 //   2. The owner deletes one look on purpose: six to five saves, no wall.
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
@@ -91,7 +92,7 @@ test('six looks on the card, the project opened short: Save to card stops, and K
   await page.getByTestId('look-loss-keep').click();
   await expect(page.getByText(/Kept the card's looks/)).toBeVisible({ timeout: 20_000 });
   await save.click();
-  await expect(save).toHaveText(/Saved/, { timeout: 60_000 });
+  await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 60_000 });
   const sent = lookIds(configWrites(card).at(-1)?.body);
   for (const id of SIX) expect.soft(sent, `the save carries ${id}`).toContain(id);
   await expect(guard).toHaveCount(0);
@@ -101,14 +102,14 @@ test('the owner deletes one look on purpose: six to five saves without a wall', 
   const { card } = sixLookCard();
   await connect(page, card);
   await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   await page.getByTestId('project-stack-card').first().getByRole('button', { name: /^Edit / }).click();
   await page.getByTestId('look-delete').click();
   const save = page.getByTestId('pattern-install-on-card');
   await expect(save).toBeEnabled({ timeout: 30_000 });
   const before = configWrites(card).length;
   await save.click();
-  await expect(save).toHaveText(/Saved/, { timeout: 60_000 });
+  await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 60_000 });
   await expect(page.getByTestId('look-loss-guard')).toHaveCount(0);
   expect(configWrites(card).length - before, 'the save went out').toBeGreaterThanOrEqual(1);
 });

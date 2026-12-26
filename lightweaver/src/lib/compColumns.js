@@ -16,7 +16,7 @@
 import {
   activeColumnOf, columnsForEdit, hasColumns, materialiseColumn, harvestColumn, plainGrouping, rowsForEdit, showColumn,
 } from './compColumnCore.js';
-import { allLayers, findLayer, setLayerLook, setLayerLookOn, layerRef } from './groupings.js';
+import { allLayers, findLayer, playLayerLook, setLayerLook, setPatternShown, layerRef, WHOLE_PIECE } from './groupings.js';
 import { MAX_OVERLAYS, addOverlay, normalizeOverlay } from './overlays.js';
 
 export { hasColumns };
@@ -30,7 +30,7 @@ const groupingOf = (state, groupingId) => (state?.groupings || []).find(item => 
 export function columnsOf(grouping) {
   if (!grouping) return [];
   if (!hasColumns(grouping)) return [{ id: 'c1', name: grouping.name }];
-  return grouping.columns.map(column => ({ id: column.id, name: column.name }));
+  return grouping.columns.map(column => ({ id: column.id, name: column.name, ...(column.locked ? { locked: true } : {}), ...(column.lookId ? { lookId: column.lookId } : {}) }));
 }
 
 /** The id of the comp the arrangement shows now. */
@@ -80,7 +80,8 @@ function setGrouping(state, groupingId, change) {
   return { ...state, groupings: state.groupings.map(item => (item.id === groupingId ? next : item)) };
 }
 
-function freshColumnId(columns) {
+/** An id no column of the list has. */
+export function freshColumnId(columns) {
   const taken = new Set(columns.map(column => column.id));
   let n = columns.length + 1;
   while (taken.has(`c${n}`)) n += 1;
@@ -125,13 +126,26 @@ export function addColumn(state, groupingId, { name = '', copyFrom = null } = {}
   const columns = columnsForEdit(kept);
   const source = columns.find(column => column.id === copyFrom) || columns.find(column => column.id === activeColumnId(kept)) || columns[0];
   const id = freshColumnId(columns);
+  const { locked: _locked, lookId: _lookId, ...copied } = JSON.parse(JSON.stringify(source)); // a copy is always open (lib/compLock.js)
   const made = {
-    ...JSON.parse(JSON.stringify(source)),
+    ...copied,
     id,
     name: text(name).slice(0, 60) || `Comp ${columns.length + 1}`,
   };
   const next = withColumns(kept, [...columns, made], id);
   return { state: { ...state, activeId: groupingId, groupings: state.groupings.map(item => (item.id === groupingId ? next : item)) }, columnId: id };
+}
+
+/** Set a comp's own marks (`locked`, `lookId`); undefined takes one away. */
+export function setColumnFields(state, groupingId, columnId, fields) {
+  return setGrouping(state, groupingId, grouping => {
+    if (!hasColumns(grouping) || !grouping.columns.some(column => column.id === columnId)) return grouping;
+    return {
+      ...grouping,
+      columns: grouping.columns.map(column => (column.id !== columnId ? column
+        : Object.fromEntries(Object.entries({ ...column, ...fields }).filter(([, value]) => value !== undefined)))),
+    };
+  });
 }
 
 /** Rename a comp. For an arrangement with no columns this renames the arrangement. */
@@ -153,7 +167,7 @@ export function removeColumn(state, groupingId, columnId) {
     const columns = kept.columns.filter(column => column.id !== columnId);
     const activeId = kept.columnId === columnId ? columns[0].id : kept.columnId;
     const next = withColumns(kept, columns, activeId, kept.overlayRows || []);
-    return columns.length === 1 ? collapse(next) : next;
+    return columns.length === 1 && !columns[0].locked ? collapse(next) : next;
   });
 }
 
@@ -177,18 +191,19 @@ export function moveColumn(state, groupingId, columnId, toIndex) {
  * Set what a comp plays on one layer: a look ({ swatchId }), null (the layer
  * follows its group again) or 'off' (the pattern is kept but handed back to the
  * group). 'on' switches a kept pattern back on. Works on any comp, not only the
- * open one; the open comp stays open.
+ * open one; the open comp stays open. `onTop` is the owner's own drop or click:
+ * the pattern then plays over the patterns inside the layer (playLayerLook).
  */
-export function setCellLook(state, groupingId, columnId, layerId, look) {
+export function setCellLook(state, groupingId, columnId, layerId, look, { onTop = false } = {}) {
   const grouping = groupingOf(state, groupingId);
-  if (!grouping || !findLayer(grouping, layerId)) return state;
+  if (!grouping || (layerId !== WHOLE_PIECE && !findLayer(grouping, layerId))) return state;
   const open = activeColumnId(grouping);
   // An unknown or missing comp means the first one, as everywhere else.
   const target = hasColumns(grouping) && grouping.columns.some(column => column.id === columnId) ? columnId : firstColumnId(grouping);
   const edit = current => {
-    if (look === 'off') return setLayerLookOn(current, groupingId, layerId, false);
-    if (look === 'on') return setLayerLookOn(current, groupingId, layerId, true);
-    return setLayerLook(current, groupingId, layerId, look);
+    if (look === 'off') return setPatternShown(current, groupingId, layerRef(layerId), false);
+    if (look === 'on') return setPatternShown(current, groupingId, layerRef(layerId), true);
+    return (onTop ? playLayerLook : setLayerLook)(current, groupingId, layerId, look);
   };
   if (target === open) return edit(state);
   const shown = selectColumn(state, groupingId, target);
@@ -285,11 +300,13 @@ function structureOf(grouping) {
 const columnFromTree = (grouping, id, name, remap, rows) => {
   const looks = {};
   const lookOn = {};
+  const covers = {};
   for (const layer of allLayers(grouping.layers)) {
     const mapped = remap.get(layer.id);
     if (!mapped || layer.mirrorOf || !layer.look) continue;
     looks[mapped] = layer.look;
     if (layer.lookOn === false) lookOn[mapped] = false;
+    if (layer.covers) covers[mapped] = true;
   }
   const cells = {};
   (grouping.overlays || []).forEach((overlay, index) => {
@@ -300,7 +317,7 @@ const columnFromTree = (grouping, id, name, remap, rows) => {
     if (targets?.length && !moved.length) return;
     cells[row.id] = { ...bare, ...(moved.length ? { targets: moved } : {}) };
   });
-  return { id, name, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), stripLooks: { ...(grouping.stripLooks || {}) }, cells };
+  return { id, name, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}), stripLooks: { ...(grouping.stripLooks || {}) }, ...(grouping.whole ? { whole: grouping.whole } : {}), cells };
 };
 
 /**
@@ -338,7 +355,7 @@ export function mergeEqualComps(state, playlist = []) {
       const sourceOrder = allLayers(source.layers).map(layer => layer.id);
       const remap = new Map(sourceOrder.map((id, index) => [id, hostOrder[index]]));
       const parts = hasColumns(source)
-        ? source.columns.map(column => ({ id: column.id, name: column.name, view: plainGrouping(materialiseColumn(source, column)) }))
+        ? source.columns.map(column => ({ id: column.id, name: column.name, locked: column.locked === true, view: plainGrouping(materialiseColumn(source, column)) }))
         : [{ id: 'c1', name: source.name, view: source }];
       let firstId = null;
       let firstOfSource = null;
@@ -348,7 +365,7 @@ export function mergeEqualComps(state, playlist = []) {
         (part.view.overlays || []).forEach((overlay, index) => {
           if (!rows[index] && rows.length < MAX_OVERLAYS) rows.push({ id: overlay.id, name: overlay.name });
         });
-        columns.push(columnFromTree(part.view, id, part.name, remap, rows));
+        columns.push({ ...columnFromTree(part.view, id, part.name, remap, rows), ...(part.locked ? { locked: true } : {}) });
         if (!firstId) firstId = id;
         if (part.id === (source.columnId || 'c1')) firstOfSource = id;
         repoint.set(`${source.id}\u0000${part.id}`, { groupingId: first.id, columnId: id, layerMap: remap });

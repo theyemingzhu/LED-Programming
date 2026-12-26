@@ -18,11 +18,12 @@ import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import {
   cardKnownToTakeName, cardNameWriteRoute, cardRenameNotice, writeCardName, writeCardNameViaBridge,
 } from '../../lib/cardName.js';
+import { cardWord, giveCardWords } from '../../lib/cardWords.js';
 import { useOptionalCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './card-picker.css';
 
 // One rule for every name on this screen: the card's own name, else this
-// browser's label or the account's, else the project's name.
+// browser's label or the account's, else the card's word ("Sky").
 const cardName = pickerCardName;
 
 function shortId(card, cards) {
@@ -36,7 +37,8 @@ function shortId(card, cards) {
 
 function projectName(card) {
   if (card.noProject) return 'No project installed';
-  return card.projectTitle || card.projectId || 'Project name unavailable';
+  const held = !card.projectReplaced && card.name && card.name !== 'Lightweaver' ? card.name : '';
+  return card.projectTitle || held || card.projectId || 'Project name unavailable';
 }
 
 function lastSeenDate(value) {
@@ -80,7 +82,11 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     const titleMatches = activeProject.projectId && activeProject.projectId === defaultRecord?.projectId
       && activeProject.projectFingerprint && activeProject.projectFingerprint === defaultRecord.projectFingerprint
       && activeProject.projectRevision === defaultRecord.projectRevision;
-    Object.assign(defaultWithProject, activeProject, { projectTitle: titleMatches ? defaultRecord.projectTitle : '' });
+    Object.assign(defaultWithProject, activeProject, {
+      projectTitle: titleMatches ? defaultRecord.projectTitle : '',
+      // The remembered name belongs to the project this card held before.
+      projectReplaced: Boolean(activeProject.projectId) && activeProject.projectId !== defaultRecord?.projectId,
+    });
   }
   const mergedCards = mergeAccountCards(defaultCard?.id
     ? [...cards.filter(card => card.id !== defaultCard.id), defaultWithProject]
@@ -92,6 +98,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   const currentCards = liveReadiness?.cardNameSupported === true
     ? mergedCards.map(card => (card.id === activeCardId ? { ...card, cardName: liveReadiness.cardName || '' } : card))
     : mergedCards;
+  giveCardWords(mergedCards.map(card => card.id));
   const ordered = sortCards(currentCards, activeCardId);
 
   function noteCard(card) {
@@ -325,6 +332,8 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
           {ordered.map(card => {
             const name = cardName(card);
             const suffix = shortId(card, ordered);
+            // Two cards somebody gave one name are told apart by their words.
+            const sameName = ordered.some(other => other.id !== card.id && cardName(other) === name);
             const connected = card.id === activeCardId;
             const live = connected || reachable.has(card.id);
             const lastSeenProject = card.lastSeenAt && (!live || (connected && !activeProject && !reachable.has(card.id)));
@@ -347,7 +356,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
                   <div className="card-picker__facts">
                     <strong title={name}>{name}</strong>
                     <span title={projectName(card)}>{lastSeenProject ? 'Last seen: ' : ''}{projectName(card)}</span>
-                    <span><span className="mono" title={card.id}>{suffix}</span> · {status}</span>
+                    <span title={card.id}>{sameName ? `${cardWord(card.id)} · ` : ''}{status}</span>
                   </div>
                   <div className="card-picker__actions">
                     {!connected && !card.incompatible && (

@@ -17,6 +17,7 @@ import {
   selectPickerCard,
   syncAccountLabels,
 } from './cardPicker.js';
+import { cardWord } from './cardWords.js';
 import { CARD_IDENTITY_STORAGE_KEY, persistCardIdentity, readPersistedCardIdentity } from './cardIdentity.js';
 import { readStoredCardHost, writeStoredCardHost } from './cardConnection.js';
 import { disconnectCardLink, getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink } from './cardLink.js';
@@ -214,7 +215,8 @@ test('a card with a name of its own shows it ahead of this browser label, and th
   assert.equal(byId(cardB).cardName, '');
   assert.equal(pickerCardName({ ...byId(cardB), label: 'My label' }), 'My label');
   assert.equal(byId(cardC).cardName, '');
-  assert.equal(pickerCardName(byId(cardC)), 'Device nickname');
+  // A card nobody named goes by its word; what it plays is another line.
+  assert.equal(pickerCardName(byId(cardC)), cardWord(cardC));
   // It is remembered with the card, so the name still shows before the next probe.
   assert.ok(rememberPickerCard(byId(cardA)));
   assert.equal(readCardPickerRecords().find(card => card.id === cardA).cardName, 'Hallway');

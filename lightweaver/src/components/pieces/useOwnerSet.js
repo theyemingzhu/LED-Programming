@@ -15,13 +15,14 @@ function writeCopy(key, copy) {
 }
 
 /**
- * { set, ready, saved, change }. `change(edit)` takes a function from set to
+ * { set, ready, read, saved, change }. `read`: the account itself has answered, so
+ * this is not only the browser's copy. `change(edit)` takes a function from set to
  * set, shows it at once and saves it. When another device changed the set in
  * between, the edits are made again on top of what it saved.
  */
 export function useOwnerSet(artworkId, library) {
   const key = artworkId ? keyOf(library.session, artworkId) : '';
-  const [state, setState] = useState({ set: EMPTY_OWNER_SET, ready: false, saved: true });
+  const [state, setState] = useState({ set: EMPTY_OWNER_SET, ready: false, read: false, saved: true });
   const work = useRef(null);
   const libraryRef = useRef(library);
   libraryRef.current = library;
@@ -52,7 +53,7 @@ export function useOwnerSet(artworkId, library) {
     mine.saving = false;
     const unsaved = mine.edits.length > 0 || mine.unsaved;
     writeCopy(mine.key, { set: mine.set, version: mine.version, unsaved });
-    if (work.current === mine) setState({ set: mine.set, ready: true, saved: !unsaved });
+    if (work.current === mine) setState(current => ({ ...current, set: mine.set, ready: true, saved: !unsaved }));
   }, []);
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export function useOwnerSet(artworkId, library) {
     const mine = { artworkId, key, set: copy?.set || EMPTY_OWNER_SET, version: copy?.version || 0, edits: [], unsaved: copy?.unsaved || false, saving: false };
     mine.base = mine.set;
     work.current = mine;
-    setState({ set: mine.set, ready: Boolean(copy), saved: true });
+    setState({ set: mine.set, ready: Boolean(copy), read: false, saved: true });
     void libraryRef.current.readOwnerSet(artworkId).then(result => {
       if (work.current !== mine) return;
       // Changes this browser could not send stand, unless the account moved on.
@@ -71,7 +72,7 @@ export function useOwnerSet(artworkId, library) {
         mine.set = mine.edits.reduce((value, edit) => edit(value), mine.base);
         mine.unsaved = false;
       }
-      setState({ set: mine.set, ready: true, saved: result.ok });
+      setState({ set: mine.set, ready: true, read: result.ok, saved: result.ok });
       if (mine.edits.length || mine.unsaved) void save(mine);
       else if (result.ok) writeCopy(key, { set: mine.set, version: mine.version, unsaved: false });
     });
