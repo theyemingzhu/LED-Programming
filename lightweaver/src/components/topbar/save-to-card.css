@@ -15,3 +15,4 @@
   .la.la--header.la-workspace-toolbar .la-preview-tools .tb-btn { height: calc(var(--control-h) - var(--space-1)); min-height: calc(var(--control-h) - var(--space-1)); }
   .la.la--header.la-workspace-toolbar .la-preview-tools .tb-btn.icon { width: calc(var(--control-h) - var(--space-1)); }
 }
+.lw-save-card-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

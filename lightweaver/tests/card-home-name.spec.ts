@@ -27,9 +27,9 @@ async function openHome(page: Page, overrides: Record<string, unknown>) {
   return card;
 }
 
-test('an unnamed card is titled by its short id and renamed in the Name row', async ({ page }) => {
+test('an unnamed card is titled by its number, like its tab, and renamed in the Name row', async ({ page }) => {
   const card = await openHome(page, { cardNameSupported: true, cardName: '' });
-  const shortName = `Card ${CARD_ID.slice(-4)}`;
+  const shortName = 'Card 1';
   const heading = page.getByTestId('card-workspace-heading');
   await expect(heading).toHaveText(shortName);
   await expect(heading).not.toHaveText(/Untitled/i);

@@ -452,6 +452,14 @@ export function keepProjectForCardControls(link) {
   return saved?.id === controlsOnlySelection.id && saved.pickerSelectionId === controlsOnlySelection.pickerSelectionId;
 }
 
+/** The person asked for an empty layout while this card is connected, so its piece does not open over it. */
+export function keepOpenProjectOnCard(link) {
+  const id = link?.card?.id;
+  if (!id) return;
+  const saved = link.expectedCard?.pickerSelectionId ? link.expectedCard : readPersistedCardIdentity();
+  controlsOnlySelection = { id, pickerSelectionId: saved?.id === id ? saved.pickerSelectionId : undefined };
+}
+
 function selectionId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 }

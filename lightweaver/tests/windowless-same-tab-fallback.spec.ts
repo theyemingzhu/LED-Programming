@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { openCardFromBar } from './harness/cardTab';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -87,7 +88,7 @@ async function prepare(page: Page) {
 }
 
 async function requestFallback(page: Page) {
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   const details = dialog.getByText('Connection details', { exact: true });
   if (await details.count()) await details.click();

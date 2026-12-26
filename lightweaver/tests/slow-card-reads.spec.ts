@@ -6,6 +6,7 @@
 // succeed on the first answer. Real-timing practice card: reply delay 3.5 s,
 // and separately a 10 s silence. Plan: todo/plans/false-failures.md (F-C1).
 import { test, expect } from '@playwright/test';
+import { openCardFromBar } from './harness/cardTab';
 import type { Page } from '@playwright/test';
 import { createCardSimulator, type CardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID, MATRIX_HOST } from './harness/cardStates';
@@ -53,7 +54,7 @@ async function bootBridge(page: Page) {
     localStorage.setItem('lw_chip_card_host', host);
   }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID, host: MATRIX_HOST });
   await page.goto(`${STUDIO_ORIGIN}/`, { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('card-link-status').click();
+  await openCardFromBar(page);
   const center = page.getByRole('dialog', { name: 'Connect Lightweaver', exact: true });
   await expect(center).toBeVisible();
   await center.locator('summary').click();
