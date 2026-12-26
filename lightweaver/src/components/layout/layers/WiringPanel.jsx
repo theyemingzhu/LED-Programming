@@ -259,8 +259,11 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const { compiledWiring, projectId } = useProject();
   const card = useCardStatus({ enabled: true });
   const cardId = card.status?.cardId;
-  // Frames here follow this project's wiring: hold them back while the card holds different pins or counts.
+  // A card that still holds earlier wiring gets each frame laid out for its own
+  // pins and counts (guard.fit), so a difference never stops the lights.
   const wiringGuard = useCardWiringGuard(card);
+  const fitRef = useRef(wiringGuard.fit);
+  fitRef.current = wiringGuard.fit;
   const [liveWanted, setLiveWanted] = useState(false);
   const [liveProblem, setLiveProblem] = useState('');
   const streamOwner = useLiveStreamOwner();
@@ -276,11 +279,11 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const [testLights, setTestLights] = useState(false);
   const allStripIds = (strips || []).map(strip => strip.id);
   const live = useLiveFrameStream({
-    running: liveWanted && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.blocked,
+    running: liveWanted && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.noSharedPin,
     host: card.host || '', cardId, projectId,
     // A test the owner just asked for holds the lights over whatever else is on them.
     level: guide || pinTest || testLights ? 'test' : 'screen',
-    getFrame: () => wiringMarkerPhysicalFrame(markerRef.current.strips, markerRef.current.compiledWiring, { selectedIds: markerRef.current.selected }),
+    getFrame: () => fitRef.current(wiringMarkerPhysicalFrame(markerRef.current.strips, markerRef.current.compiledWiring, { selectedIds: markerRef.current.selected })),
   });
   // Another control taking the lights stands the Live switch down, but never a
   // test in progress: a test holds the lights at its own level.
@@ -466,7 +469,6 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   });
   const toggleTest = () => {
     if (testLights) { setTestLights(false); return; }
-    if (wiringGuard.blocked) { wiringGuard.noteTry(); return; }
     // The test still marks the artwork, but the owner is told the lights are not part of it.
     if (liveReason) setRefusal({ text: liveReason, from: 'check' });
     autoLiveOn();
@@ -514,7 +516,6 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   };
   const countOnLights = (stripId, pin, on) => {
     if (on) {
-      if (wiringGuard.blocked) { wiringGuard.noteTry(); return; }
       autoLiveOn();
       setPinTest({ pin, ids: [stripId], step: null, counting: true });
     } else setPinTest(current => (current?.counting && current.ids[0] === stripId ? null : current));
@@ -886,11 +887,10 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           const reason = dark ? `The card does not drive ${pinName(selectedPin)} yet: press Save to card first.` : liveReason;
           return (
             <button type="button" className={`lyr-wire-testbtn${testLights ? ' is-on' : ''}`} data-testid="wire-check" aria-pressed={testLights}
-                    disabled={dark && !testLights}
                     title={testLights
                       ? 'Stop the test. The card goes back to its patterns.'
                       : `Light ${wholePiece ? 'every strip' : scopeLabel} white, first LED blue, last LED red, on the artwork${reason ? '' : ' and the lights'}. Patterns pause until you stop it.${reason ? ` ${reason}` : ''}`}
-                    onClick={toggleTest}>
+                    onClick={() => { toggleTest(); if (dark && !testLights) setRefusal({ text: reason, from: 'check' }); }}>
               {Icon.bulb}<span>Test lights</span>
             </button>
           );
@@ -909,6 +909,9 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           : lightsStateOf({ wanted: liveWanted, live, reason: refusal?.from === 'live' ? refusal.text : '' });
         return <LightsStateLine testId={fromCheck ? 'wire-check-lights-state' : 'wire-live-lights-state'} state={lightsState}/>;
       })()}
+
+      {/* Right under the button that asked for the lights, never at the foot of the panel. */}
+      {card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows/>}
 
       <div className="lyr-scroll">
         {actions.legacyGpioPending?.() && (
@@ -985,7 +988,6 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
       </div>
 
       {message && <p className="lyr-foot-error" role="alert">{message}</p>}
-      {wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard}/>}
 
       {/* Same foot height as Layers, so switching Wiring and Arrange moves nothing. */}
       <div className="lyr-foot lyr-foot-arrange">

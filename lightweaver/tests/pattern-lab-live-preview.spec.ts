@@ -205,6 +205,9 @@ test('Pattern Lab strip matching keeps recipe colors intact while reducing strea
   await closeControls(page);
   const sourceSnapshot = await page.getByTestId('pattern-lab-runtime-tools').getAttribute('data-source-recipe-snapshot');
   await page.getByRole('button', { name: 'Live preview', exact: true }).click();
+  // Off until asked for: a tint nobody chose made the piece differ from the screen.
+  await expect(page.getByRole('button', { name: 'Match my strip', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Match my strip', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Strip match on', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => page.evaluate(() => {
     const message = JSON.parse(window.__patternLabFrames.at(-1) || '{}');

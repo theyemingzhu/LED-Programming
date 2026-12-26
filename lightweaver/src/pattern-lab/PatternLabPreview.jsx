@@ -467,7 +467,14 @@ export default function PatternLabPreview({
         id,
         level: LIGHTS_LEVEL.screen,
         screen: 'pattern-lab',
-        getFrame: () => latestPixelsRef.current,
+        // "Match my strip" is Pattern Lab's own, so it is applied here and nowhere else.
+        getFrame: () => {
+          const pixels = latestPixelsRef.current;
+          const match = readStudioStripProfile();
+          return pixels && (match.red < 1 || match.green < 1 || match.blue < 1)
+            ? pixels.map(pixel => applyPatternLabPreviewCalibrationToHex(pixel, match))
+            : pixels;
+        },
         host: cardStatus.host || '',
         cardId: readPersistedCardIdentity()?.id || '',
         projectId: startedProject,

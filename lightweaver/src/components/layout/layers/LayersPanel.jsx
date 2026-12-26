@@ -244,17 +244,20 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // Wiring return, so `running` keeps the stream to Arrange.
   const card = useCardStatus({ enabled: true });
   const cardId = card.status?.cardId;
-  // Frames follow this project's wiring: pause them while the card holds different pins or counts.
+  // A card that holds other pins or counts gets each frame laid out for its own wires (guard.fit).
   const wiringGuard = useCardWiringGuard(card);
+  const wireFitRef = useRef(wiringGuard.fit);
+  wireFitRef.current = wiringGuard.fit;
+  const wiringHeld = wiringGuard.noSharedPin || (wiringGuard.otherPiece && wiringGuard.blocked);
   const [liveWanted, setLiveWanted] = useState(false);
   const streamOwner = useLiveStreamOwner();
   const liveNow = useRef({ strips, compiledWiring });
   liveNow.current = { strips, compiledWiring };
   const liveAllowed = card.connected && Boolean(compiledWiring?.ok);
   const live = useLiveFrameStream({
-    running: liveWanted && mode !== 'wiring' && liveAllowed && !wiringGuard.blocked,
+    running: liveWanted && mode !== 'wiring' && liveAllowed && !wiringHeld,
     host: card.host || '', cardId, projectId,
-    getFrame: () => layoutPhysicalFrame(liveFrameRef?.current, liveNow.current.strips, liveNow.current.compiledWiring),
+    getFrame: () => wireFitRef.current(layoutPhysicalFrame(liveFrameRef?.current, liveNow.current.strips, liveNow.current.compiledWiring)),
   });
   useEffect(() => { if (streamOwner && streamOwner !== 'arrange') setLiveWanted(false); }, [streamOwner]);
   useEffect(() => { if (!liveWanted) releaseLiveStream('arrange'); }, [liveWanted]);
@@ -2515,7 +2518,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {/* Selected artwork lines list here, under the tree, so the rows above never move. */}
       <SelectionSection state={state}/>
       {ledError && <p className="lyr-foot-error" role="alert">{ledError}</p>}
-      {mode !== 'wiring' && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard}/>}
+      {mode !== 'wiring' && card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows={!wiringGuard.otherPiece}/>}
       {mode !== 'wiring' && <LightsStateLine testId="arrange-live-lights-state"
         state={lightsStateOf({ wanted: liveWanted, live, reason: refusal?.text || '' })}/>}
 

@@ -12,7 +12,6 @@ import { readCardCommissioningVerification } from '../../lib/cardInstallGate.js'
 import { cardCrashLine, formatCardCrashDetails, parseCardCrashReport } from '../../lib/cardCrashReport.js';
 import { isDevelopmentFirmwareBuildId } from '../../lib/footerFirmwareStatus.js';
 import { formatGpio } from '../../lib/cardPinout.js';
-import { writeStudioStripProfile } from '../../lib/patternLabPreviewCalibration.js';
 import { saveCardHomeName } from '../../lib/cardHomeName.js';
 import { CARD_NAME_MAX_BYTES } from '../../lib/cardNameRules.js';
 import { useCardHomeName } from '../../v3/useCardHomeName.js';
@@ -298,15 +297,12 @@ export function CardFacts({
     const value = Math.max(0.3, Math.min(1, Number(percent) / 100));
     const next = { ...balance, [channelName]: Math.round(value * 100) / 100 };
     setStandaloneController(prev => ({ ...(prev || {}), led: { ...((prev || {}).led || {}), calibration: next } }));
-    // Live previews from Patterns and Pattern Lab use the same balance.
-    writeStudioStripProfile(next);
     setToneStatus({ kind: '', text: 'Save to card to keep it.' });
     tryBalance(next);
   };
   const resetBalance = () => {
     const next = { red: 1, green: 1, blue: 1 };
     setStandaloneController(prev => ({ ...(prev || {}), led: { ...((prev || {}).led || {}), calibration: next } }));
-    writeStudioStripProfile(next);
     setToneStatus({ kind: '', text: 'White balance reset. Save to card to keep it.' });
     tryBalance(next);
   };
