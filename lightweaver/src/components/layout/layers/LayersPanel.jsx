@@ -1939,7 +1939,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const pick = () => { if (suppressClickRef.current) return; selectOverlay(null); selectOnly(ref); anchorRef.current = null; };
     return (
       <div className={`lyr-row lyr-row-whole${wholeSelected ? ' is-selected' : ''}`} role="button" tabIndex={0} aria-pressed={wholeSelected}
-           data-layer-ref={ref} data-testid="layer-row-whole" title="Whole piece: a pattern here plays over everything, as one picture. What the layers and strips have is kept underneath."
+           data-layer-ref={ref} data-testid="layers-whole-piece" title="Whole piece: a pattern here plays over everything, as one picture. What the layers and strips have is kept underneath."
            data-pattern-drop={pointedAt ? 'true' : undefined} data-pattern-landed={landing?.phase}
            style={{ ...(pointedAt ? { '--ptn-drop': swatchDrag.gradient } : {}), ...(landing ? { '--landed': landing.gradient } : {}) }}
            onMouseEnter={() => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref, stripIds: strips.map(strip => strip.id) } }))}
