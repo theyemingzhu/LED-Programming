@@ -27,6 +27,7 @@ export function viewMenuItems(c) {
     { id: 'view-leds', label: 'LEDs', checked: c.showLeds, run: c.toggleLeds },
     ...(c.onToggleLightsDown ? [{ id: 'view-lights-down', label: 'Lights down while playing', checked: c.lightsDown, run: c.onToggleLightsDown }] : []),
     { sep: true },
+    ...(c.onToggleWires ? [{ id: 'view-wires', label: 'Wires', checked: c.wires, run: c.onToggleWires }] : []),
     ...(c.onToggleWireNumbers ? [{ id: 'view-wire-numbers', label: 'Wire numbers', checked: c.wireNumbers, run: c.onToggleWireNumbers }] : []),
     ...(c.onToggleArtboard ? [{ id: 'view-artboard', label: 'Show artboard', checked: c.artboard, run: c.onToggleArtboard }] : []),
     ...(c.onToggleFromBehind ? [{ id: 'view-from-behind', label: 'From behind', checked: c.fromBehind, run: c.onToggleFromBehind }] : []),

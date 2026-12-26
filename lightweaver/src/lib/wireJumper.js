@@ -1,7 +1,7 @@
 // The jumper: a short cable from the end of one strip to the start of the next.
 // Pure helpers over the compiled wiring (what the card will drive) and over a
-// wiring draft (what an edit changes). The Wire tool drags a jumper; the wire
-// bar and the faint wires on the artwork read the same rows.
+// wiring draft (what an edit changes). The Wire tool drags a jumper; the
+// faint wires on the artwork and the Wiring list read the same lines.
 
 // A strip is jumpered only when it is one run: a strip split across runs has no
 // single "start" to land on.
@@ -95,24 +95,10 @@ export function jumperLines(compiled) {
       const to = first.get(runs[index + 1].id);
       if (!from || !to) continue;
       lines.push({
-        outputId: output.id, pin: output.pin, fromRunId: runs[index].id, toRunId: runs[index + 1].id,
+        outputId: output.id, pin: output.pin, fromRunId: runs[index].id, toRunId: runs[index + 1].id, toStripId: runs[index + 1].source?.stripId,
         x1: from.x, y1: from.y, x2: to.x, y2: to.y, length: Math.hypot(to.x - from.x, to.y - from.y),
       });
     }
   }
   return lines;
-}
-
-// One row per output for the wire bar: strips in wire order with their LED counts.
-export function wireBarRows(compiled, strips = []) {
-  const names = new Map((strips || []).map(strip => [strip.id, strip.name || strip.id]));
-  const lines = jumperLines(compiled);
-  return (compiled?.outputs || []).map(output => {
-    const runs = (compiled.runs || []).filter(run => run.outputId === output.id && run.type === 'strip' && run.count > 0);
-    const segments = runs.map((run, index) => ({
-      runId: run.id, stripId: run.source.stripId, name: names.get(run.source.stripId) || run.source.stripId, count: run.count,
-      jumpAfter: lines.find(line => line.fromRunId === run.id && line.toRunId === runs[index + 1]?.id) || null,
-    }));
-    return { outputId: output.id, pin: output.pin, total: segments.reduce((sum, item) => sum + item.count, 0), segments };
-  }).filter(row => row.segments.length > 0);
 }
