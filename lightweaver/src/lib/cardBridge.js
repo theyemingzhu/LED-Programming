@@ -2279,10 +2279,12 @@ export function cancelReservedCardBridgeWindow(target) {
   return true;
 }
 
-// A Find click can reserve one page while direct LAN permission is still
-// attached to the gesture. Only an empty page acquired here may be navigated
-// or closed. An already-open card page keeps its own lifecycle and authority.
-export function startCardBridgeSearch() {
+// Finding a card never opens a window by itself. It only listens on a card page
+// that is already open, unless the owner asked for the card's own page
+// (openHost). That page then loads the card at once, never a blank reservation.
+// Only an empty page acquired here may be navigated or closed. An already-open
+// card page keeps its own lifecycle and authority.
+export function startCardBridgeSearch({ openHost = '' } = {}) {
   const win = browserWindow();
   if (!win?.open) return null;
   attachCardBridgeListener();
@@ -2296,24 +2298,28 @@ export function startCardBridgeSearch() {
       finish: () => {},
     };
   }
+  if (!openHost) return null;
   releaseInheritedBridgeWindowName(win);
   let target;
   try {
     target = win.open('', CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
     if (!target || isCurrentBrowsingContext(target, win) || target.location?.href !== 'about:blank') return null;
-    if (target.document?.body) {
-      target.document.title = 'Finding your Lightweaver card';
-      target.document.body.textContent = 'Lightweaver Studio is looking for your card. Return to the Studio tab to see progress.';
-    }
   } catch {
     return null;
   }
   bridgeReservedWindow = target;
   bridgeSearchWindow = target;
   ignoredBridgeWindows.delete(target);
-  return {
+  let justOpened = '';
+  const search = {
     current: () => bridgeSearchWindow === target && !bridgeTargetClosed(target),
     navigate(host) {
+      // The page opened in the click is still loading. Loading the same address
+      // again would throw away its first answer.
+      if (justOpened && justOpened === host && bridgeSearchWindow === target && !bridgeTargetClosed(target)) {
+        justOpened = '';
+        return true;
+      }
       if (bridgeSearchWindow !== target || bridgeTargetClosed(target) || bridgeHandoffCorrelation) return false;
       const next = bridgeReservedWindow === target
         ? navigateReservedCardBridgeWindow(target, host)
@@ -2332,6 +2338,8 @@ export function startCardBridgeSearch() {
       try { target.close?.(); } catch { /* Script-opened window may already be closed. */ }
     },
   };
+  if (search.navigate(openHost)) justOpened = openHost;
+  return search;
 }
 
 // Re-navigate an already-tracked bridge WindowProxy to a fresh launch URL.

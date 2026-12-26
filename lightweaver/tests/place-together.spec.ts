@@ -277,7 +277,8 @@ const OUTSIDER_ID = 'lw-0123456789b9';
 async function staleFixture(page: Page, role: 'owner' | 'customer' = 'customer') {
   await page.addInitScript(() => {
     const query = navigator.permissions.query.bind(navigator.permissions);
-    navigator.permissions.query = (descriptor: any) => (descriptor?.name === 'local-network'
+    // Chrome has used two names for this setting; both must say the same.
+    navigator.permissions.query = (descriptor: any) => (['local-network', 'local-network-access'].includes(descriptor?.name)
       ? Promise.resolve({ state: 'granted' } as PermissionStatus) : query(descriptor));
   });
   const made = await placeFixture(page, role, { remembered: true, installAt: index => [NEW_HOST(index)] });

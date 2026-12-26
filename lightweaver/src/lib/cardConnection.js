@@ -573,6 +573,9 @@ export async function sweepKnownSubnetsForCard({
   onProgress = null,
   signal,
   persist = true,
+  // Told about every other Lightweaver met on the way, so a search that does
+  // not find its card can still say which cards are here.
+  onOther = null,
 } = {}) {
   const subnets = subnetsFromKnownHosts(knownHosts);
   const expectedId = String(expectedCard?.id || '').trim().toLowerCase();
@@ -589,12 +592,15 @@ export async function sweepKnownSubnetsForCard({
       const hits = await Promise.all(addresses.map(async host => {
         try {
           const response = await fetchImpl(`${cardHostToUrl(host)}/api/status`, {
-            method: 'GET', cache: 'no-store', signal: controller.signal,
+            method: 'GET', cache: 'no-store', signal: controller.signal, targetAddressSpace: 'local',
           });
           if (!response.ok) return null;
           const status = await response.json();
           if (status?.app !== 'Lightweaver') return null;
-          if (expectedId && String(status.cardId || '').trim().toLowerCase() !== expectedId) return null;
+          if (expectedId && String(status.cardId || '').trim().toLowerCase() !== expectedId) {
+            onOther?.({ host, status });
+            return null;
+          }
           return { host, status };
         } catch {
           return null;

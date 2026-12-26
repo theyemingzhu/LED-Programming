@@ -1485,3 +1485,23 @@ off in the build until the return has been seen on the test card.
 
 **Open:** nothing has run on a card. A card that asks once a day cannot hear "Go live" before its
 next ask or a restart. Still no radio between cards until Adrian chooses how they keep in step.
+
+## 2026-12-26 - Finding a card always leads somewhere
+
+**Topic:** Adrian pressed "Find my card" and met a browser error page twice, then red text
+with two card ids. "I'm looking to make sure this never happens again in the beginning."
+
+**Decision:** The search stays on one screen and opens no window. A card is known by its
+permanent id and looked for across the Wi-Fi when its address changed. Any card that answers
+is offered by name and picture with Adrian's three choices: open its piece, put another piece
+on it, or create a new one. "If it's not the right one, we make it the right one." Contract:
+`docs/finding-a-card.md`.
+
+**Rejected, with reasons:**
+- **Opening a window as a second route while searching.** It walked guessed addresses, so each
+  wrong guess was an error page. A window now needs its own press.
+- **Tying a card to one piece.** What a card last held is a suggestion. Any piece goes on any card.
+- **Writing by itself when a wiped card is recognised.** Nothing is written without a press.
+
+**Open:** not tried on a real card. The search across the Wi-Fi never ran on the live site
+before, because it was limited to http pages, so its time on a real network is unknown.
