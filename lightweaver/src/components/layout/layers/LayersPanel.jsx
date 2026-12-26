@@ -2442,7 +2442,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         <SelectionSection state={state}/>
         <WiringPanel state={state} actionsRef={actionsRef} locked={wiringLocked} reveal={wiringReveal} selectedPin={selectedPin} onSelectPin={setSelectedPin} onGuideStrip={onGuideStrip}
                      onLock={onLockWiring} onUnlock={onUnlockWiring}
-                     continueLive={!wiringGuard.otherPiece}
+                     continueLive={!wiringGuard.otherPiece && !wiringGuard.emptyCard}
                      onOpenOptions={revealStripAdvanced}
                      onCombine={stripIds => {
                        // The combined strip takes the place of the first one in every arrangement.

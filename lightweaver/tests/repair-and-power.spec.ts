@@ -105,6 +105,8 @@ test('with a card the question is on the real lights, dim, and closing gives the
   const strips = guide.locator('[data-testid^="fault-strip-"]');
   if (await strips.count()) await strips.first().click();
   await expect(guide.getByTestId('fault-step-look')).toBeVisible();
+  // Before the question the lights followed Layout at the look's own brightness.
+  const asked = card.frames.length;
 
   // The real light that is dead, and a person who answers from the frames the card got.
   const kinds = () => (card.frames.at(-1) || []).map((hex: string) => {
@@ -119,7 +121,7 @@ test('with a card the question is on the real lights, dim, and closing gives the
     await guide.getByTestId(kinds()[dead] === 'white' ? 'fault-no' : 'fault-yes').click();
   }
   await expect(guide.getByTestId('fault-answer')).toContainText(`light ${dead + 1} on`);
-  for (const hex of card.frames.flat()) for (const at of [0, 2, 4]) expect(parseInt(String(hex).slice(at, at + 2), 16)).toBeLessThanOrEqual(96);
+  for (const hex of card.frames.slice(asked).flat()) for (const at of [0, 2, 4]) expect(parseInt(String(hex).slice(at, at + 2), 16)).toBeLessThanOrEqual(96);
 
   await guide.getByTestId('fault-close').click();
   await expect.poll(async () => (await status()).streaming).toBe(false);

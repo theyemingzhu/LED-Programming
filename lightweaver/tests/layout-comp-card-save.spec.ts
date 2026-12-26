@@ -315,7 +315,7 @@ for (const place of ['Layout', 'Patterns'] as const) {
       await page.getByTestId('layers-panel').locator('.lyr-scroll .lyr-row').first().click();
       await page.getByTestId('pattern-swatch-aurora').click();
     } else {
-      await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
+      await openPatternTiles(page);
       await page.getByTestId('pattern-tile-aurora').click();
     }
     // Nobody presses anything from here on.

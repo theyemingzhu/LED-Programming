@@ -17,6 +17,10 @@
 const REMOVED_KEY = 'lw_looks_removed_by_owner_v1';
 // Card entries that are not looks the owner made.
 const NOT_LOOKS = new Set(['blackout', '']);
+// Studio writes this look itself from the layers of the open design
+// (cardRuntimeProject.js), so one pattern over the whole piece leaves it out.
+// Nobody made it, and the next save with layers writes it again.
+const WRITTEN_BY_STUDIO = /^lightweaver-section-layout(-\d+)?$/;
 
 function sessionStore(storage) {
   if (storage) return storage;
@@ -67,7 +71,7 @@ export function looksDroppedBySave(cardPatterns, runtimePackage) {
   const stock = new Set(cardList.filter(isStockCardPattern).map(pattern => String(pattern.id).trim()));
   const sentIds = ids(config.looks);
   const sent = new Set(sentIds);
-  return { cardIds, sentIds, missing: cardIds.filter(id => !sent.has(id) && !stock.has(id)) };
+  return { cardIds, sentIds, missing: cardIds.filter(id => !sent.has(id) && !stock.has(id) && !WRITTEN_BY_STUDIO.test(id)) };
 }
 
 /** True when the save must stop and ask. */

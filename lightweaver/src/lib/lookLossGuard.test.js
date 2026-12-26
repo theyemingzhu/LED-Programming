@@ -56,3 +56,13 @@ test('a stock pattern on the card is not owner work: the first playlist may repl
   const made = { patterns: [{ id: 'combo-sparkle', mode: 'combo', runtimePatternId: 'aurora' }, { id: 'fire', mode: 'procedural', runtimePatternId: 'fire' }] };
   assert.deepEqual(looksDroppedBySave(made, { config: { looks: [{ id: 'fire' }] } }).missing, ['combo-sparkle'], 'a combo the owner made is protected');
 });
+
+test('the look Studio writes from the layers is not owner work: one pattern over the whole piece saves without it', () => {
+  const card = { patterns: [
+    { id: 'aurora', mode: 'procedural', runtimePatternId: 'aurora' },
+    { id: 'lightweaver-section-layout', mode: 'combo', runtimePatternId: 'aurora' },
+  ] };
+  assert.deepEqual(looksDroppedBySave(card, { config: { looks: [{ id: 'aurora' }] } }).missing, []);
+  const withMine = { patterns: [...card.patterns, { id: 'combo-mine', mode: 'combo', runtimePatternId: 'aurora' }] };
+  assert.deepEqual(looksDroppedBySave(withMine, { config: { looks: [{ id: 'aurora' }] } }).missing, ['combo-mine'], 'a look the owner made still stops the save');
+});

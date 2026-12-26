@@ -269,7 +269,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   const allStripIds = (strips || []).map(strip => strip.id);
   const live = useLiveFrameStream({
     running: liveWanted && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.noSharedPin,
-    host: card.host || '', cardId, projectId,
+    host: card.connected ? card.host || '' : '', cardId, projectId,
     // A test the owner just asked for holds the lights over whatever else is on them.
     level: guide || pinTest || testLights ? 'test' : 'screen',
     getFrame: () => fitRef.current(wiringMarkerPhysicalFrame(markerRef.current.strips, markerRef.current.compiledWiring, { selectedIds: markerRef.current.selected, colourCheck: markerRef.current.colourCheck })),

@@ -3917,7 +3917,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         },
       }}
     >
-    <CardTabsProvider link={cardLink} lifecycle={footerLifecycle} blackout={cardBlackedOut} enabled={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate}>
+    <CardTabsProvider link={cardLink} lifecycle={footerLifecycle} blackout={cardBlackedOut} enabled={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome && !inviteGate && !deferCardStartup}>
     <div className="app" data-no-rail={!customerHome && !inviteGate && !isPhone ? '' : undefined} data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
         loadingLayout={loadingLayout}
