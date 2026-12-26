@@ -22,6 +22,8 @@
 // (a different number of runs on an output), 'order' (same runs, different
 // order or names), 'direction', 'power'.
 
+import { sanitizeProjectId } from './projectIdentity.js';
+
 const enabled = value => Number(value) >= 1;
 
 function outputList(source) {
@@ -38,6 +40,10 @@ function nextLed(next) {
 function directionOf(value) {
   return value === 'reverse' || value === 'reversed' || value === true ? 'reverse' : 'forward';
 }
+
+// A config is sent with its ids cleaned (run-Tree-1 leaves as run-tree-1), and
+// the card reports those back. A project's own ids are the same wires.
+const cleanId = id => (id ? sanitizeProjectId(id) : id);
 
 function segmentsOf(output, fallbackId, segmentsKnown) {
   const list = Array.isArray(output?.segments) ? output.segments : [];
@@ -106,7 +112,7 @@ export function cardRewire(current, next, capabilities = null) {
     const prior = active[index] || {};
     const wanted = target[index] || {};
     if (pinOf(prior) !== pinOf(wanted)) reasons.add('pin');
-    if (!segmentsDirect && prior.id && wanted.id && prior.id !== wanted.id) reasons.add('outputs');
+    if (!segmentsDirect && prior.id && wanted.id && cleanId(prior.id) !== cleanId(wanted.id)) reasons.add('outputs');
     const before = segmentsOf(prior, wanted.id, segmentsKnown);
     const after = segmentsOf(wanted, wanted.id, true);
     if (!before) continue;
@@ -116,7 +122,7 @@ export function cardRewire(current, next, capabilities = null) {
     }
     before.forEach((previous, position) => {
       const segment = after[position];
-      if (previous.id !== segment.id && !segmentsDirect) reasons.add('order');
+      if (cleanId(previous.id) !== cleanId(segment.id) && !segmentsDirect) reasons.add('order');
       if (previous.direction !== segment.direction) {
         directionChanged = true;
         if (!directionDirect) reasons.add('direction');

@@ -3850,7 +3850,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       active, projectId,
       editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
       loadKey: `${projectLifecycle.generation}|${scratchScope}`,
-      pending: connected && pieceIsOurs && !pieceHasLook,
+      pending: connected && pieceIsOurs && !pieceHasLook, stored: connected && pieceIsOurs && pieceHasLook,
       held: wiringUntested || previewAction.status === 'pending', saving: storing,
       save: () => { void savePreviewToCard({ byItself: true }); },
     });

@@ -48,3 +48,12 @@ Code: `lib/keepOnPiece.js`, `hooks/useKeepOnPiece.js`.
 
 "Saved online" is read out but not shown on Layout and Patterns while the card is
 connected and everything is saved: it read as "saved on the piece".
+
+## Several cards
+
+A design is stored by itself only on the card this browser saved it to, while
+that card still reports the same project. A card that was erased, or that holds
+another piece, gets nothing stored and no lights by itself. A design that was
+changed, left for another piece before the two minutes were up and then opened
+again shows Save to card once: Studio no longer holds its own proof of what it
+stored there, so it asks for a press.

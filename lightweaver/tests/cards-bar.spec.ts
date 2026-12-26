@@ -310,12 +310,17 @@ test('a design kept by itself only ever goes to its own card, also when another 
   expect(JSON.stringify(configWrites(cards.mandala).at(-1).body)).toContain(mandala.id);
   expect(configWrites(cards.tree)).toHaveLength(onTree);
 
-  // Back on Tree, its waiting change is stored there, on its own card.
+  // The store restarts Mandala; both cards answer again before the next switch.
+  await expect(page.locator('[data-save-state="on-card"]').first()).toBeVisible({ timeout: 40_000 });
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on');
+
+  // Back on Tree, Studio cannot vouch for what was opened again, so it stores
+  // nothing by itself: Save to card stands there for the owner to press.
   await edited(TREE_CARD);
-  await expect.poll(() => configWrites(cards.tree).length, { timeout: 40_000 }).toBe(onTree + 1);
-  expect(JSON.stringify(configWrites(cards.tree).at(-1).body)).toContain(tree.id);
+  await expect(page.locator('[data-testid="layout-check-and-install"]:not(.lw-piece-words)')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(5000);
-  expect(configWrites(cards.tree), 'once').toHaveLength(onTree + 1);
+  expect(await page.evaluate(() => localStorage.getItem('lw_keep_on_piece_v1')), 'its change still counts as not stored').toContain(tree.id);
+  expect(configWrites(cards.tree), 'nothing without a press').toHaveLength(onTree);
   expect(configWrites(cards.mandala)).toHaveLength(onMandala + 1);
 });
 
