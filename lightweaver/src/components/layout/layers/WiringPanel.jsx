@@ -280,6 +280,9 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   useEffect(() => { if (!liveWanted) releaseLiveStream('wiring'); }, [liveWanted]);
   useEffect(() => () => releaseLiveStream('wiring'), []);
   useEffect(() => { setLiveWanted(false); }, [projectId, cardId]);
+  // The card was erased or given another piece while its lights were on here.
+  const notThisPiece = card.connected && (wiringGuard.otherPiece || wiringGuard.emptyCard);
+  useEffect(() => { if (notThisPiece) setLiveWanted(false); }, [notThisPiece]);
   useEffect(() => {
     const problem = liveStreamProblem(live);
     if (!problem || !liveWanted) return;

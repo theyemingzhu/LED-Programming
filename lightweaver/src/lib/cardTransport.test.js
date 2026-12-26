@@ -425,6 +425,15 @@ test('re-acquiring after a restart hands back a new authority bound to the new b
   assert.equal(reacquired.revoked, false);
 });
 
+test('a connection renewed under the link\'s own word for it can still ask to stream', async () => {
+  const status = readyStatus();
+  const renewed = await reacquireCardTransportAuthority({
+    host: '192.168.18.70', expectedCardId: 'lw-card-a', link: linkFor(status), transport: 'direct',
+    fetchImpl: async () => response(status),
+  });
+  assert.equal(renewed.transport, 'direct-lna');
+});
+
 test('re-acquiring refuses a different card answering at the same address', async () => {
   const link = linkFor(readyStatus());
   const result = await reacquireCardTransportAuthority({

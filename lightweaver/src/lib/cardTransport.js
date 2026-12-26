@@ -595,7 +595,9 @@ export function connectCardTransport(options = {}) {
   if (isCardLinkUserDisconnected(current)) return Promise.resolve(failure('connection-superseded', host));
   allowLanProbes();
   const expectedCardId = options.expectedCardId ?? readPersistedCardIdentity()?.id ?? '';
-  const transport = options.transport || CARD_TRANSPORTS.DIRECT;
+  // The link says 'direct' for what is 'direct-lna' here. A connection renewed
+  // under the link's word could never ask for permission to stream.
+  const transport = !options.transport || options.transport === 'direct' ? CARD_TRANSPORTS.DIRECT : options.transport;
   const key = `${transportAcquisitionKey(host, expectedCardId, transport)}\n${current.disconnectGeneration || 0}\n${Boolean(options.pinLocalHandoff)}`;
   const existing = transportAcquisitionFlights.get(key);
   if (existing) return existing;

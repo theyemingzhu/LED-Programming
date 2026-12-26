@@ -98,10 +98,9 @@ function readProject(page: Page) {
 // [J06] — a lost /api/config reply after a real write, and an edit made while
 // the install is still settling.
 //
-// src/v3/lw-pattern.jsx's "Save to card" control carries no data-testid —
-// title="Install the current look on the card" is the only stable locator,
-// and every existing spec that drives it (tests/patterns-v3.spec.ts,
-// tests/studio-hardening.spec.ts) already locates it the same way.
+// Patterns stores a design on its own piece by itself, and a press on the
+// words at the top right stores it now. When Studio may not do that by itself,
+// Save to card stands there instead. Both carry the same test id.
 // ---------------------------------------------------------------------------
 test('[J06] a lost /api/config reply after a real install write is not duplicated, and an edit made before it settles is not lost', async ({ page }) => {
   const spec = cardState('installed-match');
@@ -132,7 +131,7 @@ test('[J06] a lost /api/config reply after a real install write is not duplicate
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await waitConnectedUnaided(page, 'J06 patterns entry');
 
-  const install = page.getByTitle('Install the current look on the card');
+  const install = page.getByTestId('pattern-install-on-card');
   // The adopted installed-match project already matches what the card
   // reports, so an install must be available with no extra clicks — the same
   // "recognized without re-onboarding" contract J02 proves for viewing.
@@ -144,7 +143,7 @@ test('[J06] a lost /api/config reply after a real install write is not duplicate
 
   card.respondThenDrop('/api/config', { times: 1 });
   await install.click();
-  await expect(install, 'Install must show its pending state the instant it is clicked').toHaveText(/Sending…/, { timeout: 3000 });
+  await expect(install, 'Install must show its pending state the instant it is clicked').toHaveAttribute('data-save-state', 'saving', { timeout: 3000 });
 
   // The second edit, made while the first install is still in flight (its
   // reply has not arrived yet — it is on the wire, about to be dropped).
@@ -154,7 +153,7 @@ test('[J06] a lost /api/config reply after a real install write is not duplicate
 
   // Let the failed push, any failure-recovery discovery, and the settle all
   // finish before counting anything.
-  await expect(install, 'a lost reply must settle (to Retry, not hang forever)').not.toHaveText(/Sending…/, { timeout: 8000 });
+  await expect(install, 'a lost reply must settle (to Retry, not hang forever)').not.toHaveAttribute('data-save-state', 'saving', { timeout: 8000 });
   await page.waitForTimeout(500);
 
   const configPosts = card.requests.filter(entry => entry.method === 'POST' && entry.path === '/api/config');

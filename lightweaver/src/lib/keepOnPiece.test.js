@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEEP_TRIES, keepIsDue, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
+import { KEEP_TRIES, cardHoldsDesign, keepIsDue, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
 import { followOf, followRetryDelay } from './followState.js';
 
 const due = { pending: true, owed: ['a'], projectId: 'a', held: false, saving: false, tries: 0 };
@@ -32,4 +32,14 @@ test('a fault reads as reconnecting, and retries slow down without ending', () =
   assert.equal(followOf(null, 'no answer'), 'reconnecting');
   assert.equal(followOf({ tone: 'refused' }), '');
   assert.deepEqual([1, 2, 3, 4, 40].map(followRetryDelay), [3000, 6000, 12000, 30000, 30000]);
+});
+
+test('only the card this design was saved to, and that still says so, is written without a press', () => {
+  const tree = { installation: { cardId: 'c1' }, readiness: { projectId: 'tree' }, cardId: 'c1', projectId: 'tree' };
+  assert.equal(cardHoldsDesign(tree), true);
+  assert.equal(cardHoldsDesign({ ...tree, cardId: 'c2' }), false, 'another card');
+  assert.equal(cardHoldsDesign({ ...tree, readiness: { projectId: '' } }), false, 'an erased card');
+  assert.equal(cardHoldsDesign({ ...tree, readiness: null }), false);
+  assert.equal(cardHoldsDesign({ ...tree, readiness: { projectId: 'mandala' } }), false, 'another piece was put on it');
+  assert.equal(cardHoldsDesign({ ...tree, installation: null }), false, 'never saved from here');
 });

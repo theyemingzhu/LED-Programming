@@ -194,6 +194,7 @@ import { SaveToCardButton } from '../components/topbar/SaveToCardButton.jsx';
 import { PieceStatus } from '../components/topbar/PieceStatus.jsx';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
+import { cardHoldsDesign } from '../lib/keepOnPiece.js';
 
 // Opening a saved look writes its section looks onto the patch board. A side is
 // not a patch, so its look is written through the symmetry, the way the look
@@ -3841,7 +3842,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // the piece by itself, as it does from Layout (hooks/useKeepOnPiece.js).
     const pieceHasLook = !hasChangedAssignments && lifecycleLabel(projectLifecycle) === 'Installed on card';
     const pieceIsOurs = installGate.allowed && !editingProjectOnly && !handoffInvalid && !cardBlackedOut && !staleCardConflict && !lookLoss
-      && Boolean(projectLifecycle.installation?.cardId) && projectLifecycle.installation.cardId === liveCardId
+      && cardHoldsDesign({ installation: projectLifecycle.installation, readiness: cardLink?.readiness, cardId: liveCardId, projectId })
       && !cardChangedSinceSeen(projectLifecycle.installation, cardLink?.readiness);
     const storing = cardSave.status === 'pending' || installPreparing;
     const wiringUntested = useWiringNeedsTest();

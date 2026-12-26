@@ -29,3 +29,10 @@ export function setKeepOwed(projectId, owed, storage = globalThis.localStorage) 
 export function keepIsDue({ pending, owed, projectId, held, saving, tries }) {
   return Boolean(pending && projectId && owed.includes(projectId) && !held && !saving && tries < KEEP_TRIES);
 }
+
+// Whether the card that answers is the one this browser saved this design to,
+// and still says it holds it. An erased card says nothing, a card with another
+// piece says another name, and neither is ever written without a press.
+export function cardHoldsDesign({ installation, readiness, cardId, projectId }) {
+  return Boolean(projectId && cardId && installation?.cardId === cardId && readiness?.projectId === projectId);
+}

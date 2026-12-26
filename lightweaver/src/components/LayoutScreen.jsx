@@ -64,7 +64,7 @@ import { useProject } from '../state/ProjectContext.jsx';
 import { useCardStatus } from '../hooks/useCardStatus.js';
 import { classifyCardChanges, cardStatusAsConfig } from '../lib/cardDeployment.js';
 import { cardPixelAllocationNeedsTest } from '../lib/cardPushClient.js';
-import { getCardLinkState } from '../lib/cardLink.js';
+import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import {
   createDefaultKaleidoscope,
   deriveReflectionPointIndices,
@@ -112,6 +112,7 @@ const BreatheWindow = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : laz
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
 // side column's top row.
+const cardWiresNow = () => JSON.stringify([getCardLinkState()?.card?.id, getCardLinkState()?.readiness?.outputs]);
 const RULERS_KEY = 'lw_layout_rulers_v1';
 const projectKey = projectId => String(projectId || 'default');
 const lockKey = projectId => `lw_layout_wiring_locked:${projectKey(projectId)}`;
@@ -485,6 +486,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     };
     return classifyCardChanges(previousConfig, nextConfig, readiness.capabilities).kind;
   }, [compiledWiring, standaloneController]);
+  // The wires the answering card reports, so a switch to another card asks again.
+  const cardWires = useSyncExternalStore(subscribeCardLink, cardWiresNow, cardWiresNow);
   // Whether the card would hold this wiring back for its light test, by the
   // card's own rule, runs and all (layoutChangeKind only picks a sentence, and calls
   // a card whose power limit is not set here "hardware"). Studio never stores such
@@ -495,7 +498,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (cardPixelAllocationNeedsTest(readiness, { led: { outputs: compiledWiring.outputs } })) return true;
     const rewire = cardRewire({ outputs: readiness.outputs }, { led: { outputs: compiledWiring.outputs } }, readiness.capabilities);
     return rewire.reasons.some(reason => reason !== 'power');
-  }, [compiledWiring, standaloneController]);
+  }, [compiledWiring, standaloneController, cardWires]);
   const {
     // context passthroughs + composer-level derived (chrome + canvas only)
     strips, layers, hidden,

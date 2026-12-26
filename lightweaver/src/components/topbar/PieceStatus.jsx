@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import { useFollow } from '../../lib/followState.js';
 import { TakeBackButton } from '../layout/layers/TakeBackButton.jsx';
 import './piece-status.css';
@@ -13,6 +15,10 @@ const WORDS = {
   away: ['off', 'Piece not connected', ''],
 };
 
+// The card is on its way back (a restart, a short Wi-Fi gap), not away. The link
+// hears it again a moment before the page does.
+const comingBack = () => ['revalidating', 'reconnecting', 'reconnecting-bridge', 'connected-direct', 'connected-bridge'].includes(getCardLinkState().state);
+
 // The top right of Layout and Patterns: what the piece is doing, in words. It
 // stands where Live and Save to card stood. `children` is the Save to card
 // button, beside the words only when Studio may not store by itself: the card
@@ -20,12 +26,13 @@ const WORDS = {
 // A press on the words stores the design now; nobody has to.
 export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, following = null, compact = false, note = '', onKeepNow = null, children, testId }) {
   const follow = useFollow();
+  const returning = useSyncExternalStore(subscribeCardLink, comingBack, comingBack);
   const asks = connected && needsSave && !saving;
   if (asks && (compact || !(following ?? follow.state))) return children;
-  const state = saving ? 'keeping' : !connected ? 'away' : (following ?? follow.state) || (onPiece ? 'stored' : 'own');
+  const state = saving ? 'keeping' : !connected ? (returning ? 'reconnecting' : 'away') : (following ?? follow.state) || (onPiece ? 'stored' : 'own');
   const [tone, words, more] = WORDS[state];
   const title = saving ? 'Studio is storing this design on the piece, so it plays with Studio closed. The card restarts once.'
-    : !connected ? 'The piece is off or on another Wi-Fi. It catches up when it is back.'
+    : !connected ? returning ? 'The card is coming back. The piece follows again by itself.' : 'The piece is off or on another Wi-Fi. It catches up when it is back.'
       : `${words}${follow.detail && state === 'reconnecting' ? `: ${follow.detail}` : ''}. ${onPiece ? 'The piece also holds this design, so it plays with Studio closed.' : 'Studio stores this design on the piece after two quiet minutes. Click to store it now.'}${note ? ` ${note}` : ''}`;
   if (asks) {
     return (

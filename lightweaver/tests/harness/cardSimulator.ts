@@ -1302,7 +1302,9 @@ export function createCardSimulator(
     // A flipped run is reported back as the real card reports it, so a lone
     // output keeps its saved direction once one of its runs plays reversed.
     const anyReversed = outputs.some(output => output.segments.some(segment => segment.direction === 'reverse'));
-    if (outputs.length) state.explicitOutputs = outputs.length > 1 || state.explicitOutputs || anyReversed ? copyOutputs(outputs) : null;
+    // A lone output cut into several runs is reported back with its cuts too.
+    const anyCut = outputs.some(output => output.segments.length > 1);
+    if (outputs.length) state.explicitOutputs = outputs.length > 1 || state.explicitOutputs || anyReversed || anyCut ? copyOutputs(outputs) : null;
     state.projectId = String(piece.id || payload.projectId || state.projectId);
     state.projectName = String(piece.name || state.projectName);
     state.projectRevision = Number(payload.projectRevision ?? state.projectRevision);

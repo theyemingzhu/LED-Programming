@@ -44,6 +44,7 @@ import {
 } from '../../../lib/cardWiringSafety.js';
 import { openLocalCardPage } from '../../../lib/cardBridge.js';
 import { isUncertainCardWriteFailure } from '../../../lib/cardTransientFailure.js';
+import { captureCardMutation } from '../../../lib/cardTransport.js';
 import { readPersistedCardIdentity } from '../../../lib/cardIdentity.js';
 import { installedByThisBrowser } from '../../../lib/projectLifecycle.js';
 import { connectedCardConfigLimitBytes, preflightCardStorage } from '../../../lib/cardCapabilityEvidence.js';
@@ -316,6 +317,24 @@ export function CardPushControl({
   const installInFlightRef = useRef(false);
   const assertCurrentAttempt = attempt => validateCardPushAttempt(attempt, readProjectLifecycle());
 
+  // The light test restarts the card, and the link only learns of the new start
+  // at its next check, up to 20 s later. A card chosen among several takes
+  // writes for its current start alone, so an answer given before that check
+  // was refused. Hand the link the card's own word for it first: the two
+  // matching reads that it asks for after any restart.
+  const settleLinkAfterTestRestart = async attempt => {
+    const { host } = attempt;
+    if (!captureCardMutation(host).exactWritesRequired) return;
+    for (let read = 0; read < 2; read += 1) {
+      const transport = getCardLinkState().transport;
+      const status = await readCardStatusEnvelope({ host, transport, timeoutMs: CARD_SLOW_READ_MS });
+      const link = getCardLinkState();
+      if (!isCardLinkConnected(link) && link.state !== 'revalidating') return;
+      if (isCardLinkConnected(link) && link.validatedBootId === status.bootId) return;
+      reportCardStatusEnvelope({ host, status, transport });
+    }
+  };
+
   const verifyWiringTestOutput = async attempt => {
     if (!attempt.verifyTestOutputs) return;
     const status = await readCardStatusEnvelope({
@@ -334,6 +353,7 @@ export function CardPushControl({
     setWiringTestState('checking-outputs');
     try {
       await verifyWiringTestOutput(attempt);
+      await settleLinkAfterTestRestart(attempt);
       setWiringTestState('testing');
       setLightTestActivity('testing');
       setPushStatus('Testing the new wiring. Check that the lights are steady. The card will restore the working setup automatically if you do not confirm it.');
@@ -1020,6 +1040,8 @@ export function CardPushControl({
         confirmedSample = sample;
       } else {
         assertCurrentAttempt(wiringCandidate.attempt);
+        // The rollback speaks for itself if the card cannot be read here.
+        await settleLinkAfterTestRestart(wiringCandidate.attempt).catch(() => {});
         await rollbackCardWiringCandidate(wiringCandidate.activationId, { host: wiringCandidate.attempt.host, transport: getCardLinkState().transport });
         failedAttemptRef.current = wiringCandidate.attempt;
         dispatchAction({ type: 'fail', error: 'Wiring test rolled back.' });
