@@ -21,6 +21,8 @@
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverResume.h"
+#include "LightweaverResumeCard.h"
 #include "LightweaverHttpFrameStream.h"
 #include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverFirmwareUpdate.h"
@@ -2699,6 +2701,7 @@ static void handlePlaylistControl(JsonDocument& doc) {
     server.send(422, "application/json", "{\"ok\":false,\"error\":\"playlist not configured or unavailable\"}");
     return;
   }
+  lightweaverResumeNoteLook();
   sendPlaylistControlReply();
 }
 
@@ -2735,6 +2738,7 @@ static void handlePlaylistGotoControl(JsonDocument& doc) {
     server.send(422, "application/json", "{\"ok\":false,\"error\":\"playlist not configured or unavailable\"}");
     return;
   }
+  lightweaverResumeNoteLook();
   sendPlaylistControlReply();
 }
 
@@ -2776,6 +2780,7 @@ void handleLookTuningControl(JsonObjectConst request) {
     return;
   }
   LookTuning next = runtimeLookTuning();
+  const float brightnessBefore = next.brightnessScale;
   JsonObjectConst changes = request["changes"].as<JsonObjectConst>();
   if (!patchLookTuning(changes, next) ||
       (!runtimeLookTuningMotionAvailable() &&
@@ -2788,12 +2793,57 @@ void handleLookTuningControl(JsonObjectConst request) {
     server.send(422, "application/json", "{\"ok\":false,\"error\":\"look tuning is unavailable\"}");
     return;
   }
+  if (!changes["brightnessScale"].isNull()) {
+    lightweaverResumeNoteLookBrightness(brightnessBefore, next.brightnessScale);
+  }
   JsonDocument out;
   out["ok"] = true;
   out["cardId"] = runtimeCardId();
   out["bootId"] = runtimeBootId();
   out["stateRevision"] = runtimeAdvanceStateRevision();
   runtimeWriteLookTuning(out["lookTuning"].to<JsonObject>());
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
+// capability resumeState. { resume: { look, brightness, state } } makes this card
+// carry on where the card it replaces was. Written at once: nobody will press
+// anything afterwards. A look this project does not have is left out.
+void handleResumeControl(JsonDocument& doc) {
+  JsonObjectConst wanted = doc["resume"].as<JsonObjectConst>();
+  bool held = false, off = false;
+  bool valid = !wanted.isNull() && server.args() == 0 && wanted["brightness"].is<float>() &&
+      (wanted["look"].isNull() || wanted["look"].is<const char*>()) &&
+      lightweaver::resumeStateFromName(wanted["state"].as<const char*>(), held, off);
+  for (JsonPair field : doc.as<JsonObject>()) {
+    const String key = field.key().c_str();
+    // The card page marks what it relays for Studio.
+    if (key != "resume" && key != "expectedCardId" && key != "lwFromStudio") valid = false;
+  }
+  const float brightness = valid ? wanted["brightness"].as<float>() : 0.0f;
+  const String look = String(wanted["look"] | "");
+  if (!(brightness > 0.0f) || brightness > 1.0f || look.length() > lightweaver::kResumeLookMax) valid = false;
+  if (valid && !doc["expectedCardId"].isNull() &&
+      (!doc["expectedCardId"].is<const char*>() ||
+       doc["expectedCardId"].as<String>() != runtimeCardId())) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this is not the card the request was made for\"}");
+    return;
+  }
+  if (!valid) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"resume takes a look id, a brightness above 0 and up to 1, and playing, paused or off, sent on its own\"}");
+    return;
+  }
+  if (!lightweaverResumeTake(look, brightness, held, off)) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this card has no project of its own yet\"}");
+    return;
+  }
+  JsonDocument out;
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  out["bootId"] = runtimeBootId();
+  out["stateRevision"] = runtimeAdvanceStateRevision();
+  lightweaverResumeWrite(out["resume"].to<JsonObject>());
   String body;
   serializeJson(out, body);
   server.send(200, "application/json", body);
@@ -2879,6 +2929,10 @@ void handleControlPost() {
   }
   if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
     handleSharedClockControl(doc);
+    return;
+  }
+  if (!doc["resume"].isNull()) {
+    handleResumeControl(doc);
     return;
   }
   if (!doc["lookTuning"].isNull()) {
@@ -3122,6 +3176,7 @@ void handleControlPost() {
     return;
   }
 
+  const float zoneBrightnessBefore = selectionRequested ? -1.0f : lightweaverResumeZoneBrightness();
   uint32_t appliedStateRevision = runtimeStateRevision();
   bool transactionApplied = applyPreparedControlTransaction(
       selectionRequested,
@@ -3184,6 +3239,10 @@ void handleControlPost() {
   // above) pauses the playlist: the owner's hand wins. See the contract's
   // "Any manual look change ... PAUSES the playlist" rule.
   if (selectionRequested) playlistPauseForManualChange();
+  // What a person chose is what the piece comes back with (docs/resume.md).
+  if (selectionRequested) lightweaverResumeNoteLook();
+  if (hasControlField(doc, "brightness")) lightweaverResumeNoteZoneBrightness(zoneBrightnessBefore);
+  if (hasControlField(doc, "blackout") && zoneTarget.length() == 0) lightweaverResumeNotePower();
   // Echo current state back
   uint8_t affectedOutputCount =
       runtimeAffectedOutputCount(zoneTarget, runtimeGetSyncZones(), operationScope);
@@ -3294,6 +3353,7 @@ void handleRecoverLights() {
     return;
   }
   server.send(200, "application/json", runtimeRecoverLights(patternId, brightness, syncZones));
+  lightweaverResumeNoteRecovery();
 }
 
 void handleIdentify() {

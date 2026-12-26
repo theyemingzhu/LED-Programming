@@ -13,6 +13,7 @@
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverPatterns.h"
 #include "LightweaverSharedClock.h"
+#include "LightweaverResumeCard.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
@@ -713,8 +714,13 @@ void setup() {
     // behaviour (a playlist waited for play) on purpose. Never in safe mode,
     // on a provisional bench setup, on a candidate boot, with a recovery
     // pending, or after a crash loop: those keep their own startup.
-    const bool timelineBootAutostart = timelineBootMayAutostart(loadResult.bootedCandidate);
+    // Carry on with what a person last chose (docs/resume.md). A look they stayed
+    // on keeps the playlist waiting, as it did before the restart.
+    const LightweaverResumeStart resume = lightweaverResumeBegin(loadResult.bootedCandidate);
+    const bool timelineBootAutostart =
+        timelineBootMayAutostart(loadResult.bootedCandidate) && !resume.hold;
     currentLookIndex = findStartupLook();
+    if (resume.lookIndex >= 0) currentLookIndex = static_cast<uint8_t>(resume.lookIndex);
     if (timelineBootAutostart) {
       const int16_t firstMomentLook = timelineStartupLookIndex();
       if (firstMomentLook >= 0 && firstMomentLook < lookCount) {
@@ -727,7 +733,12 @@ void setup() {
       if (loadResult.bootedCandidate) rollbackCandidateBeforeRestart("candidate startup frame failed");
       return;
     }
-    if (runtimeConfig.provisionalProject && !loadResult.bootedCandidate) {
+    lightweaverResumeApplyBrightness(resume);
+    if (resume.off) {
+      // Still at fade 0: stay dark, and let "on" fade the look in.
+      blackedOut = true;
+      runtimeSetBlackout(true);
+    } else if (runtimeConfig.provisionalProject && !loadResult.bootedCandidate) {
       // A provisional (Find-my-strips bench) setup must not silently relight
       // the whole strip on an unattended boot. fadeScale stays 0: the internal
       // renderer holds dark, while Studio streaming (external source ignores
@@ -835,6 +846,7 @@ void loop() {
   handleLightweaverWeb();
   handleLightweaverFirmwareBootHealth();
   handleLightweaverFirmwareTrial(now, WiFi.status() == WL_CONNECTED);
+  lightweaverResumeTick(millis());
   lightweaverBenchBadStart(2);
   lightweaverShapeMapService(runtimeConfig);
   // A web request can arm recovery inside handleLightweaverWeb(). Re-read the
@@ -1500,10 +1512,9 @@ void handleControlEvent(ControlEventType event) {
     selectLook(currentLookIndex == 0 ? lookCount - 1 : currentLookIndex - 1);
   } else if (event == CONTROL_BLACKOUT) {
     if (blackedOut) {
-      blackedOut = false;
       if (runtimeConfig.provisionalProject)
         provisionalNativeArmedZones = nativeArmAllZones(runtimeConfig.zoneCount);
-      fadeTo(1.0f, looks[currentLookIndex].fadeInMs);
+      runtimeSetBlackout(false);  // also the parts, which "off" from a phone or a resume darkens
     } else {
       fadeTo(0.0f, looks[currentLookIndex].fadeOutMs);
       clearPhysicalLeds();
@@ -1512,6 +1523,7 @@ void handleControlEvent(ControlEventType event) {
   } else if (event == CONTROL_BRIGHTER || event == CONTROL_DIMMER) {
     manualBrightness = applyRotaryBrightness(manualBrightness, event, controls.brightnessStep);
   }
+  lightweaverResumeNoteControl(event);
 }
 
 void selectLook(int index) {
@@ -3306,6 +3318,7 @@ bool runtimePlaybackReady() {
 }
 
 void runtimeMarkRestartPending() {
+  lightweaverResumeBeforeRestart();
   restartTransitionPending = true;
   if (ledOutputsReady) clearPhysicalLeds();
 }
@@ -3415,6 +3428,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  lightweaverResumeReport(doc);
   // The Timeline: per-Moment fades, layer changes, brightness points, Stay /
   // Carry on, playlistGoto and power-on play (docs/timeline.md).
   doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
@@ -3681,6 +3695,7 @@ bool runtimeClearProject(String& message) {
     restartTransitionPending = false;
     return false;
   }
+  lightweaverResumeForget();
   return true;
 }
 
@@ -4575,6 +4590,16 @@ bool runtimePlaylistNext() { return timelineMoveTo(1, 0); }
 bool runtimePlaylistPrevious() { return timelineMoveTo(-1, 0); }
 
 uint8_t runtimePlaylistMomentCount() { return timelineMomentCount; }
+
+// A Moment just asked for is not on the lights until the next loop pass, so it
+// is read from the player and not from activePatternId.
+String runtimeHeldLookId() {
+  if (!timelineOwned || !timelinePlayer.started || timelineMomentCount == 0) {
+    // One part changed on its own: the look under it is still the choice.
+    return activePatternId.length() || !lookCount ? activePatternId : looks[currentLookIndex].id;
+  }
+  return runtimeConfig.playlist.entries[timelineMomentEntry[lwTimelineCurrent(timelinePlayer)]].patternId;
+}
 
 // playlistGoto: a position in the playing order, from its beginning, with a
 // 1000 ms blend. The caller has checked the range.

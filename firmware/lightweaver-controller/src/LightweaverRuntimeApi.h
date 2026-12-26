@@ -214,6 +214,9 @@ String runtimePlaylistStatusJson();
 // Timeline (docs/timeline.md): Moments in the playing order, a goto by
 // position, and a rebuild after the playlist changes without a config apply.
 uint8_t runtimePlaylistMomentCount();
+// The look the piece is on: the Moment while the playlist has the lights, else
+// the look a person chose, or the pattern they tried.
+String runtimeHeldLookId();
 bool runtimePlaylistGoto(uint8_t position);
 void runtimeTimelineRebuild();
 // Call once per loop() tick.
