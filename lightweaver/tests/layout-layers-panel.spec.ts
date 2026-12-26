@@ -276,8 +276,8 @@ async function arrangeFourLayers(page: any) {
 }
 
 test.describe('a finger picks rows up by holding', () => {
-  // Tall enough that the rows being dragged sit clear of the bottom edge, where a held drag scrolls the list.
-  test.use({ hasTouch: true, viewport: { width: 1280, height: 1400 } });
+  // The second row sits at the bottom edge of the list, where a drag scrolls it. A hold alone must not.
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 1000 } });
 
   test('holding a layer row and dragging above the first reorders; a quick swipe does not', async ({ page }) => {
     const rows = await arrangeFourLayers(page);
@@ -297,6 +297,7 @@ test.describe('a finger picks rows up by holding', () => {
     await touchEvent(page, second!, 'pointerdown', { y: startY });
     await page.waitForTimeout(450);
     await expect(rows.nth(1)).toHaveAttribute('data-held', 'true');
+    expect(await page.locator('.lyr-scroll').evaluate((list: HTMLElement) => list.scrollTop)).toBe(0);
     const targetY = boxes[0].top + 3;
     for (let step = 1; step <= 6; step += 1) {
       await touchEvent(page, second!, 'pointermove', { y: startY + ((targetY - startY) * step) / 6 });

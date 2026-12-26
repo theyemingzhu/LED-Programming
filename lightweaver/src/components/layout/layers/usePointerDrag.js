@@ -231,6 +231,8 @@ export function usePointerDrag({ resolve, allows, commit, hoverKey, onHoverOpen,
       const current = ref.current;
       const scroller = current?.scroller;
       if (!current?.active || current.cancelled || !scroller) return;
+      // A finger that only holds a row near the edge has not asked to go anywhere yet.
+      if (current.hold && !current.hold.moved) return;
       const box = scroller.getBoundingClientRect();
       if (current.x < box.left - EDGE_PX || current.x > box.right + EDGE_PX) return;
       // A row that stays on top (the Whole piece row) covers the first of the list, so the edge is under it.
