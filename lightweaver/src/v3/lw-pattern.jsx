@@ -3518,7 +3518,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
     const pickTile = p => {
       if (layersMode && targetRow && tileFitsCell(p)) {
-        updateArrangements(current => setCellLook(current, compId, openColumnId, targetRow.id, { swatchId: p.id }));
+        updateArrangements(current => setCellLook(current, compId, openColumnId, targetRow.id, { swatchId: p.id }, { onTop: true }));
         return;
       }
       selectCard(p);

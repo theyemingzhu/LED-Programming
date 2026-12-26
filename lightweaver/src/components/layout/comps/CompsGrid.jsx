@@ -133,7 +133,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
       const now = liveRef.current;
       const { columnId, cellKind, rowId } = cell.dataset;
       if (cellKind === 'layer' && swatchId && !placed) {
-        now.update(current => setCellLook(current, now.gid, columnId, rowId, { swatchId }));
+        now.update(current => setCellLook(current, now.gid, columnId, rowId, { swatchId }, { onTop: true }));
         event.detail.handled = true;
       } else if (cellKind === 'overlay' && placed) {
         const fit = placedFitStrips({ strips: now.strips, hidden: {} });

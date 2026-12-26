@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  WHOLE_PIECE, addGrouping, findLayer, groupRows, groupingLines, groupingsAreEmpty, hasPatternInside, layerRef, normalizeGroupings, patternClickOf, patternStateOf,
+  WHOLE_PIECE, addGrouping, clearPatterns, findLayer, groupRows, groupingLines, groupingsAreEmpty, hasPatternInside, layerRef, normalizeGroupings, patternClickOf, patternStateOf,
   playLayerLook, playStripLook, playWholeLook, playedGrouping, setLayerLook, setLayerMirror, setPatternShown, setWholeShown, stripIdsIn, stripRef, ungroupLayer,
 } from './groupings.js';
 import { addColumn, columnView, selectColumn, setCellLook } from './compColumns.js';
@@ -37,6 +37,7 @@ test('a pattern put on a group plays on everything inside, and hiding it brings 
   const hidden = setPatternShown(covered, 'g1', layerRef('p15'), false);
   assert.deepEqual(plays(hidden).strips, [['a', 'fire'], ['b', 'aurora']]);
   assert.equal(findLayer(open(hidden), 'p15').look.swatchId, 'plasma');
+  assert.equal(patternStateOf(open(hidden), layerRef('p15')), 'hidden');
   assert.equal(patternClickOf(open(hidden), layerRef('p15')), 'show');
   assert.deepEqual(plays(setPatternShown(hidden, 'g1', layerRef('p15'), true)), plays(covered));
 });
@@ -241,4 +242,23 @@ test('closing Explore without keeping anything puts the covers back', () => {
 test('linking a mirror takes the copy out from under a group that covers it', () => {
   const state = playLayerLook(make([layer('src', ['a'], { look: look('fire') }), layer('g', ['c'], { children: [{ stripId: 'c' }, layer('copy', ['b'], { look: look('ocean') })] })]), 'g1', 'g', look('plasma'));
   assert.deepEqual(plays(setLayerMirror(state, 'g1', 'copy', 'src')).mirrors, [['copy', 'src']]);
+});
+
+test('clearing takes patterns off a row and what is inside, or off everything, and nothing else', () => {
+  const start = playLayerLook(playWholeLook(playLayerLook(tree(), 'g1', 'p15', look('plasma')), 'g1', look('forge')), 'g1', 'p18', look('ocean'));
+  const one = open(clearPatterns(start, 'g1', [layerRef('p18'), stripRef('a')]));
+  assert.equal(findLayer(one, 'p18').look, null);
+  assert.deepEqual(Object.keys(one.stripLooks), ['b']);
+  assert.equal(findLayer(one, 'p15').look.swatchId, 'plasma');
+  assert.equal(one.whole.look.swatchId, 'forge');
+  assert.equal(one.whole.above, undefined);
+  const group = open(clearPatterns(start, 'g1', [layerRef('p15')]));
+  assert.deepEqual(group.stripLooks, {});
+  const all = open(clearPatterns(start, 'g1'));
+  assert.deepEqual([all.whole, all.stripLooks, all.layers.map(item => [item.id, item.look, item.covers, stripIdsIn(item)])],
+    [undefined, {}, [['p15', null, undefined, ['a', 'b', 'c']], ['p18', null, undefined, ['d', 'e']]]]);
+  // A mirror stays linked, and unlinking it later does not bring a cleared pattern back.
+  const linked = clearPatterns(setLayerMirror(tree(), 'g1', 'p18', 'p15'), 'g1');
+  assert.equal(findLayer(open(linked), 'p18').mirrorOf, 'p15');
+  assert.equal(findLayer(open(setLayerMirror(linked, 'g1', 'p18', null)), 'p18').look, null);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  customSwatches, duplicateLayer, duplicateSwatch, swatchOf, swatchUsage, updateSwatch, findLayer, mirrorChoices, renameLayer, setLayerLook, setLayerLookOn,
+  customSwatches, duplicateLayer, duplicateSwatch, swatchOf, swatchUsage, updateSwatch, findLayer, mirrorChoices, renameLayer, layerRef, patternStateOf, playLayerLook, setLayerLook, setPatternShown,
   setLayerMirror, setLayerMirrorFlip, layerCanFlow, stripIdsIn, isKaleidoscope, kaleidoscopeReflects, kaleidoscopeSidesOf, KALEIDOSCOPE_SIDES, setKaleidoscope, parentOf,
 } from '../../../lib/groupings.js';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
@@ -259,7 +259,7 @@ export function LayerOptions({
   const kalParent = parentOf(grouping, layer.id);
   const groupIn = kalParent && isKaleidoscope(kalParent) ? kalParent : null;
 
-  const setPattern = swatchId => update(current => setLayerLook(current, groupingId, layer.id, swatchId || null));
+  const setPattern = swatchId => update(current => playLayerLook(current, groupingId, layer.id, swatchId || null));
   const duplicate = () => {
     update(current => {
       const made = duplicateLayer(current, groupingId, layer.id);
@@ -363,8 +363,8 @@ export function LayerOptions({
               )}
 
               <label className="lopt-label" htmlFor="lopt-effect">Effect on</label>
-              <span className="lopt-check"><input id="lopt-effect" type="checkbox" data-testid="lopt-effect" checked={Boolean(look) && layer.lookOn !== false}
-                disabled={!look || mirrors} onChange={event => update(current => setLayerLookOn(current, groupingId, layer.id, event.target.checked))}/></span>
+              <span className="lopt-check"><input id="lopt-effect" type="checkbox" data-testid="lopt-effect" checked={patternStateOf(grouping, layerRef(layer.id)) === 'playing'}
+                disabled={!look || mirrors} onChange={event => update(current => setPatternShown(current, groupingId, layerRef(layer.id), event.target.checked))}/></span>
         </div>
 
         {wiringLocked && <p className="lopt-locked" data-testid="lopt-locked">Wiring is locked. Unlock it in Wiring to change this.</p>}
