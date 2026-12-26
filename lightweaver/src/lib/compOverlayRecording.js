@@ -120,7 +120,7 @@ export function estimateCompOverlayBake(compiledWiring, { seconds = COMP_OVERLAY
 function groupingFingerprint(grouping) {
   const walk = layers => (layers || []).map(layer => ({
     id: String(layer.id), mirrorOf: layer.mirrorOf || null, mirrorFlip: layer.mirrorFlip === true,
-    lookOn: layer.lookOn !== false, look: layer.look || null,
+    lookOn: layer.lookOn !== false, look: layer.look || null, ...(layer.covers ? { covers: true } : {}),
     // Only present on a layer with a Flow, so older recordings keep their hash.
     ...(layer.flow ? { flow: layer.flow } : {}),
     children: (layer.children || []).map(node => (typeof node?.stripId === 'string' ? { stripId: node.stripId } : walk([node])[0])),
@@ -129,6 +129,7 @@ function groupingFingerprint(grouping) {
     id: String(grouping?.id || ''),
     layers: walk(grouping?.layers),
     stripLooks: grouping?.stripLooks || {},
+    ...(grouping?.whole ? { whole: grouping.whole } : {}),
     overlays: visibleOverlays(grouping),
     // What a take overlay plays is the take itself; only present when there is one.
     ...takesFingerprint(grouping),

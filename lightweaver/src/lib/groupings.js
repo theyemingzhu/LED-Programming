@@ -57,7 +57,7 @@
 // Every function is pure and returns new objects.
 
 import { copyOverlays, normalizeOverlay, normalizeOverlays, overlaysField } from './overlays.js';
-import { cellOf, harvestColumn, hasColumns, materialiseColumn } from './compColumnCore.js';
+import { activeColumnOf, cellOf, harvestColumn, hasColumns, materialiseColumn } from './compColumnCore.js';
 import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.js';
 import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
@@ -70,6 +70,11 @@ import { canRecolour, normalizeLookPalette, recolouredBuiltId, sameLookPalette }
 import { physicalStrips } from './stripTwins.js';
 
 export const GROUPINGS_VERSION = 3;
+
+// The id and ref of the pattern over the whole piece (`grouping.whole`). It sits
+// above every layer, one per comp, and takes in the loose strips too.
+export const WHOLE_PIECE = 'whole';
+export const WHOLE_PIECE_NAME = 'Whole piece';
 
 const text = value => (typeof value === 'string' ? value.trim() : '');
 
@@ -305,14 +310,52 @@ function mirrorValid(layers, layerId, sourceId) {
 
 // Drop every link that breaks the rules. Works on a private copy and checks the
 // links in listed order, so the result does not depend on how the tree was built.
-function cleanMirrors(layers) {
+// `grouping` is the one they come from: a link that is dropped gives the layer
+// its own pattern back, and with columns that pattern is the open column's.
+function cleanMirrors(layers, grouping = null) {
   const copy = layers.map(cloneLayer);
   for (const layer of allLayers(copy)) {
-    if (layer.mirrorOf && !mirrorValid(copy, layer.id, layer.mirrorOf)) layer.mirrorOf = null;
-    if (layer.mirrorOf) layer.look = null;
+    if (layer.mirrorOf && !mirrorValid(copy, layer.id, layer.mirrorOf)) releaseMirror(layer, grouping);
+    if (layer.mirrorOf) { layer.look = null; delete layer.lookOn; delete layer.covers; }
     else delete layer.mirrorFlip;
   }
   return copy;
+}
+
+// A mirror shows its source, so its own pattern, flow and strip order are put
+// aside in `held` and come back when the link goes. With columns each column
+// already keeps the layer's pattern, so `held` then leaves the pattern out.
+function holdForMirror(grouping, layer) {
+  const { mirrorFlip: _flip, flow, held: before, lookOn, covers, ...rest } = layer;
+  if (layer.mirrorOf) return { ...rest, ...(before ? { held: before } : {}) };
+  const held = {
+    ...(layer.look && !hasColumns(grouping) ? { look: layer.look, ...(lookOn === false ? { lookOn } : {}), ...(covers ? { covers } : {}) } : {}),
+    ...(flow ? { flow } : {}),
+  };
+  return { ...rest, look: null, ...(Object.keys(held).length ? { held } : {}) };
+}
+
+// Ends a link on a private copy of the layer, putting back what it held.
+function releaseMirror(layer, grouping = null) {
+  const { held } = layer;
+  delete layer.held;
+  delete layer.mirrorFlip;
+  layer.mirrorOf = null;
+  const column = activeColumnOf(grouping);
+  const saved = column ? { look: column.looks?.[layer.id], lookOn: column.lookOn?.[layer.id], covers: column.covers?.[layer.id] } : held;
+  if (!layer.look && saved?.look) {
+    layer.look = saved.look;
+    if (saved.lookOn === false) layer.lookOn = false;
+    if (saved.covers) layer.covers = true;
+  }
+  if (!layer.flow && held?.flow) layer.flow = held.flow;
+  if (held?.order) {
+    const at = new Map(held.order.map((stripId, index) => [stripId, index]));
+    if (layer.children.length === at.size && layer.children.every(node => isStrip(node) && at.has(node.stripId))) {
+      layer.children = [...layer.children].sort((a, b) => at.get(a.stripId) - at.get(b.stripId));
+    }
+  }
+  return layer;
 }
 
 // Is this layer (or one inside it) already the source of another layer's link?
@@ -397,9 +440,23 @@ function mapLayerLooks(layers, change) {
   return layers.map(layer => {
     const look = layer.look ? change(layer.look) : null;
     const next = { ...layer, look, children: layer.children.map(node => (isStrip(node) ? node : mapLayerLooks([node], change)[0])) };
-    if (!look) delete next.lookOn;
+    if (!look) { delete next.lookOn; delete next.covers; }
+    if (layer.held?.look) {
+      const kept = change(layer.held.look);
+      const { look: _look, lookOn: heldOn, covers: heldCovers, ...others } = layer.held;
+      const held = kept ? { look: kept, ...(heldOn === false ? { lookOn: false } : {}), ...(heldCovers ? { covers: true } : {}), ...others } : others;
+      if (Object.keys(held).length) next.held = held; else delete next.held;
+    }
     return next;
   });
+}
+
+// The whole-piece look of a grouping or a column. A dropped look takes the field with it.
+function mapWhole(holder, change) {
+  if (!holder.whole) return holder;
+  const look = change(holder.whole.look);
+  const { whole, ...rest } = holder;
+  return look ? { ...holder, whole: { ...whole, look } } : rest;
 }
 
 function mapGroupingLooks(grouping, change) {
@@ -408,7 +465,7 @@ function mapGroupingLooks(grouping, change) {
     const next = change(look);
     if (next) stripLooks[stripId] = next;
   }
-  const next = { ...grouping, layers: mapLayerLooks(grouping.layers, change), stripLooks };
+  const next = mapWhole({ ...grouping, layers: mapLayerLooks(grouping.layers, change), stripLooks }, change);
   if (hasColumns(grouping)) next.columns = grouping.columns.map(column => mapColumnLooks(column, change));
   return next;
 }
@@ -427,8 +484,9 @@ function mapColumnLooks(column, change) {
     if (next) stripLooks[stripId] = next;
   }
   const lookOn = Object.fromEntries(Object.entries(column.lookOn || {}).filter(([layerId]) => looks[layerId]));
-  const { lookOn: _old, ...rest } = column;
-  return { ...rest, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), stripLooks };
+  const covers = Object.fromEntries(Object.entries(column.covers || {}).filter(([layerId]) => looks[layerId]));
+  const { lookOn: _old, covers: _covers, ...rest } = column;
+  return mapWhole({ ...rest, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}), stripLooks }, change);
 }
 
 // Once the whole record is read: move version 2 inline settings onto swatches so
@@ -485,6 +543,31 @@ function finishLooks(groupings, storedSwatches) {
   return { groupings: finished, swatches };
 }
 
+// The pattern over the whole piece: { look, on: false when hidden, above: rows
+// chosen after it, which play on top }, as a field to spread. `rename` gives a
+// layer's new id in a copy of the arrangement.
+function wholeField(raw, rename = id => id) {
+  const look = readLook(raw?.look);
+  if (!look) return {};
+  const above = [...new Set(Array.isArray(raw.above) ? raw.above : [])].map(parseRef).filter(Boolean)
+    .map(row => (row.type === 'layer' ? rename(row.id) && layerRef(rename(row.id)) : stripRef(row.id))).filter(Boolean);
+  return { whole: { look, ...(raw.on === false ? { on: false } : {}), ...(above.length ? { above } : {}) } };
+}
+
+// What a mirror layer put aside: its pattern, flow and strip order.
+function readHeld(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const look = readLook(raw.look);
+  const flow = cleanFlow(raw.flow);
+  const order = Array.isArray(raw.order) ? raw.order.filter(stripId => typeof stripId === 'string') : [];
+  const held = {
+    ...(look ? { look, ...(raw.lookOn === false ? { lookOn: false } : {}), ...(raw.covers === true ? { covers: true } : {}) } : {}),
+    ...(flow ? { flow } : {}),
+    ...(order.length ? { order } : {}),
+  };
+  return Object.keys(held).length ? held : null;
+}
+
 function normalizeLayer(raw, ctx) {
   if (!raw || typeof raw !== 'object') return null;
   let id = text(raw.id);
@@ -512,7 +595,10 @@ function normalizeLayer(raw, ctx) {
     : {};
   // A flow never rides on a mirror. A Kaleidoscope may carry one: it runs through the source part first.
   const flow = !mirrorOf ? cleanFlow(raw.flow) : null;
-  return { id, name: text(raw.name) || 'Layer', ...kaleidoscope, mirrorOf, look, ...(look && raw.lookOn === false ? { lookOn: false } : {}), ...(mirrorOf && raw.mirrorFlip === true ? { mirrorFlip: true } : {}), ...(flow ? { flow } : {}), children };
+  // `group: true` marks a layer made by Group, so Ungroup can take it apart.
+  // `covers: true`: the layer's pattern plays over the patterns inside it.
+  const held = mirrorOf ? readHeld(raw.held) : null;
+  return { id, name: text(raw.name) || 'Layer', ...(raw.group === true ? { group: true } : {}), ...kaleidoscope, mirrorOf, look, ...(look && raw.lookOn === false ? { lookOn: false } : {}), ...(look && raw.covers === true ? { covers: true } : {}), ...(held ? { held } : {}), ...(mirrorOf && raw.mirrorFlip === true ? { mirrorFlip: true } : {}), ...(flow ? { flow } : {}), children };
 }
 
 // Version 1 had flat folders (and a divider we no longer keep). Each folder
@@ -562,11 +648,13 @@ function normalizeColumns(raw, { ownLayers, live, overlayIds, targetExists }) {
     ids.add(id);
     const looks = {};
     const lookOn = {};
+    const covers = {};
     for (const [layerId, value] of Object.entries(item.looks && typeof item.looks === 'object' ? item.looks : {})) {
       const look = ownLayers.has(layerId) ? readLook(value) : null;
       if (!look) continue;
       looks[layerId] = look;
       if (item.lookOn?.[layerId] === false) lookOn[layerId] = false;
+      if (item.covers?.[layerId] === true) covers[layerId] = true;
     }
     const cells = {};
     for (const row of rows) {
@@ -576,8 +664,8 @@ function normalizeColumns(raw, { ownLayers, live, overlayIds, targetExists }) {
     }
     columns.push({
       id, name: text(item.name).slice(0, 60) || `Comp ${columns.length + 1}`,
-      looks, ...(Object.keys(lookOn).length ? { lookOn } : {}),
-      stripLooks: normalizeStripLooks(item.stripLooks, live), cells,
+      looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}),
+      stripLooks: normalizeStripLooks(item.stripLooks, live), ...wholeField(item.whole, id => ownLayers.has(id) && id), cells,
     });
   }
   if (!columns.length) return null;
@@ -614,6 +702,7 @@ export function normalizeGroupings(value, strips = null) {
       seeded: grouping.seeded === true,
       layers,
       stripLooks: normalizeStripLooks(grouping.stripLooks, live),
+      ...wholeField(grouping.whole, layerId => ownLayers.has(layerId) && layerId),
       // Pictures over the strip patterns (lib/overlays.js). The key is only
       // there when the arrangement has one, so older projects save unchanged.
       // With columns the tree's overlays are only the open column poured in: the
@@ -700,6 +789,7 @@ export function addGrouping(state, name = '') {
       seeded: source.seeded,
       layers: copied,
       stripLooks: Object.fromEntries(Object.entries(source.stripLooks || {}).map(([stripId, own]) => [stripId, { ...own }])),
+      ...wholeField(source.whole, layerId => idMap.get(layerId)),
       ...overlaysField(copyOverlays(state, source.overlays, idMap)),
     }],
   };
@@ -849,7 +939,7 @@ export function addLayer(state, groupingId, { parentId = null, name = '', refs =
     const empty = make([]);
     return at < 0 ? [...children, empty] : [...children.slice(0, at), empty, ...children.slice(at)];
   });
-  return { state: withGrouping(state, groupingId, item => ({ ...item, layers: cleanMirrors(layers) })), layerId };
+  return { state: withGrouping(state, groupingId, item => ({ ...item, layers: cleanMirrors(layers, item) })), layerId };
 }
 
 // Removing a layer removes everything inside it; its strips become unsorted.
@@ -861,9 +951,8 @@ export function removeLayer(state, groupingId, layerId) {
     const prune = list => list.filter(node => isStrip(node) || !goneIds.has(node.id))
       .map(node => {
         if (isStrip(node)) return node;
-        const { mirrorFlip, ...rest } = node;
-        const lost = goneIds.has(node.mirrorOf);
-        return { ...(lost ? rest : node), mirrorOf: lost ? null : node.mirrorOf, children: prune(node.children) };
+        const next = { ...node, children: prune(node.children) };
+        return goneIds.has(node.mirrorOf) ? releaseMirror(next, grouping) : next;
       });
     return { ...grouping, layers: prune(grouping.layers) };
   });
@@ -886,7 +975,7 @@ export function setKaleidoscope(state, groupingId, layerId, { sides, mode } = {}
         mirrorOf: null,
       };
     });
-    return { ...grouping, layers: cleanMirrors(layers) };
+    return { ...grouping, layers: cleanMirrors(layers, grouping) };
   });
 }
 
@@ -936,7 +1025,20 @@ function stripPath(layers, stripId, trail = []) {
   return null;
 }
 
-// Setting a mirror clears the layer's own look, and the other way round.
+// The mirror's strips in the order they line up with the source. Only a layer
+// that holds nothing but these strips is reordered; the old order is held.
+function orderedForMirror(layer, order) {
+  if (!Array.isArray(order) || order.length !== layer.children.length) return layer;
+  const byId = new Map(layer.children.filter(isStrip).map(node => [node.stripId, node]));
+  if (byId.size !== order.length || !order.every(stripId => byId.has(stripId))) return layer;
+  const now = layer.children.map(node => node.stripId);
+  if (order.every((stripId, index) => stripId === now[index])) return layer;
+  return { ...layer, children: order.map(stripId => byId.get(stripId)), held: { ...layer.held, order: layer.held?.order || now } };
+}
+
+// Setting a mirror puts the layer's own look aside (it comes back when the link
+// goes), and giving it a look ends the mirror. `options.order` lists its strips
+// in the order that lines up with the source.
 // `options.flip` says the mirror plays from its other end (a reflection rather
 // than a copy); with a source set it sets or clears `mirrorFlip`. Clearing the
 // mirror clears the flag too.
@@ -944,11 +1046,11 @@ export function setLayerMirror(state, groupingId, layerId, sourceId, options = {
   return withGrouping(state, groupingId, grouping => {
     if (!findLayer(grouping, layerId)) return grouping;
     if (sourceId == null) {
-      return { ...grouping, layers: updateLayer(grouping.layers, layerId, layer => { const { mirrorFlip, ...rest } = layer; return { ...rest, mirrorOf: null }; }) };
+      return { ...grouping, layers: updateLayer(grouping.layers, layerId, layer => releaseMirror({ ...layer }, grouping)) };
     }
     if (!canMirror(grouping, layerId, sourceId)) return grouping;
     const flip = options?.flip === true;
-    return { ...grouping, layers: updateLayer(grouping.layers, layerId, layer => { const { mirrorFlip, flow, ...rest } = layer; return { ...rest, mirrorOf: sourceId, look: null, ...(flip ? { mirrorFlip: true } : {}) }; }) };
+    return { ...grouping, layers: updateLayer(grouping.layers, layerId, layer => ({ ...orderedForMirror(holdForMirror(grouping, layer), options?.order), mirrorOf: sourceId, ...(flip ? { mirrorFlip: true } : {}) })) };
   });
 }
 
@@ -1007,7 +1109,7 @@ export function mirrorLayerHalves(state, groupingId, layerId, { first = [], seco
     return out;
   };
   const layers = updateLayer(grouping.layers, layerId, item => ({ ...item, children: walk(item.children) }));
-  return { state: withGrouping(state, groupingId, item => ({ ...item, layers: cleanMirrors(layers) })), firstId, secondId };
+  return { state: withGrouping(state, groupingId, item => ({ ...item, layers: cleanMirrors(layers, item) })), firstId, secondId };
 }
 
 // ---- swatches: a pattern's settings live here, once, for everyone who uses it
@@ -1094,6 +1196,7 @@ export function swatchUsage(state, swatchId) {
   for (const grouping of state?.groupings || []) {
     layers += allLayers(grouping.layers).filter(layer => layer.look?.swatchId === swatchId).length;
     strips += Object.values(grouping.stripLooks || {}).filter(look => look?.swatchId === swatchId).length;
+    if (grouping.whole?.look.swatchId === swatchId) layers += 1;
   }
   return { layers, strips };
 }
@@ -1105,7 +1208,7 @@ export function groupingsUseBankColours(state) {
     return Boolean(swatch?.palette) && isCardBankPatternId(swatch.patternId);
   };
   return (state?.groupings || []).some(grouping => allLayers(grouping.layers || []).some(layer => used(layer.look))
-    || Object.values(grouping.stripLooks || {}).some(used));
+    || Object.values(grouping.stripLooks || {}).some(used) || used(grouping.whole?.look));
 }
 
 // Remove a custom swatch: whoever used it falls back to its pattern's built-in
@@ -1169,17 +1272,21 @@ export function resolveGrouping(state, grouping) {
 
 export const resolvedActiveGrouping = state => resolveGrouping(state, activeGrouping(state));
 
+// `layerId` WHOLE_PIECE is the pattern over everything.
 export function setLayerLook(state, groupingId, layerId, look) {
   const coerced = coerceLook(state, look);
   const grouping = state.groupings.find(item => item.id === groupingId);
-  if (!coerced || !grouping || !findLayer(grouping, layerId)) return state;
+  if (!coerced || !grouping || (layerId !== WHOLE_PIECE && !findLayer(grouping, layerId))) return state;
   const clean = coerced.look;
+  if (layerId === WHOLE_PIECE) {
+    return withGrouping(coerced.state, groupingId, ({ whole, ...rest }) => (clean ? { ...rest, whole: { ...whole, look: clean } } : rest));
+  }
   return withGrouping(coerced.state, groupingId, item => ({
     ...item,
     layers: updateLayer(item.layers, layerId, layer => {
-      if (!clean) return { ...layer, look: clean };
-      const { mirrorFlip, ...rest } = layer;
-      return { ...rest, look: clean, mirrorOf: null };
+      if (!clean) { const { covers, ...bare } = layer; return { ...bare, look: clean }; }
+      const free = layer.mirrorOf ? releaseMirror({ ...layer }, item) : layer;
+      return { ...free, look: clean };
     }),
   }));
 }
@@ -1231,6 +1338,308 @@ export function setLayerLookOn(state, groupingId, layerId, on) {
     }),
   }));
 }
+
+// ---- a pattern on a group plays over the patterns inside it
+//
+// `covers: true` on a layer with a pattern: everything inside plays that
+// pattern, and the patterns inside are kept but wait. A layer without the flag
+// follows the older rule (the smallest thing wins: a strip or sublayer with a
+// pattern of its own plays it), so projects saved before the flag play as they
+// did. Studio sets it through the "play" functions below, where the newest
+// choice wins. `playedGrouping` is the one place that turns the flag into what
+// plays; groupingLines starts from it, so the preview and the card agree.
+
+//
+// `grouping.whole` is the same rule over everything: { look, on: false when
+// hidden, above }. A row the owner chooses while it plays goes in `above`: it
+// plays on top, just there, and the rest stays under the whole-piece pattern.
+
+export const wholePlays = grouping => Boolean(grouping?.whole?.look) && grouping.whole.on !== false;
+const coversInside = layer => layer?.covers === true && !layer.mirrorOf && playsOwnLook(layer);
+
+// Is there a pattern inside this layer that would play instead of the layer's?
+export function hasPatternInside(grouping, layer) {
+  const inside = new Set(allLayers([layer]).map(item => item.id));
+  const walk = (node, folded) => node.children.some(child => {
+    if (isStrip(child)) return !folded && Boolean(grouping?.stripLooks?.[child.stripId]);
+    if (child.mirrorOf) return !inside.has(child.mirrorOf);
+    return playsOwnLook(child) || walk(child, folded || isKaleidoscope(child));
+  });
+  return Boolean(layer) && walk(layer, isKaleidoscope(layer));
+}
+
+// The grouping as it plays: inside a covering layer nothing keeps a pattern of
+// its own. A mirror inside stays when its source is inside too; any other one
+// joins the group. The same object comes back when nothing covers.
+// A pattern over the whole piece plays as one layer around all of it, along the
+// wire: `stripIds` lists every strip in wiring order, so the loose ones take part.
+export function playedGrouping(grouping, stripIds = null) {
+  if (wholePlays(grouping)) {
+    const { whole, ...parts } = grouping;
+    // What plays on top plays as it would without the whole-piece pattern.
+    const rest = whole.above?.length ? playedGrouping(parts) : parts;
+    const placed = placedStripIds(rest.layers || []);
+    const loose = [...new Set([...(stripIds || []), ...Object.keys(rest.stripLooks || {})])].filter(stripId => !placed.has(stripId));
+    const around = {
+      id: WHOLE_PIECE, name: WHOLE_PIECE_NAME, mirrorOf: null, look: whole.look, covers: true, ...(stripIds ? { order: stripIds } : {}),
+      children: [...(rest.layers || []), ...loose.map(stripId => ({ stripId }))],
+    };
+    return coveredGrouping({ ...rest, layers: [around] }, new Set(whole.above || []));
+  }
+  return coveredGrouping(grouping);
+}
+
+function coveredGrouping(grouping, above = new Set()) {
+  if (!allLayers(grouping?.layers || []).some(coversInside)) return grouping;
+  const stripLooks = { ...(grouping.stripLooks || {}) };
+  // Done once: the result carries no flag, so reading it again changes nothing.
+  const cover = ({ covers: _done, ...layer }, inside) => ({
+    ...layer,
+    children: layer.children.map(node => {
+      if (above.has(nodeRef(node))) return node;
+      if (isStrip(node)) { delete stripLooks[node.stripId]; return node; }
+      if (node.mirrorOf && inside.has(node.mirrorOf)) return node;
+      const { lookOn, covers, mirrorFlip, ...rest } = node;
+      return cover({ ...rest, look: null, mirrorOf: null }, inside);
+    }),
+  });
+  const walk = layer => {
+    if (layer.mirrorOf) return layer;
+    if (coversInside(layer)) return cover(layer, new Set(allLayers([layer]).map(item => item.id)));
+    return { ...layer, children: layer.children.map(node => (isStrip(node) ? node : walk(node))) };
+  };
+  return { ...grouping, layers: grouping.layers.map(walk), stripLooks };
+}
+
+// The grouping as if nothing covered: every layer that could play a pattern does.
+export function uncoveredGrouping(grouping) {
+  if (!grouping) return grouping;
+  const bare = ({ covers, ...layer }) => ({ ...layer, children: layer.children.map(node => (isStrip(node) ? node : bare(node))) });
+  const { whole, ...rest } = grouping;
+  return { ...rest, layers: (grouping.layers || []).map(bare) };
+}
+
+/**
+ * What the pattern of a row does now:
+ *   'none'     the row has no pattern of its own
+ *   'playing'  it plays, on at least one strip
+ *   'waiting'  it is kept, and a group around it plays over it
+ *   'hidden'   it is kept, and shows nowhere
+ */
+export function patternStateOf(grouping, ref) {
+  if (ref === layerRef(WHOLE_PIECE)) return !grouping?.whole ? 'none' : wholePlays(grouping) ? 'playing' : 'hidden';
+  const row = parseRef(ref);
+  if (!row) return 'none';
+  const played = playedGrouping(grouping);
+  if (row.type === 'strip') {
+    if (!grouping?.stripLooks?.[row.id]) return 'none';
+    const around = stripPath(grouping.layers || [], row.id) || [];
+    if (around.some(layer => layer.mirrorOf || isKaleidoscope(layer))) return 'waiting';
+    return played.stripLooks?.[row.id] ? 'playing' : 'waiting';
+  }
+  const path = pathTo(grouping?.layers || [], row.id);
+  const layer = path?.[path.length - 1];
+  if (!layer?.look || layer.mirrorOf) return 'none';
+  if (path.some(item => item.mirrorOf)) return 'waiting';
+  if (layer.lookOn === false) return 'hidden';
+  if (!findLayer(played, row.id)?.look) return 'waiting';
+  if (!stripIdsIn(layer).length) return 'playing';
+  const reaches = node => node.children.some(child => {
+    if (isStrip(child)) return isKaleidoscope(node) || !played.stripLooks?.[child.stripId];
+    if (child.mirrorOf || playsOwnLook(child)) return false;
+    // A group inside a Kaleidoscope plays as one, whatever its strips have.
+    return isKaleidoscope(node) || path.slice(0, -1).some(isKaleidoscope) ? stripIdsIn(child).length > 0 : reaches(child);
+  });
+  return path.slice(0, -1).some(isKaleidoscope) || reaches(findLayer(played, row.id)) ? 'playing' : 'hidden';
+}
+
+const withWhole = (grouping, change) => (grouping.whole ? { ...grouping, ...wholeField({ ...grouping.whole, ...change }) } : grouping);
+const setWholeOn = (grouping, on) => (wholePlays(grouping) === on ? grouping : withWhole(grouping, { on }));
+
+const pathOfRow = (grouping, ref) => {
+  const row = parseRef(ref);
+  return (row?.type === 'strip' ? stripPath(grouping?.layers || [], row.id) : pathTo(grouping?.layers || [], row?.id)) || [];
+};
+
+// The row on top of the whole-piece pattern that `ref` belongs to, or null:
+// itself, or a group around it.
+function rowAbove(grouping, ref) {
+  if (!wholePlays(grouping)) return null;
+  const above = grouping.whole.above || [];
+  return [ref, ...pathOfRow(grouping, ref).map(layer => layerRef(layer.id))].find(item => above.includes(item)) || null;
+}
+
+// Put a row on top of the whole-piece pattern, just there. Rows inside it come along.
+function raiseOverWhole(grouping, ref) {
+  if (!wholePlays(grouping) || rowAbove(grouping, ref)) return grouping;
+  const inside = new Set((grouping.whole.above || []).filter(item => pathOfRow(grouping, item).some(layer => layerRef(layer.id) === ref)));
+  return withWhole(grouping, { above: [...(grouping.whole.above || []).filter(item => !inside.has(item)), ref] });
+}
+
+// Send a row back under the whole-piece pattern.
+const lowerUnderWhole = (grouping, ref) => (grouping.whole?.above?.includes(ref)
+  ? withWhole(grouping, { above: grouping.whole.above.filter(item => item !== ref) }) : grouping);
+
+const isAboveWhole = (grouping, ref) => wholePlays(grouping) && Boolean(grouping.whole.above?.includes(ref));
+
+// The groups around a row stop playing over it, and it goes on top of the whole-piece pattern.
+function uncoverAround(grouping, ref) {
+  const row = parseRef(ref);
+  const path = (row.type === 'strip' ? stripPath(grouping.layers, row.id) : pathTo(grouping.layers, row.id)?.slice(0, -1)) || [];
+  return path.filter(layer => layer.covers).reduce((next, layer) => ({
+    ...next,
+    layers: updateLayer(next.layers, layer.id, ({ covers, ...rest }) => rest),
+  }), raiseOverWhole(grouping, ref));
+}
+
+/** What plays over what now, so a trial can put it back: the covering layers and the whole-piece switch. */
+export const coversOf = grouping => ({
+  layers: allLayers(grouping?.layers || []).filter(layer => layer.covers).map(layer => layer.id),
+  whole: grouping?.whole ? { on: wholePlays(grouping), above: grouping.whole.above || [] } : null,
+});
+
+/** Put back what `coversOf` read. */
+export function restoreCovers(state, groupingId, covers) {
+  const wanted = new Set(covers?.layers || []);
+  const walk = list => list.map(node => {
+    if (isStrip(node)) return node;
+    const { covers: _now, ...rest } = node;
+    return { ...rest, ...(node.look && wanted.has(node.id) ? { covers: true } : {}), children: walk(node.children) };
+  });
+  return withGrouping(state, groupingId, grouping => withWhole({ ...grouping, layers: walk(grouping.layers) }, covers?.whole || {}));
+}
+
+// Bring a layer's kept pattern to the front: on, over what is inside it, and
+// no longer under a group around it.
+function bringLayerForward(grouping, layerId) {
+  const layer = findLayer(grouping, layerId);
+  if (!layer?.look) return grouping;
+  const covers = hasPatternInside(grouping, layer);
+  const next = uncoverAround(grouping, layerRef(layerId));
+  if (next === grouping && layer.lookOn !== false && Boolean(layer.covers) === (covers || Boolean(layer.covers))) return grouping;
+  return {
+    ...next,
+    layers: updateLayer(next.layers, layerId, ({ lookOn, covers: before, ...rest }) => ({ ...rest, ...(covers || before ? { covers: true } : {}) })),
+  };
+}
+
+// The owner puts a pattern on a layer: it plays on everything inside at once.
+// `null` takes the layer's pattern away and what is inside plays again.
+export function playLayerLook(state, groupingId, layerId, look) {
+  const next = setLayerLook(state, groupingId, layerId, look);
+  if (layerId === WHOLE_PIECE) return withGrouping(next, groupingId, grouping => withWhole(grouping, { on: true, above: [] }));
+  if (!look) return withGrouping(next, groupingId, grouping => lowerUnderWhole(grouping, layerRef(layerId)));
+  const layer = findLayer(next.groupings.find(item => item.id === groupingId), layerId);
+  return layer?.look ? withGrouping(next, groupingId, grouping => bringLayerForward(grouping, layerId)) : next;
+}
+
+// One pattern over the whole piece, or null to take it away. It plays over
+// everything, and what every layer and strip had is kept underneath.
+export const playWholeLook = (state, groupingId, look) => playLayerLook(state, groupingId, WHOLE_PIECE, look);
+export const setWholeShown = (state, groupingId, shown) => setPatternShown(state, groupingId, layerRef(WHOLE_PIECE), shown);
+
+// The owner puts a pattern on one strip: it shows, whatever covered the strip.
+export function playStripLook(state, groupingId, stripId, look) {
+  const next = setStripLook(state, groupingId, stripId, look);
+  if (!look) return withGrouping(next, groupingId, item => lowerUnderWhole(item, stripRef(stripId)));
+  const grouping = next.groupings.find(item => item.id === groupingId);
+  return grouping?.stripLooks?.[stripId] ? withGrouping(next, groupingId, item => uncoverAround(item, stripRef(stripId))) : next;
+}
+
+/**
+ * Show or hide the pattern a row keeps. Hiding a layer that covers lets the
+ * patterns inside play; hiding any other layer hands it back to what is around
+ * it. A row on top of the whole-piece pattern goes back under it. Otherwise a
+ * strip's pattern can only be brought forward. Nothing is removed.
+ */
+export function setPatternShown(state, groupingId, ref, shown) {
+  const row = parseRef(ref);
+  if (!row) return state;
+  if (ref === layerRef(WHOLE_PIECE)) return withGrouping(state, groupingId, grouping => setWholeOn(grouping, Boolean(shown)));
+  if (!shown && isAboveWhole(state.groupings.find(item => item.id === groupingId), ref)) {
+    return withGrouping(state, groupingId, grouping => lowerUnderWhole(grouping, ref));
+  }
+  if (row.type === 'strip') {
+    return shown ? withGrouping(state, groupingId, grouping => (grouping.stripLooks?.[row.id] ? uncoverAround(grouping, ref) : grouping)) : state;
+  }
+  if (shown) return withGrouping(state, groupingId, grouping => bringLayerForward(grouping, row.id));
+  const layer = findLayer(state.groupings.find(item => item.id === groupingId), row.id);
+  if (!layer?.covers) return setLayerLookOn(state, groupingId, row.id, false);
+  return withGrouping(state, groupingId, grouping => ({
+    ...grouping, layers: updateLayer(grouping.layers, row.id, ({ covers, ...rest }) => rest),
+  }));
+}
+
+/** What one click on a row's pattern square does: 'show', 'hide' or null (nothing). */
+export function patternClickOf(grouping, ref) {
+  const now = patternStateOf(grouping, ref);
+  if (now === 'waiting') {
+    const row = parseRef(ref);
+    const path = (row.type === 'strip' ? stripPath(grouping.layers, row.id) : pathTo(grouping.layers, row.id)) || [];
+    // Inside a mirror or a Kaleidoscope a strip's pattern has nowhere to show.
+    return path.some(layer => layer.mirrorOf || (row.type === 'strip' && isKaleidoscope(layer))) ? null : 'show';
+  }
+  if (now === 'hidden') return 'show';
+  if (ref === layerRef(WHOLE_PIECE)) return now === 'playing' ? 'hide' : null;
+  const row = parseRef(ref);
+  if (now === 'playing' && isAboveWhole(grouping, ref)) return 'hide';
+  if (now !== 'playing' || row.type !== 'layer') return null;
+  const layer = findLayer(grouping, row.id);
+  return !layer.covers && hasPatternInside(grouping, layer) ? 'show' : 'hide';
+}
+
+// The pattern a row shows now, as a swatch to give to a group around it.
+function shownLook(grouping, ref) {
+  const { whole, ...parts } = grouping;
+  const played = playedGrouping(parts);
+  const row = parseRef(ref);
+  if (row.type === 'strip' && played.stripLooks?.[row.id]) return played.stripLooks[row.id];
+  const path = (row.type === 'strip' ? stripPath(played.layers, row.id) : pathTo(played.layers, row.id)) || [];
+  const mirror = path.find(layer => layer.mirrorOf);
+  if (mirror) return shownLook(grouping, layerRef(mirror.mirrorOf));
+  const owner = [...path].reverse().find(playsOwnLook);
+  if (owner) return owner.look;
+  const inside = layer => {
+    for (const node of layer.children) {
+      const look = isStrip(node) ? played.stripLooks?.[node.stripId] : playsOwnLook(node) ? node.look : inside(node);
+      if (look) return look;
+    }
+    return null;
+  };
+  return row.type === 'layer' && path.length ? inside(path[path.length - 1]) : null;
+}
+
+/**
+ * Make rows one layer: a new layer around them that plays as one line with one
+ * pattern, the first one they show. What each row had is kept inside, and
+ * `ungroupLayer` brings it back. Returns { state, layerId }.
+ */
+export function groupRows(state, groupingId, { parentId = null, name = '', refs = [], beforeRef = null } = {}) {
+  const grouping = state.groupings.find(item => item.id === groupingId);
+  if (!grouping || !refs.length) return { state, layerId: null };
+  const look = refs.map(ref => shownLook(grouping, ref)).find(Boolean) || null;
+  const raised = refs.some(ref => rowAbove(grouping, ref));
+  const made = addLayer(state, groupingId, { parentId, name, refs, beforeRef });
+  if (!made.layerId) return made;
+  const next = withGrouping(made.state, groupingId, found => {
+    const item = raised ? raiseOverWhole(found, layerRef(made.layerId)) : found;
+    const layer = findLayer(item, made.layerId);
+    const own = look && hasPatternInside(item, layer);
+    return { ...item, layers: updateLayer(item.layers, made.layerId, current => ({ ...current, group: true, ...(own ? { look: { ...look }, covers: true } : {}) })) };
+  });
+  return { state: next, layerId: made.layerId };
+}
+
+/** Take a layer apart: what is inside moves up to its place, with its patterns. */
+export function ungroupLayer(state, groupingId, layerId) {
+  const layer = findLayer(state.groupings.find(item => item.id === groupingId), layerId);
+  if (!layer || layer.mirrorOf) return state;
+  const rows = layer.children.map(nodeRef);
+  const free = withGrouping(state, groupingId, grouping => (isAboveWhole(grouping, layerRef(layerId))
+    ? withWhole(grouping, { above: [...grouping.whole.above.filter(ref => ref !== layerRef(layerId)), ...rows] }) : grouping));
+  return removeLayer(releaseNodes(free, groupingId, rows), groupingId, layerId);
+}
+
 
 // The layer's flow, or none. Only a layer that plays (a "player") can have one,
 // or a Kaleidoscope itself (its flow runs through the source part, then the fold
@@ -1290,7 +1699,7 @@ export function duplicateLayer(state, groupingId, layerId, { mirror = false, fli
   const copy = (layer, top) => {
     const id = uniqueId('l', taken);
     taken.add(id);
-    const { lookOn, mirrorFlip, ...rest } = layer;
+    const { lookOn, mirrorFlip, covers, held, ...rest } = layer;
     return {
       ...rest,
       id,
@@ -1299,6 +1708,7 @@ export function duplicateLayer(state, groupingId, layerId, { mirror = false, fli
       look: layer.look ? { ...layer.look } : null,
       ...flowCopy(layer),
       ...(layer.look && lookOn === false ? { lookOn: false } : {}),
+      ...(layer.look && covers ? { covers: true } : {}),
       children: layer.children.filter(node => !isStrip(node)).map(node => copy(node, false)),
     };
   };
@@ -1332,7 +1742,7 @@ export function moveNodes(state, groupingId, refs, { parentId = null, beforeRef 
   if (!grouping) return state;
   const next = relocate(grouping, refs, { parentId, beforeRef }, nodes => nodes);
   if (!next || sameShape(next, grouping.layers)) return state;
-  return withGrouping(state, groupingId, item => ({ ...item, layers: cleanMirrors(next) }));
+  return withGrouping(state, groupingId, item => ({ ...item, layers: cleanMirrors(next, item) }));
 }
 
 // Takes rows out of their layer, one level up, set down right after that layer.
@@ -1448,7 +1858,9 @@ export function mirrorSource(position, length, sourceLength) {
 // `stripLooks` but in no layer). A mirror's SOURCE line is untouched by this:
 // it is still every strip inside the source, so the mirror copies whatever
 // those pixels show.
-export function groupingLines(grouping) {
+// `stripIds` (every strip, in wiring order) is needed when the whole-piece pattern plays.
+export function groupingLines(stored, stripIds = null) {
+  const grouping = playedGrouping(stored, stripIds);
   const players = [];
   const mirrors = [];
   const strips = [];
@@ -1459,6 +1871,11 @@ export function groupingLines(grouping) {
     if (node.mirrorOf || isKaleidoscope(node) || playsOwnLook(node)) return [];
     return playerLine(node);
   });
+  const alongWire = (layer, ids) => {
+    if (!layer.order) return ids;
+    const at = new Map(layer.order.map((stripId, index) => [stripId, index]));
+    return [...ids].sort((a, b) => (at.get(a) ?? Infinity) - (at.get(b) ?? Infinity));
+  };
   const kaleidoscopes = [];
   // A group's pattern: its own, else the Kaleidoscope's, else the nearest
   // ancestor's that plays one. Null keeps the look the strips already had.
@@ -1485,7 +1902,7 @@ export function groupingLines(grouping) {
         if (isStrip(node) && ownLook(node.stripId)) strips.push({ stripId: node.stripId, look: { ...lookWithPattern(ownLook(node.stripId)) }, placed: true });
       }
     }
-    if (isRoot || playsOwnLook(layer)) players.push({ layer, stripIds: playerLine(layer) });
+    if (isRoot || playsOwnLook(layer)) players.push({ layer, stripIds: alongWire(layer, playerLine(layer)) });
     for (const node of layer.children) if (!isStrip(node)) walk(node, false, [...trail, layer]);
   };
   for (const layer of grouping?.layers || []) walk(layer, true);
@@ -1504,7 +1921,7 @@ export function compileGroupingMap(grouping, strips) {
     .map(stripId => ({ stripId, count: Math.max(0, Number(byId.get(stripId).pixelCount) || 0) }))
     .filter(run => run.count > 0);
   const total = runs => runs.reduce((sum, run) => sum + run.count, 0);
-  const lines = groupingLines(grouping);
+  const lines = groupingLines(grouping, strips.map(strip => strip.id));
   const players = lines.players.map(({ layer, stripIds }) => {
     const runs = runsOf(stripIds);
     return { layerId: layer.id, name: layer.name, look: playsOwnLook(layer) ? { ...lookWithPattern(layer.look) } : null, runs, length: total(runs) };
@@ -1540,7 +1957,7 @@ export function groupingsAreEmpty(state) {
   const list = state?.groupings;
   if (!Array.isArray(list) || list.length !== 1) return !Array.isArray(list) || list.length === 0;
   const [only] = list;
-  return !only?.seeded && !(only?.columns?.length) && !(only?.layers?.length) && !Object.keys(only?.stripLooks || {}).length && !(only?.overlays?.length);
+  return !only?.seeded && !only?.whole && !(only?.columns?.length) && !(only?.layers?.length) && !Object.keys(only?.stripLooks || {}).length && !(only?.overlays?.length);
 }
 
 // What the project stores for a record: the normalised record, or undefined

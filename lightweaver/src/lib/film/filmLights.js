@@ -64,7 +64,7 @@ export function createFilmLights({ source, buildInputs, groupings, savedLooks = 
     const frameB = await b.frame;
     // The same comp on both sides of a change is one picture at two times: ask in turn.
     const frameA = plan.a ? await fromSource(plan.a, plan.tA).frame : null;
-    return mixFrames(frameA, frameB, plan, b.resolved ? stripLayerMap(b.resolved) : new Map(), b.resolved ? lightLines(b.resolved, wiringOrder) : null);
+    return mixFrames(frameA, frameB, plan, b.resolved ? stripLayerMap(b.resolved, wiringOrder) : new Map(), b.resolved ? lightLines(b.resolved, wiringOrder) : null);
   }
 
   let busy = Promise.resolve();

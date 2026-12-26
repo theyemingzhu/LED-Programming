@@ -16,7 +16,7 @@
 import {
   activeColumnOf, columnsForEdit, hasColumns, materialiseColumn, harvestColumn, plainGrouping, rowsForEdit, showColumn,
 } from './compColumnCore.js';
-import { allLayers, findLayer, setLayerLook, setLayerLookOn, layerRef } from './groupings.js';
+import { allLayers, findLayer, playLayerLook, setLayerLook, setPatternShown, layerRef, WHOLE_PIECE } from './groupings.js';
 import { MAX_OVERLAYS, addOverlay, normalizeOverlay } from './overlays.js';
 
 export { hasColumns };
@@ -177,18 +177,19 @@ export function moveColumn(state, groupingId, columnId, toIndex) {
  * Set what a comp plays on one layer: a look ({ swatchId }), null (the layer
  * follows its group again) or 'off' (the pattern is kept but handed back to the
  * group). 'on' switches a kept pattern back on. Works on any comp, not only the
- * open one; the open comp stays open.
+ * open one; the open comp stays open. `onTop` is the owner's own drop or click:
+ * the pattern then plays over the patterns inside the layer (playLayerLook).
  */
-export function setCellLook(state, groupingId, columnId, layerId, look) {
+export function setCellLook(state, groupingId, columnId, layerId, look, { onTop = false } = {}) {
   const grouping = groupingOf(state, groupingId);
-  if (!grouping || !findLayer(grouping, layerId)) return state;
+  if (!grouping || (layerId !== WHOLE_PIECE && !findLayer(grouping, layerId))) return state;
   const open = activeColumnId(grouping);
   // An unknown or missing comp means the first one, as everywhere else.
   const target = hasColumns(grouping) && grouping.columns.some(column => column.id === columnId) ? columnId : firstColumnId(grouping);
   const edit = current => {
-    if (look === 'off') return setLayerLookOn(current, groupingId, layerId, false);
-    if (look === 'on') return setLayerLookOn(current, groupingId, layerId, true);
-    return setLayerLook(current, groupingId, layerId, look);
+    if (look === 'off') return setPatternShown(current, groupingId, layerRef(layerId), false);
+    if (look === 'on') return setPatternShown(current, groupingId, layerRef(layerId), true);
+    return (onTop ? playLayerLook : setLayerLook)(current, groupingId, layerId, look);
   };
   if (target === open) return edit(state);
   const shown = selectColumn(state, groupingId, target);
@@ -285,11 +286,13 @@ function structureOf(grouping) {
 const columnFromTree = (grouping, id, name, remap, rows) => {
   const looks = {};
   const lookOn = {};
+  const covers = {};
   for (const layer of allLayers(grouping.layers)) {
     const mapped = remap.get(layer.id);
     if (!mapped || layer.mirrorOf || !layer.look) continue;
     looks[mapped] = layer.look;
     if (layer.lookOn === false) lookOn[mapped] = false;
+    if (layer.covers) covers[mapped] = true;
   }
   const cells = {};
   (grouping.overlays || []).forEach((overlay, index) => {
@@ -300,7 +303,7 @@ const columnFromTree = (grouping, id, name, remap, rows) => {
     if (targets?.length && !moved.length) return;
     cells[row.id] = { ...bare, ...(moved.length ? { targets: moved } : {}) };
   });
-  return { id, name, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), stripLooks: { ...(grouping.stripLooks || {}) }, cells };
+  return { id, name, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}), stripLooks: { ...(grouping.stripLooks || {}) }, ...(grouping.whole ? { whole: grouping.whole } : {}), cells };
 };
 
 /**

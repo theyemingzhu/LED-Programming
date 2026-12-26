@@ -135,5 +135,5 @@ function viewReactsToSound(state, grouping) {
   if (!grouping) return false;
   const reacts = look => Boolean(look?.swatchId) && Boolean(normalizeReact(swatchOf(state, look.swatchId)?.react));
   return allLayers(grouping.layers || []).some(layer => reacts(layer.look))
-    || Object.values(grouping.stripLooks || {}).some(reacts);
+    || Object.values(grouping.stripLooks || {}).some(reacts) || reacts(grouping.whole?.look);
 }
