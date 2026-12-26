@@ -1584,6 +1584,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     window.addEventListener('lw:edit-swatch', open);
     return () => window.removeEventListener('lw:edit-swatch', open);
   }, []);
+  // "Strip settings" in the box a double-click on a strip opens on the artwork.
+  const revealStripRef = useRef(null);
+  revealStripRef.current = revealStripAdvanced;
+  useEffect(() => {
+    const open = event => { if (event.detail?.stripId) revealStripRef.current?.(event.detail.stripId); };
+    window.addEventListener('lw:strip-settings', open);
+    return () => window.removeEventListener('lw:strip-settings', open);
+  }, []);
   const endSwatchDrag = (event, cancelled) => {
     const current = swatchPending.current;
     if (!current || current.pointerId !== event.pointerId) return;
