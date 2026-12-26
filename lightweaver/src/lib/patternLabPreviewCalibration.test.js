@@ -10,8 +10,8 @@ import {
   STUDIO_STRIP_PROFILE_STORAGE_KEY,
 } from './patternLabPreviewCalibration.js';
 
-test('Studio profile defaults to the accepted red/green/blue gains', () => {
-  assert.deepEqual(readStudioStripProfile({ getItem: () => null }), { red: 1, green: 0.62, blue: 0.65 });
+test('with nothing chosen, colours go out untouched; Match my strip still starts from its own gains', () => {
+  assert.deepEqual(readStudioStripProfile({ getItem: () => null }), { red: 1, green: 1, blue: 1 });
   assert.deepEqual(DEFAULT_STUDIO_STRIP_PROFILE, { red: 1, green: 0.62, blue: 0.65 });
 });
 

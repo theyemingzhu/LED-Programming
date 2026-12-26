@@ -51,6 +51,7 @@ import { cardWaitSentences } from './cardWaits.js';
 import {
   armTake, cancelTake, registerPerformHost, stopTake, tickTake, tidyLastTake, undoTake, usePerform,
 } from './performStore.js';
+import { shownTwins } from '../../../lib/stripTwins.js';
 import { nextTakeFadeMs, takeCountLabel, takeCounts } from '../../../lib/performTake.js';
 import { isCompsGridOpen, setCompsGridOpen, useCompsGridOpen } from '../comps/compsGridStore.js';
 
@@ -474,7 +475,8 @@ export function TimelineBar({ state, onOpenChange = null }) {
   // The piece as the clips draw it, and the Moment under the playhead (its picture moves).
   const piece = useMemo(() => {
     const shown = strips.filter(strip => !strip.twinOf);
-    return { strips: shown, viewBox: state.viewBox, round: pieceShape(shown, state.viewBox) === 'round' };
+    const art = [...shown, ...shownTwins(strips)];
+    return { strips: shown, art, viewBox: state.viewBox, round: pieceShape(art, state.viewBox) === 'round' };
   }, [strips, state.viewBox]);
   const nowMoment = moments.find(item => shownMs >= item.startMs && shownMs < item.startMs + item.lengthMs) || null;
   const nowSeconds = nowMoment ? Math.round((shownMs - nowMoment.startMs) / 125) / 8 : 0;

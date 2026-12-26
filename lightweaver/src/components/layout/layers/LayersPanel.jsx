@@ -1,6 +1,6 @@
 import { publishLockedStripIds } from '../../../lib/layerLocks.js';
 import { releaseTimeline } from '../timeline/timelineEngagement.js';
-import { physicalStrips, twinsOfStrip } from '../../../lib/stripTwins.js';
+import { physicalStrips, shownTwins, twinsOfStrip } from '../../../lib/stripTwins.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -166,6 +166,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // Twins only mirror a strip's drawing. They hold no LEDs and sit in no layer,
   // row or count here; only the selected one reaches Advanced.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
+  const art = useMemo(() => [...strips, ...shownTwins(allStrips, hidden)], [strips, allStrips, hidden]); // pictures of the piece
   const [groupings, writeGroupings] = useGroupings(projectId, strips);
   // Live is on by default (Adrian, 2026-12-19): with a card connected, opening
   // Arrange is enough for the lights to follow. Turning Live off is remembered.
@@ -255,17 +256,20 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // Wiring return, so `running` keeps the stream to Arrange.
   const card = useCardStatus({ enabled: true });
   const cardId = card.status?.cardId;
-  // Frames follow this project's wiring: pause them while the card holds different pins or counts.
+  // A card that holds other pins or counts gets each frame laid out for its own wires (guard.fit).
   const wiringGuard = useCardWiringGuard(card);
+  const wireFitRef = useRef(wiringGuard.fit);
+  wireFitRef.current = wiringGuard.fit;
+  const wiringHeld = wiringGuard.noSharedPin || (wiringGuard.otherPiece && wiringGuard.blocked);
   const [liveWanted, setLiveWanted] = useState(false);
   const streamOwner = useLiveStreamOwner();
   const liveNow = useRef({ strips, compiledWiring });
   liveNow.current = { strips, compiledWiring };
   const liveAllowed = card.connected && Boolean(compiledWiring?.ok);
   const live = useLiveFrameStream({
-    running: liveWanted && mode !== 'wiring' && liveAllowed && !wiringGuard.blocked,
+    running: liveWanted && mode !== 'wiring' && liveAllowed && !wiringHeld,
     host: card.host || '', cardId, projectId,
-    getFrame: () => layoutPhysicalFrame(liveFrameRef?.current, liveNow.current.strips, liveNow.current.compiledWiring),
+    getFrame: () => wireFitRef.current(layoutPhysicalFrame(liveFrameRef?.current, liveNow.current.strips, liveNow.current.compiledWiring)),
   });
   useEffect(() => { if (streamOwner && streamOwner !== 'arrange') setLiveWanted(false); }, [streamOwner]);
   useEffect(() => { if (!liveWanted) releaseLiveStream('arrange'); }, [liveWanted]);
@@ -1672,6 +1676,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     window.addEventListener('lw:edit-swatch', open);
     return () => window.removeEventListener('lw:edit-swatch', open);
   }, []);
+  // "Strip settings" in the box a double-click on a strip opens on the artwork.
+  const revealStripRef = useRef(null);
+  revealStripRef.current = revealStripAdvanced;
+  useEffect(() => {
+    const open = event => { if (event.detail?.stripId) revealStripRef.current?.(event.detail.stripId); };
+    window.addEventListener('lw:strip-settings', open);
+    return () => window.removeEventListener('lw:strip-settings', open);
+  }, []);
   const endSwatchDrag = (event, cancelled) => {
     const current = swatchPending.current;
     if (!current || current.pointerId !== event.pointerId) return;
@@ -2664,7 +2676,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {/* Selected artwork lines list here, under the tree, so the rows above never move. */}
       <SelectionSection state={state}/>
       {ledError && <p className="lyr-foot-error" role="alert">{ledError}</p>}
-      {mode !== 'wiring' && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard}/>}
+      {mode !== 'wiring' && card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows={!wiringGuard.otherPiece}/>}
       {mode !== 'wiring' && <LightsStateLine testId="arrange-live-lights-state"
         state={lightsStateOf({ wanted: liveWanted, live, reason: refusal?.text || '' })}/>}
 
@@ -2734,7 +2746,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   onToggle={() => chooseLive(!liveWanted)}/>
 
       {explore && exploreSlot && createPortal(
-        <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
+        <ExploreWall groupings={groupings} update={update} strips={strips} art={art} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
                      closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}
                      tileDrag={tile => liftHandlers({ tile, label: tile.name, swatchId: `tile:${tile.id}`, placed: null })}/>,
         exploreSlot,

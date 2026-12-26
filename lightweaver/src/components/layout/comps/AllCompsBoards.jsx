@@ -17,7 +17,7 @@ import './comps-grid.css';
 // piece playing that comp, two across. Click a board to play it; double-click to
 // open it and go back to one comp. Saved looks from before comps follow at the
 // end: a click opens one as a comp (lib/lookToComp.js).
-export function AllCompsBoards({ strips, viewBox }) {
+export function AllCompsBoards({ strips, art = strips, viewBox }) {
   const { projectId, standaloneController, patchBoard, layoutSymmetry } = useProject();
   const [groupings, update] = useGroupings(projectId, strips);
   const grouping = activeGrouping(groupings);
@@ -35,7 +35,7 @@ export function AllCompsBoards({ strips, viewBox }) {
     return [...comps, ...looks];
   }, [groupings, grouping, standaloneController?.looks, context]);
   const t = useCompClock(Boolean(grouping), 12);
-  const shape = useMemo(() => pieceShape(strips), [strips, viewBox]);
+  const shape = useMemo(() => pieceShape(art), [art, viewBox]);
   if (!grouping) return null;
   const play = board => {
     if (board.look) { update(current => lookToComp(current, grouping.id, board.look, context)?.state || current); return; }
@@ -49,7 +49,7 @@ export function AllCompsBoards({ strips, viewBox }) {
                 title={board.look ? 'A look you saved earlier. Click to play it as a comp.' : undefined}
                 onClick={() => play(board)}
                 onDoubleClick={() => { play(board); setCompsView('strip'); }}>
-          <span className="cg-board-art"><PieceCanvas strips={strips} frame={frameOfColumn(board.state, board.groupingId, board.columnId, strips, t)} viewBox={viewBox} round={shape === 'round'} ring={board.playing}/></span>
+          <span className="cg-board-art"><PieceCanvas strips={art} frame={frameOfColumn(board.state, board.groupingId, board.columnId, strips, t)} viewBox={viewBox} round={shape === 'round'} ring={board.playing}/></span>
           <span className="cg-board-name"><span className="cg-board-num">{index + 1}</span><span>{board.name}</span></span>
           <span className="cg-board-live cg-board-live-pad">{board.playing ? 'On the piece' : board.look ? 'Earlier look' : ''}</span>
         </button>

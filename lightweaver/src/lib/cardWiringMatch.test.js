@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareCardWiring, differencesFor, wiringGuardFor, wiringSentence } from './cardWiringMatch.js';
+import { compareCardWiring, differencesFor, frameForCardWiring, wiringGuardFor, wiringSentence } from './cardWiringMatch.js';
 
 const seg = (id, count, direction = 'forward') => ({ id, count, direction });
 const out = (id, pin, segments) => ({ id, pin, pixels: segments.reduce((s, x) => s + x.count, 0), segments });
@@ -175,4 +175,18 @@ test('one data wire on each side never holds a physical-order stream back, whate
   assert.equal(wiringGuardFor('physical', card, project).blocks, false);
   assert.equal(wiringGuardFor('physical', card, project).state, 'differs');
   assert.equal(wiringGuardFor('logical', card, project).blocks, true);
+});
+
+test('a frame is laid out again for the wiring the card holds, wire by wire', () => {
+  const project = [{ pin: 16, pixels: 3 }, { pin: 15, pixels: 2 }, { pin: 18, pixels: 2 }];
+  const frame = ['a1', 'a2', 'a3', 'b1', 'b2', 'c1', 'c2'];
+  assert.equal(frameForCardWiring(frame, project, project), frame);
+  // One LED more on the second wire must not shift the third.
+  assert.deepEqual(frameForCardWiring(frame, [{ pin: 16, pixels: 3 }, { pin: 15, pixels: 3 }, { pin: 18, pixels: 2 }], project),
+    ['a1', 'a2', 'a3', 'b1', 'b2', '000000', 'c1', 'c2']);
+  // One fewer, another order, and a wire this project does not have.
+  assert.deepEqual(frameForCardWiring(frame, [{ pin: 18, pixels: 2 }, { pin: 16, pixels: 2 }, { pin: 21, pixels: 1 }], project),
+    ['c1', 'c2', 'a1', 'a2', '000000']);
+  assert.equal(frameForCardWiring(frame, [{ pin: 4, pixels: 9 }], project), null);
+  assert.equal(frameForCardWiring(frame, null, project), frame);
 });

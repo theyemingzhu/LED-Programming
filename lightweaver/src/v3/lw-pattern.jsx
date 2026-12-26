@@ -122,6 +122,7 @@ import {
 } from '../lib/cardAction.js';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 import { createProjectPreviewStrip } from '../lib/previewVisuals.js';
+import { shownTwins, withTwinSegments } from '../lib/stripTwins.js';
 import {
   buildPatternPreviewSegments,
   fitPreviewViewBox,
@@ -557,6 +558,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       wiring,
       compiledWiring,
       layoutSymmetry,
+      allStrips,
       sidesMirrored,
       setSidesMirrored,
       sectionTargets: projectSectionTargets,
@@ -621,9 +623,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const targetLayerColour = useMemo(() => (targetRow ? layerChips(openArrangement, strips, null).get(targetRow.id)?.colour : null), [openArrangement, targetRow, strips]);
     const [starOnly, setStarOnly] = useState(false);
     const compStripName = id => strips.find(strip => strip.id === id)?.name || id;
+    // Drawn wherever the piece is drawn here; the lights and the card never count them.
+    const twins = useMemo(() => shownTwins(allStrips, hidden), [allStrips, hidden]);
     const projectPreviewStrip = useMemo(
-      () => createProjectPreviewStrip({ compiledWiring: wiringInPhysicalPreviewOrder(compiledWiring), strips, hidden }),
-      [projectRevision, compiledWiring, strips, hidden],
+      () => createProjectPreviewStrip({ compiledWiring: wiringInPhysicalPreviewOrder(compiledWiring), strips, hidden, twins }),
+      [projectRevision, compiledWiring, strips, hidden, twins],
     );
 
     // ── browse / ui state ───────────────────────────────────────────────
@@ -683,7 +687,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // because it is a preference about how you read the bank, not a property
     // of the project.
     const pieceOnTiles = useMemo(
-      () => tilePiece(projectPreviewStrip?.pts, { offIndexes: projectPreviewStrip?.offIndexes }),
+      () => tilePiece(projectPreviewStrip?.pts, { offIndexes: projectPreviewStrip?.offIndexes, twins: projectPreviewStrip?.twins }),
       [projectPreviewStrip],
     );
     const hasPlacedLights = Boolean(pieceOnTiles);
@@ -1417,7 +1421,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // Layout) is heard too, not only an open comp.
     const sectionsReact = segmentsReactToSound(visiblePatternPreviewSegments);
     const compReacts = (Boolean(compId) && groupingReactsToSound(arrangements, compId)) || sectionsReact;
-    const patternPreviewViewBox = fitPreviewViewBox(visiblePatternPreviewSegments, viewBox);
+    const patternPreviewViewBox = fitPreviewViewBox(withTwinSegments(visiblePatternPreviewSegments, twins), viewBox);
+    const lookArtSegments = useMemo(() => withTwinSegments(patternPreviewSegments, twins), [patternPreviewSegments, twins]);
     const previewFocusId = previewMode === 'piece' && !handoffInvalid && selectedTarget?.kind === 'section'
       ? selectedTarget.id : '';
     const dimmedPreviewSegmentIds = useMemo(() => previewFocusId
@@ -4346,6 +4351,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       ) : visiblePatternPreviewSegments.length ? (
                         <PatternPreview
                           strips={visiblePatternPreviewSegments}
+                          twins={twins}
                           compactRibbon={previewMode === 'strip'}
                           carved={stageView === 'wood'}
                           dimmedStripIds={dimmedPreviewSegmentIds}
@@ -4568,7 +4574,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     {!layersMode && <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>}
                     <CompShelf groupings={arrangements} update={updateArrangements}
                                standaloneController={standaloneController} setStandaloneController={setStandaloneController}
-                               selectedId={compId} onSelect={(id, columnId) => { if (id) updateArrangements(current => openComp(current, id, columnId)); }} segments={patternPreviewSegments} viewBox={viewBox}
+                               selectedId={compId} onSelect={(id, columnId) => { if (id) updateArrangements(current => openComp(current, id, columnId)); }} segments={patternPreviewSegments} twins={twins} viewBox={viewBox}
                                previewOptions={compPreviewOptions} stripName={id => strips.find(strip => strip.id === id)?.name || id}/>
                     {layersMode && shelfLooks.length > 0 && <h3 className="pm-cards-group" data-testid="earlier-looks">Earlier looks</h3>}
                     <div className="project-stack-shelf">
@@ -4584,7 +4590,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                             <strong>{saved.label}</strong>
                           </button>
                           <div className="project-stack-art" aria-hidden="true">
-                            <LookArtwork segments={patternPreviewSegments} viewBox={viewBox} colorsForTarget={id => {
+                            <LookArtwork segments={lookArtSegments} viewBox={viewBox} colorsForTarget={id => {
                               const section = summary.sections.find(item => item.id === id);
                               if (!section || ['off', 'blackout'].includes(section.patternId) || Number(section.look?.brightness) === 0) return null;
                               return tintPaletteForLook(REAL_PATTERN_BY_ID.get(section.patternId)?.pal || adaptPattern(section.patternId)?.pal || null, section.look);
@@ -4845,6 +4851,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       <div className="pm-geo-stage">
                         <PatternPreview
                           strips={strips}
+                          twins={twins}
                           hidden={hidden}
                           symmetry={layoutSymmetry}
                           sidesMirrored={sidesMirrored}

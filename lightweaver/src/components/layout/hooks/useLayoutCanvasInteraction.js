@@ -1,6 +1,7 @@
 import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useSyncExternalStore } from 'react';
 import { SHOW_SELECTION_KEY, WORKSPACE_PREFS_EVENT, readShowSelectionPref, setShowSelectionPref } from '../../../lib/workspacePrefs.js';
 import { physicalStrips, reflectLineFromDrag, withTwinIds } from '../../../lib/stripTwins.js';
+import { middleLine, middleLineAsReflect, otherSideOf, otherSideReason } from '../../../lib/otherSide.js';
 import { getLockedStripIds, subscribeLockedStripIds } from '../../../lib/layerLocks.js';
 import { endDragDelta, formatBoxSize, formatStripLength, minTrimLength, movableSelection, moveStripEnd, rotateMatrix, scaleFromHandle, snapAngleDeg, stripEnds, stripsBounds, transformStrip } from '../../../lib/stripTransform.js';
 import { flushSync } from 'react-dom';
@@ -971,6 +972,38 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     else showNote(`Added ${count === 1 ? made.names[0] : `${count} new ${noun}`} with their own LEDs.`, { undo: true });
   }, [stripsApi, showNote]);
 
+  // ── Double-click on a strip ──────────────────────────────────────────────
+  // A small box where the pointer is: show the same light on the other side of the
+  // piece (two strips wired to one output), or go to the strip's settings.
+  const [stripPop, setStripPop] = useState(null);
+  const closeStripPop = useCallback(() => setStripPop(null), []);
+  const openStripPop = useCallback((event, strip) => {
+    if (mode !== 'draw' || drawMode || (tool !== 'select' && tool !== 'direct') || spaceRef.current) return;
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+    const all = stripsRef.current;
+    const source = all.find(item => item.id === (strip.twinOf || strip.id));
+    if (!source) return;
+    const board = parsedVb(viewBox);
+    const sides = ['across', 'down'].map(side => {
+      const { at } = middleLine(all, source.id, side, board);
+      return { id: side, line: middleLineAsReflect(at, side), reason: otherSideReason(source, at, side) };
+    });
+    setStripPop({ id: source.id, name: source.name, side: otherSideOf(all, source.id), sides, at: { x: event.clientX, y: event.clientY } });
+  }, [mode, drawMode, tool, viewBox]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setStripPop(null); }, [tool, mode]);
+  const chooseStripPop = useCallback(choice => {
+    if (!stripPop) return;
+    setStripPop(null);
+    if (choice === 'settings') {
+      window.dispatchEvent(new CustomEvent('lw:strip-settings', { detail: { stripId: stripPop.id } }));
+      return;
+    }
+    const error = stripsApi.setOtherSide(stripPop.id, choice);
+    if (error) showNote(error);
+    else if (choice === 'off') showNote(`${stripPop.name} shows on one side again.`, { undo: true });
+    else showNote(`${stripPop.name} now shows on both sides. Same light, same output.`, { undo: true });
+  }, [stripPop, stripsApi, showNote]);
+
   // The Scissors tool: a click on a strip cuts it in two at the LED gap nearest
   // the click. The halves stay chained on the same output and the LEDs are all
   // still there (it is the Divide control with owner-picked counts).
@@ -1299,6 +1332,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
 
       // Escape steps back one level: a tool, then the pen, then the selection.
       if (key === 'Escape') {
+        if (stripPop) { setStripPop(null); return; }
         if (reflectPending) { setReflectPending(null); return; }
         if (tool !== 'select') setToolState('select');
         else if (drawMode) { cancelActiveTool(); }
@@ -1933,6 +1967,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     startStripMove,
     movingStripIds,
     reflectDrag, reflectPending, applyReflect, cancelReflect,
+    stripPop, openStripPop, closeStripPop, chooseStripPop,
     selectionBox, rotateDrag, startSelectionRotate, startSelectionScale, scaleDrag, pivot,
     boundingBox, setBoundingBox, showSelection, setShowSelection,
     stripEndHandles, endDrag, startStripEndDrag,

@@ -16,6 +16,7 @@ import {
   requireExpectedCardIdentity,
 } from './cardIdentity.js';
 import { isDifferentCardMismatch } from './cardReadiness.js';
+import { CARD_WAIT_PAGE, canAskCardFirst, isWaitingForCard, sendCardWindow, stopWaitingForCard } from './cardWaitPage.js';
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { isCardLedType } from './cardHardwareContract.js';
 import {
@@ -557,7 +558,7 @@ function navigateExistingCardBridgeWindow(host, origin) {
   revokeBridgeForNavigation({ host, origin });
   trackNavigatedBridgeWindow(target, { host, origin, persistHost: false });
   try {
-    target.location.href = url;
+    sendCardWindow(target, host, url);
   } catch {
     try {
       target.location = url;
@@ -757,7 +758,7 @@ function scheduleBridgeHandoffNavigationRetry({ target, url, correlation, flowId
       clearBridgeHandoffNavigationRetry(work);
       return;
     }
-    try { work.target.location.href = work.url; } catch { /* retry stays bounded */ }
+    try { sendCardWindow(work.target, work.correlation.host, work.url); } catch { /* retry stays bounded */ }
     scheduleNext();
   };
   work.onOnline = retry;
@@ -1426,7 +1427,8 @@ export function openCardBridge(rawHost = '', {
   const host = normalizeCardHost(rawHost || readStoredCardHost());
   const origin = cardHostToUrl(host);
   const bridgeUrl = buildCardBridgeLaunchUrl(host, studioUrl);
-  const opened = win.open(bridgeUrl, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
+  const askFirst = canAskCardFirst(win);
+  const opened = win.open(askFirst ? CARD_WAIT_PAGE : bridgeUrl, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
   if (!opened || isCurrentBrowsingContext(opened, win)) {
     // Never treat this window as the bridge target, even if some host still
     // resolves the open back to self after the name was released above.
@@ -1438,6 +1440,7 @@ export function openCardBridge(rawHost = '', {
   // must not destroy the already-working parent/opener bridge.
   revokeBridgeForNavigation({ host, origin });
   trackNavigatedBridgeWindow(opened, { host, origin, persistHost: false });
+  if (askFirst) sendCardWindow(opened, host, bridgeUrl);
   return opened;
 }
 
@@ -1478,7 +1481,8 @@ export function openLocalCardPage(rawHost = '', { path = '/', reason = 'open-car
   url.hash = fragment.toString();
   if (!win?.open) return { ok: false, reason: 'popup-blocked' };
   attachCardBridgeListener();
-  const opened = win.open(url.href, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
+  const askFirst = canAskCardFirst(win);
+  const opened = win.open(askFirst ? CARD_WAIT_PAGE : url.href, CARD_BRIDGE_WINDOW_NAME, cardPageWindowFeatures(win));
   if (!opened) {
     const active = reuseActiveBridgeWindow(host, origin);
     return active ? { ok: true, window: active } : { ok: false, reason: 'popup-blocked' };
@@ -1487,6 +1491,7 @@ export function openLocalCardPage(rawHost = '', { path = '/', reason = 'open-car
   // Same bookkeeping as openCardBridge: adopt the (possibly reused) named
   // window and drop any prior handshake so identity must re-verify.
   trackNavigatedBridgeWindow(opened, { host, origin, persistHost: false });
+  if (askFirst) sendCardWindow(opened, host, url.href);
   try {
     opened.focus?.();
   } catch {
@@ -1680,7 +1685,7 @@ export function retargetCardBridge(rawHost = '', rawCorrelation = {}, { flowId: 
     }
   }
   try {
-    target.location.href = url.href;
+    sendCardWindow(target, host, url.href);
   } catch (cause) {
     return {
       ok: false,
@@ -2361,7 +2366,7 @@ function renavigateTrackedBridgeWindow(target, host, studioUrl) {
   revokeBridgeForNavigation({ host, origin, preserveReservation: true });
   trackNavigatedBridgeWindow(target, { host, origin, persistHost: false });
   try {
-    target.location.href = url;
+    sendCardWindow(target, host, url);
   } catch {
     try {
       target.location = url;
@@ -2527,6 +2532,14 @@ export function acquireCardBridgeFromGesture(rawHost = '', {
   }, halfway);
   timer = setTimeout(() => {
     cleanup();
+    if (isWaitingForCard(opened)) {
+      // It never got as far as a card page, so nothing is worth keeping open.
+      stopWaitingForCard(opened);
+      if (bridgeWindow === opened) clearBridgeTarget();
+      try { opened.close?.(); } catch { /* The person can close it. */ }
+      settle.reject(bridgeError('No card answered. Check that it has power and is on this Wi-Fi.', 'bridge-timeout'));
+      return;
+    }
     settle.reject(bridgeError(
       'The card page opened but did not answer. Check that this device is on the card\'s Wi-Fi.',
       'bridge-timeout',

@@ -5,6 +5,7 @@
 
 import { renderBuiltPatternAt } from './builtPattern.js';
 import { flowCoordinates, flowPhase } from './layerFlow.js';
+import { shownTwins } from './stripTwins.js';
 import { levelOf } from './showComposer.js';
 
 /**
@@ -24,6 +25,18 @@ export function pictureLights(strips, parts, { maxLights = 900 } = {}) {
     // Small parts keep every light, or a dot could vanish.
     const every = all.length < 40 ? 1 : step;
     for (let i = 0; i < all.length; i += every) { xy.push(all[i].x, all[i].y); points.push({ p: along[i], index: i }); }
+    // Twins: the same light again, at the twin's own places.
+    let before = 0;
+    for (const id of part.stripIds) {
+      const count = byId.get(id)?.pixels?.length || 0;
+      for (const twin of shownTwins(strips).filter(item => item.twinOf === id)) {
+        for (let i = 0; i < count; i += 1) {
+          const place = twin.pixels?.[i];
+          if ((before + i) % every === 0 && place) { xy.push(place.x, place.y); points.push({ p: along[before + i], index: before + i }); }
+        }
+      }
+      before += count;
+    }
     groups.push({ partId: part.id, from, points });
   }
   return { xy: Float32Array.from(xy), groups, count: xy.length / 2 };
