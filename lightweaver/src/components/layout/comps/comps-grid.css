@@ -11,7 +11,7 @@
 .cg-all-btn { position: absolute; top: calc((var(--comp-bar-h) - var(--tl-btn)) / 2); right: var(--space-2); z-index: 14; }
 
 /* A chip: a spine of one stripe per layer, then the name. */
-.cg-chip-box { position: sticky; top: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); height: var(--comp-chip-h); min-width: 0; padding: 0 var(--space-2) 0 var(--space-1);
+.cg-chip-box { scroll-margin-inline: var(--comp-gutter-w) calc(var(--comp-add-w) + var(--space-2)); position: sticky; top: 0; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); height: var(--comp-chip-h); min-width: 0; padding: 0 var(--space-2) 0 var(--space-1);
   border: 1px solid transparent; border-radius: var(--r-lg); background: var(--bg-elev-2); color: var(--text-mid); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .cg-chip-box:hover, .cg-chip-box.is-auditioning { border-color: var(--accent-line); color: var(--text-hi); }
 .cg-chip-box:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
@@ -27,9 +27,9 @@
 [data-fit="tiny"] .cg-chip-box:not(.is-playing) .cg-chip-name { display: none; }
 .cg-live-dot { flex: none; width: var(--rec-dot); height: var(--rec-dot); border-radius: 50%; background: var(--live); }
 .cg-chip-box .lyr-name-field { flex: 1; width: 100%; min-width: 0; }
-.cg-add { height: var(--comp-chip-h); display: grid; place-items: center; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); padding: 0; cursor: pointer; }
+.cg-add { position: sticky; top: 0; right: 0; z-index: 3; height: var(--comp-chip-h); display: grid; place-items: center; border: 0; border-radius: var(--r-md); background: var(--bg-panel); color: var(--text-mid); padding: 0; cursor: pointer; }
 .cg-add svg { stroke-width: 1.5; }
-.cg-add:hover { background: color-mix(in oklch, var(--text-hi) 12%, transparent); color: var(--text-hi); }
+.cg-add:hover, .cg-add:active { background: color-mix(in oklch, var(--accent) 45%, var(--bg-panel)); color: var(--text-hi); }
 .cg-add:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
 /* The sheet: layers down in the Timeline's gutter, comps across under their chips. */
@@ -85,7 +85,10 @@
 /* The whole piece, over its layers. */
 .cg-label--whole { padding-left: var(--space-1); font-weight: 600; cursor: pointer; }
 .cg-label--wired { cursor: pointer; }
-.cg-label.is-picked { background: var(--accent-soft); }
+.cg-label.is-top { background: var(--bg-elev-2); font-weight: 600; }
+.cg-label.is-picked { background: color-mix(in oklch, var(--accent) 24%, var(--bg-panel)); }
+.cg-clear { margin-left: auto; color: var(--text-lo); }
+.cg-clear:hover { color: var(--text-hi); }
 .cg-group { margin-left: auto; margin-right: var(--space-2); }
 
 /* A pattern that waits under another: kept, small and dim. Hidden: the outline above, crossed. */
