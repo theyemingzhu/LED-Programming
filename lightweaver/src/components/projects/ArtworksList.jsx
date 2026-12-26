@@ -1,9 +1,10 @@
-import { Suspense, lazy, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { DarkReports, useDarkReports } from './DarkReports.jsx';
 import { HandoffCard } from './HandoffCard.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
+import { clearPlaceTogetherRequest, getPlaceTogetherRequest, subscribePlaceTogetherRequest } from '../../lib/placeTogetherRequest.js';
 import { usePlaceLinks } from './usePlaceLinks.js';
 import { placeMembers } from '../../lib/placeSet.js';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
@@ -302,6 +303,13 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
     if (wallPushed.current) { wallPushed.current = false; window.history.back(); } else routeStore.replace(withoutWall(routeStore.read()));
   };
   const openTogether = placeId => { setTogether(placeId); setJustMade(null); };
+  // "Play them together" after setting up cards asks for one place's panel.
+  const wantedTogether = useSyncExternalStore(subscribePlaceTogetherRequest, getPlaceTogetherRequest, getPlaceTogetherRequest);
+  useEffect(() => {
+    if (!wantedTogether) return;
+    setTogether(wantedTogether);
+    clearPlaceTogetherRequest();
+  }, [wantedTogether]);
   const [notice, setNotice] = useState('');
   const [attachId, setAttachId] = useState('');
   const addRequest = useSyncExternalStore(subscribeAddCardRequest, getAddCardRequest, getAddCardRequest);
@@ -672,6 +680,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           connected: connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null,
           onRemember: signedIn ? library.reportArtwork : null,
           readProject: signedIn ? library.readArtworkProject : null,
+          memory: signedIn ? links.memoryOf(place.id) : null,
         };
         // One of the two at a time, so a place is never talked to twice.
         if (wallId && linked.length) {

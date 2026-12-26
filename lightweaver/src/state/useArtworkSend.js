@@ -10,6 +10,7 @@ import {
 } from '../lib/artworkSend.js';
 import { artworkLightFrom } from '../lib/artworkLight.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { resumePieceWithNotice } from './pieceResume.js';
 import { getArtworkSendNotice, setArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useOptionalCloudLibrary } from './CloudLibraryContext.jsx';
 import { useProject } from './ProjectContext.jsx';
@@ -100,8 +101,9 @@ export function useArtworkSend() {
   }, []);
 
   // Call once a card write has been confirmed and read back. `cardId` is the
-  // card that was written.
-  return useCallback(({ cardId }) => {
+  // card that was written. `resume` false: nothing was written just now, or the
+  // caller puts back what the piece was playing itself.
+  return useCallback(({ cardId, resume = true }) => {
     const {
       library: lib, readProjectLifecycle: readLifecycle, origin: openOrigin, standaloneController: controller, activePatternId: activeId,
     } = latest.current;
@@ -127,7 +129,16 @@ export function useArtworkSend() {
       try { light = artworkLightFrom({ standaloneController: controller, activePatternId: activeId }) || undefined; } catch { light = undefined; }
     }
     const job = { artwork, plan, marker, cardId, light, isCurrentArtwork, session: lib.session };
-    whenCardAnswers(() => void run(job));
+    whenCardAnswers(() => {
+      void run(job);
+      // A version someone loads near the piece, and the first project on a new or
+      // emptied card, carry on where the piece left off. A maker's ordinary save
+      // does not: they are looking at the change they just made.
+      const first = plan.kind === 'send' && artwork.installedRevision === null;
+      if (resume && (first || plan.kind === 'report')) {
+        void resumePieceWithNotice({ library: lib, artwork: { ...artwork, cardId }, keepOn: first, current: () => stillOnCard(job) });
+      }
+    });
   }, [isCurrentArtwork, run]);
 }
 

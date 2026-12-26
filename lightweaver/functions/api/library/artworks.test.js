@@ -6,6 +6,7 @@ import {
   createAccountStore,
   createMemoryAccountRepository,
 } from './_shared/accountStore.js';
+import { nextPlaceLinkPayload } from './_shared/artworks.js';
 import { createMemoryLibraryStore } from './_shared/memoryStore.js';
 import { handleLibraryRequest } from './_shared/router.js';
 import { createRegistryKeeperReader } from './_shared/registryKeepers.js';
@@ -1417,4 +1418,73 @@ test('linked pieces: the keeper of plates may link those pieces, and the list go
   }
   assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}`)).status, 200);
   assert.equal((await ctx.call(ctx.who.owner, 'GET', path)).status, 404);
+});
+
+// ---- What the linked pieces were playing ----------------------------------
+
+test('what linked pieces play is kept beside the list and never changes it, and bad records are refused', async () => {
+  const ctx = await setup();
+  const { place, a, b, c } = await placeOfThree(ctx);
+  const path = `/places/${place.id}/link`;
+  const put = (body, who = ctx.who.owner) => ctx.call(who, 'PUT', path, body);
+  const moss = { look: 'Moss', brightness: 0.4 };
+  const playing = { all: moss, own: { [b.id]: { look: 'Ember', brightness: 0.25 } } };
+  // Before anyone made a list: every piece still counts as linked.
+  assert.deepEqual((await put({ playing })).body, { linked: null, playing, canChange: true });
+  assert.deepEqual((await put({ playing: null })).body, { linked: null, canChange: true });
+  await put({ playing });
+  // A list drops what a piece outside it was playing, and keeps the rest.
+  assert.deepEqual((await put({ linked: [b.id, a.id] })).body, { linked: [b.id, a.id], playing, canChange: true });
+  assert.deepEqual((await put({ linked: [a.id, c.id] })).body, { linked: [a.id, c.id], playing: { all: moss, own: {} }, canChange: true });
+  assert.deepEqual((await put({ playing: { all: null, own: { [a.id]: moss } } }, ctx.who.worker)).body, { linked: [a.id, c.id], playing: { all: null, own: { [a.id]: moss } }, canChange: true });
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body.linked, [a.id, c.id]);
+  // Never raised by rounding.
+  assert.equal((await put({ playing: { all: { look: 'Moss', brightness: 0.40599 }, own: {} } })).body.playing.all.brightness, 0.405);
+
+  for (const bad of [{ playing, linked: [a.id] }, { playing: [] }, { playing: {} }, { playing: { all: moss, own: [] } }, { playing: { all: moss, own: {}, linked: [] } },
+    { playing: { all: { ...moss, brightness: 1.2 }, own: {} } }, { playing: { all: { ...moss, brightness: '0.4' }, own: {} } }, { playing: { all: { look: '', brightness: 0.4 }, own: {} } },
+    { playing: { all: { look: 'x'.repeat(81), brightness: 0.4 }, own: {} } }, { playing: { all: { ...moss, pin: 4 }, own: {} } }, { playing: { all: moss, own: { nobody: moss } } },
+    { playing: { all: moss, own: Object.fromEntries(Array.from({ length: 13 }, (_, index) => [`art-${index}`, moss])) } }]) {
+    assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body.linked, [a.id, c.id]);
+});
+
+test('what linked pieces play: a customer may save it exactly when they may save the list, and what they cannot see stays', async () => {
+  const ctx = await setup();
+  const { place, a, b, c } = await placeOfThree(ctx);
+  const path = `/places/${place.id}/link`;
+  const moss = { look: 'Moss', brightness: 0.4 };
+  const tide = { look: 'Tide', brightness: 0.3 };
+  const put = (playing, who = ctx.who.keeper) => ctx.call(who, 'PUT', path, { playing });
+  assert.equal((await put({ all: moss, own: {} })).status, 404);
+  for (const artwork of [a, b]) await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: artwork.id });
+  // No list yet: they may, and the piece they cannot see is neither shown nor changed.
+  await put({ all: moss, own: { [c.id]: tide } }, ctx.who.owner);
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', path)).body.playing, { all: moss, own: {} });
+  assert.equal((await put({ all: tide, own: { [a.id]: moss } })).status, 200);
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body.playing, { all: tide, own: { [c.id]: tide, [a.id]: moss } });
+  assert.equal((await put({ all: moss, own: { [c.id]: moss } })).status, 404);
+  // A list with a piece they cannot see: refused, as for the list itself.
+  await ctx.call(ctx.who.owner, 'PUT', path, { linked: [a.id, b.id, c.id] });
+  assert.equal((await put({ all: moss, own: {} })).status, 404);
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body, { linked: [a.id, b.id, c.id], playing: { all: tide, own: { [c.id]: tide, [a.id]: moss } }, canChange: true });
+});
+
+test('twelve pieces fit the 2048 characters the table takes; looks with very long names give way from the end', () => {
+  const ids = Array.from({ length: 12 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
+  const everyone = { inPlace: new Set(ids), visible: new Set(ids) };
+  const size = (letters, linked = ids) => {
+    const entry = { look: 'x'.repeat(letters), brightness: 0.405 };
+    return nextPlaceLinkPayload({ change: { playing: { all: entry, own: Object.fromEntries(ids.map(id => [id, entry])) } }, payload: JSON.stringify({ linked }), ...everyone });
+  };
+  assert.equal(size(40).length, 1897);
+  assert.equal(Object.keys(JSON.parse(size(40)).playing.own).length, 12);
+  const long = JSON.parse(size(80));
+  assert.ok(size(80).length <= 2048);
+  assert.deepEqual([long.linked.length, Object.keys(long.playing.own)], [12, ids.slice(0, Object.keys(long.playing.own).length)]);
+  assert.ok(long.playing.all);
+  // Pieces that are not linked go first.
+  assert.deepEqual(Object.keys(JSON.parse(size(80, ids.slice(6))).playing.own), ids.slice(6));
+  console.log(`# worst: 40 letters ${size(40).length}, 80 letters ${size(80).length} with ${Object.keys(long.playing.own).length} of 12 own looks`);
 });

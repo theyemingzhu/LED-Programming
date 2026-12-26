@@ -110,6 +110,10 @@ export type CardStateSpec = {
   clientSoundLevels?: boolean;
   /** Firmware 1.3.2+: the card's own microphone (capabilities.cardMic); its state as /api/status `mic` reports it. */
   cardMic?: 'off' | 'pins-in-use' | 'failed' | 'starting' | 'listening' | 'absent';
+  /** The address the card reports on Wi-Fi; unset keeps the shared fixture address. */
+  stationIp?: string;
+  /** Set while the card has just joined Wi-Fi and waits to be acknowledged (the join number). */
+  wifiHandoffGeneration?: number;
   /** Firmware 1.2.21+: the card keeps its own name (capabilities.cardName), apart from the project's. */
   cardNameSupported?: boolean;
   /** The card page also relays a card-name write for Studio (capabilities.cardNameBridge). */

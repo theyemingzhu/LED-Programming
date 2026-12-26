@@ -44,8 +44,10 @@ async function studio(page: Page, baseURL: string, { linked = false, extra = 0, 
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
     ...cardState('installed-different'), projectId: project.id, projectName: project.name, exactWrites: true, ownerNoTouch: true,
-  } as any, { timing: 'fast', cardId }).card;
+  } as any, { timing: 'fast', cardId, previewPlayback: { syncZones: false, zones: [] } }).card;
   const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, MANDALA_CARD) };
+  // Two real cards never share a start-up id.
+  cards.mandala.state.bootId = 'boot-mandala-1';
   await installHttpsStudio(page, baseURL);
   const library = new LibraryFixture('owner');
   await library.install(page);
@@ -254,8 +256,7 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
 // Studio stores the design by itself two quiet minutes after an edit
 // (docs/piece-follows.md). It must be the edited piece's own card, whatever is
 // open or connected when the time is up.
-test('a design kept by itself only ever goes to its own card, also when another card is opened before the time is up', async ({ page, baseURL }) => {
-  test.setTimeout(180_000);
+async function keeping(page: any, baseURL: string) {
   await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ ||= 600_000; });
   const { cards } = await studio(page, baseURL!);
   const quiet = (ms: number) => page.evaluate(value => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = value; }, ms);
@@ -267,8 +268,13 @@ test('a design kept by itself only ever goes to its own card, also when another 
   // Each design is saved to its own card once, by hand, as the first save always is.
   const firstSave = async (card: any) => {
     await page.getByTestId('layout-check-and-install').click();
-    await page.getByRole('button', { name: 'The lights look correct' }).click({ timeout: 40_000 });
-    await expect(page.getByText('Installed on card', { exact: true }).first()).toBeVisible({ timeout: 40_000 });
+    const correct = page.getByRole('button', { name: 'The lights look correct' });
+    await expect(correct).toBeVisible({ timeout: 40_000 });
+    await correct.click();
+    // Answered at once after the card's restart, also on a card opened from its
+    // tab. A finished first save says so, or already opens Patterns.
+    await expect(page.getByText('Installed on card', { exact: true })
+      .or(page.getByRole('button', { name: 'On the card · Installed project' })).first()).toBeVisible({ timeout: 40_000 });
     await page.evaluate(() => { window.location.hash = '#screen=layout'; });
     await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 40_000 });
     return configWrites(card).length;
@@ -278,6 +284,12 @@ test('a design kept by itself only ever goes to its own card, also when another 
     await page.getByTestId('layers-panel').locator('.lyr-scroll .lyr-row').first().click();
     await page.getByTestId(`pattern-swatch-${swatch}`).click();
   };
+  return { cards, quiet, edited, firstSave, change };
+}
+
+test('a design kept by itself only ever goes to its own card, also when another card is opened before the time is up', async ({ page, baseURL }) => {
+  test.setTimeout(180_000);
+  const { cards, quiet, edited, firstSave, change } = await keeping(page, baseURL!);
   const onTree = await firstSave(cards.tree);
   await edited(MANDALA_CARD);
   const onMandala = await firstSave(cards.mandala);
@@ -285,7 +297,7 @@ test('a design kept by itself only ever goes to its own card, also when another 
   await page.waitForTimeout(1500);
 
   // Tree is changed, and Mandala is opened before the quiet time is over.
-  await change('aurora');
+  await change('ocean');
   await quiet(1200);
   await edited(MANDALA_CARD);
   await page.waitForTimeout(6000);
@@ -305,4 +317,31 @@ test('a design kept by itself only ever goes to its own card, also when another 
   await page.waitForTimeout(5000);
   expect(configWrites(cards.tree), 'once').toHaveLength(onTree + 1);
   expect(configWrites(cards.mandala)).toHaveLength(onMandala + 1);
+});
+
+test('a change still waiting is never stored on its card after that card was erased or given another piece', async ({ page, baseURL }) => {
+  test.setTimeout(180_000);
+  const { cards, quiet, firstSave, change } = await keeping(page, baseURL!);
+  const before = await firstSave(cards.tree);
+  await change('ocean');
+  const answersWith = async (state: Record<string, unknown>) => {
+    Object.assign(cards.tree.state, state);
+    const reads = cards.tree.requests.filter((request: any) => request.path === '/api/status').length;
+    await expect.poll(() => cards.tree.requests.filter((request: any) => request.path === '/api/status').length, { timeout: 45_000 })
+      .toBeGreaterThan(reads + 1);
+    await quiet(1200);
+    await page.waitForTimeout(6000);
+  };
+
+  // Erased somewhere else: it starts again and reports no project.
+  await answersWith({ bootId: 'boot-erased', projectId: '', projectName: '', projectFingerprint: '', projectRevision: 0 });
+  expect(configWrites(cards.tree), 'an erased card stays empty').toHaveLength(before);
+
+  // Another piece is put on it.
+  await answersWith({ bootId: 'boot-other', projectId: 'lwproj-other', projectName: 'Other', projectFingerprint: 'e'.repeat(64), projectRevision: 3 });
+  await change('fire');
+  await page.waitForTimeout(6000);
+  expect(configWrites(cards.tree), 'the other piece stays on its card').toHaveLength(before);
+  await expect(page.getByTestId('piece-status')).not.toHaveAttribute('data-follow', 'follows');
+  expect(cards.mandala.requests.filter((request: any) => request.method === 'POST' && request.path === '/api/config')).toEqual([]);
 });

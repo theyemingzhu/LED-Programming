@@ -98,8 +98,8 @@ no hand-made grant. See `docs/registry-keepers.md`.
 | `POST /places` | `{ name }` | `201 { place }` |
 | `PUT /places/:id` | `{ name }` | `{ place }` |
 | `DELETE /places/:id` | | `{ deleted: true }`, `409 place_not_empty` |
-| `GET /places/:id/link` | | `{ linked: [artwork id] or null, canChange }`, the pieces the caller can see; null when no list was saved |
-| `PUT /places/:id/link` | `{ linked: [artwork id] }`, 0 to 12, no doubles | the same answer; `400 link_piece_unknown` (owner or worker naming a piece of another place), `409 link_changed` |
+| `GET /places/:id/link` | | `{ linked: [artwork id] or null, canChange }`, the pieces the caller can see; null when no list was saved. `playing` too, when something was remembered (`docs/place-set.md`) |
+| `PUT /places/:id/link` | `{ linked: [artwork id] }`, 0 to 12, no doubles, or `{ playing }`, never both | the same answer; `400 link_piece_unknown` (owner or worker naming a piece of another place), `409 link_changed` |
 | `POST /artworks` | `{ name, placeId, projectId, cardId?, position? }` | `201 { artwork }`, `409 card_in_use` |
 | `PUT /artworks/:id` | any of `{ name, placeId, projectId, cardId, position }` (`cardId: null` clears) | `{ artwork }` |
 | `DELETE /artworks/:id` | | `{ deleted: true }` |

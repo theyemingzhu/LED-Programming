@@ -32,6 +32,7 @@ import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice 
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
+import { cardHoldsDesign } from '../lib/keepOnPiece.js';
 import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
@@ -2519,12 +2520,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // tried there is not in the project yet.
   const wiringNeedsTest = useWiringNeedsTest();
   const wireTestOn = useWireTestOn();
+  const holdsDesign = cardHoldsDesign({
+    installation: projectLifecycle.installation, readiness: cardLink.readiness, cardId: cardLink.card?.id || cardLink.readiness?.cardId, projectId: currentProjectId,
+  });
   const keeping = useKeepOnPiece({
     active: view !== 'pattern' && !customerHome,
     projectId: currentProjectId,
     editKey: projectLifecycle.editedRevision,
     loadKey: projectLifecycle.generation,
-    pending: Boolean(saveSurface) && isCardTransportConnected(cardLink),
+    pending: Boolean(saveSurface) && holdsDesign && isCardTransportConnected(cardLink),
     held: view === 'card' || wiringNeedsTest || wireTestOn || installActive || hardwareOperationActive || commissioningActive
       || new URLSearchParams(routeHash.slice(1)).get('stage') === 'open',
     saving: cardSavePending,
@@ -3725,7 +3729,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // An edit to the project the card already holds saves where the owner is.
     onSaveInPlace: saveSurface ? () => openCardControl(saveSurface) : null,
     cardSavePending,
-    keepFailed: keeping.failed,
+    keepFailed: keeping.failed || !holdsDesign,
   };
   let persistentNotice = null;
   if (cloudLibrary.session.error?.code === 'account_changed') {

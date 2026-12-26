@@ -51,6 +51,23 @@ function cleanSent(raw) {
   return { id: raw.id, revision: raw.revision, fadeMs: cleanFade(raw.fadeMs), entries: cleanEntries(raw.entries) };
 }
 
+// What the piece was last told to play, so it can carry on after its card was
+// swapped, wiped or written again. `look` is the id the card knows the look by;
+// brightness is the piece's own value, 0 to 1.
+export const RESUME_LOOK_MAX = 96;
+const RESUME_FIELDS = ['look', 'brightness', 'on', 'mode', 'updatedAt'];
+const WHEN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
+/** The record exactly as it may be stored, or null when any part of it is not right. */
+export function normalizeResume(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (Object.keys(raw).some(key => !RESUME_FIELDS.includes(key))) return null;
+  if (!isId(raw.look) || typeof raw.on !== 'boolean' || !['look', 'playlist'].includes(raw.mode)) return null;
+  if (typeof raw.brightness !== 'number' || !(raw.brightness >= 0 && raw.brightness <= 1)) return null;
+  if (typeof raw.updatedAt !== 'string' || !WHEN.test(raw.updatedAt) || Number.isNaN(Date.parse(raw.updatedAt))) return null;
+  return { look: raw.look, brightness: raw.brightness, on: raw.on, mode: raw.mode, updatedAt: raw.updatedAt };
+}
+
 /** The set in its one form. Anything it does not know is dropped; it never throws. */
 export function normalizeOwnerSet(raw) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -85,6 +102,7 @@ export function normalizeOwnerSet(raw) {
       entries: cleanEntries(item.entries),
     });
   }
+  const resume = normalizeResume(source.resume);
   return {
     version: OWNER_SET_VERSION,
     order: unique(list(source.order).filter(isId)).slice(0, OWNER_LIMITS.looks * 2),
@@ -92,5 +110,7 @@ export function normalizeOwnerSet(raw) {
     names, added, playlists,
     playing: playlists.some(item => item.id === source.playing) ? source.playing : null,
     sent: cleanSent(source.sent),
+    // Only there once the piece has been told something, so an untouched set stays as it was.
+    ...(resume ? { resume } : {}),
   };
 }

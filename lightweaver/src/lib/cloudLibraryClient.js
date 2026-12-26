@@ -334,7 +334,9 @@ function placeLink({ payload, status }) {
   const linked = payload?.linked;
   if (!isRecord(payload) || typeof payload.canChange !== 'boolean'
     || !(linked === null || (Array.isArray(linked) && linked.every(id => typeof id === 'string' && id)))) throw invalidResponse(status);
-  return { linked, canChange: payload.canChange };
+  // What the linked pieces were last told to play. Something odd there must not hide the list.
+  const { playing } = payload;
+  return { linked, canChange: payload.canChange, ...(isRecord(playing) && isRecord(playing.own) ? { playing } : {}) };
 }
 
 function scenesPath(placeId, sceneId) {
@@ -891,6 +893,11 @@ export function createCloudLibraryClient({
     async readPlaceLink(placeId) {
       const result = await send(`${placePath(placeId)}/link`);
       return placeLink(result);
+    },
+
+    // What the linked pieces play now: { all, own } or null. Never changes the list.
+    async savePlacePlaying(placeId, playing, { requestId: mutationRequestId } = {}) {
+      return placeLink(await send(`${placePath(placeId)}/link`, { method: 'PUT', body: { playing }, mutationRequestId }));
     },
 
     async savePlaceLink(placeId, linked, { requestId: mutationRequestId } = {}) {
