@@ -1431,6 +1431,10 @@ artworks' own position. One lock switches All together between one wall and piec
 their own, and a full screen wall view (`wall=<place id>`) shows the real lights. The
 lock is kept per browser for now. Contract: `docs/place-set.md`.
 
+**Later the same day, a chooser replaces the lock:** Adrian asked for one screen with
+"one, two, three, or all three together", and for any two pieces, not only squares. So
+All together has one row, All, 1, 2, 3, and the same controls act on whatever is chosen.
+
 **Rejected, with reasons:**
 - **Saying the wall plays one seamless picture today.** Each card draws only its own
   lights. Today's best is the same look, a step later for each piece, and the screen
@@ -1439,6 +1443,9 @@ lock is kept per browser for now. Contract: `docs/place-set.md`.
   hook that both screens use.
 - **Keeping the lock on the website.** It needs a database change. Worth it when two
   people in one home get different answers.
+- **A separate screen for each piece.** Leaving the wall to change one piece is what he
+  wanted to be rid of.
 
-**Open:** not on a real card. Passing from left to right needs the parked clock
-update, and a seamless picture needs cards that take a position table in the wall's space.
+**Open:** not on a real card; the list to walk is `docs/place-set-rehearsal.md`. Passing
+from left to right works from card software 1.5.0. A seamless picture needs cards that
+take a position table in the wall's space.

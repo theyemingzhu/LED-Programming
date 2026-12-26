@@ -1,5 +1,5 @@
-// A place as one set: its pieces side by side on one wall, in hanging order,
-// locked together or on their own. Pure: no timer, no network, no card.
+// A place as one set: its pieces side by side on one wall, in hanging order, and
+// who a press is for: all of them or one. Pure: no timer, no network, no card.
 // Contract: docs/place-set.md.
 //
 // "One picture" is what the Studio preview draws: one pattern over the whole
@@ -17,7 +17,7 @@ const listOf = value => (Array.isArray(value) ? value : []);
 
 // ---- order ----
 
-const THREE = ['Left', 'Middle', 'Right'];
+const SPOTS = { 2: ['Left', 'Right'], 3: ['Left', 'Middle', 'Right'] };
 
 // The pieces from left to right: by position, then by name.
 export function orderPieces(pieces) {
@@ -26,9 +26,9 @@ export function orderPieces(pieces) {
 }
 
 // What the piece at `index` of `total` is called: always a number from 1, and
-// Left, Middle, Right when there are exactly three.
+// Left and Right for two, Left, Middle, Right for three. More have only numbers.
 export function pieceSpot(index, total) {
-  return { number: index + 1, label: total === THREE.length ? THREE[index] || '' : '' };
+  return { number: index + 1, label: SPOTS[total]?.[index] || '' };
 }
 
 export function spotLabel({ number, label }) {
@@ -134,29 +134,42 @@ export async function wallShapeMaps(pieces) {
   })));
 }
 
-// ---- the lock ----
+// ---- who a press is for ----
 
 export const PLACE_SET_KEY = 'lightweaver.placeSet.v1:';
-const OPEN_SET = Object.freeze({ locked: false, play: 'one' });
+export const ALL_PIECES = 'all';
 const storageOf = storage => {
   if (storage) return storage;
   try { return globalThis.localStorage || null; } catch { return null; }
 };
 
-// { locked, play: 'one' | 'same' } of a place, as this browser last left it.
+const cleanSet = held => ({
+  target: typeof held?.target === 'string' && held.target ? held.target : ALL_PIECES,
+  play: held?.play === 'same' ? 'same' : 'one',
+});
+
+// { target: 'all' | <artwork id>, play: 'one' | 'same' } of a place, as this
+// browser last left it. An older note held only a lock, which reads as all.
 export function readPlaceSet(placeId, storage = null) {
   try {
-    const held = JSON.parse(storageOf(storage).getItem(`${PLACE_SET_KEY}${placeId}`));
-    return { locked: held?.locked === true, play: held?.play === 'same' ? 'same' : 'one' };
+    return cleanSet(JSON.parse(storageOf(storage).getItem(`${PLACE_SET_KEY}${placeId}`)));
   } catch {
-    return { ...OPEN_SET };
+    return cleanSet(null);
   }
 }
 
 export function writePlaceSet(placeId, set, storage = null) {
-  const next = { locked: set?.locked === true, play: set?.play === 'same' ? 'same' : 'one' };
+  const next = cleanSet(set);
   try { storageOf(storage).setItem(`${PLACE_SET_KEY}${placeId}`, JSON.stringify(next)); } catch { /* it then lasts for this visit */ }
   return next;
+}
+
+// The piece a press is for, or 'all'. A piece that has left the place is
+// forgotten, and a place with one piece has nothing to choose.
+export function placeTarget(target, artworks) {
+  const ids = listOf(artworks).map(artwork => artwork.id);
+  if (ids.length === 1) return ids[0];
+  return ids.includes(target) ? target : ALL_PIECES;
 }
 
 // ---- how they play ----

@@ -7,10 +7,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconRefresh } from '../card/CardIcons.jsx';
 import { moveCard } from '../../lib/linkPieces.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
-import { dropIndex, foundSentence, pieceSpot, positionChanges, sharedLook, spotLabel } from '../../lib/placeSet.js';
+import { lookChoices } from '../../lib/placeSession.js';
+import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, sharedLook, spotLabel } from '../../lib/placeSet.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
-import { LockButton, PlayToggle } from './WallControls.jsx';
+import { PieceChooser, PlayToggle } from './WallControls.jsx';
 import WallLooks from './WallLooks.jsx';
 import { usePlaceSession } from './usePlaceSession.js';
 import { usePlaceSet } from './usePlaceSet.js';
@@ -21,6 +22,8 @@ const WAYS = [
   { id: 'same', name: 'Same look on each', line: 'Each piece plays its own copy, in step.' },
 ];
 
+// A press that moves less than this is a press, not a drag.
+const PRESS_PX = 5;
 const percent = value => Math.round(value * 100);
 const lightsLine = count => (count === null ? '' : `${count} ${count === 1 ? 'light' : 'lights'}`);
 
@@ -35,19 +38,22 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const [note, setNote] = useState('');
   const [drag, setDrag] = useState(null); // { id, from, startX, dx, middles }
   const artworks = useMemo(() => (order ? order.map(id => held.find(artwork => artwork.id === id)).filter(Boolean) : held), [held, order]);
-  const set = usePlaceSet(place.id);
-  const locked = set.locked && artworks.length >= 2;
+  const set = usePlaceSet(place.id, artworks);
+  const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, choices, finding, sending, searching, sentence,
-    find, searchWifi, canSearch, sendAll, playAs, blink, slider, setSlider, sliderRef,
-  } = usePlaceSession({ place, artworks, wallPlay: locked ? set.play : null, ...session });
-  const { wall, draw, countOf } = useWallPicture({ artworks, pieces, readProject, play: locked ? set.play : null });
+    find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef,
+  } = usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, ...session });
+  const { wall, draw, countOf } = useWallPicture({ artworks, pieces, readProject, play: set.play });
   useEffect(() => { if (sentence) setNote(''); }, [sentence]);
 
   const pieceOf = artwork => pieces?.find(piece => piece.artworkId === artwork?.id);
   const countFor = artwork => countOf(artwork.id) ?? lightsOf(artwork);
   const spots = artworks.map((_, index) => pieceSpot(index, artworks.length));
-  const playing = pieces ? sharedLook(pieces) : null;
+  // Who the controls are for: every piece that was found, or the chosen one.
+  const heard = all ? reachable : reachable.filter(piece => piece.artworkId === set.target);
+  const forWhom = all ? 'every piece' : artworks.find(artwork => artwork.id === set.target)?.name;
+  const playing = sharedLook(heard);
   const movable = Boolean(onMove) && artworks.length > 1 && !order;
 
   // Save a new order. If one piece is refused, the ones already moved go back.
@@ -71,20 +77,22 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const pieceProps = (piece, index) => {
     const artwork = artworks[index];
     const label = `${spotLabel(spots[index])}, ${artwork?.name}`;
-    const base = { 'data-testid': 'wall-piece', 'data-found': !pieces || pieceOf(artwork)?.reachable ? 'yes' : 'no', role: 'group', 'aria-label': label };
-    if (!movable) return base;
+    const base = { 'data-testid': 'wall-piece', 'data-found': !pieces || pieceOf(artwork)?.reachable ? 'yes' : 'no', role: 'group', 'aria-label': label,
+      'data-chosen': all ? undefined : set.target === piece.id ? 'yes' : 'no' };
+    if (!movable) return { ...base, title: 'Press to choose this piece', onClick: () => set.setTarget(piece.id) };
     const end = event => {
       if (!drag || drag.id !== piece.id) return;
       setDrag(null);
       if (event.type === 'pointercancel') return;
+      if (Math.abs(event.clientX - drag.startX) < PRESS_PX) { set.setTarget(piece.id); return; }
       const to = dropIndex(drag.middles, drag.from, drag.middles[drag.from] + event.clientX - drag.startX);
       void moveTo(moveCard(artworks.map(item => item.id), piece.id, to - drag.from));
     };
     return {
       ...base,
       'data-movable': 'true', 'data-dragging': drag?.id === piece.id || undefined, tabIndex: 0,
-      'aria-label': `${label}. Use the left and right arrow keys to move it.`,
-      title: 'Drag left or right to say where this piece hangs',
+      'aria-label': `${label}. Press Enter to choose it. Use the left and right arrow keys to move it.`,
+      title: 'Press to choose this piece. Drag left or right to say where it hangs',
       style: drag?.id === piece.id ? { transform: `translateX(${drag.dx}px)` } : undefined,
       onPointerDown: event => {
         if (event.button !== 0) return;
@@ -99,6 +107,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
       onPointerUp: end,
       onPointerCancel: end,
       onKeyDown: event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); set.setTarget(piece.id); return; }
         const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
         if (!step) return;
         event.preventDefault();
@@ -115,7 +124,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
           <h2 id="wall-view-title">{place.name}</h2>
           <span className="wall-bar-count">{artworks.length} {artworks.length === 1 ? 'piece' : 'pieces'}</span>
           <span className="wall-bar-grow" />
-          {artworks.length >= 2 && <LockButton locked={locked} onChange={set.setLocked} />}
+          {artworks.length >= 2 && <PieceChooser artworks={artworks} target={set.target} onChange={set.setTarget} />}
           <span className="wall-found" role="status" data-testid="wall-found" data-all={pieces && !finding && reachable.length === artworks.length ? 'true' : undefined}>
             {finding || !pieces ? 'Looking for the pieces' : foundSentence(pieces)}
           </span>
@@ -144,9 +153,9 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
             })}
           </ul>
           {canSearch && <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>}
-          <h3>How they play</h3>
-          {locked ? (
-            <div className="wall-cards" role="group" aria-label="How they play">
+          {artworks.length >= 2 && <h3>How they play together</h3>}
+          {all ? (
+            <div className="wall-cards" role="group" aria-label="How they play together">
               {WAYS.map(way => (
                 <button key={way.id} type="button" className="wall-way" data-testid={`wall-way-${way.id}`} aria-pressed={set.play === way.id} disabled={sending}
                   onClick={() => { if (set.play !== way.id) { set.setPlay(way.id); void playAs(way.id); } }}>
@@ -155,17 +164,14 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
                 </button>
               ))}
             </div>
-          ) : (
-            <div className="wall-own" data-testid="wall-own">
-              <p>The pieces play on their own. Choose a look for each one in All together, or lock them to play as one wall.</p>
-              <button type="button" className="btn ghost-sm" onClick={onClose}>Open All together</button>
-            </div>
+          ) : artworks.length >= 2 && (
+            <p className="wall-own" data-testid="wall-own">Only {forWhom} is chosen. Choose All to play the pieces together.</p>
           )}
         </aside>
 
         <div className="wall-stage" ref={boardRef}>
-          {movable && <p className="wall-hint">Drag a piece to say where it hangs</p>}
-          <WallBoard wall={wall} draw={draw} live dark={artworks.map(artwork => pieceOf(artwork)?.blackout === true)} className={locked ? 'is-locked' : ''}
+          {movable && <p className="wall-hint">Press a piece to choose it, drag it to say where it hangs</p>}
+          <WallBoard wall={wall} draw={draw} live dark={artworks.map(artwork => pieceOf(artwork)?.blackout === true)} className={all ? 'is-all' : ''}
             pieceProps={pieceProps}
             renderPiece={(piece, index) => (
               <span className="wall-label">
@@ -177,20 +183,21 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
         </div>
 
         <footer className="wall-foot">
-          {locked && pieces && !nobody && (
+          {heard.length > 0 && (
             <>
-              <PlayToggle reachable={reachable} disabled={sending} sendAll={sendAll} />
-              <WallLooks choices={choices} pieces={pieces} current={playing} disabled={sending} onPick={name => void sendAll({ kind: 'look', name })} />
+              <PlayToggle pieces={heard} name={forWhom} disabled={sending} onSend={send} />
+              <WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={playing} disabled={sending}
+                label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} />
               <label className="wall-brightness">
                 <span>Brightness</span>
-                <input ref={sliderRef} type="range" className="lw" min="0" max="100" step="1" aria-label="Brightness for the whole wall" disabled={sending}
+                <input ref={sliderRef} type="range" className="lw" min="0" max="100" step="1" aria-label={all ? 'Brightness on all' : `Brightness of ${forWhom}`} disabled={sending}
                   style={{ '--fill': `${slider === null ? 0 : percent(slider)}%` }} value={slider === null ? 0 : percent(slider)}
                   onChange={event => setSlider(Number(event.target.value) / 100)} />
               </label>
             </>
           )}
           <p className="wall-said" role="status" data-testid="wall-sentence">
-            {said || (locked && !nobody ? 'Looks and brightness go to every piece.' : '')}
+            {said || (heard.length ? `Looks and brightness go to ${all ? forWhom : `${forWhom} only`}.` : chosen && !nobody ? `${forWhom} was not found on this network.` : '')}
           </p>
         </footer>
       </section>

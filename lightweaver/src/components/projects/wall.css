@@ -6,7 +6,30 @@
 .wall-piece canvas { position: absolute; pointer-events: none; }
 .wall-piece[data-placeholder] { border: 1px dashed var(--artboard-edge); }
 .wall-piece[data-found="no"] canvas { opacity: .35; }
+/* One piece is chosen: it keeps its light and gets an edge, the others step back a little. */
+.wall-piece[data-chosen="no"] { opacity: .45; }
+.wall-piece[data-chosen="yes"] { outline: 1px solid var(--on-plate-soft); outline-offset: var(--space-1); }
+
+/* All, 1, 2, 3: who the next press is for (PieceChooser). One box, one row. */
+.place-chooser {
+  display: flex; gap: 2px; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 2px; overflow-x: auto;
+  border: 1px solid var(--control-edge); border-radius: var(--r-lg); background: var(--control-fill);
+}
+.place-chooser button {
+  display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: var(--space-1); min-width: var(--control-h-touch);
+  min-height: var(--control-h-sm); padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--r-md); background: none;
+  color: var(--text-hi); font: inherit; font-size: var(--text-small); cursor: pointer;
+}
+.place-chooser b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.place-chooser span { color: var(--text-lo); }
+.place-chooser button:hover { background: var(--control-hover); }
+.place-chooser button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.place-chooser button[aria-checked="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
+.place-chooser button[aria-checked="true"] span { color: inherit; }
+@media (max-width: 640px) { .place-chooser button { min-height: var(--control-h-touch); padding: 0 var(--space-1); } }
 .wall-number { position: relative; color: var(--on-plate); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+/* A piece of any shape can have lights in its middle, so the number stands on its own dark plate. */
+.place-wall-strip .wall-number { padding: 0 var(--space-1); border-radius: var(--r-md); background: var(--light-well); }
 
 .wall-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-12) * 2.5), 1fr)); gap: var(--space-2); }
 .wall-look {
@@ -53,16 +76,20 @@
 .wall-way strong { font-weight: 600; }
 .wall-way:hover:not(:disabled) { background: var(--control-hover); }
 .wall-way[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); }
-.wall-own p { margin: 0 0 var(--space-2); color: var(--text-mid); font-size: var(--text-small); }
+.wall-own { margin: 0; color: var(--text-mid); font-size: var(--text-small); }
 /* The light well stays dark in the light theme too: it shows light. */
 .wall-stage { position: relative; display: grid; min-width: 0; min-height: 0; padding: var(--space-6); background: var(--light-well); }
-.wall-stage .is-locked .wall-artboard { outline: 1px dashed var(--on-plate-soft); outline-offset: calc(var(--space-2) * -1); }
+.wall-stage .is-all .wall-artboard { outline: 1px dashed var(--on-plate-soft); outline-offset: calc(var(--space-2) * -1); }
 .wall-piece { background: var(--wall); }
 .wall-hint { position: absolute; top: var(--space-3); left: var(--space-4); z-index: 1; margin: 0; color: var(--on-plate-soft); font-size: var(--text-small); }
 .wall-piece[data-movable] { cursor: grab; touch-action: none; user-select: none; }
 .wall-piece[data-dragging] { z-index: 1; cursor: grabbing; }
-.wall-label { position: relative; display: flex; flex-direction: column; align-items: center; color: var(--on-plate); font-size: var(--text-body); }
-.wall-label .wall-number { font-size: var(--text-page-title); font-weight: 600; }
+/* Under the piece, never over its lights. */
+.wall-label {
+  position: absolute; top: calc(100% + var(--space-2)); display: flex; align-items: baseline; gap: var(--space-2); padding: 0 var(--space-2);
+  border-radius: var(--r-md); background: var(--light-well); color: var(--on-plate); font-size: var(--text-body); white-space: nowrap;
+}
+.wall-label .wall-number { font-size: var(--text-section); font-weight: 600; }
 .wall-label small { color: var(--on-plate-soft); font-size: var(--text-small); }
 .wall-foot {
   grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-4); min-height: var(--space-12); padding: var(--space-3);
@@ -75,11 +102,15 @@
 
 /* Opened by its address on a small screen: the wall, then the set, then the looks. */
 @media (max-width: 899px) {
-  .wall-view { grid-template: auto auto auto auto / minmax(0, 1fr); align-content: start; overflow-y: auto; }
-  .wall-bar { gap: var(--space-2); }
+  .wall-view { display: flex; flex-direction: column; overflow-y: auto; }
+  .wall-view > * { flex: none; }
+  .wall-bar { flex-wrap: wrap; gap: var(--space-2); }
+  .wall-bar .place-chooser { order: 1; flex: 1 1 100%; }
   .wall-bar-count, .wall-found, .wall-hint { display: none; }
-  .wall-stage { grid-row: 2; height: 32dvh; padding: var(--space-2); }
-  .wall-side { grid-row: 4; border-right: 0; overflow: visible; }
-  .wall-foot { grid-row: 3; flex-wrap: wrap; border-top: 0; }
-  .wall-foot .wall-looks, .wall-brightness { flex: 1 1 100%; }
+  .wall-stage { height: 32dvh; padding: var(--space-2); }
+  .wall-stage .is-all .wall-artboard { outline: 0; }
+  .wall-label small { display: none; }
+  .wall-side { order: 1; border-right: 0; overflow: visible; }
+  .wall-foot { flex-wrap: wrap; border-top: 0; }
+  .wall-foot .wall-looks, .wall-brightness, .wall-said { flex: 1 1 100%; }
 }

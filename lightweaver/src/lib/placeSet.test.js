@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { getNormBounds, normalizedPatternPoint } from './frameEngine.js';
 import { parseShapeMap } from './cardShapeMap.js';
 import {
-  dropIndex, foundSentence, orderPieces, pieceSpot, positionChanges, readPlaceSet, sharedLook, spotLabel,
+  dropIndex, foundSentence, orderPieces, pieceSpot, placeTarget, positionChanges, readPlaceSet, sharedLook, spotLabel,
   wallClockPlan, wallLayout, wallSentence, wallShapeMaps, writePlaceSet,
 } from './placeSet.js';
 import { RIPPLE_STEP_MS } from './placeRipple.js';
+import { pieceDrawing, wallColors } from './wallPicture.js';
+import { mandalaProject, treeProject } from '../../tests/harness/wallShapes.js';
 import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring } from './wiringModel.js';
 
@@ -26,12 +28,12 @@ const piece = (id, extra = {}) => ({
   looks: [{ id: `${id}-1`, name: 'Ember' }, { id: `${id}-2`, name: 'Drift' }], currentLookId: `${id}-1`, ...extra,
 });
 
-test('pieces hang by position, then name, and three of them are left, middle and right', () => {
+test('pieces hang by position, then name; two are left and right, three have a middle, more have numbers', () => {
   const ordered = orderPieces([{ name: 'C', position: 2 }, { name: 'B', position: 0 }, { name: 'A', position: 0 }]);
   assert.deepEqual(ordered.map(item => item.name), ['A', 'B', 'C']);
   assert.deepEqual([0, 1, 2].map(index => spotLabel(pieceSpot(index, 3))), ['1 · Left', '2 · Middle', '3 · Right']);
-  assert.deepEqual([0, 1].map(index => spotLabel(pieceSpot(index, 2))), ['1', '2']);
-  assert.equal(spotLabel(pieceSpot(3, 4)), '4');
+  assert.deepEqual([0, 1].map(index => spotLabel(pieceSpot(index, 2))), ['1 · Left', '2 · Right']);
+  assert.deepEqual([0, 1, 2, 3].map(index => spotLabel(pieceSpot(index, 4))), ['1', '2', '3', '4']);
 });
 
 test('a new order saves only the positions that change, and leaves other pieces of the place alone', () => {
@@ -111,22 +113,57 @@ test('the position tables put the left piece left of the middle one, and the mid
   assert.deepEqual(await wallShapeMaps([{ id: 'a' }]), []);
 });
 
-test('the lock is kept for each place, and starts open', () => {
+test('who a press is for is kept for each place, and starts at all', () => {
   const kept = new Map();
   const storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
-  assert.deepEqual(readPlaceSet('p1', storage), { locked: false, play: 'one' });
-  writePlaceSet('p1', { locked: true, play: 'same' }, storage);
-  assert.deepEqual(readPlaceSet('p1', storage), { locked: true, play: 'same' });
-  assert.deepEqual(readPlaceSet('p2', storage), { locked: false, play: 'one' });
+  assert.deepEqual(readPlaceSet('p1', storage), { target: 'all', play: 'one' });
+  writePlaceSet('p1', { target: 'a2', play: 'same' }, storage);
+  assert.deepEqual(readPlaceSet('p1', storage), { target: 'a2', play: 'same' });
+  assert.deepEqual(readPlaceSet('p2', storage), { target: 'all', play: 'one' });
   assert.deepEqual([...kept.keys()], ['lightweaver.placeSet.v1:p1']);
   kept.set('lightweaver.placeSet.v1:p3', '{not json');
-  assert.deepEqual(readPlaceSet('p3', storage), { locked: false, play: 'one' });
+  assert.deepEqual(readPlaceSet('p3', storage), { target: 'all', play: 'one' });
+  // The note an earlier build left held a lock. Either way it reads as all, and the way of playing stays.
+  kept.set('lightweaver.placeSet.v1:p4', JSON.stringify({ locked: true, play: 'same' }));
+  kept.set('lightweaver.placeSet.v1:p5', JSON.stringify({ locked: false, play: 'one' }));
+  assert.deepEqual(readPlaceSet('p4', storage), { target: 'all', play: 'same' });
+  assert.deepEqual(readPlaceSet('p5', storage), { target: 'all', play: 'one' });
+});
+
+test('a chosen piece that has left the place falls back to all, and one piece alone is always the one', () => {
+  const artworks = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(placeTarget('b', artworks), 'b');
+  assert.equal(placeTarget('gone', artworks), 'all');
+  assert.equal(placeTarget('all', artworks), 'all');
+  assert.equal(placeTarget('all', [{ id: 'a' }]), 'a');
 });
 
 test('storage that refuses changes nothing but the memory of it', () => {
   const storage = { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } };
-  assert.deepEqual(readPlaceSet('p', storage), { locked: false, play: 'one' });
-  assert.deepEqual(writePlaceSet('p', { locked: true, play: 'one' }, storage), { locked: true, play: 'one' });
+  assert.deepEqual(readPlaceSet('p', storage), { target: 'all', play: 'one' });
+  assert.deepEqual(writePlaceSet('p', { target: 'a', play: 'one' }, storage), { target: 'a', play: 'one' });
+});
+
+// Any two pieces: a tree of branching strips and a round mandala of rings.
+test('a tree and a mandala keep their true sizes, and one picture is drawn across both', () => {
+  const drawn = [treeProject(), mandalaProject()].map(project => pieceDrawing(project));
+  assert.deepEqual(drawn.map(drawing => drawing.count), [554, 300]);
+  const wall = wallLayout([{ id: 'tree', ...drawn[0] }, { id: 'mandala', ...drawn[1] }]);
+  // The tree is 900 mm wide and 1200 mm tall, the mandala 600 mm across, and they are drawn at different scales.
+  assert.deepEqual(wall.pieces.map(item => [Math.round(item.box.w), Math.round(item.box.h)]), [[900, 1200], [600, 600]]);
+  assert.equal(Math.round(wall.pieces[1].box.y), 300, 'the smaller piece hangs level with the middle of the taller one');
+  assert.deepEqual(wall.pieces.map(item => item.lights.length), [554, 300]);
+  const [tree, mandala] = wall.pieces.map(item => spanOf(item.lights));
+  assert.ok(tree[1] < mandala[0], 'the pieces do not overlap');
+
+  const picture = { patternId: 'aurora', palette: ['#ff0000', '#00ff00', '#0000ff'] };
+  const one = wallColors({ wall, one: picture, t: 5 });
+  assert.deepEqual(one.map(list => list.length), [554, 300]);
+  assert.ok(one.every(list => list.some(([r, g, b]) => r + g + b > 0)), 'both pieces are lit');
+  // One picture: the same light plays something else when its piece hangs alone.
+  const apart = wallColors({ wall, pictures: [picture, picture], t: 5 });
+  assert.notDeepEqual(one[0], apart[0]);
+  assert.notDeepEqual(one[1], apart[1]);
 });
 
 test('one picture gives each piece a later start than the one on its left; the same look starts together', () => {

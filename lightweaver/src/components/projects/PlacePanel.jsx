@@ -1,17 +1,18 @@
 // "All together": one panel to look at, brighten, play and pause every piece of
 // a place at once, and on a phone the whole of what an owner sees of it. What it
-// does with the pieces is usePlaceSession.js. Locked, the pieces are one wall:
-// one look, one brightness, one play button. Contract: docs/place-set.md.
+// does with the pieces is usePlaceSession.js. One row of buttons says who the
+// next press is for, every piece or one, and the same few controls serve both.
+// Contract: docs/place-set.md.
 import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 
 import { IconClose, IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.jsx';
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
-import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel } from '../../lib/placeSession.js';
-import { pieceSpot, sharedLook, spotLabel } from '../../lib/placeSet.js';
+import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices } from '../../lib/placeSession.js';
+import { ALL_PIECES, pieceSpot, sharedLook, spotLabel } from '../../lib/placeSet.js';
 import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
-import { LockButton, PlayToggle } from './WallControls.jsx';
+import { PieceChooser, PlayToggle } from './WallControls.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
 import { usePlaceSession } from './usePlaceSession.js';
 import { usePlaceSet } from './usePlaceSet.js';
@@ -21,6 +22,7 @@ const WallStrip = lazy(() => import('./WallStrip.jsx'));
 const WallLooks = lazy(() => import('./WallLooks.jsx'));
 
 const percent = value => Math.round(value * 100);
+const playsNow = piece => (piece.blackout ? 'off' : piece.looks.find(look => look.id === piece.currentLookId)?.name || 'its own look');
 
 const SCENE_NAME_MAX = 60;
 const sceneKey = value => String(value).trim().toLowerCase();
@@ -88,15 +90,21 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
   const savedPages = useMemo(() => new Map(artworks.map(artwork => [artwork.id, pieceOwnPageHref(artwork)])), [artworks]);
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
-  const set = usePlaceSet(place.id);
-  const canLock = artworks.length >= 2;
-  const locked = canLock && set.locked;
+  const set = usePlaceSet(place.id, artworks);
+  const canChoose = artworks.length >= 2;
+  const all = set.target === ALL_PIECES;
   const {
-    pieces, reachable, nobody, missing, choices, allOff, blocked, finding, sending, searching, sentence, spread,
+    pieces, reachable, nobody, missing, choices, allOff, blocked, chosen, send, finding, sending, searching, sentence, spread,
     find, searchWifi, canSearch, sendAll, sendOne, glow, allLook, setAllLook, slider, setSlider, sliderRef,
     arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene,
-  } = usePlaceSession({ place, artworks, scenes, wallPlay: locked ? set.play : null, ...session });
-  const playing = locked && pieces ? sharedLook(pieces) : null;
+  } = usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, ...session });
+  // Who the controls are for: every piece that was found, or the chosen one.
+  const heard = all ? reachable : reachable.filter(piece => piece.artworkId === set.target);
+  const forWhom = all ? 'every piece' : chosen?.name;
+  const playing = pieces ? sharedLook(heard) : null;
+  const off = all ? allOff : chosen?.blackout === true;
+  // A chosen piece that was found needs no list; one that was not keeps its line and its link.
+  const rows = !pieces ? null : nobody || all || !canChoose ? pieces : pieces.filter(piece => piece === chosen && !piece.reachable);
   const hasSavedPage = missing.some(piece => savedPages.get(piece.artworkId));
 
   return (
@@ -106,8 +114,7 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
           aria-labelledby="place-panel-title" data-testid="place-panel">
           <div className="place-panel-head">
             <h2 id="place-panel-title">{place.name}</h2>
-            {onOpenWall && canLock && <button type="button" className="btn ghost-sm place-open-wall" data-testid="place-open-wall" title="See the pieces as one wall" onClick={onOpenWall}>Open the wall</button>}
-            {canLock && <LockButton locked={locked} onChange={set.setLocked} />}
+            {onOpenWall && canChoose && <button type="button" className="btn ghost-sm place-open-wall" data-testid="place-open-wall" title="See the pieces as one wall" onClick={onOpenWall}>Open the wall</button>}
             <button type="button" className="btn ghost-sm place-icon" aria-label="Look again" title="Check known addresses again"
               disabled={finding || sending || searching} onClick={() => void find()}><IconRefresh size={16} /></button>
             <button ref={closeRef} type="button" className="btn ghost-sm" onClick={onClose}>Close</button>
@@ -115,65 +122,86 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
           <p className="place-panel-line" role="status" data-testid="place-finding">
             {finding ? findingSentence(artworks.length) : ''}
           </p>
-          {canLock && pieces && !nobody && (
-            <Suspense fallback={<div className="place-wall-strip" />}>
-              <WallStrip artworks={artworks} pieces={pieces} readProject={readProject} play={locked ? set.play : null} />
-            </Suspense>
-          )}
-          {locked && pieces && !nobody && (
+          {canChoose && pieces && !nobody && (
             <>
-              <p className="place-panel-line place-playing" data-testid="place-playing">
-                {playing ? <>Playing <strong>{playing}</strong> on every piece</> : 'Each piece plays something else. Pick a look for the whole wall.'}
-              </p>
-              <Suspense fallback={null}><WallLooks choices={choices} pieces={pieces} current={playing} disabled={sending} onPick={name => void sendAll({ kind: 'look', name })} /></Suspense>
+              <Suspense fallback={<div className="place-wall-strip" />}>
+                <WallStrip artworks={artworks} pieces={pieces} readProject={readProject} play={set.play} target={set.target} onChoose={set.setTarget} />
+              </Suspense>
+              <PieceChooser artworks={artworks} target={set.target} onChange={set.setTarget} />
             </>
           )}
-          {pieces && !nobody && (
-            <div className="place-controls" data-testid="place-controls">
-              {!locked && <select className="pm-input" aria-label="Look on all" data-testid="place-look-all" value={allLook} disabled={sending}
-                onChange={event => {
-                  const name = event.target.value;
-                  setAllLook(name);
-                  if (name) void sendAll({ kind: 'look', name });
-                }}>
-                <option value="">Look on all</option>
-                {choices.map(choice => <option key={choice.key} value={choice.name}>{lookChoiceLabel(choice)}</option>)}
-              </select>}
-              <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
-                aria-label={locked ? 'Brightness for the whole wall' : 'Brightness on all'} title="Brightness" disabled={sending} style={{ '--fill': `${slider === null ? 0 : percent(slider)}%` }}
-                value={slider === null ? 0 : percent(slider)}
-                onChange={event => setSlider(Number(event.target.value) / 100)} />
-              <span className="place-transport">
-                <button type="button" className="btn ghost-sm" data-testid="place-power" aria-pressed={allOff} disabled={sending}
-                  onClick={() => void sendAll({ kind: 'power', on: allOff })}><IconPower size={16} /> {allOff ? 'All on' : 'All off'}</button>
-                {locked ? <PlayToggle reachable={reachable} disabled={sending} sendAll={sendAll} /> : <>
-                <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
-                disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'play' })}><IconPlay size={16} /></button>
-                <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
-                disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'pause' })}><IconPause size={16} /></button>
-                </>}
-              </span>
-              {!locked && reachable.length >= 2 && (
-                <button type="button" className="btn ghost-sm place-toggle" aria-pressed={arrive === 'ripple'} disabled={sending}
-                  title="A look, play, pause or a mood starts at one piece and spreads to the others"
-                  onClick={() => setArrive(now => (now === 'ripple' ? 'all' : 'ripple'))}>Ripple</button>
-              )}
-            </div>
+          {heard.length > 0 && (
+            <>
+              <p className="place-panel-line place-playing" data-testid="place-playing">
+                {off ? `${all ? 'Every piece' : forWhom} is off` : playing ? <>Playing <strong>{playing}</strong> on {forWhom}</>
+                  : all ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
+              </p>
+              <Suspense fallback={null}><WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={playing} disabled={sending}
+                label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} /></Suspense>
+              <div className="place-controls" data-testid="place-controls">
+                <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
+                  aria-label={all ? 'Brightness on all' : `Brightness of ${forWhom}`} title="Brightness" disabled={sending} style={{ '--fill': `${slider === null ? 0 : percent(slider)}%` }}
+                  value={slider === null ? 0 : percent(slider)}
+                  onChange={event => setSlider(Number(event.target.value) / 100)} />
+                <span className="place-transport">
+                  <button type="button" className="btn ghost-sm" data-testid="place-power" aria-pressed={off} disabled={sending}
+                    onClick={() => void send({ kind: 'power', on: off })}><IconPower size={16} /> {all ? (off ? 'All on' : 'All off') : `Turn ${off ? 'on' : 'off'}`}</button>
+                  <PlayToggle pieces={heard} name={forWhom} disabled={sending} onSend={send} />
+                </span>
+              </div>
+            </>
           )}
-          {rippling && (
-            <div className="place-arrive" data-testid="place-arrive">
-              <span className="place-panel-line">from</span>
-              <select className="pm-input" aria-label="Ripple from" value={startId} disabled={sending}
-                onChange={event => setRippleFrom(event.target.value)}>
-                {reachable.map(piece => <option key={piece.artworkId} value={piece.artworkId}>{piece.name}</option>)}
-              </select>
-              <button type="button" className="btn ghost-sm" disabled={sending} onClick={() => void glow()}>Send a glow</button>
-            </div>
-          )}
-          {pieces && !nobody && scenes && (
+          {pieces && !nobody && scenes && (all || !canChoose) && (
             <ScenesBlock scenes={{ loading: sceneLoading }} canEdit={canEditScenes} items={sceneItems} busy={sceneBusy}
               disabled={sending || sceneBusy} onRecall={scene => void recall(scene)}
               onSave={saveScene} onRemove={removeScene} />
+          )}
+          {all && heard.length > 0 && (
+            <details className="place-more" data-testid="place-more">
+              <summary>More{rippling && <span> · Ripple is on</span>}</summary>
+              <div className="place-more-row">
+                <select className="pm-input" aria-label="Look on all" data-testid="place-look-all" value={allLook} disabled={sending}
+                  onChange={event => {
+                    const name = event.target.value;
+                    setAllLook(name);
+                    if (name) void sendAll({ kind: 'look', name });
+                  }}>
+                  <option value="">Look on all</option>
+                  {choices.map(choice => <option key={choice.key} value={choice.name}>{lookChoiceLabel(choice)}</option>)}
+                </select>
+                <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
+                  disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'play' })}><IconPlay size={16} /></button>
+                <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
+                  disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'pause' })}><IconPause size={16} /></button>
+                {reachable.length >= 2 && (
+                  <button type="button" className="btn ghost-sm place-toggle" aria-pressed={arrive === 'ripple'} disabled={sending}
+                    title="A look, play, pause or a mood starts at one piece and spreads to the others"
+                    onClick={() => setArrive(now => (now === 'ripple' ? 'all' : 'ripple'))}>Ripple</button>
+                )}
+              </div>
+              {rippling && (
+                <div className="place-arrive" data-testid="place-arrive">
+                  <span className="place-panel-line">from</span>
+                  <select className="pm-input" aria-label="Ripple from" value={startId} disabled={sending}
+                    onChange={event => setRippleFrom(event.target.value)}>
+                    {reachable.map(piece => <option key={piece.artworkId} value={piece.artworkId}>{piece.name}</option>)}
+                  </select>
+                  <button type="button" className="btn ghost-sm" disabled={sending} onClick={() => void glow()}>Send a glow</button>
+                </div>
+              )}
+              <ul className="place-rows">
+                {reachable.map(piece => (
+                  <li key={piece.artworkId} className="place-row">
+                    <strong>{piece.name}</strong>
+                    <select className="pm-input" aria-label={`Look for ${piece.name}`} value={piece.currentLookId} disabled={sending || !piece.looks.length}
+                      onChange={event => void sendOne(piece, { kind: 'look-id', lookId: event.target.value })}>
+                      {!piece.looks.some(look => look.id === piece.currentLookId) && <option value={piece.currentLookId}>{piece.currentLookId || 'No look'}</option>}
+                      {piece.looks.map(look => <option key={look.id} value={look.id}>{look.name}</option>)}
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {sentence && <p className="place-sentence" role="status" data-testid="place-sentence" data-spread-ms={spread ?? undefined}>
             {blocked && nobody && hasSavedPage && sentence === NOT_REACHED_SENTENCE
@@ -188,29 +216,22 @@ export function PlacePanel({ place, artworks, onClose, scenes = null, canEditSce
           {nobody && hasSavedPage && (
             <p className="place-saved-note">Saved addresses can change. Check the name on the page that opens.</p>
           )}
-          {pieces && (
+          {rows?.length > 0 && (
             <ul className="place-rows" data-testid="place-rows">
-              {pieces.map((piece, index) => (
+              {rows.map(piece => (
                 <li key={piece.artworkId} className="place-row" data-testid="place-row" data-found={piece.reachable ? 'yes' : 'no'}>
-                  {locked && <span className="place-spot">{spotLabel(pieceSpot(index, pieces.length))}</span>}
+                  {canChoose && <span className="place-spot">{spotLabel(pieceSpot(pieces.indexOf(piece), pieces.length))}</span>}
                   {!piece.reachable && savedPages.get(piece.artworkId) ? (
                     <a className="place-own-page" data-testid="place-own-page" href={savedPages.get(piece.artworkId)}
                       target="_blank" rel="noopener noreferrer">Open {piece.name}</a>
                   ) : <strong>{piece.name}</strong>}
-                  {piece.reachable && locked ? (
-                    <span className="place-plays">{piece.blackout ? 'off' : piece.looks.find(look => look.id === piece.currentLookId)?.name || 'its own look'}</span>
-                  ) : piece.reachable ? (
-                    <select className="pm-input" aria-label={`Look for ${piece.name}`} value={piece.currentLookId} disabled={sending || !piece.looks.length}
-                      onChange={event => void sendOne(piece, event.target.value)}>
-                      {!piece.looks.some(look => look.id === piece.currentLookId) && <option value={piece.currentLookId}>{piece.currentLookId || 'No look'}</option>}
-                      {piece.looks.map(look => <option key={look.id} value={look.id}>{look.name}</option>)}
-                    </select>
-                  ) : !nobody && <span className="place-missing">not found on this network</span>}
+                  {piece.reachable ? <span className="place-plays">{playsNow(piece)}</span>
+                    : !nobody && <span className="place-missing">not found on this network</span>}
                 </li>
               ))}
             </ul>
           )}
-          {pieces && !nobody && !locked && <GuidePointer steps={['together-look']} inline />}
+          {pieces && !nobody && all && <GuidePointer steps={['together-look']} inline />}
         </section>
       </div>
     </CloudLibraryDialogPortal>

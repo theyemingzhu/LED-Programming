@@ -2,7 +2,7 @@
 // piece of a place at once. Three practice cards share one page, each on its
 // own host and with its own card id. Contract: docs/artwork-refresh.md, section 2.
 // Fast timing by default; LW_PRACTICE_TIMING=real runs the same flow at real-card speeds.
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 
 import { LibraryFixture } from './harness/libraryFixture';
@@ -75,6 +75,10 @@ async function openPanel(page: Page) {
   return panel;
 }
 
+// The fuller controls (a look by name for all or for one piece, Play all, Pause all,
+// Ripple, Send a glow) sit behind one fold under All.
+const openMore = (panel: Locator) => panel.getByTestId('place-more').locator('summary').click();
+
 const controls = (card: ReturnType<typeof makeCard>) => card.requests.filter(request => request.path === '/api/control' && request.method === 'POST');
 
 test('an owner sets a look, brightness and pause on three pieces together, and one missing piece does not stop the rest', async ({ page }) => {
@@ -88,6 +92,7 @@ test('an owner sets a look, brightness and pause on three pieces together, and o
   for (const card of cards) expect(card.requests.filter(request => request.path === '/api/status')).toHaveLength(2);
 
   // Names on every piece come first; a name on some pieces says who lacks it.
+  await openMore(panel);
   const options = await panel.getByLabel('Look on all').locator('option').allTextContents();
   expect(options).toEqual(['Look on all', 'Ember', 'Drift', 'Ocean (not on Lotus and Rings)']);
 
@@ -167,6 +172,7 @@ test('a customer with access to the place controls it from a phone without openi
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   const panel = await openPanelFromYourPieces(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
   for (const [index, card] of cards.entries()) expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
@@ -197,6 +203,7 @@ for (const [width, height] of [[393, 852], [375, 667]] as const) {
     const rowY = (await panel.getByTestId('place-row').first().boundingBox())!.y;
     expect(moodY).toBeLessThan(sliderY);
     expect(sliderY).toBeLessThan(rowY);
+    await openMore(panel);
     const select = panel.getByLabel('Look for Lotus');
     expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     if (process.env.LW_SHOT) await page.screenshot({ path: `${process.env.LW_SHOT}-${width}.png` });
@@ -236,6 +243,7 @@ test('a customer whose account knows no cards finds every piece through where th
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   const panel = await openPanelFromYourPieces(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
   for (const [index, card] of cards.entries()) expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
@@ -358,6 +366,7 @@ test('stale addresses read not found, then Search this Wi-Fi finds all three and
   // Gone once everything is found.
   await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toHaveCount(0);
 
+  await openMore(panel);
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
   for (const [index, card] of cards.entries()) {
@@ -400,6 +409,7 @@ test('a piece that is truly off is named after the search, and the others still 
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2);
   // The button stays, because one piece is still missing.
   await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toBeVisible();
+  await openMore(panel);
   await panel.getByRole('button', { name: 'Pause all' }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Lotus was not found on this network.');
   expect(controls(cards[0])).toHaveLength(0);
@@ -426,6 +436,7 @@ test('All at once is the default way changes arrive, and the ripple choice is sa
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await expect(panel.getByRole('button', { name: 'Ripple', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(panel.getByLabel('Ripple from')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Send a glow' })).toHaveCount(0);
@@ -441,6 +452,7 @@ test('a ripple from the middle reaches the middle piece first and the two sides 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   // The middle piece is the default start, shown by name.
   await expect(panel.getByLabel('Ripple from')).toHaveValue(/.+/);
@@ -480,6 +492,7 @@ test('a ripple gives a piece that was not found nothing, and the others still ch
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   await panel.getByRole('button', { name: 'Pause all' }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Lotus was not found on this network.');
@@ -495,6 +508,8 @@ test('with one piece reachable there is nothing to ripple between, so the choice
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(1, { timeout: 30000 });
+  await openMore(panel);
+  await expect(panel.getByRole('button', { name: 'Play all' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Ripple', exact: true })).toHaveCount(0);
 });
 
@@ -504,6 +519,7 @@ test('a mood recalled as a ripple still sends each piece its own writes, middle 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   await panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on all 3 pieces.', { timeout: 15000 });
@@ -522,6 +538,7 @@ test('a glow dips each piece from the middle outward and puts every brightness b
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   // Under every piece's ceiling (Rings reports 0.5), so each can be put back exactly.
   await panel.getByLabel('Brightness on all').fill('40');
@@ -558,6 +575,7 @@ test('today\'s cards are never handed a time, and nothing is said about it', asy
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
   for (const card of cards) expect(clockWrites(card)).toHaveLength(0);
@@ -568,6 +586,7 @@ test('cards that can take a shared time are put in step after a look, and a ripp
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3. 3 pieces are in step.');
   const same = cards.map(card => (card.state as any).sharedClockMs);
@@ -594,6 +613,7 @@ test('one card that cannot take a time yet is named, and is not sent one', async
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await openMore(panel);
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3. In step on 2 of 3. Rings needs a card update first.');
   expect(clockWrites(cards[2])).toHaveLength(0);
@@ -621,6 +641,7 @@ test('an owner saves a scene from three pieces, changes them, and one press brin
   await expect(panel.getByTestId('place-scenes-empty')).toHaveText('No moods yet. Set the pieces how you like, then save that as a mood.');
 
   // Set the pieces how Evening should be: Ember, 30 percent, playing.
+  await openMore(panel);
   await panel.getByLabel('Look on all').selectOption({ label: 'Ember' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
   await panel.getByLabel('Brightness on all').fill('30');
@@ -784,6 +805,7 @@ test.describe('scene screenshots', () => {
       await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
       await panel.getByTestId('place-scenes').getByRole('button', { name: 'Morning', exact: true }).click();
       await expect(page.getByTestId('place-sentence')).toHaveText('Morning is on all 3 pieces.');
+      await openMore(panel);
       if (name.startsWith('place-ripple')) await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
       await page.screenshot({ path: `${process.env.LW_SHOT_DIR || '/mnt/project-files/remote-artworks/'}${name}.png` });
     });

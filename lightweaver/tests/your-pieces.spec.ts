@@ -422,7 +422,7 @@ test('a place with two pieces that have a card adds the All together tile', asyn
   await expect(tiles).toHaveText([...GUIDE_TILES.slice(0, 4), 'All together', ...GUIDE_TILES.slice(4)]);
 });
 
-test('the All together tile closes the menu and points at the All together button, then at Look on all', async ({ page }) => {
+test('the All together tile closes the menu and points at the All together button, then at the looks', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await guideCustomer(page, { pieces: 'two', unseen: false });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
@@ -441,7 +441,7 @@ test('the All together tile closes the menu and points at the All together butto
   await expect(pointer).toHaveAttribute('data-step', 'together-look');
   await expect(page.getByTestId('guide-pointer-bubble')).toContainText('Pick a look for every piece.', { timeout: 30000 });
   await expect(pointer).toHaveAttribute('data-ready', 'yes', { timeout: 30000 });
-  await ringAround(page, 'place-look-all');
+  await ringAround(page, 'wall-looks');
   // The bubble sits inside the panel, so its Got it can be reached while the rest of the page is inert.
   await page.getByTestId('guide-pointer-bubble').getByRole('button', { name: 'Got it' }).click();
   await expect(pointer).toHaveCount(0);

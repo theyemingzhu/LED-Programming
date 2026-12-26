@@ -30,7 +30,7 @@ export const GUIDE_POINTER_STEPS = {
   look: { target: 'piece-look-grid', text: 'Tap a look.', use: 'click', next: 'brightness' },
   brightness: { target: 'piece-brightness', text: 'Slide to dim or brighten.', use: 'change', next: '' },
   together: { target: 'your-pieces-together', text: 'Tap All together.', use: 'click', next: 'together-look' },
-  'together-look': { target: 'place-look-all', text: 'Pick a look for every piece.', use: 'change', next: '' },
+  'together-look': { target: 'wall-looks', text: 'Pick a look for every piece.', use: 'click', next: '' },
   check: { target: 'card-check-version-button', text: 'Tap to see if anything was sent.', use: 'click', next: '' },
   ...Object.fromEntries([
     path('add', { id: 'add-open', target: 'owner-add-open', text: 'Tap Add looks.', use: 'click' }),
