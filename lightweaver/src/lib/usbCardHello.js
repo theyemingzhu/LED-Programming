@@ -1,9 +1,10 @@
 import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
 import { noteSetupNetwork } from './cardIdentity.js';
-import { openEspSerial, usbOpenFailure } from './serialPortSelection.js';
+import { openEspSerial, releaseUartLines, usbOpenFailure } from './serialPortSelection.js';
 import {
   SERIAL_WRITE_CHUNK_BYTES, SERIAL_WRITE_PACE_MS, USB_WIFI_PROTOCOL,
 } from './usbWifiProvisioning.js';
+import { holdQuietly } from './usbPortHold.js';
 
 const CARD_ID = /^lw-[a-f\d]{12}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:[-+][\w.+-]*)?$/;
@@ -74,6 +75,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
   const finish = value => { if (!done) { done = true; settle(value); } };
   const cancel = () => finish(null);
   signal?.addEventListener('abort', cancel, { once: true });
+  const letGo = holdQuietly(port, cancel);
 
   const close = async () => {
     if (closed) return;
@@ -116,6 +118,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
       return null;
     }
     opened = true;
+    await releaseUartLines(port);
     if (signal?.aborted) return null;
     // A Windows driver can need two seconds to open the port. Keep the
     // overall cap and start the short silence check only once it is open.
@@ -179,5 +182,6 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     signal?.removeEventListener('abort', cancel);
     done = true;
     if (opened) await close();
+    letGo();
   }
 }

@@ -27,6 +27,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   const [found, setFound] = useState([]);
   const [chosen, setChosen] = useState(null);
   const [usbNote, setUsbNote] = useState('');
+  const [usbReload, setUsbReload] = useState(false);
   // What is known about the cable: '' not checked, 'reading', or 'silent' when a
   // plugged in card gave no answer. A card that answered is on the list.
   const [cableState, setCableState] = useState('');
@@ -84,12 +85,13 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     const controller = new AbortController();
     cable.current = controller;
     setUsbNote('');
+    setUsbReload(false);
     setState(value => ({ ...value, usbBusy: true }));
     const result = await chooseUsbCard({ signal: controller.signal });
     if (cable.current === controller) setState(value => ({ ...value, usbBusy: false }));
     if (controller.signal.aborted) return;
     if (result.ok) { setCableState(''); await showUsbCards([result.card], controller.signal); }
-    else { setUsbNote(result.message); setCableState(result.silent ? 'silent' : ''); }
+    else { setUsbNote(result.message); setUsbReload(Boolean(result.reload)); setCableState(result.silent ? 'silent' : ''); }
   };
   // The person now works on this card, so the search for others ends.
   const usbStarted = () => {
@@ -183,7 +185,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     // The open design plays on another card than the one connected now.
     connected: Boolean(liveId),
     elsewhere: Boolean(liveId && designCardId && designCardId !== liveId),
-    usbNote, cableState: state.usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, joinWifi,
+    usbNote, usbReload: usbReload && Boolean(usbNote), cableState: state.usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, joinWifi,
     look, stop, reset, act, clearChosen: () => setChosen(null),
   };
 }

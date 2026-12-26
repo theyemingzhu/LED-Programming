@@ -6,6 +6,7 @@ import { singleGrantedEspPort, usbPermissionDenied, USB_PERMISSION_MESSAGE } fro
 import { serialPortCleanupState } from './flashConnection.js';
 import { helloUsbCard } from './usbCardHello.js';
 import { connectHelloCardOverWifi, usbHelloNextStep } from './usbCardHelloFollowUp.js';
+import { freeUsbPort } from './usbPortHold.js';
 import { lanProbesHeld } from './usbInspection.js';
 import { holdUsbWifiChange } from './usbWifiChangeEntry.js';
 
@@ -63,7 +64,9 @@ export async function findFirstCardOverUsb({
     if (!eligible()) return 'cancelled';
     if (!port) return 'options';
     onSelectedPort?.(port);
-    if (port.readable || port.writable) return explain('This USB port is in use. Close its other connection or choose another port.', true);
+    // Studio's own check at start may still hold it. That one gives way.
+    if (!await freeUsbPort(port, { signal, waitMs: 3_000 })) return explain('This USB port is in use by this page. Reload the page, or choose another port.', true);
+    if (!eligible()) return 'cancelled';
     const reply = await hello({ port, replyTimeoutMs: 1600, requireOpen: true, signal });
     if (!eligible()) return 'cancelled';
     if (!reply?.cardId || !reply.bootId) {

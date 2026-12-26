@@ -1,6 +1,6 @@
 import { normalizeWifiHandoffHost } from './cardWifiHandoff.js';
 import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
-import { USB_PERMISSION_MESSAGE, usbPermissionDenied } from './serialPortSelection.js';
+import { USB_PERMISSION_MESSAGE, releaseUartLines, usbPermissionDenied } from './serialPortSelection.js';
 
 export const USB_WIFI_PROTOCOL = 'lightweaver-usb-wifi';
 
@@ -100,7 +100,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
         'USB serial port is still finishing an earlier open. Retry after it clears.');
       throw failure('disconnected');
     }
-    if (outcome === 'opened') break;
+    if (outcome === 'opened') { await releaseUartLines(port); break; }
     if (outcome === 'denied') throw failure('port_denied');
     await delay(Math.min(400, Math.max(0, deadline - Date.now())));
   }
