@@ -13,7 +13,7 @@ import { chooseUsbCard, putUsbCardOnWifi, readUsbCards } from '../lib/usbCards.j
 import { useFoundCard } from './useFoundCard.js';
 
 const SLOW_AFTER_MS = 40_000;
-const IDLE = { busy: false, usbBusy: false, slow: false, pairing: false, listing: false, ended: false, message: '', pageHost: '', localHandoff: null };
+const IDLE = { busy: false, usbBusy: false, slow: false, pairing: false, listing: false, ended: false, message: '', pageHost: '', localHandoff: null, cut: false };
 const NO_ANSWER = 'No card answered. Check that the piece has power and that this device is on the same Wi-Fi, then look again.';
 const NETWORK_MESSAGES = {
   denied: 'This browser is not allowed to look on your Wi-Fi. Open this site’s settings, set Local network access to Allow, then look again.',
@@ -27,6 +27,9 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   const [found, setFound] = useState([]);
   const [chosen, setChosen] = useState(null);
   const [usbNote, setUsbNote] = useState('');
+  // What is known about the cable: '' not checked, 'reading', or 'silent' when a
+  // plugged in card gave no answer. A card that answered is on the list.
+  const [cableState, setCableState] = useState('');
   const run = useRef(null);
   // Reading a cable is quick and ends by itself. It outlives a stopped search,
   // so a card on USB is still listed when the person goes another way.
@@ -55,7 +58,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     run.current = null;
     setState(IDLE);
   }, []);
-  const reset = useCallback(() => { stop(); cable.current?.abort(); setFound([]); setChosen(null); setUsbNote(''); }, [stop]);
+  const reset = useCallback(() => { stop(); cable.current?.abort(); setFound([]); setChosen(null); setUsbNote(''); setCableState(''); }, [stop]);
 
   const showUsbCards = async (rows, signal) => {
     for (const row of rows) addCard(row);
@@ -68,7 +71,12 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     cable.current?.abort();
     const controller = new AbortController();
     cable.current = controller;
-    void readUsbCards({ signal: controller.signal }).then(rows => controller.signal.aborted || showUsbCards(rows, controller.signal)).catch(() => {});
+    const told = value => { if (cable.current === controller && !controller.signal.aborted) setCableState(value); };
+    told('');
+    let ports = 0;
+    void readUsbCards({ signal: controller.signal, onPorts: count => { ports = count; if (count) told('reading'); } })
+      .then(rows => { told(ports && !rows.length ? 'silent' : ''); return controller.signal.aborted || showUsbCards(rows, controller.signal); })
+      .catch(() => told(''));
   };
   // The browser asks once which USB device this site may use.
   const lookOnUsb = async () => {
@@ -80,14 +88,14 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     const result = await chooseUsbCard({ signal: controller.signal });
     if (cable.current === controller) setState(value => ({ ...value, usbBusy: false }));
     if (controller.signal.aborted) return;
-    if (result.ok) await showUsbCards([result.card], controller.signal);
-    else setUsbNote(result.message);
+    if (result.ok) { setCableState(''); await showUsbCards([result.card], controller.signal); }
+    else { setUsbNote(result.message); setCableState(result.silent ? 'silent' : ''); }
   };
   // The person now works on this card, so the search for others ends.
   const usbStarted = () => {
     run.current?.abort();
     run.current = null;
-    setState(value => ({ ...IDLE, usbBusy: value.usbBusy, ended: true }));
+    setState(value => ({ ...IDLE, usbBusy: value.usbBusy, ended: true, cut: value.busy || value.cut }));
   };
   const joinWifi = async (card, credentials, onJoined) => {
     const result = await putUsbCardOnWifi(card.usb, credentials, { onJoined });
@@ -175,7 +183,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     // The open design plays on another card than the one connected now.
     connected: Boolean(liveId),
     elsewhere: Boolean(liveId && designCardId && designCardId !== liveId),
-    usbNote, lookOnUsb, usbStarted, joinWifi,
+    usbNote, cableState: state.usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, joinWifi,
     look, stop, reset, act, clearChosen: () => setChosen(null),
   };
 }

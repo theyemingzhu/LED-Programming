@@ -194,10 +194,10 @@ test('the first card found is not the wanted one: one press lists every other ca
 
 // A card that is plugged in and not on the Wi-Fi. It answers over the cable
 // only, and takes a network name and password there.
-async function cable(page: Page, { granted = true, old = false }: { granted?: boolean; old?: boolean } = {}) {
+async function cable(page: Page, { granted = true, old = false, silent = false }: { granted?: boolean; old?: boolean; silent?: boolean } = {}) {
   const spec = { ...cardState('installed-different'), projectId: mandala.id, projectName: 'Mandala', exactWrites: true, ownerNoTouch: true } as any;
   const { card } = createPracticeCard(spec, { timing: 'real', cardId: MANDALA_CARD, overrides: { spontaneousSilence: null, unsettledAfterRestart: null } });
-  await page.addInitScript(({ spec, cardId, granted, old, project }) => {
+  await page.addInitScript(({ spec, cardId, granted, old, silent, project }) => {
     const log = (window as any).__cable = { chooser: 0, sent: [] as any[] };
     let sink: ReadableStreamDefaultController<Uint8Array>;
     let joined = false;
@@ -214,6 +214,7 @@ async function cable(page: Page, { granted = true, old = false }: { granted?: bo
           const request = JSON.parse(partial);
           partial = '';
           log.sent.push(request);
+          if (silent) return;
           const { command, id } = request;
           if (command === 'provision') { joined = true; attempt = id; (window as any).__cardJoined?.(); }
           const wifi = command === 'provision' ? { transition: 'joining', transitionPending: true, handoffGeneration: 3 } : joined ? { transition: 'station', transitionPending: false, stationIp: '192.168.18.201', handoffGeneration: 3 } : { transition: 'ap', apActive: true };
@@ -235,7 +236,7 @@ async function cable(page: Page, { granted = true, old = false }: { granted?: bo
       getPorts: async () => (granted || log.chooser ? [port] : []),
       requestPort: async () => { log.chooser += 1; return port; },
     } });
-  }, { spec, cardId: MANDALA_CARD, granted, old, project: { projectId: mandala.id, projectName: 'Mandala' } });
+  }, { spec, cardId: MANDALA_CARD, granted, old, silent, project: { projectId: mandala.id, projectName: 'Mandala' } });
   return card;
 }
 
@@ -244,7 +245,8 @@ test('with one card connected, the next one on the cable is still one press away
   await page.exposeFunction('__cardJoined', () => usb.install(page, ['192.168.18.201']));
   await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70', signedIn: true });
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
-  await expect(page.getByTestId('usb-card')).toHaveAccessibleName('Mandala is on the USB cable', { timeout: 10_000 });
+  await expect(page.getByTestId('find-card-where')).toHaveText('1 card on Wi-Fi. 1 card on a USB cable.', { timeout: 10_000 });
+  await expect(page.getByTestId('usb-card')).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 10_000 });
   await expect(page.getByTestId('found-card')).toHaveCount(0);
   await shot(page, 'usb-while-connected');
 });
@@ -255,7 +257,7 @@ test('a card on the USB cable is listed beside the one on Wi-Fi, and joins the W
   const { card } = await studio(page, baseURL!);
   await page.getByTestId('setup-connect-card').click();
   const plugged = page.getByTestId('usb-card');
-  await expect(plugged).toHaveAccessibleName('Mandala is on the USB cable', { timeout: 10_000 });
+  await expect(plugged).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 10_000 });
   await expect(plugged).toContainText('It is not on your Wi-Fi yet. Its lights and patterns stay as they are.');
   await shot(page, 'usb-card');
   await plugged.getByRole('button', { name: 'Put Mandala on the Wi-Fi' }).click();
@@ -265,6 +267,7 @@ test('a card on the USB cable is listed beside the one on Wi-Fi, and joins the W
   await plugged.getByRole('button', { name: 'Join this Wi-Fi' }).click();
   await expect(page.getByTestId('found-card').filter({ hasText: 'Found Mandala' })).toBeVisible({ timeout: 40_000 });
   await expect(plugged).toHaveCount(0);
+  await expect(page.getByTestId('found-card').filter({ hasText: 'Found Mandala' })).toContainText('On Wi-Fi');
   await shot(page, 'usb-joined');
   const sent = await page.evaluate(() => (window as any).__cable.sent);
   expect(new Set(sent.map((request: any) => request.command))).toEqual(new Set(['hello', 'scan', 'provision', 'status']));
@@ -279,6 +282,10 @@ test('a cable the browser has not been shown yet takes one press and the browser
   await studio(page, baseURL!);
   await page.getByTestId('setup-connect-card').click();
   await expect(page.getByTestId('usb-card')).toHaveCount(0);
+  // The cable was not looked at, and the screen says so.
+  await expect(page.getByTestId('find-card-where')).toHaveText('1 card on Wi-Fi. USB cable not checked yet.', { timeout: 20_000 });
+  await expect(page.getByTestId('found-card')).toContainText('On Wi-Fi');
+  await shot(page, 'usb-not-checked');
   await page.getByRole('button', { name: 'It is on a USB cable' }).click();
   const plugged = page.getByTestId('usb-card');
   await expect(plugged).toBeVisible({ timeout: 10_000 });
@@ -405,4 +412,13 @@ test('the connected card on the cable is refused before anything restarts or is 
   await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__cable)).toMatchObject({ inspections: 0, writes: [] });
   expect(changes(card)).toEqual([]);
+});
+
+test('a card on the cable that says nothing is named as such, never as no card', async ({ page, baseURL }) => {
+  await cable(page, { silent: true });
+  await studio(page, baseURL!);
+  await page.getByTestId('setup-connect-card').click();
+  await expect(page.getByTestId('find-card-where')).toContainText('The card on the USB cable did not answer.', { timeout: 20_000 });
+  await expect(page.locator('.find-card').getByTestId('set-up-new-card')).toBeVisible();
+  await shot(page, 'usb-silent');
 });
