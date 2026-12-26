@@ -11,7 +11,7 @@ import { lookChoices } from '../../lib/placeSession.js';
 import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, sharedLook, spotLabel } from '../../lib/placeSet.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
-import { PieceChooser, PlayToggle } from './WallControls.jsx';
+import { PieceChooser, PlayToggle, choosesByTile } from './WallControls.jsx';
 import WallLooks from './WallLooks.jsx';
 import { usePlaceSession } from './usePlaceSession.js';
 import { usePlaceSet } from './usePlaceSet.js';
@@ -122,14 +122,17 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   };
 
   const said = note || sentence;
+  // Two or three choices fit the bar. Tiles need room, so they head the side panel.
+  const tiles = choosesByTile(artworks.length);
+  const chooser = artworks.length >= 2 && <PieceChooser artworks={artworks} pieces={pieces} target={set.target} onChange={set.setTarget} />;
   return (
     <CloudLibraryDialogPortal dialogRef={dialogRef} initialFocusRef={closeRef} onClose={onClose}>
-      <section ref={dialogRef} className="wall-view" role="dialog" aria-modal="true" aria-labelledby="wall-view-title" data-testid="wall-view">
+      <section ref={dialogRef} className={`wall-view${tiles ? ' has-tiles' : ''}`} role="dialog" aria-modal="true" aria-labelledby="wall-view-title" data-testid="wall-view">
         <header className="wall-bar">
           <h2 id="wall-view-title">{place.name}</h2>
           <span className="wall-bar-count">{artworks.length} {artworks.length === 1 ? 'piece' : 'pieces'}</span>
           <span className="wall-bar-grow" />
-          {artworks.length >= 2 && <PieceChooser artworks={artworks} target={set.target} onChange={set.setTarget} />}
+          {!tiles && chooser}
           <span className="wall-found" role="status" data-testid="wall-found" data-all={pieces && !finding && reachable.length === artworks.length ? 'true' : undefined}>
             {finding || !pieces ? 'Looking for the pieces' : foundSentence(pieces)}
           </span>
@@ -139,6 +142,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
         </header>
 
         <aside className="wall-side" aria-label="The set">
+          {tiles && chooser}
           <h3>Pieces in this set</h3>
           <ul className="wall-cards">
             {artworks.map((artwork, index) => {

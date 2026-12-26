@@ -14,7 +14,7 @@ import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { LinkPieces } from './LinkPieces.jsx';
 import { OwnPiece } from './OwnPiece.jsx';
-import { PieceChooser, PlayToggle } from './WallControls.jsx';
+import { PieceChooser, PlayToggle, choosesByTile } from './WallControls.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
 import { usePlaceSession } from './usePlaceSession.js';
 import { usePlaceSet } from './usePlaceSet.js';
@@ -160,13 +160,13 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
               <Suspense fallback={<div className="place-wall-strip" />}>
                 <WallStrip artworks={linked} pieces={wallPieces} readProject={readProject} play={set.play} target={set.target} onChoose={set.setTarget} />
               </Suspense>
-              <PieceChooser artworks={linked} target={set.target} onChange={set.setTarget} />
+              <PieceChooser artworks={linked} pieces={wallPieces} target={set.target} onChange={set.setTarget} />
             </>
           )}
           {pieces && (heard.length > 0 || canLink) && (
             <div className="place-now">
               {heard.length > 0 ? <p className="place-panel-line place-playing" data-testid="place-playing">
-                {off ? (all ? (own.length ? 'The linked pieces are off' : 'Every piece is off') : `${forWhom} is off`) : playing ? <>Playing <strong>{playing}</strong> on {forWhom}</>
+                {off ? (all ? (own.length ? 'The linked pieces are off' : 'Every piece is off') : `${forWhom} is off`) : playing ? (choosesByTile(linked.length) ? <>Look: <strong>{playing}</strong></> : <>Playing <strong>{playing}</strong> on {forWhom}</>)
                   : all ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
               </p> : !linked.length && <p className="place-panel-line place-playing" data-testid="place-not-linked">Link pieces to play them together.</p>}
               {canLink && <button ref={linkRef} type="button" className="btn ghost-sm place-link" data-testid="place-link"

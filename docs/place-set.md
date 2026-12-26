@@ -50,8 +50,16 @@ real cards: the list to walk is `docs/place-set-rehearsal.md`.
 
 ## Who a press is for
 
-One row of buttons, All, 1, 2, 3, in All together and in the wall view. It is there
-whenever a place has two or more pieces.
+One choice, in All together and in the wall view. It is there whenever a place has two or
+more linked pieces.
+
+- **Two or three pieces**: one row of buttons, All, 1, 2, 3, with Left, Middle and Right.
+- **Four or more**: "All 6" over numbered tiles in wall order, six in a row, so twelve make two
+  rows. A line under them says who the next press is for: "Playing on all 6" or "Playing on 3 ·
+  Mandala". Under All every tile has an edge; with one piece chosen only that one stands out. A
+  piece that was not found has a dim, dashed tile, and can still be chosen. In the wall view the
+  tiles head the side panel, so the bar stays one row. A link holds at most 12 pieces.
+- The arrow keys, Home and End move the choice in both, in wall order.
 
 - **All**: one look list (the looks every found piece has), one brightness, one play
   button, the moods, and a row for each piece that says what it plays.
@@ -110,5 +118,5 @@ asked for less motion, and stops when the view closes.
   `OwnPiece.jsx`: the controls of a piece on its own.
 - `components/projects/usePlaceSession.js`: finding and sending, one copy for both screens.
 - `components/projects/WallView.jsx`, `WallBoard.jsx`, `WallStrip.jsx`, `WallLooks.jsx`,
-  `WallControls.jsx` (the row of buttons and the play button).
+  `WallControls.jsx` (`PieceChooser`, the row or the tiles, and the play button).
 - Tests: `lib/placeSet.test.js`, `tests/place-wall.spec.ts`.

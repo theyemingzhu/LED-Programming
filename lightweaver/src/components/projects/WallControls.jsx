@@ -3,11 +3,24 @@ import { useRef } from 'react';
 import { IconPause, IconPlay } from '../card/CardIcons.jsx';
 import { ALL_PIECES, pieceSpot } from '../../lib/placeSet.js';
 
-// Who the next press is for: every piece, or one of them. One choice in one row;
-// the arrow keys move it. It sends nothing by itself.
-export function PieceChooser({ artworks, target, onChange }) {
+// From this many pieces the row of words becomes numbered tiles, six in a row.
+const TILES_FROM = 4;
+export const choosesByTile = count => count >= TILES_FROM;
+
+// Who the next press is for: every piece, or one of them. One choice; the arrow
+// keys move it. It sends nothing by itself. `pieces` says which ones were found.
+export function PieceChooser({ artworks, pieces = null, target, onChange }) {
   const ref = useRef(null);
-  const options = [
+  const tiles = choosesByTile(artworks.length);
+  const all = target === ALL_PIECES;
+  const missing = artwork => Boolean(pieces) && !pieces.find(piece => piece.artworkId === artwork.id)?.reachable;
+  const options = tiles ? [
+    { id: ALL_PIECES, text: `All ${artworks.length}`, title: 'These pieces together' },
+    ...artworks.map((artwork, index) => ({
+      id: artwork.id, text: index + 1, title: artwork.name, missing: missing(artwork),
+      name: `Piece ${index + 1}, ${artwork.name}${missing(artwork) ? ', not found on this network' : ''}`,
+    })),
+  ] : [
     { id: ALL_PIECES, text: 'All', name: 'All', title: 'These pieces together' },
     ...artworks.map((artwork, index) => {
       const { number, label } = pieceSpot(index, artworks.length);
@@ -23,14 +36,19 @@ export function PieceChooser({ artworks, target, onChange }) {
     onChange(options[next].id);
     ref.current.querySelectorAll('[role="radio"]')[next].focus();
   };
+  const button = option => (
+    <button key={option.id} type="button" role="radio" aria-checked={option.id === target} aria-label={option.name} title={option.title}
+      data-found={option.missing ? 'no' : undefined} tabIndex={option.id === target ? 0 : -1} onClick={() => onChange(option.id)}>
+      <b>{option.text}</b>{option.label && <span>{option.label}</span>}
+    </button>
+  );
+  const group = { role: 'radiogroup', 'aria-label': 'Which pieces', 'data-testid': 'place-chooser', ref, onKeyDown };
+  if (!tiles) return <div className="place-chooser" {...group}>{options.map(button)}</div>;
+  const at = artworks.findIndex(artwork => artwork.id === target);
   return (
-    <div className="place-chooser" role="radiogroup" aria-label="Which pieces" data-testid="place-chooser" ref={ref} onKeyDown={onKeyDown}>
-      {options.map(option => (
-        <button key={option.id} type="button" role="radio" aria-checked={option.id === target} aria-label={option.name} title={option.title}
-          tabIndex={option.id === target ? 0 : -1} onClick={() => onChange(option.id)}>
-          <b>{option.text}</b>{option.label && <span>{option.label}</span>}
-        </button>
-      ))}
+    <div className="place-tiles">
+      <div className="place-tiles-set" data-all={all || undefined} {...group}>{options.map(button)}</div>
+      <p className="place-tiles-who" data-testid="place-who">Playing on {all ? `all ${artworks.length}` : `${at + 1} · ${artworks[at]?.name}`}</p>
     </div>
   );
 }

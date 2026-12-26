@@ -495,7 +495,7 @@
       "id": "led:part:together",
       "name": "All together",
       "kind": "feature",
-      "for": "Plays the pieces in one home from one screen. Press All for one look and one brightness on every piece, or press a number to change that piece alone. Pieces that were set up together play together from the start. Linked pieces is where you choose which ones play together and in what order they hang.",
+      "for": "Plays the pieces in one home from one screen. Press All for one look and one brightness on every piece, or press a number to change that piece alone. With four pieces or more, the numbers are tiles in the order the pieces hang. Pieces that were set up together play together from the start. Linked pieces is where you choose which ones play together and in what order they hang.",
       "people": [
         "led:person:owner"
       ],
