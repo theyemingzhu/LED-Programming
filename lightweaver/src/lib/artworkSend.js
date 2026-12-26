@@ -4,6 +4,7 @@
 // Contract: docs/remote-artworks.md, section 5.
 
 import { accountCardAddress } from './accountCardRecord.js';
+import { cleanResume } from './cardResume.js';
 import { pieceHostFields } from '../client/pieceHost.js';
 
 export const ARTWORK_READONLY_KIND = 'artwork-readonly';
@@ -101,6 +102,10 @@ export function artworkReportBody({ installedRevision, readiness, link = null } 
   if (FIRMWARE_VERSION.test(firmware)) body.firmwareVersion = firmware;
   const build = Number(readiness?.buildNumber);
   if (Number.isSafeInteger(build) && build >= 1) body.buildNumber = build;
+  // Left out when nobody has chosen anything on this card, so a new card never
+  // wipes what the website kept for the piece.
+  const resume = cleanResume(readiness?.resume);
+  if (resume) body.resume = resume;
   if (link) {
     const named = pieceHostFields(link.card?.hostname).hostname;
     if (named) body.hostname = named;

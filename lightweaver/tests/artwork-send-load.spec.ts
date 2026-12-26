@@ -130,6 +130,41 @@ test('an owner saves to the artwork card and the row reads the version that is n
   await expect(dialog.getByTestId('artwork-status').first()).toHaveText(new RegExp(`^version ${stored.publishedRevision}(,|$)`));
 });
 
+test('a new card in a piece carries on with the look and brightness the old one had', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { artwork, second } = seedLibrary(fixture, { cardId: CARD_ID });
+  // What the old card last told the website; it was off when it died.
+  Object.assign(artwork, { resume: { look: 'fire', brightness: 0.4, state: 'off' } });
+  const card = practiceCardFor(second, { resumeState: true });
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  const dialog = await openProjects(page);
+  await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await expect(dialog).toBeHidden({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+  await page.getByRole('button', { name: /Matrix piece\s*Rename/ }).click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Matrix piece, edited');
+  await page.keyboard.press('Enter');
+  const takeovers = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/control' && (r.body as any)?.resume);
+  expect(takeovers()).toEqual([]);
+
+  await page.getByRole('button', { name: 'Review before saving to card' }).click();
+  await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: 60000 });
+  await page.getByTestId('layout-send-to-card').click();
+  await confirmLightsIfAsked(page);
+
+  await expect.poll(() => takeovers().length, { timeout: 90000 }).toBe(1);
+  // Lit, because a card that was just plugged in is.
+  expect(takeovers()[0].body).toEqual({ resume: { look: 'fire', brightness: 0.4, state: 'playing' }, expectedCardId: CARD_ID });
+  await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 90000 }).not.toBeNull();
+  await expect(page.getByTestId('artwork-send-notice')).toHaveCount(0);
+  expect(takeovers()).toHaveLength(1);
+  // The new card's silence never replaced what the website kept.
+  expect(fixture.reports.every(report => report.resume !== null)).toBe(true);
+});
+
 test('a card reconnect during a slow artwork selection leaves the explicit project in control', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const { second } = seedLibrary(fixture, { cardId: CARD_ID });

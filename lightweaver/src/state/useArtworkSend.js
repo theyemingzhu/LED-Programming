@@ -8,6 +8,10 @@ import {
   planArtworkSend,
   readOnlyArtworkFrom,
 } from '../lib/artworkSend.js';
+import { postPreviewRestoreControl } from '../lib/cardLiveControl.js';
+import { readCardStatusEnvelope } from '../lib/cardPushClient.js';
+import { normalizeCardReadiness } from '../lib/cardReadiness.js';
+import { resumeTakeover } from '../lib/cardResume.js';
 import { artworkLightFrom } from '../lib/artworkLight.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { getArtworkSendNotice, setArtworkSendNotice } from '../lib/artworkSendNotice.js';
@@ -33,6 +37,23 @@ function whenCardAnswers(run) {
   const finish = () => { clearTimeout(timer); unsubscribe(); run(); };
   timer = setTimeout(finish, LINK_SETTLE_MS);
   unsubscribe = subscribeCardLink(() => { if (answered()) finish(); });
+}
+
+// A new card in this piece carries on with the look and brightness the old one
+// had (docs/resume.md). The card is read again right before, so a look chosen
+// in the meantime wins. Without an answer the project's own start look stays,
+// which is what a new card plays anyway, so a failure says nothing.
+async function carryOnWhereItWas(job) {
+  try {
+    const link = getCardLinkState();
+    const ask = readiness => resumeTakeover({ artwork: job.artwork, readiness, cardId: job.cardId });
+    if (!stillOnCard(job) || !ask(link.readiness)) return;
+    const { host } = link;
+    const transport = link.state === 'connected-bridge' ? 'bridge' : 'direct';
+    const request = ask(normalizeCardReadiness(await readCardStatusEnvelope({ host, transport })));
+    if (!request || !stillOnCard(job)) return;
+    await postPreviewRestoreControl(request, { host, expectedCardId: job.cardId });
+  } catch { /* the start look stays */ }
 }
 
 // After a card save is confirmed, record the version online. Every success path
@@ -127,7 +148,7 @@ export function useArtworkSend() {
       try { light = artworkLightFrom({ standaloneController: controller, activePatternId: activeId }) || undefined; } catch { light = undefined; }
     }
     const job = { artwork, plan, marker, cardId, light, isCurrentArtwork, session: lib.session };
-    whenCardAnswers(() => void run(job));
+    whenCardAnswers(() => { void carryOnWhereItWas(job); void run(job); });
   }, [isCurrentArtwork, run]);
 }
 
