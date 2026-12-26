@@ -2371,7 +2371,7 @@ test('removing a listed worker before code verification prevents login', async t
 async function studioRoles(t) {
   const f = await fixture(t);
   await f.migrateAndLink();
-  for (const file of ['0013_place_scenes', '0014_artwork_links', '0017_piece_checks', '0019_studio_admin', '0022_place_links']) {
+  for (const file of ['0013_place_scenes', '0014_artwork_links', '0017_piece_checks', '0019_studio_admin', '0022_place_links', '0021_owner_sets', '0023_daily_check']) {
     const sql = await readFile(new URL(`../../../migrations/${file}.sql`, import.meta.url), 'utf8');
     for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) {
       await f.db.prepare(statement).run();
