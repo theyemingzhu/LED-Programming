@@ -165,6 +165,11 @@ export class LibraryFixture {
   readonly ownerSets = new Map<string, { set: Record<string, any>; version: number; updatedAt: string | null }>();
   // Private links for the phone player: the live token of each artwork, as the library keeps it (by hash).
   links = new Map<string, { token: string; createdAt: string }>();
+  // The daily check of each artwork, as the library answers it, what a browser needs to
+  // prepare a version, and the versions it prepared (docs/card-daily-check.md).
+  dailyChecks = new Map<string, Record<string, any>>();
+  dailyEvidence = new Map<string, Record<string, any>>();
+  dailyBuilds: Array<Record<string, any>> = [];
   // Every request the player made to /api/piece, in order: `${method} ${path}`, with what it sent.
   pieceLog: Array<{ method: string; path: string; search: string; authorization: string | null; body: any }> = [];
   nextId = 1;
@@ -361,6 +366,7 @@ export class LibraryFixture {
       firmwareVersion: null,
       buildNumber: null,
       latestRevision: project?.revision ?? null,
+      dailyCheck: structuredClone(this.dailyChecks.get(artwork.id) ?? { on: false }),
     };
   }
 
@@ -1352,7 +1358,7 @@ export class LibraryFixture {
           return;
         }
         // Send, read and report: any account that may see the artwork.
-        if (segments[0] === 'artworks' && segments.length === 3) {
+        if (segments[0] === 'artworks' && (segments.length === 3 || segments[2] === 'daily-check')) {
           const target = this.artworks.get(segments[1]);
           const maker = !account || account.role === 'owner' || account.role === 'worker' || owner;
           if (!target || !this.visibleArtworks(account).includes(target)) {
@@ -1401,6 +1407,28 @@ export class LibraryFixture {
             if (method === 'POST') this.addDarkReport({ artworkId: target.id, name: target.name, placeName: this.places.get(target.placeId)?.name ?? null, replyEmail: this.email, ...request.postDataJSON() });
             if (method === 'DELETE') { for (const report of this.darkReports) if (report.artworkId === target.id) report.resolvedAt = '2026-12-22T12:00:00.000Z'; }
             await json(route, { report: open(), ...(method === 'GET' ? { hasEmail: true } : {}) }, method === 'POST' ? 201 : 200);
+            return;
+          }
+          if (segments[2] === 'daily-check') {
+            if (segments[3] === 'build') {
+              this.dailyBuilds.push(request.postDataJSON());
+              Object.assign(this.dailyChecks.get(target.id)!, { needsBuild: false, looks: 'ready', waiting: { kind: 'project', staged: false, switchAt: null, pieces: 1, revision: target.publishedRevision, ownLooks: false } });
+              await json(route, { saved: true });
+              return;
+            }
+            if (method === 'GET') { await json(route, this.dailyEvidence.get(target.id) ?? { on: false }); return; }
+            if (!maker) { await json(route, { error: { code: 'forbidden', message: 'This library operation is not allowed.' } }, 403); return; }
+            let token: string | undefined;
+            if (segments[3] === 'software') {
+              const { build } = request.postDataJSON();
+              Object.assign(this.dailyChecks.get(target.id)!, { software: build, softwareStatus: build ? 'ready' : 'none', waiting: build ? { kind: 'software', staged: false, switchAt: null, pieces: 1, build } : null });
+            }
+            else if (method === 'DELETE') this.dailyChecks.delete(target.id);
+            else {
+              token = this.nextLinkToken();
+              this.dailyChecks.set(target.id, { on: true, turnedOnAt: '2026-12-26T10:00:00.000Z', askedAt: null, nextAt: null, waiting: null, inTheWay: [], looks: target.publishedRevision ? 'unprepared' : 'none', software: null, softwareStatus: 'none', last: null, trouble: null, needsBuild: false });
+            }
+            await json(route, { artwork: this.artworkAnswer(target), ...(token ? { token } : {}) }, token ? 201 : 200);
             return;
           }
           if (segments[2] === 'link') {
