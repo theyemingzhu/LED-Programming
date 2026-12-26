@@ -233,7 +233,8 @@ export function usePointerDrag({ resolve, allows, commit, hoverKey, onHoverOpen,
       if (!current?.active || current.cancelled || !scroller) return;
       const box = scroller.getBoundingClientRect();
       if (current.x < box.left - EDGE_PX || current.x > box.right + EDGE_PX) return;
-      const top = Math.max(box.top, 0);
+      // A row that stays on top (the Whole piece row) covers the first of the list, so the edge is under it.
+      const top = Math.max(box.top, 0) + (scroller.querySelector('[data-stays-on-top]')?.offsetHeight || 0);
       const bottom = Math.min(box.bottom, window.innerHeight);
       let step = 0;
       if (current.y < top + EDGE_PX) step = -SCROLL_MAX_PX * Math.min(1, (top + EDGE_PX - current.y) / EDGE_PX);

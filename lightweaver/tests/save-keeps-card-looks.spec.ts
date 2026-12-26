@@ -7,6 +7,7 @@
 //      look): Save to card is stopped, nothing is sent, the card keeps six;
 //      "Keep the card's looks" restores them and the next save carries six.
 //   2. The owner deletes one look on purpose: six to five saves, no wall.
+import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
@@ -101,7 +102,7 @@ test('the owner deletes one look on purpose: six to five saves without a wall', 
   const { card } = sixLookCard();
   await connect(page, card);
   await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
-  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await openSavedLooks(page);
   await page.getByTestId('project-stack-card').first().getByRole('button', { name: /^Edit / }).click();
   await page.getByTestId('look-delete').click();
   const save = page.getByTestId('pattern-install-on-card');

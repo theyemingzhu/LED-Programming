@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { KEEP_QUIET_MS, KEEP_TRIES, keepIsDue, readKeepOwed, writeKeepOwed } from '../lib/keepOnPiece.js';
+import { KEEP_QUIET_MS, KEEP_TRIES, keepIsDue, readKeepOwed, setKeepOwed } from '../lib/keepOnPiece.js';
 
 const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET_MS;
 
@@ -19,8 +19,7 @@ export function useKeepOnPiece({ active = true, projectId = '', editKey, loadKey
     if (before.projectId !== projectId || before.loadKey !== loadKey) { setTries(0); return; }
     if (before.editKey === editKey || !active) return;
     setTries(0);
-    setOwed(projectId);
-    writeKeepOwed(projectId);
+    if (projectId) setOwed(setKeepOwed(projectId, true));
   }, [active, projectId, loadKey, editKey]);
   const due = active && keepIsDue({ pending, owed, projectId, held, saving, tries });
   useEffect(() => {
@@ -31,7 +30,7 @@ export function useKeepOnPiece({ active = true, projectId = '', editKey, loadKey
   // Stored: nothing is owed until the next edit.
   const wasPending = useRef(false);
   useEffect(() => {
-    if (wasPending.current && !pending && owed === projectId) { setOwed(''); setTries(0); writeKeepOwed(''); }
+    if (wasPending.current && !pending && owed.includes(projectId)) { setOwed(setKeepOwed(projectId, false)); setTries(0); }
     wasPending.current = pending;
   }, [pending, owed, projectId]);
   return { failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };

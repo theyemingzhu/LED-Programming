@@ -19,7 +19,7 @@ a name the owner gives replaces it.
 - A small arrow mark ("Update ready" on mouse-over) shows only when that card needs one. Its menu has the numbers.
 - A press on the connected card's tab opens its menu when its layout is the open one, and goes back to that layout when it is not and Studio has a copy of it.
 - The + ("Add new") offers "Connect a new card" and "New layout". Neither touches a card; a new layout stays open although a card with a piece is connected (`keepOpenProjectOnCard`).
-- "Live" is amber and shows only while the card follows the screen. The tab only
+- "Following" is amber and shows only while the card follows the screen. The tab only
   reports it; the menu has no switch for it.
 
 **One press on another tab switches to it,** like a tab in a browser. Studio

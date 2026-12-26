@@ -25,8 +25,8 @@ const ARROW = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 10L8 6
 // The card's own update, as a mark; its words are the mouse-over and the menu.
 export const UPDATE_MARK = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11.500V4.500M5 7.500l3-3 3 3"/></svg>;
 const PHONE_TAB_WIDTH = 116;
-// About what a tab takes: its words, and room for the mark, the pencil or arrow, and the gaps.
-const tabWidth = tab => 84 + Math.min(150, tab.name.length * 7) + Math.min(84, (tab.piece || '').length * 6.5) - (tab.piece ? 0 : 36);
+// About what a tab takes: its words, and room for the mark, the pencil or arrow, the gaps, and "Following".
+const tabWidth = tab => 84 + Math.min(150, tab.name.length * 7) + Math.min(84, (tab.piece || '').length * 6.5) - (tab.piece ? 0 : 36) + (tab.isLive ? 60 : 0);
 export const OPEN_CARD_MENU = 'lw-open-card-menu';
 
 /** What the connected card says in one word, and whether it asks for a press of its own. */
@@ -65,7 +65,7 @@ function CardTab({ tab, live, edited, streaming, open, badge, switches, switchin
           : <><i className="ct-dot" aria-hidden="true" /><span className="sr-only">{word}</span></>}
         <span className="ct-name">{tab.name}</span>
         {tab.piece && <span className="ct-piece">{tab.piece}</span>}
-        {streaming && <span className="ct-live">Live</span>}
+        {streaming && <span className="ct-live">Following</span>}
         {edited && PENCIL}
       </button>
       {badge}
