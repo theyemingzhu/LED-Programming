@@ -3422,6 +3422,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       project: currentProject, projectLifecycle, connected: link.state === 'connected-direct',
       readiness: link.readiness, cardId: link.card?.id,
     });
+    // The paired card, at the address it answers on when none is remembered yet.
+    const pairedAt = link => {
+      const paired = readPersistedCardIdentity();
+      return paired?.id ? { ...paired, address: paired.address || link?.host || '' } : paired;
+    };
     // Select a browse card: pattern -> preview; saved mix -> apply look.
     const selectCard = (p, { preview = true, target = selectedTarget } = {}) => {
       if (handoffInvalid) return;
@@ -3430,7 +3435,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         && active && !document.hidden && !cardBlackedOut && !comp && target?.id === ALL_SECTIONS_TARGET_ID) {
         const link = getCardLinkState();
         const live = link.readiness;
-        const paired = readPersistedCardIdentity();
+        const paired = pairedAt(link);
         if (paired?.id && openingStarter(link) && live.projectId !== projectId && live.cardId === paired.id
           && link.host === paired.address && link.validatedBootId === live.bootId) {
           invalidatePendingPreview();
@@ -3522,7 +3527,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       if (!restartPick?.pickup) return;
       const link = getCardLinkState();
       const decision = previewAfterPickup(restartPick, {
-        link, paired: readPersistedCardIdentity(), projectId, generation: projectLifecycle.generation,
+        link, paired: pairedAt(link), projectId, generation: projectLifecycle.generation,
         untouched: Boolean(openingStarter(link)), ready: currentPatternPreviewAccess() === 'ready',
         active: active && !document.hidden && !cardBlackedOut && !comp && !lightsHeld()
           && !handoffInvalid && selectedTarget?.id === restartPick.targetId
