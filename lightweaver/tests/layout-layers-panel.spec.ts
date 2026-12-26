@@ -277,7 +277,7 @@ async function arrangeFourLayers(page: any) {
 
 test.describe('a finger picks rows up by holding', () => {
   // Tall enough that the rows being dragged sit clear of the bottom edge, where a held drag scrolls the list.
-  test.use({ hasTouch: true, viewport: { width: 1280, height: 900 } });
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 1000 } });
 
   test('holding a layer row and dragging above the first reorders; a quick swipe does not', async ({ page }) => {
     const rows = await arrangeFourLayers(page);
@@ -536,14 +536,16 @@ test('Arrange shows no Live key until a card is connected', async ({ page }) => 
   await expect(page.getByTestId('arrange-live')).toHaveCount(0);
 });
 
-test('the Arrange footer is a total and four icon buttons, and Live sits in the top bar beside Save to card', async ({ page }) => {
+test('the Arrange footer is a total and six icon buttons, and Live sits in the top bar beside Save to card', async ({ page }) => {
   await arrangeFourLayers(page);
   // The Comps foot shares the class, so pick the one that holds the totals.
   const foot = page.locator('[data-testid="layers-panel"] .lyr-foot').filter({ has: page.getByTestId('layer-totals') });
   await expect(foot.getByTestId('layer-total-leds')).toHaveText(/^\d+$/);
   await expect(foot.getByTestId('layer-totals')).toContainText('LEDs');
   await expect(foot.locator('input')).toHaveCount(0);
-  await expect(foot.getByRole('button')).toHaveCount(4);
+  await expect(foot.getByRole('button')).toHaveCount(6);
+  await expect(foot.getByTestId('layer-mirror')).toBeVisible();
+  await expect(foot.getByTestId('layer-group')).toBeVisible();
   await expect(foot.getByTestId('layer-new')).toBeVisible();
   await expect(foot.getByTestId('layer-new-overlay')).toBeVisible();
   await expect(foot.getByTestId('layer-kaleidoscope')).toBeVisible();
