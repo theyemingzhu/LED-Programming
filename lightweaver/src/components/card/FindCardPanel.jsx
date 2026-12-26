@@ -4,6 +4,7 @@ import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { FoundCard } from './FoundCard.jsx';
 import { UsbCard } from './UsbCard.jsx';
 import { NewCardLink } from './NewCard.jsx';
+import { giveCardWords } from '../../lib/cardWords.js';
 import './find-card.css';
 
 /** Where Studio looked and what it met there, so neither place is left unsaid. */
@@ -22,6 +23,7 @@ function whereItLooked(find, cards, canUseUsb) {
 export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, onStop, onOptions, onOpenHere = null, canUseUsb = false, stopLabel = 'Stop and open connection options', quiet = false }) {
   const { busy, pairing, found, chosen, targetPiece } = find;
   const cards = chosen && !found.some(card => card.id === chosen.card.id) ? [chosen.card] : found;
+  giveCardWords(cards.map(card => card.id));
   const target = targetPiece?.name || '';
   const working = Boolean(chosen?.busy);
   const ended = find.ended && !busy && !working;

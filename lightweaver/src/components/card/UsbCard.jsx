@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ProjectPreview } from '../projects/ProjectPreview.jsx';
+import { cardDisplayName } from '../../lib/cardDisplayName.js';
 import { setupNetworkSsidForCardId } from '../../lib/cardIdentity.js';
 import { scanFromUsbCard } from '../../lib/usbCards.js';
 import { usbWifiInputIssue } from '../../lib/usbWifiProvisioning.js';
@@ -127,7 +128,7 @@ export function UsbCard({ card, find }) {
     <section className="found-card" data-testid="usb-card" aria-label={`${title} on the USB cable`}>
       <ProjectPreview summary={piece?.summary} />
       <div className="found-card-body">
-        <h3>{title} <span className="found-card-where">On USB cable</span></h3>
+        <h3>{title} <span className="found-card-where">{cardDisplayName(card.id, undefined, { cardName: card.cardName })} · On USB cable</span></h3>
         {problem && ['start', 'form'].includes(step) && <p className="card-connection-failure" role="alert">{problem}</p>}
         {body}
       </div>

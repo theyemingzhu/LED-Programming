@@ -63,7 +63,7 @@ on the Wi-Fi and keeps the ones already found. It connects to nothing by itself.
 ## A card on a USB cable
 
 A cable gives a card power and lets it say who it is. Studio controls a card over
-Wi-Fi. Every found card says where it was met: "On Wi-Fi" or "On USB cable". One
+Wi-Fi. Every found card says its word and where it was met: "Sky · On Wi-Fi" or "Sky · On USB cable". One
 line under the list says what was looked at, for example "1 card on Wi-Fi. USB
 cable not checked yet.", so an unchecked cable never reads as an empty one. A
 card on a cable stands in the same list,
