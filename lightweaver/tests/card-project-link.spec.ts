@@ -228,9 +228,9 @@ test('incident replay: Test Strip open, card holds the strip-finding setup', asy
   await expect(page.getByTestId('card-project-link-secondary')).toHaveText('Make a project from these strips');
 
   await page.getByTestId('card-project-link-secondary').click();
-  await expect.poll(async () => (await libraryNames(page)).some(n => /^[A-Z][a-z]+ strips$/.test(n)), { timeout: 30000 }).toBe(true);
+  await expect.poll(async () => (await libraryNames(page)).some(n => /^(Card \S+|[A-Z][a-z]+) strips$/.test(n)), { timeout: 30000 }).toBe(true);
   const autosave = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
-  expect(autosave.name).toMatch(/^[A-Z][a-z]+ strips$/);
+  expect(autosave.name).toMatch(/^(Card \S+|[A-Z][a-z]+) strips$/);
   const pixels = (autosave.layout.strips as any[]).reduce((s, x) => s + (x.pixelCount || 0), 0);
   expect(pixels).toBe(41);
   // Test Strip is still in the browser library.

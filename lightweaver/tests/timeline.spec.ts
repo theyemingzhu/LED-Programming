@@ -307,7 +307,7 @@ test('scrubbing to a time shows the same lights from wherever the playhead came'
   await page.goto('/#screen=layout&time=open', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('timeline-ruler')).toBeVisible();
-  const leds = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="strip-led-cores-"] circle')].map(dot => dot.getAttribute('fill')).join(','));
+  const leds = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="led-cores-"] circle')].map(dot => dot.getAttribute('fill')).join(','));
   const scrubTo = async (seconds: number, clock: string) => {
     const ruler = (await page.getByTestId('timeline-ruler').boundingBox())!;
     await page.mouse.click(ruler.x + ruler.width * (seconds / 30), ruler.y + ruler.height / 2);
@@ -359,7 +359,7 @@ async function openLookMoments(page: Page, blendFromOcean = false) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('timeline-ruler')).toBeVisible();
   // Red against blue, summed over the LEDs: Fire is red, Ocean is blue.
-  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="strip-led-cores-"] circle')].reduce((sum, dot) => {
+  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="led-cores-"] circle')].reduce((sum, dot) => {
     const [r, , b] = (dot.getAttribute('fill')?.match(/\d+/g) || ['0', '0', '0']).map(Number);
     return sum + r - b;
   }, 0));
@@ -458,7 +458,7 @@ test('scrubbing across saved look Moments shows each look, with no note over the
   await page.goto('/#screen=layout&time=open', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('timeline-ruler')).toBeVisible();
-  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="strip-led-cores-"] circle')].reduce((sum, dot) => {
+  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="led-cores-"] circle')].reduce((sum, dot) => {
     const [r, , b] = (dot.getAttribute('fill')?.match(/\d+/g) || ['0', '0', '0']).map(Number);
     return sum + r - b;
   }, 0));
@@ -508,7 +508,7 @@ test('a comp chip clicked by hand takes the canvas back from the Timeline', asyn
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('mode-arrange').click();
   await expect(page.getByTestId('timeline-ruler')).toBeVisible();
-  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="strip-led-cores-"] circle')].reduce((sum, dot) => {
+  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="led-cores-"] circle')].reduce((sum, dot) => {
     const [r, , b] = (dot.getAttribute('fill')?.match(/\d+/g) || ['0', '0', '0']).map(Number);
     return sum + r - b;
   }, 0));
