@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { cardState } from './harness/cardStates';
-import { bootConnected } from './harness/interruptions';
+import { bootConnected, configWrites } from './harness/interruptions';
 import { createPracticeCard } from './harness/practiceTiming';
 
 // The top bar, one row (Adrian, 2026-12-23): pages on the left, then the project;
@@ -168,4 +168,23 @@ test('on a phone, signed out, Preferences is in Home under More', async ({ page 
   await page.getByLabel('More project pages').selectOption('preferences');
   await expect(page.getByRole('heading', { name: 'Preferences', level: 1 })).toBeVisible();
   await expect(page.getByTestId('projects-panel')).toHaveCount(0);
+});
+
+test('Layout adding its first layers by itself is not an edit: nothing is stored until something is changed', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('lw_layout_owner_mode', '1');
+    (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 2000;
+  });
+  const practice = createPracticeCard({ ...cardState('playing'), ownerNoTouch: true } as any, { timing: 'fast' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const card = await bootConnected(page, practice, { hash: '#screen=layout' });
+  const stores = () => configWrites(card).length;
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.groupings?.groupings?.[0]?.layers?.length || 0)).toBeGreaterThan(0);
+  await page.waitForTimeout(6000);
+  expect(stores()).toBe(0);
+  // A real change is still stored, once.
+  await page.getByTestId('project-name-edit').click();
+  await page.getByTestId('project-name-input').fill('Changed');
+  await page.getByTestId('project-name-input').press('Enter');
+  await expect.poll(stores, { timeout: 30_000 }).toBe(1);
 });

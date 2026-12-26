@@ -24,6 +24,17 @@ export function setKeepOwed(projectId, owed, storage = globalThis.localStorage) 
   return next;
 }
 
+// Studio also changes a design by itself: the first time Layout opens one with no
+// layers it adds a layer per GPIO. That is not an edit, so it says so right
+// before it writes, and the change that follows owes the piece nothing.
+let ownChangeAt = -Infinity;
+export function markStudioChange(now = Date.now()) { ownChangeAt = now; }
+export function takeStudioChange(now = Date.now()) {
+  const own = now - ownChangeAt < 1000;
+  ownChangeAt = -Infinity;
+  return own;
+}
+
 // Whether a store may be waiting to happen. `held`: something else has the card
 // or the lights (an install, a light test, Stage), and a restart would break it.
 export function keepIsDue({ pending, owed, projectId, held, saving, tries }) {
