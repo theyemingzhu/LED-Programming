@@ -7,7 +7,7 @@
 //   moments: { momentId, groupingId, label }   (one per Moment, however many changes)
 // `options.stripNames` may map a strip id to the name to show.
 
-import { allLayers } from './groupings.js';
+import { WHOLE_PIECE, WHOLE_PIECE_NAME, allLayers } from './groupings.js';
 
 const isRecord = value => Boolean(value) && typeof value === 'object';
 
@@ -19,6 +19,9 @@ export function swatchWhere(groupings, playlist, swatchId, options = {}) {
   if (!swatchId) return { layers, strips, moments, total: 0 };
   const groups = Array.isArray(groupings?.groupings) ? groupings.groupings : [];
   for (const grouping of groups) {
+    if (grouping.whole?.look?.swatchId === swatchId) {
+      layers.push({ groupingId: grouping.id, groupingName: grouping.name || '', layerId: WHOLE_PIECE, name: WHOLE_PIECE_NAME });
+    }
     for (const layer of allLayers(grouping.layers || [])) {
       if (layer.look?.swatchId === swatchId) {
         layers.push({ groupingId: grouping.id, groupingName: grouping.name || '', layerId: layer.id, name: layer.name || layer.id });

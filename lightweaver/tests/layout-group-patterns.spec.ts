@@ -1,0 +1,149 @@
+import { test, expect } from '@playwright/test';
+
+// One pattern over a group or the whole piece, the square that hides it and brings it back,
+// Mirror, Group and Clear, in the Layers panel. The rules are unit tested in src/lib/groupCover.test.js.
+
+type Look = Record<string, string>;
+
+// A tree: GPIO 15 on the right and GPIO 18 on the left, two branches each, and a trunk.
+async function openTree(page: any, stripLooks: Look = {}) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.layout?.strips?.length === 1);
+  await page.evaluate((looks: Look) => {
+    const line = (count: number, from: number[], to: number[]) => Array.from({ length: count }, (_, i) => from.map((at, axis) => at + (to[axis] - at) * i / (count - 1)));
+    const list: [string, string, number, number[][]][] = [
+      ['r1', 'High right', 15, line(40, [430, 200], [560, 100])], ['r2', 'Low right', 15, line(26, [430, 320], [570, 280])],
+      ['l1', 'High left', 18, line(40, [370, 200], [240, 100])], ['l2', 'Low left', 18, line(26, [370, 320], [230, 280])],
+      ['t', 'Trunk', 17, line(80, [400, 40], [400, 460])],
+    ];
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3')!);
+    const template = project.layout.strips[0];
+    const outputs: any[] = [];
+    const byPin = new Map<number, any[]>();
+    const runs = list.map(([id, , pin, points]) => {
+      const run = { id: `run-${id}`, type: 'strip', verified: false, source: { stripId: id, from: 0, to: points.length - 1 }, directionPolicy: 'flexible', physicalDirection: 'source-forward', seamLed: null };
+      let output = outputs.find(item => item.pin === pin);
+      if (!output) outputs.push(output = { id: `out${pin}`, name: `Output ${pin}`, pin, runIds: [] });
+      output.runIds.push(run.id);
+      byPin.set(pin, [...(byPin.get(pin) || []), { stripId: id }]);
+      return run;
+    });
+    project.layout.strips = list.map(([id, name, , points]) => ({
+      ...template, id, name, x: 0, y: 0, pixelCount: points.length, svgLength: 300,
+      pathData: points.map(([x, y], n) => `${n ? 'L' : 'M'} ${x.toFixed(2)} ${y.toFixed(2)}`).join(' '),
+      pixels: points.map(([x, y]) => ({ x, y, index: 0 })),
+    }));
+    project.layout.wiring = { ...project.layout.wiring, runs, outputs };
+    project.layout.symmetryOfferDismissed = true;
+    project.layout.groupings = {
+      version: 3, activeId: 'g1', swatches: {},
+      groupings: [{
+        id: 'g1', name: 'Comp 1', seeded: true, stripLooks: Object.fromEntries(Object.entries(looks).map(([id, swatchId]) => [id, { swatchId }])),
+        layers: [15, 18, 17].map(pin => ({ id: `p${pin}`, name: `GPIO ${pin}`, mirrorOf: null, look: null, children: byPin.get(pin) })),
+      }],
+    };
+    const saved = JSON.stringify(project);
+    localStorage.setItem('lw_autosave_v3', saved);
+    localStorage.setItem('lw_autosave_v3_backup', saved);
+  }, stripLooks);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('layer-row-p15')).toBeVisible();
+}
+
+const square = (page: any, id: string) => page.getByTestId(`layer-effect-${id}`);
+const says = async (page: any, id: string, state: string, pattern?: string) => {
+  await expect(square(page, id)).toHaveAttribute('data-pattern-state', state);
+  if (pattern) await expect(square(page, id)).toHaveAttribute('data-pattern', pattern);
+};
+const pick = (page: any, id: string) => page.getByTestId(`layer-row-${id}`).locator('.lyr-name').click();
+const choose = (page: any, swatchId: string) => page.locator(`[data-swatch-id="${swatchId}"]`).last().click();
+
+test('a pattern on a GPIO plays on everything under it; its square hides it and brings it back', async ({ page }) => {
+  await openTree(page, { r1: 'fire' });
+  await pick(page, 'p15');
+  await choose(page, 'ocean');
+  await says(page, 'p15', 'playing', 'ocean');
+  await says(page, 'r1', 'waiting', 'fire');
+
+  await square(page, 'p15').click();
+  await says(page, 'p15', 'hidden', 'ocean');
+  await says(page, 'r1', 'playing', 'fire');
+  await square(page, 'p15').click();
+  await says(page, 'p15', 'playing', 'ocean');
+  await says(page, 'r1', 'waiting', 'fire');
+
+  // A double-click opens the swatch and leaves the pattern as it was.
+  await square(page, 'p15').dblclick();
+  await expect(page.locator('dialog, [role="dialog"], [data-testid^="swatch-options"]').first()).toBeVisible();
+  await says(page, 'p15', 'playing', 'ocean');
+  // Bringing the strip forward hides the pattern around it.
+  await page.keyboard.press('Escape');
+  await square(page, 'r1').click();
+  await says(page, 'r1', 'playing', 'fire');
+});
+
+test('one pattern on Whole piece covers everything, a GPIO chosen after it plays on top, and Clear takes all patterns off', async ({ page }) => {
+  await openTree(page, { r1: 'fire' });
+  await page.getByTestId('layer-row-whole').click();
+  await choose(page, 'ocean');
+  await says(page, 'whole', 'playing', 'ocean');
+  await says(page, 'r1', 'waiting', 'fire');
+  await expect(square(page, 't')).toHaveAttribute('data-pattern', 'ocean');
+  await expect(page.getByTestId('layers-parts')).toContainText('playing 1 of');
+
+  await pick(page, 'p17');
+  await choose(page, 'aurora');
+  await says(page, 'p17', 'playing', 'aurora');
+  await says(page, 'whole', 'playing', 'ocean');
+  await says(page, 'r1', 'waiting', 'fire');
+  await square(page, 'p17').click();
+  await says(page, 'p17', 'waiting', 'aurora');
+  await square(page, 'whole').click();
+  await says(page, 'whole', 'hidden', 'ocean');
+  await says(page, 'r1', 'playing', 'fire');
+
+  await page.getByTestId('layers-clear-patterns').click();
+  for (const id of ['whole', 'p17', 'r1']) await says(page, id, 'none');
+  await expect(page.getByTestId('layers-clear-patterns')).toBeDisabled();
+  await expect(page.getByTestId('layer-row-p15')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await says(page, 'r1', 'playing', 'fire');
+});
+
+test('Mirror finds the other side from the drawing, and a second press unlinks it', async ({ page }) => {
+  await openTree(page, { r1: 'fire' });
+  const mirror = page.getByTestId('layer-mirror');
+  await expect(mirror).toBeDisabled();
+  await pick(page, 'p17');
+  await expect(mirror).toBeDisabled();
+  await expect(mirror).toHaveAttribute('title', /no other side found/);
+  await pick(page, 'p15');
+  await expect(mirror).toHaveAttribute('title', 'Mirror: GPIO 18 plays as the reflection of GPIO 15.');
+  await mirror.click();
+  await expect(page.getByTestId('layer-mirror-mark-p18')).toContainText('GPIO 15');
+  await expect(mirror).toHaveAttribute('aria-pressed', 'true');
+  await mirror.click();
+  await expect(page.getByTestId('layer-mirror-mark-p18')).toHaveCount(0);
+});
+
+test('Group makes two GPIOs one closed row with one pattern, and Ungroup brings both back', async ({ page }) => {
+  await openTree(page, { r1: 'fire' });
+  await expect(page.getByTestId('layer-group')).toBeDisabled();
+  await pick(page, 'p15');
+  await page.getByTestId('layer-row-p18').locator('.lyr-name').click({ modifiers: ['ControlOrMeta'] });
+  await page.getByTestId('layer-group').click();
+  const group = page.locator('[data-testid^="layer-row-"]', { hasText: 'GPIO 15 + GPIO 18' });
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await expect(group.locator('.lyr-fx')).toHaveAttribute('data-pattern', 'fire');
+  await expect(page.getByTestId('layer-row-p15')).toHaveCount(0);
+  await group.locator('.lyr-name').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Ungroup/ }).click();
+  await expect(group).toHaveCount(0);
+  await expect(page.getByTestId('layer-row-p18')).toBeVisible();
+  await says(page, 'r1', 'playing', 'fire');
+});

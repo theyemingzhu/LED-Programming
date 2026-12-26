@@ -19,6 +19,7 @@ function slower(look) {
 function slowSwatches(groupings) {
   const ids = new Set(Object.keys(groupings?.swatches || {}));
   for (const grouping of groupings?.groupings || []) {
+    if (grouping.whole?.look?.swatchId) ids.add(grouping.whole.look.swatchId);
     for (const layer of allLayers(grouping.layers)) if (layer.look?.swatchId) ids.add(layer.look.swatchId);
     for (const look of Object.values(grouping.stripLooks || {})) if (look?.swatchId) ids.add(look.swatchId);
   }

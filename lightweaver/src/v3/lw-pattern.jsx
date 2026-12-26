@@ -171,16 +171,16 @@ import { groupSectionRows, sectionRegisterScale } from '../lib/sectionHierarchy.
 import { LookArtwork } from '../components/patterns/LookArtwork.jsx';
 import { useGroupings } from '../components/layout/hooks/useGroupings.js';
 import { groupingReactsToSound } from '../lib/soundSpread.js';
+import { earlierLooks, lookToComp } from '../lib/lookToComp.js';
 import { CompShelf, compPreviewSegments, openComp, playingComps } from './lw-pattern-comps.jsx';
 import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
 import { createGpioColors } from '../components/layout/shared/gpioColors.js';
-import { CompsGrid } from '../components/layout/comps/CompsGrid.jsx';
+import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.jsx';
 import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
 import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
-import { gridLayerRows, layerCell } from '../lib/compGrid.js';
+import { WHOLE_ROW, gridLayerRows, layerCell, patternRowOf } from '../lib/compGrid.js';
 import { activeGrouping, swatchOf } from '../lib/groupings.js';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
-import { swatchColours } from '../components/layout/timeline/timelineColours.js';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
 import './patterns-studio.css';
@@ -607,7 +607,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const compHoldingLights = useRef(false);
     const openColumnId = openArrangement ? activeColumnId(openArrangement) : null;
     const patternTarget = usePatternTarget();
-    const targetRow = layerRows.find(row => row.id === patternTarget?.layerId && patternTarget?.groupingId === compId) || layerRows[0] || null;
+    // A pattern goes on the whole piece unless a row of the comps sheet is chosen here.
+    const targetRow = !layerRows.length ? null
+      : layerRows.find(row => row.id === patternTarget?.layerId && patternTarget?.groupingId === compId) || WHOLE_ROW;
+    useEffect(() => { if (active && layersMode) setPatternTarget({ groupingId: compId, columnId: openColumnId, layerId: WHOLE_ROW.id }); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
       if (layersMode && targetRow && !(patternTarget?.groupingId === compId && patternTarget.layerId === targetRow.id)) {
         setPatternTarget({ groupingId: compId, columnId: openColumnId, layerId: targetRow.id });
@@ -618,11 +621,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const targetSwatchId = targetCell && (targetCell.kind === 'look' || targetCell.kind === 'off') ? targetCell.swatchId : '';
     const targetPatternId = targetSwatchId ? swatchOf(arrangements, targetSwatchId)?.patternId || '' : '';
     const compNameOpen = openArrangement ? (columnsOf(openArrangement).find(column => column.id === openColumnId)?.name || openArrangement.name) : '';
-    const compSpine = useMemo(() => (layersMode ? layerRows.map(row => {
-      const cell = layerCell(columnView(arrangements, compId, openColumnId), row);
-      const colours = cell.kind === 'look' && cell.swatchId ? swatchColours(arrangements, cell.swatchId) : [];
-      return colours.length ? colours[Math.floor(colours.length / 2)] : null;
-    }) : []), [arrangements, layersMode, layerRows, compId, openColumnId]);
+    const compSpine = useMemo(() => (layersMode ? spineColours(arrangements, columnView(arrangements, compId, openColumnId), layerRows) : []),
+      [arrangements, layersMode, layerRows, compId, openColumnId]);
     const targetLayerColour = useMemo(() => (targetRow ? layerChips(openArrangement, strips, null).get(targetRow.id)?.colour : null), [openArrangement, targetRow, strips]);
     const [starOnly, setStarOnly] = useState(false);
     const compStripName = id => strips.find(strip => strip.id === id)?.name || id;
@@ -2547,7 +2547,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setExpandedStackId('');
       setLibraryTab('stacks');
     };
+    // Where the piece has comps, an earlier saved look plays as one: it is opened as a locked comp, once.
+    const shelfLooks = layersMode ? earlierLooks(arrangements, savedLooks) : savedLooks;
+    const openLookAsComp = saved => {
+      const context = { stripIds: strips.map(strip => strip.id), patchBoard, symmetry: layoutSymmetry };
+      if (!layersMode || !lookToComp(arrangements, compId, saved, context)) return false;
+      updateArrangements(current => lookToComp(current, compId, saved, context)?.state || current);
+      return true;
+    };
     const selectSavedStack = (saved, needsReview, action = 'select') => {
+      if (action !== 'edit' && openLookAsComp(saved)) return;
       if (action === 'edit' && expandedStackId === saved.id) return;
       if (action === 'preview' && activeLookId === saved.id) {
         setPreviewUiState(previous => ({ ...previous, projectId, mode: 'piece' }));
@@ -3530,7 +3539,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
     const pickTile = p => {
       if (layersMode && targetRow && tileFitsCell(p)) {
-        updateArrangements(current => setCellLook(current, compId, openColumnId, targetRow.id, { swatchId: p.id }));
+        updateArrangements(current => setCellLook(current, compId, openColumnId, patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true }));
         return;
       }
       selectCard(p);
@@ -4571,7 +4580,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
                 </div>
 
                 <div className="pm-library-col">
@@ -4585,19 +4594,20 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                  <div className={`pm-browse ${libraryTab === 'patterns' ? 'is-pattern-library' : 'is-stack-library'}`} data-testid="pattern-library" ref={bankRef} tabIndex={-1} inert={handoffInvalid ? '' : undefined} onKeyDown={event => { if (event.key === 'Escape' && bankOriginRef.current) { sectionRowRefs.current.get(bankOriginRef.current)?.focus(); bankOriginRef.current = null; } }}>
                   {/* Saved looks sit beside Patterns as one compact pair of chips; both stay reachable. */}
                   <div className="project-stack-library-head">
-                    <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingComps(arrangements).length} patternsLabel="Patterns" />
-                    {libraryTab === 'stacks' && newLookButton()}
+                    {layersMode ? <strong className="pl-library-name">{libraryTab === 'stacks' ? 'All comps' : 'Patterns'}</strong> : <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingComps(arrangements).length} patternsLabel="Patterns" />}
+                    {libraryTab === 'stacks' && !layersMode && newLookButton()}
                   </div>
                   {expandedStackId === null && (scratchError || /could not|wait for|error/i.test(lookSaveState)) && <p className="project-stack-launch-error" role="alert">{scratchError || lookSaveState}</p>}
                   {libraryTab === 'patterns' && expandedStackId !== null && <div className="project-stack-howto"><button type="button" className="wordlink" data-testid="stack-return-save" onClick={() => setLibraryTab('stacks')}>Back to look</button></div>}
                   {libraryTab === 'stacks' ? <div className="project-stack-library" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'stacks')} aria-label="Saved looks">
-                    <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>
+                    {!layersMode && <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>}
                     <CompShelf groupings={arrangements} update={updateArrangements}
                                standaloneController={standaloneController} setStandaloneController={setStandaloneController}
                                selectedId={compId} onSelect={(id, columnId) => { if (id) updateArrangements(current => openComp(current, id, columnId)); }} segments={patternPreviewSegments} twins={twins} viewBox={viewBox}
                                previewOptions={compPreviewOptions} stripName={id => strips.find(strip => strip.id === id)?.name || id}/>
+                    {layersMode && shelfLooks.length > 0 && <h3 className="pm-cards-group" data-testid="earlier-looks">Earlier looks</h3>}
                     <div className="project-stack-shelf">
-                      {savedLooks.filter(saved => saved.label.toLowerCase().includes(stackSearch.toLowerCase())).map(saved => {
+                      {shelfLooks.filter(saved => saved.label.toLowerCase().includes(stackSearch.toLowerCase())).map(saved => {
                         const summary = summarizeProjectStack(saved, targetsForSavedLook(saved));
                         const compatibility = getProjectStackCompatibility(saved);
                         const useCount = playlist.filter(item => item.lookId === saved.id).length;
@@ -4636,7 +4646,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           {sectionFixResult('library', saved.id)}
                         </article>;
                       })}
-                      {!savedLooks.length && <p className="project-stack-empty">No saved looks yet. Choose a pattern for each section, then save a complete look.</p>}
+                      {!savedLooks.length && !layersMode && <p className="project-stack-empty">No saved looks yet. Choose a pattern for each section, then save a complete look.</p>}
                     </div>
                   </div> : <div className="pm-pattern-bank" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'patterns')} aria-labelledby={stackLibraryTabId('lighting-library', 'patterns')}>
                   <div className="pm-bank-bar">
@@ -4678,7 +4688,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patterns" aria-label="Search patterns" /></div>
                   <button type="button" className={`pl-icon-btn${starOnly ? ' on' : ''}`} aria-pressed={starOnly} data-testid="patterns-star-filter" title="Only patterns in the Timeline" aria-label="Only patterns in the Timeline" onClick={() => setStarOnly(on => !on)}>{STAR_ICON}</button>
                   <SwatchFilter className="pl-icon-btn" testId="patterns-feel-filter" selected={feelFilters} onChange={setFeelFilters} facetsList={() => ALL.map(tileFacets)} />
-                  {newLookButton()}
+                  {!layersMode && newLookButton()}
                   </div>
                   <div className="pt-tools">
                     <div className="chips">

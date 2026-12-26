@@ -1,6 +1,6 @@
 import '../paint-live.css';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { addBuiltSwatch, customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
+import { addBuiltSwatch, customSwatches, playLayerLook, playStripLook, swatchOf } from '../../../lib/groupings.js';
 import { starterRecipe } from '../../../lib/patternBuilder.js';
 import { photoRecipe } from '../../../lib/photoPalette.js';
 import { PhotoPalette } from './PhotoPalette.jsx';
@@ -330,8 +330,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
       if (target.kind === 'none') setFocusId(current => (current === swatchId ? null : swatchId));
       return;
     }
-    if (layer) update(current => setLayerLook(current, groupingId, layer.id, swatchId));
-    else if (stripId) update(current => setStripLook(current, groupingId, stripId, swatchId));
+    if (layer) update(current => playLayerLook(current, groupingId, layer.id, swatchId));
+    else if (stripId) update(current => playStripLook(current, groupingId, stripId, swatchId));
     onPicked?.(swatchId);
   };
 
@@ -358,8 +358,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     update(current => {
       const kept = keepSwatchId(addBuiltSwatch(current, recipe, 'My pattern'), made.swatchId);
       if (!canPick) return kept.state;
-      if (layer) return setLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
-      if (stripId) return setStripLook(kept.state, groupingId, stripId, kept.swatchId);
+      if (layer) return playLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
+      if (stripId) return playStripLook(kept.state, groupingId, stripId, kept.swatchId);
       return kept.state;
     });
     if (canPick) onPicked?.(made.swatchId);
@@ -382,8 +382,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     if (!made) return;
     update(current => {
       const kept = keepSwatchId(addBuiltSwatch(current, photoRecipe(colours), 'From a photo'), made.swatchId);
-      if (layer) return setLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
-      if (stripId) return setStripLook(kept.state, groupingId, stripId, kept.swatchId);
+      if (layer) return playLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
+      if (stripId) return playStripLook(kept.state, groupingId, stripId, kept.swatchId);
       return kept.state;
     });
     onPicked?.(made.swatchId);
@@ -429,8 +429,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   }, []);
   const clearOwn = () => {
     if (!canPick) return;
-    if (layer) update(current => setLayerLook(current, groupingId, layer.id, null));
-    else if (stripId) update(current => setStripLook(current, groupingId, stripId, null));
+    if (layer) update(current => playLayerLook(current, groupingId, layer.id, null));
+    else if (stripId) update(current => playStripLook(current, groupingId, stripId, null));
   };
   const targetName = target.kind === 'layer' ? target.path : isStrip ? target.stripName : '';
 

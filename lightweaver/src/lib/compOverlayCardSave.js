@@ -125,7 +125,7 @@ export function liveArrangementSentences({ controller = {}, groupings = null, st
   const recorded = compsNeedingRecording(controller, groupings, strips, { capabilities, compiledWiring });
   if (recorded.some(item => compRecordingKey(item.grouping) === compRecordingKey(live))) return [];
   const native = cardNativeContext({ capabilities, strips, built: state.built, compiled: compiledWiring });
-  const { players, strips: ownStrips, kaleidoscopes } = groupingLines(live);
+  const { players, strips: ownStrips, kaleidoscopes } = groupingLines(live, strips.map(strip => strip.id));
   const builtNames = [];
   const note = (look, fallback) => {
     if (!look || !isBuiltPatternId(look.patternId)) return;

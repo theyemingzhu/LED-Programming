@@ -5,7 +5,7 @@
 //
 //   { groupingId, kind: 'layer' | 'strip', targetId, swatchId }  or  null
 
-import { setLayerLook, setStripLook } from './groupings.js';
+import { playLayerLook, playStripLook } from './groupings.js';
 
 let trial = null;
 const listeners = new Set();
@@ -29,6 +29,6 @@ export const clearSwatchTrial = () => setSwatchTrial(null);
 export function withSwatchTrial(state, tried) {
   if (!tried || !state) return state;
   return tried.kind === 'layer'
-    ? setLayerLook(state, tried.groupingId, tried.targetId, tried.swatchId)
-    : setStripLook(state, tried.groupingId, tried.targetId, tried.swatchId);
+    ? playLayerLook(state, tried.groupingId, tried.targetId, tried.swatchId)
+    : playStripLook(state, tried.groupingId, tried.targetId, tried.swatchId);
 }

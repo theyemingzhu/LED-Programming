@@ -8,7 +8,9 @@ import {
   activeGrouping, addBlankGrouping, addBuiltSwatch, addEmptyGrouping, addGrouping, addKaleidoscope, allLayers, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
   kaleidoscopeReflects, kaleidoscopeSidesOf, layerCanFlow, layerRef, removeKaleidoscope, setKaleidoscope,
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
-  resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, swatchUsage, unsortedStripIds,
+  resolveGrouping, selectGrouping, stripIdsIn,
+  WHOLE_PIECE, WHOLE_PIECE_NAME, canMirror, clearPatterns, groupRows, patternClickOf, patternStateOf, playLayerLook, playStripLook, playedGrouping, setLayerMirror, setPatternShown, ungroupLayer,
+  stripLookOf, stripRef, swatchOf, swatchUsage, unsortedStripIds,
 } from '../../../lib/groupings.js';
 import { galleryPaceAll, galleryPaceSentence } from '../../../lib/galleryPaceAll.js';
 import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
@@ -18,6 +20,7 @@ import { arrangementCardFit } from '../../../lib/cardArrangement.js';
 import { cardRoomNotice, cardWiringCapabilities } from '../../../lib/cardCapabilityEvidence.js';
 import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
 import { mirrorNeedsFlip } from '../../../lib/mirrorDirection.js';
+import { findMirrorPartner, mirrorFit } from '../../../lib/mirrorPartner.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
@@ -33,7 +36,8 @@ import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayP
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { overlayTargetChoices, overlayTargetSummary } from './OverlaySettings.jsx';
-import { activeColumnId, addColumn, hasColumns } from '../../../lib/compColumns.js';
+import { activeColumnId, hasColumns } from '../../../lib/compColumns.js';
+import { keepComp } from '../../../lib/compLock.js';
 import { OVERLAY_OPTIONS_EVENT, selectOverlay, selectedOverlayIn, setOverlayDrawer, setOverlayTrial, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
@@ -74,9 +78,13 @@ import { CardWiringDiffersLine } from './CardWiringGuard.jsx';
 //   with its arrow, hides with its eye, renames in place, and drags anywhere.
 // - The order listed is the order it plays: a layer plays as one line through
 //   everything inside it, top to bottom.
-// - Kaleidoscope: a layer that cuts each group inside it into equal parts, the others reflecting the first. (Older mirror links still show and can be removed, but no new ones are made.)
-// - Mirror is a link: a layer can show what another layer shows. Choose the
-//   source in the options dialog.
+// - A pattern on a layer, or on the Whole piece row at the top, plays on everything under it. The square
+//   at the end of a row says what its pattern does (plays, waits under a pattern over it, or is hidden),
+//   and one click on it hides the pattern or brings it back. Nothing is erased. The rule is in lib/groupings.js.
+// - Kaleidoscope: a layer that cuts each group inside it into equal parts, the others reflecting the first.
+// - Mirror is a link: a layer shows what another layer shows. The Mirror button finds the
+//   other side of the selected layer from the drawing (lib/mirrorPartner.js).
+// - Group puts rows together as one closed row with one pattern. Ungroup brings the rows back.
 // - Strips are the physical truth (pin colour, pixel count, flip, split). Those
 //   are the same in every grouping. Rows show only the pin tab, the name and the
 //   pixel count; every other action lives in the options dialog (double-click).
@@ -86,6 +94,8 @@ const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
   flip: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h10m-2.5-2.5 2.5 2.5-2.5 2.5M13.5 10.5h-10m2.5-2.5-2.5 2.5 2.5 2.5"/></svg>,
   mirror: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M5.500 5 2.500 8l3 3zM10.500 5l3 3-3 3z"/></svg>,
+  clear: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.500 2.500 13.500 6.500 7 13H4.500L2.500 11zM5.750 6.250l4 4M7 13h6.500"/></svg>,
+  group: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.500 5V2.500H5M11 2.500h2.500V5M13.500 11v2.500H11M5 13.500H2.500V11M5 5h4v4H5zM11 7v4H7"/></svg>,
   kaleidoscope: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.500 13.500 4.750v6.500L8 14.500 2.500 11.250v-6.500zM8 1.500v13M2.500 4.750l11 6.500M13.500 4.750l-11 6.500"/></svg>,
   flow: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="1.200"/><circle cx="8" cy="8" r="3.600"/><circle cx="8" cy="8" r="6.200"/></svg>,
   symmetry: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.500"/><path d="M8 2.500v11M2.500 8h11M4.100 4.100l7.800 7.800M11.900 4.100l-7.800 7.800"/></svg>,
@@ -146,7 +156,7 @@ export function nextCompNumber(groupings) {
 }
 
 export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, drawerSlot = null, build = null }) {
-  const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry, patchBoard, setPatchBoard, pushLayoutHistory } = useProject();
+  const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry, patchBoard, setPatchBoard, pushLayoutHistory, undoLayout } = useProject();
   const {
     strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
     previewPlaying, togglePreviewPlaying, enableLightPreview,
@@ -178,6 +188,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
 
   const advancedStrip = selectedIds.size === 1 ? (stripById.get([...selectedIds][0]) || (allStrips || []).find(strip => strip.id === [...selectedIds][0]) || null) : null;
   const [layerSel, setLayerSel] = useState(() => new Set());
+  const toggledRef = useRef(null); // the row whose pattern square was pressed last, for a double-click
   const [renaming, setRenaming] = useState(null); // { kind: 'strip' | 'layer' | 'grouping', id }
   const [optionsTarget, setOptionsTarget] = useState(null); // { kind: 'layer', id }: Layer options is open
   // A strip's settings live in the Advanced fold, not a dialog. Bumping this opens the fold and scrolls it in.
@@ -480,6 +491,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
 
   const liveLayerSel = useMemo(() => [...layerSel].filter(id => findLayer(grouping, id)), [layerSel, grouping]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Whole piece row is picked: it stands for everything, so no layer or strip is picked with it.
+  const wholeSelected = layerSel.has(WHOLE_PIECE) && !liveLayerSel.length && !selectedIds.size;
   const stripIsSelected = id => selectedIds.has(id) && !ancestorLayerIds(stripRef(id)).some(ancestor => layerSel.has(ancestor));
   // Everything selected, without a strip that is already inside a selected layer.
   const selectionRefs = () => orderedRefs.filter(ref => (isLayerRef(ref) ? liveLayerSel.includes(idOfRef(ref)) : stripIsSelected(idOfRef(ref))));
@@ -710,7 +723,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     anchorRef.current = ref;
   };
   const clearSelection = () => {
-    if (!liveLayerSel.length && !selectedIds.size) return;
+    if (!layerSel.size && !selectedIds.size) return;
     applySelection([]);
     anchorRef.current = null;
   };
@@ -741,6 +754,21 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       return made.state;
     });
     if (parentId) openLayer(parentId);
+  };
+  // Puts the rows together as one closed row with one pattern. Its name comes from what is in it.
+  const groupSelected = override => {
+    const picked = topRefs(override || selectionRefs()).filter(ref => !isLocked(ref));
+    if (!picked.length) return;
+    update(current => {
+      const made = groupRows(current, grouping.id, { refs: picked, stripName: id => stripById.get(id)?.name });
+      if (made.layerId) {
+        setClosedIds(closedNow => new Set([...closedNow, made.layerId]));
+        setLayerSel(new Set([made.layerId]));
+        const ids = stripIdsIn(findLayer(made.state.groupings.find(item => item.id === grouping.id), made.layerId));
+        selectStrips?.(ids);
+      }
+      return made.state;
+    });
   };
   const newSublayer = () => {
     if (liveLayerSel.length !== 1) return;
@@ -918,10 +946,20 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (!last) window.dispatchEvent(new CustomEvent('lw:duplicate-strips', { detail: { ids } }));
   };
   const showEverything = () => setHidden(() => Object.fromEntries(strips.map(strip => [strip.id, false])));
-  // Out of the layer they are in, one level up, right after it.
+  // Ungroup takes a group apart in its place. Any other row goes out of the layer it is in, one level up, right after it.
+  const isGroupRow = ref => isLayerRef(ref) && findLayer(grouping, idOfRef(ref))?.group === true;
+  const canUngroup = ref => !isLocked(ref) && (isGroupRow(ref) || Boolean(info.get(ref)?.parentId));
   const releaseRows = refs => {
-    const rows = topRefs(refs).filter(ref => !isLocked(ref) && info.get(ref)?.parentId);
-    if (rows.length) update(current => releaseNodes(current, grouping.id, rows));
+    const rows = topRefs(refs).filter(canUngroup);
+    const apart = rows.filter(isGroupRow);
+    const out = rows.filter(ref => !isGroupRow(ref));
+    if (!rows.length) return;
+    const inside = apart.flatMap(ref => childRefs(idOfRef(ref)));
+    update(current => {
+      const freed = out.length ? releaseNodes(current, grouping.id, out) : current;
+      return apart.reduce((next, ref) => ungroupLayer(next, grouping.id, idOfRef(ref)), freed);
+    });
+    if (inside.length) applySelection(inside);
   };
   const deleteRows = refs => deleteLayers(refs.filter(isLayerRef).map(idOfRef));
   // Rows dropped on the bin: layers are deleted, strips leave their layer. One Undo step.
@@ -950,6 +988,53 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       if (layer) return { kind: 'make', layer };
     }
     return free.length ? { kind: 'wrap', refs: free } : { kind: 'empty' };
+  };
+  // ---- Mirror: one footer button and one menu item. A linked layer is unlinked; two layers are linked,
+  // the first one being the source; one layer is linked with its other side, found from the drawing.
+  const mirrorActionFor = refs => {
+    const picked = topRefs(refs);
+    if (!picked.length || picked.some(ref => !isLayerRef(ref))) return { kind: 'none', why: 'Mirror: select a layer first. Studio finds its other side.' };
+    if (picked.some(isLocked)) return { kind: 'none', why: 'Mirror: this layer is locked.' };
+    const layers = picked.map(ref => findLayer(grouping, idOfRef(ref)));
+    const linked = layers.length === 1
+      ? (layers[0].mirrorOf ? layers : mirroredBy.get(layers[0].id) || [])
+      : layers.filter(layer => layers.some(other => other.id === layer.mirrorOf));
+    if (linked.length) return { kind: 'unlink', copies: linked, why: `Unlink the mirror: ${linked.map(layer => layer.name).join(', ')} plays its own pattern again.` };
+    let source = layers[0];
+    let copy = layers[1];
+    if (layers.length > 2) return { kind: 'none', why: 'Mirror: select one layer, or two to link.' };
+    if (!copy) {
+      const found = findMirrorPartner(grouping, source.id, stripById);
+      copy = found && findLayer(grouping, found.layerId);
+      if (!copy) return { kind: 'none', why: `Mirror: no other side found for ${source.name}. Select both layers, then press Mirror.` };
+    } else if (!canMirror(grouping, copy.id, source.id)) [source, copy] = [copy, source];
+    if (!canMirror(grouping, copy.id, source.id)) return { kind: 'none', why: `Mirror: ${source.name} and ${copy.name} cannot mirror each other.` };
+    if (isLocked(layerRef(copy.id))) return { kind: 'none', why: `Mirror: ${copy.name} is locked.` };
+    return { kind: 'link', source, copy, why: `Mirror: ${copy.name} plays as the reflection of ${source.name}.` };
+  };
+  const runMirror = action => {
+    if (action.kind === 'unlink') update(current => action.copies.reduce((next, copy) => setLayerMirror(next, grouping.id, copy.id, null), current));
+    else if (action.kind === 'link') {
+      update(current => setLayerMirror(current, grouping.id, action.copy.id, action.source.id, mirrorFit(action.source, action.copy, stripById)));
+      selectLayer(action.source.id, false);
+    }
+  };
+  // ---- the pattern square: one click hides a row's pattern or brings it back
+  const togglePattern = ref => {
+    const click = isLocked(ref) ? null : patternClickOf(grouping, ref);
+    if (!click) return false;
+    update(current => setPatternShown(current, grouping.id, ref, click === 'show'));
+    if (click === 'show') { const look = ownLookOf(ref); if (look) land([ref], look.swatchId); }
+    return true;
+  };
+  // Clear: the patterns of these rows, or of everything, are taken off. Strips, layers and overlays stay.
+  const hasPattern = refs => patternRefsIn(refs).some(ref => patternStateOf(grouping, ref) !== 'none');
+  const patternRefsIn = refs => refs.flatMap(ref => (isLayerRef(ref) ? [ref, ...childRefs(idOfRef(ref)).flatMap(child => patternRefsIn([child]))] : [ref]));
+  const anyPattern = Boolean(grouping.whole) || Object.keys(grouping.stripLooks || {}).length > 0 || allLayers(grouping.layers).some(layer => layer.look);
+  const clearRows = refs => update(current => clearPatterns(current, grouping.id, refs));
+  const ownLookOf = ref => {
+    if (ref === layerRef(WHOLE_PIECE)) return resolved.whole?.look || null;
+    return (isLayerRef(ref) ? findLayer(resolved, idOfRef(ref))?.look : stripLookOf(resolved, idOfRef(ref))) || null;
   };
   const runKaleidoscope = action => {
     if (!action) return;
@@ -1040,8 +1125,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const lockedRow = isLocked(ctx.ref);
     const lockable = refs.filter(ref => !lockedAround(ref));
     const allLocked = lockable.length > 0 && lockable.every(ref => locks.has(ref));
-    const releasable = unlocked.filter(ref => info.get(ref)?.parentId);
+    const releasable = refs.filter(canUngroup);
     const kalAction = kaleidoscopeActionFor(refs);
+    const mirror = mirrorActionFor(refs);
+    const patternClick = lockedRow ? null : patternClickOf(grouping, ctx.ref);
     // A shortcut is written in the menu only when the register has one for it.
     const key = id => { const combo = shortcutFor(id)?.combos?.[0]; return combo ? formatCombo(combo) : null; };
     const allHidden = refs.length > 0 && refs.every(rowHidden);
@@ -1055,8 +1142,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       { id: 'hide', label: allHidden ? 'Show' : 'Hide', run: () => refs.forEach(ref => setRowHidden(ref, !allHidden)) },
       { id: 'show-only', label: 'Show only this', run: () => soloRows(refs) },
       { id: 'show-all', label: 'Show everything', disabled: !anyHidden, run: showEverything },
+      ...(patternClick ? [{ id: 'pattern-shown', label: patternClick === 'show' ? 'Show its pattern' : 'Hide its pattern', run: () => togglePattern(ctx.ref) }] : []),
+      { id: 'clear-patterns', label: 'Clear patterns', disabled: !hasPattern(unlocked), run: () => clearRows(unlocked) },
+      { id: 'mirror', label: mirror.kind === 'unlink' ? 'Unlink mirror' : mirror.kind === 'link' ? `Mirror with ${mirror.copy.name}` : 'Mirror', disabled: mirror.kind === 'none', run: () => runMirror(mirror) },
       { id: 'kaleidoscope', label: kalAction?.kind === 'remove' ? 'Remove Kaleidoscope' : 'Make Kaleidoscope', disabled: !kalAction, run: () => runKaleidoscope(kalAction) },
-      { id: 'new-layer', label: 'Group', keys: key('group'), disabled: !unlocked.length, run: () => newLayer(unlocked) },
+      { id: 'new-layer', label: 'Group', keys: key('group'), disabled: !unlocked.length, run: () => groupSelected(unlocked) },
       { id: 'new-sublayer', label: 'New sublayer', disabled: !onlyOneLayer, run: () => newSublayer() },
       { id: 'release', label: 'Ungroup', keys: key('ungroup'), disabled: !releasable.length, run: () => releaseRows(releasable) },
       { id: 'rotate-right', label: 'Rotate 90° right', disabled: !turnable.length, run: () => state.transformSelection?.(turnable, 'rotate-right') },
@@ -1084,7 +1174,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (key === 'F2') { handled(); startRename(ref); }
     else if (mod && key.toLowerCase() === 'g') {
       handled();
-      if (event.shiftKey) releaseRows(actRefs(ref)); else newLayer(actRefs(ref));
+      if (event.shiftKey) releaseRows(actRefs(ref)); else groupSelected(actRefs(ref));
     } else if (mod && key.toLowerCase() === 'a') {
       handled();
       applySelection(visibleRefs);
@@ -1189,6 +1279,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
   // Where a pattern dropped on this row really goes: a layer or a strip.
   const effectiveTargetOf = ref => {
+    if (ref === layerRef(WHOLE_PIECE)) return { kind: 'layer', id: WHOLE_PIECE };
     if (!info.get(ref)) return null;
     const source = mirrorSourceOfRef(ref);
     if (source) return { kind: 'layer', id: source.id };
@@ -1199,11 +1290,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     ? [layerRef(effective.id), ...(mirroredBy.get(effective.id) || []).map(copy => layerRef(copy.id))]
     : [stripRef(effective.id)]);
   const patternNowOn = effective => {
-    if (effective.kind === 'layer') {
-      const layer = findLayer(grouping, effective.id);
-      return layer && playsOwnLook(layer) ? layer.look.swatchId : null;
-    }
-    return stripLookOf(grouping, effective.id)?.swatchId ?? null;
+    const ref = effective.kind === 'layer' ? layerRef(effective.id) : stripRef(effective.id);
+    return patternStateOf(grouping, ref) === 'playing' ? ownLookOf(ref)?.swatchId ?? null : null;
   };
 
   // A swatch is drawn with its base pattern's gradient.
@@ -1236,6 +1324,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // layer's strips and those of every layer mirroring it.
   const stripIdsOfEffective = effective => {
     if (effective.kind !== 'layer') return [effective.id];
+    if (effective.id === WHOLE_PIECE) return strips.map(strip => strip.id);
     const ids = new Set();
     for (const layerId of [effective.id, ...(mirroredBy.get(effective.id) || []).map(copy => copy.id)]) {
       const layer = findLayer(grouping, layerId);
@@ -1267,7 +1356,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
 
   // A swatch dropped on a row: its id goes to the effective target as the look (a
-  // custom swatch plays its variant), and the effect is switched on.
+  // custom swatch plays its variant), and it plays there over what was playing.
   // `prepare` (an Explore tile) makes the swatch in the same step, so one undo takes both back.
   const dropPattern = (effective, swatchId, prepare = null) => {
     if (isLocked(effective.kind === 'layer' ? layerRef(effective.id) : stripRef(effective.id))) return;
@@ -1276,12 +1365,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       const current = prepare ? prepare(start) : start;
       const group = current.groupings.find(item => item.id === grouping.id);
       if (!group) return current;
-      if (effective.kind === 'layer') {
-        const layer = findLayer(group, effective.id);
-        if (!layer) return current;
-        return setLayerLookOn(setLayerLook(current, group.id, layer.id, swatchId), group.id, layer.id, true);
-      }
-      return setStripLook(current, group.id, effective.id, swatchId);
+      return effective.kind === 'layer'
+        ? playLayerLook(current, group.id, effective.id, swatchId) : playStripLook(current, group.id, effective.id, swatchId);
     });
     pushRecent(swatchId);
     if (was !== swatchId) land(landingRefsOf(effective), swatchId);
@@ -1421,6 +1506,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     openSymmetryOptions();
   }); // eslint-disable-line react-hooks/exhaustive-deps
   const dropPlaced = (hit, swatch) => {
+    if (hit.rowRef === layerRef(WHOLE_PIECE)) { placePlaced(swatch, { ids: [], targets: [] }); land([hit.rowRef], null, swatch.gradient); return; }
     placePlaced(swatch, { ids: stripIdsOfRef(hit.rowRef), targets: [hit.rowRef] });
     land(landingRefsOf(hit.effective), null, swatch.gradient);
     if (hit.effective.kind === 'layer') selectLayer(hit.effective.id, false); else selectStripRow(hit.effective.id, false);
@@ -1548,7 +1634,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const hit = resolveSwatchRow(event.clientX, event.clientY);
     // An overlay row dropped on a row plays there (Alt or Option adds it); on the pinned group, everywhere.
     if (current.overlayId) {
-      const change = overlayDropChange({ groupingId: grouping.id, overlayId: current.overlayId, rowRef: hit?.rowRef, element: document.elementFromPoint(event.clientX, event.clientY), add: event.altKey });
+      const change = overlayDropChange({ groupingId: grouping.id, overlayId: current.overlayId, rowRef: hit?.rowRef === layerRef(WHOLE_PIECE) ? null : hit?.rowRef, element: document.elementFromPoint(event.clientX, event.clientY), add: event.altKey });
       if (change) update(change);
       return;
     }
@@ -1583,7 +1669,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       else if (onOverlay) target = `${overlaysOf(grouping).find(overlay => overlay.id === onOverlay)?.name || 'it'}, in its place`;
       else if (gridCell) target = gridCell.dataset.cellLabel || '';
       else if (compTab) target = arrangements.find(entry => entry.id === compTab)?.name || '';
-      else if (hit?.effective) target = (hit.effective.kind === 'layer' ? findLayer(grouping, hit.effective.id)?.name : stripById.get(hit.effective.id)?.name) || '';
+      else if (hit?.effective) target = (hit.effective.id === WHOLE_PIECE ? WHOLE_PIECE_NAME : hit.effective.kind === 'layer' ? findLayer(grouping, hit.effective.id)?.name : stripById.get(hit.effective.id)?.name) || '';
       return {
         swatchId: item.swatchId, label: item.label, gradient: gradientOf(), placed: item.placed, kind, target, blocked, hoverComp: compTab,
         x, y, rowRef: hit?.rowRef ?? null, effective: hit?.effective ?? null, also: hit?.also ?? [], stripIds: hit?.stripIds ?? [],
@@ -1645,6 +1731,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // pattern, the layer above that plays it, or the layer it mirrors.
   const effects = useMemo(() => {
     const map = new Map();
+    // What plays: a pattern over a group or over the whole piece is already poured into the rows under it.
+    const played = playedGrouping(resolved, strips.map(strip => strip.id));
     const sectionPattern = stripId => (sectionTargets || []).find(item => item.kind === 'section' && item.stripId === stripId)?.look?.patternId || '';
     const mirrors = [];
     // A Kaleidoscope's groups play as it says: the group's pattern, else the
@@ -1685,14 +1773,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       for (const node of layer.children) {
         if (node.stripId) {
           // A strip with a pattern of its own plays it itself, whatever its layer plays.
-          const strip = stripLookOf(resolved, node.stripId);
+          const strip = stripLookOf(played, node.stripId);
           map.set(stripRef(node.stripId), strip ? { patternId: strip.patternId, look: strip, from: '', own: true } : own ? { ...own, own: false } : null);
         } else walk(node, own);
       }
     };
-    resolved.layers.forEach(layer => walk(layer, null));
+    played.layers.forEach(layer => walk(layer, null));
     for (const layer of mirrors) {
-      const source = findLayer(resolved, layer.mirrorOf);
+      const source = findLayer(played, layer.mirrorOf);
       const shown = source ? map.get(layerRef(source.id)) : null;
       const effect = shown ? { patternId: shown.patternId, look: shown.look, from: source.name, own: false, mirror: true } : null;
       const fill = node => {
@@ -1703,41 +1791,97 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     }
     for (const strip of strips) {
       if (map.has(stripRef(strip.id))) continue;
-      const own = stripLookOf(resolved, strip.id);
+      const own = stripLookOf(played, strip.id);
       map.set(stripRef(strip.id), { patternId: own ? own.patternId : sectionPattern(strip.id), look: own, from: '', own: true });
     }
     return map;
   }, [resolved, strips, sectionTargets]);
 
-  // The pixel amount, then the swatch of the pattern playing there as the last thing in the row.
-  const pixelCell = (id, count, selected, ref) => {
+  // The pattern square, the last thing in a row before its target. A row with a pattern of its own
+  // shows that pattern: full when it plays, small when it waits under a pattern over it, crossed out
+  // when it is hidden. One click hides it or brings it back. Other rows show what plays on them, quietly.
+  const patternSquare = (id, ref) => {
     const effect = effects.get(ref);
-    const pattern = effect?.patternId ? REAL_PATTERN_BY_ID.get(effect.patternId) : null;
-    const effectSwatch = effect?.look?.swatchId ? swatchOf(groupings, effect.look.swatchId) : null;
-    const reacts = Boolean(pattern) && reactsToSound(effectSwatch);
+    const own = ownLookOf(ref);
+    const now = patternStateOf(grouping, ref);
+    const kept = now === 'waiting' || now === 'hidden';
+    const look = kept || now === 'playing' ? own : effect?.look;
+    const patternId = kept || now === 'playing' ? own?.patternId : effect?.patternId;
+    const pattern = patternId ? REAL_PATTERN_BY_ID.get(patternId) : null;
+    const swatch = look?.swatchId ? swatchOf(groupings, look.swatchId) : null;
+    const reacts = Boolean(pattern) && !kept && reactsToSound(swatch);
     // Lane B names the part of the sound a swatch answers; without it the mark just says it reacts.
-    const band = reacts ? bandOfReact(effectSwatch?.react) : null;
+    const band = reacts ? bandOfReact(swatch?.react) : null;
     const answers = band ? `, answers ${BAND_WORDS[band] || `the ${band}`}` : '';
-    const label = pattern ? `Plays ${pattern.label}${effect.mirror ? `, mirroring ${effect.from}` : effect.own || !effect.from ? '' : `, from ${effect.from}`}${answers}` : 'No pattern yet';
-    // A row that plays its own swatch lets the chip be carried to another row, strip, LED or the Timeline.
-    const carry = effect?.own && effect.look?.swatchId && pattern ? swatchHandlers(effect.look.swatchId, pattern.label) : null;
-    return <>
-      <span className={`lyr-pixels${selected ? ' is-selected' : ''}`} data-testid={`layer-pixels-${id}`}>{count}</span>
-      <span className={`lyr-fx${pattern ? '' : ' is-empty'}${effect?.own ? ' is-own' : ''}${carry ? ' is-carry' : ''}`} title={label}
-            data-testid={`layer-effect-${id}`} data-pattern={pattern ? effect.patternId : undefined}
-            data-uses-swatch={focusSwatch && effect?.look?.swatchId === focusSwatch ? 'true' : undefined}
-            style={pattern ? { background: patternGradient(pattern, effect.look) } : undefined}
+    const click = isLocked(ref) ? null : patternClickOf(grouping, ref);
+    const over = now === 'waiting' && effect?.from ? `, under ${effect.from}` : '';
+    const says = !pattern ? 'No pattern yet'
+      : now === 'waiting' ? `${pattern.label} waits${over}`
+        : now === 'hidden' ? `${pattern.label} is hidden`
+          : `Plays ${pattern.label}${effect?.mirror ? `, mirroring ${effect.from}` : now === 'playing' || !effect?.from || effect.own ? '' : `, from ${effect.from}`}${answers}`;
+    const label = click ? `${says}. ${click === 'hide' ? 'Click to hide it.' : now === 'playing' ? 'Click to play it on everything inside.' : 'Click to play it.'}` : says;
+    // A row with a swatch of its own lets the chip be carried to another row, strip, LED or the Timeline.
+    const carry = now !== 'none' && pattern ? swatchHandlers(own.swatchId, pattern.label) : null;
+    return (
+      <span className={`lyr-fx${pattern ? '' : ' is-empty'}${now === 'playing' || (now === 'none' && effect?.own) ? ' is-own' : ''}${now === 'waiting' ? ' is-waiting' : now === 'hidden' ? ' is-hidden' : ''}${carry ? ' is-carry' : ''}${click ? ' is-click' : ''}`}
+            title={label} data-testid={`layer-effect-${id}`} data-pattern={pattern ? patternId : undefined} data-pattern-state={now}
+            role={click ? 'button' : undefined} aria-label={click ? label : undefined} aria-pressed={click ? now === 'playing' : undefined}
+            data-uses-swatch={focusSwatch && look?.swatchId === focusSwatch ? 'true' : undefined}
             {...(carry ? {
               ...carry,
               onPointerDown: event => { event.stopPropagation(); carry.onPointerDown(event); },
               onClickCapture: event => { if (swatchSuppressClick.current) { event.stopPropagation(); event.preventDefault(); } },
-              onDoubleClick: event => { event.stopPropagation(); setEditingSwatch(effect.look.swatchId); },
+              onClick: event => {
+                // The second press of a double-click opens the swatch: the first one's change is taken back.
+                if (event.detail > 1) { event.stopPropagation(); if (toggledRef.current === ref) { toggledRef.current = null; undoLayout?.(); } return; }
+                toggledRef.current = togglePattern(ref) ? ref : null;
+                if (toggledRef.current) event.stopPropagation();
+              },
+              onDoubleClick: event => { event.stopPropagation(); setEditingSwatch(own.swatchId); },
             } : {})}>
+        <i style={pattern ? { background: patternGradient(pattern, look) } : undefined}/>
         {reacts && <SoundMark band={band}/>}
       </span>
-      <span className={`lyr-target${selected ? ' is-on' : ''}`} data-testid={`layer-target-${id}`} title="Select" aria-hidden="true"
-            onClick={event => { event.stopPropagation(); if (suppressClickRef.current) return; selectOnly(ref); anchorRef.current = ref; }}><i/></span>
-    </>;
+    );
+  };
+  const targetCell = (id, ref, selected) => (
+    <span className={`lyr-target${selected ? ' is-on' : ''}`} data-testid={`layer-target-${id}`} title="Select" aria-hidden="true"
+          onClick={event => { event.stopPropagation(); if (suppressClickRef.current) return; selectOnly(ref); anchorRef.current = ref; }}><i/></span>
+  );
+  // The pixel amount, the pattern square and the target.
+  const pixelCell = (id, count, selected, ref) => <>
+    <span className={`lyr-pixels${selected ? ' is-selected' : ''}`} data-testid={`layer-pixels-${id}`}>{count}</span>
+    {patternSquare(id, ref)}
+    {targetCell(id, ref, selected)}
+  </>;
+
+  // The row over all the others: one pattern for the whole piece. It is not a layer, so it does not move, hide or lock.
+  const wholeRow = () => {
+    const ref = layerRef(WHOLE_PIECE);
+    const pointedAt = swatchDrag?.rowRef === ref;
+    const landing = landed[ref];
+    const pick = () => { if (suppressClickRef.current) return; selectOverlay(null); selectOnly(ref); anchorRef.current = null; };
+    return (
+      <div className={`lyr-row lyr-row-whole${wholeSelected ? ' is-selected' : ''}`} role="button" tabIndex={0} aria-pressed={wholeSelected}
+           data-layer-ref={ref} data-testid="layer-row-whole" title="Whole piece: a pattern here plays over everything, as one picture. What the layers and strips have is kept underneath."
+           data-pattern-drop={pointedAt ? 'true' : undefined} data-pattern-landed={landing?.phase}
+           style={{ ...(pointedAt ? { '--ptn-drop': swatchDrag.gradient } : {}), ...(landing ? { '--landed': landing.gradient } : {}) }}
+           onMouseEnter={() => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref, stripIds: strips.map(strip => strip.id) } }))}
+           onMouseLeave={() => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref: null, stripIds: [] } }))}
+           onClick={pick}
+           onKeyDown={event => {
+             if (event.target !== event.currentTarget) return;
+             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick(); }
+             else if (event.key === 'ArrowDown' && visibleRefs.length) { event.preventDefault(); focusRow(visibleRefs[0]); }
+           }}>
+        <span className="lyr-name lyr-layer-name">{WHOLE_PIECE_NAME}</span>
+        <button type="button" className="lyr-row-tool" data-testid="layers-clear-patterns" disabled={!anyPattern} aria-label="Clear all patterns"
+                title="Clear all patterns. Strips, layers and overlays stay, and Undo brings the patterns back."
+                onClick={event => { event.stopPropagation(); clearRows(null); }}>{Icon.clear}</button>
+        {patternSquare(WHOLE_PIECE, ref)}
+        {targetCell(WHOLE_PIECE, ref, wholeSelected)}
+      </div>
+    );
   };
 
   const stripRow = (strip, depth) => {
@@ -1832,7 +1976,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const chip = layerChipFor(layer, { stripById, pinOf, outputNumberOf, gpioColors });
     const pixels = ids.reduce((sum, id) => sum + (Number(stripById.get(id)?.pixelCount) || 0), 0);
     const source = layer.mirrorOf ? findLayer(grouping, layer.mirrorOf) : null;
-    // Both ends of a mirror link are marked, and selecting one lights up the other.
+    // The copy carries the mark, and selecting one end of the link lights up the other.
     const copies = mirroredBy.get(layer.id) || [];
     const partnerSelected = (source && liveLayerSel.includes(source.id)) || copies.some(copy => liveLayerSel.includes(copy.id));
     const isRenaming = renaming?.kind === 'layer' && renaming.id === layer.id;
@@ -1841,7 +1985,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const groupOf = owner && isKaleidoscope(owner) ? kaleidoscopeSidesOf(owner) : null;
     return (
       <div key={ref} className="lyr-node">
-        <div {...rowProps(ref, depth, layer.name, selected, allHidden, open)}
+        <div {...rowProps(ref, depth, layer.name, selected, allHidden, open)} data-top={depth === 0 || undefined}
              data-mirror-link={source ? 'copy' : copies.length ? 'source' : undefined}
              data-mirror-partner={partnerSelected || undefined}
              title={rowTitle(layer.name)}
@@ -1876,8 +2020,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           {source && <span className="lyr-mark lyr-mark-mirror" data-testid={`layer-mirror-mark-${layer.id}`}
                            data-flip={layer.mirrorFlip ? 'true' : undefined}
                            title={`Mirrors ${source.name}${layer.mirrorFlip ? ', reversed' : ''}. To unlink, select this layer and press Mirror.`}>{Icon.mirror}<span>{source.name}</span></span>}
-          {copies.length > 0 && <span className="lyr-mark lyr-mark-mirror is-source" data-testid={`layer-mirrored-by-${layer.id}`}
-                           title={`Mirrored by ${copies.map(copy => copy.name).join(', ')}`}>{Icon.mirror}<span>{copies.map(copy => copy.name).join(', ')}</span></span>}
           {pixelCell(layer.id, pixels, selected, layerRef(layer.id))}
         </div>
       </div>
@@ -1895,6 +2037,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return mirrorNeedsFlip(line(source), line(copy));
   };
   const footKalAction = kaleidoscopeActionFor(selectionRefs());
+  const footMirror = mirrorActionFor(selectionRefs());
+  const canGroup = selectionRefs().some(ref => !isLocked(ref));
   const hasLayers = grouping.layers.length > 0;
   const onlyOneLayer = liveLayerSel.length === 1;
   const totalLeds = physicalStrips(state.strips || []).reduce((sum, strip) => sum + (Number(strip.pixelCount) || 0), 0);
@@ -1909,7 +2053,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // A strip inside a mirror layer cannot hold a pattern: it carries the layer it shows instead.
   const loneStripIds = [...selectedIds].filter(id => stripById.has(id) && stripIsSelected(id));
   let patternTarget = { kind: 'none' };
-  if (liveLayerSel.length === 1 && loneStripIds.length === 0) {
+  if (wholeSelected) {
+    patternTarget = { kind: 'layer', layer: { id: WHOLE_PIECE, name: WHOLE_PIECE_NAME, mirrorOf: null, look: ownLookOf(layerRef(WHOLE_PIECE)), children: [] }, path: WHOLE_PIECE_NAME, parentName: '' };
+  } else if (liveLayerSel.length === 1 && loneStripIds.length === 0) {
     const layer = findLayer(resolved, liveLayerSel[0]);
     if (layer) {
       const parentId = info.get(layerRef(layer.id))?.parentId;
@@ -1943,7 +2089,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const openExplore = parent => {
     if (explore) return;
     if (editingSwatch) closeSwatchOptions(); // Explore and the pattern panels never share the stage
-    const targets = exploreTargets(grouping, { layerIds: liveLayerSel, stripIds: loneStripIds, looseStripIds: unsorted.map(strip => strip.id) });
+    const targets = exploreTargets(grouping, { whole: wholeSelected || (!liveLayerSel.length && !loneStripIds.length && patternStateOf(grouping, layerRef(WHOLE_PIECE)) === 'playing'), layerIds: liveLayerSel, stripIds: loneStripIds, looseStripIds: unsorted.map(strip => strip.id) });
     if (!targets.length) { showLedError('Nothing here can take a pattern yet. Add a strip first.'); return; }
     const scopeLabel = liveLayerSel.length === 1 ? findLayer(grouping, liveLayerSel[0])?.name || 'Layer'
       : liveLayerSel.length > 1 ? `${liveLayerSel.length} layers`
@@ -1972,11 +2118,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     });
   };
 
-  // The plus is a new COMP (a column of the Comps grid): the layers are shared, only the looks are copied.
+  // The plus keeps the comp that plays and goes on in a copy, as the plus of the Comps bar does.
   function newComp() {
     setMenu(null);
     if (mode !== 'arrange') onMode?.('arrange');
-    update(current => addColumn(current, grouping.id, {}).state);
+    update(current => keepComp(current, grouping.id).state);
   }
 
   // A new arrangement starts as a copy of the open one and takes the next number as its name.
@@ -2014,12 +2160,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   }
 
   // Grouping works as it does in Illustrator, wherever the selection was made:
-  // Cmd+G turns the selected strips into a layer (a sublayer when they sit
-  // inside one), Cmd+Shift+G ungroups them, and a right-click on a strip in
+  // Cmd+G puts the selected rows together as one group (inside the layer they
+  // sit in), Cmd+Shift+G ungroups them, and a right-click on a strip in
   // the artwork opens the same menu its row has. A focused row handles its own
   // keys first; fields and open dialogs are left alone.
   const groupingNow = useRef(null);
-  groupingNow.current = { mode, newLayer, releaseRows, selectionRefs, openContext, clearLayerSel: () => setLayerSel(current => (current.size ? new Set() : current)), lineCount: state.pathSel?.length || 0, groupLines: state.createLayerGroup };
+  groupingNow.current = { mode, groupSelected, releaseRows, selectionRefs, openContext, clearLayerSel: () => setLayerSel(current => (current.size ? new Set() : current)), lineCount: state.pathSel?.length || 0, groupLines: state.createLayerGroup };
   useEffect(() => {
     const busy = target => Boolean(target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
       || Boolean(document.querySelector('[role="dialog"]'));
@@ -2029,7 +2175,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       if (event.key.toLowerCase() !== 'g' || busy(event.target)) return;
       const refs = now.selectionRefs();
       if (event.shiftKey) { if (!refs.length) return; event.preventDefault(); now.releaseRows(refs); return; }
-      if (refs.length) { event.preventDefault(); now.newLayer(refs); }
+      if (refs.length) { event.preventDefault(); now.groupSelected(refs); }
       else if (now.lineCount >= 2) { event.preventDefault(); now.groupLines?.(); }
     };
     const onContext = event => {
@@ -2389,6 +2535,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                                 clearSelection();
                                 selectOverlay(null);
                               }}>
+        {strips.length > 0 && wholeRow()}
         {hasLayers && <div className="lyr-tree" role="tree" aria-label="Layers" aria-multiselectable="true"
                                 title="Order listed is the order it plays.">
           {visible.map(row => (
@@ -2446,10 +2593,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           <span data-testid="layer-total-leds">{totalLeds}</span>
           <span className="lyr-foot-unit">LEDs</span>
         </span>
-        <span className="lyr-foot-sub" data-testid="layers-sub">{layerCount === 1 ? '1 layer' : `${layerCount} layers`}
+        <span className="lyr-foot-sub" data-testid="layers-sub">
           <span className={`lyr-parts${partsOver ? ' is-over' : ''}`} data-testid="layers-parts"
-                title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{` · playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
+                title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{`playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
+          {` · ${layerCount === 1 ? '1 layer' : `${layerCount} layers`}`}
         </span>
+        <button type="button" className="lyr-icon" data-testid="layer-mirror" aria-label={footMirror.kind === 'unlink' ? 'Unlink mirror' : 'Mirror'} title={footMirror.why}
+                aria-pressed={footMirror.kind === 'unlink'} disabled={footMirror.kind === 'none'} onClick={() => runMirror(footMirror)}>{Icon.mirror}</button>
+        <button type="button" className="lyr-icon" data-testid="layer-group" aria-label="Group" disabled={!canGroup}
+                title={canGroup ? 'Group: the selection becomes one row that plays one pattern. Ungroup brings the rows back.' : 'Group: select layers or strips first.'}
+                onClick={() => groupSelected()}>{Icon.group}</button>
         <button type="button" className="lyr-icon" data-layer-new data-testid="layer-new" aria-label="New layer" title="New layer"
                 data-drop={drag?.allowed && drag.drop?.kind === 'new' || undefined} onClick={() => newLayer()}>{Icon.plus}</button>
         <button type="button" className="lyr-icon" data-testid="layer-new-overlay" aria-label="New overlay"

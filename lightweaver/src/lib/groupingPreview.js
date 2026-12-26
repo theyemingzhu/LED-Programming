@@ -11,7 +11,7 @@
 // repeated), like a mirror. Pass a RESOLVED grouping
 // (`resolveGrouping`): a look is read as its swatch's pattern and settings.
 import { flowIndexes, flowSamplePositions, flowSampleCount } from './layerFlow.js';
-import { groupingLines, kaleidoscopeParts, lookWithPattern, mirrorSource, playsOwnLook } from './groupings.js';
+import { groupingLines, kaleidoscopeParts, lookWithPattern, mirrorSource, playedGrouping, playsOwnLook } from './groupings.js';
 import { recolouredPreviewId } from './lookPalette.js';
 
 const pixelKey = pixel => `${pixel.stripId}:${pixel.sourceLed}`;
@@ -63,8 +63,10 @@ function giveLook(segment, template, look, { paletteForPattern, resolvePatternId
 
 // `flows: false` plays every layer along the wire, for a preview that cannot
 // follow echoes (the Patterns screen's comp tile).
-export function applyGroupingToPreviewSegments(segments, grouping, { paletteForPattern = null, resolvePatternId = null, flows = true } = {}) {
-  const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping || { layers: [] });
+export function applyGroupingToPreviewSegments(segments, stored, { paletteForPattern = null, resolvePatternId = null, flows = true } = {}) {
+  // The segments run in wiring order, which is the order a whole-piece pattern plays in.
+  const grouping = playedGrouping(stored || { layers: [] }, [...new Set(segments.flatMap(segment => (segment.pixels || []).map(pixel => pixel.stripId)))]);
+  const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping);
   const placed = new Set();
   for (const layer of grouping?.layers || []) collectStrips(layer, placed);
   if (!placed.size && !ownStrips.length) return segments;

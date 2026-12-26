@@ -4,7 +4,7 @@ import { addColumn, columnView, selectColumn, setCellLook, setOverlayCell } from
 import { addOverlay, MAX_OVERLAYS } from './overlays.js';
 import { normalizeGroupings, setLayerLook } from './groupings.js';
 import { registerTakes } from './paintTake.js';
-import {
+import { patternRowOf,
   FULL_OVERLAYS_SENTENCE, compChoices, firstEmptyOverlayRow, gridLayerRows, gridOverlayRows, gridSummary, headerDropIndex, layerCell, overlayCellNote, placeTakeCell,
 } from './compGrid.js';
 
@@ -100,4 +100,12 @@ test('a comp with columns keeps its overlay rows through a save and read (the tr
   assert.deepEqual(gridOverlayRows(again.groupings[0]).map(row => row.id), [state.rowId]);
   assert.equal(columnView(again, 'g1', state.columnId).overlays.length, 1);
   assert.equal((columnView(again, 'g1', 'c1').overlays || []).length, 0);
+});
+
+test('a pattern dropped on a mirrored layer goes to the layer it copies', () => {
+  const grouping = { layers: [{ id: 'a', children: [] }, { id: 'b', mirrorOf: 'a', children: [] }, { id: 'c', mirrorOf: 'gone', children: [] }] };
+  assert.equal(patternRowOf(grouping, 'b'), 'a');
+  assert.equal(patternRowOf(grouping, 'a'), 'a');
+  assert.equal(patternRowOf(grouping, 'c'), 'c');
+  assert.equal(patternRowOf(grouping, 'whole'), 'whole');
 });
