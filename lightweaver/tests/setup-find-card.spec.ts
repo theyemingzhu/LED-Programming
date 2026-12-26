@@ -20,8 +20,8 @@ async function blockUnmodelledLan(page: Page) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
 }
 
-function realCard(state: 'playing' | 'factory-blank', cardId = MATRIX_CARD_ID) {
-  return createPracticeCard(cardState(state), {
+function realCard(state: 'playing' | 'factory-blank', cardId = MATRIX_CARD_ID, extra = {}) {
+  return createPracticeCard({ ...cardState(state), ...extra }, {
     timing: 'real', cardId,
     overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   });
@@ -468,7 +468,7 @@ test('a different card at the remembered address cannot replace the paired card'
   await page.setViewportSize({ width: 390, height: 844 });
   await blockUnmodelledLan(page);
   const wrongId = 'lw-000000000099';
-  const { card } = realCard('playing', wrongId);
+  const { card } = realCard('playing', wrongId, { exactWrites: true, ownerNoTouch: true });
   card.goOffline();
   await card.install(page);
   const address = '192.168.18.70';
@@ -871,7 +871,7 @@ test('closing connection options cancels the attempt while its card page is stil
   const { card } = realCard('playing');
   const direct = await refuseDirect(page);
   const bridge = await installPracticeCardPopup(page, card, { hosts: CARD_HOSTS, shouldServe: () => false });
-  await startStudio(page, baseURL!, true);
+  await startStudio(page, baseURL!, true, '', undefined, setup, false);
   await page.getByTestId('card-link-status').click();
   const dialog = connectPanel(page);
   await dialog.locator('summary').click();

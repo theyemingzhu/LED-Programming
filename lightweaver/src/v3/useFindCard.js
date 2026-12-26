@@ -80,7 +80,8 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
         onProgress('Looking for your card. Allow local network access if asked.');
         result = await findCardById(targetId, { link: cardLink || {}, accountCards: memory.accountCards, onOther: note, signal, onProgress });
       }
-      if (result.reason === 'not-found') end({ ...result, message: result.others ? '' : NO_ANSWER });
+      // Someone chose another card meanwhile. That choice stands, in silence.
+      if (result.reason === 'cancelled') { if (current()) setState(IDLE); } else if (result.reason === 'not-found') end({ ...result, message: result.others ? '' : NO_ANSWER });
       else end(result.ok || result.message ? result : { ...result, message: 'The card answered but did not finish connecting. Look again.' });
     } catch {
       if (current()) setState({ ...IDLE, ended: true, message: 'Studio couldn’t finish connecting. Try again or open the connection options.' });
