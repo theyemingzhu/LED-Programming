@@ -63,6 +63,14 @@ interrupted wiring rehearsal rolled back the temporary outputs. An opening
 race asked to replace a just-recovered project with itself. Recheck that
 repair and keep the warning for genuine edits. No new physical writes.
 
+23:50 PST · Hosted run 52074660317 at bf36db36 passed 18 jobs and
+failed five. The next batch covers both phone tabs, a late return to an idle
+card, the restart after counting, two windows installing, Live sound Stop
+and representative card IDs in practice. Recheck the intermittent Keep
+saved looks failure. Public 3511 at 23:39 still showed Fire beside both
+pieces after Look again. Both previews were blank. No evidence of continuous
+physical output. The worker still needs the saved browser profile.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

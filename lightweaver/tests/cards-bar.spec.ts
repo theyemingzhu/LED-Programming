@@ -271,8 +271,10 @@ test('a pending Wi-Fi join cannot take live controls from Sky after a reload', a
   expect.soft(await openId(page)).toBe(tree.id);
   expect(cards.mandala.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toHaveLength(0);
   await expect.soft(menu(page)).toContainText('still joining Wi-Fi', { timeout: 1500 });
-  cards.mandala.state.wifiHandoffGeneration = 0;
+  // Check while the card is still joining. If it has already finished,
+  // background discovery can correctly remove the button before the press.
   await menu(page).getByRole('button', { name: 'Check again' }).click({ timeout: 5000 });
+  cards.mandala.state.wifiHandoffGeneration = 0;
   await expect(spirit).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
   await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
   await page.keyboard.press('Escape');
@@ -289,7 +291,17 @@ test('five switches from Patterns send each look only to the chosen card, with n
     .filter(r => r.method === 'POST' && r.path === '/api/control' && r.body?.patternId)
     .map(r => r.body.patternId);
   const sent = { tree: [] as string[], mandala: [] as string[] };
-  const timings: string[] = ['Practice card,Pattern,Switch and open (ms),Press through confirmation (ms)'];
+  const timings: string[] = ['Practice card,Pattern,Switch and open (ms),Press through confirmation (ms),Before tab click (ms),Click through open (ms)'];
+  // A stalled browser can spend most of a switch waiting for the target
+  // to become clickable. Capture the actual tab click separately from the
+  // time to load the chosen project and confirm the next pattern.
+  await page.evaluate(() => {
+    document.addEventListener('click', event => {
+      if (event.isTrusted && (event.target as Element)?.closest('.ct-tab .ct-main')) {
+        (window as any).__lastPracticeTabClick = Date.now();
+      }
+    }, true);
+  });
   for (const [who, pattern] of [
     ['mandala', 'plasma'], ['tree', 'fire'], ['mandala', 'aurora'], ['tree', 'plasma'], ['mandala', 'fire'],
   ] as const) {
@@ -306,8 +318,14 @@ test('five switches from Patterns send each look only to the chosen card, with n
     sent[who].push(pattern);
     await expect.poll(() => looks(cards[who]), { timeout: 8_000 }).toEqual(sent[who]);
     await cards[who].waitForPlaying(pattern, 8_000);
-    // This includes the time to observe the result in the test browser.
-    timings.push([spirit ? 'Spirit' : 'Sky', pattern, changed - started, Date.now() - changed].join(','));
+    const confirmed = Date.now();
+    const clicked = await page.evaluate(() => (window as any).__lastPracticeTabClick as number);
+    expect(clicked).toBeGreaterThanOrEqual(started);
+    expect(clicked).toBeLessThanOrEqual(changed);
+    timings.push([spirit ? 'Spirit' : 'Sky', pattern, changed - started, confirmed - changed,
+      clicked - started, changed - clicked].join(','));
+    expect.soft(changed - started, `${who} switch, including ${clicked - started}ms before click`).toBeLessThan(8_000);
+    expect.soft(confirmed - changed, `${who} confirmation of ${pattern}`).toBeLessThan(8_000);
     expect(looks(cards.tree)).toEqual(sent.tree);
     expect(looks(cards.mandala)).toEqual(sent.mandala);
     expect(configWrites(cards.tree)).toEqual([]);
@@ -951,13 +969,29 @@ test('the + offers a new card and a new layout, and the connected card is left a
   expect(configWrites(cards.mandala)).toEqual([]);
 });
 
-test('on a phone the tabs sit in the status line and the menu is a sheet from below', async ({ page, baseURL }) => {
+async function expectBothNames(page: Page) {
+  await expect(page.getByTestId('card-tabs-more')).toHaveCount(0);
+  for (const card of [TREE_CARD, MANDALA_CARD]) {
+    const name = tab(page, card).locator('.ct-name');
+    await expect(name).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => name.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  for (const control of ['studio-freshness', 'controller-menu', 'card-tabs-add']) {
+    await expect(page.getByTestId(control)).toBeInViewport({ ratio: 1 });
+  }
+}
+
+test('on a phone the tabs sit in the status line and the menu is a sheet from below', async ({ page, baseURL }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await studio(page, baseURL!, { hash: '#screen=layout' });
   // Two cards are both in sight beside the Studio number, never "1 more".
   await expect(tab(page, MANDALA_CARD)).toBeVisible();
-  await expect(page.getByTestId('studio-freshness')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId('card-tabs-add')).toBeInViewport({ ratio: 1 });
+  await expectBothNames(page);
+  await page.screenshot({ path: info.outputPath('both-tabs-390.png') });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expectBothNames(page);
+  await page.screenshot({ path: info.outputPath('both-tabs-320.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
   await shot(page, '7-phone');
   await press(page, TREE_CARD);
   await expect(menu(page)).toBeVisible();
@@ -1021,6 +1055,21 @@ async function keeping(page: any, baseURL: string) {
   };
   return { cards, quiet, edited, firstSave, checkCopy, change };
 }
+
+test('Following keeps both card names and controls reachable on a narrow phone', async ({ page, baseURL }, info) => {
+  test.setTimeout(100_000);
+  const { cards, firstSave, change } = await keeping(page, baseURL!);
+  await firstSave(cards.tree);
+  await change('ocean');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectBothNames(page);
+    const following = tab(page, TREE_CARD).locator('.ct-live');
+    await expect(following).toBeInViewport({ ratio: 1 });
+    await expect(tab(page, MANDALA_CARD).locator('.ct-live')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`phone-following-${width}.png`) });
+  }
+});
 
 test('a design kept by itself only ever goes to its own card, also when another card is opened before the time is up', async ({ page, baseURL }) => {
   test.setTimeout(180_000);

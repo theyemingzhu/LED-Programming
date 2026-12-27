@@ -159,9 +159,24 @@ test('tabs and More use the picker words before duplicate names without renaming
   assert.equal(single[0].compactName, 'Gallery artwork');
 });
 
+test('both cards remain one tap away on a phone with Control, Add and the Studio build visible', () => {
+  const tabs = [{ id: A, name: 'Sky', piece: 'Tree' }, { id: B, name: 'Spirit', piece: 'Mandala' }];
+  for (const viewport of [390, 320]) {
+    const width = viewport - 120 - 28 - 30; // Build and margins, Control, Add.
+    for (const live of [A, B]) {
+      const options = { width, compact: true, keep: [live, live], connectedId: live };
+      assert.deepEqual(fitCardTabs(tabs, options), { shown: tabs, hidden: [] }, String(viewport));
+      // A separate status action has priority when the names no longer fit.
+      const action = fitCardTabs(tabs, { ...options, width: width - 130 });
+      assert.deepEqual(action.shown.map(tab => tab.id), [live]);
+      assert.equal(action.hidden.length, 1);
+    }
+  }
+});
+
 test('a 390px phone keeps the connected card beside the editor, and first when only one fits', () => {
   const tabs = [{ id: A, name: 'Echo' }, { id: B, name: 'Cricket' }, { id: C, name: 'Elm', isLive: true }];
-  const width = 390 - 120 - 30; // Version, margins and Add
+  const width = 390 - 120 - 28 - 30; // Build and margins, Control, Add.
   const options = { width, compact: true, keep: [A, C], connectedId: C };
   const pair = fitCardTabs(tabs, options);
   assert.deepEqual(pair.shown.map(tab => tab.id), [A, C]);

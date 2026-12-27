@@ -128,9 +128,9 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
  */
 export function fitCardTabs(tabs, { width = Infinity, tabWidth = 150, moreWidth = 64, keep = [], connectedId = '', compact = false } = {}) {
   const pinned = new Set([connectedId, ...keep].filter(Boolean));
-  // On a phone the second tab already hides its piece name. Let the two
-  // important tabs share that room without squeezing unrelated cards in.
-  const phoneWidth = tab => connectedId && pinned.size > 1 && pinned.has(tab.id) ? 84 : 116;
+  // Two compact tabs can share the row without project subtitles. This
+  // also applies when the same card is both connected and being edited.
+  const phoneWidth = tab => tabs.length === 2 || (connectedId && pinned.size > 1 && pinned.has(tab.id)) ? 68 : 116;
   const size = compact ? phoneWidth : typeof tabWidth === 'function' ? tabWidth : () => tabWidth;
   if (tabs.reduce((sum, tab) => sum + size(tab), 0) <= width) return { shown: tabs, hidden: [] };
   const inSight = new Set();

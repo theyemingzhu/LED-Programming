@@ -36,10 +36,12 @@ import {
 } from '../lib/showSpatialTemplate.js';
 import { DEFAULT_FRAME_FPS } from '../lib/cardFrameStream.js';
 import { onLightsLetGo } from '../lib/lightsHold.js';
-import { lightsDirector, LIGHTS_LEVEL } from '../lib/lightsDirector.js';
+import { lightsDirector } from '../lib/lightsDirector.js';
+import { cardControlGeneration } from '../lib/cardController.js';
+import { claimShowLights, SHOW_LIGHTS_CLAIM_ID, stopShowLights } from '../lib/showLights.js';
 import { applyBenchStripView, templateStripIds, templateStripLength } from '../lib/benchStripView.js';
 import { cardBridgeFeatureGap, hasCardBridge, pingCardBridge } from '../lib/cardBridge.js';
-import { canPushDirectlyToCard, readStoredCardHost } from '../lib/cardConnection.js';
+import { canPushDirectlyToCard } from '../lib/cardConnection.js';
 import { createLiveControlAuthorityGate } from '../lib/cardLiveControl.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { handBackToOnlineStudio } from '../lib/runtimeMode.js';
@@ -303,6 +305,7 @@ function ShowScreen({
   const playerRef = useRef(null);
   const fileInputRef = useRef(null);
   const streamRef = useRef(null); // this screen's claim on the lights, or null
+  const startingLightsRef = useRef(null);
   const latestFrameRef = useRef(null); // the newest frame for the card, read by the lights director
   const authorityGateRef = useRef(null);
   const rgbBufRef = useRef(null);
@@ -315,6 +318,7 @@ function ShowScreen({
   const sourceRequestGenerationRef = useRef(0);
   const showProjectFingerprint = studioFingerprintForCard(currentProject || {}, cardLink, cardLink?.readiness?.projectFingerprint);
   const showRenderingContract = `${currentProject?.id || ''}:${showProjectFingerprint}:${activeTemplateKind}:${outputOrder}`;
+  useEffect(() => () => startingLightsRef.current?.abort(), [active, showRenderingContract]);
   const showAuthorityInput = {
     connected: connected || cardLink?.readiness?.playbackReady === true,
     studioProject: {
@@ -953,10 +957,11 @@ function ShowScreen({
     setOnLights(false);
     setLightsClaimed(false);
     if (stopNotice) setNotice(stopNotice);
-    claim.release();
-    // The director puts the card's own look back; wait for it so a restart
-    // never races the old session.
-    try { await lightsDirector.whenSettled(); } catch { /* the card reverts on its own after 2s */ }
+    // An explicit Stop must queue the final cancel before waiting for it.
+    const end = await stopShowLights(claim).catch(() => ({ state: 'error' }));
+    if (!stopNotice && !streamRef.current && end?.state === 'error') {
+      setNotice({ kind: 'err', text: 'Studio stopped sending frames but could not confirm the card stopped the preview. Check the connection.' });
+    }
   }, []);
 
   useEffect(() => {
@@ -1004,6 +1009,7 @@ function ShowScreen({
   // on the Play room's other tab). This claim is parked without a word, so
   // let it go here and say why.
   useEffect(() => onLightsLetGo(reason => {
+    startingLightsRef.current?.abort();
     if (!streamRef.current) return;
     void stopLights({
       kind: 'info',
@@ -1011,14 +1017,18 @@ function ShowScreen({
     });
   }), [stopLights]);
 
-  const toggleLights = useCallback(async () => {
-    if (lightsBusy) return;
+  const toggleLights = useCallback(async event => {
+    if (lightsBusy || startingLightsRef.current) return;
     if (streamRef.current) {
       setLightsBusy(true);
       await stopLights();
       setLightsBusy(false);
       return;
     }
+    if (!event?.isTrusted || !activeRef.current || document.hidden) return;
+    const start = new AbortController();
+    startingLightsRef.current = start;
+    const generation = cardControlGeneration(cardLink?.card?.id);
     setLightsBusy(true);
     try {
       const authority = authorityGateRef.current.update(showAuthorityInput, {
@@ -1045,11 +1055,13 @@ function ShowScreen({
         let pinged = false;
         for (let attempt = 0; attempt < 3 && !pinged; attempt += 1) {
           if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000));
+          if (start.signal.aborted) return;
           try {
             await pingCardBridge({ timeoutMs: 4000 });
             pinged = true;
           } catch { /* the card never answered — handled below */ }
         }
+        if (start.signal.aborted) return;
         const gap = cardBridgeFeatureGap('frame');
         if (gap) {
           if (!pinged && gap.reported === 0) {
@@ -1068,24 +1080,26 @@ function ShowScreen({
       // room keeps Playlist loaded beside Live sound; a Playlist preview lets
       // this claim go (see handleLightsStatus) and the owner is told.
       latestFrameRef.current = null;
-      streamRef.current = lightsDirector.claim({
-        id: SHOW_LIGHTS_CLAIM_ID,
-        level: LIGHTS_LEVEL.screen,
-        screen: 'show',
+      streamRef.current = await claimShowLights({
+        link: cardLink,
+        generation,
+        signal: start.signal,
+        mayStart: () => activeRef.current && !document.hidden && authorityGateRef.current.canSend(),
         // Nothing to send while the live-control authority says no.
         getFrame: () => (authorityGateRef.current.canSend() ? latestFrameRef.current : null),
-        host: readStoredCardHost(),
-        cardId: cardLink?.readiness?.cardId || '',
         projectId: currentProject?.id || '',
       });
       // The claim is held from here on, delivered or not: the director keeps
       // trying by itself, so the owner needs Stop, not a second Play.
       setLightsClaimed(true);
       setNotice(null);
+    } catch (error) {
+      if (!start.signal.aborted) setNotice({ kind: 'err', text: error?.message || 'Check who has control before playing on the lights.' });
     } finally {
+      startingLightsRef.current = null;
       setLightsBusy(false);
     }
-  }, [cardLink?.readiness?.cardId, currentProject?.id, lightsBusy, showAuthorityInput, showRenderingContract, stopLights]);
+  }, [cardLink, currentProject?.id, lightsBusy, showAuthorityInput, showRenderingContract, stopLights]);
 
   const listening = source !== 'quiet';
   const demoTrack = useMemo(() => DEMO_TRACKS.find((track) => track.id === demoId) || null, [demoId]);
@@ -1505,8 +1519,5 @@ function ShowScreen({
     </>
   );
 }
-
-// How long the show keeps trying before it pauses itself (was 15 s).
-const SHOW_LIGHTS_CLAIM_ID = 'show-live-sound';
 
 export { ShowScreen };

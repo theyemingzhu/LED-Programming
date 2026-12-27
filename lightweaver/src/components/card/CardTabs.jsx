@@ -60,7 +60,7 @@ function CardTab({ tab, live, edited, streaming, open, badge, action, switches, 
     <span className={`ct-tab${edited ? ' is-edited' : ''}${open ? ' is-open' : ''}`} data-card={tab.id} data-dot={switching || connecting ? 'busy' : tab.dot} data-edited={edited || undefined}
       onContextMenu={event => { event.preventDefault(); onMenu(); }}>
       <button ref={tabRef} type="button" className="ct-main" data-testid={testId} {...(chip ? null : status)}
-        data-needs-you={live?.needsYou || undefined}
+        data-needs-you={live?.needsYou || undefined} data-following={streaming || undefined}
         aria-label={name} aria-current={edited ? 'true' : undefined} aria-busy={switching || undefined} {...(switches ? null : { 'aria-haspopup': 'dialog', 'aria-expanded': open })}
         title={`${tab.displayName}: ${word}.${pieceStatus}${edited ? ' You are editing it.' : switches ? ` Press to edit ${tab.piece}.` : ''}`}
         onClick={onPress}>
@@ -194,10 +194,12 @@ export function CardTabs({
   const showController = controlTarget || (seen && !switchingCard);
   const pencil = visibleEditedCardId(edited?.id, connected ? liveId : '', globalThis.location?.hash);
   const controllerWidth = !showController ? 0 : width < 540 ? 28 : 84;
+  const room = width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130);
   const { shown, hidden } = fitCardTabs(tabs, {
-    width: width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130), compact: width < 480, tabWidth,
+    width: room, compact: width < 480, tabWidth,
     keep: [edited?.id, liveId], connectedId: connected ? liveId : '',
   });
+  const tightPair = width < 480 && shown.length === 2 && (hidden.length > 0 || room < 232);
   // A card opened from "N more" has no tab of its own to hang the menu on.
   const open = tabs.find(tab => tab.id === openId);
   const release = firmwareRelease;
@@ -250,7 +252,7 @@ export function CardTabs({
   );
 
   return (
-    <div className="ct-bar" ref={boxRef} role="group" aria-label="Your cards" data-testid="card-tabs">
+    <div className="ct-bar" ref={boxRef} role="group" aria-label="Your cards" data-testid="card-tabs" data-tight-pair={tightPair || undefined}>
       {!live && !tabs.length && status.quiet && (
         <span className="ct-tab" data-dot={restoring ? 'busy' : 'off'}>
           <button type="button" className="ct-main" data-testid="card-link-status" data-lifecycle-state={lifecycle?.state || ''} data-needs-save="false"

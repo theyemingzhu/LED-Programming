@@ -12,7 +12,7 @@ import { createCardSimulator } from './harness/cardSimulator';
 import { projectAction } from './harness/projectActions';
 import { openStudioPlace } from './harness/rooms';
 
-const CARD_ID = 'lw-three-gpio-combo-playlist';
+const CARD_ID = 'lw-030710161718';
 const BUILD_ID = 'three-gpio-playlist-build';
 const SECTION_PATTERNS = [
   { id: 'patch-default-outer-circle', patternId: 'fire' },
@@ -234,9 +234,11 @@ test('three GPIO section patterns stay in Layout and a kept combo installs with 
   await expect(page.locator('[data-testid^="timeline-moment-"], [data-testid^="timeline-row-"]').first()).toBeVisible();
   await page.getByTestId('timeline-card').click();
   await page.getByTestId('timeline-card-play-on').click();
-  const configRequest = page.waitForRequest(request => request.url().endsWith('/api/config') && request.method() === 'POST');
   await openStudioPlace(page, 'Patterns');
-  await page.getByTestId('pattern-install-on-card').click();
+  const install = page.getByTestId('pattern-install-on-card');
+  await expect(install).toBeEnabled();
+  const configRequest = page.waitForRequest(request => request.url().endsWith('/api/config') && request.method() === 'POST');
+  await install.click();
   await configRequest;
   await expect.poll(() => card.requests.filter(request => request.path === '/api/config').length).toBeGreaterThan(0);
 

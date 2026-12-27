@@ -8,6 +8,16 @@ async function source() {
   return readFile(componentUrl, 'utf8');
 }
 
+test('a second tab sees the specific install owner before the general controller check can refuse its press', async () => {
+  const text = await source();
+  const start = text.indexOf('const pushToCard =');
+  const lease = text.indexOf("withCardWriteOwnership('install-project'", start);
+  const control = text.indexOf('await prepareEditorSave(selected)', start);
+  const install = text.indexOf("withStudioHardwareOperation('install-project'", start);
+  assert.ok(start >= 0 && lease > start && control > lease && install > control);
+  assert.match(text.slice(install), /if \(stillOurs && !stillOurs\(\)\)/);
+});
+
 test('card install preflights wiring state and classifies it before any config mutation', async () => {
   const text = await source();
   assert.match(text, /assertCardDeploymentPreflightIdentity/);

@@ -296,7 +296,10 @@ function compileProjectWiring(project) {
   });
 }
 
-async function mockVerifiedInstallCard(page, project, cardId = 'lw-pattern-install', options: any = {}) {
+async function mockVerifiedInstallCard(page, project, cardId = 'lw-01ea8a100001', options: any = {}) {
+  // A verified installation has a real strip layout and a card serial in
+  // the same format as the firmware. An untouched starter stays a draft.
+  project.layout.starterPending = false;
   const fixture = registerPatternAuthorizationFixture(page, {
     project,
     cardId,
@@ -834,7 +837,7 @@ test('leaving whole-piece preview recalls the strip without changing the edit ta
 test('verified Install persists the auditioned section assignment in Studio', async ({ page }) => {
   const project = createPiecePreviewProject('piece-preview-install');
   const configRequests: any[] = [];
-  await mockVerifiedInstallCard(page, project, 'lw-pattern-install', {
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100001', {
     onConfigRequest: config => configRequests.push(config),
   });
   await gotoSavedProjectPatterns(page, project);
@@ -861,7 +864,7 @@ test('verified Install persists the auditioned section assignment in Studio', as
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect.poll(() => page.evaluate(async () => (
     (await import('/src/lib/cardLink.js')).getCardLinkState().readiness?.cardId
-  ))).toBe('lw-pattern-install');
+  ))).toBe('lw-01ea8a100001');
   await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Installed on card');
   await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-needs-save', 'false');
 });
@@ -869,7 +872,7 @@ test('verified Install persists the auditioned section assignment in Studio', as
 test('project breadcrumb does not claim installation on a connected card holding another project', async ({ page }, testInfo) => {
   const project = createPiecePreviewProject('breadcrumb-project-identity');
   const configRequests: unknown[] = [];
-  await mockVerifiedInstallCard(page, project, 'lw-breadcrumb-project', {
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100002', {
     onConfigRequest: config => configRequests.push(config),
   });
   await gotoSavedProjectPatterns(page, project);
@@ -960,7 +963,7 @@ test('GPIO pattern workflow keeps same and different section choices through Kee
     { id: 'out2', name: 'Inner output', pin: 17, runIds: ['run-default-inner-circle'] },
   ];
   const configRequests: any[] = [];
-  await mockVerifiedInstallCard(page, project, 'lw-two-gpio-pattern-workflow', {
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100003', {
     onConfigRequest: config => configRequests.push(config),
   });
   await gotoSavedProjectPatterns(page, project);
@@ -1148,7 +1151,7 @@ test('rapid duplicate Install clicks start only one card write', async ({ page }
   const configRequests: any[] = [];
   let releaseConfig: (() => void) | null = null;
   const configGate = new Promise<void>(resolve => { releaseConfig = resolve; });
-  await mockVerifiedInstallCard(page, project, 'lw-pattern-single-install', {
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100004', {
     onConfigRequest: config => configRequests.push(config),
     configGate: () => configGate,
   });
@@ -1168,7 +1171,7 @@ test('rapid duplicate Install clicks start only one card write', async ({ page }
 
 test('a saved edit of the installed project can be installed on the same card', async ({ page }) => {
   const project = createPiecePreviewProject('piece-preview-edited-install');
-  const cardId = 'lw-pattern-edited-install';
+  const cardId = 'lw-01ea8a100005';
   const fingerprint = cardProjectFingerprint(project);
   const configRequests: any[] = [];
   // Catch any unmocked card request before it can reach a physical device.
@@ -1226,12 +1229,12 @@ test('Patterns opens and starts the wiring light test for a changed same-GPIO se
   const targetOutput = compileProjectWiring(project).outputs[0];
   const configRequests: any[] = [];
   await page.route(/^http:\/\/(?:lightweaver\.local|192\.168\.\d+\.\d+)\//, route => route.abort());
-  await mockVerifiedInstallCard(page, project, 'lw-pattern-section-split', {
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100006', {
     onConfigRequest: config => configRequests.push(config),
   });
   await page.route('**/api/wiring/status', route => route.fulfill({ json: {
     app: 'Lightweaver', ok: true, state: 'known-good', hasCandidate: false,
-    cardId: 'lw-pattern-section-split', firmwareVersion: '1.0.0', buildId: 'pattern-install-build',
+    cardId: 'lw-01ea8a100006', firmwareVersion: '1.0.0', buildId: 'pattern-install-build',
     outputs: [{
       id: targetOutput.id, pin: 18, pixels: targetOutput.pixels,
       segments: [{ id: 'one-output-full', count: targetOutput.pixels, direction: 'forward' }],
@@ -1251,12 +1254,12 @@ test('Patterns routes an unexpected staged reply to the existing candidate witho
   const project = createPiecePreviewProject('piece-preview-staged-reply');
   const configRequests: any[] = [];
   await page.route(/^http:\/\/(?:lightweaver\.local|192\.168\.\d+\.\d+)\//, route => route.abort());
-  await mockVerifiedInstallCard(page, project, 'lw-pattern-staged-reply', {
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100007', {
     onConfigRequest: config => configRequests.push(config), stagedConfig: true,
   });
   await page.route('**/api/wiring/status', route => route.fulfill({ json: {
     app: 'Lightweaver', ok: true, state: 'known-good', hasCandidate: false,
-    cardId: 'lw-pattern-staged-reply', buildId: 'pattern-install-build',
+    cardId: 'lw-01ea8a100007', buildId: 'pattern-install-build',
     outputs: compileProjectWiring(project).outputs,
   } }));
   await gotoSavedProjectPatterns(page, project);
@@ -1382,7 +1385,7 @@ test('an edit made during verification remains a draft above the installed snaps
   let posted = false;
   let releaseVerification: (() => void) | null = null;
   const verificationGate = new Promise<void>(resolve => { releaseVerification = resolve; });
-  await mockVerifiedInstallCard(page, project, 'lw-pattern-newer-draft', {
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100008', {
     onConfigRequest: () => { posted = true; },
     posted: () => posted,
     verificationGate: () => verificationGate,
@@ -1431,7 +1434,7 @@ test('an edit made during verification remains a draft above the installed snaps
 test('a rejected Install preserves canonical Studio state and the current draft', async ({ page }) => {
   const project = createPiecePreviewProject('piece-preview-rejected-install');
   const canonicalBefore = JSON.stringify(project.layout.patchBoard);
-  await mockVerifiedInstallCard(page, project, 'lw-pattern-rejected-install', { failConfig: true });
+  await mockVerifiedInstallCard(page, project, 'lw-01ea8a100009', { failConfig: true });
   await gotoSavedProjectPatterns(page, project);
 
   await page.getByTestId('section-target-patch-default-inner-circle').click();
@@ -1501,7 +1504,7 @@ for (const [label, capabilities] of [
   test('Warm Fade install ' + label, async ({ page }) => {
     const project = createPiecePreviewProject('warm-fade-install');
     const cardWrites: any[] = [];
-    await mockVerifiedInstallCard(page, project, 'lw-warm-fade', {
+    await mockVerifiedInstallCard(page, project, 'lw-01ea8a100010', {
       capabilities,
       rejectWarmFadeControl: !capabilities,
       onConfigRequest: config => cardWrites.push(config),

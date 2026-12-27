@@ -116,6 +116,7 @@ export function createCardController({
   let revision = 0;
   let retired = false;
   let selected = '';
+  let lastSelected = '';
   const listeners = new Set();
   const fallback = 'Studio';
   const suffix = ' · ' + tabId.slice(-4).toUpperCase();
@@ -154,6 +155,8 @@ export function createCardController({
     entry.flight = null;
     entry.token = null;
     entry.expires = 0;
+    entry.expiresAway = 0;
+    entry.deferredExpiry = 0;
     entry.testing = false;
     entry.groupSignal = null;
     entry.parked = true;
@@ -224,8 +227,19 @@ export function createCardController({
   }
   function syncLocal(entry) {
     const saved = readLocal(entry.target);
+    const previous = !saved && localRecord(entry.target);
+    // Returning to an idle card can beat its expiry timer. Only the exact
+    // lease we left on another selection can age out this way. A missing
+    // record, an interrupted test or a different owner still needs review.
+    if (entry.snapshot.state === 'owned' && entry.expiresAway === entry.expires && entry.expires <= now()
+      && previous?.owner === tabId && previous.generation === entry.wire?.generation && previous.expiresAt <= now()
+      && !previous.busy && !entry.testing && !entry.commands && !entry.flight && !entry.expected
+      && !blocked(entry.target.id, true)) {
+      stop(entry, 'lost');
+      entry.parked = false;
+    }
     const info = saved ? { ...saved, active: true, expiresInMs: saved.expiresAt - now() }
-      : { generation: localRecord(entry.target)?.generation ?? entry.wire?.generation ?? 0, active: false, busy: false };
+      : { generation: previous?.generation ?? entry.wire?.generation ?? 0, active: false, busy: false };
     report(entry, info);
   }
   function record(target, wire = target.status.controller) {
@@ -350,7 +364,16 @@ export function createCardController({
       if (previous) previous.lastUse = -Infinity;
       selected = next;
     }
-    if (next) observe(link);
+    if (next) {
+      // A switch passes through null. A disconnect alone is not a switch.
+      const prior = entries.get(lastSelected);
+      if (lastSelected !== next && prior?.target.localOnly && prior.snapshot.state === 'owned'
+        && prior.expires > now()) prior.expiresAway = prior.expires;
+      lastSelected = next;
+      observe(link);
+      const active = entries.get(next);
+      if (active && active.deferredExpiry !== active.expires) active.expiresAway = 0;
+    }
   }
   function received(event) {
     if (retired) return;
@@ -451,6 +474,7 @@ export function createCardController({
     const entry = entries.get(target?.id);
     if (!valid(target, entry)) throw failed(entry?.snapshot.state === 'other' ? 'controller-held' : 'controller-required');
     entry.lastUse = now();
+    entry.expiresAway = 0;
     if (target.localOnly) return {};
     return { 'X-Lightweaver-Controller': controllerId,
       'X-Lightweaver-Controller-Generation': String(entry.wire.generation),
@@ -570,6 +594,7 @@ export function createCardController({
     if (entry.restarting || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) return denied('binding-changed');
     if (entry.flight && entry.action === 'release') return denied('controller-changed');
     if (valid(target, entry)) {
+      entry.expiresAway = 0;
       if (options.editor && ['group', 'test', 'save'].includes(entry.snapshot.reason)) {
         publish(entry, { screen: short(options.screen) || 'Studio', source: '', lastActionAt: now(), reason: 'tap' });
       }
@@ -595,6 +620,10 @@ export function createCardController({
       && (selected === id || now() - entry.lastUse <= PERIOD));
     const unattended = !active || events?.document?.hidden;
     if (!valid(entry.target, entry)) {
+      if (entry.target.localOnly && entry.expiresAway === entry.expires && entry.expires <= now()) {
+        syncLocal(entry);
+        return denied('controller-changed');
+      }
       stop(entry, 'lost', unattended ? 'Check the card again to see who has control.' : MESSAGES['controller-changed']);
       if (unattended) {
         entry.parked = false;
@@ -606,6 +635,9 @@ export function createCardController({
     if (unattended && !entry.testing && !entry.snapshot.busy && !blocked(id, true)) {
       // The card's own expiry gives a brief grace for a quick switch back.
       // Do not send a release on a render, or a heartbeat after closing All.
+      // The next wake may be the expiry itself. Selecting the tab just
+      // before then is neither an edit nor a reason to extend the lease.
+      if (entry.expiresAway === entry.expires && entry.expires - now() <= PERIOD) entry.deferredExpiry = entry.expires;
       plan(entry);
       return { ok: true };
     }

@@ -165,6 +165,97 @@ test('a background controller stops renewing when left, except during tests and 
   assert.equal(c.sent.length, 6);
 });
 
+test('an idle local save grant can expire off-screen before its timer wakes, without reclaiming on return', async () => {
+  for (const earlyRead of [false, true]) {
+    const c = bench();
+    const tree = link(status(sky, { capabilities: {}, controller: undefined }));
+    const mandala = link(status(spirit, { capabilities: {}, controller: undefined }));
+    c.select(tree);
+    await c.request(tree, { screen: 'Save to card', save: true });
+    const old = c.get(sky).generation;
+    c.select(null);
+    c.select(mandala);
+    await c.request(mandala, { screen: 'Save to card', save: true });
+    c.advance(11000);
+    await c.renew(spirit);
+    c.advance(4010);
+    c.select(null);
+    if (earlyRead) c.observe(tree);
+    c.select(tree);
+    assert.equal(c.get(sky).state, 'free');
+    assert.equal(c.canControl(tree), false);
+    assert.throws(() => c.headers(tree), { reason: 'controller-required' });
+    assert.equal(c.canControl(mandala), true);
+    assert.equal((await c.request(tree, { screen: 'Layout', editor: true })).ok, true);
+    assert.equal(c.get(sky).reason, 'tap');
+    assert.ok(c.get(sky).generation > old);
+    assert.equal(c.get(spirit).reason, 'save');
+    assert.equal(c.sent.length, 0);
+  }
+});
+
+test('a deferred idle expiry still settles if the worker returns just before its timer wakes', async () => {
+  for (const action of ['timer', 'poll', 'renewed', 'rival', 'used', 'other timer']) {
+    const shared = storage();
+    const c = bench({ storage: shared });
+    const target = link(status(sky, { capabilities: {}, controller: undefined }));
+    c.select(target);
+    await c.request(target, { screen: 'Save to card', save: true });
+    c.select(link(status(spirit)));
+    c.advance(5000);
+    await c.renew(sky);
+    c.advance(5000);
+    if (action !== 'other timer') await c.renew(sky);
+    c.advance(4000);
+    c.select(target);
+    assert.equal(c.get(sky).state, 'owned');
+    if (action === 'renewed') {
+      await c.renew(sky);
+      c.advance(14000);
+    }
+    if (action === 'used') c.headers(target);
+    if (action === 'rival') {
+      const rival = bench({ storage: shared, tabId: 'b' });
+      rival.advance(14000);
+      await rival.request(target, { take: true });
+    }
+    c.advance(1001);
+    if (action === 'poll' || action === 'rival') c.observe(target);
+    else await c.renew(sky);
+    const available = ['timer', 'poll'].includes(action);
+    assert.equal(c.canControl(target), false, action);
+    assert.equal(c.get(sky).state, available ? 'free' : action === 'rival' ? 'other' : 'view', action);
+    assert.equal((await c.request(target, { screen: 'Layout', editor: true })).ok, available, action);
+  }
+});
+
+test('an explicit draft, released grant, missed active timer or rival must not become a free idle return', async () => {
+  for (const action of ['view', 'release', 'active', 'disconnect', 'returned', 'rival', 'busy', 'writing', 'unconfirmed']) {
+    const shared = storage();
+    const c = bench({ storage: shared });
+    const target = link(status(sky, { capabilities: {}, controller: undefined }));
+    c.select(target);
+    if (action === 'view') c.view(target);
+    else await c.request(target, { screen: 'Layout' });
+    if (action === 'busy') await c.setTest(target, true);
+    if (action === 'writing') c.holdCommand(target, c.get(sky).generation);
+    if (action === 'release') await c.release(target);
+    if (action === 'disconnect') c.select(null);
+    else if (action !== 'active') c.select(link(status(spirit)));
+    if (action === 'returned') c.select(target);
+    if (action === 'rival') {
+      const other = bench({ tabId: 'b', storage: shared });
+      await other.request(target, { take: true });
+    }
+    if (action === 'unconfirmed') shared.removeItem('lw_card_controller_v1:' + sky);
+    c.advance(15001);
+    c.select(target);
+    assert.equal(c.get(sky).state, 'view', action);
+    assert.equal((await c.request(target, { screen: 'Layout', editor: true })).ok, false, action);
+    assert.equal(c.canControl(target), false, action);
+  }
+});
+
 test('a legacy card cannot turn a project title into the hardware name', () => {
   const c = bench();
   c.observe(link(status(sky, { cardName: 'Legacy Tree', capabilities: {} })));

@@ -426,18 +426,21 @@ export function CardPushControl({
     // While the install checks a slow card, the footer does not call it gone.
     noteCardCheckHold();
     try {
-      const selected = getCardLinkState();
-      let stillOurs;
-      if (!readOnlyCandidate && !retryAttempt?.readOnlyCandidate && cardControlBinding(selected) && selected.host === cleanHost) {
-        try {
-          stillOurs = await prepareEditorSave(selected);
-          if (!stillOurs) { setPushStatus('Wait for the light check to finish, then save again.'); return; }
-        } catch (error) {
-          setPushStatus(error.message);
-          return;
+      // Name a competing tab's operation before the general controller
+      // guard can turn that same conflict into a generic busy message.
+      return await withCardWriteOwnership('install-project', cleanHost, async () => {
+        const selected = getCardLinkState();
+        let stillOurs;
+        if (!readOnlyCandidate && !retryAttempt?.readOnlyCandidate && cardControlBinding(selected) && selected.host === cleanHost) {
+          try {
+            stillOurs = await prepareEditorSave(selected);
+            if (!stillOurs) { setPushStatus('Wait for the light check to finish, then save again.'); return; }
+          } catch (error) {
+            setPushStatus(error.message);
+            return;
+          }
         }
-      }
-      return await withCardWriteOwnership('install-project', cleanHost, () => withStudioHardwareOperation('install-project', async () => {
+        return withStudioHardwareOperation('install-project', async () => {
     setCardHostname(cleanHost);
     setPushHost(getCardHostname());
     let attempt = retryAttempt;
@@ -881,7 +884,8 @@ export function CardPushControl({
         setPushStatus(`Push failed: ${err.message || err}`);
       }
     }
-    }));
+        });
+      });
     } finally {
       noteCardCheckRelease();
       setPushStatus(current => (current === 'Checking card…' ? '' : current));

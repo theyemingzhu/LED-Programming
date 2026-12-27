@@ -1,4 +1,5 @@
 import { captureCardMutation, fetchCardMutation } from './cardTransport.js';
+import { cardControlGeneration } from './cardController.js';
 // Installing the bench config — the ONE card write in the discovery flow, and
 // the wait that proves it actually landed.
 //
@@ -376,7 +377,16 @@ export async function installBenchConfig({
       requireSelection();
       transport = 'direct';
       writeBinding = original || captureCardMutation(host);
-      response = await postBenchConfigDirect({ host, config, guardImpl, fetchImpl, preflightComplete: true, binding: writeBinding });
+      // A freshly cleared card is free. The guarded config POST can claim it,
+      // so pin the reboot to that grant at dispatch, before awaiting a reply
+      // during which control could change again. Preserve every target check.
+      const dispatch = (url, init) => {
+        if (writeBinding.controlGeneration != null && new URL(url).pathname.endsWith('/config')) {
+          writeBinding = { ...writeBinding, controlGeneration: cardControlGeneration(writeBinding.cardId) };
+        }
+        return (fetchImpl || globalThis.fetch)(url, init);
+      };
+      response = await postBenchConfigDirect({ host, config, guardImpl, fetchImpl: dispatch, preflightComplete: true, binding: writeBinding });
     }
   } else if (transport === 'direct') {
     response = await postBenchConfigDirect({ host, config, guardImpl, fetchImpl });

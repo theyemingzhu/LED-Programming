@@ -40,6 +40,15 @@
 .ct-more { padding: 0 var(--space-2); border-color: var(--border-soft); white-space: nowrap; }
 .ct-add:hover, .ct-more:hover { background: var(--bg-elev-2); color: var(--text-hi); }
 
+/* Share the available space, including when the two names differ in length.
+   Following can use the second line without displacing a name or button. */
+.ct-bar[data-tight-pair] .ct-slot { flex: 1 1 0; }
+.ct-bar[data-tight-pair] .ct-tab { flex: 1 1 auto; }
+.ct-bar[data-tight-pair] .ct-main { flex: 1 1 auto; gap: var(--space-1); padding-inline: var(--space-1); }
+.ct-bar[data-tight-pair] .ct-piece { display: none; }
+.ct-bar[data-tight-pair] .ct-main[data-following] { position: relative; padding-block-end: var(--space-3); }
+.ct-bar[data-tight-pair] .ct-live { position: absolute; inset: auto 0 0; line-height: var(--space-3); text-align: center; overflow: hidden; text-overflow: ellipsis; }
+
 .ct-menu { width: min(340px, calc(100vw - 16px)); }
 .ct-controller[data-state="owned"] { color: var(--accent-hi); border-color: var(--accent-line); }
 .ct-controller[data-state="other"], .ct-controller[data-state="busy"] { color: var(--text-hi); background: var(--bg-elev-2); }
