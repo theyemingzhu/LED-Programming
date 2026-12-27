@@ -989,14 +989,20 @@ async function keeping(page: any, baseURL: string) {
     // tab. A finished first save says so, or already opens Patterns.
     await expect(page.getByText('Installed on card', { exact: true })
       .or(page.getByRole('button', { name: 'On the card · Installed project' })).first()).toBeVisible({ timeout: 40_000 });
+    // A successful save is not a request for continuous editor control.
+    // Reopening Layout stays passive until an input on the selected piece.
+    const frames = () => card.requests.filter((r: any) => r.path === '/api/stream/frame').length;
+    const atSave = frames();
     await page.evaluate(() => { window.location.hash = '#screen=layout'; });
-    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 40_000 });
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing', { timeout: 40_000 });
+    expect(frames()).toBe(atSave);
     return configWrites(card).length;
   };
   const change = async (swatch: string) => {
     await page.getByTestId('mode-arrange').click();
     await page.getByTestId('layers-panel').locator('.lyr-scroll .lyr-row').first().click();
     await page.getByTestId(`pattern-swatch-${swatch}`).click();
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
   };
   return { cards, quiet, edited, firstSave, change };
 }
