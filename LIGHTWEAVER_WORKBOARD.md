@@ -97,6 +97,16 @@ both cards but the idle timer expired on the first. Retest the two
 controller grants after swap, activation, restart and group re-entry.
 The GitHub run on 32aedf72 failed five browser groups and their summary.
 
+01:07 PST · 28e3df22 passed 6,343 checks. Hosted run 52082902441
+passed 22 jobs including swap, reboot and return to All. One browser
+group and the summary failed. Layout hid the deliberate save after a
+rename on an idle, verified card. Windows also offered board setup after
+pairing an already playing card. Recheck both, including no implicit
+write. Ten previously skipped build-change cases passed across desktop
+and phone. The phone run passed 38 of 44. Reset was hidden after enabling
+strip match. Recheck it with the preview still running. Public Studio
+remains 3511. Neither physical card has been changed by these checks.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

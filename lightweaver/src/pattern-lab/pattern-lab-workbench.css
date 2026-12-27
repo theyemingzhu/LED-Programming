@@ -620,6 +620,33 @@
   /* View row: area, Piece or Strip, then the live switches on one line. */
   .plab-screen .plab-view-controls { gap: var(--space-1); padding: var(--space-1) var(--space-2); }
 
+  /* Outside the artwork there is room for both strip sliders and Reset.
+     The standalone overlay still hides them on phones. */
+  .plab-screen .plab-live-slot .plab-strip-gains {
+    display: grid;
+    flex: 0 0 100%;
+    min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+    row-gap: 0;
+  }
+  .plab-screen .plab-live-slot .plab-strip-gains label { display: block; white-space: normal; }
+  .plab-screen .plab-live-slot .plab-strip-gains input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    min-height: var(--control-h-touch);
+  }
+  .plab-screen .plab-live-slot .plab-strip-gains button {
+    display: block;
+    grid-row: 1 / -1;
+    grid-column: 3;
+    min-width: var(--control-h-touch);
+    min-height: var(--control-h-touch);
+  }
+
   /* The sheet's first row is its grabber; Close sits in that row. */
   .plab-screen .plab-control-heading {
     position: absolute;

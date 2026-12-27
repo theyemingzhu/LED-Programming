@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { transformSync } from 'esbuild';
+import React from 'react';
 import { getCardController, observeCardController } from './cardController.js';
 import { getSharedCardLink } from './cardLink.js';
 import { editorLeads, prepareEditorSave } from './editorControl.js';
@@ -30,6 +33,31 @@ test('an idle exact installation offers an explicit save on Wi-Fi or through the
   assert.equal(canOfferViewerSave({ ...args, link: { ...link, transport: 'bridge', state: 'connected-bridge' } }), true);
   assert.equal(canOfferViewerSave({ ...args, control: { state: 'owned', reason: 'save' } }), true);
   assert.deepEqual(args.control, { state: 'free' });
+});
+
+test('renaming a matched drawing in Layout leaves an explicit in-place save in the passive header', () => {
+  const source = readFileSync(new URL('../components/LayoutScreen.jsx', import.meta.url), 'utf8');
+  const save = source.slice(source.indexOf('const saveToCard = () =>'), source.indexOf('const renderSideActions ='));
+  const { code } = transformSync(save, { loader: 'jsx' });
+  let presses = 0;
+  const deps = {
+    React, PieceStatus: 'piece-status', SaveToCardButton: 'save-to-card',
+    connected: true, installedOnCard: false, layoutHasLights: true, onSaveInPlace: () => presses++,
+    keepFailed: false, wiringNeedsTest: false, installerSetup: false, cardSavePending: false,
+    changeSentence: '', layoutChangeKind: '', showRefreshWarning: false, saveTip: '',
+  };
+  const render = new Function(...Object.keys(deps), code + '\nreturn renderSave;')(...Object.values(deps));
+  for (const variant of ['full', 'text', 'icon']) {
+    const { props } = render(variant);
+    assert.equal(props.onPiece, false);
+    assert.equal(props.needsSave, false);
+    assert.equal(props.allowViewerSave && canOfferViewerSave(args), true, variant);
+    assert.equal(props.children.props.onCard, false);
+    assert.equal(props.children.props.disabled, false);
+  }
+  assert.equal(presses, 0);
+  render('full').props.children.props.onClick();
+  assert.equal(presses, 1);
 });
 
 test('a viewer never offers to save over another controller, a parked viewer or a test', () => {

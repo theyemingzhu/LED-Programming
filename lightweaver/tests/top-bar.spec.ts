@@ -15,7 +15,7 @@ async function open(page: Page, { hash = '#screen=layout', width = 1440, signedI
   if (signedIn) await page.route('**/api/account/methods*', route => route.fulfill({ json: { enabled: true, google: true, email: true } }));
   if (signedIn) await page.route('**/api/library/projects*', route => route.fulfill({ json: { projects: [] } }));
   if (signedIn) await page.route('**/api/account/session*', route => route.fulfill({ json: { session: SESSION } }));
-  await bootConnected(page, createPracticeCard(cardState('playing'), { timing: 'fast' }), { hash });
+  return bootConnected(page, createPracticeCard(cardState('playing'), { timing: 'fast' }), { hash });
 }
 const left = async (page: Page, id: string) => Math.round((await page.getByTestId(id).first().boundingBox())!.x);
 
@@ -73,7 +73,7 @@ test('What the piece is doing holds one place on Layout and Patterns, with no Sa
 });
 
 test('the chip at the bottom says only the connection where the bar says what the piece is doing, and pressing the words saves without leaving Layout', async ({ page }) => {
-  await open(page);
+  const card = await open(page);
   const chip = page.getByTestId('card-link-status');
   const save = page.getByTestId('layout-check-and-install');
   await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
@@ -82,7 +82,11 @@ test('the chip at the bottom says only the connection where the bar says what th
   await page.getByTestId('project-name-input').press('Enter');
   await expect(save).toHaveAttribute('data-save-state', 'differs');
   await expect(chip).toHaveText('Connected');
-  await expect(page.getByText('Save to card', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  await expect(save).toBeEnabled();
+  await expect(save).toContainText('Save to card');
+  await expect(page.getByText('Save to card', { exact: true })).toHaveCount(1);
+  expect(configWrites(card)).toHaveLength(0);
   await shot(page, 'one-save');
   await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
   await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled();
@@ -91,9 +95,11 @@ test('the chip at the bottom says only the connection where the bar says what th
   await page.getByTestId('room-switch').getByRole('button', { name: 'Card' }).click();
   await expect(chip).toHaveText('Save to card');
   await page.getByTestId('room-switch').getByRole('button', { name: 'Layout' }).click();
+  expect(configWrites(card)).toHaveLength(0);
   await save.click();
   await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
   await expect(page).toHaveURL(/screen=layout/);
+  expect(configWrites(card)).toHaveLength(1);
 });
 
 test('Wiring, Arrange and Build stay where they are whichever is open', async ({ page }) => {

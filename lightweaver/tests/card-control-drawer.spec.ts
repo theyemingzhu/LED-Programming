@@ -319,8 +319,12 @@ test('a connected footer opens customer card controls without a popup', async ({
     const { getSharedCardLink } = await import('/src/lib/cardLink.js');
     getSharedCardLink().dispatch({ type: 'operation-failed' });
   });
-  await expect(footer).toContainText('Review card recovery');
-  await expect(footer).toHaveAccessibleName(/Review card recovery/);
+  // The footer beside a named card uses the short action. Keep the full
+  // explanation and its exact target available to keyboard and phone users.
+  await expect(footer).toHaveText('Recovery');
+  await expect(footer).toHaveAccessibleName(/^Review card recovery for .+ · Needs attention$/);
+  await expect(footer).toHaveAttribute('title', await footer.getAttribute('aria-label') || '');
+  await expect(drawer.getByText('Reconnect to verify this card and its installed project before playing patterns.')).toBeVisible();
   await expect(footer).not.toHaveAttribute('aria-haspopup', 'dialog');
   await expect(drawer.getByRole('slider', { name: 'Brightness' })).toBeDisabled();
   await drawer.getByRole('button', { name: 'Reconnect' }).click();

@@ -19,9 +19,9 @@ import { findAndConnectCard } from '../../lib/cardFind.js';
 import { openCardFlow } from '../../lib/cardFlowEntry.js';
 import { rememberCardReturnIntent } from '../../lib/cardReturnIntent.js';
 import { cardTaskCopy } from '../../lib/cardTaskCopy.js';
-import { connectPanelRouteOut } from '../../lib/connectPanelRouting.js';
+import { connectPanelRouteOut, installerNeedsSetup } from '../../lib/connectPanelRouting.js';
 import { cardBuildLabel, cardRequiresExactWrites, readPersistedCardIdentity, setupNetworkLabelForCardId } from '../../lib/cardIdentity.js';
-import { connectCardLink } from '../../lib/cardLink.js';
+import { connectCardLink, getCardLinkState } from '../../lib/cardLink.js';
 import { pairDiscoveredCard } from '../../lib/cardPairing.js';
 import { getActiveCardTransportAuthority } from '../../lib/cardTransport.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
@@ -100,6 +100,7 @@ export function CardConnectionCenter({
   const [takeoverHost, setTakeoverHost] = useState('');
   const [pairingBusy, setPairingBusy] = useState(false);
   const [directAttempt, setDirectAttempt] = useState(null);
+  const [reviewCardId, setReviewCardId] = useState('');
   const [directBusy, setDirectBusy] = useState(false);
   const [connectProgress, setConnectProgress] = useState('');
   const connectRun = useRef(null);
@@ -190,6 +191,11 @@ export function CardConnectionCenter({
     );
     setBridgeLaunchState('idle');
     const activeAuthority = getActiveCardTransportAuthority();
+    // Card settings can deliberately open the board review for the card
+    // already connected. A later pairing must not inherit that request.
+    const openingLink = getCardLinkState();
+    setReviewCardId(connectIntent === 'installer' && ['connected-direct', 'connected-bridge'].includes(openingLink.state)
+      ? openingLink.card?.id || '' : '');
     setDirectAttempt(activeAuthority);
     setDirectBusy(false);
     setPairingBusy(false);
@@ -768,8 +774,9 @@ export function CardConnectionCenter({
     />
   );
   const boardCardId = link.card?.id;
+  const installerSteps = installerNeedsSetup({ installerSetup, reviewCardId, link });
   const showBoardSetup = onOpenBoardManager && onSetUpLights && isConnected
-    && (installerSetup || link.cardBlank || !(link.readiness?.playbackReady && link.readiness?.knownGoodProject))
+    && (installerSteps || link.cardBlank || !(link.readiness?.playbackReady && link.readiness?.knownGoodProject))
     && exactCardId.test(boardCardId || '')
     && (!link.expectedCard?.id || link.expectedCard.id === boardCardId)
     && (!link.readiness?.cardId || link.readiness.cardId === boardCardId)
@@ -904,7 +911,7 @@ export function CardConnectionCenter({
 
       {focusPicker && picker}
       {!focusPicker && <>
-      {((installerSetup && !intro) || showBoardSetup) && <InstallerSetupProgress step={showBoardSetup ? 'board' : 'connect'} />}
+      {((installerSteps && !intro) || showBoardSetup) && <InstallerSetupProgress step={showBoardSetup ? 'board' : 'connect'} />}
 
       {usbInspection && (
         <div className="card-windowless-connect" data-testid="active-usb-inspection">

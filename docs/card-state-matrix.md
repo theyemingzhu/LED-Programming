@@ -1,22 +1,20 @@
 # The card state matrix
 
-Why this exists: every setup bug Adrian hit was a state nobody had put the card
-in. Hand-walking one path and calling it "the journey works" is how each of them
-shipped. This is the standing answer — a matrix that cannot forget.
+A browser can remember a working card while the hardware has restarted,
+changed builds or opened a different project. Each test starts in a named
+condition and checks the result for that condition.
 
-## The three things it proves
+## What the browser tests measure
 
-Every cell in the matrix asserts exactly the three outcomes Adrian named, and
-nothing else. They are the whole contract.
+| Question | Required evidence |
+| --- | --- |
+| Did Studio connect? | The shared link reports a direct or bridged connection within the 15-second connection budget. |
+| Was recovery automatic? | A remembered card reconnects without a click, a blocking alert or an unexpected panel. A first pairing can require an explicit choice. |
+| Did the pattern change? | A ready practice card reports the selected pattern ID within five seconds of the press. |
+| Is the right card still paired? | When the same card reports a different compatible build, Studio remembers the same ID and its current firmware version, build ID and build number. |
 
-| | Assertion | Measured as |
-|---|---|---|
-| **A** | Click connect, the card connects | the shared card link reports `connected` within **15s** |
-| **B** | A problem resolves itself | **zero** clicks between entry and connected, and no blocker surface rendered |
-| **C** | Click a pattern, it plays | the *card's* playing id changes to the clicked pattern within **5s** |
-
-C is asserted against the card, not the screen. A button that lights up while
-the strip stays dark is a fail.
+These checks use isolated practice cards. Physical light output and
+standalone startup need separate observations.
 
 ## The axes
 
@@ -39,31 +37,26 @@ the strip stays dark is a fail.
 
 **Browser state (S)** — what Studio remembers.
 
-`fresh` · `remembers-card` · `other-project-open` (real work that must not be
-silently replaced) · `same-project-stale`
+`fresh` · `remembers-card` · `other-project-open` (keep the open work intact)
 
-**Entry (E)** — where Adrian actually lands.
+**Entry** includes the first page, card setup, installation, overview and Patterns.
+**Transport** covers direct browser requests and the card-page bridge. Both
+use local test fixtures.
 
-`/` (bare) · `#screen=card&section=install` · `#screen=card&section=setup` ·
-`#screen=card&section=overview` · `#screen=pattern`
+## What runs
 
-**Transport (T)** — the split that hid half of these.
+| Cases per screen size | Count | Coverage |
+| --- | ---: | --- |
+| T1 | 36 | Twelve card states at three starting pages |
+| T1C | 9 | One deliberate pattern change in each eligible state |
+| T2 | 14 | Twelve bridge connections plus two factory-card pairing cases |
+| T3 | 9 | Three remembered browser states against three installed states |
+| T5 | 3 | A starting card, a refused command and delayed readiness |
+| T6 | 1 | A saved project that matches the card |
 
-`direct` (http localhost — Studio fetches the card) ·
-`bridge` (https led.mandalacodes.com — Studio must go through the card's page)
-
-## What actually runs
-
-The full cross product is 400 cells and most are meaningless. Four tiers:
-
-| Tier | Cells | Covers | Runs |
-|---|---|---|---|
-| 1 | 30 | 10 card states × {bare, install, pattern} × direct | every PR |
-| 2 | 10 | 10 card states × bare × **bridge** | every PR |
-| 3 | 12 | 4 browser states × 3 card states | every PR |
-| 4 | 6 | the real card at 192.168.18.70 | on demand, bench only |
-
-52 automated, 6 live.
+The desktop and phone profiles each run 72 cases for 144 overall.
+The live bench suite is separate and requires an explicitly identified
+physical test card. The practice suite excludes it.
 
 ## The simulator is stateful, and that is the point
 
@@ -108,10 +101,11 @@ held, and the screen already offers the two real answers directly below it.
 A probe now says nothing when it finds nothing; a load the owner asked for
 still reports its failure in full.
 
-**One open question, marked not deleted.** The `stale-firmware` cells are
-`test.fixme` — see the comment above them and the TODO entry. They are the
-specification of a fix that is waiting on an owner decision, and they turn
-green the moment it lands.
+**Remembered firmware.** The ten `stale-firmware` cases now run across the
+two screen sizes. A compatible build on the same paired card refreshes
+the saved firmware information. This check grants no authority to a
+different card. The firmware updater still has to verify the signed
+release and the exact result of an update.
 
 ## The simulator's wiring-test lifecycle, and its fault helpers
 

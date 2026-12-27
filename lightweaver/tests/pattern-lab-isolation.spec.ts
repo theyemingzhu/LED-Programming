@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { DESKTOP_TAP, MIN_TAP } from './harness/tapSize';
 import { readdirSync, readFileSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import {
   choosePattern,
   closeControls,
@@ -61,7 +61,10 @@ test('Pattern Lab is a lazy Studio route reachable from the rail and from Patter
   // Lab is a tab of the Looks room: the tab follows the screen, the room stays.
   await expect(lab).toHaveAttribute('aria-selected', 'true');
   await expect(patterns).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.room-switch-item[aria-current="page"]')).toHaveCount(1);
+  // Phones keep the page switch in the rail, wider windows in the header.
+  const activePage = page.locator('.room-switch-item[aria-current="page"], .rail-item[aria-current="page"]');
+  await expect(activePage).toHaveCount(1);
+  await expect(activePage).toHaveAccessibleName('Patterns');
 });
 
 test('Pattern Lab keeps one lazy route descriptor and owns its stylesheet', () => {
@@ -71,7 +74,7 @@ test('Pattern Lab keeps one lazy route descriptor and owns its stylesheet', () =
 
   const styleImporters = sourceFilesUnder(SRC_DIR)
     .filter(file => readFileSync(file, 'utf8').includes("import './pattern-lab.css'"))
-    .map(file => relative(SRC_DIR, file));
+    .map(file => relative(SRC_DIR, file).split(sep).join('/'));
   expect(styleImporters).toEqual(['pattern-lab/PatternLabScreen.jsx']);
 });
 

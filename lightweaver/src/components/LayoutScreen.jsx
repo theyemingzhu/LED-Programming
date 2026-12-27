@@ -1177,11 +1177,12 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
   // Studio stores this design on the piece by itself (useKeepOnPiece in app.jsx),
   // unless the card does not hold it yet or its wiring has to be tried first.
   const keepsItself = (onCard || Boolean(onSaveInPlace)) && !keepFailed && !(wiringNeedsTest && !onCard);
-  // All three sizes must check the editor's target before saving. Guided
-  // setup still ends with a save the installer presses.
+  // A rename makes the version on the card older, but leaves the verified
+  // destination in place. A viewer can still deliberately save to it.
   const renderSave = variant => (
     <PieceStatus compact={variant !== 'full'} testId="layout-check-and-install" connected={connected} onPiece={onCard}
-      saving={cardSavePending} needsSave={!keepsItself || installerSetup} installerSetup={installerSetup} note={changeSentence} onKeepNow={saveToCard}>
+      saving={cardSavePending} needsSave={!keepsItself || installerSetup} allowViewerSave={keepsItself}
+      installerSetup={installerSetup} note={changeSentence} onKeepNow={saveToCard}>
       <SaveToCardButton variant={variant} className={variant === 'icon' ? 'la-icon-btn' : ''}
         data-testid="layout-check-and-install" data-change-kind={layoutChangeKind || undefined}
         aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
