@@ -399,6 +399,35 @@ test('a group is retained only after acceptance and only while its own panel rem
   assert.equal(c.canControl(target), false);
 });
 
+test('a competing controller can refuse the last group heartbeat without triggering another claim', async () => {
+  const actions = [];
+  const c = bench({ request: async (target, body) => {
+    actions.push([body.action, body.expectedGeneration]);
+    const claimed = body.action === 'claim';
+    return { ok: claimed, cardId: target.id, bootId: target.bootId, reason: claimed ? '' : 'controller-held',
+      controller: { ...free, active: true, generation: claimed ? 1 : 2, expiresInMs: 15000,
+        label: claimed ? 'Here' : 'Other window', screen: claimed ? 'All together' : 'Patterns' } };
+  } });
+  const first = new AbortController();
+  const next = new AbortController();
+  const target = link();
+  await c.request(target, { group: true });
+  c.note(target, 'All together', { groupSignal: first.signal });
+  first.abort();
+  c.advance(10000);
+  await c.renew(sky);
+  c.advance(3200);
+  c.note(target, 'All together', { groupSignal: first.signal });
+  assert.deepEqual(actions, [['claim', 0]]);
+  c.note(target, 'All together', { groupSignal: next.signal, source: 'Fire' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(c.canControl(target), false);
+  assert.equal(c.get(sky).label, 'Other window');
+  c.note(target, 'All together', { groupSignal: next.signal, source: 'Fire' });
+  await c.renew(sky);
+  assert.deepEqual(actions, [['claim', 0], ['renew', 1]]);
+});
+
 test('a denied release during a newly busy job leaves the matching active lease intact', async () => {
   const c = bench({ request: async (target, body) => {
     const refused = body.action === 'release';

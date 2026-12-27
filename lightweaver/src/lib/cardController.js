@@ -151,6 +151,7 @@ export function createCardController({
   }
   function stop(entry, reason, message = '') {
     clearTimeout(entry.timer);
+    entry.activation = null;
     entry.expected = null;
     entry.interruptedUntil = 0;
     entry.flight = null;
@@ -318,7 +319,14 @@ export function createCardController({
       record(target);
     }
     if (target.localOnly) syncLocal(entry);
-    else if (target.status.capabilities.controllerLease === 1 && wireInfo(target.status.controller)) report(entry, target.status.controller);
+    else if (target.status.capabilities.controllerLease === 1 && wireInfo(target.status.controller)) {
+      report(entry, target.status.controller);
+      // A lost reply is not proof of a restart. Only a fresh report of
+      // that same live grant can resume its deferred heartbeat.
+      if (entry.activation?.unknownAt && entry.activation.unknownAt !== target.status
+        && target.status.ok !== false && target.status.controller.active
+        && target.status.controller.generation === entry.wire?.generation && valid(target, entry)) resumeActivation(entry);
+    }
     else {
       if (entry.snapshot.state === 'owned') stop(entry, 'lost');
       publish(entry, { state: 'busy', busy: true, message: MESSAGES['controller-unconfirmed'] });
@@ -402,7 +410,7 @@ export function createCardController({
     for (const entry of entries.values()) {
       const { target, wire, snapshot } = entry;
       const pending = entry.expected?.until > now() ? entry.expected : null;
-      if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && !entry.flight
+      if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && !entry.flight && !entry.activation
         && !entry.commands && !(entry.interruptedUntil > now()) && !blocked(target.id, true) && entry.expires > now()
         && !wire?.busy && wire?.active && (!pending || (target.localOnly && pending.config))) {
         if (target.localOnly) {
@@ -448,7 +456,38 @@ export function createCardController({
   }
   function canControl(link) {
     const target = targetOf(link);
-    return !!target && valid(target, entries.get(target.id));
+    const entry = entries.get(target?.id);
+    return !entry?.activation && valid(target, entry);
+  }
+  function resumeActivation(entry) {
+    const due = entry.activation.due;
+    entry.activation = null;
+    if (due) void renew(entry.target.id);
+  }
+  // The candidate restarts the board. A heartbeat during the POST may
+  // already reach the new boot, before the old one has replied to Studio.
+  function holdActivation(link, generation, body) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (entry?.activation || entry?.flight) throw failed('controller-busy');
+    const payload = typeof body === 'string' ? JSON.parse(body) : body;
+    const activationId = payload?.activationId;
+    const finish = holdCommand(link, generation);
+    const activation = entry.activation = {};
+    return outcome => {
+      finish();
+      if (entry.activation !== activation || generation !== entry.snapshot.generation) return;
+      if (outcome?.ok === true && outcome.rebooting === true && outcome.state === 'testing'
+        && activationId && outcome.activationId === activationId
+        && (outcome.cardId === undefined || outcome.cardId === target.id)
+        && (outcome.bootId === undefined || outcome.bootId === target.bootId)) {
+        entry.activation = null;
+        accepted(link, generation, '/api/reboot', {}, outcome);
+      } else if (['not-sent', 'rejected'].includes(outcome?.delivery) || outcome?.reason === 'card-rejected'
+        || (outcome?.status >= 400 && outcome.status < 500) || (outcome?.ok === false && !outcome.status)) {
+        resumeActivation(entry);
+      } else activation.unknownAt = entry.target.status;
+    };
   }
   // A group command is shorter than an installation, but a pagehide can
   // still land between sending it and receiving its acknowledgement.
@@ -592,6 +631,7 @@ export function createCardController({
     return { ok: true };
   }
   function run(entry, action, options = {}) {
+    if (entry.activation) return Promise.resolve(denied('controller-busy'));
     entry.action = action;
     entry.group = !!options.group;
     const pending = change(entry, action, options).finally(() => { if (entry.flight === pending) entry.flight = null; });
@@ -605,6 +645,7 @@ export function createCardController({
     if (!entries.has(target.id)) observe(link);
     const entry = entries.get(target.id);
     if (entry.restarting || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) return denied('binding-changed');
+    if (entry.activation) return denied('controller-busy');
     if (entry.flight && entry.action === 'release') return denied('controller-changed');
     if (valid(target, entry)) {
       // The final heartbeat can be skipped while another card is selected.
@@ -658,6 +699,11 @@ export function createCardController({
       return denied('controller-changed');
     }
     if (entry.flight) return entry.flight;
+    if (entry.activation) {
+      entry.activation.due = true;
+      plan(entry);
+      return denied('controller-busy');
+    }
     if (unattended && !entry.testing && !entry.snapshot.busy && !blocked(id, true)) {
       // The card's own expiry gives a brief grace for a quick switch back.
       // Do not send a release on a render, or a heartbeat after closing All.
@@ -694,16 +740,26 @@ export function createCardController({
     const entry = entries.get(target?.id);
     if (!valid(target, entry)) return denied('controller-required');
     if (entry.flight) await entry.flight;
-    if (!valid(target, entry)) return denied('controller-changed');
+    if (!valid(target, entry) || entry.activation) return denied('controller-changed');
     entry.testing = !!active;
     return run(entry, 'renew', { screen, clearSource: true, fetchImpl: entry.fetchImpl });
   }
   function note(link, screen, { source = '', groupSignal } = {}) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
-    if (!valid(target, entry)) return;
-    if (groupSignal && !groupSignal.aborted) entry.groupSignal = groupSignal;
+    if (!valid(target, entry) || groupSignal?.aborted) return;
+    // Closing All can skip the last scheduled heartbeat. On the first
+    // accepted command in a new group session, the next timer may already
+    // be the expiry itself. Renew only the still-owned grant in that case.
+    const returning = groupSignal && groupSignal !== entry.groupSignal && entry.expires - now() <= PERIOD;
+    if (groupSignal) entry.groupSignal = groupSignal;
     publish(entry, { screen: short(screen) || 'Studio', source: caption(source) });
+    if (returning && !entry.flight && !groupSignal.aborted && entry.groupSignal === groupSignal && valid(target, entry)) {
+      // The renewal replaces the pending timer. Until its reply, valid()
+      // still cuts off commands at the original deadline.
+      clearTimeout(entry.timer);
+      void renew(target.id);
+    }
   }
   function view(link) {
     const target = targetOf(link);
@@ -738,7 +794,8 @@ export function createCardController({
     const target = entries.get(id)?.target;
     return target && { card: { id }, host: target.host, transport: target.transport, readiness: target.status };
   };
-  return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand,
+  const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
+  return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, renewing,
     sight, rows, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
@@ -806,6 +863,9 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
     if (!result.ok) throw failed(result.reason);
   }
   const generation = cardControlGeneration(target.id);
+  const activation = !target.localOnly && route === '/api/wiring/activate';
+  const renewing = activation && registry().renewing(target.id);
+  if (renewing) await renewing;
   const headers = registry().headers(link, { layoutRead });
   const verify = current => {
     if (signal?.aborted || generation !== cardControlGeneration(target.id)
@@ -818,7 +878,8 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
     try { registry().accepted(link, generation, route, typeof body === 'string' ? JSON.parse(body) : body); }
     catch { /* An unreadable body cannot establish the next binding. */ }
   };
-  return { generation, headers, verify, accepted, holdCommand: options => registry().holdCommand(link, generation, options) };
+  return { generation, headers, verify, accepted, holdCommand: options => registry().holdCommand(link, generation, options),
+    holdActivation: activation ? body => registry().holdActivation(link, generation, body) : undefined };
 }
 
 // Config is posted by more than the full installer. Hold its exact grant

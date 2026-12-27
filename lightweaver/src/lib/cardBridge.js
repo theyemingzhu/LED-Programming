@@ -2961,6 +2961,7 @@ function checkedBridgeRequest(type, payload, {
         if (grant) grant.verify(controllerLink(requestCardId));
         const headers = grant?.headers;
         if (grant && type === 'config') finish = holdConfigCommand(grant);
+        if (grant?.holdActivation) finish = grant.holdActivation(payload);
         const response = await bridgeRequestAttempt(type, payload, {
           resolvedHost,
           targetOrigin,

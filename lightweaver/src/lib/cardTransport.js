@@ -111,8 +111,9 @@ function dispatchCardMutation(url, init, fetchImpl, captured, host, proof) {
   }
   const request = exact ? exactCardWriteRequest(url, init, captured) : { url, init };
   const send = () => fetchImpl(request.url, exact ? { ...request.init, targetAddressSpace: 'local' } : request.init);
-  if (proof && init.method === 'POST' && new URL(url).pathname === '/api/config') {
-    return postHeldConfig(proof, init.body, send);
+  if (proof && init.method === 'POST') {
+    const finish = proof.holdActivation?.(init.body) || (new URL(url).pathname === '/api/config' ? holdConfigCommand(proof) : null);
+    if (finish) return postHeldWrite(proof, init.body, send, finish);
   }
   const response = send();
   return proof ? Promise.resolve(response).then(reply => {
@@ -131,8 +132,7 @@ function dispatchCardMutation(url, init, fetchImpl, captured, host, proof) {
   }) : response;
 }
 
-async function postHeldConfig(proof, body, send) {
-  const finish = holdConfigCommand(proof);
+async function postHeldWrite(proof, body, send, finish) {
   let outcome;
   try {
     const response = await send();
@@ -369,7 +369,8 @@ export function createTransportAuthority({
     const guarded = withControllerHeaders(fetchInit, controller);
     const request = exactWrite ? exactCardWriteRequest(url, guarded, immutableSnapshot) : { url, init: guarded };
     const started = Date.now();
-    const finish = controller && path === '/api/config' && init.method === 'POST' ? holdConfigCommand(controller) : null;
+    const finish = controller?.holdActivation?.(init.body)
+      || (controller && path === '/api/config' && init.method === 'POST' ? holdConfigCommand(controller) : null);
     let outcome;
     try {
       const response = await doFetch(request.url, request.init);

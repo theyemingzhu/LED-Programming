@@ -88,6 +88,15 @@ Pattern Lab and recovery during Live sound. Keep the visible card order
 across discovery. The linked restore and swap test received a 409 on
 renewal. Inspect both owners across the project change. No hardware changes.
 
+00:38 PST · 10a803de built with 6,333 checks. All nine targeted browser
+rechecks, nine Lab recovery cases and the first tap 935 ms before expiry
+passed. A 75 s late save was recognized. Later drafts, revisions and
+projects were not marked saved. Reload took 8.7 s under load, then 2.1 s
+on retry. Both writes verified once. After reopening All, Fire reached
+both cards but the idle timer expired on the first. Retest the two
+controller grants after swap, activation, restart and group re-entry.
+The GitHub run on 32aedf72 failed five browser groups and their summary.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls
