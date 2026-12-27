@@ -71,6 +71,15 @@ saved looks failure. Public 3511 at 23:39 still showed Fire beside both
 pieces after Look again. Both previews were blank. No evidence of continuous
 physical output. The worker still needs the saved browser profile.
 
+00:01 PST, Dec 27 · 0f6878d8 passed 6,295 local checks. Both names
+fit at 320 and 390px. Simultaneous installs led to one write. Five direct
+switches took 1.51–1.81 s each on Windows. Saving both, returning to the
+first and choosing Ocean still left Draft. The protected read made the card
+look busy and local expiry differed by 13 ms. The exact timing now passes
+in native checks at db5e460a. A separate route change paused Live sound.
+Verify the same card, boot, project and owner before continuing on the new
+address. Repeat both browser cases before publishing.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

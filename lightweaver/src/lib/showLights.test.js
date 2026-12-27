@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
 import { getSharedCardLink } from './cardLink.js';
 import { createDirectFrameTransport } from './cardFrameStream.js';
-import { createCardController, observeCardController, getCardController, releaseCardControl } from './cardController.js';
+import { createCardController, observeCardController, getCardController, releaseCardControl, requestCardControl } from './cardController.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { createLightsDirector } from './lightsDirector.js';
 import { claimShowLights, stopShowLights } from './showLights.js';
@@ -32,15 +32,21 @@ function session(t) {
   let current = link;
   storage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id }));
   t.mock.method(getSharedCardLink(), 'getState', () => current);
+  const listeners = new Set();
+  t.mock.method(getSharedCardLink(), 'subscribe', listener => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
   observeCardController(link);
   t.after(() => releaseCardControl(link));
   const posts = [];
-  let frames = 0;
+  const frames = [];
+  const cancels = [];
   let frameIsCurrent;
   const director = createLightsDirector({
     setIntervalImpl: () => null,
-    createSession({ canRelease }) {
-      const wire = createDirectFrameTransport(link.host, {
+    createSession({ host, canRelease }) {
+      const wire = createDirectFrameTransport(host, {
         fetchImpl: async (url, init) => {
           if (init.method !== 'POST') return Response.json(readiness);
           posts.push([url, JSON.parse(init.body)]);
@@ -48,7 +54,7 @@ function session(t) {
         },
         WebSocketImpl: class {
           constructor() { this.readyState = 1; queueMicrotask(() => this.onopen()); }
-          send() { ++frames; }
+          send() { frames.push(host); }
           close() { this.readyState = 3; }
         },
       });
@@ -59,7 +65,12 @@ function session(t) {
         },
         status: () => ({ state: 'live', delivered: true }),
         async stop() {
-          try { if (canRelease()) await wire.sendCancel(); }
+          try {
+            if (canRelease()) {
+              cancels.push(host);
+              await wire.sendCancel();
+            }
+          }
           finally { wire.close(); }
         },
       };
@@ -68,8 +79,13 @@ function session(t) {
   director.setFrontScreen('show');
   const play = (options = {}) => claimShowLights({ director, link, projectId: 'tree', getFrame: () => ['010203'],
     mayStart: () => true, generation: getCardController(id).generation, ...options });
-  return { id, link, director, play, posts, frames: () => frames, valid: () => frameIsCurrent(),
-    change: patch => { current = { ...link, ...patch }; } };
+  return { id, link, director, play, posts, frames: () => frames.length, valid: () => frameIsCurrent(),
+    routes: frames, cancels, listeners,
+    change(patch) {
+      current = { ...link, ...patch };
+      listeners.forEach(listener => listener());
+    },
+  };
 }
 
 test('Live sound first Play on a free older card can Stop its own stream exactly once', async t => {
@@ -144,4 +160,72 @@ test('a dismissed Play while ownership was pending cannot start the stream', asy
   assert.equal(s.director.getState().driver, null);
   assert.equal(s.frames(), 0);
   assert.equal(s.posts.length, 0);
+});
+
+test('a verified direct address change keeps the same Live sound grant and retires the old route before Stop', async t => {
+  const s = session(t);
+  const claim = await s.play();
+  await s.director.whenSettled();
+  const generation = getCardController(s.id).generation;
+  s.change({ host: '192.168.4.1' });
+  assert.equal(s.valid(), false, 'the old frame is stale immediately');
+  await s.director.whenSettled();
+  assert.deepEqual(s.routes, ['card.local', '192.168.4.1']);
+  assert.equal(getCardController(s.id).generation, generation);
+  assert.equal(s.valid(), true);
+  assert.deepEqual(s.cancels, []);
+  await stopShowLights(claim, s.director);
+  assert.deepEqual(s.cancels, ['192.168.4.1']);
+  assert.deepEqual(s.posts, [['http://192.168.4.1/api/control', { cancelStream: true }]]);
+  assert.equal(s.listeners.size, 0);
+});
+
+for (const difference of ['identity', 'boot', 'project', 'revision', 'fingerprint', 'transport', 'unverified', 'owner', 'generation']) {
+  test('Live sound cannot follow a new route with changed ' + difference, async t => {
+    const s = session(t);
+    const claim = await s.play();
+    await s.director.whenSettled();
+    const next = { host: '192.168.4.1', readiness: { ...s.link.readiness } };
+    if (difference === 'identity') {
+      next.card = { id: 'lw-112233445566' };
+      next.readiness.cardId = next.card.id;
+    }
+    if (difference === 'boot') next.validatedBootId = next.readiness.bootId = 'two';
+    if (difference === 'project') next.readiness.projectId = 'changed';
+    if (difference === 'revision') next.readiness.projectRevision++;
+    if (difference === 'fingerprint') next.readiness.projectFingerprint = 'b'.repeat(64);
+    if (difference === 'transport') Object.assign(next, { transport: 'bridge', state: 'connected-bridge' });
+    if (difference === 'unverified') next.validatedBootId = '';
+    if (difference === 'owner') {
+      const other = createCardController({ storage, events: null, schedule: false });
+      t.after(() => other.close());
+      other.observe(s.link);
+      assert.equal((await other.request(s.link, { screen: 'Layout', take: true })).ok, true);
+    }
+    if (difference === 'generation') {
+      assert.equal((await releaseCardControl(s.link)).ok, true);
+      observeCardController(s.link);
+      assert.equal((await requestCardControl(s.link, { screen: 'Layout', take: true })).ok, true);
+    }
+    s.change(next);
+    await s.director.whenSettled();
+    assert.equal(s.valid(), false);
+    await stopShowLights(claim, s.director);
+    assert.deepEqual(s.routes, ['card.local']);
+    assert.deepEqual(s.cancels, []);
+    assert.equal(s.posts.length, 0);
+  });
+}
+
+test('a late answer from the original boot cannot unfreeze Live sound after another boot appeared', async t => {
+  const s = session(t);
+  const claim = await s.play();
+  await s.director.whenSettled();
+  s.change({ validatedBootId: 'two', readiness: { ...s.link.readiness, bootId: 'two' } });
+  s.change({ host: '192.168.4.1' });
+  await s.director.whenSettled();
+  assert.equal(s.valid(), false);
+  await stopShowLights(claim, s.director);
+  assert.deepEqual(s.routes, ['card.local']);
+  assert.equal(s.cancels.length, 0);
 });

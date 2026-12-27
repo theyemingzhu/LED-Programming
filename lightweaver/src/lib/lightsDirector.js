@@ -436,6 +436,9 @@ export function createLightsDirector({
         host: winner.host, fps,
         validateCurrent: () => keyStillWanted(key) || graceTimer !== null || winding || token.stopping,
         canRelease: () => {
+          // Stop belongs to this session's original route. A verified move
+          // can keep the controller generation but retire that address.
+          if (driver.canRelease?.() === false) return false;
           if (token.controllerGeneration == null) return true;
           const link = controllerLink(token.cardId);
           return link?.readiness?.bootId === token.bootId && canControlCard(link)
@@ -539,10 +542,10 @@ export function createLightsDirector({
   }
 
   // `screen` (a name, or a list of names) is the screen this claim belongs to.
-  function claim({ id, level = LIGHTS_LEVEL.screen, getFrame, host = '', cardId = '', projectId = '', bootId = '', controllerGeneration, screen = null, source = '', validate = null, livePreview = false, editorFollow = false } = {}) {
+  function claim({ id, level = LIGHTS_LEVEL.screen, getFrame, host = '', cardId = '', projectId = '', bootId = '', controllerGeneration, screen = null, source = '', validate = null, canRelease = null, livePreview = false, editorFollow = false } = {}) {
     if (id === undefined || id === null) throw new Error('A lights claim needs an id');
     const screens = screen ? [].concat(screen).map(String) : null;
-    const entry = { id, level: levelNumber(level), getFrame, host, cardId, projectId, bootId, controllerGeneration, screens, source, validate, livePreview, editorFollow, deliveredAt: null, seq: (sequence += 1), startedAt: now() };
+    const entry = { id, level: levelNumber(level), getFrame, host, cardId, projectId, bootId, controllerGeneration, screens, source, validate, canRelease, livePreview, editorFollow, deliveredAt: null, seq: (sequence += 1), startedAt: now() };
     claims.set(id, entry);
     tails.delete(id);
     dropped.delete(id);

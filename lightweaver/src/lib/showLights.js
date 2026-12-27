@@ -1,6 +1,6 @@
 import { LIGHTS_LEVEL, lightsDirector } from './lightsDirector.js';
 import { cardControlBinding, controllerForCommand, getCardController, noteControllerScreen } from './cardController.js';
-import { getCardLinkState } from './cardLink.js';
+import { getCardLinkState, subscribeCardLink } from './cardLink.js';
 import { cardSwitchPending } from './cardSwitch.js';
 import { checkingFirstLights } from './firstInstallState.js';
 
@@ -11,11 +11,11 @@ export const SHOW_LIGHTS_CLAIM_ID = 'show-live-sound';
 export async function claimShowLights({ director = lightsDirector, link, projectId, generation, getFrame, mayStart, signal }) {
   const cardId = link?.card?.id;
   const binding = cardControlBinding(link);
-  const sameTarget = current => binding && current.host === link.host && current.transport === link.transport
+  const sameTarget = current => binding && current.transport === link.transport
     && cardControlBinding(current) === binding && !cardSwitchPending();
   const check = () => {
     const current = getCardLinkState();
-    if (!mayStart() || signal?.aborted || director.getFrontScreen() !== 'show' || !sameTarget(current)
+    if (!mayStart() || signal?.aborted || director.getFrontScreen() !== 'show' || !sameTarget(current) || current.host !== link.host
       || !projectId || projectId !== (current.readiness.projectId || current.readiness.piece?.id)) {
       throw Object.assign(new Error('The card or project changed. Check it and press Play again.'), { reason: 'binding-changed' });
     }
@@ -32,23 +32,51 @@ export async function claimShowLights({ director = lightsDirector, link, project
   const proof = await controllerForCommand(selected, '/api/stream/start', { screen: 'Live sound', signal });
   proof.verify(check());
   noteControllerScreen(selected, 'Live sound');
-  return director.claim({
-    id: SHOW_LIGHTS_CLAIM_ID,
-    level: LIGHTS_LEVEL.screen,
-    screen: 'show',
-    getFrame,
-    host: link.host,
-    cardId,
-    projectId,
-    bootId: link.readiness.bootId,
-    controllerGeneration: proof.generation,
-    validate: () => {
+  function stillOwned(current) {
+    if (!sameTarget(current) || checkingFirstLights(cardId) || getCardController(cardId).busy) return false;
+    try { proof.verify(current); return true; }
+    catch { return false; }
+  }
+  let route = selected;
+  function follow(target) {
+    const onRoute = () => {
       const current = getCardLinkState();
-      if (!sameTarget(current) || checkingFirstLights(cardId) || getCardController(cardId).busy) return false;
-      try { proof.verify(current); return true; }
-      catch { return false; }
-    },
+      return route === target && current.host === target.host && stillOwned(current);
+    };
+    return director.claim({
+      id: SHOW_LIGHTS_CLAIM_ID,
+      level: LIGHTS_LEVEL.screen,
+      screen: 'show',
+      getFrame,
+      host: target.host,
+      cardId,
+      projectId,
+      bootId: link.readiness.bootId,
+      controllerGeneration: proof.generation,
+      validate: onRoute,
+      canRelease: onRoute,
+    });
+  }
+  let claim = follow(route);
+  // A direct card may answer on its IP before its name recovers. Only
+  // follow a fresh verified route with the original Play permission.
+  const unsubscribe = subscribeCardLink(() => {
+    const next = getCardLinkState();
+    if (!route) return;
+    // A later out-of-order reply must not revive a permission whose
+    // original card, boot, project or controller has already changed.
+    if (next.state === 'disconnected' || (['connected-direct', 'connected-bridge'].includes(next.state)
+      && (!stillOwned(next) || next.validatedBootId !== link.readiness.bootId))) {
+      route = null;
+      return;
+    }
+    if (route.host === next.host || next.state !== 'connected-direct' || next.transport !== 'direct'
+      || !claim.isDriving() || !mayStart()
+      || next.readiness.playbackReady !== true || !['starting', 'live', 'reconnecting'].includes(director.statusFor(SHOW_LIGHTS_CLAIM_ID)?.state)) return;
+    route = next;
+    claim = follow(next);
   });
+  return { release(options) { unsubscribe(); claim.release(options); } };
 }
 
 export async function stopShowLights(claim, director = lightsDirector) {
