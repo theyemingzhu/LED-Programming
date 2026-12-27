@@ -236,6 +236,16 @@ for (const width of [320, 390, 1280]) test(`the installer chooses, corrects, tes
 
   await page.goto(`${LAYOUT_ROUTE}&installer=1`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
+  // readCard() above is the test's independent probe. The card silently
+  // rebooted while outside Studio, so its old Connected label can still
+  // be present until Studio has verified the new boot with two reads.
+  await expect.poll(() => page.evaluate(async () => {
+    const { getCardLinkState } = await import('/src/lib/cardLink.js');
+    const link = getCardLinkState();
+    return link.state === 'connected-direct' && !link.requiresStableRevalidation
+      ? [link.readiness?.cardId, link.validatedBootId]
+      : null;
+  }), { timeout: 15_000, intervals: [250] }).toEqual([CARD_ID, restarted.bootId]);
   await assignGpio(page, 'Outer circle', 38);
   await startLightTest(page);
   expect(card.state.wiringTestActive).toBe(true);

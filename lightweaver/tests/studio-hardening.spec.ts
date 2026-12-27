@@ -75,53 +75,46 @@ async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options:
   let wiringState = 'known-good';
   const activationId = 'studio-hardening-activation';
   const wiringOperations: string[] = [];
-  const bootId = `${cardId}-boot`;
-  // Filled in after the first reload, once the app has created the project
-  // this card is meant to be holding. Read live by both status routes so the
-  // second reload sees a card whose installed project is the open one.
+  let bootId = `${cardId}-boot`;
+  // An activation whose response was lost can still boot the candidate.
+  // Both probes must describe the running setup. Keep the confirmed copy
+  // separate until an explicit confirmation so rollback can restore it.
+  const testing = () => wiringState === 'testing' && !!candidateConfig;
+  const running = () => testing() ? candidateConfig : installedConfig;
+  // Filled in after the first reload so the fixture uses the actual project.
   const cardProject: { id: string; fingerprint: string } = { id: '', fingerprint: '' };
-  await page.route('**/api/firmware-info', route => route.fulfill({
-    json: {
+  const runtimeIdentity = () => {
+    const config = running();
+    return {
       app: 'Lightweaver',
       cardId,
       firmwareVersion,
       buildId,
       bootId,
-      projectId: cardProject.id,
-      // A card that reports a fingerprint must report a revision integer with
-      // it (normalizeCardProjectEvidence rejects the half-identity), and the
-      // default runtime package carries neither until Studio writes one.
-      projectRevision: installedConfig.projectRevision ?? 0,
-      // Before the first write the card holds the project it was seeded with;
-      // after one it must read back the EXACT identity Studio just sent, which
-      // is what waitForCardDeploymentVerification checks.
-      projectFingerprint: installedConfig.projectFingerprint || cardProject.fingerprint,
-      outputs: installedConfig.led.outputs,
-    },
-  }));
+      projectId: config.projectId || cardProject.id,
+      projectRevision: config.projectRevision ?? 0,
+      projectFingerprint: config.projectFingerprint || cardProject.fingerprint,
+      wiringRevision: config.wiringRevision,
+      wiringDigest: config.wiringDigest,
+      outputs: config.led.outputs,
+    };
+  };
+  await page.route('**/api/firmware-info', route => route.fulfill({ json: runtimeIdentity() }));
   await page.route('**/api/status', route => route.fulfill({
     json: {
+      ...runtimeIdentity(),
       ok: true,
-      app: 'Lightweaver',
       provisioningContractVersion: 1,
-      cardId,
-      firmwareVersion,
-      buildId,
-      bootId,
-      runtimePhase: 'ready',
-      knownGoodProject: true,
-      commandReady: true,
+      runtimePhase: testing() ? 'recovering' : 'ready',
+      configValid: true,
+      wiringProbation: { active: testing(), remainingMs: testing() ? 84_000 : 0 },
+      knownGoodProject: !testing(),
+      commandReady: !testing(),
       outputReady: true,
-      playbackReady: true,
+      playbackReady: !testing(),
       capabilities: { physicalFrameOrder: { version: 1 } },
-      projectId: cardProject.id,
-      piece: { id: cardProject.id },
-      projectRevision: installedConfig.projectRevision ?? 0,
-      // Before the first write the card holds the project it was seeded with;
-      // after one it must read back the EXACT identity Studio just sent, which
-      // is what waitForCardDeploymentVerification checks.
-      projectFingerprint: installedConfig.projectFingerprint || cardProject.fingerprint,
-      led: { pixels: DEFAULT_RUNTIME.led.pixels },
+      piece: { id: running().projectId || cardProject.id },
+      led: { pixels: running().led.pixels },
     },
   }));
   await page.route('**/api/zones', route => route.fulfill({
@@ -166,6 +159,7 @@ async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options:
   });
   await page.route('**/api/wiring/activate', async route => {
     wiringOperations.push('activate');
+    bootId += '-activate';
     wiringState = 'testing';
     if (options.ambiguousActivate && !options.activationDropped) {
       options.activationDropped = true;
@@ -198,8 +192,9 @@ async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options:
       colorOrder: identity?.led?.colorOrder || 'RGB',
       maxMilliamps: identity?.led?.maxMilliamps ?? 1500,
       nextStep: hasCandidate ? (wiringState === 'testing' ? 'confirm-or-rollback' : 'activate') : 'stage-candidate',
-      remainingProbationMs: wiringState === 'testing' ? 84000 : 0,
-      currentOutputs: installedConfig?.led?.outputs || [],
+      bootedCandidate: testing(),
+      remainingProbationMs: testing() ? 84_000 : 0,
+      currentOutputs: running().led.outputs,
       ...(hasCandidate ? { candidateOutputs: candidateConfig?.led?.outputs || [] } : {}),
     } });
   });
@@ -212,6 +207,7 @@ async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options:
   });
   await page.route('**/api/wiring/rollback', async route => {
     wiringOperations.push('rollback');
+    bootId += '-rollback';
     candidateConfig = null;
     wiringState = 'known-good';
     await route.fulfill({ json: { ok: true, state: wiringState, activationId, currentOutputs: installedConfig?.led?.outputs || [] } });

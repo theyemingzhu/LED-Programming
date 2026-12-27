@@ -55,6 +55,14 @@ corrected branch under delay, especially replacing one controller with
 another and reopening a saved project without replaying it. Retain public
 build and physical-card results separately from the practice-card runs.
 
+23:22 PST · PR #887 remains open. Hosted run 52070842505 finished
+with 15 passing and eight failing jobs. The local checkpoint at dc1c2808
+passed 6,276 checks and built Studio. A held save blocked a second window,
+then allowed it to claim the free card after one verified install. The
+interrupted wiring rehearsal rolled back the temporary outputs. An opening
+race asked to replace a just-recovered project with itself. Recheck that
+repair and keep the warning for genuine edits. No new physical writes.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

@@ -219,7 +219,15 @@ test('a second tab cannot take an old card during the first tab’s pending save
     await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
     expect(started).toBe(1);
     expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
-    await expect(takeover).toBeEnabled();
+    // A verified save retires the previous controller. The next window
+    // must be able to claim the free card without overriding another owner.
+    await controls(other, 'free');
+    await openMenu(other);
+    await expect(other.getByTestId('controller-claim')).toBeEnabled();
+    await press(other, 'claim');
+    await controls(page, 'other');
+    expect(started).toBe(1);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
   } finally {
     allowSave();
     await other.close();

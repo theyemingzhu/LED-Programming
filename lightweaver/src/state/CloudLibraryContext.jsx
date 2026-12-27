@@ -538,6 +538,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   }), [suppliedClient]);
   const {
     projectLifecycle,
+    readProjectLifecycle,
+    isProjectLifecycleMarkerCurrent,
     projectName,
     setProjectName,
     serializeProject,
@@ -1991,7 +1993,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const id = typeof projectOrId === 'string' ? projectOrId : projectOrId.id;
     const operation = ++openOperationRef.current;
     const resumeAutoCreate = pauseAutoCreate();
-    const capturedMarker = projectMarker(lifecycleRef.current);
+    // A returning card can finish opening just before this press. Its
+    // generation is already committed even if React has not yet rendered it.
+    // Use the same live revision as replaceProject's discard check.
+    const capturedMarker = projectMarker(readProjectLifecycle());
     try {
       const match = options?.emptyCardProject;
       const read = options?.verifyBeforeApply ? client.readProject(id, { cardSwitch: true }) : client.readProject(id);
@@ -2002,14 +2007,13 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         if (!authenticatedSessionIsCurrent(authToken) || operation !== openOperationRef.current) return { ok: false, reason: 'superseded' };
         if (!verified) return { ok: false, reason: 'card-project-mismatch' };
       }
-      const currentMarker = projectMarker(lifecycleRef.current);
-      const changedDuringRead = markerKey(currentMarker) !== markerKey(capturedMarker);
+      const changedDuringRead = !isProjectLifecycleMarkerCurrent(capturedMarker);
       if (match) {
         if (match.id !== id || !verifyEmptyCardProject(match, remote, lists)) {
           return { ok: false, reason: 'card-project-mismatch' };
         }
         const canApply = () => operation === openOperationRef.current && authenticatedSessionIsCurrent(authToken)
-          && markerKey(projectMarker(lifecycleRef.current)) === markerKey(capturedMarker)
+          && isProjectLifecycleMarkerCurrent(capturedMarker)
           && options.canApply?.() === true;
         if (!canApply()) return { ok: false, reason: 'precondition-changed' };
         const result = await associateOpenedProject(remote, { force: true, canApply });
@@ -2041,7 +2045,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     } finally {
       resumeAutoCreate();
     }
-  }, [associateOpenedProject, authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, pauseAutoCreate, requestReplacementConfirmation]);
+  }, [associateOpenedProject, authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, isProjectLifecycleMarkerCurrent, pauseAutoCreate, readProjectLifecycle, requestReplacementConfirmation]);
 
   const openMatchingCardProject = useCallback(async (projectOrId, evidence, {
     expectedRevision,
