@@ -21,6 +21,7 @@ import { retryWhileTransient } from '../../lib/cardTransientFailure.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useCardProjectLink } from '../../v3/useCardProjectLink.js';
+import { useFoundCard } from '../../v3/useFoundCard.js';
 import { StartHereArt } from './startHereArt.jsx';
 import './start-here.css';
 
@@ -108,30 +109,47 @@ function useCardLooks({ enabled, link, host }) {
 
 const NETWORK_LINE = 'If your browser asks, choose Allow to reach the card on your local network.';
 
-function Step({ step, children, networkQuestion }) {
+function wifiRetryLine(station) {
+  return `Check ${station.cardId} at ${station.host} without reopening USB.`;
+}
+
+function WifiRetryButton({ onClick }) {
+  return (
+    <button type="button" className="btn primary" aria-describedby="first-card-socket" data-testid="first-run-wifi-retry" onClick={onClick}>
+      Try Wi-Fi again
+    </button>
+  );
+}
+
+function Step({ step, children, networkQuestion, wifiCheck }) {
   return (
     <li className="sh-step" data-testid={`first-run-${step.id}`} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'}>
       <div className="sh-art-wrap"><StartHereArt id={step.art} /></div>
       <div className="sh-copy">
         <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{step.headline}</h3>
-        {!step.done && <p aria-live="polite">{networkQuestion ? NETWORK_LINE : step.line}</p>}
+        {!step.done && <p id={wifiCheck?.station ? 'first-card-socket' : undefined} aria-live="polite">
+          {networkQuestion ? NETWORK_LINE : wifiCheck?.station ? wifiRetryLine(wifiCheck.station) : step.line}
+        </p>}
+        {wifiCheck?.problem && <p role="alert" data-testid="first-run-usb-problem">{wifiCheck.problem.message}</p>}
       </div>
+      {wifiCheck?.station && <WifiRetryButton onClick={wifiCheck.retry} />}
       {!step.done && children}
     </li>
   );
 }
 
 // Before a card or a project exists, only the first step needs to mount.
-export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, networkQuestion, onCancelFind, onShowControls, problem, choosePort, children }) {
+export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, retryStation, onRetryWifi, finding, networkQuestion, onCancelFind, onShowControls, problem, choosePort, children }) {
   const [step] = deriveFirstRunGuide({ starterPending: true }).steps;
   const firstButton = useRef(null);
   const explanation = useRef(null);
   const offerInspection = Boolean(onInspect && !finding);
+  const offerWifi = Boolean(retryStation && onRetryWifi && !finding && !offerInspection);
   useLayoutEffect(() => {
     // A held Enter on Find must never start a bootloader inspection.
     // Read the result first, then Tab reaches the new explicit action.
-    if (offerInspection && document.activeElement === firstButton.current) explanation.current?.focus();
-  }, [offerInspection]);
+    if ((offerInspection || offerWifi) && document.activeElement === firstButton.current) explanation.current?.focus();
+  }, [offerInspection, offerWifi]);
   useLayoutEffect(() => {
     if (document.activeElement === document.body) firstButton.current?.focus({ preventScroll: true });
   }, []);
@@ -144,7 +162,9 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, netw
         <StartHereArt id={step.art} />
         <div>
           <h1 id="first-card-title">{step.headline}</h1>
-          <p id="first-card-socket" aria-live="polite">{networkQuestion ? NETWORK_LINE : canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
+          <p id="first-card-socket" aria-live="polite">{networkQuestion ? NETWORK_LINE
+            : offerWifi ? wifiRetryLine(retryStation)
+            : canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
         </div>
       </div>
       {problem && !finding && <p ref={explanation} tabIndex={-1} className="sh-intro-problem" id="first-card-problem" role="alert" data-testid="first-run-usb-problem">{problem.message}</p>}
@@ -153,7 +173,8 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, netw
           Inspect card over USB
         </button>
       )}
-      <button type="button" className={offerInspection ? 'btn' : 'btn primary'} ref={firstButton} data-testid="first-run-card-door"
+      {offerWifi && <WifiRetryButton onClick={onRetryWifi} />}
+      <button type="button" className={offerInspection || offerWifi ? 'btn' : 'btn primary'} ref={firstButton} data-testid="first-run-card-door"
         aria-describedby={problem && !finding ? 'first-card-problem first-card-socket' : 'first-card-socket'}
         aria-disabled={finding || undefined} aria-busy={finding || undefined}
         onClick={finding ? undefined : onFindCard}>
@@ -167,7 +188,47 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, netw
   );
 }
 
-function GuideBody({ onFindCard, finding, networkQuestion, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
+export function FirstVisitChoices({ choices, cards, onFindCard, dismiss, onIssue }) {
+  const { openPiece } = useFoundCard();
+  const [checking, setChecking] = useState('');
+  const choose = async tab => {
+    if (cards.switchingCard || checking === tab.id) return;
+    setChecking(tab.id);
+    onIssue('');
+    const failed = `${tab.piece} did not open on ${tab.displayName}.`;
+    try {
+      // Use the tab's ordinary selection, modal, fresh read and rollback.
+      const result = await openPiece(tab.record);
+      if (!result?.ok) onIssue(`${failed} ${result?.message || 'Check the card and try again.'}`);
+    } catch {
+      onIssue(`${failed} Check the card and try again.`);
+    } finally {
+      // A stale green button must not immediately retry the failed card.
+      // Other verified cards stay available during the background refresh.
+      try { await cards.look(); } finally { setChecking(id => id === tab.id ? '' : id); }
+    }
+  };
+  return (
+    <section className="first-run-guide sh-guide sh-wifi" data-testid="first-run-guide" aria-labelledby="first-wifi-title">
+      <div className="sh-copy" data-testid="first-run-card" data-current="true">
+        <h2 id="first-wifi-title">Available on Wi-Fi</h2>
+        <p>No card selected. Choose a piece to open.</p>
+      </div>
+      <div className="sh-wifi-choices">
+        {choices.map(tab => (
+          <button key={tab.id} type="button" className="btn primary" disabled={cards.switchingCard || checking === tab.id}
+            aria-busy={checking === tab.id || undefined} onClick={() => void choose(tab)}>
+            Open {tab.piece} on {tab.displayName}
+          </button>
+        ))}
+        <button type="button" className="btn" data-testid="first-run-card-door" disabled={cards.switchingCard} onClick={onFindCard}>Find another card</button>
+      </div>
+      <button type="button" className="btn btn-ghost sh-dismiss" data-testid="first-run-guide-dismiss" onClick={dismiss}>Not now</button>
+    </section>
+  );
+}
+
+function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
   const storeLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const liveLink = cardLink || storeLink;
   const library = useLibrarySafely();
@@ -201,6 +262,7 @@ function GuideBody({ onFindCard, finding, networkQuestion, onCancelFind, onCardS
   // Only highlight manual setup when the one-press connection is absent.
   // Derive this here so it follows dismissal even with storage disabled.
   const showingFind = guide.visible && guide.currentId === 'card' && Boolean(onFindCard);
+  const check = showingFind && !finding ? wifiCheck : null;
   useLayoutEffect(() => {
     if (!showingFind || !onCardStep) return;
     onCardStep(true);
@@ -257,7 +319,7 @@ function GuideBody({ onFindCard, finding, networkQuestion, onCancelFind, onCardS
       </div>
       <ol className="sh-steps" data-current={guide.currentId}>
         {guide.steps.map(step => (
-          <Step key={step.id} step={step} networkQuestion={step.id === 'card' && networkQuestion}>
+          <Step key={step.id} step={step} networkQuestion={step.id === 'card' && networkQuestion} wifiCheck={step.id === 'card' ? check : null}>
             {step.id === 'lights' ? (
               canPlay ? (
                 tiles.length ? (
@@ -277,7 +339,7 @@ function GuideBody({ onFindCard, finding, networkQuestion, onCancelFind, onCardS
                 ) : <p className="sh-wait" role="status">Reading the looks…</p>
               ) : null
             ) : doors[step.id] ? (
-              <button type="button" className={`btn${step.current ? ' primary' : ''}`} data-testid={`first-run-${step.id}-door`}
+              <button type="button" className={`btn${step.current && !check?.station ? ' primary' : ''}`} data-testid={`first-run-${step.id}-door`}
                 disabled={busy || !step.current} aria-disabled={finding || undefined}
                 aria-busy={step.id === 'card' && finding || undefined} onClick={finding ? undefined : doors[step.id]}>
                 {step.id === 'card' && finding ? 'Checking…' : labelFor(step)}
@@ -297,11 +359,11 @@ function GuideBody({ onFindCard, finding, networkQuestion, onCancelFind, onCardS
   );
 }
 
-export function FirstRunGuide({ onFindCard = null, finding = false, networkQuestion = false, onCancelFind, onCardStep, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
+export function FirstRunGuide({ onFindCard = null, finding = false, networkQuestion = false, wifiCheck, onCancelFind, onCardStep, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
   const { starterPending } = useProject();
   // Opening the card's project ends the starter state; the session flag keeps
   // the guide for its last step. Outside both, or once put away, nothing mounts.
   if (readFirstRunGuideDone()) return null;
   if (starterPending !== true && !readFirstRunGuideActive()) return null;
-  return <GuideBody onFindCard={onFindCard} finding={finding} networkQuestion={networkQuestion} onCancelFind={onCancelFind} onCardStep={onCardStep} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
+  return <GuideBody onFindCard={onFindCard} finding={finding} networkQuestion={networkQuestion} wifiCheck={wifiCheck} onCancelFind={onCancelFind} onCardStep={onCardStep} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
 }

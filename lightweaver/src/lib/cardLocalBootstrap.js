@@ -2,6 +2,7 @@ import { CARD_TRANSPORTS, connectCardTransport } from './cardTransport.js';
 import { createCardProjectRepository } from './cardProjectRepository.js';
 import { cardStudioHandoffIdentity } from './cardStudioHandoff.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
+import { controllerCapable, knownController } from './cardController.js';
 import { classifyCardReadiness } from './cardReadiness.js';
 import { ProjectHeadConflictError } from './projectRepository.js';
 
@@ -46,6 +47,7 @@ export async function authorizeCardLocalProject({
   const expectedHead = authority.projectHead || '';
   if (handoff) await revalidateCardStudioHandoff(authority, expectedHead);
   await authority.issueOwnerCapability({
+    ...(controllerCapable(authority) || knownController(authority.cardId) ? { controllerIntent: 'Card Studio' } : {}),
     commissioningProof: 'card-local-physical-confirmation',
     expectedProjectHead: expectedHead,
   });

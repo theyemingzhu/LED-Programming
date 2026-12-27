@@ -255,7 +255,7 @@ async function installWings(page: Page) {
   await expect(page.getByText('Installed on card', { exact: true })).toBeVisible({ timeout: SETTLE_MS });
 }
 
-test('the piece follows the composition on Patterns by itself, follows edits and lets go when the page is left, without saving', async ({ page }) => {
+test('the piece follows the composition on Patterns by itself, follows edits and lets go when the page is left, without saving', async ({ page }, info) => {
   const { card } = await blankCardAndWings(page, true);
   const streaming = async () => (await card.handleBridge('status', {})).response?.streaming;
   await installWings(page);
@@ -263,6 +263,7 @@ test('the piece follows the composition on Patterns by itself, follows edits and
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('piece-status')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(3000);
+  await page.screenshot({ path: info.outputPath('external-off.png') });
   expect(await streaming(), 'lights that are off stay off').toBe(false);
   card.outOfBandBlackout(false);
   await follow(page, 'follows', 30_000);
@@ -322,6 +323,9 @@ for (const place of ['Layout', 'Patterns'] as const) {
     await follow(page, 'keeping', SETTLE_MS);
     await expect(page.getByTestId('piece-status')).toContainText('Keeping it on the piece');
     await follow(page, 'follows', SETTLE_MS);
+    // A stale restart spinner on the next card sent a worker back into setup
+    // even after Patterns reported successful storage of the selected look.
+    await expect(page.getByText('Restarting the card…', { exact: true })).not.toBeVisible({ timeout: 3500 });
     expect(configPosts(card)).toHaveLength(2);
     expect(JSON.stringify(configPosts(card)[1].body)).toContain('aurora');
     expect(page.url()).toContain(place === 'Layout' ? 'screen=layout' : 'screen=pattern');

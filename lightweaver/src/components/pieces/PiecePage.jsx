@@ -9,6 +9,7 @@ import { linkedCardId, readPieceStatus } from '../../lib/pieceStatusRead.js';
 import { readProjectSummary } from '../../lib/projectSummary.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { HandoffCard } from '../projects/HandoffCard.jsx';
+import { useOpenArtwork } from '../projects/useOpenArtwork.js';
 import { PlatePicker } from '../projects/PlatePicker.jsx';
 import { PiecePicture } from './PieceProgress.jsx';
 import { usePieceChecks } from './usePieceChecks.js';
@@ -75,9 +76,12 @@ function LikeThisForm({ artwork, busy, onMake, onClose }) {
 // status with doors, not a staircase: any row can be done at any time.
 export function PiecePage({ artwork, release, onProjectOpened, onOpenPiece, onOpenCardHome }) {
   const library = useCloudLibrary();
+  const openArtwork = useOpenArtwork(library);
   const isOwner = library.session.role === 'owner';
   const projects = library.activeProjects || [];
-  const summary = readProjectSummary(projects.find(project => project.id === artwork.projectId)?.summary);
+  const project = projects.find(item => item.id === artwork.projectId);
+  const summary = readProjectSummary(project?.summary);
+  const title = project?.title || artwork.projectTitle;
   const placeName = library.places.find(place => place.id === artwork.placeId)?.name || '';
   const { checks, failed, refresh, record, addOwn, removeOwn } = usePieceChecks(library, true);
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
@@ -157,15 +161,13 @@ export function PiecePage({ artwork, release, onProjectOpened, onOpenPiece, onOp
   const open = async target => {
     setBusy('open');
     setNotice('');
-    const result = await library.openProject(artwork.projectId);
+    const result = await openArtwork(artwork);
     setBusy('');
     if (!result?.ok) {
       if (!['cancelled', 'superseded'].includes(result?.reason)) setNotice(sentence(result, 'The piece could not be opened.'));
       return;
     }
-    library.selectArtwork(artwork.id);
     if (target === 'wiring') {
-      const project = projects.find(item => item.id === artwork.projectId);
       writeLayoutMode(result.project?.document?.id || project?.embeddedProjectId, 'wiring');
     }
     onProjectOpened?.(result);
@@ -224,6 +226,7 @@ export function PiecePage({ artwork, release, onProjectOpened, onOpenPiece, onOp
     <div className="piece-page" data-testid="piece-page">
       <aside className="piece-side">
         <PiecePicture summary={summary} large />
+        {title && title !== artwork.name && <p className="piece-place">Uses {title}</p>}
         <p className="piece-next" data-testid="piece-next">{checks ? nextSentence(groups) : failed ? '' : 'Reading the checks…'}</p>
         {placeName && <p className="piece-place">{placeName}</p>}
         <div className="piece-side-actions">

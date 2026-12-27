@@ -11,6 +11,7 @@ import { CardWiringDiffersLine, useCardWiringGuard } from '../layers/CardWiringG
 import { TakeBackButton } from '../layers/TakeBackButton.jsx';
 import { FOLLOWING_WINDOW_LINE } from '../../../lib/lightsStateLine.js';
 import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOwner } from '../hooks/useLiveFrameStream.js';
+import { claimEditor } from '../../../lib/editorControl.js';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { stripsBoundsCentre } from '../../../lib/mirrorPartners.js';
 import { suggestSymmetry } from '../../../lib/symmetrySuggest.js';
@@ -78,7 +79,7 @@ function usePlacedLookLive({ enabled, look, strips, compiledWiring, symmetry, ho
   latest.current = { look, strips, compiledWiring, symmetry };
   const running = enabled && Boolean(look) && Boolean(compiledWiring?.ok);
   return useLiveFrameStream({
-    running, host, cardId, projectId,
+    running, host, cardId, projectId, source: 'Placed look',
     getFrame: seconds => {
       const now = latest.current;
       return now.look ? placedLookPhysicalFrame(now.look, now.strips, now.compiledWiring, seconds, { symmetry: now.symmetry }) : [];
@@ -251,7 +252,13 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
             {!overlay && <label className="la-placed-check">
               <input type="checkbox" data-testid="placed-look-live" checked={liveWanted}
                      disabled={!card.connected || !compiledWiring?.ok || live?.state === 'stopping'}
-                     onChange={event => { if (event.target.checked) claimLiveStream('placed'); setLiveWanted(event.target.checked); }}/>
+                     onChange={event => {
+                       if (event.target.checked) {
+                         void claimEditor(cardId, projectId, 'layout');
+                         claimLiveStream('placed');
+                       }
+                       setLiveWanted(event.target.checked);
+                     }}/>
               Show it on the lights
             </label>}
             {!overlay && <p className="la-symmetry-note" role="status" data-testid="placed-look-live-note"

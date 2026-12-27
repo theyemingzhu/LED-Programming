@@ -1,17 +1,17 @@
 import { normalizePortRoles } from './portRoles.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
 
-// Where discovery's answer lives until the project can carry it.
-//
-// The canonical home for this data is the project's own `portRoles` field —
-// projectModel.js already serializes, deserializes, and normalizes it. What is
-// missing is a React state slot for it in ProjectContext, so a value written
-// through replaceProject() would be dropped on the next serializeProject().
-// Rather than pretend the round trip works, discovery persists its result here
-// and reads it back here, and the panel/WirePlanTools both read this store.
-//
-// When ProjectContext grows a `portRoles` slot, this becomes a one-line
-// forwarder (or disappears): the shape stored here is exactly the shape
-// normalizePortRoles produces, which is exactly the project field's shape.
+// A count describes one physical card. Earlier unscoped answers stay intact:
+// neither an address nor the open drawing can prove which board was measured.
+const valid = id => /^lw-[0-9a-f]{12}$/.test(id);
+export function discoveryCardId(link) {
+  const id = link?.card?.id;
+  const status = link?.readiness;
+  return valid(id) && ['connected-direct', 'connected-bridge'].includes(link.state)
+    && id === status?.cardId && (!link.expectedCard?.id || id === link.expectedCard.id)
+    && status.bootId && link.validatedBootId === status.bootId
+    && !link.requiresStableRevalidation && !wifiJoinPending(status.wifi) ? id : '';
+}
 export const PORT_ROLES_STORAGE_KEY = 'lw_port_roles_v1';
 export const PORT_ROLES_CHANGED_EVENT = 'lightweaver-port-roles-changed';
 
@@ -19,9 +19,10 @@ function storage() {
   try { return typeof window === 'undefined' ? null : window.localStorage; } catch { return null; }
 }
 
-export function readDiscoveredPortRoles() {
+export function readDiscoveredPortRoles(cardId) {
+  if (!valid(cardId)) return normalizePortRoles(null);
   try {
-    const raw = storage()?.getItem(PORT_ROLES_STORAGE_KEY);
+    const raw = storage()?.getItem(PORT_ROLES_STORAGE_KEY + ':' + cardId);
     return normalizePortRoles(raw ? JSON.parse(raw) : null);
   } catch {
     // Corrupt or unreadable storage must never break a screen: normalizing
@@ -30,20 +31,21 @@ export function readDiscoveredPortRoles() {
   }
 }
 
-export function writeDiscoveredPortRoles(portRoles) {
+export function writeDiscoveredPortRoles(portRoles, cardId) {
   const normalized = normalizePortRoles(portRoles);
+  if (!valid(cardId)) return normalized;
   try {
-    storage()?.setItem(PORT_ROLES_STORAGE_KEY, JSON.stringify(normalized));
-    window.dispatchEvent(new CustomEvent(PORT_ROLES_CHANGED_EVENT, { detail: normalized }));
+    storage()?.setItem(PORT_ROLES_STORAGE_KEY + ':' + cardId, JSON.stringify(normalized));
+    window.dispatchEvent(new CustomEvent(PORT_ROLES_CHANGED_EVENT, { detail: { cardId, portRoles: normalized } }));
   } catch { /* an unwritable store still returns the normalized value */ }
   return normalized;
 }
 
 // Merge discovery's answer into a serialized project so an export or a card
 // package carries it even while ProjectContext cannot hold it.
-export function withDiscoveredPortRoles(project) {
-  if (!project || typeof project !== 'object') return project;
-  return { ...project, portRoles: readDiscoveredPortRoles() };
+export function withDiscoveredPortRoles(project, cardId) {
+  if (!project || typeof project !== 'object' || !valid(cardId)) return project;
+  return { ...project, portRoles: readDiscoveredPortRoles(cardId) };
 }
 
 // ── The interrupted discovery run (ui-repair B2) ─────────────────────────────
@@ -58,11 +60,12 @@ export const DISCOVERY_RUN_STORAGE_KEY = 'lw_discovery_run_v1';
 
 const RESUMABLE_PHASES = ['probe', 'decade', 'end-marker', 'record'];
 
-export function readDiscoveryRun() {
+export function readDiscoveryRun(cardId) {
+  if (!valid(cardId)) return null;
   try {
-    const raw = storage()?.getItem(DISCOVERY_RUN_STORAGE_KEY);
+    const raw = storage()?.getItem(DISCOVERY_RUN_STORAGE_KEY + ':' + cardId);
     const value = raw ? JSON.parse(raw) : null;
-    if (!value || value.version !== 1) return null;
+    if (!value || value.version !== 1 || value.cardId !== cardId) return null;
     if (!value.session || typeof value.session !== 'object') return null;
     if (!RESUMABLE_PHASES.includes(value.session.phase)) return null;
     if (!Array.isArray(value.session.ports)) return null;
@@ -72,15 +75,16 @@ export function readDiscoveryRun() {
   }
 }
 
-export function writeDiscoveryRun({ host = '', session = null, channelProof = null } = {}) {
-  if (!session || !RESUMABLE_PHASES.includes(session.phase)) return;
+export function writeDiscoveryRun({ cardId, host = '', session = null, channelProof = null } = {}) {
+  if (!valid(cardId) || !session || !RESUMABLE_PHASES.includes(session.phase)) return;
   try {
-    storage()?.setItem(DISCOVERY_RUN_STORAGE_KEY, JSON.stringify({
-      version: 1, host, session, channelProof, savedAt: Date.now(),
+    storage()?.setItem(DISCOVERY_RUN_STORAGE_KEY + ':' + cardId, JSON.stringify({
+      version: 1, cardId, host, session, channelProof, savedAt: Date.now(),
     }));
   } catch { /* an unwritable store simply loses resumability */ }
 }
 
-export function clearDiscoveryRun() {
-  try { storage()?.removeItem(DISCOVERY_RUN_STORAGE_KEY); } catch { /* nothing to clear */ }
+export function clearDiscoveryRun(cardId) {
+  if (!valid(cardId)) return;
+  try { storage()?.removeItem(DISCOVERY_RUN_STORAGE_KEY + ':' + cardId); } catch { /* nothing to clear */ }
 }

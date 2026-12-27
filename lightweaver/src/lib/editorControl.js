@@ -1,0 +1,95 @@
+import { useSyncExternalStore } from 'react';
+import { getCardLinkState } from './cardLink.js';
+import { canControlCard, cardControlBinding, getCardController, requestCardControl, subscribeCardControllers } from './cardController.js';
+import { cardSwitchPending } from './cardSwitch.js';
+import { getLightsDirector } from './lightsDirector.js';
+import { checkingFirstLights, subscribeFirstInstallState } from './firstInstallState.js';
+
+export function useEditorController(id) {
+  return useSyncExternalStore(subscribeCardControllers, () => getCardController(id), () => getCardController(id));
+}
+export function useCheckingLights(id) {
+  return useSyncExternalStore(subscribeFirstInstallState, () => checkingFirstLights(id), () => false);
+}
+// A command issued by All together or a one-off test is not permission
+// for the editor behind it to start streaming whatever was open there.
+export function editorLeads(control) {
+  return control.state === 'owned' && (control.reason === 'tap' || control.reason === 'take');
+}
+
+// A controller belongs to a card, never an address or the active tab. A
+// delayed visit to this same project must not inherit an earlier edit.
+export function editorIsCurrent(cardId, projectId, screen, link = getCardLinkState()) {
+  return Boolean(cardId && projectId && !cardSwitchPending() && !globalThis.document?.hidden && !checkingFirstLights(cardId)
+    && getLightsDirector().getFrontScreen() === screen && link.card?.id === cardId
+    && link.readiness?.cardId === cardId && link.readiness?.projectId === projectId);
+}
+
+export function editorMaySend(cardId, projectId, screen, generation, link = getCardLinkState()) {
+  const control = getCardController(cardId);
+  return editorIsCurrent(cardId, projectId, screen, link) && canControlCard(link) && !control.busy
+    && editorLeads(control) && control.generation === generation;
+}
+
+// React can publish a revised project while opening it or restoring a
+// browser copy. Only an input inside the editor may open a new session.
+let gesture = null;
+export function registerEditorInput(screen) {
+  gesture = null;
+  if (!['pattern', 'layout'].includes(screen)) return undefined;
+  const press = event => {
+    if (!event.isTrusted || document.hidden || cardSwitchPending()) return;
+    const pane = event.target?.closest?.('[data-room-pane]');
+    if (!(screen === 'layout' && event.target?.closest?.('[data-rail-tools]'))
+      && (!pane || pane.hidden || pane.dataset.roomPane !== screen)) return;
+    const link = getCardLinkState();
+    gesture = { screen, id: link.card?.id, boot: link.readiness?.bootId, projectId: link.readiness?.projectId, time: performance.now() };
+  };
+  const inputs = ['pointerdown', 'pointerup', 'click', 'input', 'keydown'];
+  for (const input of inputs) document.addEventListener(input, press, true);
+  return () => {
+    gesture = null;
+    for (const input of inputs) document.removeEventListener(input, press, true);
+  };
+}
+export function hasEditorInput(cardId, projectId, screen) {
+  return gesture?.screen === screen && gesture.id === cardId && gesture.projectId === projectId
+    && performance.now() - gesture.time < 1800 && getCardLinkState().readiness?.bootId === gesture.boot;
+}
+
+export async function claimEditor(cardId, projectId, screen) {
+  const link = getCardLinkState();
+  if (!editorIsCurrent(cardId, projectId, screen, link)) return null;
+  const before = getCardController(cardId);
+  if (before.busy) return null;
+  const owned = canControlCard(link);
+  if (owned && editorLeads(before)) return before.generation;
+  if (!owned && !['free', 'checking'].includes(before.state)) return null;
+  const result = await requestCardControl(link, { screen: screen === 'pattern' ? 'Patterns' : 'Layout', editor: true });
+  const granted = getCardController(cardId);
+  const now = getCardLinkState();
+  return result?.ok && granted.reason === 'tap' && granted.generation === before.generation + (owned ? 0 : 1)
+    && link.readiness.bootId === now.readiness?.bootId && link.host === now.host
+    && editorMaySend(cardId, projectId, screen, granted.generation, now) ? granted.generation : null;
+}
+
+// Manual saves may request an idle card. A timer can only finish an edit
+// under its original, still-current grant. Call the returned check again
+// immediately before the write, after any artwork preparation or reads.
+export async function prepareEditorSave(link, automatic = false) {
+  const cardId = link?.card?.id;
+  const binding = cardControlBinding(link);
+  const before = getCardController(cardId);
+  const sameTarget = () => binding && !cardSwitchPending() && !checkingFirstLights(cardId)
+    && !globalThis.document?.hidden && binding === cardControlBinding(getCardLinkState());
+  if (!sameTarget() || before.busy) return null;
+  if (!canControlCard(link)) {
+    if (automatic) return null;
+    const result = await requestCardControl(link, { screen: 'Save to card', save: true });
+    if (!result.ok) throw new Error(result.message);
+  }
+  const generation = getCardController(cardId).generation;
+  const valid = () => sameTarget() && canControlCard(getCardLinkState())
+    && generation === getCardController(cardId).generation && !getCardController(cardId).busy;
+  return valid() ? valid : null;
+}

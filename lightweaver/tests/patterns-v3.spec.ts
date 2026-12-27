@@ -1,4 +1,6 @@
 import { test, expect } from './studioTest';
+import { cardState } from './harness/cardStates';
+import { createPracticeCard } from './harness/practiceTiming';
 import { REAL_PATTERNS } from '../src/v3/v3-data.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { buildCardRuntimePackageFromProject } from '../src/lib/cardRuntimeProject.js';
@@ -379,108 +381,184 @@ async function mockVerifiedInstallCard(page, project, cardId = 'lw-pattern-insta
   }, cardId);
 }
 
-test('Shift colors applies one exact-authorized correction then requires project revalidation', async ({ page }) => {
+async function startAuthorizedShift(page: import('@playwright/test').Page, reject = false, take = false) {
   const project = createDefaultProject();
-  project.devices.standaloneController.led.colorOrder = 'RGB';
-  project.devices.standaloneController.led.colorOrderConfirmed = true;
-  project.devices.standaloneController.led.confirmedColorOrder = 'RGB';
-  const cardId = 'lw-pattern-color-shift';
+  Object.assign(project.devices.standaloneController.led, { colorOrder: 'RGB', colorOrderConfirmed: true, confirmedColorOrder: 'RGB' });
+  const pixels = Array.from({ length: 41 }, (_, i) => ({ x: 25 + 12 * i, y: 40 }));
+  Object.assign(project.layout, {
+    starterPending: false, symmetryOfferDismissed: true,
+    strips: [{ ...project.layout.strips[0], id: 's18', name: 'Practice', pixelCount: pixels.length, pixels,
+      pathData: 'M 25 40 L 505 40' }],
+    wiring: { version: 1, outputs: [{ id: 'out18', name: 'GPIO 18', pin: 18, runIds: ['run-s18'] }],
+      runs: [{ id: 'run-s18', type: 'strip', source: { stripId: 's18', from: 0, to: pixels.length - 1 },
+        directionPolicy: 'flexible', physicalDirection: 'source-forward', seamLed: null }] },
+    groupings: { version: 3, activeId: 'g1', swatches: {},
+      groupings: [{ id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {},
+        layers: [{ id: 'p18', name: 'GPIO 18', mirrorOf: null, look: { swatchId: 'fire' }, children: [{ stripId: 's18' }] }],
+      }],
+    },
+  });
+  const spec = cardState('playing');
+  const id = 'lw-010203040506';
   const fixture = registerPatternAuthorizationFixture(page, {
-    project, cardId, buildId: 'pattern-color-shift-build', bootId: 'pattern-color-shift-boot',
+    project, cardId: id, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, bootId: 'boot-shift-1',
   });
-  const controlRequests: Record<string, unknown>[] = [];
-  const recoveryRequests: Record<string, unknown>[] = [];
-
-  await page.addInitScript((id) => {
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id }));
-  }, cardId);
-  await page.route('**/api/firmware-info', route => route.fulfill({ json: {
-    app: 'Lightweaver', cardId, firmwareVersion: '1.0.0', buildId: 'pattern-color-shift-build',
-    projectId: project.id, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
-  } }));
-  await page.route('**/api/status', route => route.fulfill({ json: {
-    app: 'Lightweaver', ok: true, provisioningContractVersion: 1,
-    cardId, firmwareVersion: '1.0.0', buildId: 'pattern-color-shift-build', bootId: 'pattern-color-shift-boot',
-    runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true,
-    piece: { id: project.id }, projectFingerprint: fixture.projectFingerprint,
-  } }));
-  await page.route('**/api/control', async route => {
-    const body = JSON.parse(route.request().postData() || '{}');
-    controlRequests.push(body);
-    await route.fulfill({ json: { ok: true, cardId, colorOrder: body.colorOrder || 'RGB' } });
+  const { card } = createPracticeCard({
+    ...spec, projectId: project.id, projectRevision: 0, projectName: project.name,
+    pixels: project.layout.strips[0].pixelCount, projectFingerprint: fixture.projectFingerprint,
+    ownerNoTouch: true, exactWrites: true, studioStreamPriority: true,
+  }, { cardId: id, previewPlayback: { syncZones: false, zones: [] },
+    initialOutputs: [{ id: 'out18', pin: 18, pixels: pixels.length, segments: [{ id: 'run-s18', count: pixels.length, direction: 'forward' }] }],
   });
-  await page.route('**/api/recover-lights', async route => {
-    recoveryRequests.push(JSON.parse(route.request().postData() || '{}'));
-    await route.fulfill({ json: {
-      ok: true,
-      accepted: true,
-      diagnostics: { frameSubmitted: true, nonBlackPixels: 1, brightnessByte: 89 },
-    } });
-  });
+  Object.assign(card.state, { bootId: fixture.bootId, liveColorOrder: 'RGB' });
+  await card.install(page);
+  let refused = 0;
+  if (reject) {
+    await page.route('**/control', async route => {
+      if (route.request().method() !== 'POST' || !route.request().postDataJSON()?.colorOrder) return route.fallback();
+      refused++;
+      return route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, json: { ok: false } });
+    });
+  }
+  await page.addInitScript(identity => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
+    localStorage.setItem('lw_card_host', identity.address);
+  }, { version: 1, id, address: 'lightweaver.local', firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, exactWritesRequired: true });
   await gotoSavedProjectPatterns(page, project);
-
+  if (take) {
+    const control = page.getByTestId('controller-menu');
+    await expect(control).toHaveAttribute('data-state', 'free');
+    await control.click();
+    await page.getByTestId('controller-claim').click();
+    await expect(control).toHaveAttribute('data-state', 'owned');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
+    await expect.poll(() => card.frames.length).toBeGreaterThan(2);
+  }
+  const before = card.requests.length;
+  const writes = () => card.requests.slice(before).filter(r => r.method === 'POST'
+    && ['/api/control', '/api/recover-lights', '/api/config', '/api/wiring/rollback'].includes(r.path));
   await page.getByRole('button', { name: 'Card tools' }).click();
-  const trigger = page.getByRole('menuitem', { name: 'Shift colors' });
-  await trigger.click();
-
+  await page.getByRole('menuitem', { name: 'Shift colors' }).click({ timeout: 9000 });
   const popover = page.getByRole('dialog', { name: 'Shift colors' });
-  await expect.poll(() => recoveryRequests.some(request => request.patternId === 'test-red')).toBe(true);
-  // Two answers determine the order: a strip that shows green for logical red
-  // and red for logical green is wired GRB.
-  await popover.getByRole('button', { name: 'Green', exact: true }).click();
-  await popover.getByRole('button', { name: 'Red', exact: true }).click();
-  await expect.poll(() => controlRequests.some(request => request.colorOrder === 'GRB')).toBe(true);
-  await expect(popover).toHaveCount(0);
-  await expect(page.getByRole('alert')).toContainText('verify that this exact Studio project is still installed');
-  // The order is confirmed, because the owner answered both questions and the
-  // strip proved it. The project install is what needs revalidating, not the
-  // colors — under the old cycle-through-six flow the applied order was never
-  // actually tested, which is why this used to expire the confirmation.
-  await expect.poll(() => page.evaluate(() => {
+  await expect(popover).toBeVisible();
+  const picture = () => Array.from(new Set(card.frames.at(-1) || []));
+  const savedLed = () => page.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     return saved.devices?.standaloneController?.led;
-  })).toMatchObject({ colorOrder: 'GRB', colorOrderConfirmed: true, confirmedColorOrder: 'GRB' });
+  });
+  return { popover, card, picture, writes, savedLed, refused: () => refused };
+}
+
+// Read the visible middle of the practice strip, including its glow, while
+// the popover is open. A test swatch or an internal status flag isn't enough.
+async function stripTestChannel(page: import('@playwright/test').Page) {
+  const preview = page.getByTestId('pattern-piece-preview');
+  const png = await preview.screenshot({ scale: 'css' });
+  return page.evaluate(async encoded => {
+    const pixels = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([pixels], { type: 'image/png' }));
+    const { width, height } = bitmap;
+    const ctx = new OffscreenCanvas(width, height).getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return [0.23, 0.42, 0.61].map(part => {
+      const data = ctx.getImageData(Math.round(width * part) - 10, Math.floor(height / 2) - 12, 21, 25).data;
+      const sums = [0, 0, 0];
+      let lit = 0;
+      for (let n = 0; n < data.length; n += 4) {
+        if (Math.max(data[n], data[n + 1], data[n + 2]) < 42) continue;
+        for (let i = 0; i < 3; i++) sums[i] += data[n + i];
+        lit++;
+      }
+      if (lit < 10) return 'dark';
+      const [r, g, b] = sums;
+      if (r > 2.5 * Math.max(g, b)) return 'red';
+      if (g > 2.5 * Math.max(r, b)) return 'green';
+      return 'mixed';
+    });
+  }, png.toString('base64'));
+}
+
+test('Leaving Shift colors as a viewer sends no editor frames after release', async ({ page }) => {
+  const { popover, card, writes } = await startAuthorizedShift(page);
+  await expect(popover).toContainText('Step 1 of 2');
+  await popover.getByRole('button', { name: 'Stop test', exact: true }).click();
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  const frames = card.frames.length;
+  await page.waitForTimeout(1700);
+  expect(card.frames).toHaveLength(frames);
+  expect(writes()).toEqual([]);
 });
 
-test('a failed quick color shift keeps the last card-confirmed order', async ({ page }) => {
-  const project = createDefaultProject();
-  project.devices.standaloneController.led.colorOrder = 'RGB';
-  project.devices.standaloneController.led.colorOrderConfirmed = true;
-  project.devices.standaloneController.led.confirmedColorOrder = 'RGB';
-  const cardId = 'lw-pattern-color-shift-failure';
-  const fixture = registerPatternAuthorizationFixture(page, {
-    project, cardId, buildId: 'pattern-color-shift-failure-build', bootId: 'pattern-color-shift-failure-boot',
-  });
+test('Leaving Shift colors returns its own test to the editor without a recovery, blackout or order write', async ({ page }, info) => {
+  const { popover, card, picture, writes } = await startAuthorizedShift(page, false, true);
+  const state = page.getByTestId('piece-status');
+  await page.waitForTimeout(1100);
+  await page.screenshot({ path: info.outputPath('shift-red.png') });
+  expect.soft(writes()).toEqual([]);
+  await expect.soft(state).toHaveAttribute('data-follow', 'light-test', { timeout: 3000 });
+  await expect.soft(popover).toContainText('Step 1 of 2', { timeout: 3000 });
+  await expect.configure({ soft: true }).poll(picture, { timeout: 3000 }).toEqual(['400000']);
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  const end = card.frames.length;
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('shift-color-preview')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('shift-exit.png') });
+  expect.soft(writes()).toEqual([]);
+  await expect.poll(() => card.frames.length, { timeout: 6000 }).toBeGreaterThan(end + 2);
+  await expect.poll(() => new Set(card.frames.at(-1)).size).toBeGreaterThan(1);
+  await expect(state).toHaveAttribute('data-follow', 'follows');
+});
 
-  await page.addInitScript((id) => {
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id }));
-  }, cardId);
-  await page.route('**/api/firmware-info', route => route.fulfill({ json: {
-    app: 'Lightweaver', cardId, firmwareVersion: '1.0.0', buildId: 'pattern-color-shift-failure-build',
-    projectId: project.id, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
-  } }));
-  await page.route('**/api/status', route => route.fulfill({ json: {
-    app: 'Lightweaver', ok: true, provisioningContractVersion: 1,
-    cardId, firmwareVersion: '1.0.0', buildId: 'pattern-color-shift-failure-build', bootId: 'pattern-color-shift-failure-boot',
-    runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true,
-    piece: { id: project.id }, projectFingerprint: fixture.projectFingerprint,
-  } }));
-  await page.route('**/api/control', route => route.fulfill({ status: 503, json: { ok: false } }));
-  await gotoSavedProjectPatterns(page, project);
+test('Shift colors applies one exact-authorized correction then requires project revalidation', async ({ page }, info) => {
+  const { popover, card, picture, writes, savedLed } = await startAuthorizedShift(page);
+  await expect(popover).toContainText('Step 1 of 2');
+  await expect.poll(picture).toEqual(['400000']);
+  const preview = page.getByTestId('shift-color-preview');
+  await expect(preview).toHaveAttribute('data-geometry', 'piece');
+  await expect(preview).toContainText(/Red/i);
+  await expect.configure({ soft: true }).poll(() => stripTestChannel(page), { timeout: 2500 }).toEqual(Array(3).fill('red'));
+  await popover.getByRole('button', { name: 'Green', exact: true }).click();
+  await expect(popover).toContainText('Step 2 of 2');
+  await expect.poll(picture).toEqual(['004000']);
+  await expect(preview).toContainText(/Green/i);
+  await page.screenshot({ path: info.outputPath('shift-green.png') });
+  await expect.configure({ soft: true }).poll(() => stripTestChannel(page), { timeout: 2500 }).toEqual(Array(3).fill('green'));
+  await popover.getByRole('button', { name: 'Red', exact: true }).click();
+  const apply = popover.getByRole('button', { name: 'Apply GRB to this card', exact: true });
+  await expect(apply).toBeEnabled();
+  expect(writes()).toEqual([]);
+  await expect(preview).toContainText(/Green/i);
+  await page.screenshot({ path: info.outputPath('shift-confirm.png') });
+  await expect.configure({ soft: true }).poll(() => stripTestChannel(page), { timeout: 2500 }).toEqual(Array(3).fill('green'));
+  await apply.click();
+  await expect.poll(() => writes().map(r => r.body)).toEqual([{ colorOrder: 'GRB' }]);
+  expect(writes()[0].exact).toEqual({ cardId: card.state.cardId, bootId: card.state.bootId });
+  await expect.poll(savedLed).toMatchObject({ colorOrder: 'GRB', colorOrderConfirmed: true, confirmedColorOrder: 'GRB' });
+  await expect(popover).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('verify that this exact Studio project is still installed');
+  expect(writes()).toHaveLength(1);
+});
 
-  await page.getByRole('button', { name: 'Card tools' }).click();
-  await page.getByRole('menuitem', { name: 'Shift colors' }).click();
-  const popover = page.getByRole('dialog', { name: 'Shift colors' });
+test('a failed quick color shift keeps the last card-confirmed order', async ({ page }, info) => {
+  const { popover, writes, refused, savedLed } = await startAuthorizedShift(page, true);
+  await expect(popover).toContainText('Step 1 of 2');
+  await popover.getByRole('button', { name: 'Green', exact: true }).click();
+  await expect(popover).toContainText('Step 2 of 2');
+  await popover.getByRole('button', { name: 'Red', exact: true }).click();
+  await popover.getByRole('button', { name: 'Apply GRB to this card', exact: true }).click();
   await expect(popover.getByRole('alert')).toBeVisible();
   await expect(popover.getByTestId('strip-color-order')).toHaveText('RGB');
-  await expect.poll(() => page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
-    return saved.devices?.standaloneController?.led;
-  })).toMatchObject({
-    colorOrder: 'RGB',
-    colorOrderConfirmed: true,
-    confirmedColorOrder: 'RGB',
-  });
+  await expect(page.getByTestId('shift-color-preview')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('shift-error.png') });
+  await expect.poll(savedLed).toMatchObject({ colorOrder: 'RGB', colorOrderConfirmed: true, confirmedColorOrder: 'RGB' });
+  expect(refused()).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  expect(writes()).toEqual([]);
 });
 
 test('fresh whole-piece preview and design target stay synchronized without committing the audition', async ({ page }) => {
@@ -1773,12 +1851,23 @@ test('blank and checking Pattern tools cannot acquire a card page or mutate hard
     hardwareRequests.push('recover');
     return route.fulfill({ json: { ok: true } });
   });
-  await gotoPairedReadinessPatterns(page, {
+  const { controlRequests } = await gotoPairedReadinessPatterns(page, {
     cardId: 'lw-blank-tools', runtimePhase: 'factory',
     knownGoodProject: false, commandReady: false,
   });
 
-  await expectNothingToStore(page);
+  // A verified empty card can be reached. A project with no lights still
+  // cannot be sent, even if a worker presses where Install normally sits.
+  page.on('request', request => {
+    if (/\/api\//.test(request.url()) && !['GET', 'OPTIONS'].includes(request.method())) hardwareRequests.push(request.url());
+  });
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'blank');
+  const setup = page.getByTestId('pattern-install-on-card');
+  await expect(setup).toHaveText('Add lights in Layout first');
+  await expect(setup).toBeDisabled();
+  await setup.click({ force: true });
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('pattern-tile-ocean')).toBeVisible();
 
   await page.getByRole('button', { name: 'Card tools' }).click();
   await page.getByRole('menuitem', { name: 'Open card page' }).click();
@@ -1792,6 +1881,7 @@ test('blank and checking Pattern tools cannot acquire a card page or mutate hard
   await page.getByRole('menuitem', { name: 'Send split preview' }).click();
 
   expect(await page.evaluate(() => (window as any).__blankWorkflowOpenCalls)).toHaveLength(0);
+  expect(controlRequests).toHaveLength(0);
   expect(hardwareRequests).toHaveLength(0);
   await page.getByRole('button', { name: 'Card tools' }).click();
   await expect(page.getByRole('menuitem', { name: 'Shift colors' })).toBeDisabled();

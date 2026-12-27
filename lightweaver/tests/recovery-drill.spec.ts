@@ -122,7 +122,8 @@ test('a project deleted by mistake is put back from Recently deleted', async ({ 
   }
 });
 
-test('a lost card: the piece moves to a blank new one, and its project goes onto it', async ({ page }) => {
+for (const returnEarly of [false, true]) test('a lost card: the piece moves to a blank new one, and its project goes onto it'
+  + (returnEarly ? ' with immediate Return to Card' : ''), async ({ page }, testInfo) => {
   const studio = await createPracticeLibrary();
   try {
     const client = clientOf(studio);
@@ -151,14 +152,72 @@ test('a lost card: the piece moves to a blank new one, and its project goes onto
     await dialog.getByTestId('artwork-row').getByRole('button', { name: /^Moon/ }).click();
     await expect(dialog).toBeHidden({ timeout: 15000 });
 
+    // Opening the saved design on a blank replacement never sends it by itself.
+    expect(card.state.projectId).toBe('');
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
     await page.getByRole('button', { name: 'Card setup and settings', exact: true }).click();
+    await page.screenshot({ path: testInfo.outputPath('replacement-first-save.png') });
+    // Observe the actual setup panel through the first restart. A worker
+    // reading "restarting" must not also be prompted to reconnect manually.
+    await page.evaluate(() => {
+      const samples: string[] = [];
+      const watcher = new MutationObserver(() => {
+        const body = document.querySelector<HTMLElement>('.card-workspace-body');
+        if (!body) return;
+        if (!/restart|checking (the )?(card|save|project)/i.test(body.textContent || '')) return;
+        const text = body.innerText;
+        if (!/restart|checking (the )?(card|save|project)/i.test(text)) return;
+        const offered = Array.from(body.querySelectorAll('button'))
+          .filter(b => !b.disabled && b.getClientRects().length && b.innerText.trim() === 'Reconnect this card');
+        const label = offered.length ? 'restart + manual reconnect'
+          : text.includes('Checking the save') ? 'verifying automatically' : 'restarting';
+        if (samples.at(-1) !== label) samples.push(label);
+      });
+      watcher.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      (window as any).__stopRestartSample = () => { watcher.disconnect(); return samples; };
+    });
+    // The report is part of the worker's actual save. Observe that request
+    // instead of polling a second client all the way through a 14 s restart.
+    const reported: number[] = [];
+    page.on('response', response => {
+      if (response.request().method() === 'POST' && response.url().endsWith('/artworks/' + artwork.id + '/report')
+        && response.request().postDataJSON()?.installedRevision != null) reported.push(response.status());
+    });
     await page.getByTestId('blank-card-save').click({ timeout: 30000 });
     await expect.poll(() => card.state.projectName, { timeout: 90000 }).toBe('Moon mandala');
-    await expect.poll(async () => (await client.listArtworks()).artworks[0].installedRevision, { timeout: 90000 }).not.toBeNull();
+    await page.getByRole('heading', { name: 'Checking the save', exact: true }).waitFor({ timeout: 32_000 });
+    await page.screenshot({ path: testInfo.outputPath('replacement-restarting.png') });
+    const returnButton = page.getByRole('button', { name: 'Return to Card', exact: true });
+    if (returnEarly) {
+      await returnButton.click({ timeout: 60_000 });
+      await page.screenshot({ path: testInfo.outputPath('replacement-early-return.png') });
+      await expect(page.getByRole('button', { name: 'Reconnect this card', exact: true })).toBeHidden();
+    }
+    await expect.poll(() => reported, { timeout: 90000 }).toHaveLength(1);
+    expect(reported[0]).toBe(200);
     const [after] = (await client.listArtworks()).artworks;
     expect(after.id).toBe(artwork.id);
     expect(after.cardId).toBe(NEW_CARD);
+    expect(after.installedRevision).not.toBeNull();
     expect(after.installedRevision).toBe(after.publishedRevision);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+    await page.screenshot({ path: testInfo.outputPath('replacement-stored.png') });
+    const states = await page.evaluate(() => (window as any).__stopRestartSample());
+    expect.soft(states).toContain('verifying automatically');
+    expect.soft(states).not.toContain('restart + manual reconnect');
+    // Leave the colour check unanswered. The saved card and version must
+    // still agree after returning to Projects and after a fresh opening.
+    if (!returnEarly) await returnButton.click();
+    for (const opening of ['after-save', 'reopened']) {
+      if (opening === 'reopened') await page.reload({ waitUntil: 'domcontentloaded' });
+      dialog = await openHome(page);
+      await dialog.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+      await expect(dialog.getByTestId('artwork-status')).toHaveText(new RegExp('^version ' + after.installedRevision + '(,|$)'), { timeout: 15_000 });
+      await expect(dialog.getByTestId('attach-card')).toHaveCount(0);
+      await page.screenshot({ path: testInfo.outputPath('replacement-' + opening + '.png') });
+    }
+    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+    expect(reported).toEqual([200]);
   } finally {
     await studio.dispose();
   }

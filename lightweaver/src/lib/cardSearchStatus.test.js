@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as status from './cardSearchStatus.js';
+
+const liveId = 'lw-010203040501';
+const id = 'lw-010203040502';
+const found = { id, cardName: 'Spirit' };
+const cable = { ...found, usb: { onWifi: true } };
+const search = { liveId, targetId: liveId, targetPiece: { name: 'Tree' }, listing: true, cableIds: [id] };
+
+test('after Stop and Look for another card, a fresh answer from Spirit still counts as an answer', () => {
+  const noCable = { ...search, cableIds: [] };
+  assert.equal(status.cardSearchMessage(status.NO_OTHER, [found], noCable), '');
+  assert.equal(status.cardSearchMessage(status.NO_OTHER, [cable], search), '');
+  assert.equal(status.cardSearchMessage(status.NO_OTHER, [], { ...noCable, cableState: 'reading' }), '');
+  assert.equal(status.cardSearchMessage(status.NO_OTHER, [], noCable), status.NO_OTHER);
+  assert.equal(status.cardSearchMessage('Network access blocked.', [cable], search), 'Network access blocked.');
+});
+
+test('looking for another card does not report the connected or deliberately skipped Tree as missing', () => {
+  assert.equal(status.missingSearchTarget(search, [cable]), '');
+  assert.equal(status.missingSearchTarget({ ...search, listing: false }, [found]), '');
+  assert.equal(status.missingSearchTarget({ ...search, liveId: '' }, [found]), '');
+  assert.equal(status.missingSearchTarget({ ...search, liveId: '', listing: false }, [found]), 'Tree');
+  assert.equal(status.missingSearchTarget({ ...search, liveId: '', listing: false, cut: true }, [found]), '');
+});
+
+test('Spirit on USB and Wi-Fi is one result in either order, and its cable stays identified beside Sky', () => {
+  for (const pair of [[cable, found], [found, cable]]) {
+    const rows = pair.reduce((list, card) => status.mergeFoundCard(list, card), []);
+    assert.deepEqual(rows, [found]);
+    assert.equal(status.whereItLooked(search, rows, true), '2 cards on Wi-Fi. Spirit also answered on the USB cable.');
+  }
+  assert.equal(status.whereItLooked({ ...search, cableIds: [liveId] }, [], true),
+    '1 card on Wi-Fi. The same card also answered on the USB cable.');
+});
+
+test('a USB station hint remains unverified until both the scan and its separate address check finish', () => {
+  for (const progress of [{ busy: true }, { checkingUsbWifi: true }, { busy: true, checkingUsbWifi: true }]) {
+    const scanning = { ...search, liveId: '', ...progress };
+    assert.equal(status.whereItLooked(scanning, [cable], true), 'Looking on Wi-Fi. 1 card on a USB cable.');
+    assert.equal(status.wifiScanPending(scanning, cable), true);
+    assert.equal(status.wifiScanPending(scanning, { ...cable, usb: { onWifi: false } }), false);
+    assert.equal(status.wifiScanPending(scanning, { ...cable, wifiPending: true }), false);
+  }
+  assert.equal(status.wifiScanPending(search, cable), false);
+  assert.equal(status.whereItLooked(search, [cable], true), '1 card on Wi-Fi. 1 card on a USB cable.');
+});
+
+test('a prior search cannot mask a fresh USB-only answer after Spirit leaves the network', () => {
+  const offline = { ...cable, usb: { onWifi: false } };
+  const before = [found];
+  const next = status.mergeFoundCard(before, offline, before);
+  assert.deepEqual(next, [offline]);
+  assert.deepEqual(status.mergeFoundCard([{ ...found }], offline, before), [found]);
+  assert.deepEqual(before, [found]);
+});
+
+test('a pending handoff never becomes a second Wi-Fi card through late discovery', () => {
+  for (const pending of [{ ...found, wifiPending: true }, { ...cable, wifiPending: true }]) {
+    const rows = status.mergeFoundCard(status.mergeFoundCard([found], pending), found);
+    assert.deepEqual(rows, [pending]);
+    assert.equal(status.whereItLooked(search, rows, true), '1 card on Wi-Fi. 1 card on a USB cable.');
+  }
+});

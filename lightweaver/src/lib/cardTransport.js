@@ -1,4 +1,4 @@
-import { cardHostToUrl, isLocalCardHost, normalizeCardHost, rememberCardHost, rememberVerifiedPairedCardHost, writeStoredCardHost } from './cardConnection.js';
+import { cardHostToUrl, isLocalCardHost, normalizeCardHost, recordStatusRead, rememberCardHost, rememberVerifiedPairedCardHost, writeStoredCardHost } from './cardConnection.js';
 import {
   cardRequiresExactWrites,
   normalizeCardIdentity,
@@ -11,6 +11,11 @@ import { cardWriteError, exactCardWriteRequest, isCardMutation, supportsExactCar
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
 import { getSharedCardLink, isCardLinkUserDisconnected } from './cardLink.js';
 import { allowLanProbes } from './usbInspection.js';
+import { currentCardSwitch } from './cardSwitch.js';
+import {
+  canControlCard, canReadWithoutControl, cardControlBinding, cardControlGeneration, controllerCapable, controllerForCommand,
+  knownController, withControllerHeaders,
+} from './cardController.js';
 
 // Re-exported so callers that need to know WHETHER a persisted identity
 // exists (not just pass one through as `expectedCardId`, which
@@ -41,19 +46,27 @@ export function revokeActiveCardTransportAuthority() {
   activeTransportAuthority = null;
 }
 
+// The new card may already be connected while the previous project is still
+// open. Allow reads and verification, but no commands from that old screen.
+const waitingForProject = cardId => currentCardSwitch()?.cardId === cardId && Boolean(cardId);
+const switchingError = () => cardWriteError('card-switching', 'Wait for the new piece to open before changing its lights.');
+
 // Capture the target before any asynchronous verification or command preparation.
 export function captureCardMutation(host, expectedCardId = '') {
   const paired = readPersistedCardIdentity();
   const exactWritesRequired = paired?.exactWritesRequired === true || cardRequiresExactWrites(paired?.id);
-  const state = exactWritesRequired ? getSharedCardLink().getState() : {};
+  const cardId = expectedCardId || paired?.id || '';
+  const state = exactWritesRequired || knownController(cardId) ? getSharedCardLink().getState() : {};
   return {
     host: normalizeCardHost(host),
-    cardId: expectedCardId || paired?.id || '',
+    cardId,
     pairedCardId: paired?.id || '',
     pickerSelectionId: paired?.pickerSelectionId || '',
     bootId: state.validatedBootId || '',
     operationGeneration: state.operationGeneration,
     exactWritesRequired,
+    ...(knownController(cardId) ? { controlGeneration: cardControlGeneration(cardId), controlBinding: cardControlBinding(state) } : {}),
+    ...(waitingForProject(expectedCardId || paired?.id) ? { switching: true } : {}),
   };
 }
 
@@ -61,24 +74,57 @@ export function captureCardMutation(host, expectedCardId = '') {
 export function fetchCardMutation(url, init, fetchImpl = globalThis.fetch, binding) {
   const host = normalizeCardHost(new URL(url).host);
   const captured = binding || captureCardMutation(host);
+  return dispatchCardMutation(url, init, fetchImpl, captured, host);
+}
+
+function dispatchCardMutation(url, init, fetchImpl, captured, host, proof) {
+  if (captured.switching || waitingForProject(captured.cardId)) throw switchingError();
   const paired = readPersistedCardIdentity();
   const exactRequiredNow = paired?.exactWritesRequired === true || cardRequiresExactWrites(captured.cardId);
   if ((paired?.id || '') !== captured.pairedCardId || (paired?.pickerSelectionId || '') !== captured.pickerSelectionId
     || (exactRequiredNow && paired?.id !== captured.cardId)) {
     throw cardWriteError('wrong-card', 'The selected Lightweaver card changed before this write.');
   }
-  if (!captured.exactWritesRequired && !exactRequiredNow) {
-    return fetchImpl(url, init);
-  }
   const state = getSharedCardLink().getState();
-  if (!captured.exactWritesRequired || !captured.bootId || state.state !== 'connected-direct'
+  const exact = captured.exactWritesRequired || exactRequiredNow;
+  if (exact && (!captured.exactWritesRequired || !captured.bootId || state.state !== 'connected-direct'
     || normalizeCardHost(state.host) !== host || captured.host !== host
     || state.card?.id !== captured.cardId || state.validatedBootId !== captured.bootId
-    || state.operationGeneration !== captured.operationGeneration || !supportsExactCardWrites(state.readiness)) {
+    || state.operationGeneration !== captured.operationGeneration || !supportsExactCardWrites(state.readiness))) {
     throw cardWriteError('transport-revoked', 'Reconnect the selected Lightweaver card before writing.');
   }
-  const request = exactCardWriteRequest(url, init, captured);
-  return fetchImpl(request.url, { ...request.init, targetAddressSpace: 'local' });
+  if (knownController(captured.cardId) || controllerCapable(state)) {
+    if (state.card?.id !== captured.cardId || normalizeCardHost(state.host) !== host || captured.host !== host
+      || (captured.controlBinding != null && captured.controlBinding !== cardControlBinding(state))) {
+      throw cardWriteError('binding-changed', 'The card or its project changed before this command.');
+    }
+    if (proof === undefined) {
+      if (captured.controlGeneration != null && captured.controlGeneration !== cardControlGeneration(captured.cardId)) {
+        throw cardWriteError('controller-changed', 'Control changed before this command.');
+      }
+      const { controllerIntent, ...request } = init;
+      return controllerForCommand(state, new URL(url).pathname, { signal: init.signal, fetchImpl, screen: controllerIntent })
+        .then(grant => dispatchCardMutation(url, request, fetchImpl, captured, host, grant));
+    }
+    proof?.verify(state);
+    init = withControllerHeaders(init, proof);
+  }
+  const request = exact ? exactCardWriteRequest(url, init, captured) : { url, init };
+  const response = fetchImpl(request.url, exact ? { ...request.init, targetAddressSpace: 'local' } : request.init);
+  return proof ? Promise.resolve(response).then(reply => {
+    if (reply.ok && !reply.redirected) {
+      // Keep the raw response readable by the caller. A bare HTTP 200
+      // isn't an acknowledgement from the card that it will restart.
+      if (init.method === 'POST' && String(url).endsWith('/api/reboot') && typeof reply.clone === 'function') {
+        return reply.clone().json().then(receipt => {
+          proof.accepted(init.body, receipt);
+          return reply;
+        }, () => reply);
+      }
+      proof.accepted(init.body);
+    }
+    return reply;
+  }) : response;
 }
 
 function ownerSessionId() {
@@ -227,6 +273,16 @@ export function createTransportAuthority({
   let capability = String(ownerCapability || '');
   let capabilityExpectedHead = null;
   let capabilityExpiresAt = 0;
+  let capabilityGeneration = cardControlGeneration(immutableSnapshot.cardId);
+  let readOnlyPermission = false;
+  const liveLink = () => {
+    const state = link?.getState?.();
+    return state?.readiness ? state : { host: normalizedHost, card, readiness: status };
+  };
+  const fenced = () => knownController(immutableSnapshot.cardId) || controllerCapable(liveLink()) || !!status?.capabilities?.controllerLease;
+  const permissionCurrent = () => !revoked && capability && Date.now() < capabilityExpiresAt
+    && (!fenced() || (capabilityGeneration === cardControlGeneration(immutableSnapshot.cardId)
+      && (canControlCard(liveLink()) || (readOnlyPermission && canReadWithoutControl(liveLink())))));
   const currentSnapshot = () => {
     const state = link?.getState?.() || initialState;
     return {
@@ -250,8 +306,9 @@ export function createTransportAuthority({
   const doFetch = fetchImpl || globalThis.fetch;
   const request = async (path, init = {}) => {
     assertCurrent();
+    if (waitingForProject(immutableSnapshot.cardId) && isCardMutation(path, init.method) && path !== '/api/owner/capability') throw switchingError();
     if (typeof doFetch !== 'function') throw new TypeError('fetch is unavailable');
-    const headers = { Accept: 'application/json', ...(init.headers || {}) };
+    const headers = { Accept: 'application/json', ...(init.headers instanceof Headers ? Object.fromEntries(init.headers) : init.headers || {}) };
     let body = init.body;
     if (body && typeof body === 'object' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body) && typeof body !== 'string') {
       headers['Content-Type'] ||= 'application/json';
@@ -263,6 +320,22 @@ export function createTransportAuthority({
       ...init, headers, body,
       ...(rejectRedirects ? { redirect: 'error' } : {}),
     };
+    let controller;
+    if (fenced() && (isCardMutation(path, init.method) || new Headers(headers).has('X-Lightweaver-Capability'))) {
+      const current = liveLink();
+      if (current.card?.id !== immutableSnapshot.cardId || current.readiness?.bootId !== immutableSnapshot.bootId
+        || normalizeCardHost(current.host) !== normalizedHost) throw authorityError('transport-revoked');
+      const reading = (path === '/api/owner/capability' && init.layoutRead)
+        || (readOnlyPermission && !isCardMutation(path, init.method) && /^\/api\/projects\/(list|read)\b/.test(path));
+      if (!reading || !canReadWithoutControl(current)) {
+        controller = await controllerForCommand(current, path, { signal: init.signal, fetchImpl: doFetch, screen: init.controllerIntent });
+      }
+      assertCurrent();
+      if (!reading && waitingForProject(immutableSnapshot.cardId)) throw switchingError();
+      controller?.verify(liveLink());
+    }
+    delete fetchInit.controllerIntent;
+    delete fetchInit.layoutRead;
     const paired = readPersistedCardIdentity();
     const exactWrite = isCardMutation(path, init.method)
       && (exactWritesRequired || paired?.exactWritesRequired === true || cardRequiresExactWrites(immutableSnapshot.cardId));
@@ -270,13 +343,18 @@ export function createTransportAuthority({
       || (paired?.pickerSelectionId || '') !== (selectedAtCreation?.pickerSelectionId || ''))) {
       throw authorityError('transport-revoked');
     }
-    const request = exactWrite ? exactCardWriteRequest(url, fetchInit, immutableSnapshot) : { url, init: fetchInit };
+    const guarded = withControllerHeaders(fetchInit, controller);
+    const request = exactWrite ? exactCardWriteRequest(url, guarded, immutableSnapshot) : { url, init: guarded };
     const started = Date.now();
     const response = await doFetch(request.url, request.init);
     if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
     try {
       const result = await parseJsonResponse(response);
       assertCurrent({ requestSent: true });
+      if (controller && controller.generation !== cardControlGeneration(immutableSnapshot.cardId)) {
+        throw authorityError('controller-changed', { requestSent: true });
+      }
+      if (result?.ok !== false && (!result?.head || result.head === init.body?.contentHash)) controller?.accepted(init.body, result);
       if (path === '/api/status' && result?.cardId === immutableSnapshot.cardId && result.bootId === immutableSnapshot.bootId) {
         noteVerifiedCardReply(normalizedHost, result.cardId, started);
       }
@@ -298,8 +376,9 @@ export function createTransportAuthority({
     readiness: status,
     ...immutableSnapshot,
     exactWritesRequired,
-    get ownerCapability() { return capability && Date.now() < capabilityExpiresAt ? capability : ''; },
-    get ownerCapabilityRemainingMs() { return !revoked && capability ? Math.max(0, capabilityExpiresAt - Date.now()) : 0; },
+    get ownerCapability() { return permissionCurrent() ? capability : ''; },
+    get readOnlyPermission() { return readOnlyPermission; },
+    get ownerCapabilityRemainingMs() { return permissionCurrent() ? Math.max(0, capabilityExpiresAt - Date.now()) : 0; },
     get ownerCapabilityExpectedHead() { return capabilityExpectedHead; },
     get revoked() { return revoked; },
     snapshot: () => immutableSnapshot,
@@ -353,11 +432,13 @@ export function createTransportAuthority({
       }
       return nextStatus;
     },
-    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal } = {}) {
+    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal, controllerIntent, layoutRead } = {}) {
       assertCurrent();
       if (!String(commissioningProof).trim()) throw new Error('Existing commissioning proof or deliberate physical-pairing confirmation is required.');
       const result = await request('/api/owner/capability', {
         method: 'POST',
+        controllerIntent,
+        layoutRead,
         signal,
         body: {
           ...immutableSnapshot,
@@ -369,13 +450,15 @@ export function createTransportAuthority({
         throw new Error('The card did not issue an exact owner capability.');
       }
       capability = String(result.capability);
+      readOnlyPermission = !!layoutRead && fenced() && !canControlCard(liveLink());
+      capabilityGeneration = cardControlGeneration(immutableSnapshot.cardId);
       capabilityExpectedHead = expectedProjectHead || null;
       capabilityExpiresAt = Date.now() + Math.max(1, Math.min(60000, Number(result.expiresInMs) || 60000));
       return capability;
     },
     advanceOwnerCapabilityHead(nextHead) {
       assertCurrent();
-      if (!capability || Date.now() >= capabilityExpiresAt) throw authorityError('owner-capability-expired');
+      if (!permissionCurrent()) throw authorityError('owner-capability-expired');
       capabilityExpectedHead = String(nextHead || '') || null;
       return capabilityExpectedHead;
     },
@@ -430,6 +513,7 @@ export async function probeCardTransport({
   try {
     controller.signal.throwIfAborted();
     const started = Date.now();
+    const readAt = performance.now();
     const response = await fetchImpl(`${baseUrl}/api/status`, {
       method: 'GET', cache: 'no-store', credentials: 'omit',
       signal: controller.signal,
@@ -439,7 +523,7 @@ export async function probeCardTransport({
       headers: { Accept: 'application/json' },
     });
     if (pinLocalHandoff && response.redirected) return failure('identity-missing', normalizedHost);
-    const status = await parseJsonResponse(response);
+    const status = recordStatusRead(await parseJsonResponse(response), readAt);
     controller.signal.throwIfAborted();
     const exact = exactStatus(status, { expectedCardId, host: normalizedHost });
     if (!exact.ok) return failure(exact.reason, normalizedHost, {
@@ -466,19 +550,30 @@ export function interruptedStatusRead(result) {
 }
 
 // A USB hello or a verified link gives us one address. A dropped GET may
-// have no reply at all. Allow one more read within the normal four-second
-// probe budget. An HTTP refusal, malformed reply or mismatch stands.
+// have no reply at all. Allow one more read. Only a first cable handoff
+// gets extra time for Wi-Fi to settle after USB opens. A refusal, malformed
+// reply or mismatch stands, even when it answers the second read.
 export async function probeKnownStation(options, stillCurrent, probe = probeCardTransport) {
   const { permission, ...target } = options;
-  const read = extra => probe({ ...target, ...extra, pinLocalHandoff: true, timeoutMs: 1800 });
-  const first = await read(permission && { permission });
+  const read = async (retry = false) => {
+    const result = await probe({
+      ...target, ...(!retry && permission ? { permission } : {}),
+      pinLocalHandoff: true, timeoutMs: retry && permission ? 4500 : 1800,
+    });
+    if (permission && result?.reason === 'direct-unavailable') {
+      if (result.cause?.reason === 'http') return failure('status-http', options.host);
+      if (result.cause?.name === 'SyntaxError') return failure('invalid-status', options.host);
+    }
+    return result;
+  };
+  const first = await read();
   if (!interruptedStatusRead(first) || options.signal?.aborted || !stillCurrent()) return first;
   if (permission?.state === 'denied') return first;
   if (permission?.state === 'prompt' && first.cause?.name === 'AbortError') {
     return failure('network-prompt-timeout', options.host);
   }
   await new Promise(resolve => setTimeout(resolve, 220));
-  return options.signal?.aborted || !stillCurrent() || permission?.state === 'denied' ? first : read();
+  return options.signal?.aborted || !stillCurrent() || permission?.state === 'denied' ? first : read(true);
 }
 
 export function activateCardTransport(probe, {

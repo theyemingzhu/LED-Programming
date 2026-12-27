@@ -1,38 +1,132 @@
 import { test, expect, type Page } from '@playwright/test';
 import { cardState } from './harness/cardStates';
+import { ControllerGuard } from './harness/controllerGuard';
 import { createPracticeCard } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 import { toggleSpecs } from './harness/canvasView';
+import { openCardFromBar } from './harness/cardTab';
 
 // Live in Layout: the practice card receives live frames while the
 // switch is on, and gets its own look back when it goes off. Nothing is saved.
 
-async function openLayoutWithCard(page: Page, practice: { timing?: 'real' | 'fast'; overrides?: Record<string, unknown> } = {}, cardOverrides: Record<string, unknown> = {}) {
+async function openLayoutWithCard(page: Page, practice: { timing?: 'real' | 'fast'; overrides?: Record<string, unknown> } = {}, cardOverrides: Record<string, unknown> = {}, off = false, priorPair = false) {
   const { card, timing } = createPracticeCard({
     ...cardState('playing'),
     ...cardOverrides,
-    currentId: 'installed-evening',
+    currentId: 'ocean',
     currentIndex: 0,
-    patterns: [{ id: 'installed-evening', label: 'Evening' }, { id: 'aurora', label: 'Aurora' }, { id: 'fire', label: 'Fire' }],
+    patterns: [{ id: 'ocean', label: 'Ocean' }, { id: 'aurora', label: 'Aurora' }, { id: 'fire', label: 'Fire' }],
   }, { previewPlayback: {
     syncZones: false,
     zones: [{ id: 'outer', patternId: 'aurora' }, { id: 'inner', patternId: 'fire' }],
-    installedLook: { id: 'installed-evening', brightness: 1 },
+    installedLook: { id: 'ocean', brightness: 1 },
   }, ...practice });
+  if (off) card.outOfBandBlackout(true);
   await card.install(page);
-  await seedKnownCard(page);
+  if (!cardOverrides.exactWrites) await seedKnownCard(page);
+  else {
+    // Compare a pairing made against the current firmware with an older
+    // remembered address returning to the same board after an update.
+    await page.addInitScript(identity => {
+      if (window.top !== window || localStorage.getItem('lw_card_identity_v1')) return;
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
+      localStorage.setItem('lw_card_host', identity.address);
+      localStorage.setItem('lw_chip_card_host', identity.address);
+    }, { version: 1, id: card.state.cardId, address: 'lightweaver.local',
+      firmwareVersion: priorPair ? '1.2.4' : card.state.firmwareVersion,
+      buildId: priorPair ? 'a'.repeat(40) : card.state.buildId,
+      ...(!priorPair && { exactWritesRequired: true }) });
+  }
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await waitForCardProject(page);
   const status = async () => (await card.handleBridge('status', {})).response;
   return { card, status, timing };
 }
 
-// The top bar says what the piece is doing. There is no Live button: it follows by itself.
+async function leadLayout(page: Page) {
+  const control = page.getByTestId('controller-menu');
+  await expect(control).toHaveAttribute('data-state', 'free', { timeout: 9000 });
+  await control.click();
+  await page.getByTestId('controller-claim').click();
+  await expect(control).toHaveAttribute('data-state', 'owned');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('controller-panel')).toHaveCount(0);
+}
+
+async function openControlledLayout(page: Page, practice: Parameters<typeof openLayoutWithCard>[1] = {}, overrides = {}) {
+  const current = await openLayoutWithCard(page, practice, overrides);
+  await leadLayout(page);
+  return current;
+}
+
+// The header identifies the picture after an explicit choice of control or an eligible edit.
 const follows = (page: Page, timeout = 15_000) => expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout });
 
-test('Arrange: with a card connected the piece follows the artwork as soon as Arrange opens, with no button to press', async ({ page }) => {
+for (const panel of ['arrange', 'wiring'] as const) {
+  test(`an external blackout prevents automatic ${panel} frames and remains in charge across a browser reload`, async ({ page }, info) => {
+    test.setTimeout(150_000);
+    if (panel === 'wiring') {
+      // The device switch can retain the selected pattern and mark only the
+      // whole output off. The pattern name and per-section flags stay put.
+      await page.addInitScript(() => {
+        const fetchCard = window.fetch.bind(window);
+        window.fetch = async (input, options) => {
+          const response = await fetchCard(input, options);
+          const url = input instanceof Request ? input.url : String(input);
+          if (!response.ok || !/\/api\/(zones|status)(?:\?|$)/.test(url)) return response;
+          const data = await response.clone().json();
+          if (data.currentPatternId === 'blackout') data.currentPatternId = 'ocean';
+          if (data.blackout && Array.isArray(data.zones)) data.zones.forEach((zone: any) => { zone.blackout = false; });
+          return new Response(JSON.stringify(data), { status: response.status, headers: response.headers });
+        };
+      });
+    }
+    const { card, status } = await openLayoutWithCard(page, {}, {}, true);
+    await page.getByTestId('mode-' + panel).or(page.getByTestId('mode-' + panel + '-tab')).first().click();
+    await page.waitForTimeout(3500);
+    const assertOff = async () => {
+      expect(await status()).toMatchObject({ streaming: false });
+      expect(card.state.currentId).toBe('blackout');
+      await expect(page.locator('[data-testid="piece-status"][data-follow="follows"]')).toHaveCount(0);
+      await expect(page.getByTestId('card-project-chip').locator('.ct-live')).toHaveCount(0);
+    };
+    await page.screenshot({ path: info.outputPath('outside-off-' + panel + '.png') });
+    expect(card.frames.length, 'no automatic frame while the controller says off').toBe(0);
+    await assertOff();
+    card.outOfBandBlackout(false);
+    // A remote unmute is not authority for this viewer to start sending.
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing', { timeout: 38_000 });
+    expect(card.frames).toHaveLength(0);
+    await leadLayout(page);
+    await follows(page, 38_000);
+    await expect.poll(() => card.frames.length).toBeGreaterThan(0);
+    // No UI press or project change. The normal status check must see an
+    // external stop, release the stream, then keep it off through a reload.
+    card.outOfBandBlackout(true);
+    await expect.poll(async () => (await status())?.streaming, { timeout: 36_000 }).toBe(false);
+    await assertOff();
+    await page.waitForTimeout(1200);
+    const stopped = card.frames.length;
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForCardProject(page);
+    await expect(page.getByTestId('card-tabs').locator(`[data-card="${card.state.cardId}"]`))
+      .toHaveAttribute('data-dot', /^(on|problem)$/, { timeout: 20_000 });
+    await page.waitForTimeout(3000);
+    await assertOff();
+    expect(card.frames).toHaveLength(stopped);
+    const posts = card.requests.filter(r => r.method === 'POST');
+    expect(posts.some(r => r.path === '/api/config')).toBe(false);
+    expect(posts.filter(r => r.path === '/api/control' && !(r.body as any)?.cancelStream)).toEqual([]);
+  });
+}
+
+test('Arrange: a viewer opening the drawing stays quiet until an explicit handoff, then the piece follows without a Live button', async ({ page }) => {
   const { card, status } = await openLayoutWithCard(page);
   await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  await page.waitForTimeout(1100);
+  expect(card.frames).toEqual([]);
+  await leadLayout(page);
   await follows(page);
   await expect(page.getByTestId('piece-status')).toContainText('The piece follows your screen');
   await expect.poll(() => card.frames.length).toBeGreaterThan(0);
@@ -43,7 +137,7 @@ test('Arrange: with a card connected the piece follows the artwork as soon as Ar
 });
 
 test('Wiring: the piece shows the white, blue and red marker by itself, and leaving Wiring brings the artwork back', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page);
+  const { card, status } = await openControlledLayout(page);
   await page.getByTestId('mode-wiring').click();
   await follows(page);
   await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(true);
@@ -55,7 +149,7 @@ test('Wiring: the piece shows the white, blue and red marker by itself, and leav
 });
 
 test('Stop lights means stop: the piece stays stopped until the design changes', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page);
+  const { card, status } = await openControlledLayout(page);
   await page.getByTestId('mode-arrange').click();
   await follows(page);
   await page.evaluate(async () => { await (await import('/src/lib/lightsHold.js')).suspendLights('stop'); });
@@ -69,24 +163,53 @@ test('Stop lights means stop: the piece stays stopped until the design changes',
   await expect.poll(() => card.frames.length).toBeGreaterThan(frames);
 });
 
-test('A card that holds another piece is never lit by itself', async ({ page }) => {
-  const { card } = await openLayoutWithCard(page);
+test('A card that holds another piece is never lit by itself or described as holding this one', async ({ page }, info) => {
+  test.setTimeout(90000);
+  const { card } = await openControlledLayout(page);
   await page.getByTestId('mode-arrange').click();
   await follows(page);
   await page.evaluate(() => { window.location.hash = '#screen=card&section=preferences'; });
+  // Even the same title, fingerprint and revision cannot substitute for the
+  // ID reported by the board. The outgoing document remains open in Studio.
+  const localId = card.state.projectId;
   card.state.projectId = 'another-piece';
   await page.waitForTimeout(7000);
   const frames = card.frames.length;
+  const before = card.requests.length;
   await page.evaluate(() => { window.location.hash = '#screen=layout'; });
   await page.getByTestId('mode-arrange').click();
   await page.waitForTimeout(3000);
+  const header = page.getByTestId('layout-check-and-install');
+  expect.soft(card.frames.length).toBe(frames);
+  await expect.soft(page.getByTestId('piece-status')).toHaveCount(0, { timeout: 4000 });
+  await expect.soft(header).toContainText('Save to card', { timeout: 4000 });
+  await expect.soft(header).not.toHaveAttribute('data-save-state', 'on-card', { timeout: 1500 });
+  const menu = page.getByTestId('timeline-card');
+  await expect.soft(menu).toHaveText('Card', { timeout: 1800 });
+  await menu.click();
+  await expect(page.getByTestId('timeline-card-menu')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('other-project-layout.png') });
+  await expect.soft(page.getByTestId('timeline-card-play-on')).toBeVisible({ timeout: 1800 });
+  for (const command of ['carry', 'stay', 'next', 'previous']) {
+    await expect.soft(page.getByTestId('timeline-card-' + command)).toHaveCount(0, { timeout: 500 });
+  }
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const patterns = page.getByTestId('pattern-install-on-card');
+  await expect(patterns).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath('other-project-patterns.png') });
+  await expect.soft(page.getByText('Card holds another project', { exact: true })).toBeVisible({ timeout: 2000 });
+  await expect.soft(page.getByTestId('physical-preview-status')).toContainText('Ocean', { timeout: 2500 });
+  await expect.soft(patterns).not.toHaveAttribute('data-save-state', 'on-card', { timeout: 1500 });
+  await expect.soft(patterns).not.toContainText(/On the card|On the piece|Installed on card/, { timeout: 1500 });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(localId);
   expect(card.frames.length).toBe(frames);
-  await expect(page.getByTestId('piece-status')).toHaveCount(0);
-  await expect(page.getByTestId('layout-check-and-install')).toContainText('Save to card');
+  expect(hardwareRequests(card, before)).toEqual([]);
 });
 
 test('Wiring: Test on a pin lights that pin on the card and the test off keeps the piece following', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page);
+  const { card, status } = await openControlledLayout(page);
   await page.getByTestId('mode-wiring').click();
   // Select a GPIO, then Test lights scopes to that pin.
   await page.locator('[data-wire-pin-head]').first().click();
@@ -106,7 +229,7 @@ test('Wiring: Test on a pin lights that pin on the card and the test off keeps t
 });
 
 test('Wiring: Check wiring lights every strip blue to red on the card, follows a split and a flip, and the test off keeps the piece following', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page);
+  const { card, status } = await openControlledLayout(page);
   await page.getByTestId('mode-wiring').click();
   const check = page.getByTestId('wire-check');
   await follows(page);
@@ -179,11 +302,127 @@ test('Wiring: Check wiring lights every strip blue to red on the card, follows a
   expect(await status()).toMatchObject({ streaming: true });
 });
 
-test('Wiring: Check colors lights each strip red, green and blue, and two answers fix a swapped order', async ({ page }) => {
+function hardwareRequests(card: Awaited<ReturnType<typeof openLayoutWithCard>>['card'], position: number) {
+  return card.requests.slice(position).filter(request => request.method === 'POST'
+    && ['/api/control', '/api/config', '/api/recover-lights', '/api/light-test', '/api/wiring/rollback'].includes(request.path));
+}
+
+test('A saved color check URL never starts a test, rewrites the order or turns off lights on leaving', async ({ page }, info) => {
+  const { card } = await openLayoutWithCard(page);
+  const url = '/#screen=card&section=settings&tool=color-order';
+  const before = card.requests.length;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByRole('region', { name: 'LED color order' });
+  await expect(panel).toBeVisible();
+  await page.waitForTimeout(1800);
+  await page.screenshot({ path: info.outputPath('colors-open-only.png') });
+  expect.soft(hardwareRequests(card, before)).toEqual([]);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(panel).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect.soft(panel.getByRole('button', { name: 'Start color check', exact: true })).toBeVisible({ timeout: 2000 });
+  expect.soft(hardwareRequests(card, before)).toEqual([]);
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await expect(panel).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  expect(hardwareRequests(card, before)).toEqual([]);
+});
+
+test('A deliberate color check in Settings uses red then green frames and a separate order decision', async ({ page }, info) => {
   const { card, status } = await openLayoutWithCard(page);
+  await page.goto('/#screen=card&section=settings&tool=color-order', { waitUntil: 'domcontentloaded' });
+  const panel = page.getByRole('region', { name: 'LED color order' });
+  await expect(panel).toBeVisible();
+  const before = card.requests.length;
+  const picture = () => [...new Set(card.frames.at(-1) || [])];
+  await panel.getByRole('button', { name: 'Start color check', exact: true }).click({ timeout: 7000 });
+  await expect(panel).toContainText('Step 1 of 2');
+  await expect.poll(picture).toEqual(['400000']);
+  expect(card.frames.at(-1)).toHaveLength(card.state.pixels);
+  await page.screenshot({ path: info.outputPath('settings-test-red.png') });
+  await panel.getByRole('button', { name: 'Green', exact: true }).click();
+  await expect(panel).toContainText('Step 2 of 2');
+  await expect.poll(picture).toEqual(['004000']);
+  await panel.getByRole('button', { name: 'Red', exact: true }).click();
+  const apply = panel.getByRole('button', { name: 'Apply RGB to this card', exact: true });
+  await expect(apply).toBeEnabled();
+  expect(hardwareRequests(card, before)).toEqual([]);
+  await page.screenshot({ path: info.outputPath('settings-apply.png') });
+  await apply.click();
+  await expect.poll(() => orderWrites(card).map(r => r.body)).toEqual([{ colorOrder: 'RGB' }]);
+  await expect(panel.getByTestId('strip-color-order')).toHaveText('RGB');
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await expect(panel).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  // This older WebSocket card ends its own temporary stream using a bare
+  // cancelStream. No blackout, brightness, recovery, or second order write.
+  expect(hardwareRequests(card, before).map(r => r.body)).toEqual([{ colorOrder: 'RGB' }, { cancelStream: true }]);
+  expect(await status()).toMatchObject({ led: { colorOrder: 'RGB' }, streaming: false, currentLookId: 'ocean' });
+  expect(card.state.currentId).toBe('ocean');
+});
+
+function orderWrites(card: Awaited<ReturnType<typeof openLayoutWithCard>>['card']) {
+  return card.requests.filter(request => request.method === 'POST' && request.path === '/api/control'
+    && (request.body as { colorOrder?: string })?.colorOrder);
+}
+
+test('Wiring: Check colors refuses to guess a missing live order from the design', async ({ page }, info) => {
+  const { card } = await openControlledLayout(page);
+  Object.assign(card.state, { liveColorOrder: '???' });
+  await page.getByTestId('mode-wiring').click();
+  await follows(page);
+  await page.getByTestId('wire-colors-check').click();
+  const panel = page.getByTestId('wire-colors');
+  await expect(page.getByTestId('wire-check-lights-state')).toHaveAttribute('data-lights-state', 'live');
+  await expect.soft(panel.getByRole('alert')).toBeVisible({ timeout: 7000 });
+  await page.screenshot({ path: info.outputPath('colors-no-baseline.png') });
+  expect.soft(orderWrites(card)).toEqual([]);
+  await expect.soft(page.getByTestId('wire-colors-yes')).toHaveCount(0);
+  await expect(page.getByTestId('wire-colors-no')).toHaveCount(0);
+});
+
+for (const when of ['between answers', 'after acknowledgement'] as const) {
+  test('Wiring: Check colors rejects a changed report ' + when, async ({ page }, info) => {
+    // This particular device can acknowledge a write without reporting its
+    // order in that reply. It keeps the prior value on the next status read.
+    if (when === 'after acknowledgement') {
+      await page.addInitScript(() => {
+        const request = window.fetch.bind(window);
+        let applied = false;
+        window.fetch = async (input, options) => {
+          const response = await request(input, options);
+          const url = input instanceof Request ? input.url : String(input);
+          if (!response.ok) return response;
+          if (/\/api\/(exact\/v1\/)?control(?:\?|$)/.test(url) && String(options?.body).includes('colorOrder')) applied = true;
+          if (!applied || !/\/api\/status(?:\?|$)/.test(url)) return response;
+          const data = await response.clone().json();
+          if (data.led) data.led.colorOrder = 'GRB';
+          return new Response(JSON.stringify(data), { status: response.status, headers: response.headers });
+        };
+      });
+    }
+    const { card } = await openControlledLayout(page);
+    await page.getByTestId('mode-wiring').click();
+    await follows(page);
+    await page.getByTestId('wire-colors-check').click();
+    await page.getByTestId('wire-colors-no').click();
+    await page.getByTestId('wire-colors-G').click();
+    if (when === 'between answers') Object.assign(card.state, { liveColorOrder: 'BRG' });
+    await page.getByTestId('wire-colors-R').click();
+    const panel = page.getByTestId('wire-colors');
+    await expect.soft(panel.getByRole('alert')).toBeVisible({ timeout: 7000 });
+    await page.screenshot({ path: info.outputPath(when === 'between answers' ? 'colors-changed.png' : 'colors-uncertain.png') });
+    await expect.soft(panel).not.toContainText('Fixed');
+    expect(orderWrites(card).map(r => r.body)).toEqual(when === 'between answers' ? [] : [{ colorOrder: 'RGB' }]);
+  });
+}
+
+test('Wiring: Check colors lights each strip red, green and blue, and two answers fix a swapped order', async ({ page }, info) => {
+  const { card, status } = await openControlledLayout(page);
   await page.getByTestId('mode-wiring').click();
   await follows(page);
   const colors = page.getByTestId('wire-colors-check');
+  expect(await status()).toMatchObject({ led: { colorOrder: 'GRB' } });
   await colors.click();
   await expect(colors).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('wire-colors')).toContainText('red, then green, then blue');
@@ -194,21 +433,27 @@ test('Wiring: Check colors lights each strip red, green and blue, and two answer
   await expect.poll(async () => Math.min(...kinds())).toBeGreaterThan(0);
   expect(new Set((card.frames.at(-1) || []).map(String)).size).toBe(3);
 
+  expect.soft(orderWrites(card)).toEqual([]);
   // The piece shows green where red was sent, and red where green was sent.
   await page.getByTestId('wire-colors-no').click();
   await page.getByTestId('wire-colors-G').click();
+  expect.soft(orderWrites(card)).toEqual([]);
   await page.getByTestId('wire-colors-R').click();
   await expect(page.getByTestId('wire-colors')).toContainText('Fixed');
+  await page.screenshot({ path: info.outputPath('colors-verified.png') });
+  expect.soft(orderWrites(card).map(r => r.body)).toEqual([{ colorOrder: 'RGB' }]);
+  expect(await status()).toMatchObject({ led: { colorOrder: 'RGB' } });
   // The lights stay on the check while the order changes: nothing goes dark.
   expect(await status()).toMatchObject({ streaming: true });
   await page.getByTestId('wire-colors-yes').click();
   await expect(page.getByTestId('wire-colors')).toHaveCount(0);
   await follows(page);
+  expect(orderWrites(card)).toHaveLength(1);
   expect(await status()).toMatchObject({ streaming: true });
 });
 
 test('Wiring: when the card still holds earlier wiring, Test lights still lights the shared wire, keeps the extra one dark and says what differs', async ({ page }) => {
-  const { card } = await openLayoutWithCard(page);
+  const { card } = await openControlledLayout(page);
   await page.getByTestId('mode-wiring').click();
   await follows(page);
   await toggleSpecs(page);
@@ -265,8 +510,8 @@ const isTestFrame = (frame: string[] | undefined) => {
 const releases = (card: { requests: { path: string; body: unknown }[] }) => card.requests
   .filter(entry => entry.path === '/api/control' && (entry.body as { cancelStream?: boolean } | null)?.cancelStream === true).length;
 
-test('Opening Wiring with the card playing its own look lights the strip within a few seconds, and Test lights says so at once', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page, REAL);
+test('Opening Wiring after taking control from installed playback lights the strip within a few seconds, and Test lights says so at once', async ({ page }) => {
+  const { card, status } = await openControlledLayout(page, REAL);
   await page.getByTestId('mode-wiring').click();
   await expect.poll(() => card.frames.length, { timeout: 5000 }).toBeGreaterThan(0);
   await follows(page);
@@ -277,7 +522,7 @@ test('Opening Wiring with the card playing its own look lights the strip within 
 });
 
 test('Test lights: with Arrange live already streaming, switching to Wiring and testing never lets the card go back to its own look', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page, REAL);
+  const { card, status } = await openControlledLayout(page, REAL);
   await page.getByTestId('mode-arrange').click();
   await follows(page);
   await page.locator('.lyr-scroll .lyr-row').first().click();
@@ -306,7 +551,7 @@ test('Test lights: with Arrange live already streaming, switching to Wiring and 
 });
 
 test('Test lights: a pattern command sent from this window while the test is on does not stop the stream', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page, REAL);
+  const { card, status } = await openControlledLayout(page, REAL);
   await page.getByTestId('mode-wiring').click();
   await follows(page);
   await page.getByTestId('wire-check').click();
@@ -330,8 +575,34 @@ test('Test lights: a pattern command sent from this window while the test is on 
   expect(isTestFrame(card.frames.at(-1))).toBe(true);
 });
 
+test('Test lights keeps its frames and explains why the installed pattern cannot take over', async ({ page }, info) => {
+  const { card } = await openControlledLayout(page, REAL);
+  await page.getByTestId('mode-wiring').click();
+  await follows(page);
+  const check = page.getByTestId('wire-check');
+  await check.click();
+  await expect(check).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(true);
+  const start = card.requests.length;
+  const released = releases(card);
+  await openCardFromBar(page);
+  const drawer = page.locator('#card-control-drawer');
+  const next = drawer.getByRole('button', { name: 'Next pattern' });
+  await expect(next).toBeVisible({ timeout: 8_000 });
+  if (await next.isEnabled()) await next.click();
+  const frames = card.frames.length;
+  await expect.poll(() => card.frames.length, { timeout: 5_000 }).toBeGreaterThan(frames + 5);
+  await expect.soft(drawer).toContainText(/test lights|light test|wiring/i, { timeout: 2_500 });
+  await page.screenshot({ path: info.outputPath('wire-and-installed.png') });
+  expect(releases(card)).toBe(released);
+  expect(isTestFrame(card.frames.at(-1))).toBe(true);
+  await page.getByRole('button', { name: 'Close card controls' }).click();
+  await expect(check).toHaveAttribute('aria-pressed', 'true');
+  expect(card.requests.slice(start).filter(r => r.method === 'POST' && r.path === '/api/control' && r.body?.patternId)).toHaveLength(0);
+});
+
 test('Arrange live: a pattern click on Patterns right after leaving Layout shows at once, and then the piece follows Patterns', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page);
+  const { card, status } = await openControlledLayout(page);
   await page.getByTestId('mode-arrange').click();
   await follows(page);
   await page.locator('.lyr-scroll .lyr-row').first().click();
@@ -362,7 +633,7 @@ test('Arrange live: a pattern click on Patterns right after leaving Layout shows
 });
 
 test('Test lights: with a playlist playing, the test takes the lights and the playlist is still playing when Layout is left', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page, REAL);
+  const { card, status } = await openControlledLayout(page, REAL);
   Object.assign(card.state, {
     playlistEntries: [{ patternId: 'aurora', dwellSeconds: 600 }, { patternId: 'fire', dwellSeconds: 600 }],
     playlistEnabled: true, playlistPlaying: true, playlistEntryIndex: 0, playlistRemainingSeconds: 600,
@@ -385,7 +656,7 @@ test('Test lights: with a playlist playing, the test takes the lights and the pl
 });
 
 test('Leaving Layout gives the card its own look back within a few seconds', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page, REAL);
+  const { card, status } = await openControlledLayout(page, REAL);
   await page.getByTestId('mode-wiring').click();
   await follows(page);
   const test = page.getByTestId('wire-check');
@@ -396,13 +667,13 @@ test('Leaving Layout gives the card its own look back within a few seconds', asy
   await test.click();
   await page.evaluate(() => { window.location.hash = '#screen=card&section=preferences'; });
   await expect.poll(async () => (await status()).streaming, { timeout: 5000 }).toBe(false);
-  expect(await status()).toMatchObject({ currentLookId: 'installed-evening' });
+  expect(await status()).toMatchObject({ currentLookId: 'ocean' });
   await expect(page.getByTestId('wire-check-lights-state')).toHaveCount(0);
 });
 
-test('Test lights: a card restart while the test is on keeps the button on, says it is reconnecting, and the lights come back by themselves', async ({ page }) => {
+test('Test lights: an interruption on the same boot says reconnecting and keeps the active test', async ({ page }, info) => {
   test.setTimeout(120_000);
-  const { card, status, timing } = await openLayoutWithCard(page, REAL);
+  const { card, status, timing } = await openControlledLayout(page, REAL);
   await page.getByTestId('mode-wiring').click();
   await follows(page);
   const check = page.getByTestId('wire-check');
@@ -418,19 +689,22 @@ test('Test lights: a card restart while the test is on keeps the button on, says
   await expect(line).toHaveText('Reconnecting to the card. The lights will follow again by themselves.', { timeout: 25_000 });
   expect(Date.now() - restartedAt, 'the line stopped saying "On the lights" within 4 seconds of the card going quiet').toBeLessThan(4000);
   await expect(check).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'reconnecting');
+  await page.screenshot({ path: info.outputPath('during-test-interruption.png') });
+  await expect.soft(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'reconnecting', { timeout: 2900 });
 
   // The card comes back (about 14 s after the restart) and frames reach it again with no click.
   const before = card.frames.length;
   await expect.poll(() => card.frames.length, { timeout: 60_000 }).toBeGreaterThan(before + 3);
   await expect.poll(() => isTestFrame(card.frames.at(-1)), { timeout: 10_000 }).toBe(true);
   await expect(line).toHaveText('On the lights', { timeout: 20_000 });
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'light-test');
+  await page.screenshot({ path: info.outputPath('after-test-interruption.png') });
   await expect(check).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await status()).streaming, { timeout: 10_000 }).toBe(true);
 });
 
 test('The piece follows the tab in front: Arrange moves to the Wiring marker and back and the card never reports streaming false', async ({ page }) => {
-  const { card, status } = await openLayoutWithCard(page, REAL);
+  const { card, status } = await openControlledLayout(page, REAL);
   await page.getByTestId('mode-arrange').click();
   await follows(page);
   await page.locator('.lyr-scroll .lyr-row').first().click();
@@ -472,66 +746,138 @@ test('Test lights with no card connected says why in text, not only in a tooltip
   await expect(page.getByTestId('wire-check-lights-state')).toBeVisible();
 });
 
-test('Two windows: when another window takes the lights this one says so and stops sending, and Take back hands them back', async ({ context }) => {
-  test.setTimeout(120_000);
-  const FOLLOWING = 'The lights are following another Studio window.';
+test('Two windows: a protected Wiring test must finish before the other editor can take control', async ({ context }, info) => {
+  test.setTimeout(90000);
   const pageA = await context.newPage();
-  const { card } = await openLayoutWithCard(pageA);
+  const { card } = await openControlledLayout(pageA);
+  await pageA.getByTestId('mode-wiring').click();
+  await follows(pageA);
+  const check = pageA.getByTestId('wire-check');
+  await check.click();
+  await expect(pageA.getByTestId('wire-check-lights-state')).toHaveAttribute('data-lights-state', 'live');
+  await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(true);
+
   const pageB = await context.newPage();
   await card.install(pageB);
   await seedKnownCard(pageB);
   await pageB.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await waitForCardProject(pageB);
-  const directorState = (page: Page) => page.evaluate(async () => {
-    const { lightsDirector } = await import('/src/lib/lightsDirector.js');
-    return lightsDirector.getState().state;
-  });
-  const startTest = async (page: Page) => {
-    await page.getByTestId('mode-wiring').click();
-    await follows(page);
-    await page.getByTestId('wire-check').click();
-    await expect(page.getByTestId('wire-check-lights-state')).toHaveText('On the lights', { timeout: 15_000 });
-  };
+  await pageB.getByTestId('mode-arrange').click();
+  const leader = (page: Page) => page.getByTestId('controller-menu');
+  const take = (page: Page) => page.getByTestId('controller-take');
+  await expect(leader(pageB)).toHaveAttribute('data-state', 'busy');
+  await leader(pageB).click();
+  await expect(take(pageB)).toBeDisabled();
+  await expect(pageB.getByTestId('controller-message')).toContainText(/test|busy|finish/i);
+  await pageB.screenshot({ path: info.outputPath('another-window-testing.png') });
+  const before = card.frames.length;
+  await pageB.waitForTimeout(1000);
+  expect(card.frames.length).toBeGreaterThan(before);
+  expect(card.frames.slice(before).every(isTestFrame)).toBe(true);
+  await expect(check).toHaveAttribute('aria-pressed', 'true');
 
-  // Window A is on the lights.
-  await startTest(pageA);
-  await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(true);
-  await expect(pageA.getByTestId('wire-check-lights-take-back')).toHaveCount(0);
-
-  // Window B starts its own Test lights. A's line changes and A offers to take them back.
-  await startTest(pageB);
-  const lineA = pageA.getByTestId('wire-check-lights-state');
-  await expect(lineA).toContainText(FOLLOWING, { timeout: 15_000 });
-  await expect(pageA.getByTestId('wire-check-lights-take-back')).toBeVisible();
-  await expect(pageA.getByTestId('wire-check')).toHaveAttribute('aria-pressed', 'true');
-  expect(await directorState(pageA)).toBe('stood-down');
-  expect(await directorState(pageB)).toBe('live');
-
-  // A does not take them back by itself, and sends nothing while B has them.
+  await check.click();
+  await follows(pageA);
+  await expect(take(pageB)).toBeEnabled();
+  await take(pageB).click();
+  await expect(leader(pageA)).toHaveAttribute('data-state', 'other');
+  await expect(leader(pageB)).toHaveAttribute('data-state', 'owned');
+  await pageB.keyboard.press('Escape');
+  await follows(pageB);
+  await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(false);
   const sentByA: string[] = [];
-  pageA.on('request', request => { if (/\/api\/(stream|control)/.test(request.url())) sentByA.push(request.url()); });
-  const framesBefore = card.frames.length;
-  await pageA.waitForTimeout(3000);
+  pageA.on('request', request => {
+    if (request.method() === 'POST' && /\/api\/(?:exact\/v1\/)?(?:stream|control)/.test(request.url())) sentByA.push(request.url());
+  });
+  const during = card.frames.length;
+  await pageA.waitForTimeout(2100);
   expect(sentByA).toEqual([]);
-  expect(card.frames.length, 'B keeps the lights going').toBeGreaterThan(framesBefore);
-  expect(await directorState(pageA)).toBe('stood-down');
-  await expect(lineA).toContainText(FOLLOWING);
-
-  // One click takes them back: A is on the lights, B stands down.
-  await pageA.getByTestId('wire-check-lights-take-back').click();
-  await expect(lineA).toHaveText('On the lights', { timeout: 15_000 });
-  await expect(pageA.getByTestId('wire-check-lights-take-back')).toHaveCount(0);
-  await expect(pageB.getByTestId('wire-check-lights-state')).toContainText(FOLLOWING, { timeout: 15_000 });
-  await expect(pageB.getByTestId('wire-check-lights-take-back')).toBeVisible();
-  expect(await directorState(pageB)).toBe('stood-down');
-  expect(await directorState(pageA)).toBe('live');
+  expect(card.frames.length).toBeGreaterThan(during);
+  await leader(pageA).click();
+  await take(pageA).click();
+  await expect(leader(pageB)).toHaveAttribute('data-state', 'other');
+  await expect(leader(pageA)).toHaveAttribute('data-state', 'owned');
+  await follows(pageA);
+  await expect.poll(() => isTestFrame(card.frames.at(-1))).toBe(true);
+  await expect(check).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('A restart during Test lights retires the previous boot until another deliberate press', async ({ page }, info) => {
+  test.setTimeout(65000);
+  const { card } = await openControlledLayout(page, {}, { ownerNoTouch: true, exactWrites: true, studioStreamPriority: true });
+  await page.getByTestId('mode-wiring').click();
+  await follows(page);
+  const button = page.getByTestId('wire-check');
+  await button.click();
+  await expect(page.getByTestId('wire-check-lights-state')).toHaveAttribute('data-lights-state', 'live');
+  const before = card.state.bootId;
+  card.state.installedStartupPatternId = 'ocean';
+  card.reboot();
+  card.dropFrameSockets(true);
+  const seen = card.requests.length;
+  await expect.poll(() => card.requests.slice(seen).filter(r => r.method === 'GET' && r.path === '/api/status').length,
+    { timeout: 20000 }).toBeGreaterThanOrEqual(2);
+  expect(before).not.toBe(card.state.bootId);
+  await expect.soft(button).toHaveAttribute('aria-pressed', 'false', { timeout: 11000 });
+  await page.screenshot({ path: info.outputPath('new-boot-before-retap.png') });
+  const frames = card.frames.length;
+  await page.waitForTimeout(1700);
+  expect(card.frames.length).toEqual(frames);
+  expect(card.requests.slice(seen).filter(r => r.path === '/api/stream/frame' && r.exact?.bootId === card.state.bootId)).toEqual([]);
+  await expect(button).toHaveAttribute('aria-pressed', 'false', { timeout: 1500 });
+  await button.click();
+  await expect(page.getByTestId('wire-check-lights-state')).toHaveAttribute('data-lights-state', 'live');
+  await expect.poll(() => card.frames.length).toBeGreaterThan(frames);
+  const last = card.requests.filter(r => r.path === '/api/stream/frame').at(-1)!;
+  expect(last.exact).toEqual({ cardId: card.state.cardId, bootId: card.state.bootId });
+  await page.screenshot({ path: info.outputPath('new-boot-after-retap.png') });
+  // Starting a new test must immediately retire the previous instruction,
+  // including the first few seconds before its ordinary dismiss timer.
+  expect(await page.getByRole('alert').filter({ hasText: 'Start the test again' }).count()).toBe(0);
+});
+
+for (const coordinated of [false, true]) {
+  test('An old pairing returning after an update uses the current card and boot for every frame, controller support ' + coordinated, async ({ page }, info) => {
+    test.setTimeout(70000);
+    const { card } = await openLayoutWithCard(page, {}, {
+      ownerNoTouch: true, exactWrites: true, studioStreamPriority: true, firmwareVersion: '1.9.1',
+      buildNumber: 3500, buildId: 'e'.repeat(40), ...(coordinated && { controllerGuard: new ControllerGuard() }),
+    }, false, true);
+    await page.getByTestId('mode-arrange').click();
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+    expect(card.frames).toHaveLength(0);
+    const issued = card.requests.length;
+    await leadLayout(page);
+    await follows(page, 11000);
+    await expect.poll(() => card.frames.length).toBeGreaterThan(3);
+    await page.screenshot({ path: info.outputPath('return-' + coordinated + '.png') });
+    const posts = card.requests.slice(issued).filter(r => r.method === 'POST' && r.path === '/api/stream/frame');
+    // An additional frame may be in flight when the log is read.
+    expect.soft(posts.length, 'every accepted frame went by the exact route').toBeGreaterThanOrEqual(card.frames.length);
+    expect.soft(card.httpLeaseLog.length).toBeGreaterThan(0);
+    expect(posts.every(r => r.exact?.cardId === card.state.cardId && r.exact?.bootId === card.state.bootId)).toBe(true);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'));
+    expect(stored).toMatchObject({ id: card.state.cardId, exactWritesRequired: true });
+    if (coordinated) expect(card.state.controllerGuard?.visits.filter(v => v.status >= 400)).toEqual([]);
+    const prevFrames = card.frames.length;
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForCardProject(page);
+    await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-state', 'free', { timeout: 10000 });
+    await page.waitForTimeout(800);
+    expect(card.frames.length).toBeLessThanOrEqual(prevFrames + 1);
+    await leadLayout(page);
+    await follows(page);
+    const marker = card.frames.length;
+    await expect.poll(() => card.frames.length).toBeGreaterThan(marker + 2);
+    expect(card.requests.filter(r => r.path === '/api/stream/frame').at(-1)?.exact?.bootId).toBe(card.state.bootId);
+  });
+}
 
 test('Two windows on a card with studioStreamPriority: the lease names the window and screen, and the card naming another window ends this one as "following"', async ({ context }) => {
   test.setTimeout(120_000);
   const FOLLOWING = 'The lights are following another Studio window.';
   const pageA = await context.newPage();
-  const { card } = await openLayoutWithCard(pageA, {}, { ownerNoTouch: true, studioStreamPriority: true });
+  const { card } = await openControlledLayout(pageA, {}, { ownerNoTouch: true, exactWrites: true, studioStreamPriority: true });
   await pageA.getByTestId('mode-wiring').click();
   await follows(pageA);
   await pageA.getByTestId('wire-check').click();
@@ -554,7 +900,7 @@ test('Two windows on a card with studioStreamPriority: the lease names the windo
 
 test('A card without studioStreamPriority is sent no window or screen on the lease', async ({ page }) => {
   test.setTimeout(120_000);
-  const { card } = await openLayoutWithCard(page, {}, { ownerNoTouch: true });
+  const { card } = await openControlledLayout(page, {}, { ownerNoTouch: true, exactWrites: true });
   await page.getByTestId('mode-wiring').click();
   await follows(page);
   await page.getByTestId('wire-check').click();

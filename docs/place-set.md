@@ -3,8 +3,14 @@
 Any two or more pieces, of any shape and size, each on its own card, can hang side by
 side and play together. A tree and a mandala are a set. So are three square pieces
 traced by 400 lights each, which is the first wall this was built for. This is the
-contract for how Studio shows and plays such a set. Built 2026-12-26. Not yet tried on
-real cards: the list to walk is `docs/place-set-rehearsal.md`.
+contract for how Studio shows and plays such a set. On 2026-12-26 the
+initial test reached one of two. Later both real cards confirmed Fire
+in Studio 3511 after Spirit was restored with a small test design.
+No observer saw the lights. The full installation still needs a separate
+rehearsal using `docs/place-set-rehearsal.md`.
+
+See [Who has control and what plays](control-and-play-order.md) for
+per-card ownership, draft edits and pattern precedence in the candidate.
 
 ## What a set is
 
@@ -71,6 +77,51 @@ play something else than the group.
 Code: `lib/placePlaying.js`, `components/projects/usePlaceResume.js`.
 
 ## Who a press is for
+
+Finding a card establishes that it answered. A press under All then checks
+the exact members, available looks and controllers. If a member is missing,
+busy or held elsewhere, wait for a deliberate **Play on available pieces**
+before sending to a subset. Opening the control list requests no grant.
+An individual selection can only control its own card.
+
+An artwork and its current card are one assignment. If an account refresh
+changes that pairing while the group stays open, retire its old address,
+controller, queued partial offer and remembered result. A reply about the
+former card cannot describe its replacement. Show the affected artwork and
+ask for **Look again**. Find the new pairing before a fresh play command.
+Do not resend an earlier command to either board. A change already sent
+to the former card may have taken effect there and cannot be recalled.
+
+An owner or worker can see saved moods that refer to former members.
+Count those entries in the intended total. Explain unavailable looks by
+name and wait for a deliberate partial press. A customer sees only the
+pieces the library makes visible to that account.
+
+A current exact-write card must identify the card and the applied pattern.
+Show discovery, availability, acknowledgement and verification separately.
+A lost or incomplete reply remains a first-try failure even when an exact
+read confirms the requested look afterward. Do not resend the change or a
+clock command to settle a lost reply. Look again only reads the cards.
+
+The quick choices under All use look names installed on both pieces.
+For example, to offer Fire on both cards, include Fire in both saved
+timelines. The two cards can use different internal IDs for that name.
+Adding a look only to the Studio library does not install it.
+
+If one piece is following the editor, an installed look on that piece
+waits for the preview to stop. The other pieces can still take their own
+commands. A refused stop leaves that row unavailable. Check its preview
+and use Look again. A slow connection check for an earlier pattern
+cannot override a later group choice.
+
+A card still joining Wi-Fi is named separately and stays out of the
+ready count. It receives no group commands. Check again once setup has
+finished, then choose a look to send a fresh command.
+
+Returning from the group to Patterns must keep any local draft. If the
+active card accepted a different look in the group, show the card's
+selection separately. A successful change on another card cannot update
+this card's status. Closing the group sends no pattern commands.
 
 One choice, in All together and in the wall view. It is there whenever a place has two or
 more linked pieces.

@@ -28,6 +28,9 @@
 // thing this module must not touch.
 import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
+import { withControllerHeaders } from './cardController.js';
+import { reservePlaceControls, roomReadback } from './placeController.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
 export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
@@ -113,6 +116,7 @@ async function readJson(fetchImpl, url, init, timeoutMs) {
 
 // Turn the three reads into the facts the panel and the writes need.
 export function pieceFromReads(artwork, host, status, patterns, zones) {
+  if (wifiJoinPending(status?.wifi)) return notFound(artwork, 'wifi-pending');
   const looks = (Array.isArray(patterns?.patterns) ? patterns.patterns : [])
     .map(entry => ({
       id: text(entry?.id),
@@ -132,6 +136,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
   return {
     artworkId: artwork.id,
     name: text(artwork.name),
+    ...(typeof status?.cardName === 'string' && status.cardName.trim()
+      && { cardName: status.cardName.trim(), cardNameSupported: status.cardNameSupported === true }),
     cardId: text(artwork.cardId),
     host,
     reachable: true,
@@ -141,11 +147,15 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     // 'brownout' when the card's last crash was a loss of power under load.
     // What this card can play and hold, for the owner's own looks (lib/ownerSet.js).
     capabilities: status?.capabilities && typeof status.capabilities === 'object' ? status.capabilities : {},
+    ...(status?.controller && { controller: status.controller }),
     lookLimit: Number(status?.limits?.looks) || 32,
     lastCrashReason: text(status?.lastCrash?.reason),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
     buildId: text(status?.buildId),
     projectId: text(status?.projectId) || text(status?.piece?.id),
+    projectRevision: status?.projectRevision ?? null,
+    projectFingerprint: text(status?.projectFingerprint),
+    projectHead: text(status?.projectHead),
     projectName: text(status?.projectName) || text(status?.piece?.name),
     looks,
     currentLookId: text(status?.currentLookId) || text(status?.currentPatternId) || text(patterns?.currentId),
@@ -167,6 +177,31 @@ function notFound(artwork, reason) {
     artworkId: artwork.id, name: text(artwork.name), cardId: text(artwork.cardId),
     host: '', reachable: false, reason, exact: false, sharedClock: false, bootId: '', firmwareBuild: null,
     looks: [], currentLookId: '', brightness: null, ceiling: null, playing: false, blackout: false,
+  };
+}
+
+// Reordering a wall does not replace its cards. A new assignment, even
+// one that reuses another piece's address, needs a fresh identity check.
+export function placeMembershipKey(artworks) {
+  return JSON.stringify(artworks.map(({ id, cardId }) => [id, text(cardId)])
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function currentPlacePieces(artworks, read) {
+  return artworks.map(artwork => {
+    const piece = read.find(item => item.artworkId === artwork.id && item.cardId === text(artwork.cardId));
+    if (!piece) return notFound(artwork, 'assignment-changed');
+    return piece.name === text(artwork.name) ? piece : { ...piece, name: text(artwork.name) };
+  });
+}
+
+// The same choice made a second time does not authorize an old subset offer.
+export function placeFeedback(choice, feedback, outcome) {
+  const message = feedback?.choice === choice ? feedback : null;
+  return {
+    report: outcome?.choice === choice ? outcome : null,
+    sentence: message?.text || '',
+    spread: message?.spread ?? null,
   };
 }
 
@@ -192,12 +227,15 @@ function firstPiece(attempts) {
     let left = attempts.length;
     let reason = 'not-found';
     if (!left) { resolve(null); return; }
+    // A pending response identifies the right card but is not a usable route.
+    // Prefer any ready address, then the matching pending card over a stale IP.
+    const unavailable = result => {
+      if (result?.reason === 'wifi-pending') reason = 'wifi-pending';
+      else if (result?.reason === 'wrong-card' && reason === 'not-found') reason = 'wrong-card';
+      if (--left === 0) resolve({ failed: reason });
+    };
     for (const attempt of attempts) {
-      attempt.then(piece => resolve(piece), error => {
-        if (error?.reason === 'wrong-card') reason = 'wrong-card';
-        left -= 1;
-        if (left === 0) resolve({ failed: reason });
-      });
+      attempt.then(piece => piece.reachable ? resolve(piece) : unavailable(piece), unavailable);
     }
   });
 }
@@ -309,7 +347,33 @@ export function boundControlRequest(piece, body) {
   return { url: request.url, init: { ...request.init, targetAddressSpace: 'local' } };
 }
 
-async function postControl(piece, body, { fetchImpl, timeoutMs }) {
+// A write may have landed even if the reply was cut off. Never retry it here,
+// guess that it worked, or let a reply from another card confirm this one.
+async function checkControlReply(response, piece, body) {
+  const reject = reason => { throw Object.assign(new Error(reason), { reason }); };
+  let ack;
+  try { ack = await response.json(); } catch { reject('unconfirmed'); }
+  const refusal = ack?.reason || ack?.error;
+  if (['wrong-card', 'card-restarted', 'controller-held', 'controller-changed', 'controller-busy', 'binding-changed'].includes(refusal)) reject(refusal);
+  if (!response.ok || ack?.ok !== true) reject('unconfirmed');
+  // Older cards reply with just { ok: true }. Check every echo they do send.
+  if (ack.cardId !== undefined && ack.cardId !== piece.cardId) reject('wrong-card');
+  if (ack.bootId !== undefined && piece.bootId && ack.bootId !== piece.bootId) reject('card-restarted');
+  if (ack.streamKept === true || ack.affectedOutputCount === 0) reject('unconfirmed');
+  if (body.patternId) {
+    // The card echoes accepted requests in patternId and confirmedLook.
+    // Only appliedPatternId says which look the whole piece actually plays.
+    if (piece.exact && (ack.cardId !== piece.cardId || ack.appliedPatternId !== body.patternId)) reject('unconfirmed');
+    const ids = [ack.patternId, ack.appliedPatternId, ack.confirmedLook?.patternId];
+    if (ids.some(id => id !== undefined && id !== body.patternId) || ack.blackout === true) reject('unconfirmed');
+  }
+  for (const key of ['clockMs', 'blackout']) {
+    if (body[key] !== undefined && ack[key] !== undefined && ack[key] !== body[key]) reject('unconfirmed');
+  }
+  return ack;
+}
+
+async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sent, onLateReceipt }) {
   let request;
   if (piece.exact) {
     request = boundControlRequest(piece, body);
@@ -319,6 +383,7 @@ async function postControl(piece, body, { fetchImpl, timeoutMs }) {
     const now = await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/status`, {}, timeoutMs);
     if (text(now?.cardId) !== piece.cardId) throw Object.assign(new Error('another card'), { reason: 'wrong-card' });
     if (piece.bootId && text(now?.bootId) !== piece.bootId) throw Object.assign(new Error('restarted'), { reason: 'card-restarted' });
+    if (wifiJoinPending(now?.wifi)) throw Object.assign(new Error('joining Wi-Fi'), { reason: 'wifi-pending' });
     request = {
       url: `${cardHostToUrl(piece.host)}/api/control`,
       init: {
@@ -329,19 +394,35 @@ async function postControl(piece, body, { fetchImpl, timeoutMs }) {
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let end;
   try {
-    const response = await fetchImpl(request.url, { ...request.init, signal: controller.signal });
-    if (!response?.ok) throw Object.assign(new Error(`HTTP ${response?.status || 0}`), { reason: 'http' });
+    const proof = reservation.verify(piece);
+    const init = withControllerHeaders(request.init, proof);
+    end = proof?.holdCommand?.();
+    sent();
+    const response = await fetchImpl(request.url, { ...init, signal: controller.signal });
+    const ack = await checkControlReply(response, piece, body);
+    if (reservation.lateReceipt?.(piece, body, ack, onLateReceipt)) return;
+    reservation.verify(piece);
   } catch (error) {
     if (controller.signal.aborted) throw Object.assign(new Error('timeout'), { reason: 'timeout' });
     throw error;
   } finally {
+    end?.();
     clearTimeout(timer);
   }
 }
 
-// Send one kind of instruction to every reachable piece in one round. A piece
-// that is not reachable gets nothing. A piece that fails does not stop the rest.
+export function reservePlace(pieces, options = {}) {
+  const { fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = options;
+  return reservePlaceControls(pieces, {
+    ...options,
+    read: piece => readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs),
+  });
+}
+
+// The default is all or none before dispatch. Once sent, each acknowledgement
+// belongs only to its own piece and a lost reply is never retried.
 // Answers { results, spreadMs } where results has one entry per piece, in order:
 //   { artworkId, name, status: 'changed' | 'skipped' | 'failed' | 'not-found', reason? }
 // and spreadMs is the time between the first and last write leaving this page.
@@ -349,14 +430,67 @@ export async function sendToAll(pieces, action, {
   fetchImpl = globalThis.fetch,
   timeoutMs = PLACE_TIMEOUT_MS,
   now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+  prepareLook = null,
+  withLook = null,
+  allowPartial = false, guardControllers = false, signal, assignment, current, reservation: held, excluded, onLateReceipt,
 } = {}) {
+  const read = piece => readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);
+  const reservation = held || await reservePlace(pieces, {
+    ready: piece => Boolean(controlBody(piece, action)), timeoutMs, fetchImpl, allowPartial, guardControllers, signal, assignment, current, excluded,
+  });
   const sentAt = [];
+  const accepted = new Set();
+  const verified = new Set();
   const settled = await Promise.allSettled(pieces.map(async piece => {
-    if (!piece.reachable) return { status: 'not-found' };
+    const refusal = reservation.failures.get(piece.artworkId);
+    if (refusal) return refusal;
+    if (reservation.stopped) return { status: 'ready' };
+    reservation.verify(piece);
     const body = controlBody(piece, action);
     if (!body) return { status: 'skipped' };
-    sentAt.push(now());
-    await postControl(piece, body, { fetchImpl, timeoutMs });
+    // Only exact writes bind the boot and require the card to report the
+    // applied pattern. Notify the open editor as each card confirms its own
+    // command, even if another piece is still waiting or failed.
+    let confirm;
+    if (piece.exact && body.patternId && prepareLook) {
+      try { confirm = prepareLook(piece, body.patternId); } catch { /* An observer cannot block the press. */ }
+    }
+    let sent = false;
+    let uncertain;
+    const write = async () => {
+      try {
+        await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt,
+          sent: () => { sent = true; sentAt.push(now()); } });
+      } catch (error) {
+        if (!sent || !reservation.live() || !['unconfirmed', 'timeout', undefined].includes(error.reason)) throw error;
+        let readback = 'unknown';
+        try {
+          const fresh = await read(piece);
+          readback = roomReadback(piece, body, fresh, reservation.verify(piece));
+        } catch { /* No reliable report. */ }
+        uncertain = { status: 'failed', reason: error.reason || 'failed', readback };
+        if (readback !== 'matches') throw error;
+        if (body.patternId) uncertain.reportedLookId = body.patternId;
+      }
+    };
+    try {
+      if (piece.exact && body.patternId && withLook) await withLook(piece, write);
+      else await write();
+    } catch (error) {
+      if (uncertain) return uncertain;
+      throw error;
+    }
+    reservation.verify(piece);
+    if (uncertain) {
+      // The editor must stay paused if the card now plays the intended
+      // pattern, even though this is not an acknowledged command.
+      verified.add(piece.cardId);
+      return uncertain;
+    }
+    accepted.add(piece.cardId);
+    reservation.accepted?.(piece, action);
+    if (piece.exact && body.patternId) verified.add(piece.cardId);
+    try { confirm?.(); } catch { /* The card already confirmed the change. */ }
     return { status: 'changed' };
   }));
   const results = settled.map((entry, index) => {
@@ -365,7 +499,10 @@ export async function sendToAll(pieces, action, {
     return { ...base, status: 'failed', reason: entry.reason?.reason || 'failed' };
   });
   const spreadMs = sentAt.length > 1 ? Math.max(...sentAt) - Math.min(...sentAt) : 0;
-  return { results, spreadMs };
+  const summary = { discovered: reservation.discovered,
+    available: held ? pieces.filter(piece => !reservation.failures.has(piece.artworkId)).length : reservation.available,
+    accepted: accepted.size, verified: verified.size };
+  return { results, spreadMs, summary, stopped: reservation.stopped, reservation };
 }
 
 // Send to a single piece, with the same binding and clamp.
@@ -380,18 +517,59 @@ export function findingSentence(count) {
   return `Looking for ${count} ${count === 1 ? 'piece' : 'pieces'} on this network`;
 }
 
+// A piece can be unavailable for the next press even though it answered.
+export function pieceCheckHint(reason) {
+  if (reason === 'assignment-changed') return 'card changed, Look again';
+  if (reason === 'scene-removed') return 'no longer here';
+  if (reason === 'scene-unlinked') return 'not linked';
+  if (reason === 'card-restarted') return 'restarted, Look again';
+  if (reason === 'wrong-card') return 'a different card answered, Look again';
+  if (reason === 'binding-changed') return 'the installed project changed, Look again';
+  if (reason === 'wifi-pending') return 'still joining Wi-Fi';
+  if (reason === 'lights-busy') return 'stop the other lights tool, then Look again';
+  if (reason === 'preview-stop') return 'check the preview, then Look again';
+  if (reason === 'preview-changed') return 'check the card and project, then Look again';
+  return '';
+}
+
+export function controlFailureSentence(result) {
+  const { name, reason } = result;
+  if (reason === 'assignment-changed') return `The card for ${name} changed. Look again.`;
+  if (reason === 'scene-removed') return 'One saved piece is no longer here.';
+  if (reason === 'scene-unlinked') return `${name} is not linked to the group.`;
+  if (reason === 'controller-held') return `${result.label || 'Another window'} controls ${name}${result.screen ? ' · ' + result.screen : ''}.`;
+  if (reason === 'controller-busy') return `${name} is busy with a save or test.`;
+  if (reason === 'controller-required') return `Take control of ${name} first.`;
+  if (['timeout', 'unreachable', 'http'].includes(reason)) return `${name} did not answer. Look again.`;
+  if (reason === 'binding-changed') return `The card or project for ${name} changed. Look again.`;
+  if (reason === 'controller-changed' || reason === 'selection-changed') return `Control of ${name} changed. Look again.`;
+  if (reason === 'duplicate-card') return `${name} shares a card with another piece. Check the links.`;
+  if (result.readback === 'matches') return `${name} now reports the requested change, but its reply was lost.`;
+  if (reason === 'wifi-pending') return `${name} is still joining Wi-Fi.`;
+  if (reason === 'unconfirmed') return `${name} did not confirm the change.`;
+  if (reason === 'lights-busy') return `Stop the light test or other lights tool on ${name} first.`;
+  if (reason === 'preview-stop') return `Could not stop the preview on ${name}. Check the connection and try again.`;
+  if (reason === 'preview-changed') return `The card or project for ${name} changed. Look again before sending another change.`;
+  if (reason === 'wrong-card') return `A different card answered for ${name}. Look again before sending another change.`;
+  if (reason === 'card-restarted') return `${name} restarted. Look again before sending another change.`;
+  return `${name} did not answer.`;
+}
+
 // One sentence after a send, for example "Changed on 2 of 3. Rings was not found on this network."
 export function sendSentence(results) {
   const total = results.length;
   const changed = results.filter(result => result.status === 'changed').length;
-  const names = status => results.filter(result => result.status === status).map(result => result.name);
-  const parts = [`Changed on ${changed} of ${total}.`];
+  const names = status => results.filter(result => result.status === status && !pieceCheckHint(result.reason)).map(result => result.name);
+  const ready = names('ready');
+  const parts = ready.length ? [`${joinNames(ready)} ready. No change sent.`] : [`Changed on ${changed} of ${total}.`];
   const missing = names('not-found');
   if (missing.length) parts.push(`${joinNames(missing)} ${missing.length === 1 ? 'was' : 'were'} not found on this network.`);
-  const skipped = names('skipped');
+  const skipped = results.filter(result => result.status === 'skipped' && !result.lookName).map(result => result.name);
   if (skipped.length) parts.push(`${joinNames(skipped)} ${skipped.length === 1 ? 'does' : 'do'} not have that look.`);
-  const failed = names('failed');
-  if (failed.length) parts.push(`${joinNames(failed)} did not answer.`);
+  for (const result of results) if (result.status === 'skipped' && result.lookName) {
+    parts.push(`${result.name} does not have the look ${result.lookName}.`);
+  }
+  for (const result of results) if (result.status === 'failed' || pieceCheckHint(result.reason)) parts.push(controlFailureSentence(result));
   return parts.join(' ');
 }
 
@@ -431,6 +609,20 @@ export function sceneFromPieces(pieces) {
     }),
     playing,
   };
+}
+
+// Count the pieces that were in the saved mood, even when today's group is
+// smaller. An unlinked or removed piece has no command route here.
+export function sceneMembers(scene, pieces, linked) {
+  const ids = new Set((scene?.pieces || []).map(item => item.artworkId));
+  const list = [];
+  for (const piece of pieces) {
+    if (!ids.delete(piece.artworkId)) continue;
+    list.push(!linked || linked.includes(piece.artworkId) ? piece
+      : notFound({ id: piece.artworkId, name: piece.name, cardId: piece.cardId }, 'scene-unlinked'));
+  }
+  for (const id of ids) list.push(notFound({ id, name: 'One saved piece' }, 'scene-removed'));
+  return list;
 }
 
 // For each piece of the panel that the scene names: the writes to send, in
@@ -474,10 +666,13 @@ export async function recallScene(scene, pieces, options = {}) {
   const { plans, problems } = sceneActions(scene, pieces);
   const sent = await Promise.all(plans.map(async ({ piece, actions }) => {
     const base = { artworkId: piece.artworkId, name: piece.name, actions: [] };
+    const refusal = options.reservation?.failures.get(piece.artworkId);
+    if (refusal) return { ...base, ...refusal };
+    if (options.reservation?.stopped) return { ...base, status: 'ready' };
     const missing = problems.find(problem => problem.artworkId === piece.artworkId && problem.kind === 'no-look');
     for (const action of actions) {
       const result = await sendToOne(piece, action, options);
-      if (result.status !== 'changed') return { ...base, status: 'failed', ...(missing ? { lookName: missing.lookName } : {}) };
+      if (result.status !== 'changed') return { ...base, ...result, ...(missing ? { lookName: missing.lookName } : {}) };
       base.actions.push(action);
     }
     if (missing) return { ...base, status: base.actions.length ? 'partial' : 'skipped', lookName: missing.lookName };
@@ -488,7 +683,8 @@ export async function recallScene(scene, pieces, options = {}) {
   // One result per piece the scene names, in the scene's order.
   return (Array.isArray(scene?.pieces) ? scene.pieces : [])
     .map(entry => byId.get(entry.artworkId) || (unreached.has(entry.artworkId)
-      ? { artworkId: entry.artworkId, name: unreached.get(entry.artworkId).name, status: 'not-found', actions: [] }
+      ? { artworkId: entry.artworkId, name: unreached.get(entry.artworkId).name, status: 'not-found', actions: [],
+        ...options.reservation?.failures.get(entry.artworkId) }
       : null))
     .filter(Boolean);
 }
@@ -502,9 +698,11 @@ export function sceneSentence(results, sceneName) {
   const on = results.filter(result => result.status === 'changed').length;
   const plural = total === 1 ? 'piece' : 'pieces';
   const parts = [on === total ? `${label} is on ${total === 1 ? 'the' : `all ${total}`} ${plural}.` : `${label} is on ${on} of ${total} ${plural}.`];
-  const unreached = results.filter(result => result.status === 'not-found' || result.status === 'failed').map(result => result.name);
+  const specific = result => pieceCheckHint(result.reason) || result.reason?.startsWith('controller-') || result.readback === 'matches';
+  const unreached = results.filter(result => !specific(result) && (result.status === 'not-found' || result.status === 'failed')).map(result => result.name);
   if (unreached.length) parts.push(`${joinNames(unreached)} ${unreached.length === 1 ? 'was' : 'were'} not reached.`);
   for (const result of results) {
+    if (specific(result)) parts.push(controlFailureSentence(result));
     if (result.lookName && (result.status === 'partial' || result.status === 'skipped')) parts.push(`${result.name} does not have the look ${result.lookName}.`);
   }
   return parts.join(' ');

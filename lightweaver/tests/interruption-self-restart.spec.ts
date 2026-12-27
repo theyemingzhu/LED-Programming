@@ -49,7 +49,7 @@ test('idle on Card Home, the card restarts by itself: no failure wording, and St
   expect(configWrites(practice.card), 'a restart does not make Studio write').toHaveLength(0);
 });
 
-test('editing a look on Patterns when the card restarts by itself: the edit is kept, and Studio does not claim it reached the card', async ({ page }) => {
+test('editing a look on Patterns when the card restarts by itself: the edit is kept, and Studio does not claim it reached the card', async ({ page }, info) => {
   practice = realPracticeCard(cardState('playing'));
   await bootConnected(page, practice, { hash: '#screen=pattern' });
   await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled({ timeout: 30_000 });
@@ -57,7 +57,7 @@ test('editing a look on Patterns when the card restarts by itself: the edit is k
   await expect.poll(() => practice!.card.state.currentId, { timeout: 15_000 }).toBe('aurora');
   const heldBefore = holds(practice.card);
   await startWordsLog(page);
-  await startNotTakenWatch(page, ['card stopped responding', 'did not answer', ...LOST_PROJECT]);
+  await startNotTakenWatch(page, ['card stopped responding', 'did not answer', 'could not verify playback', 'try again', ...LOST_PROJECT]);
 
   restartByItself(practice);
   await page.waitForTimeout(2_000);
@@ -71,6 +71,7 @@ test('editing a look on Patterns when the card restarts by itself: the edit is k
   // through revalidation so a duplicate after reconnect cannot slip by.
   await expect.poll(() => linkState(page), { timeout: 20_000 }).toBe('connected-direct');
   await expect(page.getByText('Preview sent to card').first()).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: info.outputPath('after-reboot.png') });
   await page.waitForTimeout(1200);
   expect(practice.card.requests.filter(r => r.method === 'POST' && r.path === '/api/control'
     && JSON.stringify(r.body).includes('plasma')), 'one physical preview command for one tap').toHaveLength(1);

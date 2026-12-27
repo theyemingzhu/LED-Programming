@@ -24,6 +24,23 @@ export const START_SUCCESS = Object.freeze({
   doneDoor: 'Done',
 });
 
+// A library entry or a remembered address alone is not a connection. Offer
+// only the same installed document that a live Wi-Fi tab can open by hand.
+export function firstVisitCards(library, tabs = []) {
+  const session = library?.session;
+  if (session?.status !== 'authenticated' || session.mustChangePassword || !['owner', 'worker'].includes(session.role)) return [];
+  return tabs.filter(tab => {
+    const { answer, saved, record, projectId } = tab;
+    if (tab.dot !== 'on' || tab.isLive || tab.wifiPending || tab.empty || tab.linkedOnly || !tab.piece || !projectId) return false;
+    if (!answer?.reachable || !answer.exact || !answer.bootId || answer.cardId !== tab.id || answer.projectId !== projectId
+      || !answer.host || record?.id !== tab.id || ![record.address, record.host, record.hostname].includes(answer.host)) return false;
+    if (saved?.item?.source !== 'online' || !saved.item.id || saved.partial || saved.projectId !== projectId) return false;
+    const account = library.cards?.find(row => row.cardId === tab.id);
+    return Boolean(account && (!account.projectId || account.projectId === projectId))
+      && !library.artworks?.some(row => row.cardId === tab.id && row.projectId && row.projectId !== saved.item.id);
+  });
+}
+
 export function readFirstRunGuideDone(storage = globalThis.localStorage) {
   try { return storage?.getItem(FIRST_RUN_GUIDE_KEY) === 'done'; } catch { return false; }
 }

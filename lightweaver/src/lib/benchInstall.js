@@ -348,7 +348,13 @@ export async function installBenchConfig({
 
   if (benchConfigWasStaged(response)) {
     if (cardShowsProject === true) {
-      throw new BenchInstallError('staged-existing-project', BENCH_INSTALL_EXISTING_PROJECT_MESSAGE);
+      const error = new BenchInstallError('staged-existing-project', BENCH_INSTALL_EXISTING_PROJECT_MESSAGE);
+      // Only this activation can be a candidate for recovery. Never infer
+      // ownership from a later scan of whatever happens to be on the card.
+      if (response.ok === true && response.state === 'staged' && typeof response.activationId === 'string') {
+        error.activationId = response.activationId;
+      }
+      throw error;
     }
     if (cardShowsProject === false) {
       throw new BenchInstallError('staged', BENCH_INSTALL_STAGED_MESSAGE);

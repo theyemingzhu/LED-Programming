@@ -1,0 +1,766 @@
+// One controller per physical card. Firmware grants the lease. Old cards can
+// only be coordinated within this browser profile, never across computers.
+import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
+import { getCardWriteLeaseRegistry } from './cardWriteLease.js';
+import { currentCardSwitch } from './cardSwitch.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
+import { cardNameFromStatus } from './cardNameRules.js';
+
+const PREFIX = 'lw_card_controller_v1:';
+const RETIRED = 'lw_retired_controller_v1:';
+const LABEL = 'lw_controller_label_v1';
+const TTL = 15000;
+const PERIOD = 5000;
+const ID = /^lw-[a-f0-9]{12}$/;
+const EMPTY = Object.freeze({ state: 'free', generation: 0, localOnly: true, label: '', screen: '',
+  source: '', message: '', reason: '', lastActionAt: 0, busy: false });
+const MESSAGES = {
+  'controller-required': 'Take control of this card before changing its lights.',
+  'controller-held': 'Another window has control. You can edit a draft or take control.',
+  'controller-busy': 'A save or test is in progress. Let it finish first.',
+  'controller-changed': 'Control changed. Check who has the card before trying again.',
+  'binding-changed': 'The card or its installed project changed. Read this card again.',
+  'controller-unconfirmed': 'Control was not confirmed. Check the card again.',
+  'controller-storage': 'This browser cannot coordinate its tabs. Allow site storage to control the card.',
+};
+function denied(reason) {
+  return { ok: false, reason, message: MESSAGES[reason] || MESSAGES['controller-unconfirmed'] };
+}
+function failed(reason) {
+  const result = denied(reason);
+  return Object.assign(new Error(result.message), result, { requestSent: false });
+}
+function short(value, bytes = 48) {
+  const text = String(value || '').replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]+/gu, ' ').trim();
+  let result = '';
+  for (const ch of text) {
+    if (new TextEncoder().encode(result + ch).length > bytes) break;
+    result += ch;
+  }
+  return result;
+}
+
+function browserStorage() {
+  try { return globalThis.window?.localStorage || null; } catch { return null; }
+}
+
+function nonce() {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+}
+
+function targetOf(link) {
+  const status = link?.readiness;
+  const id = link?.card?.id || link?.cardId;
+  if (!ID.test(id) || status?.cardId !== id || !status.bootId || !link.host
+    || (link.validatedBootId && status.bootId !== link.validatedBootId)
+    || (link.expectedCard?.id && link.expectedCard.id !== id)
+    || (link.state && !['connected-direct', 'connected-bridge'].includes(link.state))
+    || link.handoffCorrelation || link.requiresStableRevalidation || wifiJoinPending(status.wifi)) return null;
+  const host = normalizeCardHost(link.host);
+  if (!isLocalCardHost(host)) return null;
+  const bootId = status.bootId;
+  const head = status.projectHead || '';
+  const key = JSON.stringify([id, bootId, head, status.projectId ?? status.piece?.id ?? '',
+    status.projectRevision ?? null, status.projectFingerprint || '', status.buildId || '']);
+  const localOnly = !status.capabilities?.controllerLease;
+  return { id, bootId, head, key, host, localOnly, transport: link.transport, status };
+}
+
+function wireInfo(info) {
+  return typeof info?.active === 'boolean' && typeof info.busy === 'boolean'
+    && Number.isSafeInteger(info.generation) && info.generation >= 0 && info.generation <= 0xffffffff
+    && (!info.active || (Number.isFinite(info.expiresInMs) && (info.expiresInMs > 0 || (info.busy && info.expiresInMs === 0))));
+}
+const later = (a, b) => a !== b && ((a - b) >>> 0) < 0x80000000;
+
+async function send(target, body, { signal, fetchImpl = globalThis.fetch, keepalive = false } = {}) {
+  const deadline = AbortSignal.timeout(3800);
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  if (target.transport === 'bridge') {
+    const { sendCardBridgeRequest } = await import('./cardBridge.js');
+    return sendCardBridgeRequest('controller', body, { host: target.host, timeoutMs: 3800, retryOnTimeout: false });
+  }
+  const response = await fetchImpl(cardHostToUrl(target.host) + '/api/controller', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    ...(keepalive && { keepalive: true }),
+    signal: requestSignal, cache: 'no-store', redirect: 'error', credentials: 'omit', targetAddressSpace: 'local',
+  });
+  const reply = await response.json();
+  return response.ok && !response.redirected ? reply : { ...reply, ok: false };
+}
+
+function writeHeld(id, includeOwn = false) {
+  if (!globalThis.window) return false;
+  const leases = getCardWriteLeaseRegistry();
+  return !!leases.readOwner(id) || (includeOwn && leases.holds(id));
+}
+
+export function createCardController({
+  now = Date.now, storage = browserStorage(), request: post = send, schedule = true,
+  tabId = nonce(), controllerId = nonce(), locks = globalThis.navigator?.locks, blocked = writeHeld,
+  events = globalThis.window,
+} = {}) {
+  const entries = new Map();
+  // Plain observations never pair a card or give a transport permission to
+  // send. They are kept apart from the verified command targets above.
+  const seen = new Map();
+  let revision = 0;
+  let retired = false;
+  let selected = '';
+  const listeners = new Set();
+  const fallback = 'Studio';
+  const suffix = ' · ' + tabId.slice(-4).toUpperCase();
+  const labelBytes = 48 - new TextEncoder().encode(suffix).length;
+  let ownLabel = fallback;
+  try { ownLabel = short(storage?.getItem(LABEL), labelBytes) || fallback; } catch { /* Use the short window name. */ }
+  const get = id => entries.get(id)?.snapshot || EMPTY;
+  // Public status carries a display caption only. Some legacy pattern and
+  // strip labels fall back to identifiers. Do not publish those or metadata.
+  function caption(text) {
+    if (typeof text !== 'string' || text.includes(controllerId)
+      || /@|:\/\/|[\w-]+[=]|[\\/]|\b(?:password|passphrase|token|bearer|authorization|ssid|secret)\b/i.test(text)
+      || /\b(?:\d{1,3}\.){3}\d+\b|\b(?:[\da-f]{2}:){5}[\da-f]{2}\b|\b[\da-f]{12,}\b/i.test(text)
+      || /\b(?:lw|strip|swatch|project|look|layer|column|group)[-_:][\w-]+|\b[\w-]{28,}\b/i.test(text)) return '';
+    return short(text, 96);
+  }
+  const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
+  let broadcast;
+  if (events && schedule) {
+    try { broadcast = new events.BroadcastChannel('lw-card-controllers-v1'); } catch { /* Storage events still cover local tabs. */ }
+  }
+  function notify() {
+    revision++;
+    for (const listener of listeners) listener();
+  }
+  function publish(entry, patch) {
+    const old = entry.snapshot;
+    if (Object.keys(patch).every(key => old[key] === patch[key])) return;
+    entry.snapshot = Object.freeze({ ...old, ...patch });
+    notify();
+  }
+  function stop(entry, reason, message = '') {
+    clearTimeout(entry.timer);
+    entry.expected = null;
+    entry.flight = null;
+    entry.token = null;
+    entry.expires = 0;
+    entry.testing = false;
+    entry.groupSignal = null;
+    entry.parked = true;
+    publish(entry, { state: 'view', reason, generation: entry.snapshot.generation + 1,
+      label: '', screen: '', source: '', busy: false, message });
+  }
+  function localRecord(target) {
+    try {
+      const saved = JSON.parse(storage?.getItem(PREFIX + target.id) || 'null');
+      return saved?.id === target.id && saved.bootId === target.bootId
+        && Number.isSafeInteger(saved.generation) && saved.generation >= 0 ? saved : null;
+    } catch { return null; }
+  }
+  function readLocal(target) {
+    const saved = localRecord(target);
+    if (!saved?.owner || !(saved.expiresAt > now() && saved.expiresAt <= now() + TTL)) return null;
+    try {
+      const end = JSON.parse(storage?.getItem(RETIRED + target.id) || 'null');
+      if (end?.owner === saved.owner && end.bootId === saved.bootId && end.generation === saved.generation) return null;
+    } catch { /* Keep the ordinary expiry if the marker is unavailable. */ }
+    return saved;
+  }
+  function plan(entry) {
+    clearTimeout(entry.timer);
+    if (retired || !schedule || !entry.expires) return;
+    const delay = Math.max(0, entry.expires - now());
+    entry.timer = setTimeout(() => {
+      if (entry.snapshot.state === 'owned') void renew(entry.target.id);
+      else if (entry.target.localOnly) syncLocal(entry);
+      else if (entry.expires <= now()) {
+        // Only a real card can say a remote lease has expired.
+        publish(entry, { message: 'Check the card again to see who has control.' });
+      }
+    }, entry.snapshot.state === 'owned' ? Math.min(PERIOD, delay) : delay + 1);
+    entry.timer?.unref?.();
+  }
+  function report(entry, info) {
+    if (entry.restarting || !wireInfo(info)) return;
+    if (entry.wire && later(entry.wire.generation, info.generation)) return;
+    const owned = entry.snapshot.state === 'owned';
+    const mine = owned && info.active && info.expiresInMs > 0 && info.generation === entry.wire?.generation
+      && (!entry.target.localOnly || info.owner === tabId) && entry.expires > now();
+    entry.wire = info;
+    if (mine) {
+      publish(entry, { busy: info.busy || entry.testing });
+      return;
+    }
+    if (owned) stop(entry, 'lost', MESSAGES['controller-changed']);
+    const state = info.busy ? 'busy' : entry.parked && entry.snapshot.reason === 'view' ? 'view'
+      : info.active ? 'other' : entry.parked ? 'view' : 'free';
+    if (entry.flight && entry.expectedGeneration !== info.generation) {
+      entry.token = null;
+      entry.flight = null;
+    }
+    entry.expires = info.active && info.expiresInMs > 0 ? now() + Math.min(TTL, info.expiresInMs) : 0;
+    publish(entry, { state: entry.flight ? 'checking' : state, label: info.active ? short(info.label) : '',
+      ...(state === 'free' ? { message: '' } : {}),
+      screen: info.active ? short(info.screen) : '', busy: info.busy,
+      source: info.active ? caption(info.source) : '', localOnly: entry.target.localOnly });
+    plan(entry);
+  }
+  function syncLocal(entry) {
+    const saved = readLocal(entry.target);
+    const info = saved ? { ...saved, active: true, expiresInMs: saved.expiresAt - now() }
+      : { generation: localRecord(entry.target)?.generation ?? entry.wire?.generation ?? 0, active: false, busy: false };
+    report(entry, info);
+  }
+  function record(target, wire = target.status.controller) {
+    const prior = seen.get(target.id);
+    if (prior?.bootId === target.bootId && wireInfo(wire) && prior.wire && later(prior.wire.generation, wire.generation)) return;
+    const status = target.status;
+    seen.set(target.id, { id: target.id, key: target.key, bootId: target.bootId, localOnly: target.localOnly,
+      at: now(), revision: Number.isSafeInteger(status.projectRevision) ? status.projectRevision : null,
+      project: (status.projectId || status.piece?.id) && !status.provisionalSetup && status.knownGoodProject !== false
+        ? caption(status.projectName || status.piece?.name) : '',
+      name: short(cardNameFromStatus(status) || prior?.name),
+      wire: !target.localOnly && wireInfo(wire) ? wire : null,
+      transport: target.transport === 'bridge' ? 'Card page' : 'Wi-Fi' });
+    notify();
+  }
+  function sight(piece) {
+    const prior = seen.get(piece?.cardId);
+    if (piece?.reachable !== true) {
+      if (prior && !prior.missed) { prior.missed = true; notify(); }
+      return;
+    }
+    const target = targetOf({ host: piece.host, cardId: piece.cardId, readiness: piece });
+    if (target) record(target);
+  }
+  function rows() {
+    return Array.from(seen.values(), item => {
+      const entry = entries.get(item.id);
+      const same = entry && entry.target.key === item.key && entry.target.localOnly === item.localOnly;
+      const local = item.localOnly && readLocal(item);
+      const wire = item.localOnly ? local : item.wire;
+      const own = same && valid(entry.target, entry) && wire?.active === true && wire.generation === entry.wire.generation;
+      const ageMs = Math.max(0, now() - item.at);
+      const stale = !!item.missed || ageMs > 35000 || (!item.localOnly && (!wire
+        || (wire.active && !wire.busy && ageMs >= wire.expiresInMs)));
+      const useEntry = same && (own || !wire || wire.generation === entry.wire?.generation);
+      const owner = useEntry ? entry.snapshot : wire?.active ? wire : {};
+      const busy = !!(owner.busy || wire?.busy || blocked(item.id, true));
+      return { id: item.id, name: item.name, revision: item.revision, project: item.project,
+        transport: item.transport, localOnly: item.localOnly, ageMs, stale, busy,
+        label: short(owner.label), source: caption(owner.source), screen: short(owner.screen),
+        owned: !!own, generation: own ? entry.snapshot.generation : null };
+    });
+  }
+  function observe(link) {
+    if (retired) return;
+    const target = targetOf(link);
+    if (!target) return;
+    let entry = entries.get(target.id);
+    if (entry?.restarting && entry.target.bootId === target.bootId) return;
+    if (entry && !entry.target.localOnly && target.localOnly && entry.target.bootId === target.bootId) {
+      if (entry.token) stop(entry, 'lost');
+      publish(entry, { state: 'busy', busy: true, message: MESSAGES['controller-unconfirmed'] });
+      return;
+    }
+    // The same controller may install a different project or advance the
+    // offline copy. Keep its grant only after the exact accepted result is
+    // independently reported. Older requests remain bound to the old key.
+    if (entry?.expected?.keys.has(target.key) && entry.expected.until > now()
+      && valid(entry.target, entry) && entry.target.localOnly === target.localOnly) {
+      if (entry.target.status.projectId !== target.status.projectId) publish(entry, { source: '' });
+      entry.expected = null;
+      entry.target = target;
+    }
+    if (!entry || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) {
+      if (entry) stop(entry, 'lost');
+      const generation = entry?.snapshot.generation || 0;
+      entry = { target, snapshot: Object.freeze({ ...EMPTY, generation, localOnly: target.localOnly }),
+        expires: 0, wire: null, testing: false, parked: false };
+      entries.set(target.id, entry);
+    }
+    entry.target = target;
+    if (entry.observed !== target.status) {
+      entry.observed = target.status;
+      record(target);
+    }
+    if (target.localOnly) syncLocal(entry);
+    else if (target.status.capabilities.controllerLease === 1 && wireInfo(target.status.controller)) report(entry, target.status.controller);
+    else {
+      if (entry.snapshot.state === 'owned') stop(entry, 'lost');
+      publish(entry, { state: 'busy', busy: true, message: MESSAGES['controller-unconfirmed'] });
+    }
+  }
+  function accepted(link, generation, path, body, receipt) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (!valid(target, entry) || generation !== entry.snapshot.generation) return;
+    if (path === '/api/reboot') {
+      if (receipt?.ok !== true || (receipt.cardId !== undefined && receipt.cardId !== target.id)
+        || (receipt.bootId !== undefined && receipt.bootId !== target.bootId)) return;
+      // The card acknowledged this restart. Never release or renew on the
+      // departing boot, even if a delayed status shows the new config on it.
+      entry.restarting = true;
+      const row = seen.get(target.id);
+      if (row?.bootId === target.bootId) row.missed = true;
+      stop(entry, 'restart', 'The card is restarting. Wait for it to reconnect.');
+      return;
+    }
+    const readiness = { ...target.status };
+    if (path === '/api/config' && body?.piece?.id && body.projectFingerprint && Number.isInteger(body.projectRevision)) {
+      readiness.projectId = body.piece.id;
+      readiness.projectRevision = body.projectRevision;
+      readiness.projectFingerprint = body.projectFingerprint;
+    } else if (path === '/api/projects/commit' && /^[a-f0-9]{64}$/.test(body?.contentHash)
+      && body.expectedHead === target.head) {
+      readiness.projectHead = body.contentHash;
+    } else return;
+    const keys = new Set([targetOf({ ...link, readiness })?.key]);
+    // Without an offline project, the firmware reports the exact installed
+    // config fingerprint as the head. A real copy's head must not move here.
+    if (path === '/api/config' && (!target.head || target.head === target.status.projectFingerprint)) {
+      keys.add(targetOf({ ...link, readiness: { ...readiness, projectHead: body.projectFingerprint } })?.key);
+    }
+    keys.delete(target.key);
+    if (keys.size) entry.expected = { keys, until: now() + 30000 };
+  }
+  function select(link) {
+    const next = targetOf(link)?.id || '';
+    if (next !== selected) {
+      const previous = entries.get(selected);
+      if (previous?.flight && previous.snapshot.state === 'checking' && !previous.group) stop(previous, 'lost');
+      if (previous) previous.lastUse = -Infinity;
+      selected = next;
+    }
+    if (next) observe(link);
+  }
+  function received(event) {
+    if (retired) return;
+    const id = event?.data?.id || (event?.key?.startsWith(PREFIX) ? event.key.slice(PREFIX.length)
+      : event?.key?.startsWith(RETIRED) ? event.key.slice(RETIRED.length) : '');
+    const entry = entries.get(id);
+    if (!entry) return;
+    if (entry.target.localOnly) syncLocal(entry);
+    else if (event.data?.bootId === entry.target.bootId && wireInfo(event.data?.info)) {
+      report(entry, event.data.info);
+      const item = seen.get(id);
+      // A newer announcement retires an old label but is not a LAN check.
+      if (item?.key === entry.target.key && entry.wire === event.data.info) {
+        item.wire = entry.wire;
+        notify();
+      }
+    }
+  }
+  // Hide is a document boundary. A focus change, changing the selected
+  // piece or closing a panel is not. Capture before the write lease closes.
+  function pageHide() {
+    if (retired) return;
+    retired = true;
+    for (const entry of entries.values()) {
+      const { target, wire, snapshot } = entry;
+      if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && !entry.flight
+        && !entry.commands && !blocked(target.id, true) && entry.expires > now()
+        && !wire?.busy && wire?.active && !(entry.expected?.until > now())) {
+        if (target.localOnly) {
+          const owner = readLocal(target);
+          if (owner?.owner === tabId && owner.generation === wire.generation) {
+            // Never replace the shared owner record without a lock. A newer
+            // generation ignores this marker. At most one marker per card.
+            try { storage.setItem(RETIRED + target.id, JSON.stringify({
+              owner: tabId, bootId: target.bootId, generation: wire.generation,
+            })); } catch { /* The old lease expires normally. */ }
+          }
+        } else if (target.transport === 'direct') {
+          // The browser can discard a keepalive. Never retry, bridge or
+          // transfer the credential to the next document.
+          void post(target, { action: 'release', cardId: target.id, bootId: target.bootId,
+            controllerId, expectedGeneration: wire.generation, expectedProjectHead: target.head,
+            label: snapshot.label, screen: snapshot.screen,
+          }, { fetchImpl: entry.fetchImpl, keepalive: true }).catch(() => {});
+        }
+      }
+      stop(entry, 'view');
+    }
+  }
+  function pageShow() {
+    if (!retired) return;
+    controllerId = nonce();
+    retired = false;
+    for (const entry of entries.values()) if (entry.target.localOnly) syncLocal(entry);
+  }
+  events?.addEventListener?.('pagehide', pageHide, true);
+  events?.addEventListener?.('pageshow', pageShow);
+  events?.addEventListener?.('storage', received);
+  if (broadcast) broadcast.onmessage = received;
+  function valid(target, entry) {
+    if (retired || !entry || !target || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly
+      || entry.snapshot.state !== 'owned' || entry.expires <= now()) return false;
+    if (!target.localOnly) return true;
+    const record = readLocal(target);
+    return record?.owner === tabId && record.generation === entry.wire.generation;
+  }
+  function canControl(link) {
+    const target = targetOf(link);
+    return !!target && valid(target, entries.get(target.id));
+  }
+  // A group command is shorter than an installation, but a pagehide can
+  // still land between sending it and receiving its acknowledgement.
+  function holdCommand(link, generation) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (!valid(target, entry) || generation !== entry.snapshot.generation
+      || (entry.flight && entry.action === 'release')) throw failed('controller-changed');
+    entry.commands = (entry.commands || 0) + 1;
+    return () => { entry.commands -= 1; };
+  }
+  function headers(link) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (!valid(target, entry)) throw failed(entry?.snapshot.state === 'other' ? 'controller-held' : 'controller-required');
+    entry.lastUse = now();
+    if (target.localOnly) return {};
+    return { 'X-Lightweaver-Controller': controllerId,
+      'X-Lightweaver-Controller-Generation': String(entry.wire.generation),
+      'X-Lightweaver-Card-Id': target.id, 'X-Lightweaver-Boot-Id': target.bootId };
+  }
+  function localChange(target, body, isCurrent) {
+    const key = PREFIX + target.id;
+    const change = () => {
+      if (!isCurrent()) return denied('controller-changed');
+      const old = readLocal(target);
+      const wasMine = old?.owner === tabId;
+      if (old?.busy && !wasMine) return denied('controller-busy');
+      if (body.action === 'claim' && old) return denied('controller-held');
+      if (body.action === 'take' && (!old || wasMine)) return denied('controller-changed');
+      if (['renew', 'release'].includes(body.action) && !wasMine) return denied('controller-changed');
+      if (body.expectedGeneration !== (localRecord(target)?.generation || 0)) return denied('controller-changed');
+      if (!storage) return denied('controller-storage');
+      const release = body.action === 'release';
+      const info = { id: target.id, bootId: target.bootId, active: !release, owner: tabId,
+        generation: (body.expectedGeneration + (body.action === 'renew' ? 0 : 1)) >>> 0,
+        busy: !!body.busy, label: body.label, screen: body.screen, source: body.source || '',
+        expiresAt: now() + TTL, expiresInMs: TTL };
+      try {
+        // Keep the sequence, never the holder or its private credential.
+        // A brand-new window must not reuse a previous generation.
+        if (release) storage.setItem(key, JSON.stringify({ id: target.id, bootId: target.bootId, generation: info.generation }));
+        else storage.setItem(key, JSON.stringify(info));
+        if (!release && readLocal(target)?.owner !== tabId) return denied('controller-storage');
+        try { storage.removeItem?.(RETIRED + target.id); } catch { /* Already obsolete. */ }
+      } catch { return denied('controller-storage'); }
+      return { ok: true, cardId: target.id, bootId: target.bootId, controller: info };
+    };
+    return locks?.request ? locks.request(key, { ifAvailable: true }, lock => lock ? change() : denied('controller-busy')) : change();
+  }
+  async function change(entry, action, options) {
+    const target = entry.target;
+    const token = {};
+    const start = now();
+    const opening = action === 'claim' || action === 'take';
+    const before = entry.snapshot;
+    const body = { action, cardId: target.id, bootId: target.bootId, expectedProjectHead: target.head,
+      controllerId, expectedGeneration: entry.wire.generation, label: ownLabel + suffix, screen: short(options.screen) || 'Studio',
+      ...(action === 'renew' ? { busy: !!entry.testing, source: options.clearSource ? '' : caption(before.source) } : {}) };
+    entry.token = token;
+    entry.expectedGeneration = body.expectedGeneration;
+    const current = () => entry.token === token && entries.get(target.id) === entry && !options.signal?.aborted;
+    if (opening) publish(entry, { state: 'checking', message: '' });
+    let reply;
+    try {
+      reply = await (target.localOnly ? localChange(target, body, current) : post(target, body, options));
+    } catch { reply = denied('controller-unconfirmed'); }
+    if (entry.token !== token) return denied('controller-changed');
+    const info = reply?.controller;
+    const validResponse = reply?.ok === true && reply.cardId === target.id && reply.bootId === target.bootId && wireInfo(info)
+      && (action === 'release' ? !info.active : info.active)
+      && (action === 'renew' ? info.generation === body.expectedGeneration : later(info.generation, body.expectedGeneration))
+      && (action === 'release' || start + Math.min(TTL, info.expiresInMs) > now());
+    if (!current() || !validResponse) {
+      const error = denied(reply?.reason || 'controller-unconfirmed');
+      // The card can begin a job between showing Release and receiving
+      // the click. A refusal does not end or extend our existing lease.
+      if (current() && action === 'release' && reply?.reason === 'controller-busy'
+        && reply.cardId === target.id && reply.bootId === target.bootId && wireInfo(info)
+        && info.active && info.busy && info.expiresInMs > 0 && info.generation === body.expectedGeneration) {
+        report(entry, info);
+        return error;
+      }
+      stop(entry, 'lost', error.message);
+      // This reservation never commanded the lights. It isn't the user's
+      // choice to work in a draft. A fresh free answer can offer it again.
+      if (opening && options.group && !reply?.ok) entry.parked = false;
+      if (wireInfo(info) && !reply?.ok) report(entry, info);
+      if (target.localOnly) syncLocal(entry);
+      return error;
+    }
+    entry.wire = info;
+    if (!target.localOnly && target.key === entry.target.key) record(target, info);
+    if (opening) {
+      entry.fetchImpl = options.fetchImpl;
+      entry.lastUse = now();
+    }
+    broadcast?.postMessage({ id: target.id, bootId: target.bootId, info });
+    if (action === 'release') {
+      stop(entry, 'release');
+      if (options.provisional) {
+        entry.parked = false;
+        report(entry, info);
+      }
+      return { ok: true };
+    }
+    entry.expires = start + Math.min(TTL, info.expiresInMs);
+    entry.parked = false;
+    const reason = action === 'take' || options.take ? 'take' : options.group ? 'group'
+      : options.test ? 'test' : options.save ? 'save' : 'tap';
+    // An acknowledged picture may have changed during this renewal. The
+    // reply extends the grant, never the life of the older screen or caption.
+    const samePicture = entry.snapshot.screen === before.screen && entry.snapshot.source === before.source;
+    publish(entry, { state: 'owned', busy: entry.testing || info.busy, label: ownLabel + suffix, message: '',
+      ...(opening || samePicture ? { screen: body.screen, source: body.source || '' } : {}),
+      ...(opening ? { generation: entry.snapshot.generation + 1, lastActionAt: now(), reason } : {}) });
+    plan(entry);
+    return { ok: true };
+  }
+  function run(entry, action, options = {}) {
+    entry.action = action;
+    entry.group = !!options.group;
+    const pending = change(entry, action, options).finally(() => { if (entry.flight === pending) entry.flight = null; });
+    entry.flight = pending;
+    return pending;
+  }
+  async function request(link, options = {}) {
+    if (retired) return denied('controller-changed');
+    const target = targetOf(link);
+    if (!target || options.signal?.aborted) return denied('binding-changed');
+    if (!entries.has(target.id)) observe(link);
+    const entry = entries.get(target.id);
+    if (entry.restarting || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) return denied('binding-changed');
+    if (entry.flight && entry.action === 'release') return denied('controller-changed');
+    if (valid(target, entry)) {
+      if (options.editor && ['group', 'test', 'save'].includes(entry.snapshot.reason)) {
+        publish(entry, { screen: short(options.screen) || 'Studio', source: '', lastActionAt: now(), reason: 'tap' });
+      }
+      return { ok: true };
+    }
+    if (entry.flight) return entry.flight;
+    if (target.localOnly) {
+      const seen = entry.wire;
+      syncLocal(entry);
+      if (options.take && (seen?.generation !== entry.wire?.generation || seen?.owner !== entry.wire?.owner)) {
+        return denied('controller-changed');
+      }
+    }
+    if (!entry.wire || entry.snapshot.busy || blocked(target.id) || currentCardSwitch()?.cardId === target.id) return denied('controller-busy');
+    if (entry.wire.active && !options.take) return denied('controller-held');
+    if (entry.parked && !options.take) return denied('controller-required');
+    return run(entry, entry.wire.active ? 'take' : 'claim', options);
+  }
+  async function renew(id) {
+    const entry = entries.get(id);
+    if (!entry || entry.snapshot.state !== 'owned') return denied('controller-required');
+    const active = entry.groupSignal?.aborted === false || (entry.snapshot.reason !== 'group'
+      && (selected === id || now() - entry.lastUse <= PERIOD));
+    const unattended = !active || events?.document?.hidden;
+    if (!valid(entry.target, entry)) {
+      stop(entry, 'lost', unattended ? 'Check the card again to see who has control.' : MESSAGES['controller-changed']);
+      if (unattended) {
+        entry.parked = false;
+        if (entry.target.localOnly) syncLocal(entry);
+      }
+      return denied('controller-changed');
+    }
+    if (entry.flight) return entry.flight;
+    if (unattended && !entry.testing && !entry.snapshot.busy && !blocked(id, true)) {
+      // The card's own expiry gives a brief grace for a quick switch back.
+      // Do not send a release on a render, or a heartbeat after closing All.
+      plan(entry);
+      return { ok: true };
+    }
+    return run(entry, 'renew', { screen: entry.snapshot.screen, fetchImpl: entry.fetchImpl });
+  }
+  async function release(link, { generation, provisional = false } = {}) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (!valid(target, entry)) return denied('controller-required');
+    const same = () => (generation == null || entry.snapshot.generation === generation)
+      && (!provisional || (entry.snapshot.reason === 'group' && !entry.groupSignal));
+    if (!same()) return denied('controller-changed');
+    if (entry.snapshot.busy || entry.testing || entry.commands || blocked(target.id, true)) return denied('controller-busy');
+    if (entry.flight) {
+      await entry.flight;
+      if (!valid(target, entry) || !same()) return denied('controller-changed');
+      if (entry.snapshot.busy || entry.testing || entry.commands || blocked(target.id, true)) return denied('controller-busy');
+    }
+    return run(entry, 'release', { screen: entry.snapshot.screen, fetchImpl: entry.fetchImpl, provisional });
+  }
+  async function setTest(link, active, screen = 'Test lights') {
+    if (active) {
+      const result = await request(link, { screen, test: true });
+      if (!result.ok) return result;
+    }
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (!valid(target, entry)) return denied('controller-required');
+    if (entry.flight) await entry.flight;
+    if (!valid(target, entry)) return denied('controller-changed');
+    entry.testing = !!active;
+    return run(entry, 'renew', { screen, clearSource: true, fetchImpl: entry.fetchImpl });
+  }
+  function note(link, screen, { source = '', groupSignal } = {}) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (!valid(target, entry)) return;
+    if (groupSignal && !groupSignal.aborted) entry.groupSignal = groupSignal;
+    publish(entry, { screen: short(screen) || 'Studio', source: caption(source) });
+  }
+  function view(link) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (!entry || entry.snapshot.state === 'owned' || entry.flight) return;
+    entry.parked = true;
+    publish(entry, { state: 'view', reason: 'view', message: '' });
+  }
+  function setLabel(value) {
+    ownLabel = short(value, labelBytes) || fallback;
+    try { storage?.setItem(LABEL, ownLabel); } catch { /* Window-only label */ }
+    for (const entry of entries.values()) if (valid(entry.target, entry)) {
+      publish(entry, { label: ownLabel + suffix });
+      void renew(entry.target.id);
+    }
+    return ownLabel;
+  }
+  function close() {
+    events?.removeEventListener?.('pagehide', pageHide, true);
+    events?.removeEventListener?.('pageshow', pageShow);
+    events?.removeEventListener?.('storage', received);
+    broadcast?.close();
+    for (const entry of entries.values()) {
+      clearTimeout(entry.timer);
+      entry.token = null;
+    }
+    entries.clear();
+    seen.clear();
+    listeners.clear();
+  }
+  const lookup = id => {
+    const target = entries.get(id)?.target;
+    return target && { card: { id }, host: target.host, transport: target.transport, readiness: target.status };
+  };
+  return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand,
+    sight, rows, version: () => revision, hasRows: () => seen.size > 0,
+    has: id => entries.has(id), lookup,
+    setLabel, getLabel: () => ownLabel, close };
+}
+
+let shared;
+const registry = () => shared ||= createCardController();
+export const observeCardController = link => registry().observe(link);
+export const selectCardController = link => registry().select(link);
+export const getCardController = id => registry().get(id);
+export const subscribeCardControllers = listener => registry().subscribe(listener);
+export const noteSeenCard = piece => registry().sight(piece);
+export const controllerRows = () => registry().rows();
+export const controllerListVersion = () => registry().version();
+export const hasControllerRows = () => registry().hasRows();
+export const requestCardControl = (link, options) => registry().request(link, options);
+export const canControlCard = link => registry().canControl(link);
+export const cardControllerHeaders = link => registry().headers(link);
+export const noteControllerScreen = (link, screen, options) => registry().note(link, screen, options);
+export const setCardControllerTest = (link, active, screen) => registry().setTest(link, active, screen);
+export const releaseCardControl = (link, options) => registry().release(link, options);
+export const viewCardDraft = link => registry().view(link);
+export const setControllerLabel = name => registry().setLabel(name);
+export const getControllerLabel = () => registry().getLabel();
+
+// Track authority separately from owner capability. A subsequent takeover
+// invalidates even a capability whose original timeout has not yet elapsed.
+export const cardControlGeneration = id => shared?.get(id).generation || 0;
+export const knownController = id => !!shared?.has(id);
+export const controllerLink = id => shared?.lookup(id);
+export const cardControlBinding = link => targetOf(link)?.key || '';
+export const controllerCapable = link => !!link?.readiness?.capabilities?.controllerLease;
+export function canReadWithoutControl(link) {
+  const target = targetOf(link);
+  if (!target) return false;
+  if (!knownController(target.id)) observeCardController(link);
+  const state = getCardController(target.id);
+  return ['free', 'view'].includes(state.state) && !state.label && !state.busy && !writeHeld(target.id);
+}
+
+const postBoot = new Set(['/api/wiring/confirm', '/api/wiring/rollback', '/api/wifi/handoff-ack']);
+const manual = new Map([
+  ['/api/config', 'Save to card'], ['/api/clear-project', 'Card'], ['/api/card-name', 'Card'],
+  ['/api/recover-lights', 'Recover lights'], ['/api/identify', 'Blink'], ['/api/reboot', 'Card'],
+  ['/api/wiring/candidate', 'Wiring'], ['/api/wiring/activate', 'Wiring'], ['/api/wiring/discover', 'Wiring'],
+  ['/api/wifi/scan', 'Wi-Fi'],
+  ['/api/update/challenge', 'Card update'],
+]);
+
+// Only a deliberate operation can claim an idle card. Low-level stream
+// starts, frame cleanup, preview restores and permission refresh never can.
+// A probation verdict after reboot has its own exact activation proof and
+// cannot obtain a controller until that verdict has finished.
+export async function controllerForCommand(link, path, { signal, fetchImpl, screen = '' } = {}) {
+  const target = targetOf(link);
+  if (!target || signal?.aborted) throw failed('binding-changed');
+  const route = path.split('?')[0];
+  const status = target.status;
+  if (postBoot.has(route) && status.controller?.active === false && status.controller.busy === true) return null;
+  if (!knownController(target.id)) observeCardController(link);
+  if (!canControlCard(link)) {
+    const intent = screen || manual.get(route);
+    if (!intent) throw failed(getCardController(target.id).state === 'other' ? 'controller-held' : 'controller-required');
+    const result = await requestCardControl(link, { screen: intent, signal, fetchImpl, save: true });
+    if (!result.ok) throw failed(result.reason);
+  }
+  const generation = cardControlGeneration(target.id);
+  const headers = cardControllerHeaders(link);
+  const verify = current => {
+    if (signal?.aborted || generation !== cardControlGeneration(target.id)
+      || cardControlBinding(current) !== target.key || !canControlCard(current)) throw failed('controller-changed');
+  };
+  verify(link);
+  const accepted = (body, receipt) => {
+    if (route === '/api/reboot') return registry().accepted(link, generation, route, body, receipt);
+    if (route !== '/api/config' && route !== '/api/projects/commit') return;
+    try { registry().accepted(link, generation, route, typeof body === 'string' ? JSON.parse(body) : body); }
+    catch { /* An unreadable body cannot establish the next binding. */ }
+  };
+  return { generation, headers, verify, accepted, holdCommand: () => registry().holdCommand(link, generation) };
+}
+
+// Never replace a caller's earlier proof with a fresh controller or a new boot.
+export function withControllerHeaders(init, proof) {
+  if (!proof || !Object.keys(proof.headers).length) return init;
+  const headers = new Headers(init.headers);
+  for (const [name, value] of Object.entries(proof.headers)) {
+    if (headers.has(name) && headers.get(name) !== value) throw failed('controller-changed');
+    headers.set(name, value);
+  }
+  return { ...init, headers, redirect: 'error' };
+}
+
+// A direct test may finish after a second pin, test or card was chosen.
+// Only the latest test on this exact grant can remove its busy marker.
+const testOwners = new Map();
+export async function beginControllerTest(link, screen) {
+  const id = link?.card?.id;
+  const token = {};
+  testOwners.set(id, token);
+  const grant = await setCardControllerTest(link, true, screen);
+  if (!grant.ok || testOwners.get(id) !== token) {
+    if (testOwners.get(id) === token) testOwners.delete(id);
+    return grant.ok ? denied('controller-changed') : grant;
+  }
+  const generation = cardControlGeneration(id);
+  const current = () => testOwners.get(id) === token && generation === cardControlGeneration(id)
+    && canControlCard(controllerLink(id));
+  const end = () => {
+    if (!current()) return;
+    testOwners.delete(id);
+    void setCardControllerTest(controllerLink(id), false, 'Studio');
+  };
+  return { ok: true, current, end };
+}

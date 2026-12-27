@@ -1,4 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createDefaultProject } from '../src/lib/projectModel.js';
+
+test.beforeEach(async ({ page }) => {
+  // The simulated card routes below are the only allowed sources of card data.
+  await page.context().route(url => url.hostname !== 'localhost', route => route.abort('connectionrefused'));
+});
 
 test('card reconstruction preserves installed playlist and startup look', async ({ page }) => {
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
@@ -106,6 +112,28 @@ async function dispatchCardLink(page, events) {
   }, events);
 }
 
+// Seed the previous worker's project before Studio opens. Writing it into
+// storage underneath a running empty editor races its own startup recovery.
+// Only seed once, so reloads must keep the project's real recovery copy.
+async function startWithExistingDraft(page: Page) {
+  const project = createDefaultProject();
+  project.id = 'my-other-piece';
+  project.name = 'My other piece';
+  project.layout.starterPending = false;
+  project.portRoles = [{ pin: 5, role: 'strip', pixelCount: 30, controlKind: '' }];
+  await page.addInitScript(draft => {
+    if (window !== window.top || sessionStorage.getItem('reconstruction-started')) return;
+    sessionStorage.setItem('reconstruction-started', '1');
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(draft));
+  }, project);
+  await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
+  const name = page.getByTestId('card-draft-difference');
+  await expect(name).toContainText(project.name);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(name).toContainText(project.name);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(project.id);
+}
+
 async function exerciseInstalledProjectReconstruction(page: Page, looksReadable: boolean) {
   const status = legacyReconstructStatus({ lookCount: 2 });
   const cardRequests: string[] = [];
@@ -142,19 +170,7 @@ async function exerciseInstalledProjectReconstruction(page: Page, looksReadable:
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, status);
 
-  await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
-  // Use a distinct draft so the test exercises the owner's explicit adoption
-  // action and verifies that switching preserves the previous work.
-  await page.evaluate(async () => {
-    const { createDefaultProject } = await import('/src/lib/projectModel.js');
-    const project = createDefaultProject();
-    project.id = 'my-other-piece';
-    project.name = 'My other piece';
-    project.layout.starterPending = false;
-    project.portRoles = [{ pin: 5, role: 'strip', pixelCount: 30, controlKind: '' }];
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  });
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await startWithExistingDraft(page);
   await dispatchCardLink(page, [{
     type: 'direct-status', connected: true, host: 'lightweaver.local',
     card: { id: CARD_ID, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
@@ -214,7 +230,7 @@ test('Open installed project preserves the draft when the installed look list ca
   await exerciseInstalledProjectReconstruction(page, false);
 });
 
-test('delayed reconstruction keeps a newer project edit and remains retryable', async ({ page }) => {
+test('delayed reconstruction keeps a newer project edit and remains retryable', async ({ page }, testInfo) => {
   const status = legacyReconstructStatus();
   let delayReadbacks = true;
   let pendingReadbackCount = 0;
@@ -256,17 +272,7 @@ test('delayed reconstruction keeps a newer project edit and remains retryable', 
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, status);
 
-  await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(async () => {
-    const { createDefaultProject } = await import('/src/lib/projectModel.js');
-    const project = createDefaultProject();
-    project.id = 'my-other-piece';
-    project.name = 'My other piece';
-    project.layout.starterPending = false;
-    project.portRoles = [{ pin: 5, role: 'strip', pixelCount: 30, controlKind: '' }];
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  });
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await startWithExistingDraft(page);
   await dispatchCardLink(page, [{
     type: 'direct-status', connected: true, host: 'lightweaver.local',
     card: { id: CARD_ID, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
@@ -295,7 +301,7 @@ test('delayed reconstruction keeps a newer project edit and remains retryable', 
   })).toEqual({ id: 'my-other-piece', name: 'Work edited during readback' });
   await page.getByRole('button', { name: 'Card', exact: true }).click();
   await expect(page.getByTestId('card-draft-difference')).toContainText('Work edited during readback');
-  await page.screenshot({ path: '/tmp/lightweaver-extra-hour/adoption-stale-edit-preserved.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('adoption-stale-edit-preserved.png'), fullPage: true });
 
   // A fresh explicit retry captures the edited workspace's current lifecycle
   // marker. Starting dirty is still an intentional adoption choice.

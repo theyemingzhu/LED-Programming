@@ -3,10 +3,14 @@ import test from 'node:test';
 import {
   accountPickerRecords,
   canOpenPickerCard,
+  captureReinstalledSelection,
   directProbingBlocked,
   forgetPickerCard,
+  holdCardPickup,
+  keepProjectForCardControls,
   mergeAccountCards,
   openPickerCard,
+  pickerCardFromStatus,
   pickerCardOpenAddress,
   pickerCardName,
   readCardPickerRecords,
@@ -27,6 +31,9 @@ import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { createDefaultProject } from './projectModel.js';
 import { PROJECT_LIBRARY_STORAGE_KEY } from './projectStorage.js';
 import { captureUsbSelection, otherUsbCardChoice, switchToUsbCard } from './usbCardHelloFollowUp.js';
+import { beginCardCommissioning, readCardCommissioning, writeCardCommissioning } from './cardCommissioningFlow.js';
+import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
+import { saveFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 
 const cardA = 'lw-11111111a123';
 const cardB = 'lw-22222222b123';
@@ -34,6 +41,19 @@ const cardC = 'lw-33333333c123';
 const hostA = '192.168.33.10';
 const hostB = '192.168.33.11';
 const hostC = '192.168.33.12';
+
+test('an explicit independent drawing read pauses automatic pickup only on that returning card', () => {
+  const controller = new AbortController();
+  const finish = holdCardPickup(cardA, controller.signal);
+  const finishAgain = holdCardPickup(cardA);
+  assert.equal(keepProjectForCardControls({ card: { id: cardA } }), true);
+  assert.equal(keepProjectForCardControls({ card: { id: cardB } }), false);
+  finishAgain();
+  assert.equal(keepProjectForCardControls({ card: { id: cardA } }), true);
+  controller.abort();
+  assert.equal(keepProjectForCardControls({ card: { id: cardA } }), false);
+  finish();
+});
 
 function storageFixture(t) {
   const values = new Map();
@@ -198,6 +218,35 @@ test('manual address verification sends only fresh reads and leaves the active c
   assert.deepEqual(requests.map(({ init }) => init.method), ['GET', 'GET']);
 });
 
+test('discovery distinguishes an unfinished Wi-Fi join without acknowledging it or selecting it', async t => {
+  storageFixture(t);
+  const requests = [];
+  const reply = wifi => status(cardA, { wifi, capabilities: { exactWrites: { version: 1 } } });
+  for (const wifi of [
+    { transition: 'handoff-ready', transitionPending: true, handoffGeneration: 7 },
+    { transition: 'handoff-ready' },
+    { transition: 'station', transitionPending: true },
+  ]) {
+    const seen = [];
+    const result = await searchPickerCards({
+      hosts: [hostA], fetchImpl: routeStatuses({ [hostA]: reply(wifi) }, requests),
+      onCard: card => seen.push(card),
+    });
+    for (const card of [seen[0], result.cards[0], pickerCardFromStatus(hostA, reply(wifi))]) {
+      assert.equal(card.id, cardA);
+      assert.equal(card.wifiPending, true);
+      assert.equal(card.exactWrites, false);
+    }
+  }
+  const result = await searchPickerCards({
+    hosts: [hostA], fetchImpl: routeStatuses({ [hostA]: reply({ transition: 'station', transitionPending: false }) }, requests),
+  });
+  assert.equal(result.cards[0].exactWrites, true);
+  assert.ok(!result.cards[0].wifiPending);
+  assert.equal(readPersistedCardIdentity(), null);
+  assert.deepEqual(requests.map(({ url, init }) => [new URL(url).pathname, init.method]), Array(4).fill(['/api/status', 'GET']));
+});
+
 test('a card with a name of its own shows it ahead of this browser label, and the project name stays the project name', async t => {
   storageFixture(t);
   const requests = [];
@@ -291,6 +340,35 @@ test('uses the installed project title only when the browser project matches car
   assert.equal(result.cards.find(card => card.id === cardB).projectTitle, '');
 });
 
+test('a fresh pending Wi-Fi reply cannot verify or select another card even with the same boot and project', async t => {
+  storageFixture(t);
+  const link = getSharedCardLink();
+  t.after(() => link.destroy());
+  persistCardIdentity({ id: cardA, address: hostA });
+  const before = link.getState();
+  const requests = [];
+  const record = { id: cardB, host: hostB, exactWrites: true };
+  const probe = wifi => routeStatuses({ [hostB]: status(cardB, { wifi, capabilities: { exactWrites: { version: 1 } } }) }, requests);
+  for (const wifi of [{ transition: 'handoff-ready' }, { transitionPending: true }, { transition: 'handoff-abandoned' }]) {
+    for (const connect of [false, true]) {
+      const result = await selectPickerCard(record, {
+        connect, explicitReconnect: true, expectedProject: { projectId: 'evening-loop', bootId: 'boot-1' },
+        fetchImpl: probe(wifi),
+      });
+      assert.equal(result.reason, 'wifi-pending');
+      assert.equal(result.ok, false);
+      assert.equal(readPersistedCardIdentity().id, cardA);
+      assert.equal(link.getState(), before);
+    }
+  }
+  assert.ok(requests.every(({ init }) => init.method === 'GET'));
+  const ready = await selectPickerCard({ ...record, wifiPending: true }, {
+    connect: true, fetchImpl: probe({ transition: 'station', transitionPending: false }),
+  });
+  assert.equal(ready.connected, true);
+  assert.equal(readPersistedCardIdentity().id, cardB);
+});
+
 test('an explicit exact-capable switch selects the fresh hardware and persists its write protection', async t => {
   const storage = storageFixture(t);
   const { getSharedCardLink } = await import('./cardLink.js');
@@ -318,6 +396,159 @@ test('an explicit exact-capable switch selects the fresh hardware and persists i
   assert.equal(readPersistedCardIdentity().exactWritesRequired, true);
 });
 
+test('a verified factory reset of the selected card replaces only its own old live boot with the empty card', async t => {
+  storageFixture(t);
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); link.destroy(); });
+  const capabilities = { exactWrites: { version: 1 } };
+  const old = status(cardB, { bootId: 'before-erase', capabilities });
+  const prior = await selectPickerCard({ id: cardB, host: hostA }, {
+    connect: true, fetchImpl: routeStatuses({ [hostA]: old }, []),
+  });
+  assert.equal(prior.connected, true);
+  const fresh = status(cardB, { bootId: 'after-erase', buildNumber: 3511, mode: 'factory-flash',
+    projectId: '', knownGoodProject: false, configValid: false, commandReady: false, outputReady: false,
+    capabilities, runtimePhase: 'factory', wifi: { stationIp: hostB, ip: hostB, transport: 'station',
+      transition: 'station', transitionPending: false, networkBindingsPending: false, apActive: false } });
+  const joined = { cardId: cardB, host: hostB, previousBootId: old.bootId, bootId: fresh.bootId,
+    buildNumber: fresh.buildNumber, firmwareVersion: fresh.firmwareVersion, buildId: fresh.buildId };
+  const requests = [];
+  const resync = async (handoff, current = fresh) => {
+    const verify = captureReinstalledSelection(handoff);
+    return verify?.({ fetchImpl: routeStatuses({ [hostB]: current }, requests) });
+  };
+  for (const changed of [{ cardId: cardA }, { previousBootId: '' }, { previousBootId: 'another' }]) {
+    assert.ok(!(await resync({ ...joined, ...changed }))?.ok);
+  }
+  assert.equal(requests.length, 0);
+  for (const changed of [{ bootId: 'wrong-boot' }, { cardId: cardA }, { projectId: 'wrong' }, { configValid: true },
+    { buildId: 'wrong-build' }, { wifi: { ...fresh.wifi, transitionPending: true } }]) {
+    assert.ok(!(await resync(joined, { ...fresh, ...changed }))?.ok);
+    assert.equal(link.getState().host, hostA);
+    assert.equal(readPersistedCardIdentity().address, hostA);
+  }
+  await resync(joined);
+  assert.equal(link.getState().host, hostB);
+  assert.equal(link.getState().validatedBootId, fresh.bootId);
+  assert.equal(link.getState().cardBlank, true);
+  assert.equal(readPersistedCardIdentity().id, cardB);
+  assert.equal(readPersistedCardIdentity().address, hostB);
+  assert.ok(requests.every(({ init }) => (init.method || 'GET') === 'GET'));
+});
+
+async function interruptedNewCard(t, overrides = {}) {
+  const storage = storageFixture(t);
+  const tab = new Map();
+  window.sessionStorage = {
+    getItem: key => tab.get(key) ?? null, setItem: (key, value) => tab.set(key, value),
+    removeItem: key => tab.delete(key),
+  };
+  const link = getSharedCardLink();
+  t.after(() => link.destroy());
+  const capabilities = { exactWrites: { version: 1 } };
+  const sky = status(cardA, { projectId: 'tree', ledCount: 553, capabilities });
+  const connected = await selectPickerCard({ id: cardA, host: hostA }, {
+    connect: true, fetchImpl: routeStatuses({ [hostA]: sky }, []),
+  });
+  assert.equal(connected.connected, true);
+  const spirit = status(cardB, {
+    capabilities, buildNumber: 3511, mode: 'factory-flash', knownGoodProject: false,
+    projectId: '', commandReady: false, outputReady: false,
+    wifi: { transport: 'station', stationIp: hostB, transitionPending: false },
+  });
+  const flow = beginCardCommissioning({
+    source: 'web-serial', operation: 'inspect-card', now: Math.floor(performance.timeOrigin) - 1000,
+    projectRecord: { id: 'draft', project: { ...createDefaultProject(), name: 'Mandala Test' } },
+    installTarget: { id: cardB, buildNumber: spirit.buildNumber, buildId: spirit.buildId,
+      firmwareVersion: spirit.firmwareVersion, previousBootId: 'before-erase' },
+    ...overrides,
+  });
+  const write = () => writeCardCommissioning(flow, { storage, locks: { request: (_, __, work) => work() } });
+  await write();
+  assert.equal(readCardCommissioning()?.flowId, flow.flowId);
+  const requests = [];
+  const choose = (fields = {}, options = {}) => selectPickerCard({ id: cardB, host: hostB, noProject: true }, {
+    connect: true, explicitReconnect: true, keepProject: true, expectedProject: { projectId: '' },
+    fetchImpl: routeStatuses({ [hostB]: { ...spirit, ...fields } }, requests), ...options,
+  });
+  return { flow, link, choose, requests, write, spirit };
+}
+
+for (const action of ['Find card Create a new piece', 'tab Put Mandala Test']) {
+  test(action + ' can select verified blank Spirit after interrupted USB inspection and reload', async t => {
+    const { flow, link, choose, requests, spirit } = await interruptedNewCard(t);
+    const result = await choose({}, action.startsWith('tab') ? { expectedProject: { projectId: '', bootId: spirit.bootId } } : {});
+    assert.equal(result.connected, true, result.reason);
+    assert.equal(link.getState().card.id, cardB);
+    assert.equal(link.getState().cardBlank, true);
+    assert.equal(readCardCommissioning(), null);
+    assert.equal(readCardCommissioning({ flowId: flow.flowId }).project.snapshot.name, 'Mandala Test');
+    assert.deepEqual(requests.map(({ init, url }) => [init.method || 'GET', new URL(url).pathname]), [['GET', '/api/status']]);
+  });
+}
+
+test('interrupted USB inspection never releases a real operation or unverified blank card', async t => {
+  const { flow, link, choose, requests, spirit, write } = await interruptedNewCard(t);
+  const stays = async (fields, options) => {
+    assert.equal((await choose(fields, options)).ok, false);
+    assert.equal(link.getState().card.id, cardA);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+    assert.equal(readCardCommissioning()?.flowId, flow.flowId);
+  };
+  window.dispatchEvent = () => {};
+  const finish = beginStudioHardwareOperation('save-project');
+  await stays();
+  finish();
+  await stays({}, { explicitReconnect: false });
+  window.location = { hash: '#screen=card&section=install&intent=new-card' };
+  await stays();
+  window.location.hash = '#screen=card&section=setup&task=install-project';
+  assert.equal(requests.length, 0);
+  for (const fields of [
+    { cardId: cardC }, { buildId: 'other' }, { buildNumber: 3510 }, { firmwareVersion: 'older' },
+    { bootId: 'before-erase' }, { bootId: '' }, { safeMode: true }, { knownGoodProject: true },
+    { projectId: 'tree' }, { provisionalSetup: true }, { firmwareUpdate: { phase: 'verifying' } },
+    { wifi: { ...spirit.wifi, transitionPending: true } }, { wifi: { ...spirit.wifi, stationIp: hostC } },
+  ]) await stays(fields);
+  await stays({}, { fetchImpl: async (...args) => {
+    window.location.hash = '#screen=flash&mode=install';
+    return routeStatuses({ [hostB]: spirit }, requests)(...args);
+  } });
+  window.location.hash = '';
+  let finishWrite;
+  await stays({}, { fetchImpl: async (...args) => {
+    finishWrite = beginStudioHardwareOperation('save-project');
+    return routeStatuses({ [hostB]: spirit }, requests)(...args);
+  } });
+  finishWrite();
+  await stays({}, { fetchImpl: async (...args) => {
+    await write();
+    return routeStatuses({ [hostB]: spirit }, requests)(...args);
+  } });
+  assert.equal(flow.registryGeneration, 2);
+});
+
+test('recovery after USB inspection cannot override a firmware update even when the same card is paired', async t => {
+  const { choose, requests, flow } = await interruptedNewCard(t);
+  persistCardIdentity({ id: cardB, address: hostB });
+  assert.ok(saveFirmwareUpdateSession({
+    cardId: cardB, previousBootId: 'boot-old', expectedProjectHead: 'a'.repeat(64),
+    targetFirmwareVersion: '1.2.15', targetBuildId: 'b'.repeat(40),
+    targetBuildNumber: 3511, ticketSha256: 'c'.repeat(64), phase: 'restarting',
+  }));
+  assert.equal((await choose()).reason, 'card-busy');
+  assert.equal(readCardCommissioning()?.flowId, flow.flowId);
+  assert.equal(requests.length, 0);
+});
+
+for (const overrides of [{ now: Date.now() }, { operation: 'install-current-release' }]) {
+  test('current inspection or a real restore remains locked: ' + Object.keys(overrides)[0], async t => {
+    const { choose, requests } = await interruptedNewCard(t, overrides);
+    assert.equal((await choose()).reason, 'card-busy');
+    assert.equal(requests.length, 0);
+  });
+}
+
 test('a changed or unsupported route cannot switch the active card', async t => {
   storageFixture(t);
   persistCardIdentity({ id: cardA, address: hostA });
@@ -328,6 +559,25 @@ test('a changed or unsupported route cannot switch the active card', async t => 
   assert.equal(selected.ok, false);
   assert.equal(selected.reason, 'exact-writes-unavailable');
   assert.equal(readPersistedCardIdentity().id, cardA);
+});
+
+test('a delayed Save to another card checks the previously seen project and boot before pairing', async t => {
+  storageFixture(t);
+  const link = getSharedCardLink();
+  t.after(() => link.destroy());
+  const expectedProject = { projectId: 'evening-loop', bootId: 'boot-1', projectRevision: 7,
+    projectFingerprint: 'a'.repeat(32), projectHead: 'd'.repeat(32) };
+  for (const changed of [{ projectId: 'other' }, { bootId: 'boot-2' }, { projectRevision: 8 },
+    { projectFingerprint: 'b'.repeat(32) }, { projectHead: 'f'.repeat(32) }]) {
+    persistCardIdentity({ id: cardA, address: hostA });
+    const reply = status(cardB, { ...expectedProject, ...changed, capabilities: { exactWrites: { version: 1 } } });
+    const result = await selectPickerCard({ id: cardB, host: hostB }, {
+      connect: true, expectedProject, fetchImpl: routeStatuses({ [hostB]: reply }, []),
+    });
+    assert.equal(result.ok, false, JSON.stringify(changed));
+    assert.equal(result.reason, 'card-project-mismatch');
+    assert.equal(readPersistedCardIdentity().id, cardA);
+  }
 });
 
 test('an exact selection cannot replace a newer active pairing after a late response', async t => {

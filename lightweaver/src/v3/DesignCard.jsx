@@ -7,11 +7,9 @@ import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { findCardQuietly, stopQuietCardSearch } from '../lib/cardFindById.js';
 import { canPushDirectlyToCard } from '../lib/cardConnection.js';
-import { getCardLinkState, isCardLinkConnected, isCardLinkUserDisconnected } from '../lib/cardLink.js';
+import { getCardLinkState } from '../lib/cardLink.js';
 import { cardForProject } from '../lib/cardMemory.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
-import { getActiveUsbInspection } from '../lib/usbInspection.js';
-import { readCardCommissioning } from '../lib/cardCommissioningFlow.js';
 
 // The ordinary reconnect to the last address gets this long first.
 const HEAD_START_MS = 5_000;
@@ -30,20 +28,15 @@ export function DesignCard({ active }) {
   const key = cardId ? `${project.id}:${cardId}` : '';
   useEffect(() => {
     if (!key) return undefined;
-    const free = () => {
-      const link = getCardLinkState();
-      return !isCardLinkConnected(link) && !isCardLinkUserDisconnected(link) && link.state !== 'connecting'
-        && !link.handoffCorrelation && !getActiveUsbInspection() && !readCardCommissioning();
-    };
-    let done = false;
-    const timer = setTimeout(async () => {
-      if (!free()) return;
-      if (!canPushDirectlyToCard() && await localNetworkAnswer() !== 'granted') return;
-      if (done || !free()) return;
-      await findCardQuietly(cardId, { link: getCardLinkState(), accountCards: cardsRef.current, findOptions: { timeoutMs: 45_000 } })
-        .catch(() => null);
-    }, HEAD_START_MS);
-    return () => { done = true; clearTimeout(timer); stopQuietCardSearch(); };
+    // Reserve the quiet search now, so a manual choice can cancel the timer
+    // as well as a Wi-Fi request that has already started.
+    void findCardQuietly(cardId, {
+      headStartMs: HEAD_START_MS,
+      maySearch: async () => canPushDirectlyToCard() || await localNetworkAnswer() === 'granted',
+      getAccountCards: () => cardsRef.current,
+      findOptions: { timeoutMs: 45_000 },
+    }).catch(() => null);
+    return stopQuietCardSearch;
   // One search for each design that is opened.
   }, [key]);
   return null;

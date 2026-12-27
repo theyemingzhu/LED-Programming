@@ -2,11 +2,12 @@ import { BackChevron } from '../components/ui/BackChevron.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
-import { FirstCardIntro, FirstRunGuide } from '../components/card/FirstRunGuide.jsx';
+import { FirstCardIntro, FirstRunGuide, FirstVisitChoices } from '../components/card/FirstRunGuide.jsx';
+import { useCardTabs } from './CardTabsContext.jsx';
 import { currentPlatformCapabilities } from '../lib/platformCapabilities.js';
 import { NewCardLink } from '../components/card/NewCard.jsx';
-import { readFirstRunGuideDone } from '../lib/firstRunGuide.js';
-import { findFirstCardOverUsb } from '../lib/firstCardUsb.js';
+import { firstVisitCards, markFirstRunGuideDone, readFirstRunGuideDone } from '../lib/firstRunGuide.js';
+import { findFirstCardOverUsb, readFirstUsbStation } from '../lib/firstCardUsb.js';
 import { deriveCardAction } from '../lib/cardActionAuthority.js';
 import { rememberCardReturnIntent } from '../lib/cardReturnIntent.js';
 import { requestGrantedInspection } from '../lib/usbInspection.js';
@@ -33,10 +34,11 @@ import { useCardActions } from './CardActionsProvider.jsx';
 import { useSetupJourney, useCommissioningFlow } from '../hooks/useSetupJourney.js';
 import { ladderOwnsPrimary as deriveLadderOwnsPrimary, showFreshWorkerStart } from '../lib/setupJourneyInputs.js';
 import { cardRouteFromHash, consumeCardSectionNavigation, DEFAULT_CARD_SECTION } from './cardWorkspaceRoute.js';
-import { cardLinkReasonText, getCardLinkState, isCardLinkConnected } from '../lib/cardLink.js';
+import { captureCardStatusRecheck, cardLinkReasonText, getCardLinkState, isCardLinkConnected } from '../lib/cardLink.js';
 import { loadProductionJobFromIndexEntry, loadProductionJobIndex } from '../lib/productionJobPackage.js';
 import { readCardProjectEvidence, readCardStatusEnvelope } from '../lib/cardPushClient.js';
-import { recoverCardLightsVerified, requireExactReadyCardStatus } from '../lib/cardRecoverLights.js';
+import { recoverCardLightsVerified, recoverySupportMode, requireExactReadyCardStatus } from '../lib/cardRecoverLights.js';
+import { runtimeRecoveryExplanation } from '../lib/cardRecoveryReason.js';
 import { withStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
 import { clearCardProject } from '../lib/cardClearProject.js';
 import { guardedResolutionRun, resolvedMatchKey } from '../lib/cardProjectAdoption.js';
@@ -91,7 +93,7 @@ const SECTION_HEADINGS = Object.freeze({
 });
 
 const SUPPORT_TOOLS = [
-  ['recovery', 'Recovery', 'Reconnect and inspect the card.'],
+  ['recovery', 'Recovery', 'Check the card’s connection and status.'],
   ['connection-log', 'Connection log', 'Read and copy recorded connection changes.'],
   ['guide', 'GPIO & install guide', 'Wiring pins, installation steps, and bench signoff.'],
   ['technician', 'Technician firmware & logs', 'Manual firmware, offsets, erase controls, and serial output.'],
@@ -160,6 +162,28 @@ function writeHealthMemory(cardId, entry) {
   }
 }
 
+// A deliberate status read may refresh the current link. The shared link
+// checks the whole installation and rejects a late or superseded reply.
+function useHealthReadback(link) {
+  const active = useRef(null);
+  useEffect(() => () => { active.current = null; }, [link?.card?.id, link?.validatedBootId]);
+  return () => {
+    const request = {};
+    active.current = request;
+    const current = () => active.current === request;
+    const readStatusImpl = async options => {
+      const before = getCardLinkState();
+      const sameTarget = before.card?.id === link?.card?.id && before.host === options.host
+        && before.transport === options.transport && before.validatedBootId === link?.validatedBootId;
+      const publish = current() && sameTarget ? captureCardStatusRecheck(before) : null;
+      const status = await readCardStatusEnvelope(options);
+      if (current() && publish) publish(status);
+      return status;
+    };
+    return { current, readStatusImpl };
+  };
+}
+
 function CardHomePanels({
   connected,
   cardHost,
@@ -183,6 +207,7 @@ function CardHomePanels({
   onStartNewProject,
   suppressMatchingProject = false,
   openingInstalled = false,
+  checkingSave = false,
   yieldPrimary = false,
   wiringTestActive = false,
   blackedOut = false,
@@ -194,9 +219,13 @@ function CardHomePanels({
   const cardActions = useCardActions();
   const [matchingProjectState, setMatchingProjectState] = useState({ status: 'idle', message: '' });
   const [hardwareActionState, setHardwareActionState] = useState({ status: 'idle', message: '' });
+  const beginHealthRead = useHealthReadback(cardLink);
   const healthCardId = cardLink?.card?.id || cardLink?.readiness?.cardId || '';
   const [lastHealth, setLastHealth] = useState(() => readHealthMemory(healthCardId));
-  useEffect(() => { setLastHealth(readHealthMemory(healthCardId)); }, [healthCardId]);
+  useEffect(() => {
+    setLastHealth(readHealthMemory(healthCardId));
+    setHardwareActionState(value => value.check ? { status: 'idle', message: '' } : value);
+  }, [healthCardId, cardLink?.validatedBootId]);
   const rememberHealth = (status, message) => {
     const entry = { at: new Date().toISOString(), status, message };
     writeHealthMemory(healthCardId, entry);
@@ -271,6 +300,12 @@ function CardHomePanels({
   // `connected` — honor it as the ready presentation, as the old ladder did.
   const lifecycleState = !cardLink && connected ? 'ready' : lifecycle.state;
   const lifecycleReason = cardLink ? lifecycle.reason : '';
+  const runtimeHold = runtimeRecoveryExplanation({ link: cardLink, lifecycle });
+  // A later normal status poll can resolve a missed read. It cannot prove
+  // that an earlier warm-white frame was seen on the artwork.
+  const checkedAgain = hardwareActionState.waiting && cardLink?.readiness !== hardwareActionState.waiting
+    && hardwareActionState.waiting.cardId === healthCardId && hardwareActionState.waiting.bootId === cardLink?.validatedBootId
+    && recoverySupportMode(cardLink, lifecycle) === 'ready';
   const factoryCardAwaitingSetup = lifecycleState === 'setup-required' && blankCard
     && !benchProject && !String(cardLink?.readiness?.projectId || '').trim();
 
@@ -332,15 +367,11 @@ function CardHomePanels({
       tone: 'connecting',
       message: 'Checking card. Studio is waiting for complete identity, project, and command readiness evidence.',
     }),
-    // Distinct from checkingEvidence on purpose. The card HAS answered, with
-    // complete evidence, and that evidence says it is not ready — so telling
-    // the owner Studio is "waiting for complete evidence" is untrue, and it
-    // reads as a screen that will resolve itself if they wait. It will not.
-    // Checks & recovery is rendered for this card now, so there is something
-    // real to point at.
     answeringNotReady: () => ({
       tone: 'attention',
-      message: `${identity || 'This card'} is answering, but it is not reporting a ready runtime. Run Recover lights below, then check what the strip does.`,
+      // Setup already names the card's actual reason when it reports one.
+      redundant: Boolean(runtimeHold),
+      message: 'This card is answering. Use Verify hardware in Health to check its status without changing the lights.',
     }),
     foundUnpaired: () => {
       const foundProjectId = cardLink?.discoveredCard?.projectId || '';
@@ -489,7 +520,6 @@ function CardHomePanels({
   // Connect actions must be visible: prefer the connection center when the
   // shell provides it, and fall back to the background probe otherwise.
   const openConnection = () => (onOpenConnectionCenter ? onOpenConnectionCenter() : onConnectCard?.());
-  const requireExactReadyStatus = (status) => requireExactReadyCardStatus(status, cardLink?.card?.id);
   // W1-6 (b6a9bfa9) / F33 / F33b: every call that reaches the card must route
   // by the link it actually holds, not by guessing "bridge" from the page
   // protocol — see `cardConnectionOptionsFor` in cardConnection.js (F33b
@@ -500,33 +530,40 @@ function CardHomePanels({
   const cardConnectionOptions = () => cardConnectionOptionsFor(cardLink, cardHost);
   const verifyHardware = async () => {
     if (hardwareActionState.status === 'loading') return;
-    setHardwareActionState({ status: 'loading', message: 'Reading exact card hardware state…' });
+    const check = beginHealthRead();
+    setHardwareActionState({ check: true, status: 'loading', message: 'Reading exact card hardware state…' });
     try {
-      const status = requireExactReadyStatus(await readCardStatusEnvelope(cardConnectionOptions()));
+      const status = requireExactReadyCardStatus(await check.readStatusImpl(cardConnectionOptions()), cardLink?.card?.id, cardLink?.validatedBootId);
+      if (!check.current()) return;
       const pixels = Number(status.led?.pixels) || Number(cardLink?.card?.pixelCount) || 0;
       const message = `Hardware readback verified for ${status.cardId}${pixels ? ` · ${pixels} LEDs` : ''}. This confirms card state, not visible light output.`;
-      setHardwareActionState({ status: 'ok', message });
+      setHardwareActionState({ check: true, status: 'ok', message });
       rememberHealth('ok', `readback verified${pixels ? `, ${pixels} LEDs` : ''}`);
     } catch (error) {
-      const message = error?.message || 'Hardware readback failed. Reconnect the card and try again.';
-      setHardwareActionState({ status: 'error', message });
+      if (!check.current()) return;
+      const message = error?.message || 'Hardware readback failed. Use Verify hardware to read this card again.';
+      setHardwareActionState({ check: true, status: 'error', message, waiting: error?.code === 'card-not-ready' && cardLink?.readiness });
       rememberHealth('error', message);
     }
   };
   const recoverLights = async () => {
-    if (hardwareActionState.status === 'loading') return;
-    setHardwareActionState({ status: 'loading', message: 'Sending safe warm-white recovery…' });
+    if (hardwareActionState.status === 'loading' || blackedOut) return;
+    const check = beginHealthRead();
+    setHardwareActionState({ check: true, status: 'loading', message: 'Sending safe warm-white recovery…' });
     try {
       const response = await recoverCardLightsVerified(
         { patternId: 'warm-white', brightness: 0.35, syncZones: true },
         {
           ...cardConnectionOptions(),
           timeoutMs: 3200,
-          verifyReadback: { expectedCardId: cardLink?.card?.id },
+          autoDiscover: false,
+          verifyReadback: { expectedCardId: cardLink?.card?.id, expectedBootId: cardLink?.validatedBootId },
+          readStatusImpl: check.readStatusImpl,
         },
       );
+      if (!check.current()) return;
       setHardwareActionState({
-        status: 'ok',
+        check: true, status: 'ok',
         // On a bench card the honest headline is what did NOT change: leading
         // with "acknowledged" read as success while the thing the owner wanted
         // fixed stayed broken (ui-repair B4).
@@ -534,10 +571,11 @@ function CardHomePanels({
           ? 'The lights were recovered to warm white, but that is all this did: the card is still running the temporary Find-my-strips setup and will return to it after a restart. Use Clear temporary setup below to actually remove it, or install your project to replace it.'
           : `Recovery command ${response?.restarted ? 'survived restart and was' : 'was'} acknowledged with ready-state readback. Check the real LEDs; visible warm white is not confirmed automatically.`,
       });
-      rememberHealth('ok', 'lights recovered to warm white');
+      rememberHealth('ok', 'warm-white command acknowledged and card ready');
     } catch (error) {
-      const message = error?.message || 'Recovery was not verified. Keep the card powered, reconnect, and retry.';
-      setHardwareActionState({ status: 'error', message });
+      if (!check.current()) return;
+      const message = error?.message || 'Recovery was not verified. Use Verify hardware to check the card.';
+      setHardwareActionState({ check: true, status: 'error', message, waiting: error?.recoveryAcknowledged && cardLink?.readiness });
       rememberHealth('error', message);
     }
   };
@@ -720,7 +758,7 @@ function CardHomePanels({
     || (cardLink?.state === 'revalidating' && Boolean(cardLink?.card?.id));
   // …and a presentation the Setup journey above already states in full is not
   // rendered at all. One status, not a chorus of it.
-  const showPresentation = (answering || ready) && !presentation.redundant;
+  const showPresentation = (answering || ready) && !presentation.redundant && !checkingSave;
 
   return (
     <div className="card-overview">
@@ -826,12 +864,12 @@ function CardHomePanels({
             // A card mid-restart (a save restarts it on purpose) or being
             // re-read right after one is not a card to recover. Interruption
             // test D3, todo/plans/practice-card-interruptions.md.
-            : ['wiring-test', 'wiring-test-restart'].includes(lifecycleState)
+            : checkingSave || ['wiring-test', 'wiring-test-restart'].includes(lifecycleState)
             ? ''
             : !ready && !wiringTestActive && cardRestartingOrRereading(cardLink, lifecycleState)
-            ? 'The card is restarting to apply the change. Studio is re-reading it; checks are ready once it answers.'
+            ? 'Light checks will be available once Studio confirms this card is ready.'
             : !ready && !wiringTestActive
-            ? 'This card is answering but is not reporting a ready runtime. Recover lights is the check to run first: the card accepts it in this state.'
+            ? hardwareActionState.message ? '' : 'Use Verify hardware to check this card without changing the lights.'
             : '',
           // Card Home already shows the setup ladder, so opening the setup
           // section changed nothing on screen: the button looked dead. It now
@@ -849,8 +887,8 @@ function CardHomePanels({
           // top of Home is offering it as the primary, this row does not.
           recover: blackedOut ? null : () => void recoverLights(),
           clear: benchProject ? () => void clearTemporarySetup() : null,
-          message: hardwareActionState.message || '',
-          messageRole: hardwareActionState.status === 'error' ? 'alert' : 'status',
+          message: checkedAgain ? 'The card now reports it is ready.' : hardwareActionState.message || '',
+          messageRole: !checkedAgain && hardwareActionState.status === 'error' ? 'alert' : 'status',
           last: lastHealth,
         } : null}
       />}
@@ -911,11 +949,48 @@ function ConnectionLogPanel() {
   );
 }
 
-function RecoverySupport({ cardLifecycle, onConnectCard, onOpenConnectionCenter }) {
-  if (cardLifecycle?.exactCard && cardLifecycle.installedControlsReady) {
+function RecoverySupport({ cardLink, cardHost, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenSection }) {
+  const beginHealthRead = useHealthReadback(cardLink);
+  const [result, setResult] = useState(null);
+  const mode = recoverySupportMode(cardLink, cardLifecycle);
+  if (mode === 'ready') {
     return (
       <section className="card-support-panel" aria-label="Reconnect and inspect">
         <p role="status">Card connected. Installed project controls are available on Card.</p>
+      </section>
+    );
+  }
+  if (mode !== 'reconnect') {
+    const reason = runtimeRecoveryExplanation({ link: cardLink, lifecycle: cardLifecycle })
+      || (mode === 'read' ? 'Studio has not confirmed the card is ready.' : 'Return to Card to continue the current setup or check.');
+    const readAgain = async () => {
+      if (result?.busy || mode !== 'read') return;
+      const check = beginHealthRead();
+      setResult({ busy: true });
+      try {
+        const status = await check.readStatusImpl(cardConnectionOptionsFor(cardLink, cardHost));
+        if (!check.current()) return;
+        if (status?.cardId !== cardLink.card.id || status.bootId !== cardLink.validatedBootId) {
+          setResult({ message: 'The card or its startup changed. Wait for Studio to verify it again.' });
+          return;
+        }
+        setResult({ message: 'The card answered. If it stays this way, open the connection log.' });
+      } catch {
+        if (check.current()) setResult({ message: 'Studio could not read the card. Check its power and Wi-Fi, then read it again.' });
+      }
+    };
+    return (
+      <section className="card-support-panel" aria-label="Reconnect and inspect">
+        <p role="status">Card connected. {reason}</p>
+        {mode === 'read' && <p>{result?.message || 'Reading the card again checks its status without changing the lights or the saved project.'}</p>}
+        <div className="set-actions">
+          {mode === 'read' && (
+            <button type="button" className="btn primary" disabled={result?.busy} onClick={readAgain}>
+              {result?.busy ? 'Reading the card…' : 'Read this card again'}
+            </button>
+          )}
+          <button type="button" className="btn" onClick={() => onOpenSection('support', { tool: 'connection-log', keepBack: true })}>Connection log</button>
+        </div>
       </section>
     );
   }
@@ -949,7 +1024,8 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
     case 'json':
       return <SettingsScreen embedded mode="advanced" {...cardProps} />;
     case 'recovery':
-      return <RecoverySupport cardLifecycle={cardProps.cardLifecycle} onConnectCard={cardProps.onConnectCard} onOpenConnectionCenter={onOpenConnectionCenter} />;
+      return <RecoverySupport key={`${cardProps.cardLink?.card?.id}:${cardProps.cardLink?.validatedBootId}`}
+        {...cardProps} onOpenSection={onOpenSection} onOpenConnectionCenter={onOpenConnectionCenter} />;
     case 'deployment':
       return <DeploymentCheckPanel />;
     case 'connection-log':
@@ -1250,6 +1326,8 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   const [findStage, setFindStage] = useState('');
   const checkingCable = Boolean(findStage);
   const [firstFindIssue, setFirstFindIssue] = useState(null);
+  // The guide can unmount while the selected card's project is still loading.
+  const [firstOpenIssue, setFirstOpenIssue] = useState('');
   const [chooseFirstPort, setChooseFirstPort] = useState(false);
   // Closing a dialog must not let a different cable stand in for this
   // one. Leave the selection behind when leaving the first-card task.
@@ -1289,12 +1367,13 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     rememberCardReturnIntent({ hash: window.location.hash });
     window.location.hash = 'screen=flash&mode=install';
   };
-  const findStarter = async choose => {
+  const findStarter = async (choose, retryStation) => {
     if (!firstFindAvailable || firstFind.current) return;
+    setFirstOpenIssue('');
     if (!showPublicWorkerStart) return onOpenInstallerConnection?.();
     const controller = new AbortController();
     firstFind.current = controller;
-    setFindStage('usb');
+    setFindStage(retryStation ? 'wifi' : 'usb');
     // Starting another choice retires the previous inspection. A cancelled
     // choice may keep the explicit chooser action, never either old port.
     setFirstFindIssue(null);
@@ -1302,7 +1381,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     let selectedPort = null;
     onFirstFindSelection?.(null);
     const outcome = await findFirstCardOverUsb({
-      choose, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
+      choose, retryStation, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
       onSelectedPort: port => { selectedPort = port; },
       onNetworkQuestion: () => { if (firstFind.current === controller) setFindStage('network'); },
       onProblem: problem => { issue = problem; },
@@ -1312,6 +1391,12 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     setFindStage('');
     // Only a completed read can hand a port to the connection panel.
     if (outcome === 'options') onFirstFindSelection?.(selectedPort);
+    // The full Start here guide also has Find my card. Keep a late Wi-Fi
+    // reply (or a mismatch on recheck) here, without opening USB setup.
+    if (!focused && outcome === 'options' && issue && (retryStation || (choose && showingFind && readFirstUsbStation()))) {
+      setFirstFindIssue(issue);
+      return;
+    }
     if (focused && outcome === 'options') {
       const inlineInspection = selectedPort && canInspectHere(issue);
       setChooseFirstPort(Boolean(issue?.choosePort));
@@ -1328,6 +1413,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   const installTaskOpen = cardRoute.get('task') === 'install-project';
   const projectHeading = useRef(null);
   const settingsHeading = useRef(null);
+  const settingsFromInstaller = useRef('');
   const cardActions = useCardActions();
   const installed = cardLink?.readiness;
   const canPlay = cardLifecycle?.installedControlsReady && Boolean(cardActions?.openInstalledCardControl);
@@ -1343,6 +1429,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   // close Card settings under the owner who just changed one.
   const playbackKey = playbackHome ? JSON.stringify([installed.cardId, installed.projectId]) : '';
   const showPlayback = playbackHome && settingsFor !== playbackKey;
+  const settingsHasNewCardLink = playbackHome && !showPlayback;
   const toggleSettings = show => {
     setSettingsFor(show ? playbackKey : '');
     requestAnimationFrame(() => {
@@ -1382,6 +1469,20 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     // Only scroll Card. The surrounding Studio shell keeps its toolbar and footer.
     body.scrollTop += heading.parentElement.getBoundingClientRect().top - body.getBoundingClientRect().top;
   };
+  const openConnectedSettings = id => {
+    if (!id || cardLink?.card?.id !== id || installed?.cardId !== id) return;
+    settingsFromInstaller.current = id;
+    setSettingsFor(JSON.stringify([id, installed.projectId]));
+    onOpenSection('overview');
+  };
+  useEffect(() => {
+    const id = settingsFromInstaller.current;
+    if (!id || route.section !== 'overview') return;
+    settingsFromInstaller.current = '';
+    if (cardLink?.card?.id !== id || installed?.cardId !== id) return;
+    const frame = requestAnimationFrame(showSettings);
+    return () => cancelAnimationFrame(frame);
+  }, [route.section, cardLink?.card?.id, installed?.cardId]);
   const backToProjects = () => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
     projectHeading.current?.focus({ preventScroll: true });
@@ -1389,18 +1490,23 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   // The welcome choice hands off to this same Card page. Until the first
   // connection there is no live color, power or wiring to adjust. An explicit
   // task, saved work, pairing or recovery always keeps its existing controls.
-  const focused = enteredFromWelcome && route.section === 'setup' && showPublicWorkerStart
+  const cards = useCardTabs();
+  const firstVisit = home && showPublicWorkerStart
     && !showAll && !readFirstRunGuideDone() && !cardRoute.has('task') && !cardRoute.has('next')
     && !cardRoute.has('intent') && !commissioningFlow && !pendingInstallationVerification
-    && !cardBlackedOut && !cardLink?.handoffCorrelation && !cardLink?.discoveredCard?.id
+    && !cardBlackedOut && !cardLink?.handoffCorrelation && !cardLink?.discoveredCard?.id;
+  const focused = firstVisit && enteredFromWelcome && route.section === 'setup'
     && !activeCloudProjects?.length && !browserProjects?.length;
+  const choices = firstVisit && !focused && !checkingCable && !pairingInDialog && !cardLink?.requiresStableRevalidation
+    && cards && !cards.liveId && !cards.connected ? firstVisitCards(library, cards.tabs) : [];
   const wifiOnly = focused && !currentPlatformCapabilities().canWebSerialInstall;
+  const retryStation = firstVisit && firstFindAvailable && !checkingCable && !pairingInDialog ? readFirstUsbStation() : null;
   const openFirstCardOptions = () => onOpenInstallerConnection?.('first-card');
   const startActions = showPublicWorkerStart ? (
     <PublicWorkerStart
       onStartLayout={() => { cancelFirstFind(); go('layout'); }}
       onOpenProjects={source => { cancelFirstFind(); onOpenProjects(source); }}
-      onSetUpCard={wifiOnly ? null : focused ? openFirstCardOptions : () => findStarter(false)}
+      onSetUpCard={wifiOnly || choices.length ? null : focused ? openFirstCardOptions : () => findStarter(false)}
       checking={checkingCable}
       showingFind={focused || showingFind}
       focused={focused}
@@ -1413,6 +1519,8 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
           <FirstCardIntro
             networkQuestion={findStage === 'network'}
             problem={firstFindIssue}
+            retryStation={retryStation}
+            onRetryWifi={() => findStarter(false, retryStation)}
             choosePort={chooseFirstPort}
             onInspect={!wifiOnly && firstFindIssue?.selectedPort ? inspectFirstPort : null}
             canUseUsb={!wifiOnly} onFindCard={wifiOnly ? openFirstCardOptions : () => findStarter(true)}
@@ -1483,14 +1591,33 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
           )}
         </div>
       );
-  if (home) content = (
+  // The account's cards answered, but none was selected. Keep the project
+  // doors and defer the individual card controls until there is a target.
+  if (choices.length) content = (
+    <>
+      {firstOpenIssue && <p className="sh-intro-problem" role="alert">{firstOpenIssue}</p>}
+      <FirstVisitChoices choices={choices} cards={cards} onFindCard={() => findStarter(true)}
+        onIssue={setFirstOpenIssue} dismiss={() => {
+          markFirstRunGuideDone();
+          setFirstOpenIssue('');
+          setShowAll(true);
+        }} />
+      {startActions}
+    </>
+  );
+  else if (home) content = (
     <>
       {!showPlayback && blackoutNotice}
+      {freshWorkspace && firstOpenIssue && <p className="sh-intro-problem" role="alert">{firstOpenIssue}</p>}
       <SetupScreen
         {...cardProps}
         onOpenLocalHandoff={onOpenLocalHandoff}
-        firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
+        firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable}
+          networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind}
+          wifiCheck={{ station: retryStation, problem: firstFindIssue, retry: () => findStarter(false, retryStation) }}
+          connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         findAnother={findAnother}
+        settingsHasNewCardLink={settingsHasNewCardLink}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
         startOwnsPrimary={showPublicWorkerStart}
@@ -1528,10 +1655,11 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
         onCountEditor={setCountEditor}
         installAction={installAction}
         chipHost={chipSlot}
-        renderHomePanels={openingInstalled => (
+        renderHomePanels={(openingInstalled, checkingSave) => (
           <CardHomePanels
             {...cardProps}
             openingInstalled={openingInstalled}
+            checkingSave={checkingSave}
             firmwareStatus={firmwareStatus}
             arrival={arrival}
             pendingInstallationVerification={pendingInstallationVerification}
@@ -1569,6 +1697,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     <AutomaticInstallScreen
       key={`${verificationEntry}:${cardRoute.get('intent') === 'new-card'}`}
       newCard={cardRoute.get('intent') === 'new-card'}
+      onOpenCardSettings={openConnectedSettings}
       onTitle={setInstallTitle}
       onVerificationRegion={onVerificationRegion}
       embedded
@@ -1770,7 +1899,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
                 </div>
               )}
               <div className="card-settings-grid">{content}</div>
-              {playbackHome && !showPlayback && <p><NewCardLink /></p>}
+              {settingsHasNewCardLink && <p><NewCardLink /></p>}
               {playbackHome && !showPlayback && (
                 <div className="card-first-run-options">
                   <section className="card-project-start" aria-label="Choose a project">
@@ -1783,7 +1912,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
               {showPublicWorkerStart && (
                 <div className="card-first-run-options">
                   <CardProjectAccount />
-                  {resetReview}
+                  {!choices.length && resetReview}
                 </div>
               )}
             </div>

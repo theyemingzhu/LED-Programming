@@ -1,12 +1,30 @@
 // The still comp drawing in Patterns with the arrangement's overlays mixed in.
 // Each preview segment is drawn as a gradient along its pixels; this works out
 // those gradient stops by laying the overlays (lib/overlays.js) over the
-// segment's own palette at a few points along it, at time 0. A drawing, not a
-// simulation: the live preview stays Layout's job.
+// segment's own palette at a few points along it, at time 0.
 
 import { mixOverlays, visibleOverlays } from './overlays.js';
 
 const STOPS = 12;
+
+// The moving canvas and its outgoing frame share these very same pixels.
+// A segment can contain multiple physical strips. Use the pixel's original
+// strip id just like the still picture so a targeted blend stays in bounds.
+export function mixCompPreviewPixels(pixels, strips, grouping, t, { trails, symmetry } = {}) {
+  const overlays = visibleOverlays(grouping);
+  if (!overlays.length) return pixels;
+  const baseByStrip = new Map();
+  let offset = 0;
+  for (const strip of strips) {
+    const length = strip.pixels?.length || 0;
+    baseByStrip.set(strip.id, { leds: pixels.slice(offset, offset + length) });
+    offset += length;
+  }
+  if (offset !== pixels.length || baseByStrip.size !== strips.length) throw new Error('The overlay no longer fits these strips.');
+  const mixed = mixOverlays({ baseByStrip, overlays, strips, t, grouping, trails, symmetry,
+    stripOf: (strip, index) => strip.pixels[index].stripId ?? strip.id });
+  return strips.flatMap(strip => mixed.get(strip.id).leds);
+}
 
 function hexRgb(value) {
   const match = /^#?([0-9a-f]{6})$/i.exec(String(value || '').trim());

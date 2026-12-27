@@ -1,0 +1,181 @@
+// One pin move, used by both Replace GPIO and Layout's temporary pin test.
+// A staged ID is never a verdict. Read the active candidate on its own boot
+// before asking about the lights, and once again before the physical verdict.
+import { isExactProbationWiringMutation } from './cardBridge.js';
+import { normalizeCardHost } from './cardConnection.js';
+import { observeCardController, requestCardControl } from './cardController.js';
+import { verifyCardWiringTestOutputs } from './cardDeployment.js';
+import { readPersistedCardIdentity } from './cardIdentity.js';
+import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from './cardLink.js';
+import { readCardStatusEnvelope, withCardReadRetry } from './cardPushClient.js';
+import { waitForCardOutputs } from './cardSetupDeploy.js';
+import { currentCardSwitch } from './cardSwitch.js';
+import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
+import {
+  activateAndWaitForCardWiring, getCardWiringStatus, readCardWiringCandidateEvidence, rollbackCardWiringCandidate,
+} from './cardWiringSafety.js';
+import { sameReplacementOutputs } from './stripReplacement.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
+
+const changed = message => Object.assign(new Error(message), { reason: 'candidate-mismatch', requestSent: false });
+
+function selected(trial) {
+  const link = getCardLinkState();
+  const pairing = readPersistedCardIdentity();
+  if (currentCardSwitch() || link.handoffCorrelation
+    || normalizeCardHost(link.host) !== normalizeCardHost(trial.options.host)
+    || link.transport !== trial.options.transport || link.card?.id !== trial.before.cardId
+    || (link.expectedCard?.id && link.expectedCard.id !== trial.before.cardId)
+    || (link.disconnectGeneration || 0) !== trial.disconnectGeneration
+    || pairing?.id !== trial.before.cardId || pairing?.pickerSelectionId !== trial.selection) {
+    throw changed('The selected card changed during the light test. Check the card again.');
+  }
+  return link;
+}
+
+export function makeWiringTrial({ before, options, outputs, prepared }) {
+  const trial = { before, options, outputs, prepared, selection: readPersistedCardIdentity()?.pickerSelectionId,
+    disconnectGeneration: getCardLinkState().disconnectGeneration || 0 };
+  if (!before.bootId || selected(trial).validatedBootId !== before.bootId) throw changed('Check the card again before testing this pin.');
+  return trial;
+}
+
+export function ownsWiringCandidate(trial, wiring) {
+  const { cardId, buildId, config } = trial.prepared;
+  return !!trial.activationId && wiring?.activationId === trial.activationId && wiring.hasCandidate === true
+    && wiring.cardId === cardId && wiring.buildId === buildId && wiring.firmwareVersion === trial.before.firmwareVersion
+    && (!config.led?.maxMilliamps || wiring.maxMilliamps === config.led.maxMilliamps)
+    && (!config.led?.type || wiring.ledType === config.led.type)
+    && (!config.led?.colorOrder || wiring.colorOrder === config.led.colorOrder)
+    && wiring.projectRevision === config.projectRevision && wiring.projectFingerprint === config.projectFingerprint
+    && wiring.wiringDigest === config.wiringDigest && wiring.wiringRevision === config.wiringRevision
+    && sameReplacementOutputs(trial.outputs, wiring.candidateOutputs);
+}
+
+function sameBoard(trial, status) {
+  const { before } = trial;
+  return status?.cardId === before.cardId && status.buildId === before.buildId
+    && status.firmwareVersion === before.firmwareVersion && status.projectId === before.projectId
+    && status.capabilities?.controllerLease === before.capabilities?.controllerLease && !wifiJoinPending(status.wifi)
+    && !status.productionJobId && !status.productionJobDigest && !status.safeMode;
+}
+
+export function verifyTrialBoot(trial, status, wiring) {
+  if (!sameBoard(trial, status) || !ownsWiringCandidate(trial, wiring)
+    || (trial.testBoot && status.bootId !== trial.testBoot)
+    || (trial.testBoot && status.projectHead !== trial.testHead)
+    || (status.projectHead !== trial.before.projectHead
+      && !(trial.before.projectHead === trial.before.projectFingerprint && status.projectHead === status.projectFingerprint))
+    || !verifyCardWiringTestOutputs(trial.prepared, status, trial.before.bootId).ok
+    || !sameReplacementOutputs(trial.outputs, status.outputs)
+    || !(status.wiringProbation.remainingMs > 0) || !(wiring.remainingMs > 0)
+    || (status.capabilities?.controllerLease && (status.controller?.active !== false || status.controller.busy !== true))
+    || !isExactProbationWiringMutation('wiring-rollback', { activationId: trial.activationId }, status, wiring, trial.before)) {
+    throw changed('The card no longer verifies the tested outputs. Restore the previous setup.');
+  }
+}
+
+// Publish distinct verified reads. A fast click need not wait for the next
+// keepalive, but may never use a stale owner, host or pre-restart boot.
+async function publish(trial, status, check) {
+  for (let n = 0; n < 2; n++) {
+    const read = n ? await withCardReadRetry(() => readCardStatusEnvelope(trial.options)) : status;
+    selected(trial);
+    check(read);
+    if (read.bootId !== status.bootId) break;
+    const link = reportCardStatusEnvelope({ ...trial.options, status: read });
+    if (!link.requiresStableRevalidation && link.validatedBootId === read.bootId && link.readiness?.bootId === read.bootId) {
+      check(link.readiness);
+      observeCardController(link);
+      return link;
+    }
+  }
+  throw changed('The card restarted again. Check the wiring before trying again.');
+}
+
+export async function testedWiringOptions(trial, wiring) {
+  const status = await withCardReadRetry(() => readCardStatusEnvelope(trial.options));
+  const live = wiring || await withCardReadRetry(() => getCardWiringStatus(trial.options));
+  verifyTrialBoot(trial, status, live);
+  trial.testBoot = status.bootId;
+  trial.testHead = status.projectHead;
+  const checkWiringTarget = read => { selected(trial); verifyTrialBoot(trial, read, live); };
+  const link = await publish(trial, status, checkWiringTarget);
+  if (!status.capabilities?.controllerLease) {
+    const grant = await requestCardControl(link, { screen: 'Wiring', save: true });
+    if (!grant.ok) throw changed(grant.message || 'Another window controls this card.');
+  }
+  checkWiringTarget(selected(trial).readiness);
+  return { ...trial.options, checkWiringTarget };
+}
+
+function previous(trial, read) {
+  const { before } = trial;
+  return sameBoard(trial, read) && !!read.bootId && read.bootId !== trial.testBoot
+    && read.knownGoodProject === true && read.commandReady === true && read.wiringProbation?.active !== true
+    && read.projectRevision === before.projectRevision && read.projectFingerprint === before.projectFingerprint
+    && read.projectHead === before.projectHead && sameReplacementOutputs(before.outputs, read.outputs);
+}
+
+function stagedOptions(trial) {
+  const checkWiringTarget = read => {
+    if (read?.bootId !== trial.before.bootId || !previous(trial, read) || selected(trial).validatedBootId !== read.bootId) {
+      throw changed('The card or project changed before the light test.');
+    }
+  };
+  checkWiringTarget(selected(trial).readiness);
+  return { ...trial.options, checkWiringTarget };
+}
+
+export async function startWiringTrial(trial, checkProject = () => {}) {
+  const staged = await withCardReadRetry(() => readCardWiringCandidateEvidence(trial.activationId, trial.options));
+  if (!ownsWiringCandidate(trial, staged)) throw changed('The card did not report the exact staged replacement.');
+  checkProject();
+  let planned = false;
+  try {
+    const testing = await activateAndWaitForCardWiring(trial.activationId, { ...stagedOptions(trial), timeoutMs: 45000,
+      onRestart() {
+        if (selected(trial).validatedBootId !== trial.before.bootId) return;
+        noteCardRestartPlanned();
+        planned = true;
+      },
+    });
+    const verified = await testedWiringOptions(trial, testing);
+    checkProject();
+    return verified;
+  } finally {
+    if (planned && getCardLinkState().card?.id === trial.before.cardId) noteCardRestartSettled();
+  }
+}
+
+export async function restoreWiringTrial(trial, { requireTest = false } = {}) {
+  const { options, before } = trial;
+  selected(trial);
+  const wiring = await getCardWiringStatus(options);
+  if (wiring.hasCandidate) {
+    if (!ownsWiringCandidate(trial, wiring) || (wiring.state !== 'testing' && (requireTest || trial.testBoot || wiring.state !== 'staged'))) {
+      throw changed('The wiring test changed. Check the card before restoring.');
+    }
+    const request = wiring.state === 'testing' ? await testedWiringOptions(trial, wiring) : stagedOptions(trial);
+    try { await rollbackCardWiringCandidate(trial.activationId, request); }
+    catch (error) { if (!isUncertainCardWriteFailure(error)) throw error; }
+  }
+  const prior = { piece: { id: before.projectId }, projectRevision: before.projectRevision,
+    projectFingerprint: before.projectFingerprint, led: { outputs: before.outputs } };
+  const restored = await waitForCardOutputs(options.host, prior, {
+    ...options, attempts: 12, expectedCardId: before.cardId,
+    statusImpl: async request => {
+      const [status, state] = await Promise.all([readCardStatusEnvelope(request), getCardWiringStatus(request)]);
+      return previous(trial, status) && ['known-good', 'rolled-back'].includes(state.state) && !state.hasCandidate
+        && state.cardId === before.cardId && state.buildId === before.buildId
+        && sameReplacementOutputs(before.outputs, state.outputs) ? status : null;
+    },
+  });
+  const check = read => { if (!previous(trial, read)) throw changed('Studio couldn’t verify the previous setup.'); };
+  check(restored);
+  await publish(trial, restored, check);
+  if (requireTest && !wiring.hasCandidate) {
+    throw Object.assign(new Error('The light test ended before Studio could check the answer. The saved wiring is back.'), { restored: true });
+  }
+  return restored;
+}

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { seenWhere } from '../lib/artworkSetup.js';
 import { saveProjectToBlankCard } from '../lib/blankCardSave.js';
-import { reportCardStatusEnvelope } from '../lib/cardLink.js';
-import { readCardStatusEnvelope } from '../lib/cardPushClient.js';
 import { clearCardCommissioning, writeCardCommissioning } from '../lib/cardCommissioningFlow.js';
 import { lastPieceForCard } from '../lib/cardMemory.js';
 import { layoutInstallController } from '../lib/installController.js';
@@ -147,7 +145,7 @@ export function usePieceSetup() {
   }, []);
 
   const run = useCallback((flow = null) => runPieceSetup({
-    reach: card => reachJoinedCard(card, { readStatus: readJoinedCardStatus, acknowledge: acknowledgeJoinedCard }),
+    reach: (card, { reread }) => reachJoinedCard(card, { reread, readStatus: readJoinedCardStatus, acknowledge: acknowledgeJoinedCard }),
     connect: async (card, bootId) => {
       // Choosing a card is refused while a setup record is open. This run is
       // that setup now; the record comes back if the card cannot be reached, so
@@ -158,22 +156,17 @@ export function usePieceSetup() {
       if (flow) { flow.registryGeneration = 0; try { await writeCardCommissioning(flow); } catch { /* The card can still be found from Card Home. */ } }
       throw new PieceSetupStop(joined.message || 'Studio could not connect to the card. Try again.');
     },
-    save: async ({ onLoaded }) => {
+    save: async ({ onLoaded, verifyOnly }) => {
       const { project: open, board: patches, controller: looks } = latest.current;
       const now = getPieceSetup();
       if (!isOpen(now.project?.id)) throw new PieceSetupStop(`${now.name} is no longer the open project. Open it again, then try again.`);
       const saved = await saveProjectToBlankCard({
         projectId: open.projectId, projectName: open.projectName, strips: open.strips, wiring: open.wiring,
         compiledWiring: open.compiledWiring, projectLifecycle: open.projectLifecycle, markProjectInstalled: open.markProjectInstalled,
-        board: patches, controller: looks, host: now.card.host, transport: 'direct', resume: true, onLoaded,
+        board: patches, controller: looks, studioProject: open.serializeProject(), session: latest.current.library?.session,
+        host: now.card.host, transport: 'direct', resume: true, verifyOnly, onLoaded,
       });
-      // The rest of Studio still knows this card as blank until its next check,
-      // up to 20 s away. Give it the card's own answer now.
-      try {
-        const route = { host: now.card.host, transport: 'direct' };
-        reportCardStatusEnvelope({ ...route, status: await readCardStatusEnvelope(route) });
-      } catch { /* The next check says it. The save itself is proven. */ }
-      await waitForLight(now.card, { readStatus: readJoinedCardStatus });
+      await waitForLight(now.card, { readStatus: readJoinedCardStatus, project: saved.project });
       return saved;
     },
     register: async now => {
@@ -231,7 +224,7 @@ export function usePieceSetup() {
 
   const projects = maker ? library.activeProjects || [] : [];
   return {
-    setup, projects, eligible: maker && projects.length > 0, tie, wantedKey, suggested, lastName: lastPiece?.name || '', forgetWanted,
+    setup, projects, eligible: maker && projects.length > 0, tie, wantedKey, suggested, lastName: lastPiece?.item?.title || '', forgetWanted,
     choose, prepare, cardProblem, wiringReady, run, linkTogether, startFresh,
     canTakeOver: maker && canManageStudio(session),
     openId: library?.activeRemoteProject?.id || '',

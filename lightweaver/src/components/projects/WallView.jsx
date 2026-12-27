@@ -5,13 +5,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { IconRefresh } from '../card/CardIcons.jsx';
+import { PlaceControllers } from '../card/ControllerRows.jsx';
 import { moveCard } from '../../lib/linkPieces.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
-import { lookChoices } from '../../lib/placeSession.js';
+import { controlFailureSentence, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
 import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, sharedLook, spotLabel } from '../../lib/placeSet.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
-import { PieceChooser, PlayToggle, choosesByTile } from './WallControls.jsx';
+import { PieceChooser, PlayToggle, choosesByTile, groupTarget } from './WallControls.jsx';
 import WallLooks from './WallLooks.jsx';
 import { usePlaceResume } from './usePlaceResume.js';
 import { usePlaceSession } from './usePlaceSession.js';
@@ -43,11 +44,11 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const set = usePlaceSet(place.id, artworks);
   const all = set.target === ALL_PIECES;
   const {
-    pieces, reachable, nobody, choices, finding, sending, searching, sentence,
+    pieces, reachable, nobody, choices, finding, sending, searching, sentence, controlSummary, runAvailable,
     find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack,
   } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, ...session }),
     { memory, artworks, linkedIds: artworks.map(artwork => artwork.id), target: set.target, options: session });
-  const { wall, draw, countOf } = useWallPicture({ artworks, pieces, readProject, play: set.play });
+  const { wall, draw, countOf, savedPreview } = useWallPicture({ artworks, pieces, readProject, play: set.play });
   useEffect(() => { if (sentence) setNote(''); }, [sentence]);
 
   const pieceOf = artwork => pieces?.find(piece => piece.artworkId === artwork?.id);
@@ -55,8 +56,8 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const spots = artworks.map((_, index) => pieceSpot(index, artworks.length));
   // Who the controls are for: every piece that was found, or the chosen one.
   const heard = all ? reachable : reachable.filter(piece => piece.artworkId === set.target);
-  const forWhom = all ? 'every piece' : artworks.find(artwork => artwork.id === set.target)?.name;
-  const playing = sharedLook(heard);
+  const forWhom = all ? groupTarget(heard, artworks.length) : artworks.find(artwork => artwork.id === set.target)?.name;
+  const playing = heard.some(piece => piece.blackout) ? null : sharedLook(heard);
   const movable = Boolean(onMove) && artworks.length > 1 && !order;
 
   // Save a new order. If one piece is refused, the ones already moved go back.
@@ -83,8 +84,8 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
 
   const pieceProps = (piece, index) => {
     const artwork = artworks[index];
-    const label = `${spotLabel(spots[index])}, ${artwork?.name}`;
-    const base = { 'data-testid': 'wall-piece', 'data-found': !pieces || pieceOf(artwork)?.reachable ? 'yes' : 'no', role: 'group', 'aria-label': label,
+    const label = `${spotLabel(spots[index])}, ${artwork?.name}${savedPreview(artwork) ? ', saved project preview' : ''}`;
+    const base = { 'data-testid': 'wall-piece', 'data-found': !pieces ? undefined : pieceOf(artwork)?.reachable ? 'yes' : 'no', role: 'group', 'aria-label': label,
       'data-chosen': all ? undefined : set.target === piece.id ? 'yes' : 'no' };
     if (!movable) return { ...base, title: 'Press to choose this piece', onClick: () => set.setTarget(piece.id) };
     const end = event => {
@@ -123,7 +124,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
     };
   };
 
-  const said = note || sentence;
+  const said = note || sentence || (pieceCheckHint(chosen?.reason) ? controlFailureSentence(chosen) : '');
   // Two or three choices fit the bar. Tiles need room, so they head the side panel.
   const tiles = choosesByTile(artworks.length);
   const chooser = artworks.length >= 2 && <PieceChooser artworks={artworks} pieces={pieces} target={set.target} onChange={set.setTarget} />;
@@ -149,7 +150,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
           <ul className="wall-cards">
             {artworks.map((artwork, index) => {
               const piece = pieceOf(artwork);
-              const found = !pieces ? 'looking' : piece?.reachable ? 'found' : 'not found';
+              const found = !pieces ? 'looking' : piece?.reachable ? 'found' : pieceCheckHint(piece?.reason) || 'not found';
               return (
                 <li key={artwork.id} className="wall-card" data-testid="wall-card" data-found={piece?.reachable ? 'yes' : 'no'}>
                   <span className="wall-card-words">
@@ -189,7 +190,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
               <span className="wall-label">
                 <span className="wall-number">{spots[index]?.number}</span>
                 {spots[index]?.label && <span>{spots[index].label}</span>}
-                <small>{lightsLine(artworks[index] ? countFor(artworks[index]) : null)}</small>
+                <small>{lightsLine(artworks[index] ? countFor(artworks[index]) : null)}{savedPreview(artworks[index]) && ' · Saved preview'}</small>
               </span>
             )} />
         </div>
@@ -208,9 +209,17 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
               </label>
             </>
           )}
-          <p className="wall-said" role="status" data-testid="wall-sentence">
-            {said || (heard.length ? `Looks and brightness go to ${all ? forWhom : `${forWhom} only`}.` : chosen && !nobody ? `${forWhom} was not found on this network.` : '')}
-          </p>
+          <div className="wall-said">
+            {all && pieces && !finding && controlSummary && <span className="place-panel-line" data-testid="place-control-summary">
+              {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.accepted} accepted · {controlSummary.verified} verified<br />
+            </span>}
+            {all && runAvailable && <button type="button" className="btn" disabled={sending || searching}
+              data-testid="place-run-available" onClick={() => void runAvailable()}>Play on available pieces</button>}
+            <PlaceControllers pieces={pieces} cards={session.cards} disabled={sending || searching} />
+            <div role="status" data-testid="wall-sentence">
+            {said || (heard.length ? `Looks and brightness go to ${all && heard.length === artworks.length ? forWhom : `${forWhom} only`}.` : chosen && !nobody ? `${forWhom} was not found on this network.` : '')}
+            </div>
+          </div>
         </footer>
       </section>
     </CloudLibraryDialogPortal>

@@ -14,7 +14,26 @@ import {
   normalizePlaylistTuning,
   playlistContainsCombo,
   playlistContainsPattern,
+  patternPickerPlaylist,
 } from './cardPlaylist.js';
+
+test('adding a pattern from the picker retains authored recordings, comps, names, order and autoplay', () => {
+  const sha = 'a'.repeat(64);
+  const sequenceAssets = [{ id: 'sunlight', label: 'Sunlight', mediaRef: { kind: 'indexeddb-sha256', sha256: sha }, manifest: { lwseqSha256: sha } }];
+  const controller = { controls: { playlist: { enabled: true } }, sequenceAssets, playlist: [
+    makeSequencePlaylistItem(sequenceAssets[0]), makePatternPlaylistItem('ocean'),
+    { id: 'evening', type: 'comp', groupingId: 'g1', columnId: 'c2', label: 'Evening' },
+  ] };
+  const before = JSON.stringify(controller);
+  const options = { sequenceAssets, groupingIds: ['g1'] };
+  const selected = patternPickerPlaylist(controller.playlist, options);
+  const appended = patternPickerPlaylist([...selected, makePatternPlaylistItem('fire')], options);
+  assert.deepEqual(appended.map(item => item.label), ['Sunlight', 'Ocean', 'Evening', 'Fire']);
+  assert.deepEqual(appended.slice(0, -1), selected);
+  assert.equal(buildCardPlaylistConfig(appended, [], controller.controls.playlist, sequenceAssets).enabled, true);
+  assert.equal(buildCardPlaylistConfig(appended, [], {}, sequenceAssets).enabled, false);
+  assert.equal(JSON.stringify(controller), before);
+});
 
 test('defaultStandaloneController migrates old knob cycle order into a card playlist', () => {
   const controller = defaultStandaloneController({

@@ -60,6 +60,7 @@ import {
   preflightCardCommissioningWiringVerdict,
   planCommissioningReconnectAttempt,
   waitForCommissioningReconnect,
+  waitingForReinstallChoice,
   readCardCommissioning,
   readCardRestorationAttempt,
   readCardRestorationLease,
@@ -80,6 +81,7 @@ import {
 } from '../../lib/cardCommissioningFlow.js';
 import { describeSetupHotspotWait, SETUP_HOTSPOT_RESCAN_MS } from '../../lib/setupHotspotWait.js';
 import { usableCardStationIp } from '../../lib/cardPostFlashNetwork.js';
+import { readJoinedCardStatus } from '../../lib/joinedCard.js';
 import { useOptionalCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { resumePieceWithNotice } from '../../state/pieceResume.js';
 
@@ -246,6 +248,7 @@ export function CardCommissioningPanel({
   onComplete,
   onSelectStage,
   onReturnToConnection,
+  onVerifiedBlankReinstall,
   viewStage = '',
   interruptedUsbRecovery = null,
   usbInspectionReleasedForSetup = false,
@@ -291,6 +294,9 @@ export function CardCommissioningPanel({
   const [autoReconnect, setAutoReconnect] = useState({ state: 'idle', attempts: 0, host: '' });
   const [manualReconnectState, setManualReconnectState] = useState('idle');
   const [knownCardIp, setKnownCardIp] = useState('');
+  const [recheckStation, setRecheckStation] = useState(null);
+  const finishReinstallRef = useRef(onVerifiedBlankReinstall);
+  finishReinstallRef.current = onVerifiedBlankReinstall;
   // An inconclusive restart follows the safe setup-network path first. The
   // already-on-LAN route remains a secondary recovery instead of asking the
   // owner to diagnose which boot path the card took.
@@ -469,7 +475,8 @@ export function CardCommissioningPanel({
       && Boolean(link?.validatedBootId);
     if (!flow || flow.stage !== 'install-safely' || flow.source !== 'web-serial' || !link?.card?.id
       || (!isCardLinkConnected(link) && !verifiedBlankCard)) return null;
-    return resumeInstalledCardAfterInterruption(flow, { ...link.card, bootId: link.validatedBootId }, {
+    return resumeInstalledCardAfterInterruption(flow, { ...link.card, bootId: link.validatedBootId,
+      buildNumber: link.readiness?.buildNumber ?? link.card.buildNumber }, {
       stationIp: interruptedStationIp(link.readiness?.wifi),
     });
   }, [flow, link]);
@@ -547,6 +554,23 @@ export function CardCommissioningPanel({
     pairedAddress: readPersistedCardIdentity()?.id === flow?.expectedCard?.id
       ? readPersistedCardIdentity()?.address : '',
   });
+  // An installed blank card may already be answering through Chrome's local
+  // network permission while an older HTTPS card page is unreachable. Check
+  // that exact station directly, never treating a returned popup as proof.
+  const reinstallHost = waitingForReinstallChoice(flow) && onVerifiedBlankReinstall
+    ? usableCardStationIp(recheckStation?.flowId === flow.flowId ? recheckStation.host
+      : link?.cardBlank && link?.card?.id === flow.installTarget.id ? link.host : flow.stationHost)
+    : '';
+  useEffect(() => {
+    if (!reinstallHost || restoreState === 'working' || readCardRestorationAttempt(flow)
+      || readCardRestorationLease(flow)) return undefined;
+    let current = true;
+    void readJoinedCardStatus(reinstallHost).catch(() => null).then(status => {
+      if (!current || !status || !finishReinstallRef.current) return;
+      finishReinstallRef.current(flow, status, reinstallHost);
+    });
+    return () => { current = false; };
+  }, [flow, reinstallHost, recheckStation, restoreState]);
   reconnectContextRef.current = {
     flow,
     link,
@@ -1231,7 +1255,11 @@ export function CardCommissioningPanel({
   // Owners waited on that sentence indefinitely. It is now conditional, and
   // the manual reconnect is named as the thing that moves the step.
   const canAutoDetect = canPushDirectlyToCard();
-  const reconnectInstalledCard = () => onReconnect?.(reconnectHost);
+  const reconnectInstalledCard = (host = reconnectHost) => {
+    const address = typeof host === 'string' ? host : reconnectHost;
+    if (waitingForReinstallChoice(flow)) setRecheckStation({ flowId: flow.flowId, host: address });
+    return onReconnect?.(address);
+  };
   const reconnectAtKnownIp = event => {
     event.preventDefault();
     const ip = usableCardStationIp(knownCardIp);
@@ -1240,7 +1268,7 @@ export function CardCommissioningPanel({
       return;
     }
     setFailure('');
-    onReconnect?.(ip);
+    reconnectInstalledCard(ip);
   };
   const reconnectByIpForm = (
     <form className="card-commissioning-network" onSubmit={reconnectAtKnownIp}>

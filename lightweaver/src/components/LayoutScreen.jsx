@@ -9,7 +9,7 @@ import { SaveToCardButton } from './topbar/SaveToCardButton.jsx';
 import { FollowArtwork } from './layout/hooks/useFollowArtwork.js';
 import { PieceStatus } from './topbar/PieceStatus.jsx';
 import { cardRewire } from '../lib/cardRewireRule.js';
-import { usePublishWiringNeedsTest } from '../lib/followState.js';
+import { useFollow, usePublishWiringNeedsTest } from '../lib/followState.js';
 import './layout/layout-workspace.css';
 import { TbIcon } from './layout/shared/InspectorPrimitives.jsx';
 import { svgPt, sampleStripPixels, clampLedCount } from '../lib/layoutGeometry.js';
@@ -24,7 +24,7 @@ import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { CanvasToolButtons, PaintLiveToolButton, StageToolButton } from './layout/canvas/CanvasTools.jsx';
 import { ToolNames } from './layout/shared/ToolNames.jsx';
 import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
-import { WIRING_TOOL_IDS, setWirePref, useWireColorsOn, useWirePrefs } from './layout/wire/wireToolsStore.js';
+import { WIRING_TOOL_IDS, setWirePref, useWireColorsOn, useWirePrefs, useWireTestOn } from './layout/wire/wireToolsStore.js';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
 import { TOUCH_QUERY, useMediaMatch } from '../lib/useMediaMatch.js';
@@ -48,7 +48,7 @@ import { useGroupings } from './layout/hooks/useGroupings.js';
 import { selectedOverlayIn, useSelectedOverlay } from './layout/layers/overlayStore.js';
 import { activeGrouping } from '../lib/groupings.js';
 import { arrangeTints, wiringTints } from './layout/layers/layerTints.js';
-import { wiringColourCheckColours, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerWithCut } from '../lib/wiringMarker.js';
+import { wiringColourCheckColours, wiringDisplaySource, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerWithCut } from '../lib/wiringMarker.js';
 import { WireHoverDescription } from './layout/shared/WireHoverDescription.jsx';
 import { DrawModePanel } from './layout/modes/DrawModePanel.jsx';
 import { SIDE_TAB_STORAGE_KEY, advancedBackLabel, canLeaveDetailsFlow, detailsFlowName, initialSideTab, legacyInspectorDefault, selectionInLayersPanel, shouldRememberSideTab } from '../lib/layoutSideTab.js';
@@ -183,7 +183,7 @@ function SelectedStripSpecs({ strip, sectionFamilies, wiring, ledType }) {
 // The full useLayoutState() bundle is passed straight through to DrawModePanel
 // as a single `state` prop (that panel references nearly the entire bundle).
 
-export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnectionCenter, onSaveInPlace = null, cardSavePending = false, keepFailed = false }) {
+export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onSaveInPlace = null, cardSavePending = false, keepFailed = false }) {
   useCardSoundPump(); // sound source to the card, and the microphone released when Layout closes
   const state = useLayoutState();
   const phone = usePhoneWidth();
@@ -198,7 +198,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
   const setupRoute = new URLSearchParams(routeHash.slice(1));
   const installerSetup = setupRoute.get('installer') === '1';
-  const { wiring, compiledWiring, updateWiring, setPatchBoard, standaloneController, projectId, projectLifecycle } = useProject();
+  const { wiring, compiledWiring, updateWiring, setPatchBoard, standaloneController, projectId, projectLifecycle, layoutHasLights } = useProject();
   // The address says whether the film or the camera window is open, so Back closes it.
   const filmOpen = FilmStudio !== null && setupRoute.get('film') === 'open';
   const cameraOpen = CameraMap !== null && setupRoute.get('camera') === 'open';
@@ -218,7 +218,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (name) next.set('bench', name); else next.delete('bench');
     if (name) routeStore.push(`#${next}`); else routeStore.replace(`#${next}`);
   }, [routeStore]);
-  const installedOnCard = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
+  const liveCard = { projectId, cardLink, cardLifecycle };
+  const installedOnCard = lifecycleLabel(projectLifecycle || {}, liveCard) === 'Installed on card';
   const endInstallerGuide = useCallback(() => {
     const next = new URLSearchParams(routeStore.read().slice(1));
     next.delete('installer');
@@ -865,10 +866,16 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // While counting pixels in Wiring: the picked strips show white with a blue first
   // and red last pixel on the artwork (none picked: every strip), whatever the Light toggle says.
   const wireColorsOn = useWireColorsOn();
+  const wireTestOn = useWireTestOn();
+  const follow = useFollow();
+  const wiringLightSource = wiringDisplaySource({
+    wiring: tintsActive && layersMode === 'wiring', test: wireTestOn || guideStripId != null,
+    colors: wireColorsOn, follow, cut: cutPreview,
+  });
   const wiringMarker = useMemo(() => {
     const coloursOf = wireColorsOn ? wiringColourCheckColours : wiringMarkerColours;
     // Dividing at an LED shows the cut, in either mode: white up to it, red on the LED after it.
-    if (tintsActive && cutPreview) {
+    if (tintsActive && cutPreview && !wiringLightSource) {
       const cut = wiringMarkerWithCut(strips, cutPreview);
       if (cut) return cut;
     }
@@ -878,7 +885,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     const marked = (Array.isArray(guideStripId) ? guideStripId : guideStripId ? [guideStripId] : []).filter(id => strips.some(strip => strip.id === id));
     if (marked.length) return wiringMarkerOnArtwork(coloursOf(strips, { selectedIds: new Set(marked) }), compiledWiring);
     return wiringMarkerOnArtwork(coloursOf(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
-  }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring, wireColorsOn]);
+  }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring, wireColorsOn, wiringLightSource]);
   const canvasStrips = starterStripsSuppressed ? [] : strips;
   // The side panel's width, dragged from its left edge like an Illustrator dock.
   const [sideWidth, setSideWidth] = useState(() => {
@@ -1015,7 +1022,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       layoutPreviewError: timelineView.engaged ? timelineView.error : layoutPreviewError,
       retryLayoutPreview: timelineView.engaged ? timelineView.retry : retryLayoutPreview,
       stripSamples, stripArrows,
-      patternDrop, patternLanded, wiringMarker,
+      patternDrop, patternLanded, wiringMarker, wiringLightSource,
     },
     wire: {
       wireOverlayMode, visibleWirePathCanvasSegments, wireRouteJumps, wireCutMarkers,
@@ -1144,31 +1151,44 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const Icon = {
     details: <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="10.500" cy="4" r="1.500"/><circle cx="5.500" cy="8" r="1.500"/><circle cx="9" cy="12" r="1.500"/></svg>,
     specs: <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.500 1.500h6l3 3v10h-9zM9.500 1.500v3h3M5.500 8h5M5.500 10.500h5M5.500 13h3"/></svg>,
-    save: <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.500 9.500h-2v5h9v-5h-2M8 1.500v8M5.500 7 8 9.500 10.500 7"/></svg>,
   };
   const SPECS_TIP = 'Specs: pin map, power, chipset, build sheet and card tests';
-  const SAVE_TIP = 'Save to card: check the lights and install this project on the connected card';
+  const SAVE_TIP = 'Check the lights and install this project.';
   // On a phone the actions keep their words; on desktop they are icon buttons in the toolbar.
   // What this save will do on the card, in one sentence. The header keeps no
   // "i" explainer (a toolbar is a toolkit): the sentence rides on Save's tooltip.
-  const changeSentence = !installerSetup && layoutChangeKind
+  const changeSentence = !installerSetup && cardLifecycle?.projectIdRelationship !== 'different' && layoutChangeKind
     ? (layoutChangeKind === 'hardware'
       ? 'The card keeps the previous setup while you test the lights.'
       : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.')
     : '';
-  const saveTip = changeSentence ? `${SAVE_TIP}. ${changeSentence}` : SAVE_TIP;
+  const saveTip = changeSentence ? `${SAVE_TIP} ${changeSentence}` : SAVE_TIP;
   usePublishWiringNeedsTest(wiringNeedsTest && !installedOnCard);
   // An edit to the project already on the card saves right here; a first install,
   // or a change that needs the light test, goes through the Card page.
   const saveToCard = () => {
+    // On a fresh browser this same control opens Find a card.
+    if (connected && !layoutHasLights) return;
     // New wiring is tried on the lights first, and that test lives on Card.
-    if (onSaveInPlace && !wiringNeedsTest) onSaveInPlace();
+    if (layoutHasLights && onSaveInPlace && !wiringNeedsTest) onSaveInPlace();
     else openCardFlow('install-project', { startProjectInstall: true, installerSetup });
   };
   const onCard = installedOnCard;
   // Studio stores this design on the piece by itself (useKeepOnPiece in app.jsx),
   // unless the card does not hold it yet or its wiring has to be tried first.
   const keepsItself = (onCard || Boolean(onSaveInPlace)) && !keepFailed && !(wiringNeedsTest && !onCard);
+  // All three sizes must check the editor's target before saving. Guided
+  // setup still ends with a save the installer presses.
+  const renderSave = variant => (
+    <PieceStatus compact={variant !== 'full'} testId="layout-check-and-install" connected={connected} onPiece={onCard}
+      saving={cardSavePending} needsSave={!keepsItself || installerSetup} installerSetup={installerSetup} note={changeSentence} onKeepNow={saveToCard}>
+      <SaveToCardButton variant={variant} className={variant === 'icon' ? 'la-icon-btn' : ''}
+        data-testid="layout-check-and-install" data-change-kind={layoutChangeKind || undefined}
+        aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
+        title={saveTip} connected={connected} onCard={onCard && !installerSetup} onClick={saveToCard}
+        disabled={cardSavePending} aria-busy={cardSavePending || undefined}>{cardSavePending ? 'Saving…' : null}</SaveToCardButton>
+    </PieceStatus>
+  );
   const renderSideActions = iconOnly => (
     <>
         <button
@@ -1187,25 +1207,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {iconOnly ? Icon.specs : 'Specs'}
           {specsAttention && <span className="la-specs-attention" aria-hidden="true"/>}
         </button>
-        {/* Guided setup ends with a save the installer presses. */}
-        <PieceStatus compact testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself || installerSetup} note={changeSentence} onKeepNow={saveToCard}>
-        <button
-          type="button"
-          className={`btn primary${iconOnly ? ' la-icon-btn' : ''}`}
-          data-testid="layout-check-and-install"
-          aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
-          aria-label={iconOnly ? 'Save to card' : undefined}
-          title={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
-          data-tooltip={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
-          data-change-kind={layoutChangeKind || undefined}
-          disabled={cardSavePending}
-          aria-busy={cardSavePending || undefined}
-          onClick={saveToCard}
-        >
-          {iconOnly ? Icon.save : 'Save to card'}
-        </button>
-        </PieceStatus>
-        {!installerSetup && layoutChangeKind && !iconOnly && (
+        {renderSave(iconOnly ? 'icon' : 'text')}
+        {changeSentence && !iconOnly && (
           <details className="la-change-help" data-testid="layout-change-help">
             <summary
               aria-label="Installation info"
@@ -1216,9 +1219,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             </summary>
             <div className="la-change-help-popover">
               <p className="la-change-kind" data-testid="layout-change-kind">
-                {layoutChangeKind === 'hardware'
-                  ? 'The card keeps the previous setup while you test the lights.'
-                  : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.'}
+                {changeSentence}
               </p>
             </div>
           </details>
@@ -1463,11 +1464,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       {legacyDefault && <button type="button" className="btn la-icon-btn" data-testid="layout-tab-details" aria-pressed={detailsPressed}
               aria-label="Advanced" title="Advanced: drawing settings, artwork layers, divide, first light, reflection points, symmetry and placed looks"
               onClick={openDetails}>{Icon.details}</button>}
-      {toolStrip ? <PieceStatus testId="layout-check-and-install" connected={connected} onPiece={onCard} saving={cardSavePending} needsSave={!keepsItself} note={changeSentence} onKeepNow={saveToCard}><SaveToCardButton
-        data-testid="layout-check-and-install" data-change-kind={layoutChangeKind || undefined}
-        aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
-        title={saveTip} connected={connected} onCard={onCard} onClick={saveToCard}
-        disabled={cardSavePending} aria-busy={cardSavePending || undefined}>{cardSavePending ? 'Saving…' : null}</SaveToCardButton> </PieceStatus> : renderSideActions(true)}
+      {toolStrip ? renderSave('full') : renderSideActions(true)}
     </WireHoverDescription>
   );
 
@@ -1583,7 +1580,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         <div className="la-bottom" data-testid="layout-bottom">
           <div className="ovm-place" ref={setDrawerSlot}/>
           {layersMode === 'arrange' && <CompsGrid state={state}/>}
-          <TimelineBar state={state} onOpenChange={onTimelineOpen}/>
+          <TimelineBar state={state} onOpenChange={onTimelineOpen} liveCard={liveCard} installedOnCard={installedOnCard}/>
         </div>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}

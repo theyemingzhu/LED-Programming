@@ -4,13 +4,45 @@ import { cardIdentityForgotAfter, readPersistedCardIdentity } from './cardIdenti
 import { getCardLinkState, isCardLinkUserDisconnected } from './cardLink.js';
 import { singleGrantedEspPort, usbPermissionDenied, USB_PERMISSION_MESSAGE } from './serialPortSelection.js';
 import { serialPortCleanupState } from './flashConnection.js';
-import { helloUsbCard } from './usbCardHello.js';
-import { connectHelloCardOverWifi, usbHelloNextStep } from './usbCardHelloFollowUp.js';
+import { helloUsbCard, usbHelloProblem } from './usbCardHello.js';
+import { connectHelloCardOverWifi, HELLO_WIFI_PENDING_MESSAGE, usbHelloNextStep } from './usbCardHelloFollowUp.js';
+import { usableCardStationIp } from './cardPostFlashNetwork.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
 import { freeUsbPort } from './usbPortHold.js';
 import { lanProbesHeld } from './usbInspection.js';
 import { holdUsbWifiChange } from './usbWifiChangeEntry.js';
 
 const NETWORK_BLOCKED = 'Allow local network access in site settings next to the address, then try again.';
+const STATION_KEY = 'lw_first_usb_station_v1';
+const STATION_LIFETIME = 5 * 60_000;
+
+// A tab refresh can outlive Chrome's access question. This is only a hint
+// for an explicit status read, never a pairing, discovery grant or USB port.
+function stationHint({ cardId, bootId, host, at, generation } = {}) {
+  if (typeof cardId !== 'string' || !/^lw-[a-f0-9]{12}$/.test(cardId)
+    || typeof bootId !== 'string' || !bootId.trim() || bootId.length > 96
+    || typeof host !== 'string' || !host || usableCardStationIp(host) !== host
+    || host.startsWith('127.') || host.split('.').map(Number).join('.') !== host
+    || !Number.isSafeInteger(generation) || !Number.isSafeInteger(at)) return null;
+  return { cardId, bootId, host, at, generation };
+}
+
+export function readFirstUsbStation({ state = getCardLinkState, forgot = cardIdentityForgotAfter } = {}) {
+  try {
+    const stored = globalThis.window?.sessionStorage?.getItem(STATION_KEY);
+    const hint = stored && stationHint(JSON.parse(stored));
+    if (!hint || hint.generation !== state()?.disconnectGeneration || forgot(hint.at)) return null;
+    const age = Date.now() - hint.at;
+    return age >= 0 && age < STATION_LIFETIME ? hint : null;
+  } catch { return null; }
+}
+
+function clearStation(hint) {
+  try {
+    const tab = globalThis.window?.sessionStorage;
+    if (!hint || tab?.getItem(STATION_KEY) === JSON.stringify(hint)) tab?.removeItem(STATION_KEY);
+  } catch { /* session storage may be disabled */ }
+}
 
 // A browser that cannot report permission must not hang Find or be treated
 // as a refusal. The actual GET can still prompt in that browser.
@@ -28,7 +60,7 @@ async function firstNetworkPermission() {
 // the cable. The picker then checks the LAN id and boot before it can pair.
 // A silent or unknown device never triggers a bootloader reset or an install.
 export async function findFirstCardOverUsb({
-  choose = false, chooseAnother = false, onProblem, onSelectedPort, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
+  choose = false, chooseAnother = false, retryStation, onProblem, onSelectedPort, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
   readPair = readPersistedCardIdentity, forgot = cardIdentityForgotAfter, held = lanProbesHeld,
   readUpdate = readFirmwareUpdateSession, hello = helloUsbCard,
   connect = connectHelloCardOverWifi, handoff = holdUsbWifiChange, onNetworkQuestion,
@@ -48,8 +80,47 @@ export async function findFirstCardOverUsb({
     onProblem?.({ message, choosePort, showOptions, ...(showOptions ? { canInspect: eligible } : {}) });
     return 'options';
   };
+  let station;
+  let keepStation = false;
+  const sameStation = () => !station || JSON.stringify(readFirstUsbStation({ state, forgot })) === JSON.stringify(station);
+  const checkWifi = async reply => {
+    if (wifiJoinPending(reply.wifi)) {
+      keepStation = true;
+      return explain(HELLO_WIFI_PENDING_MESSAGE);
+    }
+    const permission = await firstNetworkPermission();
+    const current = () => eligible() && sameStation() && !hasPendingUsbFirmwareRecovery(reply.cardId);
+    const blocked = () => {
+      keepStation = true;
+      return explain(NETWORK_BLOCKED);
+    };
+    if (!current()) return 'cancelled';
+    if (permission.state === 'denied') return blocked();
+    if (permission.state !== 'granted') onNetworkQuestion?.();
+    const result = await connect(reply, { signal, firstUse: {
+      current: () => current() && permission.state !== 'denied', permission,
+    } });
+    if (result?.ok) return 'connected';
+    if (!current()) return 'cancelled';
+    if (permission.state === 'denied') return blocked();
+    keepStation = ['network-prompt-timeout', 'direct-unavailable', 'not-reached', 'wifi-pending'].includes(result?.reason);
+    if (result?.reason === 'network-prompt-timeout') {
+      return explain('Still waiting for local network access. Choose Allow in your browser, then try again.');
+    }
+    if (result?.message) return explain(result.message, result.reason === 'wrong-card');
+    return result?.reason === 'cancelled' ? 'cancelled' : 'options';
+  };
   try {
-    if (!serial || !eligible()) return 'options';
+    if (!eligible()) return retryStation ? 'cancelled' : 'options';
+    if (retryStation) {
+      // A check after Allow must never reopen a cable, even if the hint
+      // expired or another card was selected while the button was visible.
+      station = stationHint(retryStation);
+      if (!station || !sameStation()) return explain('The USB check has changed or expired. Check the cable again.');
+      return await checkWifi({ cardId: station.cardId, bootId: station.bootId, wifi: { stationIp: station.host } });
+    }
+    clearStation();
+    if (!serial) return 'options';
     // A previously approved port can be busy or unplugged. Only a new
     // explicit click may bypass that grant and request a different port.
     let port = choose && chooseAnother ? null : await singleGrantedEspPort(serial, { signal });
@@ -73,26 +144,26 @@ export async function findFirstCardOverUsb({
       if (serialPortCleanupState(port)) return explain('The previous USB connection is still closing. Wait a moment or choose another port.', true);
       return explain('No reply over USB. New cards can be silent. Inspection may restart the card without erasing it.', true, true);
     }
-    if (usbHelloNextStep(reply) === 'usb-wifi-setup' && handoff({ hello: reply, port })) return 'wifi';
-    if (reply.wifi?.transition !== 'station') return 'options';
-    const permission = await firstNetworkPermission();
-    const current = () => eligible() && permission.state !== 'denied' && !hasPendingUsbFirmwareRecovery(reply.cardId);
-    if (permission.state === 'denied') return explain(NETWORK_BLOCKED);
-    if (!current()) return 'cancelled';
-    if (permission.state !== 'granted') onNetworkQuestion?.();
-    const result = await connect(reply, { signal, firstUse: { current, permission } });
-    if (result?.ok) return 'connected';
-    if (permission.state === 'denied') return explain(NETWORK_BLOCKED);
-    if (!current()) return 'cancelled';
-    if (result?.reason === 'network-prompt-timeout') {
-      return explain('Still waiting for local network access. Choose Allow in your browser, then try again.');
+    if (!wifiJoinPending(reply.wifi)) {
+      if (usbHelloNextStep(reply) === 'usb-wifi-setup' && handoff({ hello: reply, port })) return 'wifi';
+      if (reply.wifi?.transition !== 'station') return 'options';
     }
-    if (result?.message) return explain(result.message, result.reason === 'wrong-card');
-    return !eligible() || result?.reason === 'cancelled' ? 'cancelled' : 'options';
+    const hint = stationHint({ cardId: reply.cardId, bootId: reply.bootId, host: reply.wifi?.stationIp, at: Date.now(), generation });
+    if (hint) {
+      try {
+        globalThis.window?.sessionStorage?.setItem(STATION_KEY, JSON.stringify(hint));
+        if (readFirstUsbStation({ state, forgot })) station = hint;
+      } catch { /* still try this read without retaining an address */ }
+    }
+    return await checkWifi(reply);
   } catch (error) {
     if (signal?.aborted || error?.name === 'NotFoundError') return 'cancelled';
+    const problem = usbHelloProblem(error?.code);
+    if (problem) return explain(problem, true);
     if (usbPermissionDenied(error)) return explain(USB_PERMISSION_MESSAGE, true);
     if (error?.code === 'usb-open-failed') return explain(error.message, true);
     return 'options';
+  } finally {
+    if (station && !keepStation) clearStation(station);
   }
 }

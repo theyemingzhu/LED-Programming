@@ -23,6 +23,7 @@ export function CardStatusControl({
   onOpen,
   open = false,
   surface,
+  inlineCardName = '',
   atFirmwareVerification,
   savePending = false,
   restoringConnection = false,
@@ -52,14 +53,15 @@ export function CardStatusControl({
   const displayStatus = verifyFirmware ? 'Verify firmware' : surface === 'review-recovery' ? 'Review card recovery' : lightsOff
     ? (recoveryPending ? 'Sending…' : 'Connected · Lights off')
     : status;
+  const target = inlineCardName ? ` for ${inlineCardName}` : '';
   const accessibleName = verifyFirmware ? displayStatus : lightsOff
     ? 'Lights are off on the card. Recover lights'
     : connected
       ? `${link.card?.name || 'Lightweaver'} · Connected`
       : saveToCard
         ? (savePending ? 'Saving to card' : 'Save to card')
-        : surface === 'review-recovery' ? `Review card recovery · ${status}`
-          : surface === 'setup' ? `Open card setup · ${status}`
+        : surface === 'review-recovery' ? `Review card recovery${target} · ${status}`
+          : surface === 'setup' ? `Open card setup${target} · ${status}`
             : surface === 'pair' ? status : `Connect Lightweaver · ${status}`;
   const statusClass = displayStatus.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const handleClick = !verifyFirmware && lightsOff ? onRecoverLights : onOpen;
@@ -74,7 +76,8 @@ export function CardStatusControl({
     <>
       <button
         type="button"
-        className={`card-status-control is-${statusClass}${saveToCard ? ' needs-save' : ''}`}
+        className={inlineCardName ? 'ct-card-action' : `card-status-control is-${statusClass}${saveToCard ? ' needs-save' : ''}`}
+        title={inlineCardName ? accessibleName : undefined}
         onClick={handleClick}
         disabled={savePending || (lightsOff && recoveryPending)}
         aria-label={accessibleName}
@@ -85,16 +88,18 @@ export function CardStatusControl({
         data-lifecycle-state={lifecycle?.state || ''}
         data-needs-save={saveToCard ? 'true' : 'false'}
       >
-        <span className={checkingCard ? 'lw-notice-spinner' : 'card-status-dot'} aria-hidden="true" />
-        <span className="card-status-copy">
-          {!verifyFirmware && !connected && !saveToCard ? (
-            <span className="card-status-name">Lightweaver</span>
-          ) : null}
-          <span className="card-status-state">{displayStatus}</span>
-        </span>
+        {inlineCardName ? (
+          <span className="card-status-state">{surface === 'review-recovery' ? 'Recovery' : displayStatus}</span>
+        ) : <>
+          <span className={checkingCard ? 'lw-notice-spinner' : 'card-status-dot'} aria-hidden="true" />
+          <span className="card-status-copy">
+            {!verifyFirmware && !connected && !saveToCard ? <span className="card-status-name">Lightweaver</span> : null}
+            <span className="card-status-state">{displayStatus}</span>
+          </span>
+        </>}
       </button>
       <span className="card-status-announcement" role="status" aria-live="polite" aria-atomic="true">
-        {displayStatus}
+        {inlineCardName ? `${inlineCardName} · ${displayStatus}` : displayStatus}
       </span>
     </>
   );

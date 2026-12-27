@@ -7,6 +7,35 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Studio and card control — active, 2026-12-26
+
+Browser branch codex/studio-3510-card-reliability from 2feb818b.
+Public testing on 3510 and 3511 with two physical controllers running
+1.9.1 build 3500 exposed false USB and Wi-Fi timeouts, a missing project,
+wrong-target offers, stale preview reports and partial group results.
+Both reported the shared look after recovery. Automatic discovery failed
+from a clean profile. No physical light, power cycle or Windows restart
+proof. Keep original designs and the first controller's firmware intact.
+Do not carry erase approval beyond that session.
+
+Primary integrates tests, docs and the release. App owns controller rights,
+project identity and switching. Comps owns the source shown by Patterns and
+Layout, wiring and preview recovery. Player owns USB, groups and the
+separate firmware change. See docs/control-and-play-order.md.
+
+Practice checks covered old pairings, simultaneous claims, lost network,
+reassigned artwork, interrupted storage, offline test lights, scoped color
+checks and exact-card recovery. After a second project appeared under the
+same content fingerprint, the old Timeline could advance it. Recheck before
+dispatch. A two-controller rehearsal covered first install, restore, swap,
+new boot, separate looks and one shared choice. The tests cannot establish
+the condition of a physical artwork.
+
+Release requested at 21:21 PST. Publish the Studio changes first with the
+same-browser fallback. The controller protocol needs separate card-side
+support for cross-computer enforcement. Keep signed releases and proof
+separate from the existing hardware. No additional factory reset.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

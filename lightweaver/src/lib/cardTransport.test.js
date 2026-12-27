@@ -15,7 +15,10 @@ import {
   probeKnownStation,
   reacquireCardTransportAuthority,
 } from './cardTransport.js';
-import { initialCardLinkState } from './cardLink.js';
+import { createCardLink, getSharedCardLink, initialCardLinkState } from './cardLink.js';
+import { canControlCard, canReadWithoutControl, observeCardController, requestCardControl } from './cardController.js';
+import { statusReadBefore } from './cardConnection.js';
+import { cardRequiresExactWrites } from './cardIdentity.js';
 
 function response(body, ok = true) {
   return { ok, status: ok ? 200 : 503, json: async () => body };
@@ -55,6 +58,20 @@ function linkFor(status) {
   };
 }
 
+test('a route check begun before another pattern confirmation stays older when it finishes late', async () => {
+  let release;
+  const probe = probeCardTransport({
+    host: 'lightweaver.local', expectedCardId: 'lw-card-a',
+    fetchImpl: () => new Promise(resolve => { release = resolve; }),
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const confirmedAt = performance.now();
+  release(response(readyStatus({ currentPatternId: 'aurora' })));
+  const result = await probe;
+  assert.equal(result.connected, true);
+  assert.ok(statusReadBefore(result.readiness, confirmedAt));
+});
+
 test('first USB status has a bounded permission window and resumes the short device timer after Allow', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const state of ['prompt', 'granted', 'unknown', 'ordinary', 'answered']) {
@@ -90,6 +107,55 @@ test('a pending question that times out does not issue another local request', a
   }, () => true);
   assert.equal(result.reason, 'network-prompt-timeout');
   assert.equal(reads, 1);
+});
+
+test('the first USB handoff accepts a slow second status at the exact address after a lost GET', async () => {
+  const requests = [];
+  const result = await probeKnownStation({
+    host: '192.168.42.73', expectedCardId: 'lw-card-a', permission: { state: 'granted' },
+    fetchImpl: async (url, init) => {
+      requests.push([url, init.method, init.redirect, init.credentials]);
+      if (requests.length === 1) throw new TypeError('Dropped GET');
+      return new Promise((resolve, reject) => {
+        const delivered = setTimeout(() => resolve(response(readyStatus())), 2200);
+        init.signal.addEventListener('abort', () => { clearTimeout(delivered); reject(init.signal.reason); });
+      });
+    },
+  }, () => true);
+  assert.equal(result.connected, true);
+  assert.deepEqual(requests, Array(2).fill(['http://192.168.42.73/api/status', 'GET', 'error', 'omit']));
+});
+
+test('the first USB handoff distinguishes malformed replies and HTTP errors without retrying an answer', async () => {
+  for (const [answer, reason] of [
+    [response({ message: 'private response' }, false), 'status-http'],
+    [{ ok: true, json: async () => { throw new SyntaxError('private response'); } }, 'invalid-status'],
+    [response({}), 'identity-missing'],
+    [response(readyStatus({ cardId: 'lw-another' })), 'wrong-card'],
+  ]) {
+    let reads = 0;
+    const result = await probeKnownStation({
+      host: '192.168.42.73', expectedCardId: 'lw-card-a', permission: { state: 'granted' },
+      fetchImpl: async () => { reads++; return answer; },
+    }, () => true);
+    assert.equal(reads, 1, reason);
+    assert.equal(result.reason, reason);
+    assert.doesNotMatch(JSON.stringify(result), /private response/);
+  }
+});
+
+test('a second GET stays bounded and ordinary card switching keeps its short timeout', async () => {
+  for (const firstUse of [true, false]) {
+    const budgets = [];
+    const result = await probeKnownStation({
+      host: '192.168.42.73', permission: firstUse ? { state: 'granted' } : undefined,
+    }, () => true, async options => {
+      budgets.push(options.timeoutMs);
+      return { reason: 'direct-unavailable', cause: new TypeError('No reply') };
+    });
+    assert.deepEqual(budgets, [1800, firstUse ? 4500 : 1800]);
+    assert.equal(result.reason, 'direct-unavailable');
+  }
 });
 
 test('direct transport is selected only after an exact fresh status probe', async () => {
@@ -569,6 +635,95 @@ const PAIRED_ON_OLD_BUILD = {
   acknowledgedAt: '2026-09-01T10:00:00.000Z',
 };
 
+test('an old pairing returning on exact firmware pins owner and control writes on the first verified direct connection', async () => {
+  const paired = { ...PAIRED_ON_OLD_BUILD, pickerSelectionId: 'current' };
+  for (const updated of [false, true]) {
+    const status = readyStatus({
+      ...(!updated ? { firmwareVersion: paired.firmwareVersion, buildId: paired.buildId } : {}),
+      capabilities: { exactWrites: { version: 1 }, ownerNoTouch: { version: 1 } },
+    });
+    await withMemoryLocalStorage(paired, async read => {
+      const link = createCardLink({ fetchImpl: null });
+      const writes = [];
+      try {
+        const authority = await connectCardTransport({
+          link, host: paired.address, expectedCardId: paired.id,
+          fetchImpl: async (url, init) => {
+            if (init.method === 'POST') {
+              writes.push([new URL(url).pathname, init.headers.get('X-Lightweaver-Card-Id'), init.headers.get('X-Lightweaver-Boot-Id')]);
+              return response({ ok: true, cardId: paired.id, bootId: status.bootId, capability: 'permission' });
+            }
+            return response(status);
+          },
+        });
+        assert.equal(authority.connected, true);
+        assert.deepEqual(writes, [], 'the status read itself must never claim the card');
+        assert.equal(read().exactWritesRequired, true);
+        assert.equal(read().pickerSelectionId, 'current');
+        assert.equal(read().name, paired.name);
+        assert.equal(link.getState().expectedCard.exactWritesRequired, true);
+        assert.equal(authority.exactWritesRequired, true);
+        await authority.issueOwnerCapability({ commissioningProof: 'test' });
+        await authority.request('/api/control', { method: 'POST', body: { patternId: 'fire' } });
+        assert.deepEqual(writes, ['owner/capability', 'control'].map(path => ['/api/exact/v1/' + path, paired.id, status.bootId]));
+      } finally { link.destroy(); }
+    });
+  }
+});
+
+test('a recurring direct check promotes only the selected, revalidated boot, and never accepts a later downgrade', async () => {
+  await withMemoryLocalStorage(PAIRED_ON_OLD_BUILD, async read => {
+    const link = createCardLink({ fetchImpl: null });
+    const status = readyStatus({ capabilities: { ownerNoTouch: { version: 1 } } });
+    const upgraded = { ...status, bootId: 'new', capabilities: { exactWrites: { version: 1 } } };
+    const check = (type, readiness) => link.dispatch({ type, connected: true, host: PAIRED_ON_OLD_BUILD.address,
+      expectedCard: read(), card: { id: readiness.cardId }, readiness });
+    try {
+      assert.equal(check('direct-status', status).state, 'connected-direct');
+      assert.equal(read().exactWritesRequired, undefined);
+      assert.equal(check('direct-ping-ok', upgraded).state, 'revalidating');
+      assert.equal(read().exactWritesRequired, undefined, 'one new boot is only a candidate');
+      assert.equal(check('direct-ping-ok', { ...upgraded }).state, 'connected-direct');
+      assert.equal(read().exactWritesRequired, true);
+      assert.equal(link.getState().expectedCard.exactWritesRequired, true);
+      assert.equal(check('direct-ping-ok', { ...status, bootId: 'new' }).reason, 'firmware-incompatible');
+      assert.equal(read().exactWritesRequired, true);
+    } finally { link.destroy(); }
+  });
+});
+
+test('a full pairing store cannot send an upgraded card back to legacy writes', async () => {
+  await withMemoryLocalStorage(PAIRED_ON_OLD_BUILD, async read => {
+    const link = createCardLink({ fetchImpl: null });
+    globalThis.localStorage.setItem = () => { throw new Error('full'); };
+    try {
+      const status = readyStatus({ capabilities: { exactWrites: { version: 1 } } });
+      const result = link.dispatch({ type: 'direct-status', host: read().address, connected: true,
+        card: { id: read().id }, expectedCard: read(), readiness: status });
+      assert.equal(cardRequiresExactWrites(read().id), true);
+      assert.equal(result.expectedCard.exactWritesRequired, true);
+    } finally { link.destroy(); }
+  });
+});
+
+test('passive discovery, bridge connection and replaced selection do not promote a legacy pair', async () => {
+  const paired = { ...PAIRED_ON_OLD_BUILD, pickerSelectionId: 'chosen' };
+  const status = readyStatus({ capabilities: { exactWrites: { version: 1 } } });
+  await withMemoryLocalStorage(paired, async read => {
+    await probeCardTransport({ host: paired.address, expectedCardId: paired.id, fetchImpl: async () => response(status) });
+    assert.equal(read().exactWritesRequired, undefined);
+    for (const type of ['card-verified', 'direct-status']) {
+      const link = createCardLink({ fetchImpl: null });
+      try {
+        const result = link.dispatch({ type, connected: true, host: paired.address, readiness: status, card: { id: status.cardId },
+          expectedCard: type === 'direct-status' ? { ...paired, pickerSelectionId: 'old' } : paired });
+        if (type === 'card-verified') assert.equal(result.state, 'connected-bridge');
+        assert.equal(read().exactWritesRequired, undefined);
+      } finally { link.destroy(); }
+    }
+  });
+});
+
 test('the paired card connects on a newer build, and its firmware note is rewritten whole', async () => {
   const status = readyStatus({ firmwareVersion: '1.1.33', buildId: 'c'.repeat(40), buildNumber: 1548 });
   await withMemoryLocalStorage(PAIRED_ON_OLD_BUILD, async (readIdentity) => {
@@ -650,6 +805,43 @@ test('picker authority pins each write to the active hardware, boot and selectio
   setPairing({ ...identity, pickerSelectionId: 'selection-2' });
   await assert.rejects(authority.request('/api/reboot', { method: 'POST' }), { reason: 'transport-revoked' });
   assert.equal(calls.length, 1);
+});
+
+test('an exact reboot retires control only on a positive receipt, leaving a new boot readable', async t => {
+  const id = 'lw-123456789ab0';
+  return withMemoryLocalStorage({ version: 1, id, exactWritesRequired: true, pickerSelectionId: 'selection-1' }, async () => {
+    const status = readyStatus({ cardId: id, capabilities: { exactWrites: { version: 1 }, controllerLease: 1 },
+      controller: { active: false, generation: 0, busy: false, expiresInMs: 0 } });
+    const link = linkFor(status);
+    const before = link.getState();
+    t.mock.method(getSharedCardLink(), 'getState', () => link.getState());
+    const writes = [];
+    let receipt;
+    const fetchImpl = async (url, init) => {
+      const path = new URL(url).pathname;
+      writes.push(path);
+      if (path === '/api/controller') return response({ ok: true, cardId: id, bootId: status.bootId,
+        controller: { active: true, generation: 1, busy: false, expiresInMs: 15000 } });
+      assert.equal(new Headers(init.headers).get('X-Lightweaver-Boot-Id'), status.bootId);
+      return Response.json(receipt);
+    };
+    observeCardController(before);
+    await requestCardControl(before, { fetchImpl });
+    const reboot = () => fetchCardMutation('http://' + before.host + '/api/reboot', { method: 'POST', body: '{}' }, fetchImpl);
+    for (receipt of [{ ok: false }, { ok: true, cardId: 'lw-000000000000' }, { ok: true, bootId: 'old' }]) {
+      await reboot();
+      assert.equal(canControlCard(before), true);
+    }
+    receipt = { ok: true, message: 'rebooting' };
+    assert.deepEqual(await (await reboot()).json(), receipt);
+    assert.equal(canControlCard(before), false);
+    const fresh = linkFor({ ...status, bootId: 'boot-3' }).getState();
+    link.replace(fresh);
+    observeCardController(fresh);
+    assert.equal(canReadWithoutControl(fresh), true);
+    assert.equal(canControlCard(fresh), false);
+    assert.deepEqual(writes, ['/api/controller', ...Array(4).fill('/api/exact/v1/reboot')]);
+  });
 });
 
 test('a late legacy operation does not borrow the identity of another selection at the same IP', t => {

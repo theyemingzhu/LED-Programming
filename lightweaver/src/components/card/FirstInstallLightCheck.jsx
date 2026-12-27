@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createCardFrameStream } from '../../lib/cardFrameStream.js';
 import { activeCardRequiresExactWrites } from '../../lib/cardIdentity.js';
+import { getCardLinkState, isCardTransportConnected } from '../../lib/cardLink.js';
+import { beginControllerTest } from '../../lib/cardController.js';
 import { getActiveCardTransportAuthority } from '../../lib/cardTransport.js';
+import { bindRestartPreview } from '../../lib/restartPatternPreview.js';
 import { ensureLiveStreamPermission } from '../../lib/lightsDirector.js';
 import { isPermissionRefusal } from '../../lib/lightsDirectorSession.js';
 import { suspendLights } from '../../lib/lightsHold.js';
@@ -42,7 +45,7 @@ function CheckStrip({ look = [], purpleLast = false, rows = 1, testId }) {
 }
 
 export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', onDone, onOpenLayout, onClose }) {
-  const { compiledWiring, standaloneController, setStandaloneController } = useProject();
+  const { projectId, compiledWiring, standaloneController, setStandaloneController } = useProject();
   const outputs = compiledWiring?.outputs || [];
   const outputKey = outputs.map(output => `${output.pin}:${output.start}:${output.count}`).join('|');
   const savedOrder = standaloneController?.led?.colorOrder || 'GRB';
@@ -52,6 +55,7 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
   const connection = useMemo(() => ({ host, transport, cardId, bootId }), [host, transport, cardId, bootId]);
   const frameRef = useRef(null);
   const streamRef = useRef(null);
+  const checkedTarget = useRef(null);
 
   const frame = useMemo(() => {
     if (step === 'colour') return buildFirstCheckColourFrame(outputs);
@@ -64,56 +68,124 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
   // permission before selecting the stream transport, even on local HTTP.
   useEffect(() => {
     const { host, transport, cardId, bootId } = connection;
-    if (!host || !transport || !cardId || !bootId) return undefined;
     let ended = false;
     let stream = null;
     let retry = null;
+    let deadline = null;
     let preparing = false;
     let retryAfter = 0;
-    const onHealth = health => {
+    let attempts = 0;
+    let needsPermission = false;
+    let test;
+    const ownsTest = () => test?.current?.() && getCardLinkState().readiness?.bootId === bootId;
+    const matches = target => target?.cardId === cardId && target.bootId === bootId;
+    const selected = () => {
+      const link = getCardLinkState();
+      return isCardTransportConnected(link) && !link.requiresStableRevalidation
+        && link.host === host && link.card?.id === cardId && (!link.expectedCard?.id || link.expectedCard.id === cardId)
+        && link.validatedBootId === bootId && matches(link.readiness) && link.readiness.projectId === projectId;
+    };
+    const retire = () => {
+      const old = stream;
+      stream = null;
+      if (streamRef.current === old) streamRef.current = null;
+      return old?.stop().catch(() => {});
+    };
+    const stop = () => {
+      ended = true;
+      clearTimeout(retry);
+      clearTimeout(deadline);
+      void Promise.resolve(retire()).then(() => test?.end?.());
+    };
+    const fail = reason => {
       if (ended) return;
+      stop();
+      setLit({ connection, sent: 0, failing: true, reason, stopped: true });
+    };
+    const waitForDelivery = () => {
+      deadline ??= setTimeout(() => fail('delivery-timeout'), checkedTarget.current ? 30_000 : 60_000);
+    };
+    const waitForLink = () => {
+      const link = getCardLinkState();
+      if ([link.card?.id, link.expectedCard?.id, link.readiness?.cardId].some(id => id && id !== cardId)) return fail('card-changed');
+      setLit({ connection, sent: 0, failing: true, reason: 'waiting-for-card' });
+      retry = setTimeout(() => { preparing = false; void prepare(); }, 1500);
+    };
+    const onHealth = (source, health) => {
+      if (ended || stream !== source) return;
       const failing = !health.delivered || health.truncated;
-      const sent = stream.getStats().sentFrames;
+      const sent = source.getStats().sentFrames;
       setLit({ connection, frame: health.frameTag, sent, failing, reason: health.reason || '' });
-      if (isPermissionRefusal(health.lastError)) void prepare(true);
-      else if (failing) retryAfter = Date.now() + 500;
+      if (!failing) {
+        checkedTarget.current = connection;
+        clearTimeout(deadline);
+        deadline = null;
+        attempts = 0;
+        return;
+      }
+      waitForDelivery();
+      retryAfter = Date.now() + 500;
+      const refused = isPermissionRefusal(health.lastError) || health.reason === 'owner-capability-expired';
+      if (refused || health.reason === 'authority-revoked' || health.reason === 'transport-revoked') {
+        void prepare(refused);
+      }
     };
     const prepare = async (renew = false) => {
       if (ended || preparing) return;
       preparing = true;
-      const authority = getActiveCardTransportAuthority(host);
-      const needsPermission = renew || activeCardRequiresExactWrites() || authority?.exactWritesRequired;
+      // The HTTP stream captures one authority at creation. Drain its last
+      // frame before using a fresh authority, even on the same card and boot.
+      if (stream) await retire();
+      if (ended) return;
+      if (!selected()) return waitForLink();
+      // One, deliberate light check for this installation. Never reacquire
+      // a test after this window has lost its grant, even on the same boot.
+      if (!test) {
+        test = await beginControllerTest(getCardLinkState(), 'Check the lights');
+        if (!test.ok) return fail(test.reason);
+        if (ended) return test.end();
+      }
+      if (!ownsTest() || !selected()) return fail('controller-changed');
+      let authority = getActiveCardTransportAuthority(host);
+      // Save verification can finish before the shared transport catches up.
+      // Only before the first delivered frame, bind the old card's transport
+      // to its newly verified live boot. Never adopt an identity from a retry.
+      if (authority && !matches(authority)) {
+        if (checkedTarget.current || authority.cardId !== cardId) return fail('card-changed');
+        authority = bindRestartPreview(getCardLinkState(), host);
+        if (!authority || !matches(authority)) return waitForLink();
+      }
+      if (++attempts > 6) return fail('permission-unavailable');
+      needsPermission ||= renew || activeCardRequiresExactWrites() || authority?.exactWritesRequired || Boolean(authority?.ownerCapability);
       if (needsPermission) {
-        const reuse = !renew && authority?.cardId === cardId && authority.bootId === bootId && authority.ownerCapability;
+        const reuse = !renew && authority?.ownerCapability;
         const ready = reuse || await ensureLiveStreamPermission(host, {
           socketOpen: false, expectedCardId: cardId, expectedBootId: bootId,
         }).catch(() => false);
         if (ended) return;
         const current = getActiveCardTransportAuthority(host);
-        if (!ready || current?.cardId !== cardId || current.bootId !== bootId || !current.ownerCapability) {
-          setLit({ connection, sent: 0, failing: true, reason: 'waiting-for-card' });
-          retry = setTimeout(() => { preparing = false; void prepare(renew); }, 1500);
-          return;
-        }
+        if (!selected()) return waitForLink();
+        if (current && !matches(current)) return fail('card-changed');
+        if (!ready || !current?.ownerCapability) return waitForLink();
       }
+      if (!ownsTest()) return fail('controller-changed');
       preparing = false;
-      if (stream) return;
-      stream = createCardFrameStream({
-        host, transport, onHealth,
-        canSendFrame: () => !ended && !preparing && Date.now() >= retryAfter,
+      const next = createCardFrameStream({
+        host, transport, authority: getActiveCardTransportAuthority(host),
+        onHealth: health => onHealth(next, health),
+        canRelease: ownsTest,
+        canSendFrame: () => !ended && stream === next && !preparing && Date.now() >= retryAfter && selected() && ownsTest(),
       });
+      stream = next;
       streamRef.current = stream;
       stream.start();
       if (frameRef.current) stream.push(frameRef.current, frameRef.current);
     };
-    void suspendLights('install-check').then(() => prepare());
-    return () => {
-      ended = true;
-      clearTimeout(retry);
-      streamRef.current = null;
-      void stream?.stop().catch(() => {});
-    };
-  }, [connection]);
+    waitForDelivery();
+    if (checkedTarget.current && (!matches(checkedTarget.current) || checkedTarget.current.host !== host)) fail('card-changed');
+    else if (host && transport && cardId && bootId) void suspendLights('install-check').then(() => prepare());
+    return stop;
+  }, [connection, projectId]);
 
   useEffect(() => {
     frameRef.current = frame;
@@ -198,7 +270,11 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
       )}
       {waiting && step !== 'done' && step !== 'fix' && (
         <p className="strip-discovery-note" role="status" data-testid="first-install-check-wait" data-reason={lit.reason} data-sent={lit.sent}>
-          {lit.failing ? 'Waiting for the card to take the lights. It may still be restarting.' : 'Waiting for the card to light up.'}
+          {lit.connection === connection && lit.stopped
+            ? lit.reason?.startsWith('controller-')
+              ? 'This window does not have control. Return to Card and check who has the lights.'
+              : 'Studio could not keep this connection. Return to Card and reconnect to check the lights.'
+            : lit.failing ? 'Waiting for the card to take the lights. It may still be restarting.' : 'Waiting for the card to light up.'}
         </p>
       )}
       {/* A delivered frame is not a visual check. Leave without claiming

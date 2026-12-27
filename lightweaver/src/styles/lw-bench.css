@@ -343,6 +343,16 @@
   --answer-color: var(--physical-start-marker);
 }
 
+/* These are literal test channels, independent of the theme's green
+   wiring marker and status colors. */
+.lw-color-order-check .is-r { --answer-color: #f00; }
+.lw-color-order-check .is-g { --answer-color: #0f0; }
+.lw-color-order-check .is-b { --answer-color: #00f; }
+.lw-color-order-check .lwb-swatch {
+  background: var(--answer-color);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--answer-color) 45%, transparent);
+}
+
 .lwb-quiz-answer:disabled {
   opacity: 0.5;
   cursor: default;

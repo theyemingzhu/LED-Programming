@@ -110,7 +110,17 @@ test('a secure top-level installer that can use browser USB never offers the sec
   await expect(page.locator('a[href="https://led.mandalacodes.com/#screen=flash&mode=install"]')).toHaveCount(0);
 });
 
-async function openInstallCardHandoffWithPopupsBlocked(page: Page, { paired = false } = {}) {
+async function openInstallCardHandoffWithPopupsBlocked(page: Page, { paired = false, reachable = true } = {}) {
+  if (reachable) {
+    // Studio first checks whether the setup address answers at all. The
+    // no-cors GET carries no Origin and cannot reveal identity to Studio.
+    // Leave all readable status requests to the original offline/paired
+    // routes so the popup and the direct connection are independent.
+    await page.route('http://192.168.4.1/api/status', route =>
+      route.request().method() === 'GET' && !route.request().headers().origin
+        ? route.fulfill({ status: 200, json: { app: 'Lightweaver' } })
+        : route.fallback());
+  }
   const project = { ...createDefaultProject(), id: 'lwproj-installer-handoff-draft', name: 'Existing installer draft' };
   await page.addInitScript(({ identity, draft }) => {
     if (window !== window.top) return;
@@ -160,7 +170,29 @@ async function installHandoffEvidence(page: Page) {
   });
 }
 
-test('a blocked card-page popup on the install-to-card handoff shows visible popup guidance after the search', async ({ page }) => {
+test('an unreachable setup network never opens a dead card page or discards the installer draft', async ({ page }, info) => {
+  const { dialog, continueSetup } = await openInstallCardHandoffWithPopupsBlocked(page, { reachable: false });
+  const writes: string[] = [];
+  page.on('request', request => {
+    if (/\/api\//.test(request.url()) && !['GET', 'OPTIONS'].includes(request.method())) writes.push(request.url());
+  });
+  await page.clock.install();
+  await continueSetup.click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'Looking for your card' })).toBeVisible();
+  await page.clock.fastForward(241_000);
+  await expect(dialog.getByRole('alert')).toContainText(/No reply from the card/i);
+  await expect(dialog.getByRole('alert')).not.toContainText(/allow the card page to open/i);
+  await expect(dialog.getByRole('button', { name: 'Try again', exact: true })).toBeEnabled();
+  expect(await blockedCardPopupAttempts(page)).toBe(0);
+  expect(await installHandoffEvidence(page)).toMatchObject({
+    state: 'disconnected', cardId: undefined, storedCardId: undefined,
+    draftId: 'lwproj-installer-handoff-draft', draftName: 'Existing installer draft',
+  });
+  expect(writes).toEqual([]);
+  await page.screenshot({ path: info.outputPath('no-setup-answer.png') });
+});
+
+test('a blocked card-page popup on the install-to-card handoff shows visible popup guidance after the search', async ({ page }, info) => {
   const writes: string[] = [];
   page.on('request', request => {
     if (/^http:\/\/(?:192\.168\.4\.1|lightweaver\.local)\//.test(request.url()) && !['GET', 'OPTIONS'].includes(request.method())) {
@@ -181,6 +213,7 @@ test('a blocked card-page popup on the install-to-card handoff shows visible pop
   await expect(dialog.getByRole('alert')).toContainText(/No reply from the card.*allow the card page to open/i);
   const retry = dialog.getByRole('button', { name: 'Try again', exact: true });
   await expect(retry).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('card-popup-blocked.png') });
   expect(await blockedCardPopupAttempts(page)).toBe(1);
   expect(await installHandoffEvidence(page)).toMatchObject({
     state: 'disconnected', cardId: undefined, storedCardId: undefined,

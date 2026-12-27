@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { cardState, BENCH_PROJECT_ID } from './harness/cardStates';
+import { createPracticeCard, defaultTimingName } from './harness/practiceTiming';
+import { ControllerGuard } from './harness/controllerGuard';
 import { openCardFromBar } from './harness/cardTab';
 import { settleEndCheck, stopRunAt } from './ux/drivers';
 import { REFERENCE_BOARDS, draftBoard } from '../src/lib/boardProfiles.js';
@@ -86,7 +89,11 @@ function readyStatus(applied: any, boots: number) {
     runtimePhase: 'ready',
     mode: 'website-flash',
     source: 'nvs',
-    projectId: applied?.projectId ?? '',
+    // The runtime package stores the ID in piece.id. Firmware reports
+    // projectId and provisionalSetup on the next boot, even before audition.
+    projectId: applied?.piece?.id ?? applied?.projectId ?? '',
+    provisionalSetup: applied?.provisional === true,
+    outputs: structuredClone(applied?.led?.outputs || []),
     projectRevision: applied?.projectRevision ?? 0,
     projectFingerprint: applied?.projectFingerprint ?? '',
     knownGoodProject: true,
@@ -112,6 +119,7 @@ interface FakeCard {
   beaconRefused: number[];
   availableBeaconPorts: number[];
   frames: string[][];
+  pieces: { boot: number; start: number; count: number }[];
 }
 
 // The ports a stock card can actually light: the approved output menu minus the
@@ -133,12 +141,30 @@ const BEACON_PORTS = [15, 16, 17, 18, 21, 38, 40, 41, 42, 47, 48];
 async function mockBlankCard(page: any, { firmware = 'blank-applies' as CardFirmware, reportedMaxMilliamps = 100 as number | null, availableBeaconPorts = BEACON_PORTS } = {}) {
   const card: FakeCard = {
     configs: [], applied: null, reboots: 0, booted: false, restartPending: false, statusReads: 0,
-    beaconPinned: null, beaconPins: [], beaconRefused: [], availableBeaconPorts, frames: [],
+    beaconPinned: null, beaconPins: [], beaconRefused: [], availableBeaconPorts, frames: [], pieces: [],
   };
   await page.routeWebSocket(`ws://${HOST}:81/ws`, socket => {
+    // The board caps one WebSocket message at 4096 bytes. Long pictures
+    // arrive in several ordered writes using the segment's start offset.
+    // Never join two sockets, two boots or pieces with a gap or overlap.
+    const boot = card.reboots;
+    let frame: string[] = [];
     socket.onMessage(message => {
       const payload = JSON.parse(String(message));
-      if (Array.isArray(payload.seg?.[0]?.i)) card.frames.push(payload.seg[0].i);
+      const segment = payload.seg?.[0];
+      if (!Array.isArray(segment?.i) || boot !== card.reboots || card.restartPending) return;
+      expect(Buffer.byteLength(String(message))).toBeLessThanOrEqual(4096);
+      const start = segment.start ?? 0;
+      if (start === 0) frame = [];
+      expect(start).toBe(frame.length);
+      const size = card.applied?.led?.outputs?.reduce((n: number, o: { pixels: number }) => n + o.pixels, 0);
+      card.pieces.push({ boot, start, count: segment.i.length });
+      frame.push(...segment.i);
+      expect(frame.length).toBeLessThanOrEqual(size);
+      if (frame.length === size) {
+        card.frames.push(frame);
+        frame = [];
+      }
     });
   });
   await page.route(`http://${HOST}/**`, async (route: any) => {
@@ -218,13 +244,13 @@ async function seedBlankCardLink(page: any) {
   }, CARD_ID);
 }
 
-async function dispatchBlankCard(page: any, { routeToDiscovery = true, reportedMaxMilliamps = 100 as number | null } = {}) {
+async function dispatchBlankCard(page: any, { routeToDiscovery = true, installed = null as ReturnType<typeof readyStatus> | null, reportedMaxMilliamps = 100 as number | null } = {}) {
   await page.evaluate(async ({ status, routeToDiscovery }) => {
     const { getSharedCardLink } = await import('/src/lib/cardLink.js');
     const link = getSharedCardLink();
     const event = {
       type: 'card-verified',
-      transport: 'direct',
+      via: 'direct',
       host: 'lightweaver.local',
       readiness: status,
       card: { id: status.cardId, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
@@ -237,7 +263,7 @@ async function dispatchBlankCard(page: any, { routeToDiscovery = true, reportedM
     if (routeToDiscovery && !window.location.hash.includes('screen=discovery')) {
       window.location.hash = 'screen=discovery';
     }
-  }, { status: blankStatus({ maxMilliamps: reportedMaxMilliamps }), routeToDiscovery });
+  }, { status: installed || blankStatus({ maxMilliamps: reportedMaxMilliamps }), routeToDiscovery });
 }
 
 // Walk the port picker to the point where the one card write has happened and
@@ -289,9 +315,7 @@ async function modelBenchPatterns(page: any, card: FakeCard) {
   await page.route(`http://${HOST}/api/status`, async (route: any) => {
     refresh();
     await route.fulfill({ json: card.booted ? {
-      ...readyStatus(card.applied, card.reboots), provisionalSetup: true,
-      projectId: card.applied?.piece?.id || card.applied?.projectId || '',
-      outputs: structuredClone(card.applied?.led?.outputs || []),
+      ...readyStatus(card.applied, card.reboots),
       nativeRenderArmSupported: true, nativeArmedZones: [...nativeArmedZones],
       nativeRenderArmed: nativeArmedZones.length > 0,
       nativeRendering: nativeArmedZones.length > 0 && !blackout,
@@ -656,6 +680,13 @@ test.describe('a blank card whose firmware applies its first config', () => {
   test('the sweep lights each pin the card can light in turn, identifies it, and That\u2019s mine picks it', async ({ page }) => {
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);
+    // Restoring a URL is not a request to push a marker to every output.
+    const watch = page.getByRole('button', { name: 'Watch instead' });
+    await expect(watch).toBeVisible();
+    await page.waitForTimeout(1_100);
+    expect(card.beaconPins).toEqual([]);
+    expect(card.configs).toEqual([]);
+    await watch.click();
     await expect(page.getByTestId('discovery-plan')).toHaveAttribute('data-find-mode', 'watch');
     await expect.poll(() => card.beaconPins.length, { timeout: 15000 }).toBeGreaterThanOrEqual(3);
     expect(card.beaconPins.slice(0, 3)).toEqual(BEACON_PORTS.slice(0, 3));
@@ -673,7 +704,8 @@ test.describe('a blank card whose firmware applies its first config', () => {
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);
     await expect(page.getByTestId('strip-discovery')).toBeVisible();
-    await expect(page.getByTestId('discovery-plan')).toContainText('Watch your strip.');
+    await expect(page.getByRole('button', { name: 'Watch instead' })).toBeVisible();
+    expect(card.beaconPins).toEqual([]);
 
     for (const pin of BEACON_PORTS) {
       await expect(page.getByTestId(`discovery-probe-${pin}`)).toBeVisible();
@@ -941,7 +973,7 @@ test.describe('a blank card whose firmware applies its first config', () => {
     await expect(page.locator('.la-strip-row')).toHaveCount(1);
     await expect(page.locator('.la-strip-row')).toHaveClass(/sel/);
 
-    const recorded = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_port_roles_v1') || 'null'));
+    const recorded = await page.evaluate((id: string) => JSON.parse(localStorage.getItem('lw_port_roles_v1:' + id) || 'null'), CARD_ID);
     expect(recorded).toContainEqual({ pin: 16, role: 'strip', pixelCount: 47, controlKind: '' });
   });
 
@@ -958,6 +990,9 @@ test.describe('a blank card whose firmware applies its first config', () => {
     await page.getByTestId('discovery-start').click();
     await expect(page.getByTestId('discovery-run')).toBeVisible();
     // The light reaches the end of what is set up (256) and offers more.
+    await expect.poll(() => card.frames.some(frame => frame.length === 512
+      && frame[0] === '000000' && frame[256] === '281400'), { timeout: 15_000 }).toBe(true);
+    expect(card.pieces.some(p => p.boot === 2 && p.start > 0 && p.start + p.count === 512)).toBe(true);
     await expect(page.getByTestId('discovery-run-at-end')).toBeVisible({ timeout: 60000 });
     await page.getByTestId('discovery-ruler-extend-17').click();
     await expect.poll(() => card.configs.length).toBe(3);
@@ -965,6 +1000,9 @@ test.describe('a blank card whose firmware applies its first config', () => {
     expect(outputs.find((output: any) => output.pin === 16).pixels).toBe(256);
     expect(outputs.find((output: any) => output.pin === 17).pixels).toBe(512);
     await countTo(page, 300);
+    await expect.poll(() => card.frames.some(frame => frame.length === 768
+      && frame[0] === '000000' && frame[256 + 299] === '3C003C'), { timeout: 15_000 }).toBe(true);
+    expect(card.pieces.some(p => p.boot === 3 && p.start > 0 && p.start + p.count === 768)).toBe(true);
     await page.getByTestId('discovery-end-yes').click();
     await expect(page.getByTestId('discovery-result-16')).toHaveText('Strip 1 · 47 lights');
     await expect(page.getByTestId('discovery-result-17')).toHaveText('Strip 2 · 300 lights');
@@ -985,7 +1023,7 @@ test.describe('a blank card whose firmware applies its first config', () => {
     await expect(page.getByTestId('discovery-end-count')).toHaveText('256');
     await page.getByTestId('discovery-end-yes').click();
     await expect(page.getByTestId('discovery-result-16')).toHaveText('Strip 1 · 256 lights');
-    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_port_roles_v1') || 'null')))
+    await expect.poll(() => page.evaluate((id: string) => JSON.parse(localStorage.getItem('lw_port_roles_v1:' + id) || 'null'), CARD_ID))
       .toContainEqual({ pin: 16, role: 'strip', pixelCount: 256, controlKind: '' });
   });
 
@@ -1011,10 +1049,39 @@ test.describe('a blank card whose firmware applies its first config', () => {
     expect(card.configs).toHaveLength(4);
   });
 
+  test('a new card never borrows strip counts from an old unbound session or a matching suffix', async ({ page }, info) => {
+    const other = 'lw-111122220001';
+    const oldCounts = [{ pin: 16, role: 'strip', pixelCount: 200 }, { pin: 15, role: 'strip', pixelCount: 286 }];
+    await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(({ oldCounts, other }) => {
+      localStorage.setItem('lw_port_roles_v1', JSON.stringify(oldCounts));
+      localStorage.setItem('lw_port_roles_v1:' + other, JSON.stringify(oldCounts));
+    }, { other, oldCounts });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await dispatchBlankCard(page);
+    const plan = page.getByTestId('discovery-plan');
+    await expect(plan).toBeVisible();
+    await expect(plan).not.toContainText(/200 lights|286 lights/);
+    await page.screenshot({ path: info.outputPath('new-card-no-inherited-counts.png') });
+    await startDiscoveryOnGpio16(page);
+    await expect.poll(() => card.configs.length).toBeGreaterThan(0);
+    expect(card.configs[0].led.outputs.map((o: { pin: number }) => o.pin)).toEqual([16]);
+    await showCountingRuler(page);
+    await countTo(page, 47);
+    await page.getByTestId('discovery-end-yes').click();
+    await expect(page.getByTestId('discovery-result-16')).toContainText('47 lights');
+    await expect(page.getByTestId('discovery-result-15')).toHaveCount(0);
+    const read = (id: string) => page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'),
+      'lw_port_roles_v1' + (id && ':' + id));
+    await expect.poll(() => read(CARD_ID)).toContainEqual({ pin: 16, role: 'strip', pixelCount: 47, controlKind: '' });
+    expect(await read(other)).toEqual(oldCounts);
+    expect(await read('')).toEqual(oldCounts);
+  });
+
   test('a retained count is distinct from a light count confirmed on this visit', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('lw_port_roles_v1', JSON.stringify([{ pin: 17, role: 'strip', pixelCount: 31 }]));
-    });
+    await page.addInitScript((id: string) => {
+      localStorage.setItem('lw_port_roles_v1:' + id, JSON.stringify([{ pin: 17, role: 'strip', pixelCount: 31 }]));
+    }, CARD_ID);
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);
     await startDiscoveryOnGpio16(page);
@@ -1095,7 +1162,9 @@ test.describe('discovery on a card that already holds a project (ui-repair B0)',
   // bench project from an earlier abandoned run, so its wiring protection
   // staged the new bench config. Studio blamed the firmware and prescribed a
   // reflash, which cannot help. The right diagnosis is "clear the card".
-  test('a card already holding a setup is cleared automatically and discovery carries on', async ({ page }) => {
+  async function trySavedSetup(page: import('@playwright/test').Page,
+    mode: 'provisional' | 'saved' | 'foreign' | 'refusal') {
+    const rollbacks: string[] = [];
     const clears: string[] = [];
     const card: { cleared: boolean; applied: any; booted: boolean; reboots: number; configs: any[] } = {
       cleared: false, applied: null, booted: false, reboots: 0, configs: [],
@@ -1105,8 +1174,8 @@ test.describe('discovery on a card that already holds a project (ui-repair B0)',
       cardId: CARD_ID, firmwareVersion: '1.4.0', buildId: BUILD_ID,
       bootId: `boot-heldproject-${card.reboots + 1}`,
       runtimePhase: 'ready', mode: 'website-flash', source: 'nvs',
-      projectId: 'lightweaver-bench-discovery-v1', projectRevision: 1,
-      projectFingerprint: 'a1b2c3d4e5f60718', provisionalSetup: true,
+      projectId: mode === 'saved' ? 'real-artwork' : 'lightweaver-bench-discovery-v1', projectRevision: 1,
+      projectFingerprint: 'a1b2c3d4e5f60718', provisionalSetup: mode !== 'saved',
       knownGoodProject: true, commandReady: true, playbackReady: true, outputReady: true,
     });
     // The frame stream opens ws://<host>:81/ws; answer it here, or it leaves this
@@ -1115,8 +1184,25 @@ test.describe('discovery on a card that already holds a project (ui-repair B0)',
     await page.route(`http://${HOST}/**`, async (route: any) => {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
+      if (pathname === '/api/wiring/status') {
+        const pending = card.configs.length === 1 && !card.cleared;
+        await route.fulfill({ json: { ok: true, app: 'Lightweaver', cardId: CARD_ID, ...(!pending
+          ? { state: 'known-good' }
+          : mode === 'foreign' ? { state: 'testing', activationId: 'unrelated-trial' }
+            : { state: 'staged', activationId: 'wiring-1' }) } });
+        return;
+      }
+      if (pathname === '/api/wiring/rollback' && request.method() === 'POST') {
+        rollbacks.push(JSON.parse(request.postData() || '{}').activationId);
+        await route.fulfill({ json: { ok: true, state: 'rolled-back' } });
+        return;
+      }
       if (pathname === '/api/config' && request.method() === 'POST') {
         card.configs.push(JSON.parse(request.postData() || '{}'));
+        if (mode === 'foreign') {
+          await route.fulfill({ status: 409, json: { ok: false, error: 'Wiring transaction is active' } });
+          return;
+        }
         if (!card.cleared) {
           // The card protects its existing layout: staged, nothing applied.
           await route.fulfill({ json: stagedConfigResponse(`wiring-${card.configs.length}`) });
@@ -1128,6 +1214,10 @@ test.describe('discovery on a card that already holds a project (ui-repair B0)',
       }
       if (pathname === '/api/clear-project' && request.method() === 'POST') {
         clears.push(request.postData() || '');
+        if (mode === 'refusal') {
+          await route.fulfill({ status: 422, json: { ok: false, error: 'Refused to clear the test setup.' } });
+          return;
+        }
         card.cleared = true;
         card.reboots += 1;
         await route.fulfill({ status: 202, json: { ok: true, accepted: true, wifiPreserved: true, requiresReboot: true } });
@@ -1158,7 +1248,7 @@ test.describe('discovery on a card that already holds a project (ui-repair B0)',
       const { getSharedCardLink } = await import('/src/lib/cardLink.js');
       const link = getSharedCardLink();
       const event = {
-        type: 'card-verified', transport: 'direct', host: 'lightweaver.local',
+        type: 'card-verified', via: 'direct', host: 'lightweaver.local',
         readiness: status,
         card: { id: status.cardId, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
       };
@@ -1167,12 +1257,25 @@ test.describe('discovery on a card that already holds a project (ui-repair B0)',
     }, benchStatus());
     await startDiscoveryOnGpio16(page);
 
-    // NO tap. A card already holding a saved setup is the ordinary state of
-    // every card that has been used once, clearing it is the only thing the
-    // owner could have done anyway, and the run replaces that project
-    // regardless. Stopping to explain it made the FIRST step of setup a dead
-    // end on any card that was not factory-fresh. Studio clears it (Wi-Fi
-    // kept), says so, and carries straight on to the probe.
+    if (mode !== 'provisional') {
+      // Conclude only on a user-visible decision, a reported error or a
+      // forbidden write. A slow request must not give a false pass.
+      await expect.poll(async () => Boolean(card.booted || card.configs.length > 1 ||
+        await page.getByTestId('discovery-install-error').isVisible() ||
+        await page.getByTestId('discovery-install-clear-and-retry').isVisible() ||
+        await page.getByTestId('discovery-clear-and-retry').isVisible()), { timeout: 18_000 }).toBe(true);
+      expect(rollbacks).not.toContain('unrelated-trial');
+      expect(clears).toHaveLength(mode === 'refusal' ? 1 : 0);
+      expect(card.configs).toHaveLength(mode === 'saved' ? 0 : 1);
+      if (mode === 'foreign' || mode === 'saved') expect(rollbacks).toEqual([]);
+      expect(card.cleared).toBe(false);
+      expect(card.reboots).toBe(0);
+      await expect(page.getByText(/studio cleared|cleared it/i)).toHaveCount(0);
+      if (mode === 'refusal') await expect(page.getByText(/Refused to clear the test setup/).first()).toBeVisible();
+      return;
+    }
+    // A previous setup made by this same provisional flow can be replaced
+    // after the explicit start. A real design is handled separately above.
     await expect(page.getByTestId('discovery-probe')).toBeVisible({ timeout: 30000 });
     await expect(page.getByTestId('discovery-install-error')).toHaveCount(0);
     await showCountingRuler(page);
@@ -1182,7 +1285,93 @@ test.describe('discovery on a card that already holds a project (ui-repair B0)',
     expect(JSON.parse(clears[0])).toEqual({ confirm: 'CLEAR' });
     expect(card.configs.length).toBe(2);
     expect(card.booted).toBe(true);
+  }
+
+  test('a provisional counting setup can be replaced and discovery carries on', async ({ page }) => {
+    await trySavedSetup(page, 'provisional');
   });
+  test('counting cannot silently clear a saved artwork', async ({ page }) => {
+    await trySavedSetup(page, 'saved');
+  });
+  test('counting cannot roll back another window’s wiring trial', async ({ page }) => {
+    await trySavedSetup(page, 'foreign');
+  });
+  test('a refusal to clear the previous counting setup never starts a second write', async ({ page }) => {
+    await trySavedSetup(page, 'refusal');
+  });
+});
+
+test('A newly paired card starts the count under a fresh controller on the confirmed setup boot', async ({ page }, info) => {
+  const slowCount = defaultTimingName() === 'real';
+  test.setTimeout(slowCount ? 173000 : 100000);
+  const { card } = createPracticeCard({
+    ...cardState('factory-blank'), ownerNoTouch: true, exactWrites: true, studioStreamPriority: true,
+    firmwareVersion: '1.9.1', buildNumber: 3500, buildId: BUILD_ID,
+  }, {
+    timing: 'real', seed: 42, overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
+    cardId: CARD_ID, restartAfterSaveMs: 2200,
+  });
+  const before = card.state.bootId;
+  const guard = new ControllerGuard();
+  card.state.controllerGuard = guard;
+  card.state.explicitOutputs = [];
+  await card.install(page);
+  await page.addInitScript(identity => {
+    if (window.top !== window || localStorage.getItem('lw_card_identity_v1')) return;
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
+    localStorage.setItem('lw_card_host', identity.address);
+    localStorage.setItem('lw_chip_card_host', identity.address);
+  }, { id: CARD_ID, version: 1, firmwareVersion: card.state.firmwareVersion, buildId: BUILD_ID,
+    address: HOST, exactWritesRequired: true });
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', CARD_ID, { timeout: 18000 });
+  await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('discovery-probe-16')).toBeVisible();
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability');
+  expect(writes()).toEqual([]);
+  await page.screenshot({ path: info.outputPath('current-before-count.png') });
+  await startDiscoveryOnGpio16(page);
+  const setup = () => writes().filter(r => r.path === '/api/config');
+  await expect.poll(() => setup().length, { timeout: 20000 }).toBe(1);
+  await expect.poll(() => card.state.bootId, { timeout: 20000 }).not.toBe(before);
+  expect(card.state.projectId).toBe(BENCH_PROJECT_ID);
+  expect(card.state.provisionalSetup).toBe(true);
+  const bound = { cardId: CARD_ID, bootId: card.state.bootId };
+  const packets = () => writes().filter(r => r.path === '/api/stream/frame');
+  await expect.poll(() => packets().length, { timeout: 24000 }).toBeGreaterThan(2);
+  await expect(page.getByTestId('discovery-probe')).toBeVisible();
+  await expect(page.getByTestId('discovery-colour-row-rgb')).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('current-first-markers.png') });
+  expect(card.frames.some(frame => frame.slice(0, 3).join(',').toUpperCase() === '3C0000,003C00,00003C')).toBe(true);
+  expect(guard.status(card.state)).toMatchObject({ active: true, busy: true });
+  expect(packets().every(r => r.exact?.cardId === bound.cardId && r.exact.bootId === bound.bootId)).toBe(true);
+  expect(card.requests.some(r => r.path === '/api/owner/capability' && r.exact?.bootId === bound.bootId)).toBe(true);
+  expect(card.requests.some(r => r.path === '/api/stream/lease' && r.exact?.bootId === bound.bootId)).toBe(true);
+  await showCountingRuler(page);
+  const n = packets().length;
+  await expect.poll(() => packets().length).toBeGreaterThan(n + 2);
+  if (slowCount) {
+    const generation = guard.status(card.state).generation;
+    const permissions = () => card.requests.filter(r => r.path === '/api/owner/capability' && r.exact?.bootId === bound.bootId);
+    const granted = permissions().length;
+    // Keep the ruler open longer than one full owner permission. Do not
+    // count controller renewals or a lit button as continued delivery.
+    for (let i = 0; i < 13; i += 1) {
+      const received = card.frames.length;
+      await page.waitForTimeout(5000);
+      expect(card.frames.length).toBeGreaterThan(received);
+      expect(guard.status(card.state)).toMatchObject({ active: true, busy: true, generation });
+    }
+    expect(permissions().length).toBeGreaterThan(granted);
+    expect(packets().every(r => r.exact?.cardId === bound.cardId && r.exact.bootId === bound.bootId)).toBe(true);
+  }
+  await countTo(page, 47);
+  await expect(page.getByTestId('discovery-end-yes')).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('current-end-count.png') });
+  expect(setup()).toHaveLength(1);
+  expect(writes().filter(r => ['/api/clear-project', '/api/wiring/rollback'].includes(r.path))).toHaveLength(0);
+  expect(card.state.bootId).toBe(bound.bootId);
+  expect(guard.visits.filter(v => v.status >= 400 || v.action === 'take')).toEqual([]);
 });
 
 test.describe('a reload mid-discovery (ui-repair B2)', () => {
@@ -1193,14 +1382,7 @@ test.describe('a reload mid-discovery (ui-repair B2)', () => {
     await seedBlankCardLink(page);
   });
 
-  // KNOWN BROKEN — ui-repair B2 is written but does not work: after a reload the
-  // `discovery-resume` banner never appears, so the interrupted run cannot be
-  // picked up. The wiring reads correctly (writeDiscoveryRun on every question
-  // phase, useState(readDiscoveryRun) at mount, banner inside the idle guard),
-  // so the fault is somewhere between the write and the read and needs a live
-  // debugging pass, not another reading of the code. These two tests describe
-  // the intended behaviour exactly and should be un-fixme'd by whoever fixes it.
-  test('the run is offered back after a reload and resumes at the same question', async ({ page }) => {
+  test('the run is offered back after a reload and resumes at the same question', async ({ page }, info) => {
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);
     await startDiscoveryOnGpio16(page);
@@ -1208,34 +1390,50 @@ test.describe('a reload mid-discovery (ui-repair B2)', () => {
     await showCountingRuler(page);
     await countTo(page, 47);
 
+    expect(card.booted).toBe(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await dispatchBlankCard(page);
+    // The page restarted. The card still has the exact counting boot and project.
+    await dispatchBlankCard(page, { installed: readyStatus(card.applied, card.reboots) });
     await expect(page.getByTestId('discovery-resume')).toBeVisible();
-    await page.getByTestId('discovery-resume-continue').click();
+    const previous = { writes: card.configs.length, boots: card.reboots, frames: card.frames.length };
+    const resume = page.getByTestId('discovery-resume-continue');
+    await expect(resume).toBeDisabled({ timeout: 3200 });
+    await expect(page.getByTestId('discovery-resume')).toContainText(/wait|busy|finish|ending|second/i);
+    await page.screenshot({ path: info.outputPath('waiting-to-resume.png') });
+    await expect(resume).toBeEnabled({ timeout: 22000 });
+    expect(card.frames).toHaveLength(previous.frames);
+    await resume.click();
     // Back on the same question with the same count.
     await expect(page.getByTestId('discovery-end-marker')).toBeVisible();
     await expect(page.getByTestId('discovery-end-count')).toHaveText('47');
 
+    await expect(page.getByTestId('discovery-end-yes')).toBeEnabled({ timeout: 6500 });
+    await expect(page.getByTestId('discovery-card-restarted')).toHaveCount(0);
+    expect(card.frames.length).toBeGreaterThan(previous.frames);
+    expect(card.configs).toHaveLength(previous.writes);
+    expect(card.reboots).toBe(previous.boots);
+    await page.screenshot({ path: info.outputPath('resumed-count.png') });
     // Finishing the resumed run records normally and clears the stored run.
     await page.getByTestId('discovery-end-yes').click();
     await expect(page.getByTestId('discovery-done')).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem('lw_discovery_run_v1'))).toBeNull();
+    expect(await page.evaluate((id: string) => localStorage.getItem('lw_discovery_run_v1:' + id), CARD_ID)).toBeNull();
   });
 
-  // KNOWN BROKEN — same cause as the test above (ui-repair B2).
   test('Start over discards the stored run and returns a clean port picker', async ({ page }) => {
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);
     await startDiscoveryOnGpio16(page);
     await expect(page.getByTestId('discovery-probe')).toBeVisible({ timeout: 15000 });
 
+    expect(card.booted).toBe(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await dispatchBlankCard(page);
+    // The page restarted. The card still has the exact counting boot and project.
+    await dispatchBlankCard(page, { installed: readyStatus(card.applied, card.reboots) });
     await expect(page.getByTestId('discovery-resume')).toBeVisible();
     await page.getByTestId('discovery-resume-discard').click();
     await expect(page.getByTestId('discovery-resume')).toHaveCount(0);
     await expect(page.getByTestId('discovery-plan')).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem('lw_discovery_run_v1'))).toBeNull();
+    expect(await page.evaluate((id: string) => localStorage.getItem('lw_discovery_run_v1:' + id), CARD_ID)).toBeNull();
   });
 });
 
@@ -1261,7 +1459,7 @@ test.describe('a card restart while a question is on screen (ui-repair B5)', () 
       const { getSharedCardLink } = await import('/src/lib/cardLink.js');
       const link = getSharedCardLink();
       const event = {
-        type: 'card-verified', transport: 'direct', host: 'lightweaver.local',
+        type: 'card-verified', via: 'direct', host: 'lightweaver.local',
         readiness: status,
         card: { id: status.cardId, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
       };
@@ -1277,36 +1475,59 @@ test.describe('a card restart while a question is on screen (ui-repair B5)', () 
     expect(card.reboots).toBe(1);
   });
 
-  test('a restart pauses the answers until the lights are shown again', async ({ page }) => {
-    await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
-    await dispatchBlankCard(page);
-    await startDiscoveryOnGpio16(page);
-    await expect(page.getByTestId('discovery-probe')).toBeVisible({ timeout: 15000 });
+  for (const changed of [false, true]) {
+    test(changed ? 'a restart onto a different project cannot resume the old light test'
+      : 'a restart pauses the answers until the lights are shown again', async ({ page }) => {
+      await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
+      await dispatchBlankCard(page);
+      await startDiscoveryOnGpio16(page);
+      await expect(page.getByTestId('discovery-probe')).toBeVisible({ timeout: 15000 });
 
-    // The card's own bootId change is the restart evidence; two envelopes are
-    // the stable pair the link requires after a boot change.
-    await page.evaluate(async status => {
-      const { getSharedCardLink } = await import('/src/lib/cardLink.js');
-      const link = getSharedCardLink();
-      const event = {
-        type: 'card-verified', transport: 'direct', host: 'lightweaver.local',
-        readiness: status,
-        card: { id: status.cardId, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
-      };
-      link.dispatch(event);
-      link.dispatch(event);
-    }, blankStatus({ bootId: 'boot-discovery-99' }));
+      const colorFrames = () => card.frames.filter(frame => frame.length === 256 &&
+        frame[0] === '3C0000' && frame[1] === '003C00' && frame[2] === '00003C').length;
+      await expect.poll(colorFrames, { timeout: 15_000 }).toBeGreaterThan(0);
+      if (changed) {
+        card.applied = { ...card.applied, piece: { id: 'other-piece' }, provisional: false,
+          projectFingerprint: 'deadbeef01234567' };
+      }
+      card.reboots += 1;
+      // The card's own bootId change is the restart evidence; two envelopes are
+      // the stable pair the link requires after a boot change.
+      await page.evaluate(async status => {
+        const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+        const link = getSharedCardLink();
+        const event = {
+          type: 'card-verified', via: 'direct', host: 'lightweaver.local',
+          readiness: status,
+          card: { id: status.cardId, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
+        };
+        link.dispatch(event);
+        link.dispatch(event);
+      }, readyStatus(card.applied, card.reboots));
 
-    await expect(page.getByTestId('discovery-card-restarted')).toBeVisible();
-    await expect(page.getByTestId('discovery-colour-row-rgb')).toBeDisabled();
-    await expect(page.getByTestId('discovery-colour-row-grb')).toBeDisabled();
-    await expect(page.getByTestId('discovery-color-skip')).toBeDisabled();
+      await expect(page.getByTestId('discovery-card-restarted')).toBeVisible();
+      await expect(page.getByTestId('discovery-colour-row-rgb')).toBeDisabled();
+      await expect(page.getByTestId('discovery-colour-row-grb')).toBeDisabled();
+      await expect(page.getByTestId('discovery-color-skip')).toBeDisabled();
 
-    // "Light these again" is the one gate back to answering.
-    await page.getByTestId('discovery-relight').click();
-    await expect(page.getByTestId('discovery-card-restarted')).toHaveCount(0);
-    await expect(page.getByTestId('discovery-colour-row-rgb')).toBeEnabled();
-  });
+      const initialCount = colorFrames();
+      await page.waitForTimeout(1_650);
+      expect(colorFrames()).toBe(initialCount);
+      const relight = page.getByTestId('discovery-relight');
+      if (changed) {
+        if (await relight.isVisible() && await relight.isEnabled()) await relight.click();
+        await page.waitForTimeout(1_650);
+        await expect(page.getByTestId('discovery-colour-row-rgb')).toBeDisabled();
+        expect(card.configs).toHaveLength(1);
+        expect(colorFrames()).toBe(initialCount);
+        return;
+      }
+      await relight.click();
+      await expect.poll(colorFrames, { timeout: 15_000 }).toBeGreaterThan(initialCount);
+      await expect(page.getByTestId('discovery-card-restarted')).toHaveCount(0);
+      await expect(page.getByTestId('discovery-colour-row-rgb')).toBeEnabled();
+    });
+  }
 });
 
 test.describe('the colour-proof quiz (ui-repair B-COLOUR)', () => {

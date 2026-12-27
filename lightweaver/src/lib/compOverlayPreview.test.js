@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compOverlayStops } from './compOverlayPreview.js';
+import { compOverlayStops, mixCompPreviewPixels } from './compOverlayPreview.js';
 import { normalizeOverlay } from './overlays.js';
 
 const segment = (id, x0) => ({ id, palette: ['#0000ff', '#0000ff'], pixels: Array.from({ length: 5 }, (_, i) => ({ x: x0 + i * 10, y: 0 })) });
@@ -12,6 +12,20 @@ const red = normalizeOverlay({
 test('no overlay showing: null, so the plain palettes are drawn', () => {
   assert.equal(compOverlayStops([segment('a', 0)], { id: 'g1', layers: [] }), null);
   assert.equal(compOverlayStops([segment('a', 0)], { id: 'g1', overlays: [{ ...red, hidden: true }] }), null);
+});
+
+test('the moving Patterns canvas and its live pixels use the same targeted overlay as the still drawing', () => {
+  const segments = [segment('line', 0)];
+  const blue = segments[0].pixels.map((point, index) => {
+    point.stripId = index < 2 ? 'left' : 'right';
+    return { r: 0, g: 0, b: 255 };
+  });
+  const onlyRight = { ...red, targets: ['strip:right'] };
+  const mixed = mixCompPreviewPixels(blue, segments, { overlays: [onlyRight] }, 1);
+  assert.deepEqual(mixed.slice(0, 2), blue.slice(0, 2));
+  assert.ok(mixed.slice(2).some(pixel => pixel.r > 0));
+  assert.ok(blue.every(pixel => pixel.b === 255));
+  assert.equal(mixCompPreviewPixels(blue, segments, { overlays: [{ ...onlyRight, hidden: true }] }, 1), blue);
 });
 
 test('the drawing mixes the picture in where its frame covers and keeps the palette elsewhere', () => {

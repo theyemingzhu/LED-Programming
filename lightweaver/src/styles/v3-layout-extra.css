@@ -923,7 +923,8 @@ body.is-side-resizing, body.is-side-resizing * { cursor: col-resize !important; 
 @media (prefers-reduced-motion: reduce) { .la-side-resize::after { transition: none; } }
 
 .la-pin-test { display: grid; gap: 4px; margin-top: 6px; }
-.la-pin-test-actions { display: inline-flex; gap: 6px; margin-left: 8px; }
+.la-pin-test-question { display: grid; gap: 6px; }
+.la-pin-test-actions { display: flex; gap: 6px; }
 .la-pin-test-note, .la-pin-test-status, .la-pin-test-result { margin: 0; font-size: 12px; opacity: 0.8; }
 .la-pin-test-result[data-ok='true'] { opacity: 1; }
 .lyr-wire-group > .la-pin-test { padding: 4px 10px 6px; }

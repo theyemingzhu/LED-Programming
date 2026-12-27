@@ -3,6 +3,9 @@ import { sendCardBridgeRequest } from './cardBridge.js';
 import { readCardStatusEnvelope, readCardProjectEvidence } from './cardPushClient.js';
 import { cardNeedsTouch } from './cardNeedsTouch.js';
 import { connectCardTransport, getActiveCardTransportAuthority } from './cardTransport.js';
+import { getCardLinkState, projectAfterLayoutBackup } from './cardLink.js';
+import { pendingLayoutBackup } from './installedLayoutBackup.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
 import { readRecordedMedia } from './recordedSequenceMedia.js';
 import { verifyStoredSequenceAsset, MAX_STORED_SEQUENCE_BYTES } from './recordedSequenceAsset.js';
 import { canonicalSceneExpressionBakeJson, verifySceneExpressionFlowBake } from './sceneExpressionRecording.js';
@@ -153,6 +156,17 @@ function authHeaders(identity, capability) {
   };
 }
 
+const installationKeys = ['buildId', 'projectId', 'projectRevision', 'projectFingerprint'];
+
+// Recheck the same installation after a potentially long upload. Never
+// reinterpret a different head after the card granted the upload batch.
+export function mediaReceiptMatches(receipt, status) {
+  return Boolean(status && status.cardId === receipt.cardId && status.bootId === receipt.bootId
+    && String(status.projectHead || '') === receipt.projectHead && !wifiJoinPending(status.wifi)
+    && (!receipt.installation || installationKeys.every(key => status[key] === receipt.installation[key]))
+    && (!receipt.current || receipt.current()));
+}
+
 export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   host, transport, signal, project, confirmPairing = () => true,
   onProgress = () => {},
@@ -161,6 +175,7 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   sendBridge = sendCardBridgeRequest,
   authorityFactory = connectCardTransport,
   activeAuthority = getActiveCardTransportAuthority,
+  linkState = getCardLinkState,
 } = {}) {
   const assets = [...new Map((runtimePackage?.mediaAssets || []).map(asset => [asset.file, asset])).values()];
   if (!assets.length) return { installed: 0, verified: [] };
@@ -195,6 +210,7 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   let identity;
   let capability;
   let request;
+  let checked;
   if (bridge) {
     const status = await readStatus({ host, transport });
     if (status.cardId !== evidence.cardId || !status.bootId) throw new Error('The card changed before recording upload.');
@@ -217,15 +233,39 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   } else {
     let authority = activeAuthority(host) || await authorityFactory({ host, expectedCardId: evidence.cardId });
     const issue = async () => {
-      if (!authority?.connected || authority.cardId !== evidence.cardId) throw new Error('The exact paired card is unavailable for recording upload.');
+      if (!authority?.connected || authority.revoked || authority.cardId !== evidence.cardId) throw new Error('The exact paired card is unavailable for recording upload.');
+      let expected = authority.readiness;
+      if (authority.revalidate) {
+        const initial = linkState();
+        const copying = initial.card?.id === authority.cardId && pendingLayoutBackup(initial);
+        if (copying) await copying.catch(() => null);
+        cancelled(signal);
+        const fresh = await authority.revalidate({ signal: signal || AbortSignal.timeout(4000) });
+        const live = linkState();
+        // The transport was created before this browser's layout backup.
+        // Only a verified commit for this installation can advance it.
+        expected = projectAfterLayoutBackup(live, authority.readiness);
+        const current = () => {
+          const link = linkState();
+          return !authority.revoked && link.card?.id === authority.cardId && link.host === authority.host
+            && link.operationGeneration === authority.operationGeneration && link.validatedBootId === authority.bootId
+            && link.disconnectGeneration === initial.disconnectGeneration;
+        };
+        checked = { installation: expected, current };
+        if (!mediaReceiptMatches({ ...checked, cardId: authority.cardId, bootId: authority.bootId,
+          projectHead: String(expected?.projectHead || '') }, fresh)
+          || ['bootId', ...installationKeys].some(key => evidence[key] != null && evidence[key] !== fresh[key])) {
+          throw new Error('The card or installed project changed before recording upload. Nothing was sent.');
+        }
+      }
       identity = {
         cardId: authority.cardId, bootId: authority.bootId,
         ownerSessionId: authority.ownerSessionId,
         operationGeneration: authority.operationGeneration,
-        expectedHead: String(authority.readiness?.projectHead || ''),
+        expectedHead: String(expected?.projectHead || ''),
       };
       return authority.issueOwnerCapability({
-        commissioningProof: 'owner-confirmed-physical-control', expectedProjectHead: identity.expectedHead,
+        commissioningProof: 'owner-confirmed-physical-control', expectedProjectHead: identity.expectedHead, controllerIntent: 'Save to card',
       });
     };
     try {
@@ -288,7 +328,7 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   }
   const closed = await request('abort', { batchId });
   if (closed?.ok !== true) throw new Error('The card did not release the recorded media upload lease. Timeline configuration was not changed.');
-  return { installed: verified.length, verified, cardId: identity.cardId,
+  return { installed: verified.length, verified, ...checked, cardId: identity.cardId,
     bootId: identity.bootId, projectHead: identity.expectedHead };
   } catch (error) {
     await request('abort', { batchId }).catch(() => {});

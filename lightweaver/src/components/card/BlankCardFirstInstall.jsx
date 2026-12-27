@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { getFirstInstallState, setFirstInstallState, subscribeFirstInstallState } from '../../lib/firstInstallState.js';
 import { useProject } from '../../state/ProjectContext.jsx';
+import { useOptionalCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useArtworkSend } from '../../state/useArtworkSend.js';
 import { StackSectionLinks } from '../patterns/StackSectionLink.jsx';
 import { acquireCardWriteLease } from '../../lib/cardWriteLease.js';
 import { readPersistedCardIdentity } from '../../lib/cardIdentity.js';
 import { getCardLinkState } from '../../lib/cardLink.js';
 import { saveProjectToBlankCard } from '../../lib/blankCardSave.js';
+import { CARD_RESTART_WAIT_MS } from '../../lib/cardDeployment.js';
 
 // First install on a blank card: one whole-project save.
 //
@@ -28,9 +30,10 @@ import { saveProjectToBlankCard } from '../../lib/blankCardSave.js';
 export function BlankCardFirstInstall({ host, transport, board, controller, className, onStart, onSettled }) {
   const {
     projectId, projectName, strips, wiring, compiledWiring,
-    projectLifecycle, markProjectInstalled,
+    projectLifecycle, markProjectInstalled, serializeProject,
   } = useProject();
   const recordArtworkVersion = useArtworkSend();
+  const session = useOptionalCloudLibrary()?.session;
   // Shared, so a panel rebuilt while the card restarts keeps it (firstInstallState.js).
   const state = useSyncExternalStore(subscribeFirstInstallState, getFirstInstallState, getFirstInstallState);
   const setState = ({ status, message }) => setFirstInstallState({ status, message });
@@ -43,14 +46,22 @@ export function BlankCardFirstInstall({ host, transport, board, controller, clas
     const claim = acquireCardWriteLease({ cardId, operation: 'install-project' });
     if (!claim.ok) { setState({ status: 'failed', message: claim.message }); return; }
     setState({ status: 'pending', message: 'Saving your project to the blank card…' });
-    setFirstInstallState({ cardId, staleLookIds: [] });
+    setFirstInstallState({ cardId, staleLookIds: [], verifyUntil: 0, restart: null });
     onStart?.();
     let ok = false;
     try {
       await saveProjectToBlankCard({
         projectId, projectName, strips, wiring, compiledWiring, projectLifecycle, markProjectInstalled,
-        board, controller, host: cleanHost, transport,
-        onMessage: message => setState({ status: 'pending', message }),
+        board, controller, studioProject: serializeProject(), host: cleanHost, transport, session,
+        // The write was accepted. Match the read-back deadline even if
+        // the setup panel is rebuilt while the card starts again.
+        onMessage: message => {
+          const link = getCardLinkState();
+          const restart = link.card?.id === cardId && link.plannedRestartUntil
+            ? { cardId, generation: link.operationGeneration, until: link.plannedRestartUntil } : null;
+          setFirstInstallState({ status: 'pending', message, restart,
+            verifyUntil: restart?.until || Date.now() + CARD_RESTART_WAIT_MS });
+        },
         // The piece this card belongs to now holds this version. Without this
         // a new card that replaced a lost one read as holding nothing.
         onInstalled: installedId => recordArtworkVersion({ cardId: installedId }),
@@ -73,7 +84,9 @@ export function BlankCardFirstInstall({ host, transport, board, controller, clas
 
   return (
     <>
-      <button type="button" className={className} data-testid="blank-card-save" disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={save}>
+      <button type="button" className={className} data-testid="blank-card-save"
+              data-save-state={busy || state.phase === 'running' ? 'saving' : 'differs'}
+              disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={save}>
         {busy ? (state.message.startsWith('Restarting') ? 'Restarting the card…' : 'Saving…') : state.status === 'failed' ? 'Try saving again' : 'Save to card'}
       </button>
       {state.message && (

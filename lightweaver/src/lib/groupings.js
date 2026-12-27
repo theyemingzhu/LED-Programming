@@ -57,7 +57,7 @@
 // Every function is pure and returns new objects.
 
 import { copyOverlays, normalizeOverlay, normalizeOverlays, overlaysField } from './overlays.js';
-import { activeColumnOf, cellOf, harvestColumn, hasColumns, materialiseColumn } from './compColumnCore.js';
+import { activeColumnOf, cellOf, clearedField, harvestColumn, hasColumns, materialiseColumn } from './compColumnCore.js';
 import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.js';
 import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
@@ -665,7 +665,7 @@ function normalizeColumns(raw, { ownLayers, live, overlayIds, targetExists }) {
     columns.push({
       id, name: text(item.name).slice(0, 60) || `Comp ${columns.length + 1}`, ...(item.locked === true ? { locked: true } : {}), ...(text(item.lookId) ? { lookId: text(item.lookId) } : {}),
       looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}),
-      stripLooks: normalizeStripLooks(item.stripLooks, live), ...wholeField(item.whole, id => ownLayers.has(id) && id), cells,
+      stripLooks: normalizeStripLooks(item.stripLooks, live), ...wholeField(item.whole, id => ownLayers.has(id) && id), ...clearedField(item), cells,
     });
   }
   if (!columns.length) return null;
@@ -702,6 +702,7 @@ export function normalizeGroupings(value, strips = null) {
       seeded: grouping.seeded === true,
       layers,
       stripLooks: normalizeStripLooks(grouping.stripLooks, live),
+      ...clearedField(grouping),
       ...wholeField(grouping.whole, layerId => ownLayers.has(layerId) && layerId),
       // Pictures over the strip patterns (lib/overlays.js). The key is only
       // there when the arrangement has one, so older projects save unchanged.
@@ -748,6 +749,12 @@ export function withGrouping(state, groupingId, change) {
   const groupings = state.groupings.map(grouping => {
     if (grouping.id !== groupingId) return grouping;
     const next = change(grouping);
+    // The first new pattern ends an explicit Clear all. An untouched grouping
+    // has no marker, so it still inherits the project's section patterns.
+    if (next.patternsCleared && (next.whole || Object.keys(next.stripLooks || {}).length || allLayers(next.layers).some(layer => layer.look))) {
+      const { patternsCleared, ...playing } = next;
+      return harvestColumn(playing);
+    }
     return next === grouping ? grouping : harvestColumn(next);
   });
   return groupings.some((grouping, index) => grouping !== state.groupings[index]) ? { ...state, groupings } : state;
@@ -790,6 +797,7 @@ export function addGrouping(state, name = '') {
       layers: copied,
       stripLooks: Object.fromEntries(Object.entries(source.stripLooks || {}).map(([stripId, own]) => [stripId, { ...own }])),
       ...wholeField(source.whole, layerId => idMap.get(layerId)),
+      ...clearedField(source),
       ...overlaysField(copyOverlays(state, source.overlays, idMap)),
     }],
   };
@@ -1598,7 +1606,7 @@ export function clearPatterns(state, groupingId, refs = null) {
     const stripLooks = Object.fromEntries(Object.entries(grouping.stripLooks || {}).filter(([id]) => !all && !cleared.has(stripRef(id))));
     const { whole, ...rest } = grouping;
     const kept = all || !whole ? {} : wholeField({ ...whole, above: (whole.above || []).filter(ref => !cleared.has(ref)) });
-    return { ...rest, layers, stripLooks, ...kept };
+    return { ...rest, layers, stripLooks, ...kept, ...(all ? { patternsCleared: true } : {}) };
   });
 }
 

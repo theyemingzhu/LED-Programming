@@ -37,6 +37,52 @@ import {
 import { discoverCardWiring, getCardWiringStatus, rollbackCardWiringCandidate } from './cardWiringSafety.js';
 import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 import { isTransientCardFailure } from './cardTransientFailure.js';
+import { getCardLinkState } from './cardLink.js';
+import { cardControlBinding, cardControlGeneration, controllerForCommand, knownController, noteControllerScreen } from './cardController.js';
+import { cardSwitchPending } from './cardSwitch.js';
+import { sanitizeProjectId } from './projectIdentity.js';
+
+// Only direct button actions may claim here. Auto-follow, restores,
+// delayed debounces and stream shutdown already require a current grant.
+function manualCheckpoint() {
+  const link = getCardLinkState();
+  return { link, generation: cardControlGeneration(link?.card?.id) };
+}
+
+async function manualControl(host, options, screen, { link, generation } = manualCheckpoint()) {
+  const id = options.expectedCardId || link?.card?.id;
+  if (!knownController(id) && !link?.readiness?.capabilities?.controllerLease) return;
+  if (link?.card?.id !== id || normalizeCardHost(link.host) !== normalizeCardHost(host)) {
+    throw new CardPushError('wrong-card', 'The selected card changed. Check the card again.');
+  }
+  const verify = expected => {
+    const current = getCardLinkState();
+    if (current?.operationGeneration !== link.operationGeneration || current?.host !== link.host
+      || cardControlBinding(current) !== cardControlBinding(link) || expected !== cardControlGeneration(id)) {
+      throw new CardPushError('controller-changed', 'Control changed. Check this card before continuing.');
+    }
+    return current;
+  };
+  verify(generation);
+  const proof = await controllerForCommand(link, '/api/control', { screen, fetchImpl: options.fetchImpl, signal: options.signal });
+  const check = () => proof.verify(verify(proof.generation));
+  check();
+  return check;
+}
+
+// The drawer holds this proof across the editor handoff and any readback.
+// Only a positively confirmed installed look can update the public caption.
+export async function startInstalledControl(link) {
+  const check = await manualControl(link.host, { expectedCardId: link.card?.id }, 'Card',
+    { link, generation: cardControlGeneration(link.card?.id) });
+  return {
+    check,
+    confirm(pattern) {
+      check?.();
+      if (check) noteControllerScreen(link, 'Card', { source: pattern?.label !== pattern?.id ? pattern?.label : '' });
+    },
+  };
+}
 
 function isMixedContentBlocked() {
   return typeof window !== 'undefined' && !canPushDirectlyToCard(window.location.protocol);
@@ -291,6 +337,43 @@ function acknowledgementRevision(value) {
   return value === undefined || value === null || value === '' ? null : String(value);
 }
 
+function isInstalledPattern(options) {
+  return options.installedControlPatch === true && Boolean(options.expectedControlPatch?.patternId);
+}
+
+function matchesInstalledCard(authority, options) {
+  return authority && !authority.revoked && options.expectedCardId && authority.cardId === options.expectedCardId
+    && (!options.expectedBootId || authority.bootId === options.expectedBootId);
+}
+
+// A card can accept a selection underneath a stream or a blackout. Check
+// every echo it supplies, without requiring newer fields from older cards.
+function installedPatternConflict(reply, patternId, cardId, bootId) {
+  const conflicts = (expected, ...values) => expected && values.some(value => value !== undefined && value !== expected);
+  if (conflicts(cardId, reply.cardId, reply.card?.id, reply.card?.cardId, reply.confirmedLook?.cardId)) {
+    return previewAckError('wrong-card', 'A different card answered. Check the selected card before choosing a pattern.');
+  }
+  if (conflicts(bootId, reply.bootId, reply.card?.bootId, reply.confirmedLook?.bootId)) {
+    // This reply followed a write. A transport restart error would allow a resend.
+    return previewAckError('preview-mismatch', 'The card restarted. Refresh the card controls to check what is playing.');
+  }
+  if (conflicts(patternId, reply.patternId, reply.appliedPatternId, reply.confirmedLook?.patternId)) {
+    return previewAckError('preview-mismatch', 'The card reported a different pattern. Refresh the card controls.');
+  }
+  if (reply.streamKept === true) {
+    return previewAckError('physical-output-unconfirmed', 'A live preview is still playing. Stop the preview and choose the pattern again.');
+  }
+  if (reply.blackout === true) {
+    return previewAckError('physical-output-unconfirmed', 'The lights are still off. Turn them on and choose the pattern again.');
+  }
+  const count = reply.affectedOutputCount;
+  if ((count !== undefined && (!Number.isSafeInteger(count) || count < 1))
+    || (Array.isArray(reply.affectedOutputs) && (!reply.affectedOutputs.length || conflicts(count, reply.affectedOutputs.length)))) {
+    return previewAckError('physical-output-unconfirmed', 'The card did not confirm the light outputs. Check the wiring settings.');
+  }
+  return null;
+}
+
 export function requireLivePreviewAcknowledgement(response, look = {}, options = {}, verifiedCard = null) {
   if (!response || typeof response !== 'object' || Array.isArray(response)) {
     throw previewAckError('invalid-acknowledgement', 'The card returned an unreadable preview acknowledgement.');
@@ -322,7 +405,14 @@ export function requireLivePreviewAcknowledgement(response, look = {}, options =
   }
   const requestedRevision = acknowledgementRevision(options.revision ?? look?.revision);
   const echoedRevision = acknowledgementRevision(response.revision ?? response.confirmedRevision);
-  if (requestedRevision !== null && echoedRevision !== null && requestedRevision !== echoedRevision) {
+  const installedPattern = isInstalledPattern(options);
+  if (installedPattern) {
+    const conflict = installedPatternConflict(response, requestedRuntimePatternId,
+      expectedId || verifiedCard?.id, options.expectedBootId || verifiedCard?.bootId);
+    if (conflict) throw conflict;
+  }
+  const confirmedRevision = installedPattern ? acknowledgementRevision(response.confirmedRevision) : null;
+  if (requestedRevision !== null && [echoedRevision, confirmedRevision].some(value => value !== null && value !== requestedRevision)) {
     throw previewAckError('preview-mismatch', 'The card runtime reported a different preview revision.');
   }
   const expectedPatch = options.expectedControlPatch;
@@ -735,6 +825,7 @@ async function postControlPayloadToHost(host, payload, options = {}) {
   await guardDirectCardMutation(host, {
     fetchImpl: options.fetchImpl, timeoutMs: options.timeoutMs || 2500,
     expected: options.expectedCardId ? { id: options.expectedCardId } : null,
+    ...(options.verifyHardwareTarget ? { endpoints: ['status'], onVerified: options.verifyHardwareTarget } : {}),
   });
   requireCurrentPreviewIntent(options);
   const url = `${cardHostToUrl(host)}/api/control`;
@@ -1078,8 +1169,8 @@ async function resolveZoneForPreview(host, look, options = {}) {
   try {
     const zonesPayload = await readCardZones(host, { ...options, timeoutMs: Math.min(options.timeoutMs || 2500, options.previewReadMs || 1200) });
     if (options.expectedZoneRanges !== undefined) {
-      const zone = zonesPayload?.zones?.find(item => String(item.id) === String(look.zone));
-      if (!cardZoneRangesMatch(options.expectedZoneRanges, zone?.ranges)) {
+      const matches = zonesPayload?.zones?.filter(item => item?.id === look.zone);
+      if (matches?.length !== 1 || !cardZoneRangesMatch(options.expectedZoneRanges, matches[0].ranges)) {
         throw new CardPushError('section-layout-mismatch',
           'The card still has a different section layout. Open Layout → Test & Install to send these sections, then try this pattern again. The lights were not changed.');
       }
@@ -1135,13 +1226,16 @@ async function sendLivePreviewThroughAuthority(host, look, options, authority) {
     // This direct connection has already worked over HTTPS. A lost POST
     // response is ambiguous. Use the existing same-card check when the
     // editor can prove the selection, instead of suggesting a card window.
-    if (options.checkOnInterruption && authority.transport === CARD_TRANSPORTS.DIRECT
+    const checkInstalled = isInstalledPattern(options) && options.autoDiscover === false
+      && matchesInstalledCard(authority, options) && error?.requestSent !== false
+      && !['not-sent', 'rejected'].includes(error?.delivery);
+    if ((options.checkOnInterruption || checkInstalled) && authority.transport === CARD_TRANSPORTS.DIRECT
       && !error?.status && !error?.reason && error?.name === 'TypeError') {
       throw new CardPushError('offline', 'The direct preview connection was interrupted.', error);
     }
     throw error;
   }
-  const acknowledged = requireLivePreviewAcknowledgement(response, previewLook, options, { id: authority.cardId });
+  const acknowledged = requireLivePreviewAcknowledgement(response, previewLook, options, { id: authority.cardId, bootId: authority.bootId });
   return resolved
     ? { ...acknowledged, previewZoneFallback: true, ...resolved.previewZoneFallback }
     : acknowledged;
@@ -1421,6 +1515,31 @@ function mayRediscoverForPreview(error, options) {
   return error?.name === 'TypeError' || error?.name === 'TimeoutError' || isTransientCardFailure(error);
 }
 
+// The fresh status check binds this tap to one connection. Keep the same
+// evidence across the optional second GET and the decision whether to send.
+function restartPreviewCheck(host, options) {
+  const { authority } = options;
+  if (authority.transport !== CARD_TRANSPORTS.DIRECT || isInstalledPattern(options)) return null;
+  const { cardId, bootId, operationGeneration, readiness } = authority;
+  const { projectId, projectFingerprint, projectRevision } = readiness || {};
+  const expected = { cardId, bootId, projectId, projectFingerprint, projectRevision };
+  const conflicts = (reply, patternId) => !reply || (reply.ok !== undefined && reply.ok !== true)
+    || Object.entries(expected).some(([key, value]) => reply[key] !== undefined && reply[key] !== value)
+    || installedPatternConflict(reply, patternId, cardId, bootId);
+  function assertCurrent() {
+    requireCurrentPreviewIntent(options);
+    if (options.signal?.aborted || authority.revoked || !authority.connected || authority !== options.authority
+      || authority.transport !== CARD_TRANSPORTS.DIRECT || normalizeCardHost(authority.host) !== normalizeCardHost(host)
+      || authority.operationGeneration !== operationGeneration || cardId !== authority.cardId || bootId !== authority.bootId
+      || !bootId || !projectId || !projectFingerprint || !Number.isSafeInteger(projectRevision)
+      || (options.expectedBootId && options.expectedBootId !== bootId)
+      || Object.entries(expected).some(([key, value]) => authority.readiness?.[key] !== value)) {
+      throw supersededPreviewError();
+    }
+  }
+  return { assertCurrent, conflicts };
+}
+
 async function sendLivePreviewToCard(look, options = {}) {
   const host = options.host || readStoredCardHost();
   if (options.verifyBeforeResend) {
@@ -1429,7 +1548,9 @@ async function sendLivePreviewToCard(look, options = {}) {
     if (!options.pinTransport || !options.expectedCardId || options.authority?.cardId !== options.expectedCardId
       || !options.previewStillCurrent) throw supersededPreviewError();
     requireCurrentPreviewIntent(options);
-    const acknowledgement = await readBackLivePreview(look, options);
+    const check = restartPreviewCheck(host, options);
+    const acknowledgement = await readBackLivePreview(look, options, check);
+    check?.assertCurrent();
     requireCurrentPreviewIntent(options);
     if (acknowledgement) return acknowledgement;
   }
@@ -1549,7 +1670,7 @@ export function zoneConfirmsLivePreviewIntent(controlPayload, zone) {
  * read that fails, or any targeted zone disagreeing on any checked control.
  * Null means "retry as before"; it never means "failed".
  */
-export async function readBackLivePreview(look = {}, options = {}) {
+export async function readBackLivePreview(look = {}, options = {}, check = null) {
   const unavailable = () => {
     if (options.verifyBeforeResend) {
       throw new CardPushError('preview-read-unavailable', 'Studio could not verify playback. The command was not repeated.');
@@ -1572,16 +1693,37 @@ export async function readBackLivePreview(look = {}, options = {}) {
   }
 
   const host = options.host || readStoredCardHost();
+  // A lost installed look may only be settled on the same connection. Never
+  // reacquire a new route or ask a different boot what the previous one did.
+  const installed = isInstalledPattern(options);
+  const authority = options.authority || (installed && !options.pinTransport && getActiveCardTransportAuthority(host));
+  const requireSameCard = installed && options.expectedCardId
+    && (authority || (options.expectedBootId && !options.preferBridge));
+  const stale = () => installed && (options.previewStillCurrent?.() === false
+    || (requireSameCard && !matchesInstalledCard(authority, options)));
+  if (stale()) return unavailable();
+  const read = () => readCardZones(host, {
+    ...options,
+    ...(authority && { authority }),
+    timeoutMs: Math.min(options.timeoutMs || 1200, options.previewReadMs || 1200),
+  });
   let payload;
+  check?.assertCurrent();
   try {
-    payload = await readCardZones(host, {
-      ...options,
-      timeoutMs: Math.min(options.timeoutMs || 1200, options.previewReadMs || 1200),
-      ...(options.expectedCardId ? { expectedCardId: options.expectedCardId } : {}),
-    });
-  } catch {
-    return unavailable();
+    payload = await read();
+  } catch (error) {
+    check?.assertCurrent();
+    // Only a missing response during the pinned pre-send check warrants
+    // another GET. A refusal or malformed response stands. Never repeat a POST.
+    if (!check || error?.status || error?.reason || error?.requestSent === false
+      || ['not-sent', 'rejected'].includes(error?.delivery)
+      || !['TypeError', 'TimeoutError'].includes(error?.name)) return unavailable();
+    await new Promise(resolve => setTimeout(resolve, 220));
+    check.assertCurrent();
+    try { payload = await read(); }
+    catch { check.assertCurrent(); return unavailable(); }
   }
+  check?.assertCurrent();
   const zones = Array.isArray(payload?.zones) ? payload.zones : [];
   const zoneId = String(look?.zone || '').trim();
   let targets = zoneId ? zones.filter(zone => String(zone?.id || '') === zoneId) : zones;
@@ -1593,11 +1735,34 @@ export async function readBackLivePreview(look = {}, options = {}) {
     && (targets.length !== 1 || !cardZoneRangesMatch(options.expectedZoneRanges, targets[0]?.ranges))) return unavailable();
   if (zoneId && !targets.length && options.fallbackMissingZoneToAll === true) targets = zones;
   if (!targets.length) return unavailable();
-  if (options.verifyBeforeResend && targets.some(zone => !zone?.patternId || (
+  if (check) {
+    const reported = targets[0]?.patternId;
+    if (!reported || !CARD_PATTERN_ID.test(reported)
+      || [payload, ...targets].some(reply => check.conflicts(reply, reported))) return unavailable();
+    // Only a complete, coherent report can prove a different look and
+    // justify a send. Mixed or malformed controls leave delivery unknown.
+    if (targets.some(zone => CUSTOMER_CONTROL_WIRE_FIELDS.some(field => {
+      const expected = controlPayload[field.wire];
+      const actual = zone[field.control];
+      if (expected === undefined) return false;
+      return typeof expected === 'number' ? !Number.isFinite(actual) : typeof expected !== typeof actual;
+    }))) return unavailable();
+    if (reported === requestedRuntimePatternId && payload.syncZones !== undefined && controlPayload.syncZones !== undefined
+      && payload.syncZones !== controlPayload.syncZones) return unavailable();
+  }
+  if (installed) {
+    if (stale()) return unavailable();
+    const cardId = expectedPreviewCardId(options) || authority?.cardId;
+    const bootId = options.expectedBootId || authority?.bootId;
+    if (payload.ok === false || [payload, ...targets].some(reply => !reply
+      || installedPatternConflict(reply, controlPayload.patternId, cardId, bootId))) return unavailable();
+  }
+  if (!check && options.verifyBeforeResend && targets.some(zone => !zone?.patternId || (
     zone.patternId === requestedRuntimePatternId && CUSTOMER_CONTROL_WIRE_FIELDS.some(field =>
       controlPayload[field.wire] !== undefined && zone[field.control] == null)
   ))) return unavailable();
   const confirmed = targets.every(zone => zoneConfirmsLivePreviewIntent(controlPayload, zone));
+  if (check && !confirmed && targets[0].patternId === requestedRuntimePatternId) return unavailable();
   if (!confirmed) return null;
   return Object.freeze({
     ok: true,
@@ -1616,15 +1781,19 @@ export async function readBackLivePreview(look = {}, options = {}) {
 
 export async function pushLiveHardwareToCard(settings, options = {}) {
   const host = options.host || readStoredCardHost();
+  requireCurrentPreviewIntent(options);
+  await manualControl(host, options, 'Card settings');
+  requireCurrentPreviewIntent(options);
   const payload = buildLiveHardwareControlPayload(settings);
   const authority = options.authority || getActiveCardTransportAuthority(host);
   if (authority) {
     try { return await postThroughAuthority(authority, '/api/control', payload, options.timeoutMs || 2500); }
     catch (error) { throw normalizePreviewError(host, error); }
   }
-  if (isMixedContentBlocked()) {
+  if (options.verifyHardwareTarget ? options.transport === 'bridge' : isMixedContentBlocked()) {
     try {
-      return await sendCardBridgeRequest('control', payload, { host, timeoutMs: options.timeoutMs || 2500 });
+      return await sendCardBridgeRequest('control', payload, { host, timeoutMs: options.timeoutMs || 2500,
+        ...(options.verifyHardwareTarget ? { retryOnTimeout: false } : {}) });
     } catch (error) {
       throw normalizePreviewError(host, error);
     }
@@ -1651,6 +1820,34 @@ export async function pushLiveHardwareToCard(settings, options = {}) {
 
 const PLAYLIST_CONTROL_VERBS = new Set(['play', 'pause', 'next', 'previous']);
 
+// The playlist can be replaced while its menu stays open. Never let the
+// card's last poll, a matching title or even an identical head stand in for
+// a fresh answer naming the project this command was meant for.
+function playlistTarget(host, options, link) {
+  const binding = cardControlBinding(link);
+  const projectId = sanitizeProjectId(options.expectedProjectId);
+  const verify = status => {
+    const now = getCardLinkState();
+    if (!binding || !projectId || cardSwitchPending() || globalThis.document?.hidden
+      || !link.validatedBootId || now.validatedBootId !== link.validatedBootId || now.missedPings
+      || now.operationGeneration !== link.operationGeneration || now.disconnectGeneration !== link.disconnectGeneration
+      || now.host !== host || now.transport !== link.transport || now.bridgeLifecycle !== link.bridgeLifecycle
+      || link.card?.id !== options.expectedCardId || cardControlBinding(now) !== binding
+      || status?.app !== 'Lightweaver' || status.ok === false || status.commandReady !== true
+      || status.knownGoodProject !== true || status.outputReady !== true || status.safeMode
+      || status.playbackReady !== true || status.provisionalSetup || status.wiringProbation?.active
+      || projectId !== sanitizeProjectId(status.projectId || status.piece?.id)
+      || cardControlBinding({ ...link, readiness: status }) !== binding) {
+      throw new CardPushError('project-mismatch', 'The card or its project changed. Check the current project before using its timeline.');
+    }
+    requireCurrentPreviewIntent(options);
+  };
+  const read = async () => verify(await (options.readStatusImpl || readCardStatusEnvelope)({
+    host, transport: link.transport, timeoutMs: options.timeoutMs || 4500, fetchImpl: options.fetchImpl,
+  }));
+  return { verify, read };
+}
+
 /**
  * POST { playlist: 'play' | 'pause' | 'next' | 'previous' } to /api/control —
  * the same control endpoint and transport gates (authority, bridge, direct
@@ -1664,6 +1861,20 @@ export async function postPlaylistControlToCard(verb, options = {}) {
   }
   const host = options.host || readStoredCardHost();
   const payload = { playlist: verb };
+  const checkpoint = manualCheckpoint();
+  const target = Object.hasOwn(options, 'expectedProjectId') && playlistTarget(host, options, checkpoint.link);
+  if (target) {
+    target.verify(checkpoint.link.readiness);
+    await target.read();
+    options = { ...options, autoDiscover: false, verifyHardwareTarget: target.verify };
+  }
+  const permission = await manualControl(host, options, 'Playlist', checkpoint);
+  if (target) {
+    // Acquiring the first grant adds a round trip after the initial read.
+    if (checkpoint.generation !== cardControlGeneration(options.expectedCardId)) await target.read();
+    permission?.();
+    target.verify(getCardLinkState().readiness);
+  }
   const authority = options.authority || getActiveCardTransportAuthority(host);
   if (authority) {
     try {
@@ -1672,9 +1883,10 @@ export async function postPlaylistControlToCard(verb, options = {}) {
       throw normalizePreviewError(host, error);
     }
   }
-  if (isMixedContentBlocked()) {
+  if (target ? checkpoint.link.transport === 'bridge' : isMixedContentBlocked()) {
     try {
-      return await sendCardBridgeRequest('control', payload, { host, timeoutMs: options.timeoutMs || 2500 });
+      return await sendCardBridgeRequest('control', payload, { host, timeoutMs: options.timeoutMs || 2500,
+        ...(target && { retryOnTimeout: false }) });
     } catch (error) {
       throw normalizePreviewError(host, error);
     }
@@ -1802,7 +2014,9 @@ export async function recoverCardLights(look = {}, options = {}) {
 
 export async function stopCardLights(options = {}) {
   const host = options.host || readStoredCardHost();
+  const check = await manualControl(host, options, 'Stop lights');
   await (options.suspendLightsImpl || suspendLights)('stop');
+  check?.();
   const pushImpl = options.pushImpl || pushLivePreviewToCard;
   const readStatusImpl = options.readStatusImpl || readCardStatusEnvelope;
   const readZonesImpl = options.readZonesImpl || readCardZonesFromCard;
@@ -1817,6 +2031,7 @@ export async function stopCardLights(options = {}) {
       ...options,
       host,
       latestOnly: false,
+      ...(check && { previewStillCurrent: () => { check(); return options.previewStillCurrent?.() !== false; } }),
     },
   ));
 
@@ -1885,6 +2100,7 @@ export async function pushSectionPreviewToCard(targets, options = {}) {
 
 export async function resetLiveOutputOnCard(fallbackLook = {}, options = {}) {
   const host = options.host || readStoredCardHost();
+  await manualControl(host, options, 'Card');
   try {
     const project = liveProjectIdentity(options.studioProject);
     const recoverImpl = options.recoverImpl || recoverCardLights;
@@ -1965,6 +2181,7 @@ export async function flashSectionOnCard({
   ...options
 } = {}) {
   const host = options.host || readStoredCardHost();
+  const before = manualCheckpoint();
   const readZonesImpl = options.readZonesImpl || (readOptions => readCardZones(host, readOptions));
   const postImpl = options.postControlImpl || (payload => postSectionControlToHost(host, payload, options));
   const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
@@ -1974,6 +2191,7 @@ export async function flashSectionOnCard({
     ? { zones }
     : await readZonesImpl({ ...options, timeoutMs: options.timeoutMs || 1200 });
   const list = Array.isArray(payload?.zones) ? payload.zones : [];
+  if (new Set(list.map(zone => zone?.id)).size !== list.length) return { flashed: false, dimmed: [], restored: [] };
   const holdsWanted = list.some(zone => String(zone?.id || '') === wanted);
   const others = list
     .filter(zone => zone?.id && String(zone.id) !== wanted)
@@ -1982,19 +2200,22 @@ export async function flashSectionOnCard({
       return { zone: String(zone.id), brightness: Number.isFinite(reported) ? Math.min(1, Math.max(0, reported)) : 1 };
     });
   if (!holdsWanted || !others.length) return { flashed: false, dimmed: [], restored: [] };
+  const check = await manualControl(host, options, 'Test lights', before);
   const dimmed = [];
   const restored = [];
   try {
     for (const entry of others) {
+      check?.();
       await postImpl({ zone: entry.zone, syncZones: false, brightness: Math.max(floor, entry.brightness * dimTo) });
       dimmed.push(entry.zone);
     }
     await sleep(holdMs);
   } finally {
-    // Whatever was dimmed is put back, even if a later dim or the hold failed.
+    // A later dim or hold failure still restores the original grant only.
     for (const entry of others) {
       if (!dimmed.includes(entry.zone)) continue;
       try {
+        check?.();
         await postImpl({ zone: entry.zone, syncZones: false, brightness: entry.brightness });
         restored.push(entry.zone);
       } catch {

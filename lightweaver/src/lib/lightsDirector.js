@@ -1,10 +1,11 @@
 import { createLeanLightsSession } from './lightsDirectorSession.js';
 import { lightsHeld, registerLightsHolder } from './lightsHold.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
-import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
+import { getActiveCardTransportAuthority, reacquireCardTransportAuthority, supportsExactCardWrites } from './cardTransport.js';
 import { getCardLinkState } from './cardLink.js';
+import { canControlCard, cardControlGeneration, controllerLink } from './cardController.js';
 import { activeCardRequiresExactWrites, readPersistedCardIdentity } from './cardIdentity.js';
-import { canPushDirectlyToCard } from './cardConnection.js';
+import { canPushDirectlyToCard, normalizeCardHost } from './cardConnection.js';
 
 // One owner for the lights in this window. Arrange, the wiring marker and a
 // placed look all want to stream frames to the card. Each used to open its own
@@ -43,27 +44,47 @@ export async function ensureLiveStreamPermission(host, {
 } = {}) {
   let authority = getAuthority(host);
   if (socketOpen && !exactWritesRequired && !authority?.exactWritesRequired) return false;
+  // An in-place firmware upgrade can leave the previous authority alive at
+  // the same address. Renew off the verified selection, never by adopting
+  // the first card to answer, or by resurrecting a retired boot.
+  let link = null;
+  try { link = getCardLink(); } catch { link = null; }
+  const exact = link?.state === 'connected-direct' && supportsExactCardWrites(link.readiness);
+  const sameTarget = current => current?.state === 'connected-direct' && !current.handoffCorrelation
+    && !current.requiresStableRevalidation && normalizeCardHost(current.host) === normalizeCardHost(host)
+    && current.card?.id && current.card.id === link.card.id && current.card.id === readCardId()
+    && current.card.id === current.readiness?.cardId && current.validatedBootId === link.validatedBootId
+    && current.validatedBootId && current.validatedBootId === current.readiness.bootId
+    && current.operationGeneration === link.operationGeneration && current.readiness.projectHead === link.readiness.projectHead
+    && supportsExactCardWrites(current.readiness);
+  const matches = candidate => candidate?.exactWritesRequired && candidate.cardId === link.card.id
+    && candidate.bootId === link.validatedBootId && candidate.operationGeneration === link.operationGeneration;
+  if (exact) {
+    if (!sameTarget(link) || (expectedCardId && expectedCardId !== link.card.id)
+      || (expectedBootId && expectedBootId !== link.validatedBootId)) return false;
+    if (!matches(authority)) authority = null;
+  }
   if (!authority) {
     // A card that restarted retired the authority tied to its old boot, so none
     // is left to ask with. Take a fresh one for this exact card (never another
     // card: with no known id nothing is attempted).
-    let link = null;
-    try { link = getCardLink(); } catch { link = null; }
     const selectedCardId = link?.card?.id || readCardId() || '';
     if (!selectedCardId || (expectedCardId && selectedCardId !== expectedCardId)) return false;
     const fresh = await Promise.resolve()
-      .then(() => reacquire({ host: link?.host || host, expectedCardId: selectedCardId, transport: link?.transport }))
+      .then(() => reacquire({ host: link?.host || host, expectedCardId: selectedCardId, transport: link?.transport,
+        ...(exact ? { acknowledge: false } : {}) }))
       .catch(() => null);
     authority = fresh?.connected ? (getAuthority(host) || fresh) : null;
   }
   if (!authority?.issueOwnerCapability || !['direct-lna', 'local-origin'].includes(authority.transport)) return false;
+  if (exact && (!matches(authority) || !sameTarget(getCardLink()))) return false;
   if ((expectedCardId && authority.cardId !== expectedCardId) || (expectedBootId && authority.bootId !== expectedBootId)) return false;
   await authority.issueOwnerCapability({
     commissioningProof: 'owner-confirmed-physical-control',
-    expectedProjectHead: String(authority.readiness?.projectHead || ''),
+    expectedProjectHead: String((exact ? link.readiness : authority.readiness)?.projectHead || ''),
     signal: AbortSignal.timeout(2500),
   });
-  return true;
+  return !exact || (getAuthority(host) === authority && sameTarget(getCardLink()));
 }
 
 const STATUS_STATE = {
@@ -77,7 +98,7 @@ export const RECONNECT_DELAYS_MS = Object.freeze([1000, 2000, 4000]);
 export const PERMISSION_RETRY_MS = 50;
 const SNAPSHOT_FIELDS = ['state', 'driver', 'delivered', 'error', 'restored', 'stalledMs', 'otherWindow'];
 
-const keyOf = claim => `${claim.host || ''}|${claim.cardId || ''}|${claim.projectId || ''}`;
+const keyOf = claim => JSON.stringify([claim.host, claim.cardId, claim.projectId, claim.bootId, claim.controllerGeneration]);
 const sameFields = (a, b, fields) => fields.every(field => a[field] === b[field]);
 
 export function createLightsDirector({
@@ -103,6 +124,23 @@ export function createLightsDirector({
   const dropped = new Map(); // id -> the error of a claim whose validate said the context changed
   const tails = new Set(); // ids whose claim was released and whose ending is still being reported
   let sequence = 0;
+  let turn = 0, acknowledged = null, picture = null;
+  function frameTag(driver, frame) {
+    if (!frame) return undefined;
+    const issued = turn;
+    const level = driver.level === LIGHTS_LEVEL.test ? 'test' : 'screen';
+    const valid = () => issued === turn && !parked && pickWinner() === driver && driver.validate?.() !== false;
+    return { valid, level, screen: frontScreen || driver.screens?.[0] || '', source: driver.source, pixels: frame.slice() };
+  }
+  function acknowledge(token, tag) {
+    const tick = now();
+    const changed = !picture || acknowledged.cardId !== token.cardId || acknowledged.bootId !== token.bootId
+      || acknowledged.projectId !== token.projectId || picture.length !== tag.pixels.length
+      || picture.some((pixel, index) => pixel !== tag.pixels[index]);
+    picture = tag.pixels;
+    acknowledged = { cardId: token.cardId, bootId: token.bootId, projectId: token.projectId, level: tag.level, screen: tag.screen,
+      source: tag.source, ackAt: tick, changedAt: changed ? tick : acknowledged.changedAt };
+  }
   let snapshot = Object.freeze({ state: 'idle', driver: null, delivered: false, error: null, restored: null, stalledMs: 0, otherWindow: false });
   let session = null;
   let current = null; // the token of the running session
@@ -194,7 +232,7 @@ export function createLightsDirector({
     // A new claim can win a tick before the old route finishes closing.
     if (sessionKey !== keyOf(winner)) return;
     const frame = frameFrom(winner);
-    if (frame) session.push(frame);
+    if (frame) session.push(frame, frameTag(winner, frame));
   }
   function stopTimers() {
     if (pumpTimer !== null) { clearIntervalImpl(pumpTimer); pumpTimer = null; }
@@ -267,6 +305,10 @@ export function createLightsDirector({
 
   function onSessionState(token, next) {
     if (token !== current || token.stopping) return;
+    if (next?.frameTag?.valid) {
+      if (!next.frameTag.valid()) return;
+      if (next.delivered) acknowledge(token, next.frameTag);
+    }
     switch (next?.state) {
       case 'superseded':
         // Another window took the lights. Its stream is on the card now, so
@@ -364,14 +406,21 @@ export function createLightsDirector({
     // A retry keeps saying 'reconnecting' until a frame is delivered.
     if (retrying) commit({ driver: winner.id });
     else commit({ state: 'starting', driver: winner.id, delivered: false, error: null, restored: null });
-    const token = { stopping: false, host: winner.host, cardId: winner.cardId, projectId: winner.projectId };
+    const token = { stopping: false, host: winner.host, cardId: winner.cardId, projectId: winner.projectId, bootId: winner.bootId,
+      controllerGeneration: winner.controllerGeneration };
     try {
       // Other windows let go first, then the permission is in hand before the
       // session picks its route to the card. A live session of ours is never
       // reclaimed: this only runs when there is none.
       await reclaim(winner.host);
+      dropInvalidClaims();
+      if (parked || !keyStillWanted(key)) {
+        commit({ state: 'idle', delivered: false });
+        return;
+      }
       if (retrying) permissionAt.delete(winner.host);
       await permissionFor(winner.host);
+      dropInvalidClaims();
       const driver = pickWinner();
       if (parked) {
         commit({ state: 'idle', delivered: false });
@@ -386,12 +435,19 @@ export function createLightsDirector({
       const made = createSession({
         host: winner.host, fps,
         validateCurrent: () => keyStillWanted(key) || graceTimer !== null || winding || token.stopping,
+        canRelease: () => {
+          if (token.controllerGeneration == null) return true;
+          const link = controllerLink(token.cardId);
+          return link?.readiness?.bootId === token.bootId && canControlCard(link)
+            && cardControlGeneration(token.cardId) === token.controllerGeneration;
+        },
         onStateChange: next => onSessionState(token, next),
       });
       session = made;
       current = token;
       sessionKey = key;
-      await made.start(frameFrom(driver) || undefined);
+      const first = frameFrom(driver) || undefined;
+      await made.start(first, frameTag(driver, first));
       if (current !== token) return;
       const status = made.status();
       startTimers(winner.host);
@@ -411,6 +467,7 @@ export function createLightsDirector({
 
   async function settle() {
     for (let round = 0; round < 8; round += 1) {
+      dropInvalidClaims();
       const winner = pickWinner();
       if (parked) return;
       if (!winner) {
@@ -432,7 +489,9 @@ export function createLightsDirector({
   function syncDriver() {
     const before = snapshot.driver;
     const winner = pickWinner();
-    commit({ driver: winner ? winner.id : null });
+    const driver = winner?.id ?? null;
+    if (driver !== before) turn++;
+    commit({ driver, ...(driver !== before ? { delivered: false } : {}) });
     return before !== snapshot.driver;
   }
 
@@ -480,10 +539,10 @@ export function createLightsDirector({
   }
 
   // `screen` (a name, or a list of names) is the screen this claim belongs to.
-  function claim({ id, level = LIGHTS_LEVEL.screen, getFrame, host = '', cardId = '', projectId = '', screen = null, validate = null } = {}) {
+  function claim({ id, level = LIGHTS_LEVEL.screen, getFrame, host = '', cardId = '', projectId = '', bootId = '', controllerGeneration, screen = null, source = '', validate = null, livePreview = false, editorFollow = false } = {}) {
     if (id === undefined || id === null) throw new Error('A lights claim needs an id');
     const screens = screen ? [].concat(screen).map(String) : null;
-    const entry = { id, level: levelNumber(level), getFrame, host, cardId, projectId, screens, validate, deliveredAt: null, seq: (sequence += 1), startedAt: now() };
+    const entry = { id, level: levelNumber(level), getFrame, host, cardId, projectId, bootId, controllerGeneration, screens, source, validate, livePreview, editorFollow, deliveredAt: null, seq: (sequence += 1), startedAt: now() };
     claims.set(id, entry);
     tails.delete(id);
     dropped.delete(id);
@@ -502,12 +561,20 @@ export function createLightsDirector({
     return {
       release(options) { releaseEntry(entry, options); emit(); if (claims.size > 0) void kick(); },
       isDriving: () => claims.get(id) === entry && snapshot.driver === id,
+      // Keep the stream open, but an acknowledgement for the previous
+      // picture source can never put the next one in the sending state.
+      setSource(next) {
+        if (claims.get(id) !== entry || entry.source === next) return;
+        entry.source = next;
+        if (snapshot.driver === entry.id) { turn++; commit({ delivered: false }); }
+      },
       // A claim can change its level without being made again.
       setLevel(next) {
         if (claims.get(id) !== entry) return;
         const level = levelNumber(next);
         if (entry.level === level) return;
         entry.level = level;
+        if (snapshot.driver === entry.id) { turn++; commit({ delivered: false }); }
         if (syncDriver()) pushNow();
         emit();
       },
@@ -542,6 +609,38 @@ export function createLightsDirector({
     dropped.delete(id);
     tails.delete(id);
     statusCache.delete(id);
+  }
+
+  // A preview claim can outlive its connection. Never credit it with a
+  // previous card's frames, or those of a different tool driving the lights.
+  function isFollowing(cardId) {
+    const driver = claims.get(snapshot.driver);
+    return Boolean(cardId && driver?.livePreview && driver.cardId === cardId
+      && current?.cardId === cardId && !current.stopping && !parked && sessionKey === keyOf(driver)
+      && snapshot.state === 'live' && snapshot.delivered === true);
+  }
+
+  // An installed look may take over the open design, never a wiring test
+  // or another tool. A command for a different piece leaves this session alone.
+  function releaseEditorForLook({ host, cardId, projectId, bootId }) {
+    const driver = pickWinner();
+    const sameHost = claim => host && normalizeCardHost(claim.host) === normalizeCardHost(host);
+    const touches = claim => claim && ((cardId && claim.cardId === cardId) || sameHost(claim));
+    if (!touches(driver) && !touches(current)) return null;
+    if (!driver?.editorFollow || !driver.livePreview || driver.level !== LIGHTS_LEVEL.screen) {
+      throw Object.assign(new Error('Stop the light test in Wiring or close the active lights tool first.'), { reason: 'lights-busy' });
+    }
+    if (!cardId || !bootId || !projectId || !sameHost(driver) || driver.cardId !== cardId || driver.bootId !== bootId
+      || driver.projectId !== projectId || (current && (keyOf(current) !== keyOf(driver) || (current.bootId && current.bootId !== bootId)))) {
+      throw Object.assign(new Error('The card or its project changed. Check the connection before choosing a look.'), { reason: 'preview-changed' });
+    }
+    const before = sequence;
+    return suspend('installed-look').then(stopped => {
+      if (!stopped || before !== sequence || current) {
+        throw Object.assign(new Error('Could not stop the preview. Check the lights connection and try again.'), { reason: 'preview-stop' });
+      }
+      return () => before === sequence && !current;
+    });
   }
 
   function statusFor(id) {
@@ -586,9 +685,11 @@ export function createLightsDirector({
     return enqueue(async () => {
       winding = false;
       if (session) await stopSession();
+      if (reason === 'installed-look' && snapshot.state === 'error') return false;
       dropSession();
       commit({ state: 'idle', driver: null, delivered: false, error: null, restored: null });
       emit();
+      return true;
     });
   }
 
@@ -640,11 +741,14 @@ export function createLightsDirector({
     setFrontScreen,
     getFrontScreen: () => frontScreen,
     getState: () => snapshot,
+    frameEvidence: id => id && acknowledged?.cardId === id ? acknowledged : null,
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
     statusFor,
+    isFollowing,
+    releaseEditorForLook,
     forget,
     // Resolves when the work queued so far has finished.
     whenSettled: () => chain,
@@ -658,6 +762,7 @@ export function createLightsDirector({
 }
 
 let shared = null;
+export const getFrameEvidence = cardId => shared?.frameEvidence(cardId) ?? null;
 export function getLightsDirector() {
   if (!shared) {
     shared = createLightsDirector({
@@ -665,7 +770,13 @@ export function getLightsDirector() {
       ensurePermission: host => ensureLiveStreamPermission(host),
       // A recent permission belongs to one boot and transport. A restart
       // or re-pair can replace it while the host address stays the same.
-      permissionCurrent: host => !activeCardRequiresExactWrites() || Boolean(getActiveCardTransportAuthority(host)?.ownerCapability),
+      permissionCurrent: host => {
+        if (!activeCardRequiresExactWrites()) return true;
+        const authority = getActiveCardTransportAuthority(host);
+        const link = getCardLinkState();
+        return authority?.exactWritesRequired && authority.cardId === link.card?.id && authority.bootId === link.validatedBootId
+          && authority.operationGeneration === link.operationGeneration && Boolean(authority.ownerCapability);
+      },
       reclaim: host => reclaimCardFrameStreams(host),
       visibility: typeof document === 'undefined' ? null : {
         isHidden: () => document.visibilityState === 'hidden',

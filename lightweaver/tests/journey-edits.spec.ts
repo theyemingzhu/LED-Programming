@@ -197,13 +197,7 @@ test('[J06] a lost /api/config reply after a real install write is not duplicate
 // ---------------------------------------------------------------------------
 test('[J07] Card Home tracks an active light test, agrees again once the card lets it lapse unconfirmed, and confirming promotes the candidate exactly once', async ({ page }) => {
   const spec = cardState('installed-match');
-  // src/lib/cardCommissioningFlow.js's own validation (requireFlow) requires
-  // expectedCard.id to match /^lw-[a-f0-9]{12}$/ — a real card's MAC-derived
-  // id. MATRIX_CARD_ID ('lw-matrix-card') is not one; the part-3 confirm path
-  // below needs a real commissioning-flow object, so this card uses an id
-  // that satisfies both that pattern and the ordinary card-identity checks
-  // parts 1-2 exercise (tests/card-workspace.spec.ts's commissioning fixtures
-  // use the same id for the same reason).
+  // Keep the same explicit card from pairing through the commissioning confirmation.
   const j07CardId = 'lw-aabbccddeeff';
   const card = createCardSimulator(spec, { cardId: j07CardId });
   await boot(page, spec, '/', page => seedKnownCard(page, j07CardId), card);

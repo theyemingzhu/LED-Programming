@@ -5,9 +5,11 @@
 // answer offers. Nothing here decides wording.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
+import { useOpenArtwork } from '../components/projects/useOpenArtwork.js';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { EMPTY_CARD_BACKUP, readCardBackupResult, useOpenCardProject } from './CardPickup.jsx';
 import { deriveCardProjectLink } from '../lib/cardProjectLink.js';
@@ -18,13 +20,14 @@ import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
 import { cardWord } from '../lib/cardWords.js';
-import { NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
+import { LOAD_VERSION_ROUTE, NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
+import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 
 // A customer's Load is the ordinary install handoff: the save starts on its own
 // and replace=project says the press was the intent to replace whatever the card
 // plays. Its finish line is Patterns, which a read-only artwork project cannot
 // reach, so the route settles on Card Home (lib/artworkSend.js).
-export const LOAD_VERSION_ROUTE = '#screen=card&section=setup&task=install-project&next=patterns&replace=project';
+export { LOAD_VERSION_ROUTE };
 export const INSTALL_ROUTE = '#screen=card&section=setup&task=install-project&next=patterns';
 const REPLACE_ROUTE = `${INSTALL_ROUTE}&replace=project`;
 
@@ -43,8 +46,11 @@ export function nameForCardStrips(cardId) {
 
 export function useCardProjectLink() {
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
-  const { projectId, projectName, origin: projectOrigin, starterPending, serializeProject, replaceProject, projectLifecycle } = useProject();
+  const { projectId, projectName, origin: projectOrigin, starterPending, serializeProject, replaceProject, projectLifecycle, readProjectLifecycle } = useProject();
+  const switchingCard = useSyncExternalStore(subscribeCardSwitch,
+    () => cardSwitchPending(projectLifecycle, readProjectLifecycle?.()), cardSwitchPending);
   const library = useLibrarySafely();
+  const openArtwork = useOpenArtwork(library);
   const cardActions = useCardActions();
   const openCardProject = useOpenCardProject();
 
@@ -140,8 +146,10 @@ export function useCardProjectLink() {
   const artworks = library?.artworks;
   const openRemoteId = library?.activeRemoteProject?.id || '';
   const newVersion = useMemo(
-    () => (signedIn && connected ? newVersionForCard(artworks, cardId, { role, openProjectId: openRemoteId }) : null),
-    [artworks, cardId, connected, openRemoteId, role, signedIn],
+    () => (signedIn && connected ? newVersionForCard(artworks, cardId, {
+      role, openProjectId: openRemoteId, openDocumentId: projectId, installedId,
+    }) : null),
+    [artworks, cardId, connected, openRemoteId, projectId, installedId, role, signedIn],
   );
 
   const link = useMemo(() => {
@@ -208,6 +216,24 @@ export function useCardProjectLink() {
   }, [archivedRecord, library, openCardProject]);
 
   const run = useCallback(async (actionId, { report } = {}) => {
+    // A menu or a click queued before the switch cannot authorize a save to
+    // the new card, even if the originating control has since disappeared.
+    const current = getCardLinkState();
+    if (cardSwitchPending(projectLifecycle, readProjectLifecycle?.())
+      || current.operationGeneration !== cardLink.operationGeneration || current.card?.id !== cardLink.card?.id
+      || current.readiness?.bootId !== readiness?.bootId) return { ok: false, reason: 'card-project-mismatch' };
+    // A published version belongs to this exact artwork and card. A delayed
+    // press must not pick up a later connection or bypass the Open check.
+    if (link?.artworkId && (actionId === 'open-artwork-project' || actionId === 'save-changes')) {
+      const now = getCardLinkState();
+      if (!newVersion?.maker || newVersion.artworkId !== link.artworkId || (actionId === 'save-changes' && !newVersion.projectOpen)
+        || !isCardLinkConnected(now) || now.card?.id !== cardId || now.operationGeneration !== cardLink.operationGeneration
+        || now.readiness?.bootId !== readiness?.bootId || wifiJoinPending(now.readiness?.wifi)
+        || installedProjectIdFromCardStatus(now.readiness) !== installedId) {
+        report?.({ status: 'error', message: 'The card or project changed. Check the card and open the piece again.' });
+        return { ok: false, reason: 'card-project-mismatch' };
+      }
+    }
     switch (actionId) {
       case 'open-library-project':
         return openCardProject({ cloudId: libraryMatch?.cloudId, report });
@@ -272,20 +298,21 @@ export function useCardProjectLink() {
         // An owner or worker: the artwork's project from the library, then Save to card as usual.
         const artwork = (library?.artworks || []).find(item => item.id === link?.artworkId);
         if (!artwork) return { ok: false, reason: 'artwork-missing' };
-        const opened = await library.openProject(artwork.projectId);
+        const opened = await openArtwork(artwork);
         if (!opened?.ok) {
           report?.({ status: 'error', message: opened?.error?.message || 'The artwork could not be opened.' });
           return opened || { ok: false, reason: 'open-failed' };
         }
-        library.selectArtwork(artwork.id);
-        return { ok: true };
+        return opened;
       }
       case 'make-from-strips':
         return makeFromStrips();
       default:
         return { ok: false, reason: 'unknown-action' };
     }
-  }, [backup, libraryMatch, library, link?.artworkId, makeFromStrips, partial, projectName, openCardProject, restoreArchived]);
+  }, [backup, libraryMatch, library, link?.artworkId, makeFromStrips, partial, projectName, openCardProject, restoreArchived,
+    cardId, cardLink?.card?.id, cardLink?.operationGeneration, readiness?.bootId, installedId, newVersion, openArtwork,
+    projectLifecycle, readProjectLifecycle]);
 
-  return { link, run, cardId, installedId };
+  return { link: switchingCard ? null : link, run, cardId, installedId };
 }

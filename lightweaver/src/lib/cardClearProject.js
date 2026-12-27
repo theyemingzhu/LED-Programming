@@ -46,9 +46,10 @@ function requireClearAcknowledgement(response) {
   return response;
 }
 
-async function postClearProjectDirect({ host, timeoutMs, fetchImpl, guardImpl }) {
+async function postClearProjectDirect({ host, timeoutMs, fetchImpl, guardImpl, verifyDiscovery }) {
   const binding = captureCardMutation(host);
   await guardImpl(host, { fetchImpl, timeoutMs });
+  verifyDiscovery?.();
   const doFetch = fetchImpl || globalThis.fetch;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -105,9 +106,13 @@ export async function clearCardProject({
   bridgeRequestImpl = sendCardBridgeRequest,
   bridgeVersion = getCardBridgeVersion(),
   readStatusImpl = readCardStatusEnvelope,
+  verifyDiscovery,
   waitImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
+  // Discovery's proof is for one stage on one boot. A timeout cannot
+  // authorize another clear, even if the same address answers again.
   if (direct) {
+    if (verifyDiscovery) return postClearProjectDirect({ host, timeoutMs, fetchImpl, guardImpl, verifyDiscovery });
     return clearWithReadBack(() => postClearProjectDirect({ host, timeoutMs, fetchImpl, guardImpl }), {
       readStatus: () => readStatusImpl({ host, transport: 'direct', ...(fetchImpl ? { fetchImpl } : {}) }), waitImpl,
     });
@@ -118,6 +123,11 @@ export async function clearCardProject({
       'This card is running older firmware that cannot clear the temporary setup from here. '
       + 'Update the card from the Install screen first, or install your project to replace the temporary setup.',
     );
+  }
+  if (verifyDiscovery) {
+    verifyDiscovery();
+    return requireClearAcknowledgement(await bridgeRequestImpl('clear-project', { confirm: CLEAR_PROJECT_CONFIRM_TOKEN },
+      { host, timeoutMs, retryOnTimeout: false }));
   }
   return clearWithReadBack(async () => requireClearAcknowledgement(await bridgeRequestImpl(
     'clear-project',

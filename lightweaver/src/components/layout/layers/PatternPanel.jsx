@@ -582,7 +582,10 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
               )}
               <span className="ptn-name" data-testid="pattern-name" aria-live="polite">{nameLine}</span>
               {focused && !canPick && (
-                <span className="ptn-preview-hint" data-testid="pattern-focus-hint" title="Drag it onto a layer, a strip or the Timeline">Drag it onto a layer, a strip or the Timeline</span>
+                <span className="ptn-preview-hint" role="status" data-testid="pattern-focus-hint"
+                      title="Preview only. Drag it onto Whole piece, a layer or a strip to apply it.">
+                  Preview only · Drag it onto a layer, a strip or the Timeline
+                </span>
               )}
             </div>
           </div>

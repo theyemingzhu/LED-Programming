@@ -7,6 +7,8 @@ import { DEFAULT_CARD_CONTROLS } from '../../src/lib/cardRuntimeContract.js';
 import { defaultStandaloneController, migrateProject } from '../../src/lib/projectModel.js';
 import { LEGACY_REPLACEMENT_BUILD_ID } from '../../src/lib/stripReplacement.js';
 import { normalizePatchBoard } from '../../src/lib/patchBoard.js';
+import { normalizeGroupings, seedGrouping } from '../../src/lib/groupings.js';
+import { compileWiring } from '../../src/lib/wiringCompiler.js';
 
 export const oldPins = [15, 16, 38, 41];
 export const newPins = [15, 16, 17, 18];
@@ -37,16 +39,21 @@ const initialOutputs = oldPins.map((pin, i) => ({
 }));
 
 export async function installReplacementFixture(page: Page, {
-  timing = 'fast', alternate = false, capabilities = true, legacy = false,
-}: { timing?: 'fast' | 'real'; alternate?: boolean; capabilities?: boolean; legacy?: boolean } = {}) {
+  timing = 'fast', alternate = false, capabilities = true, legacy = false, savedComp = false,
+}: { timing?: 'fast' | 'real'; alternate?: boolean; capabilities?: boolean; legacy?: boolean; savedComp?: boolean } = {}) {
   await guardRealCard(page);
   const pins = alternate ? [41, 16, 38, 15] : oldPins;
   const planned = alternate ? [21, 16, 40, 15] : newPins;
+  // Layout opens an old project without a saved comp by creating By GPIO.
+  // A card previously installed from Layout already has those exact zones.
+  const groupings = savedComp ? seedGrouping(normalizeGroupings(null), 'g1',
+    planned.map((pin, i) => ({ name: 'GPIO ' + pin, stripIds: [strips[i].id] }))) : null;
   const projectFixture = {
     ...project, portRoles: roles.map(entry => ({
       ...entry, role: pins.includes(entry.pin) ? 'strip' : 'unused', pixelCount: entry.pin === 15 ? 11 : counts[pins.indexOf(entry.pin)] || 0,
     })),
-    layout: { ...project.layout, wiring: { ...wiring, outputs: wiring.outputs.map((output, index) => ({ ...output, pin: planned[index] })) } },
+    layout: { ...project.layout, ...(groupings && { groupings }),
+      wiring: { ...wiring, outputs: wiring.outputs.map((output, index) => ({ ...output, pin: planned[index] })) } },
   };
   const restored = migrateProject(projectFixture);
   const previousWiring = { ...restored.layout.wiring, outputs: restored.layout.wiring.outputs.map((output, index) => ({ ...output, pin: pins[index] })) };
@@ -54,6 +61,9 @@ export async function installReplacementFixture(page: Page, {
     projectId: projectFixture.id, projectName: projectFixture.name, projectRevision: 4,
     strips: restored.layout.strips, patchBoard: normalizePatchBoard(restored.layout.patchBoard, restored.layout.strips),
     wiring: previousWiring, symSettings: restored.pattern.symSettings,
+    ...(savedComp && { compiledWiring: compileWiring({
+      wiring: previousWiring, strips: restored.layout.strips, groupings: restored.layout.groupings,
+    }) }),
     standaloneController: defaultStandaloneController(restored.devices.standaloneController),
   }).config;
   const { card } = createPracticeCard({
@@ -63,7 +73,7 @@ export async function installReplacementFixture(page: Page, {
     patterns: deployed.patterns || [{ id: 'aurora', label: 'Aurora' }],
     pixels: counts.reduce((total, count) => total + count, 0),
   }, {
-    timing, seed: 11,
+    timing, seed: 11, cardId: 'lw-010203040501',
     ...(timing === 'real' && { overrides: { spontaneousSilence: null, unsettledAfterRestart: null } }),
     initialOutputs: initialOutputs.map((output, index) => ({ ...output, pin: pins[index] })),
     ...(capabilities && { outputTopology: { maxOutputs: 4, outputPins: legacy ? [4, 5, 6, 7, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 47, 48] : [15, 16, 17, 18, 21, 38, 40, 41], sequenceVersion: 1, experimental: false } }),
@@ -72,12 +82,12 @@ export async function installReplacementFixture(page: Page, {
   card.state.omitOutputTopology = legacy;
   card.state.minimalWiringCandidateAck = true;
   await card.install(page);
-  await page.addInitScript(({ project, roles }) => {
+  await page.addInitScript(({ project, roles, cardId }) => {
     if (localStorage.getItem('replacement-fixture')) return;
     localStorage.setItem('replacement-fixture', 'true');
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-    localStorage.setItem('lw_port_roles_v1', JSON.stringify(roles));
-  }, { project: projectFixture, roles: projectFixture.portRoles });
+    localStorage.setItem('lw_port_roles_v1:' + cardId, JSON.stringify(roles));
+  }, { project: projectFixture, roles: projectFixture.portRoles, cardId: card.state.cardId });
   return { card, project: projectFixture, pins, planned, counts };
 }
 

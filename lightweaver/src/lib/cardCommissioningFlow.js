@@ -1,6 +1,7 @@
 import { isCardWiringCandidateReadback } from './cardWiringSafety.js';
 import { isCardLedType } from './cardHardwareContract.js';
 import { classifyCardReadiness } from './cardReadiness.js';
+import { activeCardUpdateState } from './cardLifecycle.js';
 import { isExactProbationWiringMutation } from './cardBridge.js';
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
 
@@ -490,6 +491,10 @@ export function preflightCardCommissioningWiringVerdict(flow, status, wiring, bo
 export function acknowledgeCommissionedCardFromStatus(flow, status = {}, { now = Date.now() } = {}) {
   requireFlow(flow);
   if (flow.stage !== 'set-up-card') return { ok: false, reason: 'not-awaiting-card' };
+  if (waitingForReinstallChoice(flow)) {
+    if (!status.bootId || status.bootId === flow.installTarget.previousBootId) return { ok: false, reason: 'stale-boot' };
+    if (status.buildNumber !== flow.installTarget.buildNumber) return { ok: false, reason: 'wrong-firmware-build' };
+  }
   const wifi = status?.wifi;
   const transport = String(wifi?.transport || '').toLowerCase();
   if (
@@ -727,6 +732,85 @@ export function leaveIncompleteCardInstall(flowId, { sessionStorage = defaultSes
   return true;
 }
 
+export function waitingForReinstallChoice(flow) {
+  const target = flow?.installTarget;
+  return flow?.source === 'web-serial' && flow.flowType === 'studio-project'
+    && flow.operation === 'install-current-release' && flow.strategy === 'clean-recovery'
+    && flow.stage === 'set-up-card' && !flow.usbWifiAttempt
+    && !flow.project?.restoredAt && !flow.project?.pendingActivationId
+    && Boolean(target?.previousBootId) && Number.isSafeInteger(target.buildNumber) && target.buildNumber > 0
+    && target.id === flow.expectedCard?.id && target.buildId === flow.expectedCard?.buildId
+    && target.firmwareVersion === flow.expectedCard?.firmwareVersion;
+}
+
+// A factory reinstall is allowed to use the same build. A successful erase
+// is proved independently by the new boot and a complete blank-card status
+// from the card's own settled station address. Nothing here installs a project.
+export function verifiedBlankReinstall(flow, status, host) {
+  return waitingForReinstallChoice(flow) && verifiedBlankReinstallStatus(flow.installTarget, status, host);
+}
+
+export function verifiedBlankReinstallStatus(target, status, host) {
+  if (!target?.previousBootId || !status?.bootId || status.bootId === target.previousBootId
+    || status.cardId !== target.id || status.buildNumber !== target.buildNumber
+    || status.provisionalSetup || status.configValid !== false || status.runtimePhase !== 'factory'
+    || activeCardUpdateState(status.firmwareUpdate)
+    || !classifyCardReadiness(status, { expectedCard: target }).blank) return false;
+  const wifi = status.wifi;
+  return Boolean(host && usableCardStationIp(host) === host && wifi?.stationIp === host && wifi.ip === host
+    && wifi.transport === 'station' && wifi.transition === 'station' && wifi.transitionPending === false
+    && wifi.networkBindingsPending === false && wifi.apActive === false && !wifi.joinFailed);
+}
+
+function noRestorationInProgress(flow) {
+  return !readCardRestorationLease(flow) && !readCardRestorationAttempt(flow);
+}
+
+// A New Card flash records the target before erasing. USB can disappear on
+// reboot, leaving this tab waiting even after a later, independent Wi-Fi join.
+// Never retire a live installer, a pending USB join or a project restore.
+export function interruptedNewCardInspection(cardId) {
+  const route = new URLSearchParams(globalThis.window?.location?.hash?.slice(1));
+  if ((route.get('screen') === 'card' && route.get('section') === 'install')
+    || (route.get('screen') === 'flash' && route.get('mode') === 'install')) return null;
+  const flow = readCardCommissioning();
+  if (waitingForReinstallChoice(flow) && flow.installTarget.id === cardId && noRestorationInProgress(flow)) return flow;
+  return flow?.operation === 'inspect-card' && flow.source === 'web-serial'
+    && flow.stage === 'install-safely' && flow.flowType === 'studio-project'
+    && flow.updatedAt < globalThis.performance?.timeOrigin && flow.installTarget?.id === cardId
+    && flow.installTarget.buildNumber > 0 && !flow.usbWifiAttempt && !flow.project.pendingActivationId
+    ? flow : null;
+}
+
+// Drop only this tab's pointer. The shared project snapshot stays
+// available, and this grants no authority to install it on the inspected card.
+export function leaveVerifiedNewCardInspection(inspection, status) {
+  const current = interruptedNewCardInspection(status.cardId);
+  if (!current || current.flowId !== inspection.flowId || current.registryGeneration !== inspection.registryGeneration) return false;
+  if (current.operation === 'install-current-release') return leaveVerifiedBlankReinstall(current, status, status.wifi?.stationIp);
+  if (status.buildNumber !== current.installTarget.buildNumber || status.provisionalSetup
+    || classifyCardReadiness(status, { expectedCard: current.installTarget }).blank !== true
+    || !resumeInstalledCardAfterInterruption(current, status).ok
+    || status.wifi?.transport !== 'station' || !usableCardStationIp(status.wifi.stationIp)
+    || status.wifi.transitionPending !== false) return false;
+  return detachSetupPointer();
+}
+
+export function leaveVerifiedBlankReinstall(flow, status, host) {
+  const current = readCardCommissioning();
+  if (!current || current.flowId !== flow.flowId || current.registryGeneration !== flow.registryGeneration
+    || !verifiedBlankReinstall(current, status, host) || !noRestorationInProgress(current)) return false;
+  return detachSetupPointer();
+}
+
+function detachSetupPointer() {
+  const tab = defaultSessionStorage();
+  if (!tab?.removeItem) return false;
+  try { tab.removeItem(CARD_COMMISSIONING_ACTIVE_KEY); } catch { return false; }
+  notify(null);
+  return true;
+}
+
 export function resumeInstalledCardAfterInterruption(flow, card = {}, { now = Date.now(), stationIp = '' } = {}) {
   requireFlow(flow);
   if (interruptedInstallMissingCardId(flow)) return { ok: false, reason: 'missing-install-card-id' };
@@ -741,7 +825,10 @@ export function resumeInstalledCardAfterInterruption(flow, card = {}, { now = Da
   if (actual.id !== flow.installTarget.id) return { ok: false, reason: 'wrong-card' };
   if (actual.firmwareVersion !== flow.installTarget.firmwareVersion) return { ok: false, reason: 'wrong-firmware-version' };
   if (actual.buildId !== flow.installTarget.buildId) return { ok: false, reason: 'wrong-firmware-build' };
-  if (flow.installTarget.previousBootId && card.bootId === flow.installTarget.previousBootId) {
+  if (flow.installTarget.buildNumber != null && card.buildNumber !== flow.installTarget.buildNumber) {
+    return { ok: false, reason: 'wrong-firmware-build' };
+  }
+  if (flow.installTarget.previousBootId && (!text(card.bootId, 96) || card.bootId === flow.installTarget.previousBootId)) {
     return { ok: false, reason: 'stale-boot' };
   }
   return { ok: true, flow: completeCardInstall(flow, {

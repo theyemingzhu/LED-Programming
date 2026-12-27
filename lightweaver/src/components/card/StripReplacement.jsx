@@ -8,15 +8,10 @@ import {
   readCardStatusEnvelope,
   withCardReadRetry,
 } from '../../lib/cardPushClient.js';
-import {
-  activateAndWaitForCardWiring,
-  confirmCardWiringCandidate,
-  getCardWiringStatus,
-  readCardWiringCandidateEvidence,
-  rollbackCardWiringCandidate,
-} from '../../lib/cardWiringSafety.js';
-import { assertCardDeploymentPreflightIdentity, verifyCardDeployment, verifyCardWiringTestOutputs } from '../../lib/cardDeployment.js';
-import { isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../../lib/cardLink.js';
+import { confirmCardWiringCandidate, getCardWiringStatus } from '../../lib/cardWiringSafety.js';
+import { makeWiringTrial, restoreWiringTrial, startWiringTrial, testedWiringOptions } from '../../lib/wiringTrial.js';
+import { assertCardDeploymentPreflightIdentity, verifyCardDeployment } from '../../lib/cardDeployment.js';
+import { isCardLinkConnected, reportCardStatusEnvelope } from '../../lib/cardLink.js';
 import { reclaimCardFrameStreams } from '../../lib/cardFrameStream.js';
 import { acquireCardWriteLease } from '../../lib/cardWriteLease.js';
 import { beginStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
@@ -39,15 +34,6 @@ function cardContactLost(error) {
 
 function replacementDraftKey(project) {
   return JSON.stringify([project.layout?.wiring, project.portRoles]);
-}
-
-function ownsCandidate(trial, wiring) {
-  const { cardId, buildId, config } = trial.prepared;
-  return Boolean(wiring.activationId) && wiring.cardId === cardId && wiring.buildId === buildId
-    && (!trial.activationId || wiring.activationId === trial.activationId)
-    && wiring.projectRevision === config.projectRevision && wiring.projectFingerprint === config.projectFingerprint
-    && wiring.wiringDigest === config.wiringDigest && wiring.wiringRevision === config.wiringRevision
-    && sameReplacementOutputs(trial.outputs, wiring.candidateOutputs);
 }
 
 export function StripReplacement({
@@ -131,27 +117,6 @@ export function StripReplacement({
     }
   };
 
-  const rollback = async trial => {
-    const wiringState = await getCardWiringStatus(trial.options);
-    if (wiringState.hasCandidate && ownsCandidate(trial, wiringState)) {
-      await rollbackCardWiringCandidate(wiringState.activationId, trial.options);
-    }
-    const restored = await waitForCardOutputs(trial.options.host, trial.before, {
-      ...trial.options, attempts: 12, expectedCardId: trial.prepared.cardId,
-      statusImpl: async request => {
-        const [status, state] = await Promise.all([readCardStatusEnvelope(request), getCardWiringStatus(request)]);
-        return status.knownGoodProject === true && status.wiringProbation?.active !== true
-          && ['known-good', 'rolled-back'].includes(state.state) && !state.hasCandidate
-          && state.cardId === trial.prepared.cardId && sameReplacementOutputs(trial.before.led.outputs, state.outputs)
-          ? status : null;
-      },
-    });
-    if (!restored) {
-      throw new Error(`Studio couldn’t verify the previous setup. ${KEEP_CARD_POWERED} Restore previous setup.`);
-    }
-    return restored;
-  };
-
   const start = async () => {
     if (runningRef.current || !eligible || !slot || !unusedPins.includes(target)) return;
     runningRef.current = true;
@@ -198,12 +163,9 @@ export function StripReplacement({
       }
       await assignCardWiringIdentityForChange(prepared.config, before);
       attempt = {
-        prepared, outputs, target, nextRoles, projectId: project.id, marker, options, release, boot: before.bootId,
+        ...makeWiringTrial({ prepared, outputs, options, before }),
+        target, nextRoles, projectId: project.id, marker, release,
         designSlot, plannedPin, draftKey: replacementDraftKey(project), updateWiring,
-        before: {
-          piece: { id: before.projectId }, projectRevision: before.projectRevision,
-          projectFingerprint: before.projectFingerprint, led: { outputs: before.outputs },
-        },
       };
       currentProject(attempt);
       trialRef.current = attempt;
@@ -215,23 +177,7 @@ export function StripReplacement({
         throw new Error('The card did not acknowledge the staged replacement.');
       }
       attempt.activationId = staged.activationId;
-      const stagedReadBack = await withCardReadRetry(() => readCardWiringCandidateEvidence(attempt.activationId, options));
-      if (!ownsCandidate(attempt, stagedReadBack)) {
-        throw new Error('The card did not report the exact staged replacement.');
-      }
-      currentProject(attempt);
-      noteCardRestartPlanned();
-      try {
-        await activateAndWaitForCardWiring(attempt.activationId, { ...options, timeoutMs: 45_000 });
-      } finally {
-        noteCardRestartSettled();
-      }
-      const testing = await withCardReadRetry(() => readCardStatusEnvelope(options));
-      if (!verifyCardWiringTestOutputs(prepared, testing, before.bootId).ok
-        || !sameReplacementOutputs(outputs, testing.outputs)) {
-        throw new Error('The card could not verify the tested outputs.');
-      }
-      currentProject(attempt);
+      await startWiringTrial(attempt, () => currentProject(attempt));
       setPhase('testing');
       setStatus('');
     } catch (failure) {
@@ -240,7 +186,7 @@ export function StripReplacement({
         : failure.message;
       if (attempt) {
         try {
-          await rollback(attempt);
+          await restoreWiringTrial(attempt);
           detail += ' The card confirmed its previous setup.';
         } catch {
           detail += ` Studio couldn’t verify what the card is running. Keep it powered, reconnect to its network, then reopen this light check.`;
@@ -267,23 +213,18 @@ export function StripReplacement({
     setError('');
     try {
       if (!keep) {
-        const previous = await rollback(trial);
-        reportCardStatusEnvelope({ ...trial.options, status: previous });
+        await restoreWiringTrial(trial);
         setStatus('The card confirmed its previous setup.');
       } else {
         if (!trial.confirmSent) {
           currentProject(trial);
-          const tested = await withCardReadRetry(() => readCardStatusEnvelope(trial.options));
-          if (!verifyCardWiringTestOutputs(trial.prepared, tested, trial.boot).ok
-            || !sameReplacementOutputs(trial.outputs, tested.outputs)) {
-            throw new Error('The card no longer verifies the tested outputs. Restore the previous setup.');
-          }
+          const checked = await testedWiringOptions(trial);
           currentProject(trial);
           // A lost reply can follow a committed write. Read back the result
           // before treating a second press as permission to send it again.
           trial.confirmSent = true;
           try {
-            await confirmCardWiringCandidate(trial.activationId, trial.options);
+            await confirmCardWiringCandidate(trial.activationId, checked);
           } catch (confirmationError) {
             if (!isUncertainCardWriteFailure(confirmationError)) {
               trial.confirmSent = false;
@@ -297,7 +238,7 @@ export function StripReplacement({
             const [read, wiringStatus] = await Promise.all([readCardStatusEnvelope(request), getCardWiringStatus(request)]);
             return wiringStatus.state === 'known-good' && !wiringStatus.hasCandidate
               && wiringStatus.cardId === trial.prepared.cardId && wiringStatus.buildId === trial.prepared.buildId
-              && read.buildId === trial.prepared.buildId
+              && read.buildId === trial.prepared.buildId && read.bootId === trial.testBoot
               && wiringStatus.wiringRevision === trial.prepared.config.wiringRevision
               && wiringStatus.wiringDigest === trial.prepared.config.wiringDigest
               && verifyCardDeployment(trial.prepared, read, { requireReady: true }).ok
@@ -319,7 +260,7 @@ export function StripReplacement({
             layoutUpdated = result.ok;
           }
           setPortRoles(trial.nextRoles);
-          onRoles(writeDiscoveredPortRoles(trial.nextRoles));
+          onRoles(writeDiscoveredPortRoles(trial.nextRoles, verified.cardId));
           setStatus(layoutUpdated ? saved : `${saved} Review the different pin in Layout before reinstalling.`);
         } catch {
           setStatus(`${saved} The open project changed during confirmation. Reopen the installed project to update its records.`);

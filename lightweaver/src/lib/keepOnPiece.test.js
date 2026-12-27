@@ -1,9 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEEP_TRIES, cardHoldsDesign, keepIsDue, markStudioChange, takeStudioChange, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
+import { KEEP_TRIES, cardHoldsDesign, keepIsDue, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
 import { followOf, followRetryDelay } from './followState.js';
 
 const due = { pending: true, owed: ['a'], projectId: 'a', held: false, saving: false, tries: 0 };
+
+test('a failed renderer or a changed controller parks an owed save even when the card answers', () => {
+  const underControl = { ...due, generation: 2, editGeneration: 2 };
+  assert.equal(keepIsDue(underControl), true);
+  for (const follow of ['preview-stopped', 'preview-waiting', 'viewing', 'window', 'paused']) {
+    assert.equal(keepIsDue({ ...underControl, follow }), false, follow);
+  }
+  assert.equal(keepIsDue({ ...underControl, generation: 3 }), false);
+  assert.equal(keepIsDue({ ...underControl, editGeneration: null }), false);
+});
 
 test('a design is stored only after an edit here, on the piece that already holds it', () => {
   assert.equal(keepIsDue(due), true);
@@ -42,13 +52,4 @@ test('only the card this design was saved to, and that still says so, is written
   assert.equal(cardHoldsDesign({ ...tree, readiness: null }), false);
   assert.equal(cardHoldsDesign({ ...tree, readiness: { projectId: 'mandala' } }), false, 'another piece was put on it');
   assert.equal(cardHoldsDesign({ ...tree, installation: null }), false, 'never saved from here');
-});
-
-test('a change Studio makes by itself counts once, and only right away', () => {
-  assert.equal(takeStudioChange(0), false);
-  markStudioChange(1000);
-  assert.equal(takeStudioChange(1100), true);
-  assert.equal(takeStudioChange(1100), false, 'the next change is the owner’s');
-  markStudioChange(1000);
-  assert.equal(takeStudioChange(2500), false, 'too late to be that change');
 });

@@ -86,6 +86,16 @@ test('the report adds where the card was reached only when that is local', () =>
   assert.deepEqual(artworkReportBody({ installedRevision: 2 }), { installedRevision: 2 });
 });
 
+test('the Send button names a different project without changing when a version can be sent', () => {
+  const row = artwork({ name: 'Mandala', projectTitle: 'Tree' });
+  const owner = { role: 'owner' };
+  assert.equal(sendActionFor(row, owner).label, 'Send Tree version 3');
+  assert.equal(sendActionFor(row, { role: 'worker', projectTitle: 'New Tree' }).label, 'Send New Tree version 3');
+  assert.equal(sendActionFor(row, { ...owner, projectTitle: 'Mandala' }).label, 'Send version 3');
+  assert.equal(sendActionFor(row, { ...owner, connectedCardId: CARD }), null);
+  assert.equal(sendActionFor(row, { role: 'customer' }), null);
+});
+
 test('a newer version for the connected card is found, never one for another card', () => {
   const list = [
     artwork({ id: 'a', cardId: 'lw-000000000001', publishedRevision: 9 }),
@@ -112,6 +122,22 @@ test('a maker with the artwork project open is marked as such', () => {
   assert.equal(found.maker, true);
   assert.equal(found.projectOpen, true);
   assert.equal(newVersionForCard([artwork({ publishedRevision: 4 })], CARD, { role: 'owner', openProjectId: 'x' }).projectOpen, false);
+});
+
+test('a published shared project never offers Save on a different or blank installation', () => {
+  const tree = artwork({ name: 'Tree', cardId: 'lw-40402bad4f7c' });
+  const mandala = artwork({ id: 'art-2', name: 'Mandala', publishedRevision: 4 });
+  for (const role of ['owner', 'worker']) {
+    const options = { role, openProjectId: 'proj-1', openDocumentId: 'lwproj-tree' };
+    const ready = (installedId, rows = [tree, mandala]) => newVersionForCard(rows, CARD, { ...options, installedId }).projectOpen;
+    assert.equal(ready('lwproj-mandala'), false);
+    assert.equal(ready(''), false);
+    assert.equal(ready('proj-1'), false, 'the cloud id cannot stand in for the document id');
+    assert.equal(ready('lwproj-tree'), true, 'both named pieces actually use this design');
+    assert.equal(ready('', [mandala]), true, 'a replacement on a single row can get its first design');
+    assert.equal(ready('', [{ ...tree, cardId: null }, mandala]), true);
+    assert.equal(ready('', [{ ...tree, projectId: 'other' }, mandala]), true);
+  }
 });
 
 test('the read-only marker survives loading a project and stops at the Card screen', () => {

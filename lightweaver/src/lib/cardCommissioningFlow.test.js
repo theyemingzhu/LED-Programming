@@ -36,6 +36,8 @@ import {
   claimCardRestoration,
   claimCardLightCheckMutation,
   inspectCardCommissioning,
+  interruptedNewCardInspection,
+  leaveVerifiedNewCardInspection,
   preflightCardCommissioningMutation,
   preflightCardCommissioningWiringVerdict,
   verifyCardRestorationMutation,
@@ -334,6 +336,77 @@ test('an interrupted direct install resumes from exact card evidence without fla
   assert.equal(resumed.ok, true);
   assert.equal(resumed.flow.stage, 'set-up-card');
   assert.equal(resumed.flow.expectedCard.id, installed.cardId);
+});
+
+function reinstallFixture() {
+  const now = Math.trunc(performance.timeOrigin) - 1000;
+  const initial = beginCardCommissioning({
+    source: 'web-serial', operation: installed.operation, strategy: 'clean-recovery',
+    projectRecord, projectRevision: 7, flowId: 'flow-reinstall-same-build', now,
+    installTarget: { id: installed.cardId, firmwareVersion: installed.firmwareVersion, buildId: installed.buildId,
+      buildNumber: 3500, previousBootId: 'before-reset' },
+  });
+  const host = '192.168.42.73';
+  const status = readyStatus({ buildNumber: 3500, bootId: 'after-reset', mode: 'factory-flash', source: 'defaults',
+    runtimePhase: 'factory', commandReady: false, outputReady: false, knownGoodProject: false, configValid: false,
+    projectId: '', projectFingerprint: '', wifi: { ip: host, stationIp: host, transport: 'station', transition: 'station',
+      transitionPending: false, apActive: false, networkBindingsPending: false, handoffGeneration: 2 } });
+  const flow = completeCardInstall(initial, { ...installed,
+    postFlashNetwork: { state: 'station', stationIp: host } }, { now });
+  return { initial, status, host, flow, now };
+}
+
+test('same-build reinstall accepts a verified blank station on its new boot, never stale or incomplete evidence', async () => {
+  const { initial, status, host, flow } = reinstallFixture();
+  const { verifiedBlankReinstall } = await import('./cardCommissioningFlow.js');
+  assert.equal(verifiedBlankReinstall(flow, status, host), true);
+  assert.equal(verifiedBlankReinstall(flow, status, '192.168.18.22'), false);
+  for (const change of [{ cardId: 'lw-000000000001' }, { firmwareVersion: 'other' }, { buildId: 'b'.repeat(40) },
+    { buildNumber: 3499 }, { bootId: 'before-reset' }, { bootId: '' }, { knownGoodProject: true }, { projectId: 'live' },
+    { projectFingerprint: 'a'.repeat(16) }, { provisionalSetup: true }, { configValid: true },
+    { firmwareUpdate: { phase: 'probation' } },
+    ...[{ transport: 'ap' }, { transitionPending: true }, { transition: 'handoff-ready' }, { apActive: true },
+      { networkBindingsPending: true }, { ip: '192.168.18.22' }].map(delta => ({ wifi: { ...status.wifi, ...delta } }))]) {
+    assert.equal(verifiedBlankReinstall(flow, { ...status, ...change }, host), false, JSON.stringify(change));
+  }
+  for (const change of [{ operation: 'inspect-card' }, { source: 'native-bridge' }, { strategy: 'preserve-in-place' },
+    { installTarget: { ...flow.installTarget, previousBootId: '' } }, { project: { ...flow.project, restoredAt: Date.now() } },
+    { expectedCard: { ...flow.expectedCard, id: 'lw-000000000001' } }]) {
+    assert.equal(verifiedBlankReinstall({ ...flow, ...change }, status, host), false);
+  }
+  assert.equal(resumeInstalledCardAfterInterruption(initial, { ...status, bootId: '' }).ok, false);
+  assert.equal(resumeInstalledCardAfterInterruption(initial, { ...status, buildNumber: 3499 }).ok, false);
+});
+
+test('a reloaded same-build reinstall never blocks an explicit Put on the verified blank or drops a pending restore', async t => {
+  const { flow, status, now } = reinstallFixture();
+  const storage = memoryStorage(), sessionStorage = memoryStorage();
+  const previous = [globalThis.localStorage, globalThis.sessionStorage];
+  t.after(() => {
+    if (previous[0]) globalThis.localStorage = previous[0]; else delete globalThis.localStorage;
+    if (previous[1]) globalThis.sessionStorage = previous[1]; else delete globalThis.sessionStorage;
+  });
+  globalThis.localStorage = storage;
+  globalThis.sessionStorage = sessionStorage;
+  await writeCardCommissioning(flow, { storage, sessionStorage });
+  const waiting = interruptedNewCardInspection(status.cardId);
+  assert.equal(waiting?.flowId, flow.flowId);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, { ...status, bootId: 'before-reset' }), false);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, { ...status, wifi: { ...status.wifi, transitionPending: true } }), false);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, status), true);
+  assert.equal(readCardCommissioning(), null);
+  assert.equal(readCardCommissioning({ flowId: flow.flowId }).project.fingerprint, flow.project.fingerprint);
+  const advanced = acknowledgeCommissionedCard(waiting, status, { now }).flow;
+  await writeCardCommissioning(advanced, { storage, sessionStorage });
+  const current = interruptedNewCardInspection(status.cardId);
+  assert.equal(current?.flowId, flow.flowId);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, status), false);
+  const claim = await claimCardRestoration(advanced, { storage, sessionStorage });
+  assert.equal(claim.ok, true);
+  assert.equal(leaveVerifiedNewCardInspection(current, status), false);
+  assert.equal((await beginCardRestorationMutation(advanced, claim.lease, { storage })).ok, true);
+  assert.equal(leaveVerifiedNewCardInspection(current, status), false);
+  assert.equal(readCardCommissioning().flowId, flow.flowId);
 });
 
 test('rejects a wrong card, firmware version, or build before project restoration', () => {

@@ -65,6 +65,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   const reads = new Map<string, number>();
   let appliedControlWrites = 0;
   let wrongAddress = false;
+  let joiningWifi = false;
   let replacementProjectId = '';
   let exactFirmware = true;
 
@@ -110,6 +111,10 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
         json: {
           ...response,
           ...(wrongAddress && host === cards[2].host && { cardId: cards[1].id }),
+          ...(joiningWifi && host === cards[2].host && type === 'status' && {
+            wifi: { transport: 'station', stationIp: host, ip: host, transition: 'handoff-ready',
+              transitionPending: true, phase: 'connected', handoffGeneration: 4, apActive: true },
+          }),
           ...(exactFirmware && host === cards[2].host && {
             capabilities: { ...(response.capabilities as Record<string, unknown>), exactWrites: { version: 1 } },
           }),
@@ -140,6 +145,8 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   const words = await picker.locator('[data-card-id] strong').allTextContents();
   expect(words.every(word => CARD_WORDS.includes(word))).toBe(true);
   expect(new Set(words).size).toBe(3);
+  const riverWord = (await row(cards[2].id).locator('strong').innerText()).trim();
+  const moonWord = (await row(cards[1].id).locator('strong').innerText()).trim();
 
   for (const { id } of cards.slice(1)) {
     await row(id).getByRole('button', { name: /Rename/ }).click();
@@ -196,11 +203,53 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   expect(writes).toHaveLength(writesBeforeVerification);
 
   wrongAddress = false;
+  // A card can answer at the right address while still waiting to commit
+  // its network. A selection must not silently approve that other attempt.
+  joiningWifi = true;
+  await row(cards[2].id).getByRole('button', { name: /Connect/ }).click();
+  await expect(picker).toContainText(/joining Wi-Fi|Wi-Fi.*(finishing|pending|join)|finishing.*Wi-Fi/i, { timeout: 8000 });
+  await expect(row(cards[0].id)).toContainText('Connected');
+  await expect(row(cards[2].id)).not.toContainText('Verified');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe(cards[0].id);
+  expect(writes).toHaveLength(writesBeforeVerification);
+  await page.screenshot({ path: testInfo.outputPath('pending-pick.png') });
+  joiningWifi = false;
+  await row(cards[2].id).getByRole('button', { name: /Check again/ }).click({ timeout: 6000 });
+  await expect(row(cards[2].id)).not.toContainText('Still joining Wi-Fi');
+  await expect(row(cards[2].id)).not.toContainText('controls unavailable', { timeout: 2000 });
+  await expect(row(cards[2].id)).toContainText('Verified · ready to connect');
+  await page.screenshot({ path: testInfo.outputPath('ready-pick.png') });
+  await expect(row(cards[0].id)).toContainText('Connected');
+  expect(writes).toHaveLength(writesBeforeVerification);
   await row(cards[2].id).getByRole('button', { name: /Connect/ }).click();
   await expect(row(cards[2].id)).toContainText('Connected');
   await expect(row(cards[0].id)).not.toContainText('Connected');
   expect(writes).toHaveLength(writesBeforeVerification);
   await page.getByRole('button', { name: 'Close connection center' }).click();
+  // The previous editor may still be open. A narrow bar with three cards
+  // must keep the actual live controller visible without another search.
+  const active = page.locator(`.ct-tab[data-card="${cards[2].id}"]`);
+  await expect(active.getByTestId('card-link-status')).toHaveAccessibleName(/River Window.*Connected/);
+  await expect(active).toBeInViewport({ ratio: 0.95 });
+  await expect(page.getByTestId('card-link-status')).toHaveCount(1);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe(cards[2].id);
+  await page.screenshot({ path: testInfo.outputPath('active-card-narrow.png') });
+  // Both cards are named Gallery artwork. On a phone the piece is hidden
+  // and the shared alias is clipped. Its first visible word must be unique.
+  await expect(active.locator('.ct-name')).toHaveText(new RegExp('^' + riverWord + '\\b'));
+  await expect(active.getByTestId('card-project-chip')).toHaveAccessibleName(/Gallery artwork.*River Window/);
+  await page.getByTestId('card-tabs-more').click();
+  const hidden = page.getByRole('dialog', { name: 'More cards' });
+  // This card was only verified in the picker. Until it is connected
+  // there is no linked project title to use in the overflow list.
+  const otherAlias = hidden.getByRole('button').filter({ hasText: 'Gallery artwork' });
+  await expect(otherAlias).toHaveCount(1);
+  await expect(otherAlias.locator('strong')).toHaveText(moonWord + ' · Gallery artwork');
+  await expect(otherAlias).toHaveAccessibleName(new RegExp('^' + moonWord + ' .*Not connected'));
+  await page.screenshot({ path: testInfo.outputPath('duplicate-names-more.png') });
+  await page.keyboard.press('Escape');
+  await expect(hidden).toHaveCount(0);
+  expect(writes).toHaveLength(writesBeforeVerification);
   await openCardFromBar(page);
   const brightness = page.getByRole('dialog', { name: 'River Window controls' }).getByRole('slider', { name: 'Brightness' });
   await expect(brightness).toBeEnabled();

@@ -6,6 +6,7 @@ import { type Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 import { LibraryFixture, portable } from './harness/libraryFixture';
 import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 import { normalizeOwnerSet } from '../src/lib/ownerSetShape.js';
@@ -52,6 +53,7 @@ async function open(page: Page, request: any, { erased = true, reach = true } = 
   const library = new LibraryFixture('owner');
   const tree = library.seed('Tree', { revisions: [piece('Tree', 3)] });
   const mandala = library.seed('Mandala', { revisions: [piece('Mandala', 1)] });
+  await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   await installHttpsStudio(page, testBaseURL);
   await library.install(page);
   // No address but the two cards' own answers anything.
@@ -297,6 +299,115 @@ test('a card that is not empty waits for the erase tick', async ({ page, request
   await expect(page.getByTestId('usb-wifi-setup')).toBeVisible({ timeout: 30000 });
 });
 
+test('a pending Wi-Fi join from another attempt cannot load the selected piece after install', async ({ page, request }) => {
+  const { cards, library, tree } = await open(page, request);
+  const [fresh] = cards;
+  const confirmations = () => fresh.requests.filter(entry => entry.path === '/api/wifi/handoff-ack' && entry.method === 'POST');
+  // Same board, same start and same Wi-Fi address. The matching USB attempt
+  // is number 1. A newer operation already owns the Wi-Fi transition.
+  fresh.state.wifiHandoffGeneration = 2;
+  await start(page);
+  await pick(page, 'Tree');
+  await page.getByTestId('piece-install').click();
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  const steps = page.getByTestId('piece-progress');
+  await expect.soft(steps.locator('[data-step="load"]')).toHaveAttribute('data-state', 'stopped', { timeout: 10_000 });
+  if (!await page.getByTestId('usb-wifi-password').isVisible()) await shot(page, 'install-later-join');
+  await expect.soft(steps).not.toContainText(/about (a minute|two minutes)/i, { timeout: 1000 });
+  await expect.soft(steps.getByRole('alert')).not.toContainText(/look again/i, { timeout: 1000 });
+  expect.soft(confirmations().map(entry => entry.body)).toEqual([]);
+  expect.soft(writes(fresh).length).toBe(0);
+  expect(library.artworks.size).toBe(0);
+  await expect(page.getByTestId('piece-lit')).toHaveCount(0);
+  // Once the other transition is finished, Try again may read the settled
+  // state. It must not send the Wi-Fi details or perform an install again.
+  fresh.state.wifiHandoffGeneration = 0;
+  await steps.getByRole('button', { name: 'Try again' }).click({ timeout: 5000 });
+  await expect(page.getByTestId('piece-lit')).toBeVisible({ timeout: 60_000 });
+  expect(fresh.state.projectId).toBe(tree.document.id);
+  expect(writes(fresh)).toHaveLength(1);
+  expect(confirmations()).toHaveLength(0);
+  expect(await page.evaluate(() => [(window as any).__board.flashes.length, (window as any).__board.joins.length])).toEqual([1, 1]);
+});
+
+test('a card back on its setup network cannot receive the first project until station Wi-Fi is verified', async ({ page, request }) => {
+  const { cards, library } = await open(page, request);
+  const [fresh] = cards;
+  let station = false;
+  let answers = 0;
+  await page.route(`http://${BOARDS[0].host}/api/status*`, async route => {
+    if (station || route.request().method() !== 'GET') return route.fallback();
+    const status = fresh.handleBridge('status', {}).response as Record<string, unknown>;
+    answers++;
+    return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: {
+      ...status, wifi: { transport: 'ap', transition: 'recovery-ap', transitionPending: false,
+        phase: 'recovery-ap', apActive: true, ip: '192.168.4.1', stationIp: '', handoffGeneration: 0 },
+    } });
+  });
+  await start(page);
+  await pick(page, 'Mandala');
+  await page.getByTestId('piece-install').click();
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  const steps = page.getByTestId('piece-progress');
+  await expect.poll(() => answers).toBeGreaterThan(0);
+  await expect.soft(steps.getByRole('alert')).toContainText(/setup network|setup Wi-Fi|not.*on.*Wi-Fi|not.*joined|left.*Wi-Fi/i, { timeout: 9000 });
+  if (!await page.getByTestId('usb-wifi-password').isVisible()) await shot(page, 'install-back-on-ap');
+  expect(writes(fresh).length).toBe(0);
+  expect(library.artworks.size).toBe(0);
+  // A later, complete station report can resume the existing install once.
+  station = true;
+  fresh.state.wifiHandoffGeneration = 0;
+  await steps.getByRole('button', { name: 'Try again' }).click({ timeout: 5000 });
+  await expect(page.getByTestId('piece-lit')).toBeVisible({ timeout: 60_000 });
+  expect(writes(fresh)).toHaveLength(1);
+  expect(await page.evaluate(() => [(window as any).__board.flashes.length, (window as any).__board.joins.length])).toEqual([1, 1]);
+});
+
+for (const situation of ['restart while blank', 'restart with other project', 'other project on same boot'] as const) {
+  test('first save rechecks before resuming a stopped join: ' + situation, async ({ page, request }) => {
+    const { cards, library, mandala } = await open(page, request);
+    const [fresh] = cards;
+    const occupied = situation !== 'restart while blank';
+    fresh.state.wifiHandoffGeneration = 2;
+    await start(page);
+    await pick(page, 'Mandala');
+    await page.getByTestId('piece-install').click();
+    await page.getByTestId('usb-wifi-ssid').fill(SSID);
+    await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+    const steps = page.getByTestId('piece-progress');
+    await expect(steps.locator('[data-step="load"]')).toHaveAttribute('data-state', 'stopped', { timeout: 12_000 });
+    expect(writes(fresh).length).toBe(0);
+    const earlierReads = fresh.requests.filter(req => req.path === '/api/status').length;
+    if (situation.startsWith('restart')) fresh.state.bootId = 'boot-after-restart';
+    fresh.state.wifiHandoffGeneration = 0;
+    if (occupied) {
+      const { projectId, projectName, projectRevision, projectFingerprint, pixels, patterns, currentId, currentIndex } = cardState('installed-different');
+      Object.assign(fresh.state, { projectId, projectName, projectRevision, projectFingerprint, pixels, patterns, currentId, currentIndex });
+    }
+    await steps.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => fresh.requests.filter(req => req.path === '/api/status').length).toBeGreaterThan(earlierReads);
+    if (occupied) {
+      await expect.soft(steps.getByRole('alert')).toContainText(/project|piece|no longer empty|not empty/i, { timeout: 6500 });
+      if (!await page.getByTestId('usb-wifi-password').isVisible()) await shot(page, 'resume-' + situation.replaceAll(' ', '-'));
+      expect(writes(fresh).length).toBe(0);
+      expect(fresh.state.projectId).toBe(cardState('installed-different').projectId);
+      expect(library.artworks.size).toBe(0);
+    } else {
+      await expect.soft(page.getByTestId('piece-lit')).toBeVisible({ timeout: 14_000 });
+      if (!await page.getByTestId('usb-wifi-password').isVisible()) await shot(page, 'resume-blank');
+      expect(writes(fresh).length).toBe(1);
+      expect(fresh.state.projectId).toBe(mandala.document.id);
+    }
+    expect(fresh.requests.filter(req => req.path === '/api/wifi/handoff-ack' && req.method === 'POST')).toEqual([]);
+    expect(await page.evaluate(() => [(window as any).__board.flashes.length, (window as any).__board.joins.length])).toEqual([1, 1]);
+  });
+}
+
 test('a card Studio cannot reach stops the list at that line, with the ordinary steps behind it', async ({ page, request }) => {
   const { library, cards } = await open(page, request, { reach: false });
   await start(page);
@@ -318,7 +429,41 @@ test('a card Studio cannot reach stops the list at that line, with the ordinary 
   expect(await page.evaluate(() => (window as any).__board.flashes)).toHaveLength(1);
 });
 
-test('a card that holds the piece but stays dark is never called lit', async ({ page, request }) => {
+test('a different project lighting up during verification cannot count as the requested piece', async ({ page, request }) => {
+  const { library, cards } = await open(page, request);
+  const [fresh] = cards;
+  let switched = false;
+  await page.route(`http://${BOARDS[0].host}/api/status`, route => {
+    if (fresh.state.projectId && !switched) {
+      fresh.state.currentId = 'blackout';
+      fresh.state.currentIndex = -1;
+    }
+    return route.fallback();
+  });
+  await start(page);
+  await pick(page, 'Tree');
+  await page.getByTestId('piece-install').click();
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  const steps = page.getByTestId('piece-progress');
+  await expect(steps.locator('[data-step="lights"]')).toHaveAttribute('data-state', 'now', { timeout: 30_000 });
+  await expect(steps.locator('[data-step="load"]')).toHaveAttribute('data-state', 'done');
+  const { projectId, projectName, projectRevision, projectFingerprint, patterns, currentId, currentIndex } = cardState('installed-different');
+  switched = true;
+  Object.assign(fresh.state, { projectId, projectName, projectRevision, projectFingerprint, patterns, currentId, currentIndex });
+  await expect.soft(steps.getByRole('alert')).toContainText(/project|piece|changed|different|confirm/i, { timeout: 13_000 });
+  if (!await page.getByTestId('usb-wifi-password').isVisible()) await shot(page, 'changed-during-light-check');
+  expect(writes(fresh).length).toBe(1);
+  expect(fresh.state.projectId).toBe(projectId);
+  expect(library.artworks.size).toBe(0);
+  await expect(page.getByTestId('piece-lit')).toHaveCount(0);
+});
+
+for (const change of ['none', 'different project', 'cleared'] as const) test(
+  change === 'none' ? 'a card that holds the piece but stays dark is never called lit'
+    : 'retrying a stopped light check never sends a second project after the card changed: ' + change,
+  async ({ page, request }) => {
   const { library, cards } = await open(page, request);
   const card = cards[0];
   let dark = true;
@@ -340,6 +485,23 @@ test('a card that holds the piece but stays dark is never called lit', async ({ 
   await expect(steps.locator('[data-step="load"]')).toHaveAttribute('data-state', 'done');
   await expect(steps).toContainText('the card says its lights are off');
   expect(library.artworks.size).toBe(0);
+  expect(writes(card)).toHaveLength(1);
+  if (change !== 'none') {
+    dark = false;
+    const replacement = cardState(change === 'cleared' ? 'factory-blank' : 'installed-different');
+    const { projectId, projectName, projectRevision, projectFingerprint, pixels, patterns, currentId, currentIndex } = replacement;
+    Object.assign(card.state, { projectId, projectName, projectRevision, projectFingerprint, pixels, patterns, currentId, currentIndex });
+    const before = card.requests.filter(entry => entry.path === '/api/status').length;
+    await steps.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => card.requests.filter(entry => entry.path === '/api/status').length).toBeGreaterThan(before);
+    await expect.soft(steps.getByRole('alert')).toContainText(/project|piece|match|confirm|empty/i, { timeout: 7000 });
+    if (!await page.getByTestId('usb-wifi-password').isVisible()) await shot(page, 'resume-lights-' + change.replace(' ', '-'));
+    expect(writes(card).length).toBe(1);
+    expect(card.state.projectId).toBe(projectId);
+    expect(library.artworks.size).toBe(0);
+    await expect(page.getByTestId('piece-lit')).toHaveCount(0);
+    return;
+  }
   // Lights on again: the same press goes on, and the card is not written twice.
   dark = false;
   card.state.currentIndex = 0;
@@ -365,8 +527,25 @@ test('"Finish by hand" opens the ordinary setup steps with the same card', async
 // A card that was wiped, and is still the Tree's in the account.
 const wipedTree = (library: LibraryFixture, tree: any) => {
   const place = library.seedPlace('Gallery');
-  return library.seedArtwork({ name: 'Tree', placeId: place.id, projectId: tree.id, cardId: BOARDS[0].cardId, position: 0 });
+  return library.seedArtwork({ name: 'Tree', placeId: place.id, projectId: tree.id, cardId: BOARDS[0].cardId, installedRevision: 1, position: 0 });
 };
+
+test('a wiped card with only a manual link can choose a project without claiming a previous install', async ({ page, request }) => {
+  const { library, tree } = await open(page, request);
+  const place = library.seedPlace('Art Studio');
+  library.seedArtwork({ name: 'Mandala', placeId: place.id, projectId: tree.id, cardId: BOARDS[0].cardId });
+  await start(page);
+  await page.getByRole('button', { name: 'Install without a saved piece' }).click();
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  const doors = page.getByTestId('wiped-card-doors');
+  await expect(doors).toBeVisible({ timeout: 30000 });
+  await expect(doors).toHaveAccessibleName('This card is empty.');
+  await expect(doors.getByRole('button')).toHaveText(['Choose a piece']);
+  await doors.getByRole('button').click();
+  await expect(page.getByTestId('piece-choice')).not.toContainText('This was Mandala’s card.');
+  await expect(page.getByTestId('piece-install')).toHaveText('Pick a piece');
+  await expect(page.getByTestId('piece-picker').getByText('Picked')).toHaveCount(0);
+});
 
 test('a wiped card goes straight on to its setup, with its piece picked or with none', async ({ page, request }) => {
   const { library, cards, tree } = await open(page, request);

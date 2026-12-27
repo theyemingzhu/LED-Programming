@@ -7,6 +7,18 @@
 // and still mark the project installed. Both now build the input here.
 import { normalizePatchBoard } from './patchBoard.js';
 import { layoutInstallController } from './installController.js';
+import { cardProjectFingerprint } from './cardProjectResolver.js';
+import { sanitizeProjectId } from './projectIdentity.js';
+
+// Layout can put a startup pattern ahead of the owner's saved playlist.
+// Keep both identities from the same attempt. Verification still compares
+// the card's answer with the exact config that was sent.
+export function cardInstallIdentity(snapshot, config, capabilities) {
+  const { projectRevision, projectFingerprint } = config;
+  const studioFingerprint = projectFingerprint && snapshot?.id && sanitizeProjectId(snapshot.id) === config.piece?.id
+    ? cardProjectFingerprint(snapshot, capabilities) : '';
+  return { projectRevision, projectFingerprint, studioFingerprint };
+}
 
 // Assemble the input from parts already in hand. CardPushControl receives its
 // board and controller prepared by CardInstallAction, so it calls this one.

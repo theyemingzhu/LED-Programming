@@ -186,9 +186,41 @@ async function expectRecordingSaved(page: Page, card: Awaited<ReturnType<typeof 
   expect(card.unhandled, 'the journey asked the practice card nothing it does not model').toEqual([]);
 }
 
-test('Layout\'s Save to card sends a comp with an overlay as a 20 second recording, and the playlist keeps the comp', async ({ page }) => {
+test('Layout\'s Save to card sends a comp with an overlay as a 20 second recording, and the playlist keeps the comp', async ({ page }, info) => {
   const card = await installedWithComp(page);
   const posted = configPosts(card).length;
   await page.getByTestId('layout-check-and-install').click();
   await expectRecordingSaved(page, card, posted);
+  // The first install leaves a layout-only copy. This changes the version
+  // used to issue media permission without changing the playback design.
+  const commit = card.requests.findIndex(r => r.path === '/api/projects/commit' && r.method === 'POST');
+  expect(commit).toBeGreaterThan(0);
+  const head = (card.requests[commit].body as any).contentHash;
+  expect(head).toBeTruthy();
+  const media = card.requests.filter(r => r.path === '/api/media/begin');
+  expect(media.length).toBeGreaterThan(0);
+  expect(card.requests.indexOf(media[0])).toBeGreaterThan(commit);
+  expect(media.every(r => (r.body as any).expectedHead === head)).toBe(true);
+  await page.screenshot({ path: info.outputPath('overlay-save.png') });
+});
+
+test('an external change after uploading the overlay still blocks configuration', async ({ page }, info) => {
+  const card = await installedWithComp(page);
+  await expect.poll(() => card.state.projectStore?.head, { timeout: SETTLE_MS }).toBeTruthy();
+  const posted = configPosts(card).length;
+  const head = '9'.repeat(64);
+  const release = card.holdNextReply('/api/media/commit');
+  try {
+    await page.getByTestId('layout-check-and-install').click();
+    await expect.poll(() => card.requests.some(r => r.path === '/api/media/commit'), { timeout: SETTLE_MS }).toBe(true);
+    expect(card.state.projectStore!.head).not.toBe(head);
+    card.state.projectStore!.head = head;
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('alert').filter({ hasText: /card or installed project changed after media upload/i })).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: info.outputPath('overlay-conflict.png') });
+  expect(configPosts(card)).toHaveLength(posted);
+  expect(card.state.projectStore!.head).toBe(head);
+  await expect(page.getByTestId('comp-save-notice')).toHaveCount(0);
 });

@@ -343,6 +343,89 @@ for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-
   });
 }
 
+for (const [entry, verified] of [
+  ['Card', 'same boot'], ['Card', 'restarted'], ['Card', 'different card'], ['Welcome', 'same boot'],
+] as const) {
+  test('late Wi-Fi after USB discovery can be checked without reopening the cable: ' + entry + ', ' + verified, async ({ page }, info) => {
+    const card = await installCable(page, false);
+    await installHttpsStudio(page, testBaseURL);
+    await allowLocalNetwork(page);
+    let online = false;
+    let delayedReads = 0;
+    await page.route('http://' + host + '/api/status*', async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      if (!online) {
+        delayedReads++;
+        return route.abort('connectionrefused');
+      }
+      if (verified === 'different card') {
+        const status = card.handleBridge('status', {}).response as any;
+        return route.fulfill({ json: { ...status, cardId: 'lw-998877665544' }, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
+      await route.fallback();
+    });
+    if (entry === 'Welcome') {
+      await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+      await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+      await page.getByTestId('front-door-studio').click();
+    } else {
+      await page.goto(STUDIO_ORIGIN + '/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+    }
+    await page.getByTestId('first-run-card-door').click();
+    const retry = page.getByTestId('first-run-wifi-retry');
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('first-run-usb-problem')).toContainText(host);
+    await page.screenshot({ path: info.outputPath('wifi-hint.png') });
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+    expect(delayedReads).toBeGreaterThanOrEqual(1);
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    // No silent pairing. Try the exact station only on the user's press, even after a reload.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(retry).toBeVisible();
+    if (verified === 'restarted') card.reboot();
+    online = true;
+    await retry.click();
+    if (verified === 'same boot') {
+      await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+      await expect(page.getByTestId('play-patterns')).toBeVisible();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+    } else {
+      await expect(page.getByTestId('first-run-usb-problem')).toContainText(verified === 'restarted' ? /restart|reboot/i : /different|another|changed|other card/i);
+      await expect(page.getByTestId('play-patterns')).toHaveCount(0);
+      expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    }
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    await page.screenshot({ path: info.outputPath('wifi-rechecked.png') });
+    await finishHostedCheck(page, card);
+  });
+}
+
+test('one USB hello can survive a lost first GET and a station taking three seconds to answer', async ({ page }) => {
+  const card = await installCable(page, false);
+  await installHttpsStudio(page, testBaseURL);
+  await allowLocalNetwork(page);
+  let count = 0;
+  await page.route('http://' + host + '/api/status*', async route => {
+    if (route.request().method() === 'GET') {
+      if (++count === 1) return route.abort('connectionrefused');
+      if (count === 2) await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+    return route.fallback();
+  });
+  await page.goto(STUDIO_ORIGIN + '/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('first-run-card-door').click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+  await expect(page.getByTestId('first-run-usb-problem')).toHaveCount(0);
+  expect(count).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
+});
+
 // A browser can hold a local GET while the person reads its native question.
 // Model that pause on this cable alone. Never use a real network or chooser.
 for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Escape'] as const) {
@@ -439,6 +522,35 @@ test('a verified cable replaces the old network search while both setup addresse
   await expect.poll(checks, { timeout: 1800 }).toEqual({ started: 2, cancelled: 2 });
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+});
+
+test('an incomplete USB reply on the welcome screen never offers a restart as if the cable were silent', async ({ page }, testInfo) => {
+  const card = await installCable(page, true);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
+  const find = page.getByTestId('first-run-card-door');
+  await expect(find).toBeFocused();
+  await page.evaluate(() => { (window as any).__replaceUsbHello = { buildNumber: null }; });
+  await find.click();
+  const problem = page.getByTestId('first-run-usb-problem');
+  await expect(problem).toBeVisible({ timeout: 8000 });
+  await page.screenshot({ path: testInfo.outputPath('welcome-incomplete.png') });
+  await expect.soft(problem).toContainText(/repl(ied|y)|answered/i, { timeout: 1200 });
+  await expect.soft(problem).not.toContainText(/No reply|silent|restart/i, { timeout: 1200 });
+  await expect.soft(page.getByRole('button', { name: 'Inspect card over USB' })).toHaveCount(0, { timeout: 1200 });
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  const log = await page.evaluate(() => (window as any).__firstUsb);
+  expect(log.opens).toBe(1);
+  expect(log.closes).toBe(1);
+  expect(log.commands.length).toBeGreaterThan(0);
+  expect(log.commands.every((s: string) => s === 'hello')).toBe(true);
+  await page.evaluate(() => { (window as any).__replaceUsbHello = null; });
+  await find.click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+  await expect(problem).toHaveCount(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
 });
 
 for (const problem of ['unavailable port', 'restarted card'] as const) {
@@ -776,6 +888,40 @@ async function expectOriginalPairing(page: Page) {
   expect(saved).toMatchObject({ id: rememberedId, pickerSelectionId: 'original' });
   expect(saved.address || '').toBe('');
 }
+
+test('an incomplete USB reply in Connect keeps the earlier pairing without a second port open', async ({ page }, testInfo) => {
+  const card = await installCable(page, false);
+  await page.addInitScript(id => {
+    (window as any).__replaceUsbHello = { buildNumber: null };
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+      version: 1, id, pickerSelectionId: 'original', exactWritesRequired: true,
+    }));
+  }, rememberedId);
+  await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await openCardFromBar(page);
+  await page.getByRole('button', { name: 'Find this card over USB' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  await expect.soft(dialog).toContainText(/replied|answered|USB reply/i, { timeout: 7200 });
+  await page.screenshot({ path: testInfo.outputPath('connect-incomplete.png') });
+  await expect(dialog).not.toContainText(/no exact installed-card record|No reply|silent/i);
+  await expect(page.getByTestId('usb-other-card')).toHaveCount(0);
+  await expectOriginalPairing(page);
+  const log = await page.evaluate(() => (window as any).__firstUsb);
+  expect(log.opens).toBe(1);
+  expect(log.closes).toBe(1);
+  expect(log.commands.length).toBeGreaterThan(0);
+  expect(log.commands.every((s: string) => s === 'hello')).toBe(true);
+  expect(card.requests).toEqual([]);
+  await page.evaluate(() => { (window as any).__replaceUsbHello = null; });
+  await page.getByRole('button', { name: 'Choose another USB port' }).click();
+  await expect(page.getByTestId('usb-other-card')).toContainText('Matrix piece');
+  await expect(dialog).not.toContainText(/cannot confirm|cannot verify|could not verify|incomplete reply/i);
+  await page.getByRole('button', { name: 'Keep paired card' }).click();
+  await expectOriginalPairing(page);
+  expect(await page.evaluate(() => (window as any).__firstUsb)).toMatchObject({ opens: 2, closes: 2 });
+  expect(card.requests).toEqual([]);
+  await finishHostedCheck(page, card);
+});
 
 test('another USB card can be declined after choosing a port with no saved permission', async ({ page }) => {
   const { card } = await mismatchedCable(page, 'connect', false);

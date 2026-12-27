@@ -24,7 +24,7 @@ import {
   sendCardBridgeRequest,
   verifyCardBridgeIdentity,
 } from './cardBridge.js';
-import { cardHostToUrl, normalizeCardHost, readStoredCardHost, recordStatusRead, rememberCardHost, rememberVerifiedPairedCardHost, writeStoredCardHost } from './cardConnection.js';
+import { cardHostToUrl, normalizeCardHost, readStoredCardHost, recordStatusRead, rememberCardHost, rememberVerifiedPairedCardHost, statusReadBefore, writeStoredCardHost } from './cardConnection.js';
 import {
   classifyPairedCardReadiness,
   compareCardIdentity,
@@ -33,12 +33,15 @@ import {
   normalizeCardIdentity,
   persistCardIdentity,
   readPersistedCardIdentity,
+  upgradeVerifiedDirectPairing,
   verifyExpectedCardAtHost,
 } from './cardIdentity.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
+import { activeCardUpdateState } from './cardLifecycle.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
 import { readCardCommissioning } from './cardCommissioningFlow.js';
 import { isCardLinkConnected as isFreshCardLinkConnected, isCardTransportConnected } from './cardConnectionFlow.js';
-import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
+import { classifyCardReadiness, installedProjectIdFromCardStatus, isDifferentCardMismatch } from './cardReadiness.js';
 import { recordCardLinkTransition } from './cardLinkJournal.js';
 import {
   acceptWifiHandoff,
@@ -374,6 +377,27 @@ function applyStatusEnvelope(prev, event, transport, host) {
   return next;
 }
 
+const sameInstallation = (status, copy) => status && status.bootId === copy.bootId
+  && (!status.cardId || status.cardId === copy.cardId)
+  && status.projectId === copy.projectId && status.projectRevision === copy.projectRevision
+  && status.projectFingerprint === copy.projectFingerprint;
+
+export function sameLayoutBackupSelection(link, copy) {
+  return Boolean(copy && isCardTransportConnected(link) && link.host === copy.host && link.card?.id === copy.cardId
+    && link.validatedBootId === copy.bootId && link.operationGeneration === copy.operationGeneration
+    && link.disconnectGeneration === copy.disconnectGeneration && link.readiness?.cardId === copy.cardId
+    && sameInstallation(link.readiness, copy));
+}
+
+// A confirmation can predate this browser's own layout-only copy. Only
+// advance the frozen expectation. Fresh replies must match it exactly.
+export function projectAfterLayoutBackup(link, expected) {
+  const copy = link.layoutBackup;
+  if (!sameLayoutBackupSelection(link, copy) || link.readiness.projectHead !== copy.verifiedHead
+    || !sameInstallation(expected, copy) || expected.projectHead !== copy.projectHead) return expected;
+  return { ...expected, projectHead: copy.verifiedHead };
+}
+
 // Pure reducer. Returns the previous state object unchanged (same reference)
 // when an event does not alter anything, so subscribers can bail out cheaply.
 /** The longest a save's planned restart may keep the card quiet before Studio says so. */
@@ -400,6 +424,14 @@ export function reduceCardLink(prev = initialCardLinkState(), event = {}, {
   }
   const host = event.host || prev.host;
   switch (event.type) {
+    case 'layout-backup-verified': {
+      const { copy } = event;
+      if (!sameLayoutBackupSelection(prev, copy) || !Number.isSafeInteger(copy.projectRevision)
+        || !/^[a-f0-9]{64}$/.test(copy.verifiedHead)
+        || ![copy.projectHead, copy.verifiedHead].includes(prev.readiness.projectHead)) return prev;
+      // This is a receipt, not a keepalive. Preserve all connection facts.
+      return { ...prev, layoutBackup: copy, readiness: { ...prev.readiness, projectHead: copy.verifiedHead } };
+    }
     case 'user-disconnect':
       return clearedLiveEvidence(prev, {
         state: 'disconnected', reason: 'disconnected-by-user', transport: '',
@@ -1188,7 +1220,7 @@ export function createCardLink({
   // next ask landed AFTER the reconnect window had already closed, so
   // "reconnecting…" never actually asked again.
   const directPingDelay = (candidate = state) => {
-    if (candidate.state === 'revalidating') return 0;
+    if (candidate.state === 'revalidating') return Math.min(500, directPingIntervalMs);
     // After a tolerated miss, ask again soon: the second answer decides.
     if (candidate.state === 'connected-direct' && candidate.missedPings > 0) return Math.min(1000, directPingIntervalMs);
     if (candidate.state === 'reconnecting' || directCardWorthAsking(candidate)) return Math.min(pingIntervalMs, directPingIntervalMs);
@@ -1211,14 +1243,24 @@ export function createCardLink({
       const fetcher = fetchImpl || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
       if (typeof fetcher !== 'function') throw new Error('fetch unavailable');
       const startedAt = performance.now();
-      const response = await Promise.race([
-        fetcher(`${cardHostToUrl(pingHost)}/api/status`, { cache: 'no-store' }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), pingTimeoutMs)),
-      ]);
-      if (!response?.ok) throw new Error('not ok');
-      const body = await response.json().catch(() => null);
-      if (!body) throw new Error('invalid status');
-      return recordStatusRead(body, startedAt);
+      // fetch resolves at the headers. A lost packet in the body must not
+      // strand directPinging forever and prevent every future status check.
+      const controller = new AbortController();
+      let timer;
+      const read = async () => {
+        const response = await fetcher(`${cardHostToUrl(pingHost)}/api/status`, { cache: 'no-store', signal: controller.signal });
+        if (!response?.ok) throw new Error('not ok');
+        const body = await response.json();
+        if (!body) throw new Error('invalid status');
+        return recordStatusRead(body, startedAt);
+      };
+      try {
+        return await Promise.race([read(), new Promise((_, reject) => {
+          timer = setTimeout(() => { controller.abort(); reject(new Error('timeout')); }, pingTimeoutMs);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
     };
     try {
       let readiness;
@@ -1250,11 +1292,24 @@ export function createCardLink({
   }
 
   function dispatch(event) {
-    const next = reduceCardLink(state, event, { missLimit });
+    let next = reduceCardLink(state, event, { missLimit });
     if (next === state) return state;
+    // A pairing made before exact writes existed can reconnect on a newer
+    // build. Commit the stronger requirement before any subscriber or new
+    // transport can start a legacy stream. Candidate boots do not qualify.
+    if (next.state === 'connected-direct' && !next.handoffCorrelation && !next.requiresStableRevalidation
+      && next.readiness === event.readiness && supportsExactCardWrites(next.readiness)
+      && next.validatedBootId && next.validatedBootId === next.readiness.bootId
+      && next.expectedCard?.id === next.readiness.cardId && next.card?.id === next.readiness.cardId
+      && !next.expectedCard?.exactWritesRequired && !wifiJoinPending(next.readiness.wifi)
+      && !activeCardUpdateState(next.readiness.firmwareUpdate)
+      && upgradeVerifiedDirectPairing(next.expectedCard)) {
+      next = { ...next, expectedCard: { ...next.expectedCard, exactWritesRequired: true } };
+    }
     const prev = state;
     state = next;
-    if (event.type === 'user-disconnect') visibilityEpoch += 1;
+    // Polls already in flight predate a successful explicit recheck.
+    if (event.type === 'user-disconnect' || event.explicitRecheck) visibilityEpoch += 1;
     // Every state change in the link passes through here, so this is the one
     // place a record of them can be complete. Best-effort by construction and
     // it never throws — see cardLinkJournal.js.
@@ -1314,7 +1369,7 @@ export function createCardLink({
         // by network round-trip — on a phone that is a battery drain and a
         // request storm aimed at an ESP32 that is already struggling.
         if (!directPinging && (prev.state !== 'revalidating' || !directPingTimer)) {
-          scheduleDirectPing(Math.min(500, directPingIntervalMs));
+          scheduleDirectPing(directPingDelay());
         }
       }
     } else if (state.state === 'connected-direct') {
@@ -1404,6 +1459,8 @@ export function createCardLink({
     dispatch,
     destroy() {
       destroyed = true;
+      visibilityEpoch += 1;
+      latestRecheck.delete(state);
       stopKeepalive();
       stopDirectKeepalive();
       clearConnectTimer();
@@ -1850,6 +1907,47 @@ export function subscribeCardLink(listener) {
 
 export function getCardLinkState() {
   return getSharedCardLink().getState();
+}
+
+const latestRecheck = new WeakMap();
+
+// Let a requested read refresh the same link immediately. Never pair, adopt,
+// clear an operation failure or advance to a new boot/project through this path.
+export function captureCardStatusRecheck(before, { link = getSharedCardLink() } = {}) {
+  const previous = before?.readiness;
+  const paired = readPersistedCardIdentity();
+  if (before !== link.getState() || !isCardTransportConnected(before) || !before.host
+    || !before.card?.id || previous?.cardId !== before.card.id || !before.validatedBootId
+    || before.validatedBootId !== previous.bootId || before.handoffCorrelation || before.requiresStableRevalidation
+    || ['pending', 'recovering', 'failed'].includes(before.activity) || before.reason === 'operation-uncertain'
+    || (before.expectedCard?.id && before.expectedCard.id !== previous.cardId)
+    || (paired?.id && paired.id !== previous.cardId) || activeCardUpdateState(previous.firmwareUpdate)) return () => false;
+  const token = {};
+  latestRecheck.set(before, token);
+  const start = performance.now();
+  return status => {
+    if (latestRecheck.get(before) !== token) return false;
+    latestRecheck.delete(before);
+    const current = readPersistedCardIdentity();
+    if (before !== link.getState() || paired?.id !== current?.id || paired?.pickerSelectionId !== current?.pickerSelectionId
+      || status === previous || statusReadBefore(status, start)
+      || status?.cardId !== previous.cardId || !sameInstallation(status, previous)
+      || installedProjectIdFromCardStatus(status) !== installedProjectIdFromCardStatus(previous)
+      || status.projectHead !== previous.projectHead || status.buildNumber !== previous.buildNumber
+      || status.buildId !== previous.buildId || status.firmwareVersion !== previous.firmwareVersion
+      || !status.runtimePhase || typeof status.playbackReady !== 'boolean'
+      || (Number.isFinite(previous.uptimeMs) && !(Number.isFinite(status.uptimeMs) && status.uptimeMs >= previous.uptimeMs))
+      || (before.expectedCard?.exactWritesRequired && !supportsExactCardWrites(status))
+      || wifiJoinPending(status.wifi) || activeCardUpdateState(status.firmwareUpdate)) return false;
+    const actual = classifyCardReadiness(status, { expectedCard: before.expectedCard || before.card });
+    if (!['connected', 'not-ready'].includes(actual.state)) return false;
+    const updated = link.dispatch({
+      type: before.transport === 'bridge' ? 'bridge-ping-ok' : 'direct-ping-ok',
+      host: before.host, card: normalizeCardIdentity(status, before.host), expectedCard: before.expectedCard || before.card,
+      bridgeLifecycle: before.bridgeLifecycle, readiness: recordStatusRead(status, start), explicitRecheck: true,
+    });
+    return updated.readiness === status;
+  };
 }
 
 export function isCardLinkUserDisconnected(state = getCardLinkState()) {

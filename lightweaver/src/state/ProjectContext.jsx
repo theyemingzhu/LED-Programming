@@ -553,6 +553,10 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   // and paints the twins with their source's light (lib/stripTwins.js, twinRuns).
   // The same array when there are no twins, so old projects change nothing.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
+  // The starter's preview strips are not part of the layout until the maker
+  // adds lights. Renaming the project alone must not make it installable.
+  const previewOnly = starterPending && !svgText && !layoutLayers.length && !wiring.locked;
+  const layoutHasLights = !previewOnly && strips.some(strip => Number(strip.pixelCount) > 0);
 
   // Compat setters — same signatures as the old useState setters (value or
   // updater fn) so every existing screen keeps compiling unchanged.
@@ -1465,7 +1469,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   return (
     <ProjectContext.Provider value={{
       // Layout
-      strips, allStrips, setStrips,
+      strips, allStrips, setStrips, layoutHasLights,
       starterPending,
       viewBox, setViewBox,
       svgText, setSvgText,
@@ -1566,6 +1570,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       replaceProject,
       replaceWithNewProject,
       requestReplacementConfirmation,
+      projectReplacementPending: Boolean(pendingReplacement),
       markProjectPersisted,
       markProjectEdited,
       isProjectLifecycleMarkerCurrent,

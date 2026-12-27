@@ -361,11 +361,12 @@ export async function discoverCardStatus({
   // excluded from saved per-card names. Let that live route answer before
   // polling the setup hotspot on every tick. Refusal and the normal bounded
   // fallback still apply. Never turn an unverified host into a probe target.
-  const live = hosts.includes(preferredHost) && matchesDirectRoute(activeLink, expectedCard, preferredHost);
+  const knownHost = hosts.includes(preferredHost);
+  const live = knownHost && matchesDirectRoute(activeLink, expectedCard, preferredHost);
   // A live operation holds permission for one host. A background race to
   // the setup hotspot must not invalidate that permission on a slow reply.
   // Continue checking the actual route, including identity and boot.
-  const pinned = pinLiveRoute && live;
+  const pinned = pinLiveRoute && knownHost && (live || restartingDirectRoute(activeLink, expectedCard, preferredHost));
   const firstHost = pinned ? preferredHost : sessionPreferred || (live ? preferredHost : '');
   const preferredTierHosts = firstHost ? [firstHost] : cardSpecificHosts(expectedCard);
   const fallbackHosts = pinned ? [] : hosts.filter(host => !preferredTierHosts.includes(host));
@@ -426,10 +427,11 @@ export async function discoverCardStatus({
     const discoveredMismatch = failures.find(item => item?.discoveredResult)?.discoveredResult;
     if (discoveredMismatch) return discoveredMismatch;
     const lastError = failures.find(Boolean) || error;
+    const host = pinned ? preferredHost : hosts[0] || DEFAULT_CARD_HOST;
     return {
       connected: false,
-      host: hosts[0] || DEFAULT_CARD_HOST,
-      url: cardHostToUrl(hosts[0] || DEFAULT_CARD_HOST),
+      host,
+      url: cardHostToUrl(host),
       error: lastError,
     };
   } finally {
@@ -446,14 +448,31 @@ export async function connectCardStatus({ isCurrent, expectedCard, ...options })
   return persistSelectedWinner(found, { persist: true, expectedCard });
 }
 
-function matchesDirectRoute(link, expectedCard, host) {
-  const status = link?.readiness;
-  return link?.state === 'connected-direct' && !link.handoffCorrelation
-    && host && link.host === host && expectedCard?.id && link.card?.id === expectedCard.id
-    && status?.cardId === expectedCard.id
+function matchesPairing(link, expectedCard, host) {
+  return !link.handoffCorrelation && host && link.host === host && link.validatedBootId
+    && expectedCard?.id && link.card?.id === expectedCard.id
     && (!link.expectedCard?.id || link.expectedCard.id === expectedCard.id)
-    && (link.expectedCard?.pickerSelectionId || '') === (expectedCard.pickerSelectionId || '')
-    && link.validatedBootId && link.validatedBootId === status.bootId;
+    && (link.expectedCard?.pickerSelectionId || '') === (expectedCard.pickerSelectionId || '');
+}
+
+function matchesDirectRoute(link, expectedCard, host) {
+  return link?.state === 'connected-direct' && matchesPairing(link, expectedCard, host)
+    && link.readiness?.cardId === expectedCard.id && link.validatedBootId === link.readiness.bootId;
+}
+
+// A planned restart clears readiness until two reads agree on the new boot.
+// The old boot pins the address to ask, never proof that the card is ready.
+function restartingDirectRoute(link, expectedCard, host) {
+  return link?.state === 'revalidating' && link.transport === 'direct'
+    && link.requiresStableRevalidation && link.plannedRestartUntil > Date.now()
+    && matchesPairing(link, expectedCard, host);
+}
+
+// A search can already be in flight as the light test starts. The new boot
+// at another address is no more authoritative than the old boot was there.
+export function conflictsWithHeldRoute(result, link, expectedCard, host) {
+  return Boolean(result.connected && result.host !== host && statusCardId(result.status) === expectedCard?.id
+    && (matchesDirectRoute(link, expectedCard, host) || restartingDirectRoute(link, expectedCard, host)));
 }
 
 // The first background poll after startup or a host change can reuse a live check.

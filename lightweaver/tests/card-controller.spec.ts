@@ -1,0 +1,404 @@
+// Two separate Studio installations share only a practice board. HTTP routes
+// never leave this test. The app's own requests drive every controller change.
+import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { createDefaultProject } from '../src/lib/projectModel.js';
+import { cardState } from './harness/cardStates';
+import { createCardSimulator } from './harness/cardSimulator';
+import { ControllerGuard } from './harness/controllerGuard';
+import { isPrivateHost, isLoopbackHost, physicalCardAllowed } from './harness/networkGuard';
+
+test.describe.configure({ timeout: 75_000 });
+const ID = 'lw-010203040516';
+const HOST = 'lightweaver.local';
+const menu = (page: Page) => page.getByTestId('controller-menu');
+const panel = (page: Page) => page.getByTestId('controller-panel');
+const controls = (page: Page, state: string) => expect(menu(page)).toHaveAttribute('data-state', state, { timeout: 14_000 });
+
+function board(legacy = false) {
+  const spec = { ...cardState('playing'), cardNameSupported: true, cardName: 'Spirit', projectName: 'Mandala Test',
+    pin: 16, pixels: 12, patternBank: 3, lookZoneSets: true, ownerNoTouch: true,
+    exactWrites: true, studioStreamPriority: true };
+  const project = createDefaultProject();
+  const pixels = Array.from({ length: 12 }, (_, index) => ({ x: 25 + 12 * index, y: 40 + index }));
+  project.id = spec.projectId;
+  project.name = spec.projectName;
+  Object.assign(project.layout, {
+    starterPending: false, symmetryOfferDismissed: true,
+    strips: [{ ...project.layout.strips[0], id: 's16', name: 'Circle', pixelCount: pixels.length, pixels,
+      pathData: 'M 25 40 L 157 51' }],
+    wiring: { version: 1, outputs: [{ id: 'out16', name: 'GPIO 16', pin: 16, runIds: ['run-s16'] }],
+      runs: [{ id: 'run-s16', type: 'strip', source: { stripId: 's16', from: 0, to: 11 },
+        directionPolicy: 'flexible', physicalDirection: 'source-forward', seamLed: null }] },
+    groupings: { version: 3, activeId: 'g1', swatches: {},
+      groupings: [{ id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {},
+        layers: [{ id: 'p16', name: 'GPIO 16', mirrorOf: null, look: { swatchId: 'fire' }, children: [{ stripId: 's16' }] }],
+      }],
+    },
+  });
+  const card = createCardSimulator(spec, { cardId: ID, latencyMs: { read: 15, write: 20 },
+    previewPlayback: { syncZones: false, zones: [] },
+    initialOutputs: [{ id: 'out16', pin: 16, pixels: 12, segments: [{ id: 'run-s16', count: 12, direction: 'forward' }] }],
+  });
+  const guard = new ControllerGuard();
+  if (!legacy) card.state.controllerGuard = guard;
+  const open = async (page: Page, screen = 'pattern') => {
+    if (physicalCardAllowed) throw Error('Use the isolated engineering test configuration.');
+    await page.setViewportSize({ width: 1340, height: 890 });
+    await page.route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
+    await card.install(page, [HOST]);
+    await page.addInitScript(({ project, identity }) => {
+      if (window.top !== window || localStorage.getItem('lw_autosave_v3')) return;
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
+      localStorage.setItem('lw_card_host', identity.address);
+      localStorage.setItem('lw_chip_card_host', identity.address);
+      localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+      localStorage.setItem('lw_layout_lights_down_v1', 'off');
+    }, { project, identity: { version: 1, id: ID, address: HOST, firmwareVersion: spec.firmwareVersion,
+      buildId: spec.buildId, exactWritesRequired: true } });
+    await page.goto('/#screen=' + screen, { waitUntil: 'domcontentloaded' });
+    await expect(menu(page)).toHaveAttribute('data-card-id', ID, { timeout: 22_000 });
+  };
+  return { guard, card, open };
+}
+
+// Same browser executable, independent storage and messages, like two PCs.
+async function independent(browser: Browser, info: TestInfo) {
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, serviceWorkers: 'block' });
+  return context.newPage();
+}
+
+async function openMenu(page: Page, label?: string) {
+  if (!await panel(page).isVisible()) await menu(page).click();
+  await expect(panel(page)).toBeVisible();
+  if (label) {
+    const input = page.getByTestId('controller-label');
+    await input.fill(label);
+    await input.press('Enter');
+  }
+}
+
+async function dismiss(page: Page) {
+  if (await panel(page).isVisible()) await panel(page).getByRole('button', { name: 'Close' }).click();
+}
+
+async function press(page: Page, action: 'claim' | 'take' | 'release' | 'view') {
+  await page.getByTestId('controller-' + action).click();
+  if (action === 'claim' || action === 'take') await controls(page, 'owned');
+  if (action === 'view') await controls(page, 'view');
+}
+
+async function pick(page: Page, name: string) {
+  await dismiss(page);
+  await page.getByPlaceholder('Search patterns').fill(name);
+  await page.locator('.pmcard').first().click();
+}
+
+const persisted = (path: string) => /^\/api\/(config|projects|wiring|update|wifi|reboot)\b/.test(path);
+
+test('two isolated editors can inspect, claim, take and release without a stale preview or a late save', async ({ page, browser }, info) => {
+  const { card, guard, open } = board();
+  const stage = await independent(browser, info);
+  try {
+    await open(page);
+    await controls(page, 'free');
+    await openMenu(page, 'Workbench');
+    await expect(panel(page)).not.toContainText('This browser only');
+    await dismiss(page);
+    // Reading the wiring can request a short-lived read capability. It
+    // grants neither a controller nor permission to send a frame.
+    expect(guard.visits.filter(v => v.path !== '/api/owner/capability')).toEqual([]);
+    expect(guard.status(card.state).active).toBe(false);
+    await pick(page, 'Forge');
+    await controls(page, 'owned');
+    await expect.poll(() => guard.status(card.state).label).toContain('Workbench');
+    await expect.poll(() => guard.status(card.state).screen, { timeout: 9500 }).toMatch(/pattern/i);
+    await expect.poll(() => guard.visits.filter(v => v.path.endsWith('/stream/frame') && v.status === 200).length,
+      { timeout: 11_000 }).toBeGreaterThan(1);
+    await open(stage);
+    await controls(stage, 'other');
+    await openMenu(stage, 'Stage PC');
+    await expect(stage.getByTestId('controller-owner')).toContainText('Workbench');
+    await expect(stage.getByTestId('controller-owner')).toContainText(/Pattern/i);
+    await stage.screenshot({ path: info.outputPath('other-controller.png') });
+    await press(stage, 'view');
+    await pick(stage, 'Ocean');
+    expect(guard.status(card.state).label).toContain('Workbench');
+    expect(guard.visits.filter(v => ['claim', 'take'].includes(v.action))).toHaveLength(1);
+    await openMenu(stage);
+    await press(stage, 'take');
+    const afterTake = guard.visits.length;
+    await expect.poll(() => guard.status(card.state).label).toContain('Stage PC');
+    await pick(stage, 'Plasma');
+    await expect.poll(() => guard.visits.slice(afterTake).some(v => v.label.includes('Stage PC')
+      && v.path.endsWith('/stream/frame') && v.status === 200), { timeout: 12_000 }).toBe(true);
+    await expect(menu(page)).not.toHaveAttribute('data-state', 'owned', { timeout: 15_000 });
+    await page.bringToFront();
+    await pick(page, 'Rainbow');
+    await expect.poll(() => guard.visits.slice(afterTake).filter(v => v.action === 'renew' && v.status === 200).length,
+      { timeout: 9_000 }).toBeGreaterThan(0);
+    expect(guard.status(card.state).label).toContain('Stage PC');
+    expect(guard.visits.slice(afterTake).filter(v => v.status === 200
+      && (['claim', 'take', 'release'].includes(v.action) || persisted(v.path)))).toEqual([]);
+    await openMenu(stage);
+    await press(stage, 'release');
+    await expect.poll(() => guard.status(card.state).active).toBe(false);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await controls(page, 'free');
+    expect(guard.status(card.state).active).toBe(false);
+    expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toEqual([]);
+  } finally {
+    await stage.context().close();
+  }
+});
+
+test('old firmware names its browser-only limit and coordinates two tabs without a controller endpoint', async ({ page }, info) => {
+  const { open, card } = board(true);
+  const other = await page.context().newPage();
+  await open(page);
+  await openMenu(page, 'Studio desk');
+  await expect(panel(page)).toContainText('This browser only. Other computers can still control this card.');
+  await press(page, 'claim');
+  await expect(page.getByTestId('controller-owner')).toContainText('Studio desk');
+  await open(other);
+  await controls(other, 'other');
+  await openMenu(other);
+  await expect(other.getByTestId('controller-owner')).toContainText('Studio desk');
+  await other.screenshot({ path: info.outputPath('browser-limited.png') });
+  await press(other, 'take');
+  await controls(page, 'other');
+  const former = await page.getByTestId('controller-owner').innerText();
+  expect(former).not.toContain('This window');
+  await press(other, 'release');
+  await expect(menu(page)).not.toHaveAttribute('data-state', 'owned');
+  expect(card.requests.filter(r => r.path === '/api/controller')).toEqual([]);
+});
+
+test('controller unavailable on an occupied card leaves Patterns and Layout as drafts with no takeover', async ({ page, browser }, info) => {
+  const { open, card, guard } = board();
+  const viewer = await independent(browser, info);
+  try {
+    await open(page);
+    await openMenu(page, 'Stage PC');
+    await press(page, 'claim');
+    guard.critical = true;
+    await open(viewer, 'layout');
+    await openMenu(viewer);
+    await expect(viewer.getByTestId('controller-take')).toBeDisabled();
+    await viewer.screenshot({ path: info.outputPath('busy-controller.png') });
+    await dismiss(viewer);
+    await viewer.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+    await pick(viewer, 'Forge');
+    expect(guard.visits.filter(v => v.action === 'take')).toEqual([]);
+    expect(guard.status(card.state).label).toContain('Stage PC');
+  } finally {
+    guard.critical = false;
+    await viewer.context().close();
+  }
+});
+
+test('What plays identifies the active editor and stays a draft after another computer takes over', async ({ page, browser }, info) => {
+  const { card, guard, open } = board();
+  const viewer = await independent(browser, info);
+  const what = (p: Page) => p.getByTestId('what-plays-panel');
+  const status = (p: Page) => what(p).getByTestId('what-plays-source');
+  try {
+    await open(page);
+    await controls(page, 'free');
+    await openMenu(page, 'Workbench');
+    await pick(page, 'Forge');
+    await controls(page, 'owned');
+    await page.getByTestId('what-plays').click();
+    await expect(status(page)).toHaveText('Sending from Patterns', { timeout: 10_000 });
+    // Public labels may lag until the next renewal. They must identify the
+    // accepted look, without exposing the grant or another window's draft.
+    await expect.poll(() => guard.status(card.state).source, { timeout: 12_000 }).toContain('Forge');
+    await open(viewer);
+    await controls(viewer, 'other');
+    await viewer.getByTestId('what-plays').click();
+    await expect(status(viewer)).toContainText(/Draft.*Workbench.*has control/);
+    await expect(what(viewer).getByTestId('what-plays-reported')).toContainText(/Patterns.*By GPIO.*Forge/);
+    await expect(what(viewer).getByTestId('what-plays-coverage')).toContainText('Fire');
+    await viewer.screenshot({ path: info.outputPath('what-plays-viewer.png') });
+    await what(viewer).getByRole('button', { name: 'Close What plays' }).click();
+    await openMenu(viewer, 'Installation');
+    await expect(viewer.getByTestId('controller-owner')).toContainText(/Workbench.*Patterns.*By GPIO.*Forge/);
+    await expect(panel(viewer).getByTestId('controller-row')).toContainText('Mandala Test');
+    await viewer.screenshot({ path: info.outputPath('controller-showing-forge.png') });
+    await press(viewer, 'take');
+    const after = guard.visits.length;
+    await pick(viewer, 'Ocean');
+    await viewer.getByTestId('what-plays').click();
+    await expect(status(viewer)).toHaveText('Sending from Patterns', { timeout: 11_000 });
+    await expect.poll(() => guard.status(card.state).source, { timeout: 12_000 }).toContain('Ocean');
+    await expect(status(page)).toContainText('Draft', { timeout: 12_000 });
+    await expect(status(page)).not.toContainText('Sending');
+    await expect(what(page).getByTestId('what-plays-reported')).toContainText(/Patterns.*By GPIO.*Ocean/, { timeout: 18_000 });
+    await expect(what(page).getByTestId('what-plays-coverage')).toContainText('Forge');
+    await page.screenshot({ path: info.outputPath('what-plays-demoted.png') });
+    await what(page).getByRole('button', { name: 'Close What plays' }).click();
+    await openMenu(page);
+    await expect(page.getByTestId('controller-owner')).toContainText(/Installation.*Patterns.*By GPIO.*Ocean/, { timeout: 20_000 });
+    await expect(page.getByTestId('controller-owner')).not.toContainText('Forge');
+    await page.screenshot({ path: info.outputPath('controller-showing-ocean.png') });
+    await expect(panel(page).getByTestId('controller-row')).toContainText(ID);
+    await expect(panel(page).getByTestId('controller-row')).toHaveAttribute('data-owned', 'false');
+    expect(guard.visits.slice(after).filter(v => v.status === 200 && (v.label.includes('Workbench') || persisted(v.path)))).toEqual([]);
+    expect(guard.status(card.state).label).toContain('Installation');
+  } finally {
+    await viewer.context().close();
+  }
+});
+
+for (const legacy of [true, false]) {
+  test('fresh starts retire the previous idle document and do not replay it: ' + (legacy ? 'local browser' : 'card controller'), async ({ page }, info) => {
+    const { guard, card, open } = board(legacy);
+    await open(page);
+    await controls(page, 'free');
+    await openMenu(page, 'Reload desk');
+    await press(page, 'claim');
+    for (const [round, pattern] of ['Ocean', 'Plasma'].entries()) {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(menu(page)).toHaveAttribute('data-card-id', ID, { timeout: 22_000 });
+      // Do not let a stale 15 s grant silently expire and call the reload a pass.
+      await expect(menu(page)).toHaveAttribute('data-state', 'free', { timeout: 3500 });
+      if (!legacy) {
+        expect(guard.status(card.state).active).toBe(false);
+        expect(guard.visits.filter(v => v.action === 'release' && v.status === 200)).toHaveLength(round + 1);
+        expect(guard.visits.filter(v => v.action === 'take')).toHaveLength(0);
+        expect(guard.visits.filter(v => v.action === 'claim')).toHaveLength(round + 1);
+      }
+      await page.screenshot({ path: info.outputPath('ready-after-reload-' + round + '.png') });
+      await pick(page, pattern);
+      await controls(page, 'owned');
+      await page.getByTestId('what-plays').click();
+      await expect(page.getByTestId('what-plays-source')).toHaveText('Sending from Patterns', { timeout: 12_000 });
+      if (!legacy) expect(guard.status(card.state).label).toContain('Reload desk');
+      await page.getByTestId('what-plays-panel').getByRole('button', { name: 'Close What plays' }).click();
+    }
+    expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toHaveLength(0);
+  });
+}
+
+test('two simultaneous claims accept a single owner and a delayed old request cannot replace the winner', async ({ page, browser }, info) => {
+  const { card, guard, open } = board();
+  const stage = await independent(browser, info);
+  try {
+    await Promise.all([open(page), open(stage)]);
+    await Promise.all([controls(page, 'free'), controls(stage, 'free')]);
+    await Promise.all([openMenu(page, 'Studio desk'), openMenu(stage, 'Stage')]);
+    // Keep the first contender in flight while a second, independent window plays.
+    let release!: () => void;
+    let waiting = false;
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    await page.route(url => url.hostname === HOST && url.pathname === '/api/controller', async route => {
+      if (route.request().method() === 'POST' && !waiting) {
+        waiting = true;
+        await delay;
+      }
+      await route.fallback();
+    });
+    try {
+      await page.getByTestId('controller-claim').click();
+      await expect.poll(() => waiting).toBe(true);
+      await press(stage, 'claim');
+    } finally { release(); }
+    await expect.poll(() => guard.visits.filter(v => v.action === 'claim').length).toBe(2);
+    const attempts = guard.visits.filter(v => v.action === 'claim');
+    expect(attempts.map(v => v.status)).toEqual([200, 409]);
+    expect(attempts.at(-1)?.reason).toBe('controller-changed');
+    await expect(menu(page)).not.toHaveAttribute('data-state', 'owned');
+    await expect(page.getByTestId('controller-owner')).toContainText('Stage', { timeout: 17_000 });
+    await page.screenshot({ path: info.outputPath('claim-race.png') });
+    expect(guard.status(card.state).label).toContain('Stage');
+    expect(guard.visits.filter(v => v.action === 'take' || persisted(v.path))).toHaveLength(0);
+  } finally { await stage.context().close(); }
+});
+
+test('a window that was offline past expiry watches the new controller when its Wi-Fi returns', async ({ page, browser }, info) => {
+  test.setTimeout(110_000);
+  const { card, guard, open } = board();
+  const stage = await independent(browser, info);
+  let absent = false;
+  let dropped = 0;
+  let resumed = 0;
+  try {
+    await open(page);
+    await controls(page, 'free');
+    await openMenu(page, 'Desk');
+    await pick(page, 'Forge');
+    await controls(page, 'owned');
+    await expect.poll(() => guard.status(card.state).source, { timeout: 12_000 }).toContain('Forge');
+    await open(stage);
+    await controls(stage, 'other');
+    await openMenu(stage, 'Stage');
+    await expect(stage.getByTestId('controller-owner')).toContainText('Desk');
+    // Drop only the link to this practice card. The project and library
+    // stay mounted on both machines. Use the entire normal lease interval.
+    absent = true;
+    await page.route(url => url.hostname === HOST, route => {
+      if (absent) {
+        dropped++;
+        return route.abort('connectionrefused');
+      }
+      if (route.request().method() === 'GET') resumed++;
+      return route.fallback();
+    });
+    await expect.poll(() => dropped, { timeout: 8_000 }).toBeGreaterThan(0);
+    await expect.poll(() => guard.status(card.state).active, { timeout: 20_000 }).toBe(false);
+    await expect(menu(stage)).toHaveAttribute('data-state', 'free', { timeout: 12_000 });
+    await expect(menu(page)).not.toHaveAttribute('data-state', 'owned');
+    await press(stage, 'claim');
+    await pick(stage, 'Ocean');
+    await expect.poll(() => guard.status(card.state).source, { timeout: 14_000 }).toContain('Ocean');
+    const after = guard.visits.length;
+    const generation = guard.status(card.state).generation;
+    absent = false;
+    await page.bringToFront();
+    await expect.poll(() => resumed, { timeout: 21_000 }).toBeGreaterThan(0);
+    await expect(menu(page)).toHaveAttribute('data-state', 'other', { timeout: 15_000 });
+    await page.getByTestId('what-plays').click();
+    const panel = page.getByTestId('what-plays-panel');
+    await expect(panel.getByTestId('what-plays-source')).toContainText('Stage');
+    await expect(panel.getByTestId('what-plays-reported')).toContainText('Ocean', { timeout: 12_000 });
+    await expect(panel.getByTestId('what-plays-coverage')).toContainText('Forge');
+    await page.screenshot({ path: info.outputPath('after-wifi-return.png') });
+    await expect.poll(() => guard.visits.slice(after).some(v => v.label.includes('Stage') && v.status === 200 && v.action === 'renew'),
+      { timeout: 8000 }).toBe(true);
+    const final = guard.status(card.state);
+    expect(final.generation).toBe(generation);
+    expect(final.label).toContain('Stage');
+    expect(final.source).toContain('Ocean');
+    expect(guard.visits.slice(after).filter(v => v.status === 200 &&
+      (['take', 'claim', 'release'].includes(v.action) || v.path.endsWith('/stream/stop') || persisted(v.path)))).toEqual([]);
+    expect(guard.visits.filter(v => ['take', 'claim'].includes(v.action) && v.status === 200).map(v => v.action))
+      .toEqual(['claim', 'claim']);
+  } finally {
+    absent = false;
+    await stage.context().close();
+  }
+});
+
+test('a reboot during a pending claim cannot silently reacquire on a new boot', async ({ page }, info) => {
+  const { card, guard, open } = board();
+  await open(page);
+  await controls(page, 'free');
+  await openMenu(page, 'Front desk');
+  card.answerAfter('/api/controller', 1200);
+  await page.getByTestId('controller-claim').click();
+  await expect.poll(() => card.requests.some(r => r.method === 'POST' && r.path === '/api/controller')).toBe(true);
+  card.reboot();
+  await expect.poll(() => guard.visits.filter(v => v.action === 'claim').length).toBe(1);
+  expect(guard.visits.filter(v => v.action === 'claim').map(v => v.reason)).toEqual(['binding-changed']);
+  await expect(menu(page)).not.toHaveAttribute('data-state', 'owned');
+  await page.screenshot({ path: info.outputPath('stale-boot.png') });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await controls(page, 'free');
+  expect(guard.status(card.state).active).toBe(false);
+  expect(guard.visits.filter(v => v.action === 'claim' || v.action === 'take')).toHaveLength(1);
+  expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toEqual([]);
+  await openMenu(page);
+  await press(page, 'claim');
+  await expect.poll(() => guard.status(card.state).active).toBe(true);
+  await press(page, 'release');
+  await expect.poll(() => guard.status(card.state).active).toBe(false);
+});

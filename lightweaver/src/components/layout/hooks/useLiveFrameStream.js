@@ -1,5 +1,11 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ensureLiveStreamPermission, getLightsDirector } from '../../../lib/lightsDirector.js';
+import { cardSwitchPending, subscribeCardSwitch } from '../../../lib/cardSwitch.js';
+import { getCardLinkState, subscribeCardLink } from '../../../lib/cardLink.js';
+import { selectedTestTarget, testGrantLoss, testGrantMatches, testTarget } from '../../../lib/lightTestSession.js';
+import { beginControllerTest, canControlCard, getCardController, noteControllerScreen } from '../../../lib/cardController.js';
+import { editorLeads, hasEditorInput, useCheckingLights, useEditorController } from '../../../lib/editorControl.js';
+import { checkingFirstLights } from '../../../lib/firstInstallState.js';
 
 export { ensureLiveStreamPermission };
 
@@ -30,6 +36,21 @@ export const LIVE_FPS = 18;
 
 let hookCount = 0;
 const subscribeToLights = listener => getLightsDirector().subscribe(listener);
+const subscribeVisibility = listener => {
+  document.addEventListener('visibilitychange', listener);
+  return () => document.removeEventListener('visibilitychange', listener);
+};
+const visible = () => !document.hidden;
+const foreground = () => getLightsDirector().getFrontScreen();
+
+// Only changes at a delivery boundary. A frame count or a changing stall
+// duration would make the whole card bar render on every tick.
+export function useLiveStreamFollowing(cardId) {
+  const checking = useCheckingLights(cardId);
+  const control = useEditorController(cardId);
+  const following = useSyncExternalStore(subscribeToLights, () => getLightsDirector().isFollowing(cardId), () => false);
+  return !checking && !control.busy && control.state === 'owned' && following;
+}
 
 // While `running`, this control holds a claim on the lights: `getFrame(secondsSinceStart)`
 // returns hex colours in the card's physical order, read fresh every tick, so
@@ -48,7 +69,55 @@ const subscribeToLights = listener => getLightsDirector().subscribe(listener);
 // `screen` names the Studio screen the control lives on (these controls are all
 // in Layout). The claim drives only while that screen is in front (see
 // lightsDirector.setFrontScreen), and parks while the owner is elsewhere.
-export function useLiveFrameStream({ running, getFrame, host, cardId, projectId, level = 'screen', screen = 'layout', fps = LIVE_FPS, immediateStop = false }) {
+export function useLiveFrameStream({ running: requested, getFrame, host, cardId, projectId, bootId = '', editorFollow = false, level = 'screen', screen = 'layout', source = '', fps = LIVE_FPS, immediateStop = false, testActive = requested, onTestLost }) {
+  const switching = useSyncExternalStore(subscribeCardSwitch, cardSwitchPending, cardSwitchPending);
+  const inFront = useSyncExternalStore(subscribeToLights, foreground, () => null) === screen;
+  const shown = useSyncExternalStore(subscribeVisibility, visible, () => false);
+  const control = useEditorController(cardId);
+  const checking = useCheckingLights(cardId);
+  const link = getCardLinkState();
+  const boot = bootId || link.readiness?.bootId;
+  const eligible = requested && !checking && !switching && inFront && shown && cardId && link.card?.id === cardId && boot
+    && boot === link.readiness?.bootId && (!editorFollow || link.readiness?.projectId === projectId);
+  const test = level === 'test';
+  const armed = test && testActive;
+  const target = armed ? testTarget(cardId, boot, projectId, screen) : '';
+  const selected = useSyncExternalStore(subscribeCardLink, () => armed ? selectedTestTarget(getCardLinkState(), screen) : '', () => '');
+  const [testGrant, setTestGrant] = useState(null);
+  const lost = useRef(onTestLost);
+  lost.current = onTestLost;
+  // Only the start of a press obtains a grant. Changes in eligibility, boot
+  // or selection can suspend or retire that press, never repeat it.
+  useEffect(() => {
+    if (!armed) { setTestGrant(null); return undefined; }
+    if (!eligible || !target || target !== selectedTestTarget(getCardLinkState(), screen)
+      || !hasEditorInput(cardId, projectId, screen)) return undefined;
+    let cancelled = false;
+    const grant = beginControllerTest(getCardLinkState(), source || 'Test lights');
+    void grant.then(result => {
+      if (cancelled) return;
+      if (!result.ok) { lost.current?.('lost'); return; }
+      setTestGrant({ ...result, cardId, target, generation: getCardController(cardId).generation });
+    });
+    return () => {
+      cancelled = true;
+      void grant.then(async result => {
+        await getLightsDirector().whenSettled();
+        result.end?.();
+      });
+    };
+  }, [armed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!armed || !testGrant) return;
+    const reason = testGrantLoss(testGrant, selected, getCardController(testGrant.cardId))
+      || ((!shown || !inFront || switching || checking) ? 'lost' : '');
+    if (!reason) return;
+    setTestGrant(null);
+    lost.current?.(reason);
+    void getLightsDirector().whenSettled().then(() => testGrant.end());
+  }, [armed, testGrant, selected, control, shown, inFront, switching, checking]);
+  const permitted = canControlCard(link) && (test ? testGrantMatches(testGrant, target, selected, control) : editorLeads(control) && !control.busy);
+  const running = Boolean(eligible && permitted);
   const id = useRef(null);
   if (id.current === null) id.current = `live-stream-${hookCount += 1}`;
   const selection = useRef({ host, cardId, projectId });
@@ -58,18 +127,32 @@ export function useLiveFrameStream({ running, getFrame, host, cardId, projectId,
   const levelRef = useRef(level);
   levelRef.current = level;
   const handle = useRef(null);
-  // With a card connected and nothing running yet, get the permission ready so
-  // the first claim does not wait for it. This sends nothing to the lights.
-  useEffect(() => {
-    if (running || !host) return;
-    void getLightsDirector().prewarm({ host });
-  }, [running, host]);
+  const sourceRef = useRef(source);
+  useLayoutEffect(() => {
+    sourceRef.current = source;
+    handle.current?.setSource(source);
+  }, [source]);
+  // Warming a permission can displace a different computer. A viewer
+  // must make no request for the lights until an explicit edit or test.
   useEffect(() => { handle.current?.setLevel(level); }, [level]);
   useEffect(() => {
     if (!running) return undefined;
     const claim = getLightsDirector().claim({
       id: id.current,
+      livePreview: true,
+      editorFollow,
+      bootId: boot,
+      controllerGeneration: control.generation,
+      validate: () => {
+        const now = getCardLinkState();
+        return !cardSwitchPending() && !document.hidden && !checkingFirstLights(cardId) && now.card?.id === cardId
+          && now.readiness?.bootId === boot && (!editorFollow || now.readiness?.projectId === projectId)
+          && getCardController(cardId).generation === control.generation && canControlCard(now)
+          && (test ? testGrantMatches(testGrant, target, selectedTestTarget(now, screen), getCardController(cardId))
+            : editorLeads(getCardController(cardId)) && !getCardController(cardId).busy);
+      },
       level: levelRef.current,
+      source: sourceRef.current,
       screen,
       getFrame: seconds => latest.current(seconds),
       host: selection.current.host,
@@ -79,14 +162,14 @@ export function useLiveFrameStream({ running, getFrame, host, cardId, projectId,
     handle.current = claim;
     return () => {
       if (handle.current === claim) handle.current = null;
-      claim.release({ immediate: immediateStop });
+      claim.release({ immediate: immediateStop || test });
     };
     // Discovery may find the same card at another address. Keep the session
     // on its starting address while the paired card and project stay the same.
-  }, [running, cardId, projectId, immediateStop]);
+  }, [running, cardId, projectId, boot, screen, control.generation, editorFollow, immediateStop, test, target, testGrant]);
   // Declared after the claim effect so it cleans up after the release on unmount.
   useEffect(() => () => getLightsDirector().forget(id.current), []);
-  return useSyncExternalStore(
+  const live = useSyncExternalStore(
     subscribeToLights,
     () => {
       const status = getLightsDirector().statusFor(id.current);
@@ -95,4 +178,16 @@ export function useLiveFrameStream({ running, getFrame, host, cardId, projectId,
     },
     () => null,
   );
+  const delivering = running && live?.state === 'live' && live?.delivered;
+  useEffect(() => {
+    if (!delivering || !getLightsDirector().isFollowing(cardId)) return;
+    const current = getCardLinkState();
+    const proof = getLightsDirector().frameEvidence(cardId);
+    if (proof?.source === source && proof.bootId === boot && proof.projectId === projectId
+      && current.card?.id === cardId && getCardController(cardId).generation === control.generation) {
+      noteControllerScreen(current, test ? 'Test lights' : screen === 'pattern' ? 'Patterns' : 'Layout', { source });
+    }
+  }, [delivering, cardId, boot, projectId, control.generation, screen, source, test]);
+  const testSession = useMemo(() => testGrant && ({ target: testGrant.target, generation: testGrant.generation }), [testGrant]);
+  return useMemo(() => running && testSession && test && live ? { ...live, testSession } : live, [running, testSession, test, live]);
 }

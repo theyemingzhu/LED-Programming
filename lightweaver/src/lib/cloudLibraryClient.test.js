@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createDefaultProject } from './projectModel.js';
 
 import {
   CloudLibraryError,
@@ -212,6 +213,47 @@ test('project lists and workspace reads have deadlines without cutting off proje
     ['PUT', 'assets/custom-patterns', false],
     ['POST', 'projects', false],
   ]);
+});
+
+test('only a card switch bounds a stalled project GET and its response body, with no retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const stage of ['headers', 'body']) {
+    let release;
+    const stalled = new Promise(resolve => { release = resolve; });
+    const requests = [];
+    const project = projectMetadata({ document: createDefaultProject() });
+    let lateAccountChanges = 0;
+    const client = createCloudLibraryClient({
+      onAccountChanged: () => { lateAccountChanges += 1; },
+      fetchImpl: async (_url, init) => {
+        requests.push(init);
+        const response = Response.json({ project });
+        if (requests.length === 1) {
+          if (stage === 'headers') return stalled;
+          response.text = () => stalled;
+        }
+        return response;
+      },
+    });
+    const read = client.readProject(project.id, { cardSwitch: true });
+    await Promise.resolve();
+    assert.ok(requests[0].signal instanceof AbortSignal);
+    t.mock.timers.tick(19_999);
+    assert.equal(requests[0].signal.aborted, false);
+    const timedOut = assert.rejects(read, { code: 'card_project_read_timeout' });
+    t.mock.timers.tick(1);
+    await timedOut;
+    assert.equal(requests[0].signal.aborted, true);
+    release(stage === 'headers'
+      ? Response.json({ error: { code: 'account_changed' } }, { status: 409 })
+      : JSON.stringify({ project }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(lateAccountChanges, 0);
+    assert.equal(requests.length, 1);
+    assert.equal((await client.readProject(project.id, { cardSwitch: true })).id, project.id);
+    t.mock.timers.tick(20_000);
+    assert.equal(requests[1].signal.aborted, false);
+  }
 });
 
 test('a stale tab cannot send a write as a different account or accept a different switch target', async () => {

@@ -318,6 +318,14 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
   const reactions = normalizeReactions(config.reactions);
   const palettes = normalizePalettes(config.palettes);
   const zones = normalizeZones(config.zones, totalPixels, limits, reactions.length, palettes.length);
+  const sectionsById = new Map();
+  for (const zone of zones) {
+    const previous = sectionsById.get(zone.id);
+    if (previous) {
+      throw new RangeError(`“${previous.label}” and “${zone.label}” share the card ID “${zone.id}”. In Layout, recreate one section with a different ID before saving.`);
+    }
+    sectionsById.set(zone.id, zone);
+  }
   assertMirrorTargets(zones, 'Live');
   const zoneSets = normalizeZoneSets(config.zoneSets, totalPixels, limits);
   const kaleidoscopeMappings = normalizeCardKaleidoscopeMappings(

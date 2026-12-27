@@ -542,6 +542,7 @@ test('a staged answer on a card that showed a project blames the project, not th
     error => {
       assert.ok(error instanceof BenchInstallError);
       assert.equal(error.reason, 'staged-existing-project');
+      assert.equal(error.activationId, 'act-3');
       assert.equal(error.message, BENCH_INSTALL_EXISTING_PROJECT_MESSAGE);
       assert.doesNotMatch(error.message, /firmware/i, 'the wrong diagnosis was the bug: no firmware advice here');
       return true;

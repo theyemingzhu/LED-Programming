@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { WIRING_MARKER_MAX_LEVEL, cutPreviewColours, wiringColourCheckColours, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerPhysicalFrame, wiringMarkerWithCut } from './wiringMarker.js';
+import { WIRING_MARKER_MAX_LEVEL, cutPreviewColours, wiringColourCheckColours, wiringMarkerColours, wiringMarkerOnArtwork, wiringMarkerPhysicalFrame, wiringMarkerWithCut, wiringDisplayFrame, wiringDisplaySource } from './wiringMarker.js';
 import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring } from './wiringModel.js';
 
@@ -9,6 +9,45 @@ const strip = (id, count) => ({ id, pixels: Array.from({ length: count }, (_, x)
 const A = strip('a', 5);
 const B = strip('b', 3);
 const C = strip('c', 1);
+
+test('Wiring takes the drawing during a test or an acknowledged wiring stream, never in Arrange', () => {
+  const following = { who: 'wiring', state: 'follows' };
+  assert.equal(wiringDisplaySource({ wiring: true }), null);
+  assert.equal(wiringDisplaySource({ wiring: true, test: true }), 'wire-test');
+  assert.equal(wiringDisplaySource({ wiring: true, colors: true, cut: true }), 'wire-colors');
+  assert.equal(wiringDisplaySource({ wiring: true, follow: following }), 'wire-test');
+  assert.equal(wiringDisplaySource({ wiring: true, follow: following, cut: true }), null);
+  assert.equal(wiringDisplaySource({ wiring: true, follow: { who: 'arrange', state: 'follows' } }), null);
+  assert.equal(wiringDisplaySource({ wiring: false, test: true, colors: true, follow: following }), null);
+});
+
+test('the marker picture supplies the glow and dots, with twins copied and other or hidden strips dark', () => {
+  const twin = { ...B, id: 'twin', twinOf: 'b' };
+  const strips = [A, B, twin];
+  const marks = wiringMarkerColours(strips, { selectedIds: ['b'] });
+  const frame = wiringDisplayFrame(marks, strips);
+  assert.deepEqual(frame.get('b').leds, [{ r: 0, g: 0, b: 255 }, { r: 255, g: 255, b: 255 }, { r: 255, g: 0, b: 0 }]);
+  assert.deepEqual(frame.get('twin').leds, frame.get('b').leds);
+  assert.deepEqual(frame.get('a').leds, Array(5).fill({ r: 0, g: 0, b: 0 }));
+  assert.equal(frame.get('a').avgR, 0);
+  const hidden = wiringDisplayFrame(marks, strips, { b: true });
+  assert.equal(hidden.get('twin').avgB, 0);
+  assert.equal(hidden.get('b').avgR, 0);
+  assert.equal(wiringDisplayFrame(null, strips), null);
+  assert.equal(marks.has('twin'), false);
+});
+
+test('the RGB drawing uses the flipped artwork order once and never alters the physical frame', () => {
+  const strips = [{ ...B, name: 'B', pixelCount: 3 }];
+  const wiring = makeDefaultWiring(strips);
+  wiring.runs[0].physicalDirection = 'source-reverse';
+  const compiled = compileWiring({ strips, wiring });
+  const marks = wiringMarkerOnArtwork(wiringColourCheckColours(strips), compiled);
+  const drawn = wiringDisplayFrame(marks, strips).get('b');
+  assert.deepEqual(drawn.leds, [{ r: 0, g: 0, b: 255 }, { r: 0, g: 255, b: 0 }, { r: 255, g: 0, b: 0 }]);
+  assert.deepEqual([drawn.avgR, drawn.avgG, drawn.avgB], [85, 85, 85]);
+  assert.deepEqual(wiringMarkerPhysicalFrame(strips, compiled, { colourCheck: true }), ['000040', '004000', '400000']);
+});
 
 test('a selected strip is white with its first pixel blue and its last red; the others are dim', () => {
   const marks = wiringMarkerColours([A, B], { selectedIds: ['a'] });

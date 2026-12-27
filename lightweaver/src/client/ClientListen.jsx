@@ -24,9 +24,14 @@ export function ClientListen({ session, disabled = false }) {
     const { createLiveAudioBands } = await import('../lib/liveAudioBands.js');
     if (runRef.current !== run) return;
     if (!session) { setOn(false); return; }
+    let first = true;
     const listening = createClientListening({
       transport: session.soundTransport,
-      send: session.sendLevels,
+      send(levels) {
+        const start = first;
+        first = false;
+        return session.sendLevels(levels, start);
+      },
       requestWakeLock: browserWakeLock(),
       createEngine: options => createLiveAudioBands({
         getUserMedia: constraints => navigator.mediaDevices.getUserMedia(constraints),

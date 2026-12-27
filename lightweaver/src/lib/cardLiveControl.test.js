@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
+import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
+import { CARD_TRANSPORTS } from './cardTransport.js';
 
-import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
+import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readBackLivePreview, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
 
 test('a stuck control reply releases the preview queue for the next choice', async () => {
   const sent = [];
@@ -58,6 +60,126 @@ test('after silence read the pinned card before sending, and never write on a mi
   }
 });
 
+function restartVerification(read, { transport = CARD_TRANSPORTS.DIRECT } = {}) {
+  const look = { patternId: 'plasma', syncZones: true };
+  const payload = buildLivePreviewControlPayload(look);
+  const zone = Object.fromEntries(CUSTOMER_CONTROL_WIRE_FIELDS.map(f => [f.control, payload[f.wire]]));
+  const paths = [];
+  const controller = new AbortController();
+  const authority = {
+    connected: true, transport, host: '192.168.50.77', cardId: 'lw-pinned', bootId: 'boot-2',
+    readiness: { cardId: 'lw-pinned', bootId: 'boot-2', projectId: 'tree', projectRevision: 8, projectFingerprint: 'leaves' },
+    async request(path, { signal, body }) {
+      paths.push(path);
+      if (path === '/api/control') return { ok: true, cardId: this.cardId, appliedPatternId: body.patternId };
+      return read({ attempt: paths.length, signal, controller, authority, zone });
+    },
+  };
+  const result = pushLivePreviewToCard(look, {
+    authority, host: authority.host, expectedCardId: authority.cardId,
+    signal: controller.signal, previewReadMs: 40, latestOnly: false,
+    pinTransport: true, autoDiscover: false, verifyBeforeResend: true, previewStillCurrent: () => !controller.signal.aborted,
+  });
+  return { result, paths };
+}
+
+for (const failure of ['network', 'timeout', 'both reads lost']) {
+  test('restart verification retries only the dropped zone GET once: ' + failure, async () => {
+    const { result, paths } = restartVerification(async ({ attempt, signal, zone }) => {
+      if (attempt === 2 && failure !== 'both reads lost') return { zones: [zone] };
+      if (failure === 'timeout') await new Promise((_, reject) => {
+        const limit = setTimeout(() => reject(new Error('No read deadline')), 800);
+        signal.addEventListener('abort', () => { clearTimeout(limit); reject(signal.reason); }, { once: true });
+      });
+      throw new TypeError('Failed to fetch');
+    });
+    if (failure === 'both reads lost') await assert.rejects(result, { reason: 'preview-read-unavailable' });
+    else assert.equal((await result).readBack, true);
+    assert.deepEqual(paths, ['/api/zones', '/api/zones']);
+  });
+}
+
+test('restart verification never retries a refusal, invalid data or another route', async () => {
+  for (const error of [
+    Object.assign(new TypeError('Forbidden'), { status: 403 }),
+    Object.assign(new TypeError('Revoked'), { reason: 'transport-revoked' }),
+    Object.assign(new TypeError('Rejected'), { delivery: 'rejected' }),
+    new SyntaxError('Malformed JSON'), new DOMException('Cancelled', 'AbortError'),
+  ]) {
+    const { result, paths } = restartVerification(() => { throw error; });
+    await assert.rejects(result, { reason: 'preview-read-unavailable' });
+    assert.deepEqual(paths, ['/api/zones']);
+  }
+  const { result, paths } = restartVerification(() => { throw new TypeError('Failed to fetch'); }, { transport: CARD_TRANSPORTS.BRIDGE });
+  await assert.rejects(result, { reason: 'preview-read-unavailable' });
+  assert.deepEqual(paths, ['/api/zones']);
+});
+
+test('restart verification never resends on partial or contradictory evidence', async () => {
+  for (const reply of [
+    zone => ({ zones: [zone], ok: false }),
+    zone => ({ zones: [zone], cardId: 'lw-other' }),
+    zone => ({ zones: [zone], bootId: 'boot-3' }),
+    zone => ({ zones: [zone], projectId: 'mandala' }),
+    zone => ({ zones: [zone], projectRevision: 9 }),
+    zone => ({ zones: [zone], projectFingerprint: 'petals' }),
+    zone => ({ zones: [zone], blackout: true }),
+    zone => ({ zones: [zone], card: { id: 'lw-other' } }),
+    zone => ({ zones: [zone], syncZones: false }),
+    zone => ({ zones: [zone], appliedPatternId: 'fire' }),
+    zone => ({ zones: [{ ...zone, brightness: 'invalid' }] }),
+    zone => ({ zones: [{ ...zone, brightness: zone.brightness + 0.1 }] }),
+    zone => ({ zones: [{ ...zone, patternId: 'fire', speed: null }] }),
+    zone => ({ zones: [zone, { ...zone, patternId: 'fire' }] }),
+  ]) {
+    const { result, paths } = restartVerification(({ zone }) => reply(zone));
+    await assert.rejects(result, { reason: 'preview-read-unavailable' });
+    assert.deepEqual(paths, ['/api/zones']);
+  }
+});
+
+test('restart verification distinguishes a different complete look from incomplete evidence on the second read', async () => {
+  for (const complete of [false, true]) {
+    const { result, paths } = restartVerification(({ attempt, zone }) => {
+      if (attempt === 1) throw new TypeError('Failed to fetch');
+      return { zones: [complete ? { ...zone, patternId: 'fire' } : { patternId: 'plasma' }] };
+    });
+    if (complete) assert.equal((await result).appliedPatternId, 'plasma');
+    else await assert.rejects(result, { reason: 'preview-read-unavailable' });
+    assert.deepEqual(paths, ['/api/zones', '/api/zones', ...(complete ? ['/api/control'] : [])]);
+  }
+});
+
+test('restart verification checks cancellation in the pause before the second read', async () => {
+  const { result, paths } = restartVerification(({ controller }) => {
+    setTimeout(() => controller.abort(), 10);
+    throw new TypeError('Failed to fetch');
+  });
+  await assert.rejects(result, { reason: 'superseded' });
+  assert.deepEqual(paths, ['/api/zones']);
+});
+
+test('restart verification stops at a changed boot, authority, project, target or newer choice', async () => {
+  for (const change of [
+    ({ authority }) => { authority.revoked = true; },
+    ({ authority }) => { authority.bootId = 'boot-3'; },
+    ({ authority }) => { authority.cardId = 'lw-other'; },
+    ({ authority }) => { authority.host = '192.168.50.88'; },
+    ({ authority }) => { authority.readiness.projectRevision++; },
+    ({ controller }) => controller.abort(),
+  ]) {
+    for (const at of [1, 2]) {
+      const { result, paths } = restartVerification(input => {
+        if (input.attempt === at) change(input);
+        if (input.attempt === 1) throw new TypeError('Failed to fetch');
+        return { zones: [input.zone] };
+      });
+      await assert.rejects(result, { reason: 'superseded' });
+      assert.deepEqual(paths, Array(at).fill('/api/zones'));
+    }
+  }
+});
+
 test('a pinned preview with a lost reply can be verified once on that same connection', async () => {
   for (const applied of [true, false]) {
     const paths = [];
@@ -78,6 +200,161 @@ test('a pinned preview with a lost reply can be verified once on that same conne
     if (applied) assert.equal((await result).readBack, true);
     else await assert.rejects(result, { reason: 'timeout' });
     assert.deepEqual(paths, ['/api/control', '/api/zones']);
+  }
+});
+
+function installedPatternRequest(reply, { lost = false, options = {} } = {}) {
+  const paths = [];
+  const authority = {
+    cardId: 'lw-installed',
+    bootId: 'boot-1',
+    async request(path) {
+      paths.push(path);
+      if (lost && path === '/api/control') throw new DOMException('Reply dropped', 'TimeoutError');
+      return reply;
+    },
+  };
+  const result = pushLivePreviewToCard({ patternId: 'fire' }, {
+    host: '192.168.50.77', authority, latestOnly: false, autoDiscover: false, pinTransport: lost,
+    expectedCardId: authority.cardId, expectedBootId: 'boot-1',
+    exactCardPatternId: 'fire', installedControlPatch: true, expectedControlPatch: { patternId: 'fire' },
+    reacquireTransportImpl: async () => { paths.push('reacquire'); return null; },
+    ...options,
+  });
+  return { result, paths };
+}
+
+const installedPatternReply = { ok: true, cardId: 'lw-installed', appliedPatternId: 'fire' };
+for (const [name, conflict, reason] of [
+  ['a held preview', { streamKept: true }, 'physical-output-unconfirmed'],
+  ['no affected outputs', { affectedOutputCount: 0 }, 'physical-output-unconfirmed'],
+  ['an inconsistent output list', { affectedOutputCount: 1, affectedOutputs: [] }, 'physical-output-unconfirmed'],
+  ['blackout', { blackout: true }, 'physical-output-unconfirmed'],
+  ['a different boot', { bootId: 'boot-2' }, 'preview-mismatch'],
+  ['a different nested boot', { card: { id: 'lw-installed', bootId: 'boot-2' } }, 'preview-mismatch'],
+  ['a conflicting nested card', { card: { id: 'lw-other' } }, 'wrong-card'],
+  ['a conflicting requested pattern', { patternId: 'aurora' }, 'preview-mismatch'],
+  ['a conflicting confirmed look', { confirmedLook: { patternId: 'aurora' } }, 'preview-mismatch'],
+]) {
+  test(`installed pattern rejects ${name} without a retry`, async () => {
+    const { result, paths } = installedPatternRequest({ ...installedPatternReply, ...conflict });
+    await assert.rejects(result, { reason });
+    assert.deepEqual(paths, ['/api/control']);
+  });
+  test(`installed pattern lost reply cannot be proved by a read with ${name}`, async () => {
+    const { result, paths } = installedPatternRequest({ zones: [{ patternId: 'fire' }], ...conflict }, { lost: true });
+    await assert.rejects(result);
+    assert.deepEqual(paths, ['/api/control', '/api/zones']);
+  });
+}
+
+test('installed pattern read checks the zone blackout and the replying card', async () => {
+  for (const reply of [
+    { ok: false, zones: [{ patternId: 'fire' }] },
+    { cardId: 'lw-other', zones: [{ patternId: 'fire' }] },
+    { zones: [{ patternId: 'fire' }, { patternId: 'fire', blackout: true }] },
+    { appliedPatternId: 'aurora', zones: [{ patternId: 'fire' }] },
+  ]) {
+    const { result, paths } = installedPatternRequest(reply, { lost: true });
+    await assert.rejects(result);
+    assert.deepEqual(paths, ['/api/control', '/api/zones']);
+  }
+});
+
+test('installed pattern checks both command revision echoes', async () => {
+  const { result, paths } = installedPatternRequest(
+    { ...installedPatternReply, revision: 7, confirmedRevision: 6 }, { options: { revision: 7 } },
+  );
+  await assert.rejects(result, { reason: 'preview-mismatch' });
+  assert.deepEqual(paths, ['/api/control']);
+});
+
+test('installed pattern accepts consistent replies and older replies without optional fields', async () => {
+  for (const reply of [
+    installedPatternReply,
+    { ...installedPatternReply, bootId: 'boot-1', affectedOutputCount: 1, patternId: 'fire',
+      blackout: false, confirmedLook: { patternId: 'fire' } },
+  ]) {
+    const { result, paths } = installedPatternRequest(reply);
+    assert.equal((await result).appliedPatternId, 'fire');
+    assert.deepEqual(paths, ['/api/control']);
+  }
+  const { result, paths } = installedPatternRequest({ zones: [{ patternId: 'fire' }] }, { lost: true });
+  assert.equal((await result).readBack, true);
+  assert.deepEqual(paths, ['/api/control', '/api/zones']);
+});
+
+test('installed pattern checks leave brightness-only patches and raw previews alone', async () => {
+  for (const options of [
+    { expectedControlPatch: { brightness: 0.3 } },
+    { installedControlPatch: false },
+  ]) {
+    const { result } = installedPatternRequest({
+      ...installedPatternReply, brightness: 0.3, blackout: true, streamKept: true, affectedOutputCount: 0,
+    }, { options });
+    assert.equal((await result).ok, true);
+  }
+});
+
+test('HTTPS installed pattern lost on an established direct connection permits one read, never a replay', async () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = httpsBrowserWithIdentity();
+  try {
+    for (const scenario of ['confirmed', 'unreadable', 'rejected', 'not-sent', 'blocked', 'bridge', 'raw']) {
+      const paths = [];
+      const authority = {
+        cardId: 'lw-installed', bootId: 'boot-1', transport: scenario === 'bridge' ? CARD_TRANSPORTS.BRIDGE : CARD_TRANSPORTS.DIRECT,
+        async request(path) {
+          paths.push(path);
+          if (path === '/api/zones') return scenario === 'unreadable' ? {} : { zones: [{ patternId: 'fire' }] };
+          if (scenario === 'rejected') throw Object.assign(new TypeError('Rejected'), { status: 403 });
+          if (scenario === 'not-sent') throw Object.assign(new TypeError('Blocked'), { requestSent: false });
+          if (scenario === 'blocked') throw Object.assign(new TypeError('Blocked'), { delivery: 'not-sent' });
+          throw new TypeError('Failed to fetch');
+        },
+      };
+      const options = {
+        host: '192.168.50.77', authority, latestOnly: false, autoDiscover: false,
+        expectedCardId: authority.cardId, expectedBootId: authority.bootId,
+        exactCardPatternId: 'fire', installedControlPatch: scenario !== 'raw', expectedControlPatch: { patternId: 'fire' },
+      };
+      const look = { patternId: 'fire' };
+      const error = await pushLivePreviewToCard(look, options).catch(error => error);
+      const uncertain = ['confirmed', 'unreadable'].includes(scenario);
+      assert.equal(isUncertainCardWriteFailure(error), uncertain, scenario + ' ' + error.message);
+      if (uncertain) {
+        const read = await readBackLivePreview(look, options);
+        assert.equal(read?.appliedPatternId, scenario === 'confirmed' ? 'fire' : undefined);
+      }
+      assert.deepEqual(paths, uncertain ? ['/api/control', '/api/zones'] : ['/api/control']);
+    }
+  } finally {
+    globalThis.window = previousWindow;
+  }
+});
+
+test('installed pattern readback stays on the same card, boot and choice without rediscovery', async () => {
+  for (const scenario of ['card', 'boot', 'lost', 'revoked', 'superseded']) {
+    const paths = [];
+    let current = true;
+    const authority = {
+      cardId: scenario === 'card' ? 'lw-other' : 'lw-installed',
+      bootId: scenario === 'boot' ? 'boot-2' : 'boot-1',
+      revoked: scenario === 'revoked',
+      async request(path) {
+        paths.push(path);
+        current = false;
+        return { zones: [{ patternId: 'fire' }] };
+      },
+    };
+    const read = await readBackLivePreview({ patternId: 'fire' }, {
+      host: '192.168.50.77', authority: scenario === 'lost' ? null : authority,
+      connectTransportImpl: async () => { paths.push('rediscovery'); throw new Error('No reacquire'); },
+      expectedCardId: 'lw-installed', expectedBootId: 'boot-1', previewStillCurrent: () => current,
+      exactCardPatternId: 'fire', installedControlPatch: true, expectedControlPatch: { patternId: 'fire' },
+    });
+    assert.equal(read, null, scenario);
+    assert.deepEqual(paths, scenario === 'superseded' ? ['/api/zones'] : [], scenario);
   }
 });
 

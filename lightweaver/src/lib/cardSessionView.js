@@ -3,6 +3,33 @@ import { sanitizeProjectId } from './projectIdentity.js';
 import { lifecycleLabel } from './projectLifecycle.js';
 import { cardLooksUnreadable } from './cardLookReadState.js';
 
+// A direct or bridge ping can carry the raw firmware field. The Card page
+// may still hold a different source from earlier in this very same boot.
+function outputSource(reading) {
+  const value = reading?.lwOutput?.sourceClass ?? reading?.outputSourceClass;
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function playbackOf(r, status, verified) {
+  if (!verified || r.safeMode) return { state: r.safeMode ? 'fault' : 'unknown', patternId: '', source: '' };
+  const source = outputSource(r) || outputSource(status);
+  const playlist = r.playlist || status?.playlist;
+  const state = ['artnet', 'e131', 'external'].includes(source) ? 'externally-driven'
+    : playlist?.playing === true ? 'playing' : playlist?.configured === true && playlist?.playing === false ? 'paused' : 'unknown';
+  return { state, patternId: playlist?.patternId || r.currentPatternId || status?.currentPatternId || '', source };
+}
+
+// The save review is a separate page from installed controls. Keep its
+// identity row on the same card evidence, even if a draft lists just the
+// single pin used for discovery. An absent report is not a discovery count.
+export function reviewCardOutputs(session, task) {
+  if (task !== 'install-project' || !session?.capabilities?.installedControl
+    || session.observation?.freshness !== 'current') return null;
+  const outputs = session.installation?.outputs;
+  return Array.isArray(outputs) && outputs.every(output => Number.isInteger(output?.pin)
+    && Number.isSafeInteger(output?.pixels) && output.pixels > 0) ? outputs : [];
+}
+
 // A presentation of existing evidence, never a new transport or write gate.
 export function deriveCardSessionView({ link = {}, project = null, lifecycle = null, status = null, projectLifecycle = null } = {}) {
   const life = lifecycle || deriveCardLifecycle({ link, project });
@@ -35,10 +62,8 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
   const freshStatus = status?.cardId === (r.cardId || link.card?.id) && status?.bootId === r.bootId ? status : null;
   const reportedTitle = r.projectName || freshStatus?.projectName || freshStatus?.piece?.name;
   const namesDiffer = reportedTitle && project?.name && reportedTitle !== project.name;
-  const playlist = r.playlist || freshStatus?.playlist;
-  const source = r.outputSourceClass || freshStatus?.lwOutput?.sourceClass || '';
-  const playbackState = r.safeMode ? 'fault' : ['artnet','e131','external'].includes(source) ? 'externally-driven'
-    : playlist?.playing === true ? 'playing' : playlist?.configured === true && playlist?.playing === false ? 'paused' : 'unknown';
+  const verifiedPlayback = current && r.identityValid !== false
+    && (!r.cardId || !link.card?.id || r.cardId === link.card.id);
   const summaryCode = life.state === 'wrong-card' ? 'WRONG_CARD' : !current ? (freshness === 'stale' ? 'DISCONNECTED' : 'CHECKING')
     : installationState === 'recovery' ? 'RECOVERY_REQUIRED' : installationState === 'empty' ? 'EMPTY'
     : installationState === 'provisional' ? 'SETUP_IN_PROGRESS' : installedControl ? 'INSTALLED_READY' : 'UNSUPPORTED';
@@ -48,7 +73,7 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
     observation: { freshness, observedAt: link.acknowledgedAt || null },
     connection: { state: current ? 'Connected' : freshness === 'stale' ? 'Reconnecting · last seen' : life.connectionLabel, reason: life.reason },
     installation: { state: installationState, projectId: cardId, name: reportedTitle || 'Installed project', outputs: r.outputs || freshStatus?.outputs || [], revision: r.projectRevision, fingerprint: cardFp, wiringDigest: r.wiringDigest || '' },
-    playback: { state: playbackState, patternId: playlist?.patternId || r.currentPatternId || freshStatus?.currentPatternId || '', source },
+    playback: playbackOf(r, freshStatus, verifiedPlayback),
     draft: { relationship, changedDomains },
     checks: { count: 'unknown', colour: 'unknown', direction: 'unknown', source: 'No card-bound physical confirmation reported' },
     capabilities: { installedControl, draftEdit: installedControl && relationship === 'matches', projectReadback: current },

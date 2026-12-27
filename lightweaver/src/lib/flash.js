@@ -84,8 +84,10 @@ export async function disconnectESP(loader, transport) {
   return releaseEspTransport(transport, { timeoutMs: 5_000 });
 }
 
-export async function flashFirmware(loader, file, address, eraseAll, onProgress) {
+export async function flashFirmware(loader, file, address, eraseAll, onProgress, beforeWrite) {
   const data = new Uint8Array(await file.arrayBuffer());
+  // A synchronous final identity check follows the last asynchronous read.
+  beforeWrite?.();
   await writeVerifiedFlash(loader, {
     fileArray: [{ data, address }],
     flashMode: 'keep',

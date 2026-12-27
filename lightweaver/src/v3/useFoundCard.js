@@ -6,11 +6,18 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
+import { useCardTabs } from './CardTabsContext.jsx';
 import { readInstalledBackup, guardStarterPickup, useOpenCardProject } from './CardPickup.jsx';
-import { LOAD_VERSION_ROUTE } from './useCardProjectLink.js';
-import { getCardLinkState, isCardLinkConnected } from '../lib/cardLink.js';
+import { LOAD_VERSION_ROUTE } from '../lib/artworkSend.js';
+import { cardIdAtHand, disconnectCardLink, getCardLinkState, isCardLinkConnected, projectAfterLayoutBackup } from '../lib/cardLink.js';
+import { pendingLayoutBackup } from '../lib/installedLayoutBackup.js';
+import { beginCardSwitch } from '../lib/cardSwitch.js';
+import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
+import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
+import { probeKnownStation } from '../lib/cardTransport.js';
+import { suspendLights } from '../lib/lightsHold.js';
 import { savedPiece } from '../lib/cardMemory.js';
-import { rememberPickerCard, selectPickerCard } from '../lib/cardPicker.js';
+import { matchesPickerProject, rememberPickerCard, selectPickerCard, wifiJoinPending } from '../lib/cardPicker.js';
 import { buildHomeItems, sortHomeItems } from '../lib/homeItems.js';
 import { lifecycleLabel } from '../lib/projectLifecycle.js';
 import { createProjectLibraryRecord, listProjectLibraryRecords, saveProjectLibraryRecord } from '../lib/projectStorage.js';
@@ -21,25 +28,175 @@ const CONNECT_PROBLEMS = {
   'storage-unavailable': 'This browser could not remember the card. Free up browser storage, then try again.',
   'connection-superseded': 'The connection changed while Studio was checking. Try again.',
   'wrong-card': 'A different card answers there now. Look again.',
+  'wifi-pending': 'This card is still joining Wi-Fi. Check again when it finishes.',
 };
 const OPEN_PROBLEM = 'The card is connected, but its piece did not open. Nothing was changed on the card. Try again.';
+const CHANGED_TARGET = { ok: false, message: 'The project on this card changed. Find the card again before replacing it.' };
 
 /** Moves Studio's one link to this card. Nothing opens and nothing is written. */
-export async function linkToCard(card) {
+export async function linkToCard(card, { signal, expectedProject } = {}) {
+  if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   const live = getCardLinkState();
-  if (isCardLinkConnected(live) && live.card?.id === card.id) return { ok: true };
+  if (isCardLinkConnected(live) && live.card?.id === card.id) {
+    if (wifiJoinPending(live.readiness?.wifi)) return { ok: false, reason: 'wifi-pending', message: CONNECT_PROBLEMS['wifi-pending'] };
+    return matchesPickerProject(live.readiness, projectAfterLayoutBackup(live, expectedProject)) ? { ok: true } : CHANGED_TARGET;
+  }
   // keepProject: what to open is the person's choice here, so the automatic
   // pick-up of the card's piece stands back.
-  const result = await selectPickerCard(card, { connect: true, explicitReconnect: true, keepProject: true });
-  if (!result.connected) return { ok: false, message: CONNECT_PROBLEMS[result.reason] || 'The card stopped answering. Check that it has power, then look again.' };
+  const result = await selectPickerCard(card, { connect: true, explicitReconnect: true, keepProject: true, signal, expectedProject });
+  if (signal?.aborted || result.reason === 'cancelled') return { ok: false, reason: 'cancelled' };
+  if (result.reason === 'card-project-mismatch') return CHANGED_TARGET;
+  if (!result.connected) return { ok: false, reason: result.reason, message: CONNECT_PROBLEMS[result.reason] || 'The card stopped answering. Check that it has power, then look again.' };
   if (result.card) rememberPickerCard(result.card);
   return { ok: true };
+}
+
+// A library response can arrive after a reboot, an address reassignment, or
+// a different document taking this saved entry's place. Recheck before the
+// editor replaces the previous design, then guard the actual React commit.
+function switchCheckFor(selected, stillSelected, signal, expectedProject) {
+  // The project may be reinstalled without a reboot or a change of name.
+  // Freeze the actual answer, including when the picker had only an ID.
+  const cardId = selected.card.id;
+  const projectId = installedProjectIdFromCardStatus(selected.readiness);
+  const blank = selected.cardBlank === true;
+  const frozen = { ...selected.readiness };
+  const { bootId, projectRevision, projectFingerprint } = frozen;
+  // A join can start during the read without changing the boot or project.
+  // Once seen, this switch must stop, even if a later cached answer looks ready.
+  let wifiPending = wifiJoinPending(selected.readiness?.wifi);
+  const matches = next => {
+    if (next?.cardId !== cardId) return false;
+    if (wifiJoinPending(next.wifi)) wifiPending = true;
+    if (blank && classifyCardReadiness(next, { expectedCardId: cardId }).blank !== true) return false;
+    const live = getCardLinkState();
+    const { projectHead } = projectAfterLayoutBackup(live, frozen) || {};
+    return !wifiPending && next.bootId === bootId
+      && next.projectRevision === projectRevision && next.projectFingerprint === projectFingerprint && next.projectHead === projectHead
+      && installedProjectIdFromCardStatus(next) === projectId && matchesPickerProject(next, projectAfterLayoutBackup(live, expectedProject));
+  };
+  const current = () => !signal?.aborted && stillSelected() && matches(getCardLinkState().readiness);
+  const verifyTarget = async () => {
+    if (!current()) return false;
+    if (selected.state !== 'connected-direct') return true;
+    const probe = await probeKnownStation({ host: selected.host, expectedCardId: cardId, signal }, current);
+    return probe.connected && matches(probe.readiness) && current();
+  };
+  const verify = remote => Boolean(projectId && remote?.document?.id === projectId) && verifyTarget();
+  return { current, verify, verifyTarget, projectId, get wifiPending() { return wifiPending; } };
+}
+
+// Never infer the previous installation from the tab or from a later poll.
+// The card at the same address could have restarted or been given new work.
+function returnTarget(link) {
+  const id = link.card?.id;
+  const status = link.readiness;
+  const projectId = installedProjectIdFromCardStatus(status);
+  if (!isCardLinkConnected(link) || !id || !link.host || status?.cardId !== id || !projectId || wifiJoinPending(status.wifi)
+    || !status.bootId || status.bootId !== link.validatedBootId || !Number.isSafeInteger(status.projectRevision)
+    || !status.projectFingerprint || !status.projectHead) return null;
+  const { bootId, projectRevision, projectFingerprint, projectHead } = status;
+  return { id, host: link.host, expectedProject: { projectId, bootId, projectRevision, projectFingerprint, projectHead } };
+}
+
+// A picker selection is only half of a switch. Keep the old controls away
+// from the new link until the matching design has actually opened.
+export async function openOnCard(card, open, { signal, label = 'Opening the piece…', preserveFailureMessage = false, allowBlank = false, readBlank = false, expectedProject } = {}) {
+  const cancelled = { ok: false, reason: 'cancelled' };
+  if (signal?.aborted) return cancelled;
+  const finish = beginCardSwitch(card.id, label);
+  if (!finish) return { ok: false, reason: 'card-busy', message: 'Another piece is still opening.' };
+  const before = getCardLinkState();
+  const previous = returnTarget(before);
+  // An assigned artwork can be read for a verified replacement that has no
+  // commands yet. An older picker record may not even have its address.
+  // Installation and writes always keep their normal selection checks.
+  const reuseBlank = readBlank && before.cardBlank === true && cardIdAtHand(before) === card.id;
+  try {
+    await suspendLights('card-switch');
+    const copying = before.card?.id === card.id && pendingLayoutBackup(before);
+    if (copying) {
+      await copying.catch(() => null);
+      const current = getCardLinkState();
+      if (current.operationGeneration !== before.operationGeneration || current.card?.id !== card.id
+        || current.disconnectGeneration !== before.disconnectGeneration || current.host !== before.host
+        || !matchesPickerProject(current.readiness, projectAfterLayoutBackup(current, before.readiness))) return CHANGED_TARGET;
+    }
+    if (reuseBlank && signal?.aborted) return cancelled;
+    const linked = reuseBlank ? { ok: true } : await linkToCard(card, { signal, expectedProject });
+    if (linked.reason === 'wifi-pending') return linked;
+    const selected = getCardLinkState();
+    // An empty card cannot play yet, but it can receive its first design.
+    const blank = (allowBlank || readBlank) && selected.cardBlank && cardIdAtHand(selected) === card.id;
+    if (reuseBlank && (wifiJoinPending(before.readiness?.wifi) || wifiJoinPending(selected.readiness?.wifi))) {
+      return { ok: false, reason: 'wifi-pending', message: CONNECT_PROBLEMS['wifi-pending'] };
+    }
+    if (reuseBlank && (!blank || !before.validatedBootId || before.validatedBootId !== selected.readiness?.bootId
+      || selected.validatedBootId !== before.validatedBootId || selected.operationGeneration !== before.operationGeneration)) return CHANGED_TARGET;
+    if (selected.card?.id !== card.id || (!isCardLinkConnected(selected) && !blank)) {
+      return linked.ok ? { ok: false, message: CONNECT_PROBLEMS['connection-superseded'] } : linked;
+    }
+    const selection = readPersistedCardIdentity()?.pickerSelectionId;
+    const stillSelected = () => {
+      const now = getCardLinkState();
+      return now.card?.id === card.id && (selection ? readPersistedCardIdentity()?.pickerSelectionId === selection
+        : now.operationGeneration === selected.operationGeneration);
+    };
+    let result = linked.ok ? cancelled : linked;
+    if (linked.ok && !signal?.aborted) {
+      const check = switchCheckFor(selected, stillSelected, signal, expectedProject);
+      try { result = await open(selected, check); }
+      catch { result = { ok: false, reason: 'open-failed' }; }
+      if (check.wifiPending && !result?.ok) result = { ...result, reason: 'wifi-pending' };
+      if (result?.ok && !signal?.aborted) return result;
+    }
+    const failed = message => signal?.aborted || result?.reason === 'cancelled'
+      ? cancelled : { ...result, ok: false, message };
+    // The editor can commit before an account change rejects the association.
+    // Rolling back only the link would put that new document on the old card.
+    if (result?.replacementCommitted || (result?.ok && signal?.aborted)) {
+      if (!stillSelected()) return failed(CONNECT_PROBLEMS['connection-superseded']);
+      disconnectCardLink();
+      return failed('The design opened but the connection changed. Studio disconnected. Choose the card again.');
+    }
+    // A later independent choice must not be undone by this attempt either.
+    const readProblem = result?.reason === 'wifi-pending' ? CONNECT_PROBLEMS['wifi-pending']
+      : result?.reason === 'card-read-timeout' ? 'Opening the saved project timed out.'
+      : result?.reason === 'card-project-mismatch' ? 'The card or project changed while Studio was opening the piece.' : '';
+    const problem = readProblem || (preserveFailureMessage && result?.message ? result.message : 'The piece did not open.');
+    if (stillSelected() && previous) {
+      if (previous.id === card.id) {
+        // linkToCard would reuse the cached live link for the same card.
+        const check = switchCheckFor(before, stillSelected, undefined, previous.expectedProject);
+        if (before.state === 'connected-direct' && await check.verifyTarget().catch(() => false)
+          && check.current()) return failed(readProblem || result?.message || OPEN_PROBLEM);
+      } else {
+        const restored = await linkToCard(previous, { expectedProject: previous.expectedProject }).catch(() => null);
+        const current = getCardLinkState();
+        if (restored?.ok && current.card?.id === previous.id && readPersistedCardIdentity()?.id === previous.id
+          && isCardLinkConnected(current) && matchesPickerProject(current.readiness, previous.expectedProject)) {
+          return failed(`${problem} Studio returned to the previous card.`);
+        }
+      }
+    }
+    // A concurrent picker change can invalidate storage during the return
+    // probe while this window still holds the rejected card's live link.
+    const current = getCardLinkState();
+    if (stillSelected() || (current.card?.id === card.id && current.operationGeneration === selected.operationGeneration)) {
+      disconnectCardLink();
+      return failed(`${problem} Studio disconnected to keep the open design from changing this card.`);
+    }
+    return failed(result?.message || CONNECT_PROBLEMS['connection-superseded']);
+  } finally {
+    finish();
+  }
 }
 
 export function useFoundCard() {
   const { serializeProject, projectLifecycle, readProjectLifecycle } = useProject();
   const cloud = useOptionalCloudLibrary();
   const cardActions = useCardActions();
+  const cards = useCardTabs();
   const openCardProject = useOpenCardProject();
   const lifecycle = () => readProjectLifecycle?.() || projectLifecycle || {};
   const cloudProjects = cloud?.activeProjects;
@@ -69,14 +226,15 @@ export function useFoundCard() {
 
   // Before anything else takes a card, the piece on it must be saved somewhere.
   const keepPieceOnCard = useCallback(async card => {
-    if (card.noProject) return true;
     const link = getCardLinkState();
-    const projectId = String(link.readiness?.projectId || card.projectId || '');
-    if (savedPiece(projectId, { ...memoryRef.current, browserRecords: listProjectLibraryRecords() })) return true;
+    const projectId = installedProjectIdFromCardStatus(link.readiness) || card.projectId || '';
+    if (card.noProject && !projectId && link.readiness?.cardId === card.id) return true;
+    if (savedPiece(projectId, { ...memoryRef.current, browserRecords: listProjectLibraryRecords() })?.confirmed) return true;
     const backup = await readInstalledBackup(link).catch(() => null);
     if (!backup?.project) return false;
     try {
       const record = createProjectLibraryRecord({ ...backup.project, id: backup.projectId || projectId });
+      if (!savedPiece(projectId, { browserRecords: [record] })?.confirmed) return false;
       saveProjectLibraryRecord(record);
       if (cloud?.session?.status === 'authenticated') await cloud.importProject?.(record.project);
       return true;
@@ -89,41 +247,55 @@ export function useFoundCard() {
   }, [cardActions, starter]);
 
   const openPiece = useCallback(async card => {
-    const connected = await linkToCard(card);
-    if (!connected.ok) return connected;
-    let message = '';
-    const report = value => { if (value?.message) message = value.message; };
-    const starterCurrent = starter ? guardStarterPickup(getCardLinkState(), lifecycle, () => true) : undefined;
-    const result = await openCardProject({ report, starterCurrent });
-    return result?.ok ? { ok: true } : { ok: false, message: message || OPEN_PROBLEM };
+    const tab = cards?.tabs.find(item => item.id === card.id);
+    const piece = tab?.piece || card.projectTitle || 'the piece';
+    return openOnCard(card, async (selected, switchCheck) => {
+      const expected = tab?.answer?.projectId || card.projectId;
+      if (expected && expected !== switchCheck.projectId) return { ok: false, reason: 'card-project-mismatch' };
+      const starterCurrent = starter ? guardStarterPickup(selected, lifecycle, () => true) : undefined;
+      let message = '';
+      const report = value => { if (value?.message) message = value.message; };
+      const result = await openCardProject({ report, starterCurrent, switchCheck });
+      return result?.ok ? { ok: true } : { ...result, ok: false, message: message || OPEN_PROBLEM };
+    }, { label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openCardProject, starter]);
+  }, [cards, openCardProject, starter]);
 
-  const prepare = useCallback(async (card, { withoutCopy = false } = {}) => {
-    const connected = await linkToCard(card);
-    if (!connected.ok) return connected;
-    if (!withoutCopy && !await keepPieceOnCard(card)) return { ok: false, reason: 'no-copy' };
-    if (!await saveOpenWork()) return { ok: false, message: 'Studio could not save the open design first, so nothing changed.' };
-    return { ok: true };
-  }, [keepPieceOnCard, saveOpenWork]);
+  // Choosing a replacement moves the same link as opening a card. Keep both
+  // the switch lock and rollback until the backup, save and read have finished.
+  const prepare = useCallback((card, options, action) => {
+    const generation = readProjectLifecycle?.().generation;
+    const expectedProject = options?.expectedProject || (card.noProject ? { projectId: '' } : card.projectId ? card : undefined);
+    return openOnCard(card, async (_selected, check) => {
+      const canApply = () => mounted.current && generation === readProjectLifecycle?.().generation && check.current();
+      if (!canApply()) return CHANGED_TARGET;
+      if (!options?.withoutCopy && !await keepPieceOnCard(card)) return { ok: false, reason: 'no-copy' };
+      if (!canApply()) return CHANGED_TARGET;
+      if (!await saveOpenWork()) return { ok: false, message: 'Studio could not save the open design first, so nothing changed.' };
+      if (!await check.verifyTarget() || !canApply()) return CHANGED_TARGET;
+      return action(check, canApply);
+    }, { label: 'Checking the card and saving the open design…', preserveFailureMessage: true, allowBlank: true, expectedProject });
+  }, [keepPieceOnCard, readProjectLifecycle, saveOpenWork]);
 
-  const putPiece = useCallback(async (card, item, options) => {
-    const ready = await prepare(card, options);
-    if (!ready.ok) return ready;
+  const putPiece = useCallback((card, item, options) => prepare(card, options, async (check, canApply) => {
+    if (item.source === 'open' && item.id !== project.id) return CHANGED_TARGET;
     if (item.source !== 'open') {
-      const opened = await cardActions?.openPieceItem?.(item);
-      if (!opened?.ok) return { ok: false, message: opened?.reason === 'cancelled' ? '' : 'That piece did not open. Nothing was changed on the card.' };
+      const expected = item.raw?.embeddedProjectId;
+      const verifyBeforeApply = remote => (!expected || remote?.document?.id === expected) && check.verifyTarget();
+      const opened = await cardActions?.openPieceItem?.(item, { canApply, verifyBeforeApply });
+      if (opened?.reason === 'card-project-mismatch') return CHANGED_TARGET;
+      if (!opened?.ok) return { ...opened, ok: false, message: 'That piece did not open. Nothing was changed on the card.' };
+      if (!check.current()) return { ...CHANGED_TARGET, replacementCommitted: true };
     }
     window.location.hash = LOAD_VERSION_ROUTE;
     return { ok: true };
-  }, [cardActions, prepare]);
+  }), [cardActions, prepare, project.id]);
 
-  const newPiece = useCallback(async (card, options) => {
-    const ready = await prepare(card, options);
-    if (!ready.ok) return ready;
-    const started = await cardActions?.startNewPiece?.();
-    return started?.ok ? { ok: true } : { ok: false, message: started?.reason === 'cancelled' ? '' : 'Studio could not start a new piece. Nothing was changed on the card.' };
-  }, [cardActions, prepare]);
+  const newPiece = useCallback((card, options) => prepare(card, options, async (check, canApply) => {
+    const started = await cardActions?.startNewPiece?.({ canApply });
+    if (!started?.ok) return { ...started, ok: false, message: 'Studio could not start a new piece. Nothing was changed on the card.' };
+    return check.current() ? { ok: true } : { ...CHANGED_TARGET, replacementCommitted: true };
+  }), [cardActions, prepare]);
 
   // A layout with no card yet. The open one is saved first; no card is asked anything.
   const newLayout = useCallback(async () => {

@@ -5,7 +5,8 @@ import { IconLayout } from '../components/card/CardIcons.jsx';
 import { formatGpio } from '../lib/cardPinout.js';
 import { CardLoadingStatus } from '../components/card/CardLoadingStatus.jsx';
 import { CardInstallAction } from '../components/card/CardInstallAction.jsx';
-import { FirstSaveOrFind } from '../components/card/FirstSaveOrFind.jsx';
+import { FirstSaveOrFind, useFirstSaveApplies } from '../components/card/FirstSaveOrFind.jsx';
+import { getFirstInstallState, saveCheckUntil, subscribeFirstInstallState } from '../lib/firstInstallState.js';
 import './lw-setup.css';
 import {
   CONNECTED_CARD_LINK_STATES,
@@ -26,8 +27,11 @@ import { openLocalCardPage } from '../lib/cardBridge.js';
 import { readCardFirmwareInfoEnvelope, readCardProjectEvidence, readCardStatusEnvelope } from '../lib/cardPushClient.js';
 import { applySetupLedCount, setupCountMatchesRestart } from '../lib/applyLedCountToCard.js';
 import { recoverCardLights } from '../lib/cardLiveControl.js';
+import { runtimeRecoveryExplanation } from '../lib/cardRecoveryReason.js';
+import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
-import { getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
+import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
+import { requestDiscoverySweep } from '../lib/stripDiscoverySweep.js';
 import { waitForCardRestart } from '../lib/cardDeployment.js';
 import { resolveCardProject } from '../lib/cardProjectResolver.js';
 import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
@@ -35,7 +39,7 @@ import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { readCardCommissioningVerification } from '../lib/cardInstallGate.js';
 import { isUncountedHeadroomCount } from '../lib/discoveryCommit.js';
 import { readCardPatternsFromCard, readCardZonesFromCard } from '../lib/cardLiveControl.js';
-import { deriveCardSessionView } from '../lib/cardSessionView.js';
+import { deriveCardSessionView, reviewCardOutputs } from '../lib/cardSessionView.js';
 import { deriveCardLifecycle, cardReportedLedCount, studioTypedLedCount } from '../lib/cardLifecycle.js';
 import { readyBannerFirmwareCopy } from '../lib/readyBannerFirmwareCopy.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -152,6 +156,7 @@ export function SetupScreen({
   pairingInDialog = false,
   // Counts the presses of "Find another card" on the short home.
   findAnother = 0,
+  settingsHasNewCardLink = false,
   onOpenInstallerConnection = onOpenConnectionCenter,
   cardLink,
   cardLifecycle,
@@ -196,6 +201,9 @@ export function SetupScreen({
   // True while the card is behind the open project and its row offers Save.
   const [cardSavePending, setCardSavePending] = useState(false);
   const [recheckTick, setRecheckTick] = useState(0);
+  const requestedRecheck = useRef(null);
+  const switchingCard = useSyncExternalStore(subscribeCardSwitch,
+    () => cardSwitchPending(projectLifecycle, readProjectLifecycle?.()), cardSwitchPending);
   const [adoptionError, setAdoptionError] = useState('');
   const [draftSave, setDraftSave] = useState({ pending: false, message: '' });
   // F27: a quiet SIBLING of adoptionError, for the automatic "adopt by
@@ -324,6 +332,8 @@ export function SetupScreen({
   };
 
   useEffect(() => {
+    const requestedLink = requestedRecheck.current;
+    requestedRecheck.current = null;
     if (!cardReachable) {
       setCardState({ evidence: null, status: null, wiringStatus: null, read: false });
       setResolution({ kind: 'unknown' });
@@ -333,9 +343,13 @@ export function SetupScreen({
     (async () => {
       const readHost = cardLink?.host || cardHost || '';
       const readTransport = cardLink?.transport;
+      const rechecked = requestedLink && requestedLink === cardLink ? captureCardStatusRecheck(requestedLink) : null;
       const [projectResult, statusResult, wiringResult] = await Promise.allSettled([
         readCardProjectEvidence({ host: readHost, transport: readTransport }),
-        readCardStatusEnvelope({ host: readHost, transport: readTransport }),
+        readCardStatusEnvelope({ host: readHost, transport: readTransport }).then(status => {
+          if (!cancelled) rechecked?.(status);
+          return status;
+        }),
         getCardWiringStatus({ host: readHost, transport: readTransport }),
       ]);
       if (cancelled) return;
@@ -526,7 +540,12 @@ export function SetupScreen({
     && (['wiring-test', 'wiring-test-restart'].includes(cardLifecycle?.state)
       || (exactTransport && cardLifecycle?.commandReady && cardLifecycle?.exactCard));
   const finishingTest = lightPhase === 'finishing' && (testing || wiringTestActive);
-  const shownPhase = testing ? 'verify' : journey.currentPhaseId;
+  // A blank card with mapped wiring receives the project before the light
+  // check. Keep the existing install slot in place through its restart.
+  const firstSaveApplies = useFirstSaveApplies();
+  const firstSaveOpen = installIntentOpen && Boolean(installAction) && firstSaveApplies;
+  const showVerifyOnly = testing || firstSaveOpen;
+  const shownPhase = showVerifyOnly ? 'verify' : journey.currentPhaseId;
   useEffect(() => {
     const previous = previousPhaseRef.current;
     previousPhaseRef.current = shownPhase || '';
@@ -538,6 +557,10 @@ export function SetupScreen({
   }, [shownPhase]);
 
   const go = hash => { window.location.hash = hash; };
+  const findLights = () => {
+    requestDiscoverySweep(cardLink);
+    go('#screen=discovery');
+  };
   // Where a finished setup sends the owner. `journey.resumeDestination` has
   // existed since the journey was written and nothing ever read it — this
   // button hard-coded Patterns — so an owner who was mid-playlist, followed the
@@ -734,7 +757,10 @@ export function SetupScreen({
   // A real "try again" for a blocked or uncertain card operation: re-read the
   // card's evidence and re-resolve it. Reopening the connection center only
   // sent the owner back to this screen.
-  const recheckCard = () => setRecheckTick(tick => tick + 1);
+  const recheckCard = () => {
+    requestedRecheck.current = cardLink;
+    setRecheckTick(tick => tick + 1);
+  };
 
   const countEvidence = cardState.status || cardLink?.readiness || {};
   const countPin = setupTypedLedCountPin({
@@ -1040,7 +1066,9 @@ export function SetupScreen({
   const blankCard = exactTransport && cardLink?.readiness?.state === 'blank' && cardLink?.card?.id
     && !installIntentOpen && !setupTask && !provisionalSetup && !hasResumableCommissioning(commissioningFlow)
     ? { id: cardLink.card.id, host: cardLink.host, noProject: true } : null;
-  const connectedChoice = journey.currentPhaseId === 'connect' ? null
+  // Installed home replaces the connect panel even while reconnecting.
+  // Keep the chosen card's failure and recovery actions visible there.
+  const connectedChoice = journey.currentPhaseId === 'connect' && !installedHome ? null
     : find.chosen?.card || (blankCard && find.describe(blankCard).piece ? blankCard : null);
   const canUseUsb = typeof navigator !== 'undefined' && Boolean(navigator.serial);
   const renderActiveTask = phase => {
@@ -1066,6 +1094,15 @@ export function SetupScreen({
       }
       const blocker = journey.blockers[0]?.id;
       const taskId = journey.taskId;
+      if (saveDeadline) {
+        return (
+          <p className="lw-setup-task" role="status" data-testid="setup-active-task">
+            {cardLink.reason === 'card-restarting'
+              ? 'The card is restarting to apply the change. Studio will check the saved project automatically.'
+              : 'Studio is checking the saved project on this card. Keep this page open.'}
+          </p>
+        );
+      }
       if (pairingInDialog && taskId === 'pair-card') {
         return <p className="lw-setup-task" role="status">Confirm this card in the open connection panel.</p>;
       }
@@ -1117,9 +1154,10 @@ export function SetupScreen({
       // that can actually clear it, rather than reopening the connection
       // center — which routed straight back to this screen.
       if (taskId === 'recover-operation') {
+        const runtime = runtimeRecoveryExplanation({ link: cardLink, lifecycle: cardLifecycle });
         return (
           <div className="lw-setup-task" data-testid="setup-active-task">
-            <p role="status" data-testid="setup-recover-reason">{recoveryExplanation(cardLifecycle?.reason)}</p>
+            <p role="status" data-testid="setup-recover-reason">{runtime || recoveryExplanation(cardLifecycle?.reason)}</p>
             <div className="lw-setup-banner-actions">
               <button type="button" className="btn primary" data-testid="setup-recheck-card" onClick={recheckCard}>Read this card again</button>
               <button type="button" className="btn" data-testid="setup-connect-card" onClick={() => onOpenConnectionCenter?.()}>Card connection options</button>
@@ -1184,6 +1222,7 @@ export function SetupScreen({
                   find={find}
                   label={connectionLabel}
                   buttonRef={findButton}
+                  settingsHasNewCardLink={settingsHasNewCardLink}
                   pair={taskId === 'pair-card'}
                   onLook={findMyCard}
                   onStop={stopFindAndOpenOptions}
@@ -1225,7 +1264,7 @@ export function SetupScreen({
               />
             )}
             find={(
-              <button type="button" className={ledCountEntry || journey.setupComplete ? 'btn' : 'btn primary'} data-testid="setup-lights-action" disabled={!exactTransport} onClick={() => go('#screen=discovery')}>
+              <button type="button" className={ledCountEntry || journey.setupComplete ? 'btn' : 'btn primary'} data-testid="setup-lights-action" disabled={!exactTransport} onClick={findLights}>
                 {evidence.count > 0 && !evidence.outputs.every(output => isUncountedHeadroomCount(output.pixelCount))
                   ? 'Review the connected lights'
                   : ledCountEntry
@@ -1327,7 +1366,18 @@ export function SetupScreen({
   const knownEdit = cardSavePending && installedProjectOpen && exactTransport && !provisionalSetup
     && !openingInstalled && !offerSavedProject;
   const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview && !chooseSavedProject && !reviewingInstall;
-  const setupPhases = testing
+  const firstSave = useSyncExternalStore(subscribeFirstInstallState, getFirstInstallState, getFirstInstallState);
+  const saveDeadline = showSetupPhases && shownPhase === 'connect' && !onVerifyFirmware && !pairingInDialog
+    ? saveCheckUntil({ taskId: journey.taskId, lifecycle: cardLifecycle?.state, link: cardLink, firstSave }) : 0;
+  // A silent card might not cause another render. Always give the
+  // reconnect action back when automatic verification times out.
+  const [, refreshDeadline] = useState(0);
+  useEffect(() => {
+    if (!saveDeadline) return;
+    const timer = setTimeout(() => refreshDeadline(n => n + 1), Math.max(0, saveDeadline - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [saveDeadline]);
+  const setupPhases = showVerifyOnly
     ? journey.phases.filter(phase => phase.id === 'verify').map(phase => ({ ...phase, status: 'current' }))
     : missingPhases(journey);
   const lightsStillOpen = !installedHome && setupPhases.some(phase => phase.id === 'lights');
@@ -1358,7 +1408,7 @@ export function SetupScreen({
       return;
     }
     if (exactTransport && lightsStillOpen) {
-      go('#screen=discovery');
+      findLights();
       return;
     }
     if (lightsReviewRef.current) lightsReviewRef.current.focus();
@@ -1389,7 +1439,7 @@ export function SetupScreen({
                 // `next=patterns` in the URL is an install in flight: the
                 // verify row owns the page while it lasts, whatever the
                 // journey's own current phase says.
-                const current = phase.id === journey.currentPhaseId || (installIntentOpen && phase.id === 'verify');
+                const current = phase.id === shownPhase || (installIntentOpen && phase.id === 'verify');
                 return (
                   <li
                     key={phase.id}
@@ -1403,7 +1453,8 @@ export function SetupScreen({
                   >
                     <span className="lw-setup-phase-marker" aria-hidden="true">{SETUP_CHAIN_IDS.indexOf(phase.id) + 1}</span>
                     <div className="lw-setup-phase-body">
-                      <h2>{current && phase.id === 'connect' && onVerifyFirmware ? 'Check running firmware' : phase.title}</h2>
+                      <h2>{current && phase.id === 'connect' && saveDeadline ? 'Checking the save'
+                        : current && phase.id === 'connect' && onVerifyFirmware ? 'Check running firmware' : phase.title}</h2>
                       {!current && <p className="lw-sr">{phase.detail}</p>}
                       {current && renderActiveTask(phase)}
                       {phase.id === 'verify' && (
@@ -1418,6 +1469,9 @@ export function SetupScreen({
         );
   };
 
+  // During a switch the link can already be Spirit while the draft is
+  // still Tree. Keep ongoing actions mounted, but don't advertise a save
+  // or replacement until the selected project (or rollback) has settled.
   const panel = (
     // The wrapper exists so the journey's verdict is readable from ONE element
     // (the same two attributes the working-screen chip carries). It used to be
@@ -1428,6 +1482,7 @@ export function SetupScreen({
     // every other Studio screen sat in 720px. It is now the column.
     <div
       className="lw-setup-journey"
+      hidden={switchingCard}
       data-testid="setup-journey"
       data-journey-task={journey.taskId}
       data-journey-complete={journey.setupComplete ? 'true' : 'false'}
@@ -1447,7 +1502,9 @@ export function SetupScreen({
         const cardReady = matchesOpenProject && !provisionalSetup && exactTransport && !wiringTestActive && !installIntentOpen;
         const installedText = knownEdit ? '' : installRelationship(session, resolution, installationMatch, currentProject?.id, provisionalSetup, identityLifecycle.exactProject);
         const returnsToLayout = journey.setupComplete && new URLSearchParams(returnDestination.hash.slice(1)).get('screen') === 'layout';
-        const shownOutputs = offlineReview ? offlineOutputs : installedHome ? displaySession.installation.outputs || [] : null;
+        const reviewedOutputs = reviewCardOutputs(session, setupTask);
+        const showCardLights = installedHome || reviewedOutputs !== null;
+        const shownOutputs = offlineReview ? offlineOutputs : installedHome ? displaySession.installation.outputs || [] : reviewedOutputs;
         const shownEvidence = shownOutputs ? {
           outputs: shownOutputs,
           count: shownOutputs.reduce((sum, output) => sum + Number(output.pixels ?? output.pixelCount ?? output.count ?? 0), 0),
@@ -1459,8 +1516,8 @@ export function SetupScreen({
         const drawn = currentProject?.layout?.starterPending === false && strips.length > 0;
         const lightsValue = shownEvidence.count > 0
           ? `${rememberedInstalled ? 'Last seen: ' : ''}${shownEvidence.count} on ${pins.length ? pins.map(formatGpio).join(', ') : `${shownEvidence.outputs.length} output${shownEvidence.outputs.length === 1 ? '' : 's'}`}`
-          : installedHome ? 'Not reported by card' : 'Not counted yet';
-        const lightsHint = installedHome ? rememberedInstalled ? 'Last seen configuration · reconnecting' : 'Configured on the card · physical checks kept separately' : evidence.count > 0
+          : showCardLights ? 'Not reported by card' : 'Not counted yet';
+        const lightsHint = showCardLights ? rememberedInstalled ? 'Last seen configuration · reconnecting' : 'Configured on the card · physical checks kept separately' : evidence.count > 0
           ? `${colorConfirmed ? `${led.colorOrder} confirmed` : 'Color order not confirmed'} · ${drawn ? `${strips.length} strip${strips.length === 1 ? '' : 's'} drawn` : 'not drawn'}`
           : null;
         const openFirmware = () => go('#screen=card&section=install');
@@ -1483,7 +1540,7 @@ export function SetupScreen({
         // banner. It stays on a finished card too: tests/first-action-walk and
         // first-find-wiring-journey rely on it to pair a different card.
         const boardConnect = !startOwnsPrimary && !installIntentOpen && !chooseSavedProject && onOpenInstallerConnection;
-        const showLights = shownEvidence.count > 0 || installedHome || provisionalSetup;
+        const showLights = shownEvidence.count > 0 || showCardLights || provisionalSetup;
         // A rename edits the project in Studio. A shared id does not mean
         // the name on the card has changed, even after an online save.
         const cardOnly = installedHome && (!installedProjectOpen || rememberedInstalled);
@@ -1630,7 +1687,7 @@ export function SetupScreen({
               )}
               {openingInstalled && <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>}
               <span className={installedHome ? 'm lw-sr' : 'm'} aria-hidden={installedHome || undefined} data-testid="setup-progress">
-                {chooseSavedProject ? 'Saved project found' : installedHome ? 'Installed project' : journey.setupComplete && !finishingTest
+                {chooseSavedProject ? 'Saved project found' : installedHome ? 'Installed project' : journey.setupComplete && !finishingTest && !firstSaveOpen
                   ? 'Setup complete'
                   : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(shownPhase) + 1)} of ${SETUP_CHAIN_IDS.length}`}
               </span>
@@ -1654,6 +1711,7 @@ export function SetupScreen({
               <div className="find-card is-connected" ref={findAnotherRow} data-testid={find.elsewhere ? 'design-card-elsewhere' : 'find-another-card'}>
                 {find.elsewhere && <p>{projectDisplayName} plays on another card.</p>}
                 <FindCardPanel find={find} label={find.elsewhere ? `Switch to ${projectDisplayName}’s card` : 'Find another card'}
+                  settingsHasNewCardLink={settingsHasNewCardLink}
                   onLook={options => findMyCard(find.elsewhere ? options : { ...options, others: true })} onStop={find.stop} stopLabel="Stop" quiet canUseUsb={canUseUsb}
                   onOpenHere={onOpenLocalHandoff} onOptions={() => onOpenConnectionCenter?.()} />
               </div>
@@ -1683,7 +1741,7 @@ export function SetupScreen({
             className="btn"
             ref={offlineReview ? null : lightsReviewRef}
             data-testid="setup-lights-action"
-            onClick={() => go('#screen=discovery')}
+            onClick={findLights}
           >
             {offlineReview ? 'Open light checks' : 'Review the connected lights'}
           </button>
@@ -1726,5 +1784,5 @@ export function SetupScreen({
       <input ref={importRef} className="lw-setup-import" type="file" accept={PROJECT_IMPORT_ACCEPT} hidden data-testid="setup-import-input" onChange={onImportFile} />
     </div>
   );
-  return <>{!openingInstalled && firstRunGuide}{panel}{renderHomePanels?.(openingInstalled)}</>;
+  return <>{!openingInstalled && firstRunGuide}{panel}{renderHomePanels?.(openingInstalled || switchingCard, Boolean(saveDeadline))}</>;
 }

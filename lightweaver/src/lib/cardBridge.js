@@ -6,6 +6,7 @@ import {
   rememberVerifiedPairedCardHost,
   writeStoredCardHost,
 } from './cardConnection.js';
+import { controllerForCommand, controllerLink } from './cardController.js';
 import {
   adoptExpectedCardIdentity,
   classifyPairedCardReadiness,
@@ -35,6 +36,7 @@ import {
 // verified is on the local network before we'll postMessage them — see
 // assertPrivilegedTarget.
 const PRIVILEGED_BRIDGE_TYPES = new Set([
+  'controller',
   'config',
   'client-playlist',
   'client-pattern',
@@ -2646,6 +2648,7 @@ function bridgeRequestAttempt(type, payload, {
   targetOrigin,
   timeoutMs,
   reboot,
+  controller,
 }) {
   if (blockedByExactSelection(type)) return Promise.reject(exactSelectionBridgeError());
   const id = `lw-bridge-${Date.now()}-${++bridgeSeq}`;
@@ -2655,6 +2658,7 @@ function bridgeRequestAttempt(type, payload, {
     id,
     type,
     payload,
+    ...(controller ? { controller } : {}),
     ...(reboot !== undefined ? { reboot } : {}),
   };
 
@@ -2684,13 +2688,18 @@ function bridgeRequestAttempt(type, payload, {
   });
 }
 
-export function sendCardBridgeRequest(type, payload = {}, {
+export function sendCardBridgeRequest(type, payload = {}, options = {}) {
+  return checkedBridgeRequest(type, payload, options);
+}
+
+function checkedBridgeRequest(type, payload, {
   host = '',
   timeoutMs = 3000,
   reboot = undefined,
   retryOnTimeout = undefined,
+  controllerIntent,
   commissioningFlowId: rawCommissioningFlowId = '',
-} = {}) {
+}, grant) {
   if (blockedByExactSelection(type)) return Promise.reject(exactSelectionBridgeError());
   attachCardBridgeListener();
   if (type !== 'release-bridge') bootstrapCardBridgeFromOpener();
@@ -2769,6 +2778,7 @@ export function sendCardBridgeRequest(type, payload = {}, {
       // readiness gate, because the card it serves is BY DEFINITION not ready.
       // See BEACON_PROBE_BRIDGE_TYPES for why that is safe.
       if (PRIVILEGED_BRIDGE_TYPES.has(type)
+        && type !== 'controller'
         && !BEACON_PROBE_BRIDGE_TYPES.has(type)
         && !runtimeReadyForType) {
         const exactInitialConfig = type === 'config'
@@ -2859,6 +2869,30 @@ export function sendCardBridgeRequest(type, payload = {}, {
     bridgeHost = resolvedHost;
   }
 
+  // Check before consuming a one-use install permission. The reply can
+  // arrive after another card has occupied the same host or opener.
+  const target = controllerLink(requestCardId);
+  if (type === 'controller' && (!target || target.host !== resolvedHost
+    || payload.cardId !== requestCardId || payload.bootId !== target.readiness.bootId)) {
+    return Promise.reject(bridgeError('The controller belongs to a different card session.', 'binding-changed'));
+  }
+  // These dual-purpose routes read on GET. Keep the verified origin and
+  // runtime requirements above, without demanding control for a read.
+  const clientRead = ['client-pattern', 'client-playlist', 'day'].includes(type) && payload?.method === 'GET' && !payload.body;
+  if (target && !clientRead && PRIVILEGED_BRIDGE_TYPES.has(type) && !['controller', 'wifi-handoff-ack', 'beacon-ports'].includes(type)) {
+    if (target.host !== resolvedHost) return Promise.reject(bridgeError('The verified card address changed.', 'stale-host'));
+    if (grant === undefined) {
+      const path = '/api/' + type.replace(/^(wiring|beacon|owner|media)-/, '$1/');
+      return controllerForCommand(target, path, { screen: controllerIntent }).then(proof => {
+        if (bridgeLifecycle !== requestLifecycle || bridgeWindow !== requestWindow || bridgeCard?.id !== requestCardId) {
+          throw bridgeError('The verified card connection changed.', 'binding-changed');
+        }
+        return checkedBridgeRequest(type, payload, { host: resolvedHost, timeoutMs, reboot, retryOnTimeout, commissioningFlowId }, proof);
+      });
+    }
+    try { grant?.verify(target); } catch (error) { return Promise.reject(error); }
+  }
+
   if (consumeBenchConfigAuthority) {
     bridgeBenchConfigAttemptedKey = `${bridgeBenchEvidence.lifecycle}:${bridgeBenchEvidence.bootId}`;
     bridgeBenchEvidence = null;
@@ -2923,12 +2957,21 @@ export function sendCardBridgeRequest(type, payload = {}, {
             throw refusal;
           }
         }
-        return await bridgeRequestAttempt(type, payload, {
+        if (grant) grant.verify(controllerLink(requestCardId));
+        const headers = grant?.headers;
+        const response = await bridgeRequestAttempt(type, payload, {
           resolvedHost,
           targetOrigin,
           timeoutMs,
           reboot,
+          controller: headers?.['X-Lightweaver-Controller'] ? {
+            controllerId: headers['X-Lightweaver-Controller'],
+            generation: Number(headers['X-Lightweaver-Controller-Generation']),
+            cardId: requestCardId, bootId: headers['X-Lightweaver-Boot-Id'],
+          } : null,
         });
+        if (response?.ok !== false) grant?.accepted(payload, response);
+        return response;
       } catch (error) {
         lastError = error;
         // The two lines below re-attach the listener and re-adopt the opener —

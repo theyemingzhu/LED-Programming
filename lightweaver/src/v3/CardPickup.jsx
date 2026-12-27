@@ -97,7 +97,7 @@ export function useOpenCardProject() {
   // Read live: an adoption that began before a piece was opened must still see it.
   const originRef = useRef(origin);
   originRef.current = origin;
-  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent } = {}) => {
+  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
       // This window's work shares the card project's id, so the save barrier
@@ -129,7 +129,7 @@ export function useOpenCardProject() {
       // The card reads can finish after the owner has started editing the
       // blank project. Check both the live card and the original workspace
       // again when React is actually ready to install the replacement.
-      const current = () => (!starterCurrent || starterCurrent()) && (!canApply || canApply());
+      const current = () => (!starterCurrent || starterCurrent()) && (!switchCheck || switchCheck.current()) && (!canApply || canApply());
       if (!current()) return { ok: false, reason: 'cancelled' };
       if (!Array.isArray(parts?.strips) || !parts.strips.length) return { ok: false, reason: 'no-strips' };
       if (asCopy) {
@@ -183,7 +183,7 @@ export function useOpenCardProject() {
           ...found.project,
           ...(found.projectId ? { id: found.projectId } : {}),
           origin: cardPartialOrigin(cardId),
-        }, { confirmDiscard: () => true, canApply: starterCurrent });
+        }, { confirmDiscard: () => true, canApply: () => (!starterCurrent || starterCurrent()) && (!switchCheck || switchCheck.current()) });
       return replacement?.ok ? { ok: true, source: 'backup' } : { ok: false, reason: replacement?.reason || 'replace-failed' };
     };
     if (useBackup) return openBackup(backup || await readCardBackupOnce(getCardLinkState()));
@@ -191,8 +191,10 @@ export function useOpenCardProject() {
     // Rebuilding straight strips from the card is the fallback, or the explicit
     // "Rebuild from the card" request.
     if (!rebuild && cardActions.openLibraryProject) {
-      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent });
+      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck });
       if (fromLibrary.ok) return { ok: true, source: 'library' };
+      if (fromLibrary.replacementCommitted || fromLibrary.reason === 'card-read-timeout'
+        || fromLibrary.reason === 'card-project-mismatch') return fromLibrary;
       if (fromLibrary.reason !== 'not-in-library') {
         report({ status: 'error', message: 'Studio could not save the current project first, so nothing was replaced.' });
         return { ok: false, reason: fromLibrary.reason };

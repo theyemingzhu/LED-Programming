@@ -1,45 +1,68 @@
 # The piece follows the screen
 
-Adrian, 2026-12-26: "I shouldn't have to hit save for it to work." What the preview
-shows is what the piece shows, with nothing to press.
+Adrian, 2026-12-26, "I shouldn't have to hit save for it to work."
+The first deliberate edit or play can take a free card. A second window
+can work on its own draft. See [Who has control and what plays](control-and-play-order.md)
+for handoffs between screens, computers and patterns within a comp.
 
 ## Following
 
-- With the card connected, Layout and Patterns light the piece by themselves. There is
-  no Live button and no "Preview on card".
+- With an eligible controller and matching project, Layout and Patterns can
+  follow edits without a separate Live or Save press. Opening the editor in
+  another window cannot grant it control. Check **What plays** beside the
+  comps for the current source, draft rows and pattern coverage.
 - **Layout** sends the frames the artwork draws, from every panel (Wiring sends its white
   marker with a blue first and a red last LED). Code: `useFollowArtwork.js`, `WiringPanel.jsx`.
 - **Patterns** sends the open comp's frames (`CompCardPreview.jsx`). A single look is
   played by the card itself, so there it is sent as a look.
 - Only the piece being edited is lit. A card that says it holds another project is left alone.
+- Before automatic frames begin, Studio checks whether the controller
+  reports a blackout. A controller can keep the selected pattern while
+  its lights are off. In that case the screen says “Lights are off” and
+  waits. Automatic preview and storage can resume after the controller
+  reports that the lights are on. A deliberate wiring test has its own
+  controls.
 - After a fault it tries again after 3, 6, 12 and then every 30 seconds.
-- **Stop lights** means stop: the piece stays stopped until the open design changes, or
-  another page is opened.
+- **Stop lights** ends following. Returning to the page gives no new
+  window permission to play, edit or save on the card.
 
 ## Storing
 
-Two minutes after the last edit Studio stores the design on the piece, so it plays with
-Studio closed. Each store restarts the card and its lights pause for about 15 seconds.
+After two quiet minutes Studio can store an eligible edit on the piece for
+standalone playback. A store can restart the card and pause lights for about 15 seconds.
 Code: `lib/keepOnPiece.js`, `hooks/useKeepOnPiece.js`.
 
-- Opening a design never stores it. Only an edit starts the wait, and that survives a reload.
+- Opening a design never stores it. A pending draft can survive reload.
+  Permission to store belongs to the original edit and owner generation.
+  A new document or another controller cannot revive that permission.
 - It stores only on a card this browser has saved this same project to before, and only if
   no other window has changed the card since. A first save, another project and a card
   changed elsewhere keep the Save to card button.
 - A wiring change the card would hold back for its light test is never stored by itself.
+- While Studio checks a single pattern, it holds the automatic save. A matching
+  name alone cannot confirm the settings on each section. After a lost reply
+  Studio checks the same card and the requested sections. One missed read
+  there can get a second read. A refusal or incomplete answer leaves the
+  preview unconfirmed. Opening Layout and returning to Patterns gives no
+  permission to store it. Confirm a new choice for that section first.
 - It waits while a light test, Stage or an install has the card.
 - After two failed tries it stops and shows Save to card. It never moves the owner to
   another page and never asks a question.
-- Closing Studio sooner leaves the piece playing what it stored before. The wait goes on
-  the next time the project is open in that browser.
+- Closing Studio leaves the card with its own playback. Check the stored
+  project and startup settings separately before relying on standalone use.
 
 ## The words at the top right
 
-`PieceStatus.jsx`. A press on the words stores the design now; nobody has to.
+When the piece is following the screen, pressing its status stores the
+design immediately. Waiting for the automatic save also works.
 
 | Words | When |
 | --- | --- |
-| The piece follows your screen | frames, or this look, are on the lights |
+| The piece follows your screen | Studio has a matching live result. Check storage and physical output separately. |
+| Editing a draft | This editor has no current authority to send the edit. |
+| Preview stopped | Rendering stopped. Automatic storage is held. |
+| Checking playback… | Studio is checking the effect of the last pattern press |
+| Select the pattern again | Studio could not confirm the preview and has paused storage |
 | Reaching the piece, Reconnecting | starting, or coming back after a gap |
 | Keeping it on the piece | storing, lights pause about 15 seconds |
 | On the piece, Playing its own looks | nothing here is lighting it |

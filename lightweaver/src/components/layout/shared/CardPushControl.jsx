@@ -45,6 +45,8 @@ import {
 import { openLocalCardPage } from '../../../lib/cardBridge.js';
 import { isUncertainCardWriteFailure } from '../../../lib/cardTransientFailure.js';
 import { captureCardMutation } from '../../../lib/cardTransport.js';
+import { prepareEditorSave } from '../../../lib/editorControl.js';
+import { cardControlBinding } from '../../../lib/cardController.js';
 import { readPersistedCardIdentity } from '../../../lib/cardIdentity.js';
 import { installedByThisBrowser } from '../../../lib/projectLifecycle.js';
 import { connectedCardConfigLimitBytes, preflightCardStorage } from '../../../lib/cardCapabilityEvidence.js';
@@ -57,11 +59,11 @@ import { mergeCardLooksIntoController, readCardLooksController } from '../../../
 import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { groupingsUseBankColours } from '../../../lib/groupings.js';
 import { LOOK_PALETTE_WAITS, cardPlaysLookPalettes } from '../../../lib/lookPalette.js';
-import { installRecordedMediaForRuntimePackage } from '../../../lib/cardRecordedMedia.js';
+import { installRecordedMediaForRuntimePackage, mediaReceiptMatches } from '../../../lib/cardRecordedMedia.js';
 import { prepareCardDeploymentForComps } from '../../../lib/compOverlayCardSave.js';
 import { prepareCompOverlaysForSave, showCompSaveNotice } from '../../../v3/compOverlaySave.js';
 import { resolveShapeMapForProject } from '../../../lib/shapePatternNative.js';
-import { cardSaveProject } from '../../../lib/cardSaveProject.js';
+import { cardInstallIdentity, cardSaveProject } from '../../../lib/cardSaveProject.js';
 import { formatGpio } from '../../../lib/cardPinout.js';
 import { recordInstallerWiringConfirmation } from '../../../lib/installerWiringSheet.js';
 import { displayStripName } from '../../../lib/stripLabels.js';
@@ -407,6 +409,17 @@ export function CardPushControl({
     // While the install checks a slow card, the footer does not call it gone.
     noteCardCheckHold();
     try {
+      const selected = getCardLinkState();
+      let stillOurs;
+      if (!readOnlyCandidate && !retryAttempt?.readOnlyCandidate && cardControlBinding(selected) && selected.host === cleanHost) {
+        try {
+          stillOurs = await prepareEditorSave(selected);
+          if (!stillOurs) { setPushStatus('Wait for the light check to finish, then save again.'); return; }
+        } catch (error) {
+          setPushStatus(error.message);
+          return;
+        }
+      }
       return await withCardWriteOwnership('install-project', cleanHost, () => withStudioHardwareOperation('install-project', async () => {
     setCardHostname(cleanHost);
     setPushHost(getCardHostname());
@@ -434,13 +447,14 @@ export function CardPushControl({
     failedAttemptRef.current = null;
     try {
       if (!attempt) {
+        const offlineProject = serializeProject();
         // A shape pattern reads where each light sits: build that table here
         // (async SHA-256) so the synchronous config build can name it. Null
         // when no look uses one; a shape look with no layout is refused by the
         // card client with its own sentence.
         const shapeMap = await resolveShapeMapForProject({ standaloneController, strips, compiledWiring, capabilities: getCardLinkState()?.readiness?.capabilities });
         // A comp with an overlay plays on the card as a recording (v3/compOverlaySave.js).
-        const compSave = await prepareCompOverlaysForSave({ snapshot: serializeProject(), compiledWiring, sectionTargets, cardLink: getCardLinkState(), host: cleanHost });
+        const compSave = await prepareCompOverlaysForSave({ snapshot: offlineProject, compiledWiring, sectionTargets, cardLink: getCardLinkState(), host: cleanHost });
         // The recording is kept for the next save; keeping it is not an edit.
         if (compSave?.recorded.length) commitProjectStateWithoutEdit(() => setStandaloneController(current => ({ ...current, sequenceAssets: compSave.storedController.sequenceAssets })));
         const project = cardSaveProject({
@@ -547,7 +561,8 @@ export function CardPushControl({
           mediaProject,
           prepared,
           previousStatus: status,
-          offlineProject: serializeProject(),
+          offlineProject,
+          installation: cardInstallIdentity(offlineProject, prepared.config, before.capabilities),
           handoffOnly,
           alreadyCurrent,
           replaceProjectIntent,
@@ -558,6 +573,7 @@ export function CardPushControl({
         };
       }
       assertCurrentAttempt(attempt);
+      if (stillOurs && !stillOurs()) throw new CardPushError('controller-changed', 'Control changed. Check the current card before saving again.');
       dispatchAction({ type: 'start', revision: attempt.revision });
       if (attempt.handoffOnly) {
         throw new CardPushError('bridge-missing', 'Open the paired card installer to continue. Nothing was sent.');
@@ -568,8 +584,7 @@ export function CardPushControl({
           revision: attempt.revision,
           generation: attempt.generation,
           cardId: attempt.prepared.cardId,
-          projectRevision: attempt.prepared.config.projectRevision,
-          projectFingerprint: attempt.prepared.config.projectFingerprint,
+          ...attempt.installation,
         });
         failedAttemptRef.current = null;
         setInstallAlreadyCurrent(true);
@@ -609,8 +624,7 @@ export function CardPushControl({
                 });
                 assertCurrentAttempt(attempt);
                 const freshCard = await readCardStatusEnvelope({ host: attempt.host, transport });
-                if (freshCard.cardId !== mediaReceipt.cardId || freshCard.bootId !== mediaReceipt.bootId
-                  || String(freshCard.projectHead || '') !== mediaReceipt.projectHead) {
+                if (!mediaReceiptMatches(mediaReceipt, freshCard)) {
                   throw new CardPushError('target-changed', 'The card changed after recording upload. The project configuration was not sent.');
                 }
               }
@@ -794,8 +808,7 @@ export function CardPushControl({
           revision: attempt.revision,
           generation: attempt.generation,
           cardId: verification.cardId,
-          projectRevision: attempt.prepared.config.projectRevision,
-          projectFingerprint: attempt.prepared.config.projectFingerprint,
+          ...attempt.installation,
         });
         markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
         failedAttemptRef.current = null;
@@ -907,8 +920,7 @@ export function CardPushControl({
         revision: pending.revision,
         generation: pending.generation,
         cardId: verification.cardId,
-        projectRevision: pending.prepared.config.projectRevision,
-        projectFingerprint: pending.prepared.config.projectFingerprint,
+        ...pending.installation,
       });
       markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
       failedAttemptRef.current = null;
@@ -1030,8 +1042,7 @@ export function CardPushControl({
           revision: wiringCandidate.attempt.revision,
           generation: wiringCandidate.attempt.generation,
           cardId: verification.cardId,
-          projectRevision: wiringCandidate.attempt.prepared.config.projectRevision,
-          projectFingerprint: wiringCandidate.attempt.prepared.config.projectFingerprint,
+          ...wiringCandidate.attempt.installation,
         });
         markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
         setPushStatus(`Wiring confirmed. Revision ${wiringCandidate.attempt.revision} is now the card’s working setup. Checking card status…`);

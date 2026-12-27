@@ -262,6 +262,7 @@ export function CardSetupOverlay({
 
         <div className="card-setup-overlay-body" hidden={minimized}>
           <StripDiscoveryPanel
+            key={cardLink?.card?.id || cardLink?.expectedCard?.id || ''}
             cardHost={cardHost}
             cardLink={cardLink}
             installerSetup={installerSetup}
