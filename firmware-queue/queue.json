@@ -20,6 +20,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/sound-motion.patch"
       }
+    },
+    {
+      "id": "card-control-handoff",
+      "what": "Give each card one controller across computers and prevent a late command from changing a different project or an active USB setup.",
+      "why": "A signed release needs the spare-card check for handoff, interrupted writes and recovery before it can be offered to installed artwork.",
+      "added": "2026-12-27",
+      "source": {
+        "kind": "branch",
+        "branch": "codex/card-control-handoff"
+      }
     }
   ]
 }
