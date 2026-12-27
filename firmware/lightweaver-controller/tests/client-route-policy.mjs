@@ -17,8 +17,9 @@ try {
   const withConfig = /"\/api\/config"/.test(readFileSync(resolve(root, 'src/LightweaverClientPolicy.h'), 'utf8'));
   const POST = ['/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : []),
     // Play with light (capability clientFrameStream): the owner permission and the frame stream.
-    '/api/owner/capability', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop'];
+    '/api/controller', '/api/owner/capability', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop'];
   const probes = [...(withConfig ? [] : ['/api/config']), '/api/frame', '/api/sound', '/api/sound/levels/', '/api/sound/levelz', '/api/exact/v1/sound/levels',
+    '/api/controller/', '/api/controller/take', '/api/exact/v1/controller', '/api/factory-reset', '/api/wiring/activate',
     '/api/reboot', '/api/clear-project', '/api/card-name', '/api/stream/start', '/api/media/begin', '/api/rename'];
   const all = [...new Set([...GET, ...POST, ...probes])];
   const lines = [];

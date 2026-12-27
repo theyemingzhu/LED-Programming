@@ -40,7 +40,7 @@ void sendCors() {
   if (corsOriginAllowed(origin)) {
     serverPtr->sendHeader("Access-Control-Allow-Origin", origin);
     serverPtr->sendHeader("Vary", "Origin");
-    serverPtr->sendHeader("Access-Control-Allow-Headers", "Content-Type");
+    serverPtr->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Controller,X-Lightweaver-Controller-Generation");
     serverPtr->sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     serverPtr->sendHeader("Access-Control-Allow-Private-Network", "true");
   }

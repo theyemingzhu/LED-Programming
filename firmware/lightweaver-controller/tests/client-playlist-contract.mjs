@@ -19,6 +19,18 @@ vm.runInNewContext(script, {
   post: async (uri, body) => { calls.push(['POST', uri, body]); return { ok: true }; },
 });
 const send = async (type, payload, source = opener) => messageHandler({ origin: 'https://light.mandalacodes.com', source, data: { app: 'LightweaverStudioBridge', id: 1, type, payload } });
+for (const action of ['claim', 'renew', 'release']) {
+  const payload = { action, busy: false, expectedGeneration: 1, controllerId: 'private-player-window' };
+  await send('controller', payload);
+  assert.deepEqual(calls.at(-1), ['POST', '/api/controller', payload]);
+}
+for (const payload of [{ action: 'take' }, { action: 'renew', busy: true }, { action: 'claim', busy: 'true' },
+  { action: 'erase' }, { action: 'renew\0take' }, {}]) {
+  const count = calls.length;
+  await send('controller', payload);
+  assert.equal(calls.length, count, 'the player must not take control or reserve protected operations');
+  assert.equal(replies.at(-1).ok, false);
+}
 // 'config' is opened for the client origin by client-project-load.mjs, which proves the rest stay refused too.
 for (const type of ['clear-project', 'reboot', 'owner-capability', 'frame', 'wiring-activate', 'media-begin', 'card-name']) {
   const count = calls.length;
