@@ -1220,7 +1220,7 @@ export function createCardLink({
   // next ask landed AFTER the reconnect window had already closed, so
   // "reconnecting…" never actually asked again.
   const directPingDelay = (candidate = state) => {
-    if (candidate.state === 'revalidating') return Math.min(500, directPingIntervalMs);
+    if (candidate.state === 'revalidating') return Math.min(revalidatePingMs, directPingIntervalMs);
     // After a tolerated miss, ask again soon: the second answer decides.
     if (candidate.state === 'connected-direct' && candidate.missedPings > 0) return Math.min(1000, directPingIntervalMs);
     if (candidate.state === 'reconnecting' || directCardWorthAsking(candidate)) return Math.min(pingIntervalMs, directPingIntervalMs);

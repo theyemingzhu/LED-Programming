@@ -66,6 +66,34 @@ test('a planned restart waits between repeated answers from the old boot and bet
   assert.equal(link.getState().validatedBootId, 'candidate');
 });
 
+test('a returning direct card gets its confirming read before the deadline, then resumes its idle cadence', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  const { link, status } = recoveringCard(t, {
+    directPingIntervalMs: 300, pingIntervalMs: 5, connectTimeoutMs: 100, missLimit: 1,
+    fetchImpl: async () => {
+      reads++;
+      return { ok: true, json: async () => ({ ...status }) };
+    },
+  });
+  const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  const host = link.getState().host;
+  link.dispatch({ type: 'direct-ping-missed', host });
+  link.dispatch({ type: 'direct-status', connected: false, host, reason: 'no-answer' });
+  assert.equal(link.getState().directCardMayReturn, true);
+  await tick(5);
+  assert.equal(link.getState().state, 'revalidating');
+  await tick(4);
+  assert.equal(reads, 1);
+  await tick(1);
+  assert.equal(link.getState().state, 'connected-direct');
+  assert.equal(link.getState().directCardMayReturn, false);
+  await tick(299);
+  assert.equal(reads, 2);
+  await tick(1);
+  assert.equal(reads, 3);
+});
+
 test('a direct status reply that stalls after HTTP headers cannot stop the next healthy read', async t => {
   const calls = [];
   const { link, status } = recoveringCard(t, {
