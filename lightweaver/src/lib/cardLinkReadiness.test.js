@@ -7,6 +7,8 @@ import {
   getCardLinkState,
   getSharedCardLink,
   initialCardLinkState,
+  noteCardCheckHold,
+  noteCardCheckRelease,
   noteCardRestartPlanned,
   invalidateCardLinkOperationLease,
   isCardLinkConnected,
@@ -44,6 +46,66 @@ function recoveringCard(t, options = {}) {
   link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: initial });
   const capture = () => captureCardStatusRecheck(link.getState(), { link });
   return { link, status, initial, capture };
+}
+
+function slowCountingSave(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const host = 'lightweaver.local';
+  const card = { id: CARD_ID };
+  const status = readyEnvelope({ projectId: 'lightweaver-bench-discovery-v1', projectRevision: 1,
+    projectFingerprint: 'a'.repeat(16), provisionalSetup: true, playbackReady: true });
+  const reads = [];
+  const link = createCardLink({ host, fetchImpl: (url, init) => {
+    assert.equal(url, 'http://lightweaver.local/api/status');
+    assert.equal(init.method || 'GET', 'GET');
+    reads.push(init.signal);
+    return new Promise(resolve => setTimeout(() => resolve({ ok: true, json: async () => ({ ...status }) }), 13100));
+  } });
+  t.after(() => link.destroy());
+  link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: { ...status } });
+  let current = true;
+  noteCardCheckHold({ link, readTimeoutMs: 15000, isCurrent: () => current });
+  const tick = async ms => {
+    for (let step = 0; step < ms; step += 100) {
+      t.mock.timers.tick(100);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  };
+  return { link, reads, status, tick, revoke() { current = false; } };
+}
+
+test('a slow counting save keeps the verified link through five 13s preflight replies', async t => {
+  const { link, reads, tick } = slowCountingSave(t);
+  const generation = link.getState().operationGeneration;
+  await tick(66500);
+  assert.equal(link.getState().state, 'connected-direct');
+  assert.equal(link.getState().operationGeneration, generation);
+  assert.equal(link.getState().missedPings, 0);
+  assert.equal(reads.length, 2);
+  assert.ok(reads.every(signal => !signal.aborted));
+});
+
+test('a changed boot in a slow status reply still invalidates the old save', async t => {
+  const { link, tick, status } = slowCountingSave(t);
+  const generation = link.getState().operationGeneration;
+  status.bootId = 'boot-other';
+  await tick(33200);
+  assert.notEqual(link.getState().operationGeneration, generation);
+  assert.equal(link.getState().state, 'revalidating');
+  assert.equal(link.getState().candidateBootId, 'boot-other');
+  assert.equal(link.getState().readiness, null);
+});
+
+for (const reason of ['released', 'invalidated']) {
+  test(`a counting save that is ${reason} cannot extend the normal status deadline`, async t => {
+    const { link, reads, tick, revoke } = slowCountingSave(t);
+    if (reason === 'released') noteCardCheckRelease({ link });
+    else revoke();
+    await tick(26100);
+    assert.equal(reads[0].aborted, true);
+    await tick(20000);
+    assert.equal(link.getState().state, 'reconnecting');
+  });
 }
 
 test('a planned restart waits between repeated answers from the old boot and between fresh checks', async t => {

@@ -4055,7 +4055,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // A whole-project save includes the other sections, too.
     const holdPreviewSave = preview.held || unchecked.length > 0;
     const keeping = useKeepOnPiece({
-      active: active && !switchingCard && !colorOrderOpen, projectId, cardId: liveCardId,
+      active: active && !switchingCard && !colorOrderOpen, projectId, projectName, cardId: liveCardId,
       editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
       loadKey: `${projectLifecycle.generation}|${scratchScope}`,
       pending: connected && pieceIsOurs && !recordedLook, stored: connected && pieceIsOurs && pieceHasLook,

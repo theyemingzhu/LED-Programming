@@ -52,9 +52,33 @@ export function registerEditorInput(screen) {
     for (const input of inputs) document.removeEventListener(input, press, true);
   };
 }
-export function hasEditorInput(cardId, projectId, screen) {
+function recentGesture(cardId, projectId, screen) {
   return gesture?.screen === screen && gesture.id === cardId && gesture.projectId === projectId
     && performance.now() - gesture.time < 1800 && getCardLinkState().readiness?.bootId === gesture.boot;
+}
+
+export function hasEditorInput(cardId, projectId, screen) {
+  return !gesture?.rename && recentGesture(cardId, projectId, screen);
+}
+
+// The title is outside both editors. Changing it may save under an existing
+// grant, but cannot claim control, resume a parked look or start a light test.
+export function noteEditorRename(event, name) {
+  gesture = null;
+  if (!event?.isTrusted || !name) return;
+  const link = getCardLinkState();
+  const { cardId, projectId, bootId } = link.readiness || {};
+  const screen = getLightsDirector().getFrontScreen();
+  const { generation } = getCardController(cardId);
+  if (!['layout', 'pattern'].includes(screen) || !editorMaySend(cardId, projectId, screen, generation, link)) return;
+  gesture = { screen, id: cardId, boot: bootId, projectId, time: performance.now(), rename: name, generation };
+}
+
+export function takeEditorRename(cardId, projectId, screen, name) {
+  if (!name || gesture?.rename !== name || !recentGesture(cardId, projectId, screen)) return null;
+  const { generation } = gesture;
+  gesture = null;
+  return editorMaySend(cardId, projectId, screen, generation) ? generation : null;
 }
 
 export async function claimEditor(cardId, projectId, screen) {

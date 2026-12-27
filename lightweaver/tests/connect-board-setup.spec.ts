@@ -14,7 +14,10 @@ const referenceId = 'espressif-devkitc-1-n16r8-v1.1';
 async function connectCard(page: Page, readiness = status, firmwareInfo = readiness, methods: string[] = []) {
   let connected = false;
   await page.route('http://lightweaver.local/api/**', async route => {
-    if (!connected) return route.abort();
+    if (!connected) {
+      connected = await page.evaluate(() => sessionStorage.getItem('test:board-find') === 'requested');
+      if (!connected) return route.abort();
+    }
     methods.push(route.request().method());
     // Pairing reads firmware-info too. Only change the later, independent check
     // so the test exercises the board review's own identity boundary.
@@ -27,8 +30,16 @@ async function connectCard(page: Page, readiness = status, firmwareInfo = readin
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   const findCard = dialog.getByRole('button', { name: 'Find card already on Wi-Fi' });
   await expect(findCard).toBeVisible();
-  connected = true;
+  // Automatic discovery may still be running on first open. Reveal the
+  // practice card at the worker's Find gesture, never during the interval
+  // between seeing that button and actually pressing it.
+  await findCard.evaluate(button => {
+    button.addEventListener('click', event => {
+      if (event.isTrusted) sessionStorage.setItem('test:board-find', 'requested');
+    }, { capture: true, once: true });
+  });
   await findCard.click();
+  expect(await page.evaluate(() => sessionStorage.getItem('test:board-find'))).toBe('requested');
   await expect(dialog.getByText(readiness.cardId, { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Connect this card', exact: true }).click();
   return page.getByTestId('connect-board-setup');

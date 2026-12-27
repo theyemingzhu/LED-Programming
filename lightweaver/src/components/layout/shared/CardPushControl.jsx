@@ -455,6 +455,15 @@ export function CardPushControl({
       return readiness.provisionalSetup === true || String(readiness.projectId || readiness.piece?.id || '') === BENCH_PROJECT_ID;
     })();
     const readMs = slowCard ? CARD_SLOW_READ_MS : CARD_READ_RETRY.timeoutMs;
+    if (slowCard && stillOurs) noteCardCheckHold({ readTimeoutMs: readMs, isCurrent: stillOurs });
+    const checkCountingTarget = slowCard && stillOurs ? readiness => {
+      assertCurrentAttempt(attempt);
+      if (!stillOurs() || cardControlBinding({ ...selected, readiness }) !== cardControlBinding(selected)) {
+        const error = new CardPushError('controller-changed', 'The card or its project changed. Check the selected card before saving again.');
+        error.delivery = 'not-sent';
+        throw error;
+      }
+    } : undefined;
     const onSlowRetry = () => setPushStatus(slowCard
       ? 'Checking the card: it is answering slowly. Studio is still waiting for it.'
       : 'Checking card…');
@@ -648,6 +657,7 @@ export function CardPushControl({
                   throw new CardPushError('target-changed', 'The card changed after recording upload. The project configuration was not sent.');
                 }
               }
+              checkCountingTarget?.(getCardLinkState().readiness);
               configPushAttempted = true;
               bootBeforeSave = getCardLinkState().validatedBootId || getCardLinkState().readiness?.bootId || '';
               // A card settling after its restart answers in up to ~10 s
@@ -657,6 +667,7 @@ export function CardPushControl({
               return pushConfigToCard(attempt.pkg, { host: attempt.host, transport: getCardLinkState().transport,
                 timeoutMs: 15000,
                 readTimeoutMs: readMs,
+                checkWiringTarget: checkCountingTarget,
                 allowLayoutChange: true, allowProjectChange: attempt.replaceProjectIntent === true,
                 allowLookRemoval: allowLookRemovalRef.current === true,
                 mediaVerified: Boolean(attempt.pkg?.mediaAssets?.length) });

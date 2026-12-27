@@ -1064,6 +1064,20 @@ export function createCardLink({
   let pinging = false;
   let directPinging = false;
   let destroyed = false;
+  let saveProbe = null;
+
+  // Counting can leave a busy card taking ~13s per reply. Its save already
+  // allows that long. Let the keepalive hear the same answers, rather than
+  // claiming silence during a series of successful preflights. This changes
+  // only a read deadline, never the missed-ping limit or the saved binding.
+  function probeTimeout() {
+    if (!saveProbe) return pingTimeoutMs;
+    if (saveProbe.until > Date.now() && isCardTransportConnected(state) && saveProbe.isCurrent()) {
+      return Math.max(pingTimeoutMs, saveProbe.readTimeoutMs);
+    }
+    saveProbe = null;
+    return pingTimeoutMs;
+  }
 
   // Keepalive is suspended while the page is hidden. Browsers clamp timers in
   // background tabs, so a backgrounded Studio would fire its ping and its
@@ -1147,7 +1161,7 @@ export function createCardLink({
       const startedAt = performance.now();
       const status = await sendRequest('status', { cache: 'no-store', nonce: Date.now() }, {
         host: pingHost,
-        timeoutMs: pingTimeoutMs,
+        timeoutMs: probeTimeout(),
         retryOnTimeout: false,
       });
       return recordStatusRead(status, startedAt);
@@ -1256,7 +1270,7 @@ export function createCardLink({
       };
       try {
         return await Promise.race([read(), new Promise((_, reject) => {
-          timer = setTimeout(() => { controller.abort(); reject(new Error('timeout')); }, pingTimeoutMs);
+          timer = setTimeout(() => { controller.abort(); reject(new Error('timeout')); }, probeTimeout());
         })]);
       } finally {
         clearTimeout(timer);
@@ -1292,6 +1306,8 @@ export function createCardLink({
   }
 
   function dispatch(event) {
+    if (event.type === 'card-check-hold') saveProbe = event.saveProbe || null;
+    if (event.type === 'card-check-release') saveProbe = null;
     let next = reduceCardLink(state, event, { missLimit });
     if (next === state) return state;
     // A pairing made before exact writes existed can reconnect on a newer
@@ -1977,8 +1993,13 @@ export function noteCardRestartPlanned({ waitMs = CARD_PLANNED_RESTART_MAX_MS, l
 }
 
 /** A save is checking the card; hold "stopped responding" for up to `holdMs`. */
-export function noteCardCheckHold({ holdMs = 22000, link = getSharedCardLink() } = {}) {
-  link.dispatch({ type: 'card-check-hold', holdMs, at: Date.now() });
+export function noteCardCheckHold({ holdMs = 22000, link = getSharedCardLink(), readTimeoutMs, isCurrent } = {}) {
+  const at = Date.now();
+  // Five serial preflight rounds, then the candidate write. The caller
+  // releases this in finally, with a hard limit even if the save stalls.
+  const saveProbe = readTimeoutMs > 0 && typeof isCurrent === 'function'
+    ? { readTimeoutMs, isCurrent, until: at + 6 * readTimeoutMs } : null;
+  link.dispatch({ type: 'card-check-hold', holdMs, at, saveProbe });
 }
 
 export function noteCardCheckRelease({ link = getSharedCardLink() } = {}) {

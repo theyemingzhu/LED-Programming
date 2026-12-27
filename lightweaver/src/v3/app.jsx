@@ -32,7 +32,7 @@ import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice 
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
-import { prepareEditorSave, registerEditorInput } from '../lib/editorControl.js';
+import { noteEditorRename, prepareEditorSave, registerEditorInput } from '../lib/editorControl.js';
 import { cardHoldsDesign } from '../lib/keepOnPiece.js';
 import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
@@ -567,14 +567,17 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
   const [nameDraft, setNameDraft] = useState(null);
   const nameSettledRef = useRef(false);
   const startRename = () => { nameSettledRef.current = false; setNameDraft(projectName); };
-  const commitRename = () => {
+  const commitRename = event => {
     if (nameSettledRef.current) return;
     nameSettledRef.current = true;
     // Close the editor before renaming so a throwing rename handler can
     // never strand the breadcrumb in a stuck edit state.
     const next = (nameDraft || '').trim();
     setNameDraft(null);
-    if (next && next !== projectName) onRenameProject?.(next);
+    if (next && next !== projectName) {
+      noteEditorRename(event, next);
+      onRenameProject?.(next);
+    }
   };
   const cancelRename = () => {
     nameSettledRef.current = true;
@@ -635,7 +638,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
             onChange={e => setNameDraft(e.target.value)}
             onBlur={commitRename}
             onKeyDown={e => {
-              if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
+              if (e.key === 'Enter') { e.preventDefault(); commitRename(e); }
               else if (e.key === 'Escape') { e.preventDefault(); cancelRename(); }
             }}
           />
@@ -2535,7 +2538,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const keeping = useKeepOnPiece({
     active: view === 'layout' && !customerHome, screen: 'layout',
     cardId: cardLink.card?.id || cardLink.readiness?.cardId,
-    projectId: currentProjectId,
+    projectId: currentProjectId, projectName,
     editKey: projectLifecycle.editedRevision,
     loadKey: projectLifecycle.generation,
     pending: Boolean(saveSurface) && holdsDesign && isCardTransportConnected(cardLink),

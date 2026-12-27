@@ -107,6 +107,18 @@ and phone. The phone run passed 38 of 44. Reset was hidden after enabling
 strip match. Recheck it with the preview still running. Public Studio
 remains 3511. Neither physical card has been changed by these checks.
 
+01:26 PST · ad766474 passed 6,346 checks and all 44 phone cases.
+The idle Layout save after a rename wrote exactly once. The desktop and
+phone strip controls both passed. A different case, renaming after Ocean
+already saved on GPIO 18, left the new name only in Studio. A save after
+counting with 13 s replies lost its link twice. A background status check
+stopped at six seconds while the foreground reads all succeeded. Recheck
+the identity on a slow save, keyboard focus after pairing, Escape during
+rename and one automatic save per edit in both editors. A first invitation
+load timed out at five seconds and passed in 3.9 s on retry. Two blank-card
+checks passed, including a second card with no inherited install message.
+Only practice controllers were involved. Continue in PR #887.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

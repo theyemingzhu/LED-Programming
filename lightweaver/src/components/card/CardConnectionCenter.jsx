@@ -20,6 +20,7 @@ import { openCardFlow } from '../../lib/cardFlowEntry.js';
 import { rememberCardReturnIntent } from '../../lib/cardReturnIntent.js';
 import { cardTaskCopy } from '../../lib/cardTaskCopy.js';
 import { connectPanelRouteOut, installerNeedsSetup } from '../../lib/connectPanelRouting.js';
+import { canReceiveFocus, restoreSetupFocus } from '../../lib/connectPanelFocus.js';
 import { cardBuildLabel, cardRequiresExactWrites, readPersistedCardIdentity, setupNetworkLabelForCardId } from '../../lib/cardIdentity.js';
 import { connectCardLink, getCardLinkState } from '../../lib/cardLink.js';
 import { pairDiscoveredCard } from '../../lib/cardPairing.js';
@@ -51,14 +52,6 @@ function goToInstall() {
 
 const SETUP_HOST = '192.168.4.1';
 const exactCardId = /^lw-[a-f\d]{12}$/;
-// Pairing can replace the setup action with the playback screen. Keep
-// keyboard users on the next visible action when their opener disappears.
-const SETUP_FOCUS_TARGETS = ['play-patterns', 'installed-control-open', 'setup-continue-wifi', 'setup-lights-action', 'card-link-status'];
-
-function canReceiveFocus(element) {
-  return typeof element?.focus === 'function' && element.isConnected
-    && !element.matches(':disabled, [aria-disabled="true"]') && element.getClientRects().length > 0;
-}
 
 export function CardConnectionCenter({
   open,
@@ -237,19 +230,7 @@ export function CardConnectionCenter({
       document.removeEventListener('focusin', onFocusIn);
       focusedControlRef.current = null;
       waitingForActionFocus.current = false;
-      if (!shouldRestoreFocusRef.current) return;
-      const opener = restoreFocusRef.current;
-      if (opener !== document.body && canReceiveFocus(opener)) {
-        opener.focus();
-        return;
-      }
-      for (const testId of SETUP_FOCUS_TARGETS) {
-        const next = [...document.querySelectorAll(`[data-testid="${testId}"]`)].find(canReceiveFocus);
-        if (next) {
-          next.focus();
-          return;
-        }
-      }
+      if (shouldRestoreFocusRef.current) restoreSetupFocus(restoreFocusRef.current);
     };
   }, [open, connectIntent, onClose]);
 

@@ -184,6 +184,8 @@ test('on a phone, signed out, Preferences is in Home under More', async ({ page 
 });
 
 test('Layout adding its first layers by itself is not an edit: nothing is stored until something is changed', async ({ page }) => {
+  // Three independent saves and a cancellation across the two editors.
+  test.setTimeout(150_000);
   await page.addInitScript(() => {
     localStorage.setItem('lw_layout_owner_mode', '1');
     (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 2000;
@@ -192,12 +194,55 @@ test('Layout adding its first layers by itself is not an edit: nothing is stored
   await page.setViewportSize({ width: 1440, height: 900 });
   const card = await bootConnected(page, practice, { hash: '#screen=layout' });
   const stores = () => configWrites(card).length;
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.groupings?.groupings?.[0]?.layers?.length || 0)).toBeGreaterThan(0);
+  const savedLayers = () => page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3')!);
+    return project.layout.groupings?.groupings?.[0]?.layers ?? [];
+  });
+  const save = page.getByTestId('layout-check-and-install');
+  await expect(save).toHaveAttribute('data-save-state', 'on-card');
+  // A suggested first layer is visible. It must not replace the original
+  // section zones in the local recovery file or the card just by opening.
+  await page.getByTestId('mode-arrange').click();
+  const panel = page.getByTestId('layers-panel');
+  await expect(panel.getByTestId('layers-whole-piece')).toBeVisible();
+  const layer = panel.getByRole('treeitem', { level: 1, name: /GPIO 18/ });
+  await expect(layer).toContainText('GPIO 18');
+  await layer.getByText('GPIO 18', { exact: true }).click();
   await page.waitForTimeout(6000);
+  expect(await savedLayers()).toEqual([]);
   expect(stores()).toBe(0);
-  // A real change is still stored, once.
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  // A deliberate pattern change materializes the layer and takes control.
+  await page.getByTestId('pattern-swatch-ocean').click();
+  await expect.poll(async () => (await savedLayers())[0]?.look?.swatchId).toBe('ocean');
+  await expect.poll(stores, { timeout: 30_000 }).toBe(1);
+  await expect(save).toHaveAttribute('data-save-state', 'on-card');
+  // Renaming while following still commits once, without a manual save.
   await page.getByTestId('project-name-edit').click();
   await page.getByTestId('project-name-input').fill('Changed');
   await page.getByTestId('project-name-input').press('Enter');
-  await expect.poll(stores, { timeout: 30_000 }).toBe(1);
+  await expect.poll(stores, { timeout: 30_000 }).toBe(2);
+  await expect(save).toHaveAttribute('data-save-state', 'on-card');
+  expect(stores()).toBe(2);
+  expect(card.state.projectName).toBe('Changed');
+  expect(configWrites(card).map(write => (write.body as any).piece.name)).toEqual(['Matrix piece', 'Changed']);
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 30_000 });
+  const nameInput = page.getByTestId('project-name-input');
+  const edit = page.getByTestId('project-name-edit');
+  await edit.click();
+  await nameInput.fill('Cancelled');
+  await nameInput.press('Escape');
+  await expect(edit).toHaveText('Changed');
+  await page.waitForTimeout(2500);
+  expect(stores()).toBe(2);
+  await edit.click();
+  await nameInput.fill('From Patterns');
+  await nameInput.press('Tab');
+  await expect(edit).toHaveText('From Patterns');
+  await expect.poll(() => card.state.projectName, { timeout: 30_000 }).toBe('From Patterns');
+  expect(stores()).toBe(3);
+  expect(configWrites(card).every(write => (write.body as any).piece.id === card.state.projectId)).toBe(true);
+  await expect(page.getByTestId('pattern-install-on-card')).toHaveAttribute('data-save-state', 'on-card');
+  await shot(page, 'renamed-after-playing');
 });

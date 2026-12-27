@@ -153,6 +153,7 @@ test('keyboard focus follows Find and Pair and Escape returns to the current set
   const play = page.getByTestId('play-patterns');
   await expect(play).toBeVisible();
   await expect(play).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('play-after-pairing.png') });
   expect(card.requests.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
 });
 
