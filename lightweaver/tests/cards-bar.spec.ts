@@ -998,11 +998,12 @@ async function keeping(page: any, baseURL: string) {
     expect(frames()).toBe(atSave);
     return configWrites(card).length;
   };
-  const change = async (swatch: string) => {
+  const change = async (swatch: string, { follows = true } = {}) => {
     await page.getByTestId('mode-arrange').click();
     await page.getByTestId('layers-panel').locator('.lyr-scroll .lyr-row').first().click();
     await page.getByTestId(`pattern-swatch-${swatch}`).click();
-    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
+    if (follows) await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
+    else await expect(page.locator('[data-follow="follows"]')).toHaveCount(0);
   };
   return { cards, quiet, edited, firstSave, change };
 }
@@ -1064,7 +1065,7 @@ test('a change still waiting is never stored on its card after that card was era
 
   // Another piece is put on it.
   await answersWith({ bootId: 'boot-other', projectId: 'lwproj-other', projectName: 'Other', projectFingerprint: 'e'.repeat(64), projectRevision: 3 });
-  await change('fire');
+  await change('fire', { follows: false });
   await page.waitForTimeout(6000);
   expect(configWrites(cards.tree), 'the other piece stays on its card').toHaveLength(before);
   await expect(page.locator('[data-follow="follows"]')).toHaveCount(0);

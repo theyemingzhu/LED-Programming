@@ -414,6 +414,71 @@ test('there is nothing to install when the builder could not provision a port', 
   );
 });
 
+function installedDuringRebootPreflight(options = {}) {
+  const clock = fakeClock();
+  const cardId = 'lw-aabbccddeeff';
+  const before = { ...blankStatus(), ok: true, cardId, bootId: 'old', buildNumber: 42 };
+  const applied = readyStatus({ ok: true, cardId, buildNumber: 42, provisionalSetup: true, projectRevision: 1 });
+  const config = { ...CONFIG, provisional: true, projectRevision: 1, projectFingerprint: applied.projectFingerprint };
+  const calls = [];
+  const run = () => installBenchConfig({
+    host: HOST, config, initial: true, transport: 'direct', beforeInstall: before,
+    selectionCurrent: () => true, expectedCard: { id: cardId },
+    guardImpl: async () => ({ id: cardId }),
+    fetchImpl: async () => {
+      calls.push('install');
+      return { ok: true, json: async () => ({ ok: true, requiresReboot: true }) };
+    },
+    rebootImpl: async () => {
+      calls.push('blocked before reboot');
+      throw Object.assign(new Error('binding changed'), { reason: 'binding-changed', requestSent: false });
+    },
+    now: clock.now, waitImpl: clock.wait, timeoutMs: 3000,
+    statusImpl: async () => {
+      calls.push('read');
+      return { ...applied, bootId: calls.length === 3 ? 'old' : 'new' };
+    },
+    onPlaybackReady: ready => calls.push('ready ' + ready.bootId),
+    ...options,
+  });
+  return { calls, run, applied };
+}
+
+test('an applied discovery config changing the binding during reboot preflight only waits for its exact new boot', async () => {
+  const { run, calls } = installedDuringRebootPreflight();
+  await run();
+  assert.deepEqual(calls, ['install', 'blocked before reboot', 'read', 'read', 'ready new']);
+});
+
+test('a guarded discovery reboot never accepts a stale boot, changed selection or different project, card or release', async () => {
+  const { applied } = installedDuringRebootPreflight();
+  for (const change of [{ bootId: 'old' }, { bootId: '' }, { cardId: 'lw-112233445566' },
+    { buildNumber: 43 }, { buildId: 'new-build' }, { firmwareVersion: '1.4.1' },
+    { provisionalSetup: false }, { projectId: 'saved-artwork' }, { projectRevision: 2 }, { projectFingerprint: 'different' },
+    { wifi: { transitionPending: true } }, { knownGoodProject: false }, { safeMode: true }, { outputReady: false }]) {
+    const { run, calls } = installedDuringRebootPreflight({ statusImpl: async () => ({ ...applied, ...change }) });
+    await assert.rejects(run());
+    assert.deepEqual(calls, ['install', 'blocked before reboot']);
+  }
+  for (const options of [{ selectionCurrent: () => false }, { beforeInstall: null },
+    { expectedCard: { id: 'lw-112233445566' } }]) {
+    const { run, calls } = installedDuringRebootPreflight(options);
+    await assert.rejects(run());
+    assert.equal(calls.some(c => c.startsWith('ready ')), false);
+  }
+});
+
+test('the selected card cannot change during discovery preflight, even before the guarded reboot', async () => {
+  for (const fails of [true, false]) {
+    let current = true;
+    const { run, calls } = installedDuringRebootPreflight({ selectionCurrent: () => current,
+      guardImpl: async () => { current = false; if (fails) throw new Error('no answer'); },
+      authorizeImpl: () => { calls.push('bridge'); return { ok: false }; } });
+    await assert.rejects(run());
+    assert.deepEqual(calls, []);
+  }
+});
+
 test('a refused config surfaces the card’s own error', async () => {
   await assert.rejects(
     () => installBenchConfig({

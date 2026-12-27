@@ -760,7 +760,7 @@ export async function beginControllerTest(link, screen) {
   const end = () => {
     if (!current()) return;
     testOwners.delete(id);
-    void setCardControllerTest(controllerLink(id), false, 'Studio');
+    return setCardControllerTest(controllerLink(id), false, 'Studio');
   };
   return { ok: true, current, end };
 }

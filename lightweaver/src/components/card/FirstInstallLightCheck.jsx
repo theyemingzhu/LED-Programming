@@ -56,6 +56,23 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
   const frameRef = useRef(null);
   const streamRef = useRef(null);
   const checkedTarget = useRef(null);
+  const stopRef = useRef(null);
+  const leaving = useRef(false);
+  const [closing, setClosing] = useState(false);
+  useEffect(() => () => { leaving.current = false; }, []);
+
+  // A worker may restart the card as soon as this sheet goes away. Drain the
+  // stream and its own test reservation first, without trapping them offline.
+  const leave = async next => {
+    if (leaving.current || !next) return;
+    leaving.current = true;
+    setClosing(true);
+    let timer;
+    try {
+      await Promise.race([stopRef.current?.(), new Promise(resolve => { timer = setTimeout(resolve, 6000); })]);
+    } finally { clearTimeout(timer); }
+    if (leaving.current) next();
+  };
 
   const frame = useMemo(() => {
     if (step === 'colour') return buildFirstCheckColourFrame(outputs);
@@ -67,6 +84,7 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
   // First install restarts the card. Wait for the new boot and its own
   // permission before selecting the stream transport, even on local HTTP.
   useEffect(() => {
+    if (leaving.current) return;
     const { host, transport, cardId, bootId } = connection;
     let ended = false;
     let stream = null;
@@ -77,6 +95,9 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
     let attempts = 0;
     let needsPermission = false;
     let test;
+    let grant;
+    let drained;
+    let shutdown;
     const ownsTest = () => test?.current?.() && getCardLinkState().readiness?.bootId === bootId;
     const matches = target => target?.cardId === cardId && target.bootId === bootId;
     const selected = () => {
@@ -89,14 +110,18 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
       const old = stream;
       stream = null;
       if (streamRef.current === old) streamRef.current = null;
-      return old?.stop().catch(() => {});
+      if (old) drained = old.stop().catch(() => {});
+      return drained;
     };
     const stop = () => {
+      if (shutdown) return shutdown;
       ended = true;
       clearTimeout(retry);
       clearTimeout(deadline);
-      void Promise.resolve(retire()).then(() => test?.end?.());
+      shutdown = Promise.all([retire(), grant]).then(([, check]) => check?.end?.()).catch(() => {});
+      return shutdown;
     };
+    stopRef.current = stop;
     const fail = reason => {
       if (ended) return;
       stop();
@@ -141,9 +166,10 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
       // One, deliberate light check for this installation. Never reacquire
       // a test after this window has lost its grant, even on the same boot.
       if (!test) {
-        test = await beginControllerTest(getCardLinkState(), 'Check the lights');
+        grant = beginControllerTest(getCardLinkState(), 'Check the lights');
+        test = await grant;
+        if (ended) return;
         if (!test.ok) return fail(test.reason);
-        if (ended) return test.end();
       }
       if (!ownsTest() || !selected()) return fail('controller-changed');
       let authority = getActiveCardTransportAuthority(host);
@@ -184,7 +210,7 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
     waitForDelivery();
     if (checkedTarget.current && (!matches(checkedTarget.current) || checkedTarget.current.host !== host)) fail('card-changed');
     else if (host && transport && cardId && bootId) void suspendLights('install-check').then(() => prepare());
-    return stop;
+    return () => { void stop(); };
   }, [connection, projectId]);
 
   useEffect(() => {
@@ -193,7 +219,7 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
   }, [frame]);
 
   // Nothing to answer until the strip shows what the question is about.
-  const waiting = lit.connection !== connection || lit.frame !== frame || !lit.sent || lit.failing;
+  const waiting = closing || lit.connection !== connection || lit.frame !== frame || !lit.sent || lit.failing;
 
   const answerColour = row => {
     const verdict = colourRowVerdict(row, savedOrder);
@@ -252,8 +278,8 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
           <h3>Change that strip&rsquo;s count in Layout.</h3>
           <p className="strip-discovery-note">Then save to card again.</p>
           <div className="strip-discovery-actions">
-            <button type="button" className="btn primary" data-testid="first-install-open-layout" onClick={() => onOpenLayout?.()}>Open Layout</button>
-            <button type="button" className="btn btn-ghost" data-testid="first-install-ends-back" onClick={() => setStep('ends')}>Look again</button>
+            <button type="button" className="btn primary" data-testid="first-install-open-layout" disabled={closing} onClick={() => void leave(onOpenLayout)}>Open Layout</button>
+            <button type="button" className="btn btn-ghost" data-testid="first-install-ends-back" disabled={closing} onClick={() => setStep('ends')}>Look again</button>
           </div>
         </>
       )}
@@ -262,13 +288,14 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
           <h3>{colourFix ? 'Colors fixed in your project.' : 'Lights checked.'}</h3>
           {colourFix && <p className="strip-discovery-note" data-testid="first-install-colour-fixed">Save to card to send the fix.</p>}
           <div className="strip-discovery-actions">
-            <button type="button" className="btn primary" data-testid="first-install-check-done" onClick={() => onDone?.({ colourFixed: Boolean(colourFix) })}>
+            <button type="button" className="btn primary" data-testid="first-install-check-done" disabled={closing} onClick={() => void leave(() => onDone?.({ colourFixed: Boolean(colourFix) }))}>
               {colourFix ? 'Save to card' : 'Open Patterns'}
             </button>
           </div>
         </>
       )}
-      {waiting && step !== 'done' && step !== 'fix' && (
+      {closing && <p className="strip-discovery-note" role="status">Ending the light check…</p>}
+      {!closing && waiting && step !== 'done' && step !== 'fix' && (
         <p className="strip-discovery-note" role="status" data-testid="first-install-check-wait" data-reason={lit.reason} data-sent={lit.sent}>
           {lit.connection === connection && lit.stopped
             ? lit.reason?.startsWith('controller-')
@@ -280,7 +307,7 @@ export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', o
       {/* A delivered frame is not a visual check. Leave without claiming
           colours or strip lengths even when the card is responding. */}
       {(step === 'colour' || step === 'ends') && onClose && (
-        <button type="button" className="btn btn-ghost" data-testid="first-install-check-close" onClick={onClose}>Return to Card</button>
+        <button type="button" className="btn btn-ghost" data-testid="first-install-check-close" disabled={closing} onClick={() => void leave(onClose)}>Return to Card</button>
       )}
     </section>
   );

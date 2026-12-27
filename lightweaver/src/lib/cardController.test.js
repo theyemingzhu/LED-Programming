@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCardController, requestCardControl, observeCardController } from './cardController.js';
+import { beginControllerTest, createCardController, requestCardControl, observeCardController } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
 
 const sky = 'lw-40402bad4f7c';
@@ -39,6 +39,44 @@ function bench(overrides = {}) {
     tabId: 'a', controllerId: 'not-a-public-secret-012345', ...overrides });
   return { ...controls, sent, advance: ms => { now += ms; } };
 }
+
+test('Return to Card waits for the one busy-off reply and never touches a restarted test', async () => {
+  const id = 'lw-0000000001be';
+  const first = link(status(id));
+  const sent = [];
+  let reply;
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    if (body.busy === false) await new Promise(resolve => { reply = resolve; });
+    return Response.json({ ok: true, cardId: id, bootId: body.bootId, controller: {
+      ...free, active: true, generation: 1, busy: !!body.busy, expiresInMs: 15000,
+    } });
+  };
+  observeCardController(first);
+  await requestCardControl(first, { fetchImpl });
+  const check = await beginControllerTest(first, 'Check the lights');
+  assert.ok(check.current());
+  let closed = false;
+  const closing = Promise.resolve(check.end()).then(() => { closed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(closed, false, 'the dialog cannot confirm closure during busy-off');
+  reply();
+  await closing;
+  assert.equal(closed, true);
+  await check.end();
+  assert.deepEqual(sent.map(body => body.busy), [undefined, true, false]);
+
+  const previous = await beginControllerTest(first, 'Check the lights');
+  const restarted = link(status(id, { bootId: 'second' }));
+  observeCardController(restarted);
+  await requestCardControl(restarted, { fetchImpl });
+  await previous.end();
+  assert.deepEqual(sent.map(body => [body.bootId, body.busy]), [
+    ['first', undefined], ['first', true], ['first', false], ['first', true], ['second', undefined],
+  ]);
+  observeCardController(link(status(id, { bootId: 'retired' })));
+});
 
 test('the controller list follows verified answers without claiming or altering an active target', async () => {
   const c = bench();

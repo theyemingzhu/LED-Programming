@@ -1221,9 +1221,20 @@ export function StripDiscoveryPanel({
       // including the 'staged' answer from a card that still needs a firmware
       // update — throws, so the probe phase is never entered against a card
       // that cannot light a pixel.
+      const expectedCard = readPersistedCardIdentity();
+      const selectionCurrent = () => {
+        const selected = readPersistedCardIdentity();
+        const live = getCardLinkState();
+        return mountedRef.current && !currentCardSwitch() && selected?.id === cardId
+          && selected.pickerSelectionId === expectedCard?.pickerSelectionId
+          && live.disconnectGeneration === link.disconnectGeneration
+          && (!live.card?.id || live.card.id === cardId) && (!live.expectedCard?.id || live.expectedCard.id === cardId)
+          && live.transport === link.transport && live.host === link.host;
+      };
       await installBenchConfig({
         host: link.host,
         config: selectedBench.config,
+        expectedCard, beforeInstall: fresh, selectionCurrent,
         onPlaybackReady: ready => noteSetupPlayback(ready, link),
         flowId: flowIdRef.current,
         initial: true,
