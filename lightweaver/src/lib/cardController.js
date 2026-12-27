@@ -116,6 +116,7 @@ export function createCardController({
   let revision = 0;
   let retired = false;
   let selected = '';
+  let selectionVersion = 0;
   let lastSelected = '';
   const listeners = new Set();
   const fallback = 'Studio';
@@ -359,6 +360,7 @@ export function createCardController({
   function select(link) {
     const next = targetOf(link)?.id || '';
     if (next !== selected) {
+      selectionVersion++;
       const previous = entries.get(selected);
       if (previous?.flight && previous.snapshot.state === 'checking' && !previous.group) stop(previous, 'lost');
       if (previous) previous.lastUse = -Infinity;
@@ -531,9 +533,13 @@ export function createCardController({
     if (opening) publish(entry, { state: 'checking', message: '' });
     let reply;
     try {
-      reply = await (target.localOnly ? localChange(target, body, current, start) : post(target, body, options));
+      const canCommit = () => current() && (!options.editCurrent || options.editCurrent());
+      reply = await (target.localOnly ? localChange(target, body, canCommit, start) : post(target, body, options));
     } catch { reply = denied('controller-unconfirmed'); }
     if (entry.token !== token) return denied('controller-changed');
+    // A different selection can cancel an edit while Chrome grants the
+    // lock. Leave the original, unextended lease alone in that case.
+    if (!reply?.ok && options.editCurrent && !options.editCurrent() && valid(target, entry)) return denied('controller-changed');
     const info = reply?.controller;
     const validResponse = reply?.ok === true && reply.cardId === target.id && reply.bootId === target.bootId && wireInfo(info)
       && (action === 'release' ? !info.active : info.active)
@@ -601,6 +607,19 @@ export function createCardController({
     if (entry.restarting || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) return denied('binding-changed');
     if (entry.flight && entry.action === 'release') return denied('controller-changed');
     if (valid(target, entry)) {
+      // The final heartbeat can be skipped while another card is selected.
+      // Only a deliberate edit may extend this same local grant before its
+      // old deadline. Recheck under the browser lock and again on return.
+      if (options.editor && target.localOnly && entry.deferredExpiry === entry.expires) {
+        const visit = selectionVersion;
+        const editCurrent = () => visit === selectionVersion && selected === target.id
+          && !currentCardSwitch() && !events?.document?.hidden && !options.signal?.aborted
+          && entries.get(target.id) === entry && entry.target.host === target.host
+          && !entry.testing && !entry.commands && !entry.snapshot.busy && !blocked(target.id, true);
+        if (!editCurrent()) return denied('controller-changed');
+        const result = await (entry.flight || run(entry, 'renew', { screen: options.screen || entry.snapshot.screen, editCurrent }));
+        if (!result.ok || !editCurrent() || !valid(target, entry)) return denied('controller-changed');
+      }
       entry.expiresAway = 0;
       if (options.editor && ['group', 'test', 'save'].includes(entry.snapshot.reason)) {
         publish(entry, { screen: short(options.screen) || 'Studio', source: '', lastActionAt: now(), reason: 'tap' });

@@ -63,12 +63,15 @@ export async function claimEditor(cardId, projectId, screen) {
   const before = getCardController(cardId);
   if (before.busy) return null;
   const owned = canControlCard(link);
-  if (owned && editorLeads(before)) return before.generation;
+  // A still-owned local grant may be at its deferred deadline after a
+  // switch. Let the controller check that deadline on real editor input.
+  if (owned && editorLeads(before) && !before.localOnly) return before.generation;
   if (!owned && !['free', 'checking'].includes(before.state)) return null;
   const result = await requestCardControl(link, { screen: screen === 'pattern' ? 'Patterns' : 'Layout', editor: true });
   const granted = getCardController(cardId);
   const now = getCardLinkState();
-  return result?.ok && granted.reason === 'tap' && granted.generation === before.generation + (owned ? 0 : 1)
+  return result?.ok && (granted.reason === 'tap' || (owned && before.reason === 'take' && granted.reason === 'take'))
+    && granted.generation === before.generation + (owned ? 0 : 1)
     && link.readiness.bootId === now.readiness?.bootId && link.host === now.host
     && editorMaySend(cardId, projectId, screen, granted.generation, now) ? granted.generation : null;
 }

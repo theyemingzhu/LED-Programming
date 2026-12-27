@@ -4,6 +4,9 @@ import {
   canControlCard, getCardController, observeCardController, requestCardControl, selectCardController,
 } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
+import { getSharedCardLink } from './cardLink.js';
+import { getLightsDirector } from './lightsDirector.js';
+import { claimEditor } from './editorControl.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 
 test('reopening the first saved layout just before its idle expiry permits only the next deliberate edit', async t => {
@@ -75,4 +78,19 @@ test('reopening the first saved layout just before its idle expiry permits only 
   assert.ok(getCardController(id).generation > original);
   assert.equal(getCardController(mandala.card.id).reason, 'save');
   assert.deepEqual(paths, ['/api/owner/capability', '/api/projects/list', '/api/projects/read']);
+
+  // Coming back to an earlier pattern edit has the same deadline. The
+  // editor already leads, but the last heartbeat was deliberately skipped.
+  const generation = getCardController(id).generation;
+  t.mock.method(getSharedCardLink(), 'getState', () => tree);
+  t.mock.method(getLightsDirector(), 'getFrontScreen', () => 'layout');
+  selectCardController(mandala);
+  at(26432);
+  at(31432);
+  at(35432);
+  selectCardController(tree);
+  assert.equal(await claimEditor(id, 'tree', 'layout'), generation);
+  at(36500);
+  assert.equal(canControlCard(tree), true);
+  assert.equal(getCardController(id).generation, generation);
 });

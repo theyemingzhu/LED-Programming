@@ -90,9 +90,12 @@ import { markCardEditIntentAbandoned } from '../lib/cardEditIntent.js';
 import { openCardFlow } from '../lib/cardFlowEntry.js';
 import { deriveCardAccess } from '../lib/cardAccess.js';
 import { evaluateCardInstallGate, STAGED_WIRING_CONFLICT_MESSAGE } from '../lib/cardInstallGate.js';
-import { currentInstallation, lifecycleLabel, structurallyInstalledRecord } from '../lib/projectLifecycle.js';
+import { currentInstallation, lifecycleLabel, sameLiveProject, structurallyInstalledRecord } from '../lib/projectLifecycle.js';
+import { sanitizeProjectId } from '../lib/projectIdentity.js';
 import { mergeCardLooksIntoController, noteLooksRemovedByOwner, readCardLooksController } from '../lib/lookLossGuard.js';
-import { clearPendingCardSave, pendingSaveHeldByCard, readPendingCardSave, writePendingCardSave } from '../lib/pendingCardSave.js';
+import {
+  clearPendingCardSave, newSaveAttemptId, pendingDraftFingerprint, pendingSaveHeldByCard, readPendingCardSave, writePendingCardSave,
+} from '../lib/pendingCardSave.js';
 import {
   consumeCardEditAuthorization,
   currentCardProjectAuthorizationExpiresAt,
@@ -591,6 +594,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setStandaloneController,
       markProjectEdited,
       markProjectInstalled,
+      isProjectLifecycleMarkerCurrent,
       commitProjectStateWithoutEdit,
       markCardLookConfirmed,
       symSettings,
@@ -839,6 +843,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const failedAtRef = useRef(null);
     const latestPreviewDelivery = useRef(null);
     const installIntentRef = useRef(null);
+    const pendingSaveRef = useRef(null);
     const restartingSave = useRef(null);
     const [restartPick, setRestartPick] = useState(null);
     const restartPickEpoch = useRef(0);
@@ -2912,32 +2917,58 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       const timer = setTimeout(() => setSavedDraft(null), 6000);
       return () => clearTimeout(timer);
     }, [savedDraft, currentSave]);
-    // The other half: after a reload or a lost reply, the card itself is read
-    // holding exactly what this browser sent. Make that the project (it was
-    // the owner's Save), so Studio and the card agree again.
-    const liveFingerprint = String(cardLink?.readiness?.projectFingerprint || '');
+    const preparePatternSave = revision => {
+      const { nextLook, nextBoard, nextController: draftController } = buildCurrentHardwareState();
+      const nextController = promotePatternFirst(draftController, nextLook.patternId);
+      const prepared = prepareCardDeployment({
+        projectId, projectName, projectRevision: revision, strips,
+        patchBoard: nextBoard, compiledWiring, standaloneController: nextController,
+      }, connectedCardEvidence());
+      return { nextLook, nextBoard, nextController, prepared };
+    };
+    // A lost reply is settled by a fresh card report and a matching draft.
+    // Always rebuild from this editor, never restore a board from storage.
     const liveCardId = String(cardLink?.card?.id || cardLink?.readiness?.cardId || '');
     useEffect(() => {
-      if (cardSave.status === 'pending' || !liveFingerprint) return;
-      const pending = pendingSaveHeldByCard(readPendingCardSave(), { cardId: liveCardId, projectFingerprint: liveFingerprint }, { projectId });
-      if (!pending) return;
-      clearPendingCardSave();
+      if (!active || !connected || switchingCard || cardSwitchPending()
+        || cardSave.status === 'pending' || installPreparing || scratchScope !== `${projectId}:${activeLookId}`
+        || !sameLiveProject({ projectId, cardLink, cardLifecycle }) || !liveCardEvidence?.projectFingerprint
+        || !Number.isSafeInteger(liveCardEvidence.projectRevision) || liveCardEvidence.projectRevision < 0
+        || cardLink.readiness.wiringProbation?.active || cardLink.readiness.hasCandidate) return;
+      const pending = readPendingCardSave({ cardId: liveCardId });
+      if (!pending || pending.projectId !== projectId || pending.projectFingerprint !== liveCardEvidence.projectFingerprint) return;
+      const local = pendingSaveRef.current;
+      if (local?.reading === cardLink.readiness || (cardSave.status === 'failed' && local?.attemptId !== pending.attemptId)) return;
+      const { generation, editedRevision } = projectLifecycle;
+      if (!pendingSaveHeldByCard(pending, liveCardEvidence, {
+        projectId, generation, editedRevision, openedAt: performance.timeOrigin,
+        attemptId: local?.cardId === liveCardId ? local.attemptId : '',
+        draftFingerprint: pendingDraftFingerprint(board, standaloneController, draftLooks),
+      })) return;
+      let saved;
+      try { saved = preparePatternSave(liveCardEvidence.projectRevision); }
+      catch { return; }
+      const { nextBoard, nextController, prepared } = saved;
+      if (prepared.config.projectFingerprint !== pending.projectFingerprint
+        || !isProjectLifecycleMarkerCurrent({ generation, revision: editedRevision })
+        || !clearPendingCardSave({ pending })) return;
       commitProjectStateWithoutEdit(() => {
-        if (pending.patchBoard) setPatchBoard(pending.patchBoard);
-        if (pending.standaloneController) setStandaloneController(pending.standaloneController);
+        setPatchBoard(nextBoard);
+        setStandaloneController(nextController);
       });
-      // A save that ended "failed" because its reply or the card's restart
-      // ran past Studio's wait did land: the card holds exactly what it sent.
-      // Only this proof turns "Try saving again" into Saved — a card that
-      // merely already held the project before a failed write does not
-      // (studio-hardening "exposes retry after failure").
+      setDraftLooks(current => current === draftLooks ? {} : current);
+      markProjectInstalled({
+        generation, revision: editedRevision, cardId: liveCardId,
+        projectRevision: liveCardEvidence.projectRevision, projectFingerprint: pending.projectFingerprint,
+      });
       if (cardSave.status === 'failed') {
-        dispatchCardSave({ type: 'confirm' });
-        setSavedDraft({ id: projectId, generation: projectLifecycle.generation, revision: cardSave.pendingRevision });
+        dispatchCardSave({ type: 'confirm', revision: editedRevision });
+        setSavedDraft({ id: projectId, generation, revision: editedRevision });
         setStatusKind('ok');
         setStatus('Saved to the card.');
       }
-    }, [cardSave.status, liveFingerprint, liveCardId, projectId]);
+    }, [active, connected, cardLink, cardLifecycle, switchingCard, cardSave.status, installPreparing, scratchScope, activeLookId,
+      liveCardEvidence, liveCardId, projectId, projectLifecycle, board, standaloneController, draftLooks]);
     // Another window saved to this card since this window last saw it. Held
     // until the owner chooses: open the card's version, or save this one anyway.
     const [staleCardConflict, setStaleCardConflict] = useState(false);
@@ -3006,8 +3037,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       const authorizationAtSave = projectAuthorizationRef.current;
       const installIntent = {};
       installIntentRef.current = installIntent;
+      pendingSaveRef.current = null;
       cancelRestartPick();
       let packageForCard = null;
+      let pending = null;
       let restartPlanned = false;
       try {
         const requestedRevision = projectLifecycle.editedRevision;
@@ -3016,17 +3049,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         const requestedBoard = board;
         const requestedController = standaloneController;
         const snapshot = serializeProject();
-        const { nextLook, nextBoard, nextController: draftController } = buildCurrentHardwareState();
-        const nextController = promotePatternFirst(draftController, nextLook.patternId);
-        const prepared = prepareCardDeployment({
-          projectId,
-          projectName,
-          projectRevision: requestedRevision,
-          strips,
-          patchBoard: nextBoard,
-          compiledWiring,
-          standaloneController: nextController,
-        }, connectedCardEvidence());
+        const { nextLook, nextBoard, nextController, prepared } = preparePatternSave(requestedRevision);
         const nextPackage = prepared.runtimePackage;
         // Saving a pattern is authoritative project installation. The
         // test-strip override is reserved for explicit previews only.
@@ -3099,14 +3122,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // the card is read holding this fingerprint, and a refusal clears it,
         // so a rejected save still leaves the pick a draft.
         // Interruption tests D1/D2, todo/plans/practice-card-interruptions.md.
-        writePendingCardSave({
+        const receipt = {
           projectId,
+          attemptId: newSaveAttemptId(),
           generation: requestedGeneration,
           cardId: before.cardId,
+          projectRevision: exactPrepared.config.projectRevision,
           projectFingerprint: exactPrepared.config.projectFingerprint,
-          patchBoard: nextBoard,
-          standaloneController: nextController,
-        });
+          draftFingerprint: pendingDraftFingerprint(requestedBoard, requestedController, requestedDraftLooks),
+        };
+        pendingSaveRef.current = { ...receipt, reading: cardReadingRef.current };
+        if (writePendingCardSave(receipt)) pending = receipt;
         dispatchCardSave({ type: 'start', revision: requestedRevision });
         if (checkingShown) { setStatusKind(''); setStatus(''); }
         let response;
@@ -3129,6 +3155,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           response = { ok: true, rebooting: true, replyLost: true };
         }
         if (response?.state === 'staged') {
+          if (pending) clearPendingCardSave({ pending });
           if (byItself) return;
           setStatusKind('info');
           setStatus('The card kept this change for its light test. Opening it now.');
@@ -3159,6 +3186,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           // Some card builds acknowledge /api/config before the candidate is
           // exposed in that reply. The Card status flow can resume the exact
           // candidate; never re-post this installation from Patterns.
+          if (pending) clearPendingCardSave({ pending });
           if (byItself) return;
           window.location.hash = '#screen=card&section=setup&task=install-project&next=patterns&resume=candidate';
           return;
@@ -3175,11 +3203,18 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             intervalMs: 800,
           } : {}),
         });
-        dispatchCardSave({ type: 'confirm' });
-        clearPendingCardSave();
+        if (evidence?.projectId && sanitizeProjectId(evidence.projectId) !== sanitizeProjectId(projectId)) {
+          throw Object.assign(new Error('The card reported a different project after saving. Check the card before trying again.'),
+            { reason: 'project-mismatch' });
+        }
         setSaveRestarting(false);
         // The restart is verified. Leave any newer warning in place.
         setStatus(message => message === SAVE_RESTART_NOTICE ? '' : message);
+        if (pending && !clearPendingCardSave({ pending })) {
+          dispatchCardSave({ type: 'reset' });
+          return;
+        }
+        dispatchCardSave({ type: 'confirm' });
         setSavingLayoutCopy(true);
         const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
           && JSON.stringify(latestBoardRef.current) !== JSON.stringify(nextBoard);
@@ -3254,7 +3289,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // land, so there is nothing to recognise later.
         if (Number(error?.status) >= 400 || error?.delivery === 'not-sent' || error?.delivery === 'rejected'
           || ['layout-mismatch', 'project-mismatch', 'config-too-large', 'save-not-applied', 'mixed-content'].includes(error?.reason)) {
-          clearPendingCardSave();
+          if (pending) clearPendingCardSave({ pending });
         }
         if (error?.reason === 'looks-would-drop') {
           setLookLoss(error.droppedLooks || null);

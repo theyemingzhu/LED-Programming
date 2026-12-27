@@ -17,7 +17,13 @@ export function mergeFoundCard(list, row, previous = []) {
   // A Wi-Fi reply in this search wins in either order. An older row kept
   // across searches is not evidence that this USB card is still reachable.
   if (known && !known.usb && row.usb && !previous.includes(known) && (!row.wifiPending || known.wifiPending)) return list;
-  return [...list.filter(card => card.id !== row.id), row];
+  if (known) return list.map(card => card === known ? row : card);
+  // Keep the old order, never the old answers. Newly found cards follow
+  // the returning cards in the order they answered this search.
+  const order = new Map(previous.map((card, index) => [card.id, index]));
+  if (!order.has(row.id)) return [...list, row];
+  const at = list.findIndex(card => (order.get(card.id) ?? previous.length) > order.get(row.id));
+  return at < 0 ? [...list, row] : [...list.slice(0, at), row, ...list.slice(at)];
 }
 
 /** A live card is deliberately absent from the rows shown below it. */

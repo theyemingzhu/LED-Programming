@@ -233,6 +233,83 @@ test('a deferred idle expiry still settles if the worker returns just before its
   }
 });
 
+test('an edit just before the deferred expiry of a local save keeps the same grant alive', async () => {
+  const shared = storage();
+  const c = bench({ storage: shared });
+  const tree = link(status(sky, { capabilities: {} }));
+  const expires = () => JSON.parse(shared.getItem('lw_card_controller_v1:' + sky)).expiresAt;
+  let clock = 1000;
+  const tick = ms => { c.advance(ms - clock); clock = ms; };
+  tick(2287);
+  c.select(tree);
+  await c.request(tree, { screen: 'Wiring', save: true });
+  const original = c.get(sky).generation;
+  tick(6798);
+  c.select(link(status(spirit)));
+  tick(7298);
+  await c.renew(sky);
+  tick(12298);
+  await c.renew(sky);
+  tick(14887);
+  c.select(tree);
+  c.headers(tree, { layoutRead: true });
+  tick(16182);
+  assert.equal(c.get(sky).reason, 'save');
+  assert.equal(expires(), 17287, 'opening the layout never renews control');
+  tick(16354);
+  assert.ok((await c.request(tree, { screen: 'Layout', editor: true })).ok);
+  assert.equal(c.get(sky).reason, 'tap');
+  tick(17339);
+  c.observe(tree);
+  assert.equal(c.canControl(tree), true);
+  assert.equal(c.get(sky).generation, original);
+  assert.equal(expires(), 31354);
+  assert.deepEqual(c.sent, []);
+});
+
+test('a deferred edit cannot promote a grant lost or superseded while waiting for the browser lock', async t => {
+  for (const condition of ['expired', 'rival', 'busy', 'hidden', 'new boot', 'new project', 'switched back']) {
+    await t.test(condition, async () => {
+      const shared = storage();
+      const events = { document: { hidden: false } };
+      const target = link(status(sky, { capabilities: {} }));
+      const elsewhere = link(status(spirit));
+      let busy = false;
+      let interrupt;
+      const c = bench({ storage: shared, events, blocked: () => busy, locks: {
+        request: async (key, options, grant) => { if (interrupt) await interrupt(); return grant({}); },
+      } });
+      c.select(target);
+      await c.request(target, { save: true });
+      c.select(elsewhere);
+      c.advance(10000);
+      await c.renew(sky);
+      c.advance(4000);
+      c.select(target);
+      interrupt = async () => {
+        if (condition === 'expired') c.advance(1001);
+        if (condition === 'rival') {
+          const rival = bench({ storage: shared, tabId: 'b' });
+          rival.advance(14000);
+          assert.ok((await rival.request(target, { take: true })).ok);
+        }
+        if (condition === 'busy') busy = true;
+        if (condition === 'hidden') events.document.hidden = true;
+        if (condition === 'new boot') c.select(link({ ...target.readiness, bootId: 'second' }));
+        if (condition === 'new project') c.select(link({ ...target.readiness, projectId: 'replacement' }));
+        if (condition === 'switched back') { c.select(elsewhere); c.select(target); }
+      };
+      const result = await c.request(target, { screen: 'Layout', editor: true });
+      assert.equal(result.ok, false);
+      assert.notEqual(c.get(sky).reason, 'tap');
+      const saved = JSON.parse(shared.getItem('lw_card_controller_v1:' + sky));
+      assert.equal(saved.owner, condition === 'rival' ? 'b' : 'a');
+      if (condition !== 'rival') assert.equal(saved.expiresAt, 16000);
+      assert.deepEqual(c.sent, []);
+    });
+  }
+});
+
 test('waiting for a browser lock cannot extend a local lease beyond its control deadline', async () => {
   const shared = storage();
   const c = bench({ storage: shared, locks: {

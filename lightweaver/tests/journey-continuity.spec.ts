@@ -482,10 +482,38 @@ test('[J08] rapid clicks on the same pattern tile reach the card exactly once', 
   const tile = patternTile(page, target.id);
   await expect(tile).toHaveCount(1, { timeout: CONNECT_BUDGET_MS });
 
-  await tile.click();
-  // A fast card can acknowledge the first click before the second reaches Studio.
-  await expect(page.getByTestId('physical-preview-status')).toHaveText('Preview sent to card');
-  await tile.dispatchEvent('click');
+  // Press again at the actual acknowledgement. Waiting for Playwright's
+  // next text poll can add over a second, which is a deliberate replay.
+  const pressAndRepeatAtReply = async () => {
+    await tile.evaluate(element => {
+      const selector = '[data-testid="physical-preview-status"]';
+      const confirmed = () => document.querySelector(selector)?.textContent?.trim() === 'Preview sent to card';
+      const key = element.getAttribute('data-pattern-id');
+      const probe = window as Window & { __repeatAtReply?: number };
+      delete probe.__repeatAtReply;
+      let pressed = false;
+      let pending = false;
+      const watcher = new MutationObserver(() => {
+        if (!pressed) return;
+        if (!confirmed()) { pending = true; return; }
+        if (!pending) return;
+        watcher.disconnect();
+        const reply = performance.now();
+        const current = document.querySelector<HTMLElement>('.pm-cards .pmcard[data-pattern-id="' + key + '"]');
+        if (!current) return;
+        current.click();
+        probe.__repeatAtReply = performance.now() - reply;
+      });
+      watcher.observe(document.body, { subtree: true, childList: true, characterData: true });
+      element.addEventListener('click', () => { pressed = true; pending = !confirmed(); }, { once: true, capture: true });
+    });
+    await tile.click();
+    await expect.poll(() => page.evaluate(() =>
+      (window as Window & { __repeatAtReply?: number }).__repeatAtReply ?? Infinity
+    ), { timeout: 10_000 }).toBeLessThan(500);
+    await expect(page.getByTestId('physical-preview-status')).toHaveText('Preview sent to card');
+  };
+  await pressAndRepeatAtReply();
   await card.waitForPlaying(target.id, 8000);
   // Let a stray second command land if the double click was going to send one.
   await page.waitForTimeout(1000);
@@ -506,10 +534,8 @@ test('[J08] rapid clicks on the same pattern tile reach the card exactly once', 
   card.answerAfter('/api/control', 650);
   const posts = () => card.requests.filter(entry => entry.method === 'POST' && entry.path === '/api/control'
     && (entry.body as Record<string, unknown> | null)?.patternId === target.id).length;
-  await tile.click();
+  await pressAndRepeatAtReply();
   await expect.poll(posts).toBe(2);
-  await expect(page.getByTestId('physical-preview-status')).toHaveText('Preview sent to card');
-  await tile.dispatchEvent('click');
   await page.waitForTimeout(1000);
   expect(posts(), 'a repeat at acknowledgement must not resend a slow command').toBe(2);
 });

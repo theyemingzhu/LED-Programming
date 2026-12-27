@@ -38,7 +38,7 @@ import { DEFAULT_FRAME_FPS } from '../lib/cardFrameStream.js';
 import { onLightsLetGo } from '../lib/lightsHold.js';
 import { lightsDirector } from '../lib/lightsDirector.js';
 import { cardControlGeneration } from '../lib/cardController.js';
-import { claimShowLights, SHOW_LIGHTS_CLAIM_ID, stopShowLights } from '../lib/showLights.js';
+import { claimShowLights, SHOW_LIGHTS_CLAIM_ID, showLightDelivery, stopShowLights } from '../lib/showLights.js';
 import { applyBenchStripView, templateStripIds, templateStripLength } from '../lib/benchStripView.js';
 import { cardBridgeFeatureGap, hasCardBridge, pingCardBridge } from '../lib/cardBridge.js';
 import { canPushDirectlyToCard } from '../lib/cardConnection.js';
@@ -957,6 +957,7 @@ function ShowScreen({
     setOnLights(false);
     setLightsClaimed(false);
     if (stopNotice) setNotice(stopNotice);
+    else setNotice(current => current?.kind === 'pending' ? null : current);
     // An explicit Stop must queue the final cancel before waiting for it.
     const end = await stopShowLights(claim).catch(() => ({ state: 'error' }));
     if (!stopNotice && !streamRef.current && end?.state === 'error') {
@@ -976,12 +977,13 @@ function ShowScreen({
     const claim = streamRef.current;
     if (!claim) return;
     const status = lightsDirector.statusFor(SHOW_LIGHTS_CLAIM_ID);
+    const delivery = showLightDelivery(status);
+    setOnLights(delivery === 'streaming');
     if (!status) return;
-    if (status.state === 'live' && status.delivered) {
-      setOnLights(true);
+    if (delivery === 'streaming') {
       if (healthNoticeShownRef.current) {
         healthNoticeShownRef.current = false;
-        setNotice(null);
+        setNotice(current => current?.kind === 'pending' ? null : current);
       }
       return;
     }
@@ -999,7 +1001,7 @@ function ShowScreen({
       });
       return;
     }
-    if (status.state === 'reconnecting' && !healthNoticeShownRef.current) {
+    if (delivery === 'waiting' && !healthNoticeShownRef.current) {
       healthNoticeShownRef.current = true;
       setNotice({ kind: 'pending', text: 'Waiting for the lights to answer… the show keeps playing here and resumes on the lights by itself.' });
     }

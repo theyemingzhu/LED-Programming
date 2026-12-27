@@ -15,11 +15,13 @@ import { PatternPreview } from '../v3/PatternPreview.jsx';
 import usePatternLabWorker from './usePatternLabWorker.js';
 import { patternLabDisplayStrips, patternLabWorkerColorLookup as workerColorLookup } from '../lib/patternLabSampleMapping.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
-import { lightsDirector, LIGHTS_LEVEL } from '../lib/lightsDirector.js';
+import { lightsDirector } from '../lib/lightsDirector.js';
+import { beginScreenPlayback } from '../lib/screenPlayback.js';
+import { getCardLinkState } from '../lib/cardLink.js';
+import { cardControlGeneration } from '../lib/cardController.js';
 import { whenClaimEnded } from '../lib/lightsClaimEnded.js';
 import { lightsHeld } from '../lib/lightsHold.js';
 import { RECONNECTING_LINE } from '../lib/lightsStateLine.js';
-import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import {
   applyPatternLabPreviewCalibrationToHex,
   readStudioStripProfile,
@@ -299,6 +301,9 @@ export default function PatternLabPreview({
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
   const physicalSessionRef = useRef(null);
+  const openingRef = useRef(null);
+  const playbackRef = useRef(null);
+  useEffect(() => () => openingRef.current?.abort(), [projectId]);
   const frameClaimIdRef = useRef(null);
   const frameStoppingRef = useRef(false);
   const liveProjectRef = useRef(null);
@@ -418,6 +423,7 @@ export default function PatternLabPreview({
   // A frame-mode claim rides out the card going quiet (the lights director
   // reconnects it); only a native look needs the card to answer to start.
   const nativeProjectKey = usesNativeLook ? projectId : '';
+  const nativeHost = usesNativeLook ? cardStatus.host : '';
   const cardReachable = !usesNativeLook || cardStatus.connected;
   const latestRecipeRef = useRef(recipe);
   latestRecipeRef.current = recipe;
@@ -432,8 +438,10 @@ export default function PatternLabPreview({
     // project changes, it ends here, whichever runs first: this effect or the
     // lights director's validate. Otherwise a re-run could claim the lights
     // again for the new project and keep streaming.
-    if (!liveEnabled) liveProjectRef.current = null;
-    else if (liveProjectRef.current === null) liveProjectRef.current = projectId;
+    if (!liveEnabled) {
+      liveProjectRef.current = null;
+      playbackRef.current = null;
+    } else if (liveProjectRef.current === null) liveProjectRef.current = projectId;
     else if (liveProjectRef.current !== projectId) {
       liveProjectRef.current = null;
       setPhysicalPreview({ state: 'stopped', active: false, error: null });
@@ -441,6 +449,11 @@ export default function PatternLabPreview({
       return undefined;
     }
     if (thumbnail || !liveEnabled || !cardReachable || !readyForPhysical) return undefined;
+    const playback = playbackRef.current;
+    if (!playback) {
+      setLiveEnabled(false);
+      return undefined;
+    }
     setPatternGaveUpLive(false);
     setPhysicalPreview({ state: 'starting', active: false, error: null });
     let claim = null;
@@ -463,10 +476,8 @@ export default function PatternLabPreview({
         } else return;
         setLiveEnabled(false);
       };
-      claim = lightsDirector.claim({
+      claim = playback.claimFrames({
         id,
-        level: LIGHTS_LEVEL.screen,
-        screen: 'pattern-lab',
         // "Match my strip" is Pattern Lab's own, so it is applied here and nowhere else.
         getFrame: () => {
           const pixels = latestPixelsRef.current;
@@ -475,9 +486,6 @@ export default function PatternLabPreview({
             ? pixels.map(pixel => applyPatternLabPreviewCalibrationToHex(pixel, match))
             : pixels;
         },
-        host: cardStatus.host || '',
-        cardId: readPersistedCardIdentity()?.id || '',
-        projectId: startedProject,
         // The open project changed under the claim: the director drops it.
         validate: () => projectIdRef.current === startedProject,
       });
@@ -503,11 +511,15 @@ export default function PatternLabPreview({
         }
         await whenLightsFree();
         if (!current()) return;
+        const target = playback.currentLink();
+        if (!target || lightsDirector.getFrontScreen() !== 'pattern-lab' || projectIdRef.current !== projectId) {
+          throw new Error('The card or project changed. Start the preview again.');
+        }
         const session = createPatternLabPreviewSession({
-          host: cardStatus.host || '',
+          host: target.host,
           fallbackLook,
           nativeLook,
-          validateCurrent: () => projectIdRef.current === projectId,
+          validateCurrent: () => projectIdRef.current === projectId && playback.currentLink()?.host === target.host,
           onStateChange: next => { if (current()) setPhysicalPreview(next); },
         });
         physicalSessionRef.current = session;
@@ -516,13 +528,18 @@ export default function PatternLabPreview({
         } catch (error) {
           if (current()) setPhysicalPreview(previous => ({ ...previous, state: 'error', active: false, error }));
         }
+      }).catch(error => {
+        if (!current()) return;
+        frameClaimIdRef.current = null;
+        setPhysicalPreview({ state: 'error', active: false, error });
+        setLiveEnabled(false);
       });
     }, NATIVE_LOOK_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
       unsubscribe();
-      claim?.release();
+      claim?.release({ immediate: frameStoppingRef.current || lightsDirector.getFrontScreen() !== 'pattern-lab' });
       const session = physicalSessionRef.current;
       physicalSessionRef.current = null;
       // stop() cancels synchronously even if its snapshot read is unfinished.
@@ -532,7 +549,7 @@ export default function PatternLabPreview({
         return session?.status();
       }).catch(error => ({ state: 'error', active: false, error }));
     };
-  }, [cardReachable, cardStatus.host, engineKey, liveEnabled, nativeRecipeKey, nativeProjectKey, projectId, readyForPhysical, thumbnail, usesNativeLook]);
+  }, [cardReachable, nativeHost, engineKey, liveEnabled, nativeRecipeKey, nativeProjectKey, projectId, readyForPhysical, thumbnail, usesNativeLook]);
 
   useEffect(() => {
     if (usesNativeLook || !worker.failure || !TERMINAL_WORKER_FAILURES.has(worker.failure)) return;
@@ -566,7 +583,7 @@ export default function PatternLabPreview({
       : { state: 'restored', active: false, error: null, restored: true });
   }
 
-  async function togglePhysicalPreview() {
+  async function togglePhysicalPreview(event) {
     if (liveEnabled && frameClaimIdRef.current && !physicalSessionRef.current) {
       await stopFrameClaim();
       return;
@@ -590,8 +607,29 @@ export default function PatternLabPreview({
       }
       return;
     }
-    transitionRef.current = transitionRef.current.then(() => undefined, () => undefined);
-    setLiveEnabled(true);
+    if (!event?.isTrusted || thumbnail || !cardStatus.connected || !readyForPhysical || openingRef.current) return;
+    const link = getCardLinkState();
+    const opening = new AbortController();
+    openingRef.current = opening;
+    setPhysicalPreview({ state: 'starting', active: false, error: null });
+    try {
+      const playback = await beginScreenPlayback({
+        link, projectId, generation: cardControlGeneration(link.card?.id),
+        screen: 'pattern-lab', label: 'Pattern Lab', signal: opening.signal,
+        mayStart: () => !document.hidden && projectIdRef.current === projectId,
+      });
+      if (opening.signal.aborted) {
+        setPhysicalPreview({ state: 'stopped', active: false, error: null });
+        return;
+      }
+      playbackRef.current = playback;
+      transitionRef.current = transitionRef.current.then(() => undefined, () => undefined);
+      setLiveEnabled(true);
+    } catch (error) {
+      setPhysicalPreview({ state: 'error', active: false, error });
+    } finally {
+      openingRef.current = null;
+    }
   }
 
   return (
@@ -745,7 +783,7 @@ export default function PatternLabPreview({
                 type="button"
                 className="plab-live-preview-action"
                 aria-pressed={liveEnabled}
-                disabled={physicalPreview.state === 'stopping' || (!liveEnabled && (!cardStatus.connected || !readyForPhysical))}
+                disabled={physicalPreview.state === 'stopping' || (!liveEnabled && (Boolean(openingRef.current) || !cardStatus.connected || !readyForPhysical))}
                 onClick={togglePhysicalPreview}
               >
                 {label}

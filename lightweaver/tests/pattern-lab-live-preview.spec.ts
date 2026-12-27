@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { installLabProject } from './harness/labPreviewProject';
 import { choosePattern, closeControls, openControls } from './helpers/pattern-lab.ts';
 import { openStudioPlace } from './harness/rooms';
 
@@ -12,13 +13,8 @@ async function installCardHarness(page: Page) {
   let cancelledAtFrame = 0;
   let frameCount = 0;
   await page.exposeFunction('__recordPatternLabFrame', () => { frameCount += 1; });
+  const installed = await installLabProject(page);
   await page.addInitScript(() => {
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-      version: 1,
-      id: 'test-card',
-      name: 'Test card',
-      host: 'lightweaver.local',
-    }));
     window.__patternLabFrames = [];
     class FakeWebSocket {
       readyState = 0;
@@ -63,7 +59,7 @@ async function installCardHarness(page: Page) {
     if (url.pathname === '/api/firmware-info' || url.pathname === '/api/status') {
       const streaming = frameCount > cancelledAtFrame;
       await route.fulfill({ status: 200, headers, json: {
-        cardId: 'test-card', currentPatternId, streaming, name: 'Test card', firmwareVersion: '1.0.0', buildId: 'test-build',
+        ...installed, currentPatternId, streaming,
         capabilities: { physicalFrameOrder: { version: 1 } },
       } });
       return;
@@ -74,7 +70,7 @@ async function installCardHarness(page: Page) {
       if (typeof body.patternId === 'string') currentPatternId = body.patternId;
       if (body.cancelStream) cancelledAtFrame = frameCount;
       await route.fulfill({ status: 200, headers, json: {
-        ok: true, cardId: 'test-card', appliedPatternId: currentPatternId,
+        ok: true, cardId: installed.cardId, appliedPatternId: currentPatternId,
       } });
       return;
     }

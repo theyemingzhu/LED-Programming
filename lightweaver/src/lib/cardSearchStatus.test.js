@@ -35,6 +35,25 @@ test('Spirit on USB and Wi-Fi is one result in either order, and its cable stays
     '1 card on Wi-Fi. The same card also answered on the USB cable.');
 });
 
+test('a fresh reply replaces the same card in place without moving a later result', () => {
+  const lotus = { id: 'lw-010203040503' };
+  const rows = [cable, lotus];
+  assert.deepEqual(status.mergeFoundCard(rows, found), [found, lotus]);
+  assert.deepEqual(rows, [cable, lotus]);
+});
+
+test('Look for another card keeps the previous order only for fresh replies, ahead of new cards', () => {
+  const tree = { id: liveId, host: 'old.local' };
+  const previous = [tree, { id: 'lw-010203040504' }, found];
+  const lotus = { id: 'lw-010203040503' };
+  const fresh = { ...tree, host: 'new.local' };
+  let rows = status.mergeFoundCard([], lotus, previous);
+  assert.deepEqual(rows, [lotus]);
+  rows = status.mergeFoundCard(rows, cable, previous);
+  assert.deepEqual(rows, [cable, lotus]);
+  assert.deepEqual(status.mergeFoundCard(rows, fresh, previous), [fresh, cable, lotus]);
+});
+
 test('a USB station hint remains unverified until both the scan and its separate address check finish', () => {
   for (const progress of [{ busy: true }, { checkingUsbWifi: true }, { busy: true, checkingUsbWifi: true }]) {
     const scanning = { ...search, liveId: '', ...progress };

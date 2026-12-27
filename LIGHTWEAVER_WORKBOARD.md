@@ -80,6 +80,14 @@ in native checks at db5e460a. A separate route change paused Live sound.
 Verify the same card, boot, project and owner before continuing on the new
 address. Repeat both browser cases before publishing.
 
+00:28 PST · 32aedf72 passed 6,309 checks. In the hosted browser, an
+edit less than a second before local control expired was refused. A late
+receipt also marked a different project saved. Recheck both cards near
+expiry, wrong and matching receipts across reload, release on leaving
+Pattern Lab and recovery during Live sound. Keep the visible card order
+across discovery. The linked restore and swap test received a 409 on
+renewal. Inspect both owners across the project change. No hardware changes.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

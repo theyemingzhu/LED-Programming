@@ -121,12 +121,15 @@ export async function tree(page: Page, groupUrl?: string, { wholePlasma = false,
   }, { project, identity: { version: 1, id, address: host, firmwareVersion: spec.firmwareVersion,
     buildId: spec.buildId, exactWritesRequired: true } });
   let reject = false;
-  let delayed = false;
+  let delayed: Promise<void> | null = null;
+  let resumeFrames: (() => void) | null = null;
   let attempts = 0;
   await page.route('**/stream/frame', async route => {
     if (route.request().method() === 'POST') {
       attempts++;
-      if (delayed) await new Promise(resolve => setTimeout(resolve, 1_800));
+      // Hold the delayed frame until both indicators are inspected. A fixed
+      // 1800 ms alone can resume delivery between the status and label reads.
+      if (delayed) await Promise.all([delayed, new Promise(resolve => setTimeout(resolve, 1_800))]);
       if (reject) return route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' },
         contentType: 'application/json', body: '{"ok":false,"error":"frame refused"}' });
     }
@@ -173,7 +176,10 @@ export async function tree(page: Page, groupUrl?: string, { wholePlasma = false,
   const marker = page.getByTestId('comp-live-c2');
   return { card, second, follows, status, marker, pick, attempts: () => attempts,
     rejectFrames: (value: boolean) => { reject = value; },
-    delayFrames: (value: boolean) => { delayed = value; },
+    delayFrames: (value: boolean) => {
+      if (value) delayed ??= new Promise<void>(resolve => { resumeFrames = resolve; });
+      else { resumeFrames?.(); resumeFrames = null; delayed = null; }
+    },
   };
 }
 
@@ -526,17 +532,22 @@ test('a stalled or rejected stream never claims the selected comp is playing on 
   await expect(marker).toHaveAttribute('aria-label', 'Playing on the piece');
   for (const interrupt of [delayFrames, rejectFrames]) {
     interrupt(true);
-    await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 10_000 });
-    await expect(marker).toHaveAttribute('aria-label', 'Selected in Studio', { timeout: 1_000 });
-    if (interrupt === rejectFrames) {
-      // Outlast the session's failure grace, forcing a fresh permission and
-      // stream lease while the same card continues to answer status reads.
-      await page.waitForTimeout(6_000);
+    let before = card.frames.length;
+    try {
+      await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 10_000 });
+      before = card.frames.length;
+      await expect(marker).toHaveAttribute('aria-label', 'Selected in Studio', { timeout: 1_000 });
+      if (interrupt === rejectFrames) {
+        // Outlast the session's failure grace, forcing a fresh permission and
+        // stream lease while the same card continues to answer status reads.
+        await page.waitForTimeout(6_000);
+      }
       await expect(status).toHaveAttribute('data-follow', 'reconnecting');
       await expect(marker).toHaveAttribute('data-live', 'false');
+      expect(card.frames.length, 'no delivery while the test is interrupting frames').toBe(before);
+    } finally {
+      interrupt(false);
     }
-    const before = card.frames.length;
-    interrupt(false);
     await follows();
     await expect.poll(() => card.frames.length).toBeGreaterThan(before);
     await expect(marker).toHaveAttribute('aria-label', 'Playing on the piece');

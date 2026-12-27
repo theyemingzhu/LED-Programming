@@ -5,7 +5,8 @@ import { createDirectFrameTransport } from './cardFrameStream.js';
 import { createCardController, observeCardController, getCardController, releaseCardControl, requestCardControl } from './cardController.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { createLightsDirector } from './lightsDirector.js';
-import { claimShowLights, stopShowLights } from './showLights.js';
+import { beginScreenPlayback } from './screenPlayback.js';
+import { claimShowLights, showLightDelivery, stopShowLights, SHOW_LIGHTS_CLAIM_ID } from './showLights.js';
 
 const previous = globalThis.window;
 const values = new Map();
@@ -43,9 +44,11 @@ function session(t) {
   const frames = [];
   const cancels = [];
   let frameIsCurrent;
+  let report;
   const director = createLightsDirector({
     setIntervalImpl: () => null,
-    createSession({ host, canRelease }) {
+    createSession({ host, canRelease, onStateChange }) {
+      report = onStateChange;
       const wire = createDirectFrameTransport(host, {
         fetchImpl: async (url, init) => {
           if (init.method !== 'POST') return Response.json(readiness);
@@ -80,7 +83,7 @@ function session(t) {
   const play = (options = {}) => claimShowLights({ director, link, projectId: 'tree', getFrame: () => ['010203'],
     mayStart: () => true, generation: getCardController(id).generation, ...options });
   return { id, link, director, play, posts, frames: () => frames.length, valid: () => frameIsCurrent(),
-    routes: frames, cancels, listeners,
+    routes: frames, cancels, listeners, report: status => report(status),
     change(patch) {
       current = { ...link, ...patch };
       listeners.forEach(listener => listener());
@@ -228,4 +231,86 @@ test('a late answer from the original boot cannot unfreeze Live sound after anot
   await stopShowLights(claim, s.director);
   assert.deepEqual(s.routes, ['card.local']);
   assert.equal(s.cancels.length, 0);
+});
+
+test('Live sound reports waiting when an open session stalls, then streaming only after delivery', async t => {
+  const s = session(t);
+  const claim = await s.play();
+  await s.director.whenSettled();
+  const current = () => s.director.statusFor(SHOW_LIGHTS_CLAIM_ID);
+  assert.equal(showLightDelivery(current()), 'streaming');
+  s.report({ state: 'live', delivered: false, stalledMs: 1800 });
+  assert.equal(current().state, 'live');
+  assert.equal(showLightDelivery(current()), 'waiting');
+  assert.equal(s.director.getState().driver, SHOW_LIGHTS_CLAIM_ID);
+  s.report({ state: 'live', delivered: true });
+  assert.equal(showLightDelivery(current()), 'streaming');
+  s.report({ state: 'live', delivered: false, stalledMs: 4400 });
+  await stopShowLights(claim, s.director);
+  assert.equal(showLightDelivery(current()), 'idle');
+  assert.equal(s.director.getState().driver, null);
+  assert.deepEqual(s.cancels, ['card.local']);
+});
+
+test('Live sound keeps retrying distinct from waiting on the first frame', () => {
+  assert.equal(showLightDelivery({ state: 'reconnecting', delivered: false }), 'waiting');
+  assert.equal(showLightDelivery({ state: 'live', delivered: false, stalledMs: 0 }), 'idle');
+  assert.equal(showLightDelivery({ state: 'starting', delivered: false }), 'idle');
+  assert.equal(showLightDelivery(null), 'idle');
+});
+
+function lab(s, options = {}) {
+  s.director.setFrontScreen('pattern-lab');
+  return beginScreenPlayback({ director: s.director, link: s.link, generation: getCardController(s.id).generation,
+    projectId: 'tree', screen: 'pattern-lab', label: 'Pattern Lab', mayStart: () => true, ...options });
+}
+
+test('leaving Pattern Lab releases its legacy socket with exactly one Stop and no look write', async t => {
+  const s = session(t);
+  const preview = await lab(s);
+  const claim = preview.claimFrames({ id: 'lab', getFrame: () => ['010203'] });
+  await s.director.whenSettled();
+  assert.equal(s.frames(), 1);
+  s.director.setFrontScreen('pattern');
+  claim.release({ immediate: true });
+  await s.director.whenSettled();
+  assert.deepEqual(s.posts, [['http://card.local/api/control', { cancelStream: true }]]);
+  assert.equal(s.listeners.size, 0);
+});
+
+test('Pattern Lab ends on an editor change but can release the previous card playback', async t => {
+  const s = session(t);
+  let sameProject = true;
+  const preview = await lab(s, { mayStart: () => sameProject });
+  const claim = preview.claimFrames({ id: 'lab', getFrame: () => ['010203'], validate: () => sameProject });
+  await s.director.whenSettled();
+  sameProject = false;
+  assert.equal(s.valid(), false);
+  claim.release({ immediate: true });
+  await s.director.whenSettled();
+  assert.deepEqual(s.posts, [['http://card.local/api/control', { cancelStream: true }]]);
+  assert.throws(() => preview.claimFrames({ id: 'next', getFrame: () => ['010203'] }));
+});
+
+test('Pattern Lab cannot begin on an unrelated editor project or acquire again after a takeover', async t => {
+  const s = session(t);
+  await assert.rejects(lab(s, { projectId: 'mandala' }), { reason: 'binding-changed' });
+  assert.equal(getCardController(s.id).state, 'free');
+  const preview = await lab(s);
+  assert.equal(preview.currentLink()?.host, s.link.host);
+  const other = createCardController({ storage, events: null, schedule: false });
+  t.after(() => other.close());
+  other.observe(s.link);
+  assert.equal((await other.request(s.link, { screen: 'Layout', take: true })).ok, true);
+  assert.equal(preview.currentLink(), null);
+  assert.throws(() => preview.claimFrames({ id: 'lab', getFrame: () => ['010203'] }));
+  assert.equal(s.frames(), 0);
+  assert.deepEqual(s.posts, []);
+});
+
+test('Pattern Lab cannot acquire from a status missing the verified boot', async t => {
+  const s = session(t);
+  s.change({ validatedBootId: '' });
+  await assert.rejects(lab(s), { reason: 'binding-changed' });
+  assert.equal(getCardController(s.id).state, 'free');
 });

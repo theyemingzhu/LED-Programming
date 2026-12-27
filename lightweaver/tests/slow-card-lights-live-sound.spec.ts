@@ -34,7 +34,9 @@ async function openShowWithCard(page: Page) {
 const director = (page: Page) => page.evaluate(async () => {
   const { lightsDirector } = await import('/src/lib/lightsDirector.js');
   const state = lightsDirector.getState();
-  return { state: state.state, driver: state.driver, claimState: lightsDirector.statusFor('show-live-sound')?.state ?? null };
+  const claim = lightsDirector.statusFor('show-live-sound');
+  return { state: state.state, driver: state.driver, claimState: claim?.state ?? null,
+    delivered: claim?.delivered, stalledMs: claim?.stalledMs || 0 };
 });
 
 async function playDemoOnLights(page: Page) {
@@ -68,9 +70,17 @@ test('a card restart while Live sound plays reconnects by itself, with no click'
   await expect.poll(() => card.frames.length, { timeout: 20_000 }).toBeGreaterThan(3);
 
   timing.restart();
+  const stoppedAt = card.frames.length;
   await expect(page.getByText(/Waiting for the lights to answer/)).toBeVisible({ timeout: 25_000 });
-  // The director, not Live sound, is what reconnects: it still holds the claim.
-  expect((await director(page)).claimState).toBe('reconnecting');
+  // A pending frame can stall before the transport rejects it. Both paths
+  // must keep the claim, withdraw the live label and wait for a new receipt.
+  const held = await director(page);
+  expect(held).toMatchObject({ driver: 'show-live-sound', delivered: false });
+  if (held.claimState === 'live') expect(held.stalledMs).toBeGreaterThan(0);
+  else expect(held.claimState).toBe('reconnecting');
+  await expect(page.getByText(/Streaming from Studio/)).toHaveCount(0);
+  expect(timing.state().silent, 'the warning arrived during the outage').toBe(true);
+  expect(card.frames.length, 'no accepted frames while the card is silent').toBe(stoppedAt);
   // The button never flipped off: the owner has nothing to press.
   await expect(page.getByRole('button', { name: 'Stop playing on the lights' })).toBeVisible();
 
@@ -78,6 +88,7 @@ test('a card restart while Live sound plays reconnects by itself, with no click'
   await expect.poll(() => card.frames.length, { timeout: 70_000 }).toBeGreaterThan(before + 3);
   await expect.poll(async () => (await status()).streaming, { timeout: 15_000 }).toBe(true);
   await expect(page.getByText(/Waiting for the lights to answer/)).toHaveCount(0, { timeout: 20_000 });
-  expect(await director(page)).toMatchObject({ state: 'live', driver: 'show-live-sound' });
+  await expect(page.getByText(/Streaming from Studio/)).toBeVisible();
+  expect(await director(page)).toMatchObject({ state: 'live', driver: 'show-live-sound', delivered: true });
   await expect(page.getByRole('button', { name: 'Stop playing on the lights' })).toBeVisible();
 });
