@@ -619,7 +619,7 @@ export function StripDiscoveryPanel({
         return;
       }
       const held = await startDiscoveryTest(testTarget, {
-        readLink: getCardLinkState, begin: beginControllerTest, screen: 'Test GPIO ' + pin, active: () => !signal.aborted,
+        readLink: getCardLinkState, begin: beginControllerTest, screen: 'Output test · ' + formatGpio(pin), active: () => !signal.aborted,
       });
       if (signal.aborted) { held.end?.(); return; }
       if (!held.ok) { setProbeBusy(null); setProbeError(held.message); return; }

@@ -4,14 +4,14 @@
   background: var(--bg-elev-2); color: var(--text-hi);
 }
 .wp-open { white-space: nowrap; font-size: var(--text-caption); color: var(--accent-hi); }
-.wp-panel button { min-height: 32px; }
+.wp-panel button { min-height: var(--control-h); }
 .wp-open:hover, .wp-panel button:hover { border-color: var(--accent-line); }
 .wp-open:focus-visible, .wp-panel :focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .wp-panel button:disabled { color: var(--text-lo); cursor: default; }
 .wp-panel {
   margin: auto; padding: 0; inline-size: min(33rem, 94vw); max-block-size: min(43rem, 90dvh);
   overflow: hidden; background: var(--bg-panel); color: var(--text-hi); border-radius: var(--r-lg);
-  border: 1px solid var(--border); font-size: var(--text-small); line-height: 1.45; text-align: left;
+  border: 1px solid var(--border); font-size: var(--text-small); line-height: var(--leading-body); text-align: left;
   white-space: normal; overflow-wrap: anywhere;
 }
 .wp-panel[open] { display: flex; flex-direction: column; }
@@ -24,7 +24,7 @@
 .wp-head > div, .wp-panel li > div { min-inline-size: 0; }
 .wp-head > div { max-block-size: 30dvh; overflow: auto; }
 .wp-head button, .wp-foot, .wp-actions button { flex: none; }
-.wp-head strong { font-size: 1.1rem; }
+.wp-head strong { font-size: var(--text-title); }
 .wp-body { min-block-size: 0; overflow: auto; overscroll-behavior: contain; }
 .wp-panel p { margin: 0; color: var(--text-mid); }
 .wp-panel .wp-head p { color: var(--accent-hi); }
@@ -40,5 +40,4 @@
 .wp-foot { border-top: 1px solid var(--border); }
 @media (max-width: 480px) {
   .wp-panel li { flex-direction: column; align-items: start; }
-  .wp-panel button { min-height: 40px; }
 }

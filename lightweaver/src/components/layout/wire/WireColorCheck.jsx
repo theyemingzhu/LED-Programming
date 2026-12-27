@@ -82,7 +82,7 @@ export function WireColorCheck({ cardId, projectId, wholePiece, scopeLabel, setC
         : !wholePiece ? <>
           <p>Check <b>{scopeLabel}</b> for red, then green, then blue.</p>
           <p>Clear the selection to correct the color order for all outputs.</p>
-          <button type="button" className="btn" onClick={onDone}>Done</button>
+          <button type="button" className="btn" title="Finish the color check." data-tooltip="Finish the color check." onClick={onDone}>Done</button>
         </>
         : !check || !ready ? <p role="status">Checking the card’s color order…</p>
         : <>

@@ -2,7 +2,7 @@
    red belong to the dot; the edited tab is the bright brown one with a pencil. */
 .ct-bar { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--space-1); }
 .ct-opening { margin: auto; padding: var(--space-6); max-width: min(90vw, 34rem); background: var(--bg-elev); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; overflow-wrap: anywhere; }
-.ct-opening::backdrop { background: rgb(0 0 0 / 70%); backdrop-filter: blur(5px); }
+.ct-opening::backdrop { background: color-mix(in oklch, var(--bg-canvas) 70%, transparent); backdrop-filter: blur(5px); }
 .ct-slot { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); }
 .ct-slot[data-linked] { margin-inline: calc(-1 * var(--space-1) / 2); padding-inline: var(--comp-cell-pad); height: var(--card-linked-h); border-block: 1px solid var(--border-soft); }
 .ct-slot[data-start] { margin-inline-start: 0; border-inline-start: 1px solid var(--border-soft); border-start-start-radius: var(--r-sm); border-end-start-radius: var(--r-sm); }
@@ -58,7 +58,11 @@
   }
   /* The dialog can scroll. Never squeeze the look names or hide the other
      piece's Release button behind a second scrollbar inside it. */
-  .place-panel:has(.ct-place-controllers[open]) > * { flex-shrink: 0; }
+  .place-panel:has(> .ct-place-controllers[open]) > :is(
+    .place-panel-head, .place-panel-line, .place-wall-strip, .place-chooser, .place-tiles,
+    .place-now, .btn, .wall-looks, .place-controls, .place-scenes, .place-more, .place-sentence,
+    .ct-place-controllers, .place-search, .place-saved-note, .place-rows, .own-pieces
+  ) { flex-shrink: 0; }
   .place-panel .ct-place-controllers[open] { max-height: none; overflow: visible; }
 }
 .ct-control-panel .cs-actions { flex-wrap: wrap; }

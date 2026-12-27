@@ -1,9 +1,10 @@
 import { activeGrouping, groupingsAreEmpty, seedGrouping } from './groupings.js';
 import { guardLockedComps } from './compLock.js';
 import { svgLayerStripId } from './svgLayerWiring.js';
+import { formatGpio } from './cardPinout.js';
 
 export const pinBuckets = gpioColors => (gpioColors?.groups || [])
-  .map(group => ({ name: `GPIO ${group.output.pin}`, stripIds: group.strips.filter(Boolean).map(strip => strip.id) }))
+  .map(group => ({ name: formatGpio(group.output.pin), stripIds: group.strips.filter(Boolean).map(strip => strip.id) }))
   .filter(bucket => bucket.stripIds.length);
 
 // Layout can offer a first comp without replacing a project's section zones.

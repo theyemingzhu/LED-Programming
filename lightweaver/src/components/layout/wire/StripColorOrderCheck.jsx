@@ -33,6 +33,9 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
     : control.busy ? 'Wait for the current test or save to finish.'
     : !['free', 'owned'].includes(control.state) ? 'Take control of the card to check colors.'
     : '';
+  const startHint = unavailable || 'Show two temporary colors on this piece.';
+  const applyHint = view.order === view.solved ? 'Verify the current color order on this card.'
+    : 'Change the color order on every strip connected to this card.';
 
   const start = () => {
     if (job.current) return;
@@ -95,8 +98,8 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
             : confirmed ? 'Colors confirmed for this project' : 'Colors not checked yet'}</span>
         </div>
         {!open && <button type="button" className="btn lwb-quiz-open" disabled={!!unavailable}
-          title={unavailable || 'Show two temporary colors on this piece.'} onClick={start}>Check colors</button>}
-        {running && <button type="button" className="btn" onClick={stop}>Stop test</button>}
+          title={startHint} data-tooltip={startHint} onClick={start}>Check colors</button>}
+        {running && <button type="button" className="btn" title="Stop showing the test colors." data-tooltip="Stop showing the test colors." onClick={stop}>Stop test</button>}
       </div>
       {open && <div className="lwb-quiz-body">
         {WAITING[view.phase] && <p className="lwb-quiz-status" role="status">{WAITING[view.phase]}</p>}
@@ -110,6 +113,7 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
             style={{ gridTemplateColumns: 'repeat(' + view.answers.length + ', 1fr)' }}>
             {view.answers.map(channel => <button key={channel} type="button"
               className={'lwb-quiz-answer is-' + channel.toLowerCase()}
+              title={`The piece shows ${COLORS[channel].toLowerCase()}.`} data-tooltip={`The piece shows ${COLORS[channel].toLowerCase()}.`}
               onClick={() => void job.current?.answer(channel)}>{COLORS[channel]}</button>)}
           </div>
         </>}
@@ -117,7 +121,7 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
           <p className="lwb-quiz-hint">{view.order === view.solved
             ? 'Your answers match the card’s color order.'
             : 'This changes every strip on this card from ' + view.order + ' to ' + view.solved + '.'}</p>
-          <button type="button" className="btn primary" onClick={() => void job.current?.apply()}>
+          <button type="button" className="btn primary" title={applyHint} data-tooltip={applyHint} onClick={() => void job.current?.apply()}>
             {view.order === view.solved ? 'Confirm ' + view.solved : 'Apply ' + view.solved + ' to this card'}
           </button>
         </>}
@@ -125,9 +129,9 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
         {view.phase === 'done' && <p role="status" className="lwb-quiz-status is-ok">Order verified on this card.</p>}
         {!running && !quick && <>
           <p className="lwb-quiz-hint">{unavailable || 'Show two temporary colors. You choose whether to change the order.'}</p>
-          <button type="button" className="btn" disabled={!!unavailable} onClick={start}>Start color check</button>
+          <button type="button" className="btn" disabled={!!unavailable} title={startHint} data-tooltip={startHint} onClick={start}>Start color check</button>
         </>}
-        {!running && quick && <button type="button" className="btn" onClick={stop}>Close</button>}
+        {!running && quick && <button type="button" className="btn" title="Return to Patterns." data-tooltip="Return to Patterns." onClick={stop}>Close</button>}
         <p className="lwb-detail lwb-quiz-order">Project order · <b data-testid="strip-color-order">{saved || 'Unknown'}</b></p>
       </div>}
     </section>

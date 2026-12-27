@@ -1868,7 +1868,7 @@ export async function postPlaylistControlToCard(verb, options = {}) {
     await target.read();
     options = { ...options, autoDiscover: false, verifyHardwareTarget: target.verify };
   }
-  const permission = await manualControl(host, options, 'Playlist', checkpoint);
+  const permission = await manualControl(host, options, 'Timeline', checkpoint);
   if (target) {
     // Acquiring the first grant adds a round trip after the initial read.
     if (checkpoint.generation !== cardControlGeneration(options.expectedCardId)) await target.read();
