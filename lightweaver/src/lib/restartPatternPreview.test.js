@@ -41,6 +41,17 @@ test('the first tap can follow exactly one automatic replacement of the empty st
   ]) assert.equal(previewAfterPickup(pending, { ...opened, ...change }), 'cancel');
 });
 
+test('a pickup rendered again while claiming control cannot cancel or repeat the consumed tap', () => {
+  const pending = { ...pick, epoch: 1, plan: { ...plan, priorBoot: reading.bootId, starterId: 'empty' } };
+  const opened = { ...state, paired: { ...state.paired, address: link.host }, generation: plan.generation + 1, epoch: 1 };
+  assert.equal(previewAfterPickup(pending, opened), 'preview');
+  // Selecting the tile advances the epoch before control publishes and
+  // React has committed the state update that removes this pending pick.
+  assert.equal(previewAfterPickup(pending, { ...opened, epoch: 2 }), 'ignore');
+  assert.equal(previewAfterPickup(pending, { ...opened, epoch: 3, active: false, link: null }), 'ignore');
+  assert.equal(previewAfterPickup(pending, { ...opened, active: false }), 'cancel');
+});
+
 test('a first tap waits only for this paired card and visible editor', () => {
   const paired = { ...state.paired, address: '192.168.18.70' };
   const moved = { ...link, host: paired.address };

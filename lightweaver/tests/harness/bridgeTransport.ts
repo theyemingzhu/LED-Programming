@@ -51,7 +51,13 @@ export async function installHttpsStudio(page: Page, localBaseURL: string) {
   // A second window is another page, so the route above does not cover it. This
   // is the dark page such a window waits on.
   await page.context().route(`${STUDIO_ORIGIN}/card-wait.html`, async route => {
-    await route.fulfill({ response: await page.request.fetch(`${localBaseURL}/card-wait.html`) });
+    try {
+      await route.fulfill({ response: await page.request.fetch(`${localBaseURL}/card-wait.html`) });
+    } catch (error) {
+      // The popup may still be opening when Playwright closes the test
+      // context. Do not hide a fetch failure while the context is usable.
+      if (!/Target page, context or browser has been closed|Request context disposed/.test(String(error))) throw error;
+    }
   });
 }
 
@@ -61,11 +67,11 @@ export async function installHttpsStudio(page: Page, localBaseURL: string) {
  * Every detail here is load-bearing (cardBridge.js handleBridgeMessage):
  * the reply must be asynchronous or it lands before the request is registered;
  * event.source must be the identical object window.open returned; event.origin
- * must be exactly http://<host>; and bridgeVersion 6 is what unlocks the full
- * relay set. Answering `ready` alone is not enough — only a `status` reply sets
+ * must be exactly http://<host>. Version 6 supports the ordinary commands.
+ * Exact wiring order needs version 8. Only a `status` reply sets
  * runtimeCommandReady, without which every privileged command is refused.
  */
-export async function installFakeCardBridge(page: Page, card: Pick<CardSimulator, 'relayBridge'>, host = 'lightweaver.local') {
+export async function installFakeCardBridge(page: Page, card: Pick<CardSimulator, 'relayBridge'>, host = 'lightweaver.local', version = 6) {
   await page.exposeFunction('__lwBridgeRequest', (type: string, payload: unknown) => card.relayBridge(type, payload));
 
   await page.addInitScript(({ cardHost, bridgeVersion }) => {
@@ -117,7 +123,7 @@ export async function installFakeCardBridge(page: Page, card: Pick<CardSimulator
       }), 0);
       return tab;
     };
-  }, { cardHost: host, bridgeVersion: 6 });
+  }, { cardHost: host, bridgeVersion: version });
 }
 
 /** Exercise a real popup, WindowProxy and cross-origin message events without leaving the test machine. */

@@ -11,7 +11,7 @@ import { CardWiringDiffersLine, useCardWiringGuard } from '../layers/CardWiringG
 import { TakeBackButton } from '../layers/TakeBackButton.jsx';
 import { FOLLOWING_WINDOW_LINE } from '../../../lib/lightsStateLine.js';
 import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOwner } from '../hooks/useLiveFrameStream.js';
-import { claimEditor } from '../../../lib/editorControl.js';
+import { captureToolPress, toolProjectProblem } from '../hooks/layoutToolPress.js';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { stripsBoundsCentre } from '../../../lib/mirrorPartners.js';
 import { suggestSymmetry } from '../../../lib/symmetrySuggest.js';
@@ -74,12 +74,12 @@ const LIVE_WORDS = {
 // is now: every change to the frame or a dial shows on the strips at once.
 // Stopping (untick, None, leaving Layout) puts the card's own look back, the
 // same session Pattern Lab's live preview uses.
-function usePlacedLookLive({ enabled, look, strips, compiledWiring, symmetry, host, cardId, projectId }) {
+function usePlacedLookLive({ enabled, look, strips, compiledWiring, symmetry, host, cardId, projectId, toolPress, onTestLost }) {
   const latest = useRef({ look, strips, compiledWiring, symmetry });
   latest.current = { look, strips, compiledWiring, symmetry };
   const running = enabled && Boolean(look) && Boolean(compiledWiring?.ok);
   return useLiveFrameStream({
-    running, host, cardId, projectId, source: 'Placed look',
+    running, host, cardId, projectId, source: 'Placed look', toolPress, onTestLost,
     getFrame: seconds => {
       const now = latest.current;
       return now.look ? placedLookPhysicalFrame(now.look, now.strips, now.compiledWiring, seconds, { symmetry: now.symmetry }) : [];
@@ -118,8 +118,16 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
   const cardId = card.status?.cardId;
   const wiringGuard = useCardWiringGuard(card);
   const [liveWanted, setLiveWanted] = useState(false);
+  const press = useRef(null);
+  const [refused, setRefused] = useState('');
+  const projectProblem = card.connected ? toolProjectProblem(wiringGuard) : '';
+  const onLost = () => {
+    setLiveWanted(false);
+    setRefused('Check the selected card and who has control, then choose Show it on the lights again.');
+  };
   const live = usePlacedLookLive({
-    enabled: liveWanted && card.connected && !wiringGuard.blocked, look, strips, compiledWiring, symmetry, host: card.host || '', cardId, projectId,
+    enabled: liveWanted && card.connected && !projectProblem && !wiringGuard.blocked, look, strips, compiledWiring, symmetry,
+    host: card.host || '', cardId, projectId, toolPress: press.current, onTestLost: onLost,
   });
   // One card shows one stream: the wiring marker's "On the lights" stands this one down.
   const streamOwner = useLiveStreamOwner();
@@ -127,7 +135,7 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
   useEffect(() => { if (!liveWanted) releaseLiveStream('placed'); }, [liveWanted]);
   useEffect(() => () => releaseLiveStream('placed'), []);
   useEffect(() => { if (!look) setLiveWanted(false); }, [look]);
-  useEffect(() => { setLiveWanted(false); }, [projectId, cardId]);
+  useEffect(() => { setLiveWanted(false); setRefused(''); }, [projectId, cardId, projectProblem]);
   const [recording, setRecording] = useState(null);
   const recordedFor = useRef(null);
   // The recording this try-out was last saved as (or opened from): saving
@@ -251,10 +259,13 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
             )}
             {!overlay && <label className="la-placed-check">
               <input type="checkbox" data-testid="placed-look-live" checked={liveWanted}
-                     disabled={!card.connected || !compiledWiring?.ok || live?.state === 'stopping'}
+                     disabled={!card.connected || !!projectProblem || !compiledWiring?.ok || live?.state === 'stopping'}
                      onChange={event => {
+                       setRefused('');
                        if (event.target.checked) {
-                         void claimEditor(cardId, projectId, 'layout');
+                         if (wiringGuard.blocked) { wiringGuard.noteTry(); return; }
+                         press.current = captureToolPress(event, cardId, projectId);
+                         if (!press.current) { onLost(); return; }
                          claimLiveStream('placed');
                        }
                        setLiveWanted(event.target.checked);
@@ -262,9 +273,10 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
               Show it on the lights
             </label>}
             {!overlay && <p className="la-symmetry-note" role="status" data-testid="placed-look-live-note"
-               data-state={live?.state || (liveWanted && card.connected ? 'starting' : 'off')}>
+               data-state={projectProblem || refused ? 'refused' : live?.state || (liveWanted && card.connected ? 'starting' : 'off')}>
               {!card.connected
                 ? 'Connect the card to see this look on the strips.'
+                : projectProblem || refused ? projectProblem || refused
                 : !compiledWiring?.ok
                 ? 'Finish the wiring in Wire first: the lights follow the order they are wired in.'
                 : liveWanted

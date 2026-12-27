@@ -18,7 +18,6 @@ import { connectClient } from '../client/clientTransport.js';
 import { CARD_TRANSPORTS, createTransportAuthority, probeCardTransport } from './cardTransport.js';
 import { FRAME_MS, createPlaySender, defaultCreateTransport, frameHex } from '../client/clientPlay.js';
 import { renderBuiltPattern } from './builtPattern.js';
-import { sendToOne } from './placeSession.js';
 import { applyOwnerSet, cardPlaylist, ownerLooks, pieceDifference } from './ownerSet.js';
 import { makeRecipe } from './ownerMake.js';
 
@@ -32,6 +31,14 @@ export const canPlayMade = capabilities => Number(capabilities?.layerRecipes) >=
 export function pieceSentence(cause) {
   if (cause?.code === 'storage-full') return FULL;
   if (cause instanceof ClientLoadError) return cause.message;
+  if (cause?.reason === 'controller-held') return 'Another window has control. Release control there, then press Play again.';
+  if (cause?.reason === 'controller-required') return 'This window does not have control. Check the piece before playing.';
+  if (cause?.reason === 'controller-storage') return 'Allow site storage so this browser can check which window has control.';
+  if (cause?.reason === 'wifi-pending') return 'The piece is still joining Wi-Fi. Try again when it is connected.';
+  if (cause?.reason === 'wrong-card') return 'A different card answered. Check the piece before playing.';
+  if (cause?.reason === 'controller-busy') return 'A save or test is in progress. Let it finish first.';
+  if (['controller-changed', 'card-restarted', 'binding-changed', 'preview-changed'].includes(cause?.reason)) return 'The piece or its controls changed. Open it again before playing.';
+  if (['controller-unconfirmed', 'unconfirmed'].includes(cause?.reason)) return 'Studio could not confirm playback. Check the piece before pressing Play again.';
   if (/different card/i.test(cause?.message || '')) return cause.message;
   return 'Your piece did not answer. Check it has power and is on this Wi-Fi, then try again.';
 }
@@ -48,7 +55,7 @@ export async function connectPiece(host, { expectedCardId }) {
   return connectClient(host, { expectedCardId, authority: createTransportAuthority({ transport: CARD_TRANSPORTS.DIRECT, host, status: probe.readiness, card: probe.card }) });
 }
 
-const open = (piece, connect) => connect(piece.host, { expectedCardId: piece.cardId });
+const open = (piece, connect) => connect(piece.host, { expectedCardId: piece.cardId, expectedPiece: piece });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // A card that just restarted answers before it can play. Try until it can.
@@ -111,7 +118,7 @@ export async function playPlaylist({ piece, playlist, connect = connectPiece }) 
  * (pieceWindow.js): whatever is missing on the piece goes on, then `lookId` or
  * `playlist` plays. The save, and its restart, is left out when nothing changed.
  */
-export async function sendThroughPage({ piece, project, set, lookId = '', playlist = null, newVersion = false, onStep, connect, fetchImpl, wait }) {
+export async function sendThroughPage({ piece, project, set, lookId = '', playlist = null, newVersion = false, onStep, connect, wait }) {
   const same = !newVersion && pieceDifference(ownerLooks(project, set), piece.looks).same;
   if (!same) {
     const from = playlist ? { ...piece, playing: true } : lookId ? { ...piece, playing: false, currentLookId: lookId } : piece;
@@ -121,8 +128,16 @@ export async function sendThroughPage({ piece, project, set, lookId = '', playli
   }
   onStep('playing');
   if (playlist) return { sent: await playPlaylist({ piece, playlist, connect }), saved: false };
-  if (lookId && (await sendToOne(piece, { kind: 'look-id', lookId }, { fetchImpl, timeoutMs: 7000 })).status !== 'changed') throw new Error('no answer');
+  if (lookId) await playPageLook(piece, lookId, connect);
   return { sent: null, saved: false };
+}
+
+// Use the popup's checked session, just like a playlist. The card's own
+// page is a message relay, not a direct HTTP exact-write endpoint.
+export async function playPageLook(piece, lookId, connect) {
+  if (!lookId || !piece.looks.some(look => look.id === lookId)) throw new Error('unavailable look');
+  const session = await open(piece, connect);
+  await session.write('/api/control', { patternId: lookId, syncZones: true });
 }
 
 /**

@@ -20,7 +20,7 @@ import {
 import { cardHostToUrl } from '../../lib/cardConnection.js';
 import { drawMake, drawPattern } from '../../lib/ownerDraw.js';
 import { GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_SAME_WIFI, guideNewHome } from '../../lib/ownerGuide.js';
-import { pieceSentence } from '../../lib/ownerPiece.js';
+import { pieceSentence, playPageLook } from '../../lib/ownerPiece.js';
 import { EMPTY_OWNER_SET } from '../../lib/ownerSet.js';
 import { tileShapePoints } from '../../lib/patternTileShape.js';
 import { keepLastHeld, readLastHeld } from '../../lib/pieceLastHeld.js';
@@ -161,24 +161,23 @@ export default function GuestPiece({ guest, as = '', secure = pageIsSecure(), pe
   // One press through the piece's own page, opened by the press itself. lib/pieceWindow.js
   const sendAway = async look => {
     if (step) return;
-    const page = openPieceWindow(hosts());
+    const page = openPieceWindow(hosts(), { current: () => live.current });
     setStep('Opening your piece'); setNote('');
     let said = '';
     try {
-      const { host: at, fetch: fetchImpl } = await page.ready;
+      const { host: at, fetch: fetchImpl, connect } = await page.ready;
       if (live.current) setStep('Checking your piece');
       const found = await findPiece(artwork, { found: { [cardId]: at }, fetchImpl, timeoutMs: 7000 });
       if (!found.reachable) throw new Error(found.reason === 'wrong-card' ? 'A different card answered. Your piece has not been changed.' : 'no answer');
-      const play = found.looks.find(item => item.id === look?.id) || found.looks[0];
-      // The page checks the card before the write itself; it does not carry the exact route.
-      if (!play || (await sendToOne({ ...found, exact: false }, { kind: 'look-id', lookId: play.id }, { fetchImpl, timeoutMs: 7000 })).status !== 'changed') throw new Error('no answer');
+      const play = look?.id ? found.looks.find(item => item.id === look.id) : found.looks[0];
+      await playPageLook(found, play?.id, connect);
       const now = { looks: found.looks, capabilities: found.capabilities };
       keepLastHeld(`card:${cardId}`, now);
       noteVisit(cardId, { host: at, lit: true });
       if (live.current) { setHeld(now); setChosen(play.id); setLit(true); }
       said = `${play.name} is playing on ${name}.`;
     } catch (cause) { said = pieceSentence(cause); }
-    page.close();
+    await page.close();
     if (live.current) { setStep(''); setNote(said); }
   };
 

@@ -10,6 +10,7 @@ import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 import { cardPage } from './harness/cardPage.mjs';
+import { ControllerGuard } from './harness/controllerGuard';
 import { STUDIO_ORIGIN, installHttpsStudio, installPracticeCardPopup } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
 
@@ -119,6 +120,39 @@ test('a playlist made on an iPhone plays on the piece', async ({ page }) => {
   expect(card.state.playlistEntries.map((entry: any) => entry.patternId)).toEqual(MAKER.slice(0, 5).map((look: any) => look.id));
   expect(card.state.playlistPlaying).toBe(true);
   expect(posts(card, '/api/config')).toHaveLength(0);
+});
+
+test('an iPhone claims only for Play and sends one look with the current card grant', async ({ page }) => {
+  const { card, direct } = await iphone(page, { realPage: true });
+  const guard = card.state.controllerGuard = new ControllerGuard();
+  await page.getByTestId(`piece-look-${MAKER[1].id}`).click();
+  expect(guard.visits).toEqual([]);
+  await page.getByTestId('owner-away-send').click();
+  await expect(foot(page)).toContainText(`${MAKER[1].label} is playing on Lotus.`, { timeout: 30000 });
+  expect(card.state.currentId).toBe(MAKER[1].id);
+  expect(posts(card, '/api/control')).toHaveLength(1);
+  expect(guard.visits.map(visit => [visit.action || visit.path, visit.status])).toEqual([
+    ['claim', 200], ['/api/control', 200], ['release', 200],
+  ]);
+  expect(guard.status(card.state).active).toBe(false);
+  expect(direct).toEqual([]);
+});
+
+test('an iPhone cannot take an installed look from another window', async ({ page }) => {
+  const { card, direct } = await iphone(page, { realPage: true });
+  const guard = card.state.controllerGuard = new ControllerGuard();
+  const board = card.state;
+  const held = guard.handle(board, '/api/controller', { action: 'claim', cardId: board.cardId, bootId: board.bootId,
+    expectedProjectHead: board.projectStore?.head || board.projectFingerprint || '', expectedGeneration: guard.status(board).generation,
+    controllerId: 'other-practice-controller', label: 'Stage PC', screen: 'Patterns' }, {},
+  () => { throw new Error('A controller message must not play a look'); }, () => {});
+  expect(held.status).toBe(200);
+  await page.getByTestId('owner-away-send').click();
+  await expect(foot(page)).toContainText('Another window has control', { timeout: 10000 });
+  expect(guard.visits.map(visit => visit.action)).toEqual(['claim']);
+  expect(posts(card, '/api/control')).toHaveLength(0);
+  expect(posts(card, '/api/config')).toHaveLength(0);
+  expect(direct).toEqual([]);
 });
 
 test('a name that does not open is followed by the address, in the same tab', async ({ page }) => {

@@ -93,10 +93,13 @@ test('a piece is handed the time only when it needs it', async () => {
   assert.equal(needsTime({ known: true, epoch: now / 1000 + 90, offset: 0 }, now, utc), true);
   assert.equal(needsTime({ known: true, epoch: now / 1000, offset: 60 }, now, utc), true);
   const wrote = [];
-  const connect = async () => ({ write: async (path, body) => { wrote.push([path, body]); return { ok: true, day: DEFAULT_DAY, report: { on: true, known: true } }; } });
+  const connect = async () => ({ keepTime: async (target, options) => { wrote.push([target, options.deliberate]); return { on: true, known: true }; } });
   const piece = { host: 'a.local', cardId: 'lw-1', capabilities: { dayLight: 1 }, day: { on: true, known: false } };
-  assert.deepEqual(await keepTime({ piece, connect }), { on: true, known: true });
-  assert.deepEqual(Object.keys(wrote[0][1]).sort(), ['expectedCardId', 'time']);
+  assert.equal(await keepTime({ piece, connect }), null);
+  assert.deepEqual(await keepTime({ piece, connect, deliberate: true }), { on: true, known: true });
+  assert.deepEqual(wrote[0], [piece, true]);
+  await assert.rejects(keepTime({ piece, connect, deliberate: true, current: () => false }));
+  await assert.rejects(keepTime({ piece, connect, deliberate: true, signal: AbortSignal.abort() }));
   assert.equal(await keepTime({ piece: { ...piece, day: { on: false, known: false } }, connect }), null);
   assert.equal(await keepTime({ piece: { ...piece, capabilities: {} }, connect }), null);
   assert.equal(wrote.length, 1);

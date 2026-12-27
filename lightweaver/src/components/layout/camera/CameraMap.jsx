@@ -10,6 +10,7 @@ import { pathThrough, placeFit } from '../../../lib/cameraMap/cameraFit.js';
 import { apply } from '../../../lib/cameraMap/geometry.js';
 import { CardWiringDiffersLine, useCardWiringGuard } from '../layers/CardWiringGuard.jsx';
 import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOwner } from '../hooks/useLiveFrameStream.js';
+import { captureToolPress } from '../hooks/layoutToolPress.js';
 import { useWindowKeys } from '../film/useWindowKeys.js';
 import { CameraFilmError, readCameraFilm } from './readCameraFilm.js';
 import '../film/film.css';
@@ -90,10 +91,13 @@ export default function CameraMap({ state, onClose, onPlaced }) {
   const guard = useCardWiringGuard(card);
   const [wanted, setWanted] = useState(false);
   const [refused, setRefused] = useState('');
+  const press = useRef(null);
   const owner = useLiveStreamOwner();
   const live = useLiveFrameStream({
     running: wanted && card.connected && Boolean(plan) && !guard.blocked,
     host: card.host || '', cardId: card.status?.cardId, projectId, level: 'test', immediateStop: true,
+    source: 'Camera map', toolPress: press.current, testActive: wanted,
+    onTestLost: () => { setWanted(false); setRefused('Check the selected card and who has control, then press Play the lights again.'); },
     getFrame: seconds => cameraWireFrame(order, plan, seconds),
   });
   const playing = wanted && live?.state === 'live' && live.delivered === true;
@@ -111,7 +115,14 @@ export default function CameraMap({ state, onClose, onPlaced }) {
     const timer = setInterval(() => setSince((performance.now() - began) / 1000), 500);
     return () => clearInterval(timer);
   }, [playing]);
-  const play = () => { setRefused(''); if (guard.blocked) { guard.noteTry(); return; } claimLiveStream('camera'); setWanted(true); };
+  const play = event => {
+    setRefused('');
+    if (guard.blocked) { guard.noteTry(); return; }
+    press.current = captureToolPress(event, card.status?.cardId, projectId);
+    if (!press.current) { setRefused('Check the selected card and who has control, then press Play the lights again.'); return; }
+    claimLiveStream('camera');
+    setWanted(true);
+  };
 
   // --- reading the film ---------------------------------------------------------------------
   const [job, setJob] = useState(null); // 0 to 1 while a film is read

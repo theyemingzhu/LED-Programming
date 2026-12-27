@@ -1,10 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCardController } from './cardController.js';
-import { consumeDiscoverySweep, countSetupMatches, discoveryResumeBlocker, discoveryTarget, requestDiscoverySweep, startDiscoveryTest } from './stripDiscoverySweep.js';
+import { discoverCardStatus, VERIFIED_CARD_HEAD_START_MS } from './cardConnection.js';
+import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
+import { consumeDiscoverySweep, countBridgeBlocker, countSetupMatches, discoveryResumeBlocker, discoveryTarget, requestDiscoverySweep, startDiscoveryTest } from './stripDiscoverySweep.js';
 
 const id = 'lw-d15c0ae00001';
 const other = 'lw-d15c0ae00002';
+test('old card pages give an update action before the first write, direct cards keep their physical checks', () => {
+  assert.match(countBridgeBlocker('bridge', 6), /Update the card software.*wiring order/);
+  assert.equal(countBridgeBlocker('bridge', 8), '');
+  assert.equal(countBridgeBlocker('bridge', 0), '');
+  assert.equal(countBridgeBlocker('direct', 6), '');
+});
 const blank = {
   state: 'connected-direct', host: 'lightweaver.local', transport: 'direct',
   card: { id }, validatedBootId: 'boot-a', operationGeneration: 1,
@@ -89,6 +97,44 @@ function countFixture() {
   });
   return { state, start };
 }
+
+test('direct count keeps a slow post-restart poll on the selected address until exit, without reclaiming', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const prior = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { if (prior === undefined) delete globalThis.window; else globalThis.window = prior; });
+  const address = '192.168.18.70';
+  const poll = async () => {
+    const result = discoverCardStatus({
+      expectedCard: { id, address, hostname: blank.host }, preferredHost: blank.host, activeLink: blank,
+      pinLiveRoute: hasStudioHardwareOperation(), persist: false, timeoutMs: 12000,
+      fetchImpl: async url => {
+        if (url.includes(blank.host)) await new Promise(resolve => setTimeout(resolve, 2000));
+        else if (!url.includes(address)) throw new Error('no such card');
+        return { ok: true, json: async () => ({ ok: true, ...blank.readiness,
+          wifi: { transport: 'station', transition: 'none', transitionPending: false, ip: address } }) };
+      },
+    });
+    t.mock.timers.tick(VERIFIED_CARD_HEAD_START_MS);
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(2000);
+    return result;
+  };
+  assert.equal((await poll()).host, address);
+  const { state, start } = countFixture();
+  state.link = blank; // the legacy direct stream uses the same address throughout the walk
+  const held = await start();
+  assert.equal((await poll()).host, blank.host);
+  state.link = restarted(blank, 'some-other-boot');
+  assert.equal(held.current(), false);
+  held.end();
+  assert.equal((await poll()).host, address);
+  assert.equal(state.ended, 1);
+  assert.deepEqual(state.calls, []);
+  const refused = countFixture();
+  assert.equal((await refused.start(() => false)).ok, false);
+  assert.equal(hasStudioHardwareOperation(), false);
+});
 
 test('count frames obtain and renew permission only for the activated setup boot, then drain without renewing', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

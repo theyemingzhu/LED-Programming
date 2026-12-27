@@ -1,7 +1,16 @@
 import { cardControlBinding } from './cardController.js';
+import { PHYSICAL_FRAME_BRIDGE_VERSION } from './cardFrameStream.js';
+import { sameCountingRoute } from './stripDiscoveryRecovery.js';
+import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { discoveryCardId } from './stripDiscoveryStore.js';
 import { BENCH_PROJECT_ID, isBenchProjectEvidence } from './benchConfig.js';
+
+export const COUNT_ORDER_UNSUPPORTED = 'Update the card software, then reopen the local card page to count lights in wiring order.';
+export function countBridgeBlocker(transport, version) {
+  return transport === 'bridge' && version > 0 && version < PHYSICAL_FRAME_BRIDGE_VERSION
+    ? COUNT_ORDER_UNSUPPORTED : '';
+}
 
 // A route or a reload is never a request to light a strip. Only the setup
 // button in this tab can pass a test across its navigation to discovery.
@@ -36,7 +45,19 @@ export async function startDiscoveryTest(target, { readLink, begin, screen, acti
     return changed;
   }
   const test = { ...held, current };
-  return stream ? prepareCountStream(test, link, active, stream) : test;
+  if (!stream || link.transport !== 'direct') return test;
+
+  // Counting uses a dedicated stream outside the lights director. While
+  // it owns a route, poll that route rather than racing the same card's
+  // other addresses. A genuine change still retires the test above.
+  const finish = globalThis.window?.dispatchEvent && beginStudioHardwareOperation('discovery-count');
+  const owner = { ...test, end() { finish?.(); held.end(); } };
+  try {
+    return await prepareCountStream(owner, link, active, stream);
+  } catch (error) {
+    owner.end();
+    throw error;
+  }
 }
 
 // The temporary counting layout has just restarted the card. The controller
@@ -44,7 +65,7 @@ export async function startDiscoveryTest(target, { readLink, begin, screen, acti
 // from this boot. Never reuse a pre-install grant or renew a replacement.
 async function prepareCountStream(held, link, active, { permission, readAuthority, lost }) {
   const failure = { ok: false, message: 'Studio could not confirm permission to light this strip. Check the card and try again.' };
-  if (link.transport !== 'direct' || !supportsExactCardWrites(link.readiness)) return held;
+  if (!supportsExactCardWrites(link.readiness)) return held;
 
   const { host, validatedBootId: expectedBootId, operationGeneration } = link;
   const expectedCardId = link.card.id;
@@ -84,7 +105,7 @@ async function prepareCountStream(held, link, active, { permission, readAuthorit
 // same card must never receive a frame made for the previous output order.
 export function countSetupMatches(link, expected, layout) {
   const status = link?.readiness;
-  if (!expected || !discoveryTarget(link) || link.host !== expected.host
+  if (!expected || !discoveryTarget(link) || !sameCountingRoute(link, expected)
     || status.cardId !== expected.cardId || !isBenchProjectEvidence(status)
     || status.projectId !== BENCH_PROJECT_ID || status.playbackReady === false
     || status.outputReady === false || status.commandReady === false) return false;

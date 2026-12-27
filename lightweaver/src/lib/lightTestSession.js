@@ -16,7 +16,8 @@ export function selectedTestTarget(link, screen = 'layout') {
 export function testGrantLoss(grant, selected, control) {
   if (!grant) return '';
   if (selected && selected !== grant.target) return 'changed';
-  if (control.state !== 'owned' || !control.busy || control.generation !== grant.generation || !grant.current()) return 'lost';
+  const permissionLost = grant.playback ? control.busy : !control.busy;
+  if (control.state !== 'owned' || permissionLost || control.generation !== grant.generation || !grant.current()) return 'lost';
   return '';
 }
 

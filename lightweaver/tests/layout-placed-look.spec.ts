@@ -409,10 +409,31 @@ test('on a phone the frame, the dials and the record line stay inside the screen
   expect(lit(await allColours(page, ids)).length).toBeGreaterThan(20);
 });
 
+test('a placed look on a different project is refused before any light command', async ({ page }) => {
+  await seedPiece(page, LOTUS);
+  const card = createCardSimulator(cardState('playing'));
+  expect((await saved(page)).id).not.toBe(card.state.projectId);
+  await card.install(page);
+  await seedKnownCard(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await openSheet(page);
+  await turnOn(page);
+  const note = page.getByTestId('placed-look-live-note');
+  await expect(note).toHaveAttribute('data-state', 'refused');
+  await expect(note).toContainText('The card holds a different project');
+  await expect(page.getByTestId('placed-look-live')).toBeDisabled();
+  expect(card.frames).toHaveLength(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
 test('Show it on the lights streams the look to the card, follows the frame, and gives the card its look back', async ({ page }) => {
   await seedPiece(page, LOTUS);
   // The piece is drawn first; then a card is on the network.
-  const card = createCardSimulator(cardState('playing'));
+  const project = await saved(page);
+  const card = createCardSimulator({
+    ...cardState('playing'), projectId: project.id, projectName: project.name,
+    pixels: project.layout.strips.reduce((total: number, strip: { pixelCount: number }) => total + strip.pixelCount, 0),
+  });
   // Two sections, like the real card: restoring them one at a time would
   // leave the card with no current look.
   card.state.zoneIds = ['outer', 'inner'];

@@ -3,8 +3,8 @@
 // before asking about the lights, and once again before the physical verdict.
 import { isExactProbationWiringMutation } from './cardBridge.js';
 import { normalizeCardHost } from './cardConnection.js';
-import { observeCardController, requestCardControl } from './cardController.js';
-import { verifyCardWiringTestOutputs } from './cardDeployment.js';
+import { cardControlBinding, observeCardController, requestCardControl } from './cardController.js';
+import { classifyCardDeploymentResume, verifyCardWiringTestOutputs } from './cardDeployment.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
 import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from './cardLink.js';
 import { readCardStatusEnvelope, withCardReadRetry } from './cardPushClient.js';
@@ -18,6 +18,37 @@ import { sameReplacementOutputs } from './stripReplacement.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 
 const changed = message => Object.assign(new Error(message), { reason: 'candidate-mismatch', requestSent: false });
+
+// A save can replace the whole project. On a pre-lease card its fresh test
+// boot needs local control again, but only for this deliberate verdict.
+// A failed output is a reason to restore, never a reason to prevent it.
+export async function authorizeSaveTrial({ attempt, activationId }, status, wiring, restore) {
+  const { prepared, testedBinding, bootBeforeTest, host } = attempt;
+  const check = read => {
+    const link = getCardLinkState();
+    const pairing = readPersistedCardIdentity();
+    if (!testedBinding || currentCardSwitch() || normalizeCardHost(link.host) !== normalizeCardHost(host)
+      || pairing?.id !== prepared.cardId || pairing.pickerSelectionId !== attempt.testSelection
+      || cardControlBinding(link) !== testedBinding || cardControlBinding({ ...link, readiness: read }) !== testedBinding
+      || link.readiness.capabilities?.controllerLease || read.capabilities?.controllerLease
+      || read.bootId === bootBeforeTest || read.safeMode || read.wiringProbation?.active !== true
+      || !(read.wiringProbation.remainingMs > 0) || read.buildId !== prepared.buildId
+      || !read.projectId || read.projectId !== prepared.config.piece?.id
+      || read.projectRevision !== prepared.config.projectRevision || read.projectFingerprint !== prepared.config.projectFingerprint
+      || !activationId || wiring.state !== 'testing' || !wiring.hasCandidate || !wiring.bootedCandidate || !(wiring.remainingMs > 0)
+      || classifyCardDeploymentResume({ ...prepared, activationId }, wiring) !== 'resume-confirmation'
+      || (!restore && !isExactProbationWiringMutation('wiring-confirm', { activationId }, read, wiring, prepared))) {
+      throw changed('The card or the active light test changed. Check the card again.');
+    }
+    return link;
+  };
+  const link = check(status);
+  observeCardController(link);
+  const grant = await requestCardControl(link, { screen: 'Wiring', save: true });
+  if (!grant.ok) throw changed(grant.message);
+  check(status);
+  return check;
+}
 
 function selected(trial) {
   const link = getCardLinkState();

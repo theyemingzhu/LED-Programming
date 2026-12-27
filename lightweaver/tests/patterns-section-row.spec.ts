@@ -30,7 +30,7 @@ function compiledZones(project) {
 
 const controlPosts: Record<string, unknown>[] = [];
 
-async function mockReadyCard(page, project, cardZones, cardId = 'lw-section-row') {
+async function mockReadyCard(page, project, cardZones, cardId = 'lw-5ec710000001') {
   controlPosts.length = 0;
   const projectFingerprint = cardProjectFingerprint(project);
   const installedConfig = buildCardRuntimePackageFromProject({

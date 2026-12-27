@@ -59,6 +59,10 @@ export function previewAfterRestore(pick, { link, paired, projectId, generation,
 // A whole-piece tap must not edit the starter while that read is in flight.
 // Follow only the one replacement by the project this boot actually reported.
 export function previewAfterPickup(pick, state) {
+  // Claiming control can publish synchronously before the editor commits
+  // removal of this pick. A consumed pick must not cancel its own delivery
+  // or a newer selection when that render runs the pickup effect again.
+  if (pick.epoch !== state.epoch) return 'ignore';
   const { plan } = pick;
   const live = state.link?.readiness;
   const waiting = state.projectId === plan.starterId && state.generation === plan.generation;

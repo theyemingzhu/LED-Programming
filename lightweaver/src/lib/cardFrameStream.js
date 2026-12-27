@@ -74,7 +74,7 @@ export const FRAME_OWNERSHIP_CHANNEL = 'lightweaver-card-frame-owner-v1';
 // chunk would both land at pixel 0 and clobber the first — those cards get the
 // first chunk plus an honest truncation signal instead.
 const FRAME_CHUNK_BRIDGE_VERSION = 3;
-const PHYSICAL_FRAME_BRIDGE_VERSION = 8;
+export const PHYSICAL_FRAME_BRIDGE_VERSION = 8;
 // A truncated frame is a persistent condition (every frame stays truncated
 // until the card is reflashed), and health fires once per pump. Re-arm the
 // one-shot notice flag at most this often so a UI can toast/log on it without

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearTemporaryDiscovery, mayStartCounting } from './stripDiscoveryRecovery.js';
+import { clearTemporaryDiscovery, countingRoute, mayStartCounting, sameCountingRoute } from './stripDiscoveryRecovery.js';
 
 const cardId = 'lw-d15c0ae00001';
 const identity = { ok: true, app: 'Lightweaver', cardId, provisioningContractVersion: 1,
@@ -13,6 +13,33 @@ const blank = { ...identity, bootId: 'third', runtimePhase: 'factory', mode: 'fa
   source: 'defaults', knownGoodProject: false, commandReady: false, playbackReady: false, outputReady: false };
 const staged = { ok: true, app: 'Lightweaver', cardId, state: 'staged', activationId: 'stage-1' };
 const ack = { ok: true, accepted: true, wifiPreserved: true, requiresReboot: true };
+
+test('a restart can replace a local name only with the same verified station address', () => {
+  const wifi = { transport: 'station', phase: 'connected', transition: 'none', transitionPending: false,
+    hostname: 'lightweaver', stationIp: '192.168.18.70', ip: '192.168.18.70' };
+  const local = { host: 'lightweaver.local', transport: 'direct', readiness: { ...original, wifi } };
+  const selected = { host: wifi.stationIp, transport: 'direct', readiness: { ...blank, wifi } };
+  const route = countingRoute(local);
+  assert.equal(sameCountingRoute(selected, route), true);
+  for (const change of [{ host: '192.168.18.71' }, { transport: 'bridge' },
+    ...[{ cardId: 'lw-d15c0ae00002' }, { buildId: 'new' }, { firmwareVersion: 'different' },
+      ...[{ transport: 'ap' }, { transitionPending: true }, { ip: '192.168.18.71' },
+        { phase: 'recovery-ap' }, { hostname: 'different' }, { stationIp: '' }]
+        .map(change => ({ wifi: { ...wifi, ...change } }))]
+      .map(change => ({ readiness: { ...selected.readiness, ...change } }))]) {
+    assert.equal(sameCountingRoute({ ...selected, ...change }, route), false);
+  }
+});
+
+test('two independent reads of the new boot must be at the same address', async () => {
+  let host = 'lightweaver.local';
+  const trial = fixture({ route: () => host, report: status => {
+    trial.calls.push(status.bootId);
+    if (status.bootId === 'second') host = '192.168.18.70';
+  } });
+  await trial.run();
+  assert.deepEqual(trial.calls, ['rollback stage-1', 'second', 'second', 'second', 'clear', 'third', 'third']);
+});
 
 function fixture(overrides = {}) {
   const calls = [];

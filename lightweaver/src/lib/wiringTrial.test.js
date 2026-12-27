@@ -22,6 +22,46 @@ const trial = {
   activationId: wiring.activationId, outputs, testBoot: testing.bootId, testHead: testing.projectHead,
 };
 
+test('a deliberate save verdict may reclaim only its exact active legacy test boot', async t => {
+  const { authorizeSaveTrial } = await import('./wiringTrial.js');
+  const { getSharedCardLink } = await import('./cardLink.js');
+  const { canControlCard, cardControlBinding, controllerForCommand, observeCardController, requestCardControl } = await import('./cardController.js');
+  const { getCardWriteLeaseRegistry } = await import('./cardWriteLease.js');
+  const host = '192.168.42.73';
+  const memory = new Map([['lw_card_identity_v1', JSON.stringify({ version: 1, id: board.cardId, address: host })]]);
+  globalThis.window = { localStorage: { getItem: k => memory.get(k), setItem: (k, v) => memory.set(k, v) } };
+  t.after(() => { getCardWriteLeaseRegistry().close(); delete globalThis.window; });
+  const link = status => ({ host, state: 'connected-direct', transport: 'direct', card: { id: board.cardId },
+    readiness: status, validatedBootId: status.bootId });
+  let active = link(trial.before);
+  t.mock.method(getSharedCardLink(), 'getState', () => active);
+  observeCardController(active);
+  assert.equal((await requestCardControl(active, { save: true })).ok, true);
+  for (const restore of [false, true]) {
+    const status = { ...testing, bootId: restore ? 'test-restore' : 'test-keep', outputReady: !restore };
+    active = link(status);
+    observeCardController(active);
+    const candidate = { activationId: wiring.activationId, attempt: { host, prepared: { ...trial.prepared,
+      config: { ...trial.prepared.config, piece: { id: 'piece' } } }, bootBeforeTest: 'old', testedBinding: cardControlBinding(active) } };
+    const path = restore ? '/api/wiring/rollback' : '/api/wiring/confirm';
+    await assert.rejects(controllerForCommand(active, path), { reason: 'controller-required' });
+    const verdict = (read, info) => authorizeSaveTrial(candidate, read, info, restore);
+    for (const wrong of [{ bootId: 'old' }, { bootId: 'unseen' }, { cardId: 'lw-aabbccddee00' }, { projectId: 'other' },
+      { projectHead: 'another' }, { wiringProbation: { active: false } }, { capabilities: { controllerLease: 1 } }]) {
+      await assert.rejects(verdict({ ...status, ...wrong }, wiring), { reason: 'candidate-mismatch' });
+    }
+    for (const wrong of [{ activationId: 'other' }, { state: 'staged' }, { bootedCandidate: false },
+      { projectRevision: 7 }, { wiringDigest: 'another' }, { remainingMs: 0 }]) {
+      await assert.rejects(verdict(status, { ...wiring, ...wrong }), { reason: 'candidate-mismatch' });
+    }
+    assert.equal(canControlCard(active), false);
+    const check = await verdict(status, wiring);
+    check(status);
+    assert.ok(await controllerForCommand(active, path));
+    assert.throws(() => check({ ...status, bootId: 'moved' }), { reason: 'candidate-mismatch' });
+  }
+});
+
 test('a pin move needs the exact staged ID, project, wiring and outputs even for a rollback', () => {
   assert.equal(ownsWiringCandidate(trial, wiring), true);
   for (const wrong of [

@@ -36,6 +36,15 @@ same-browser fallback. The controller protocol needs separate card-side
 support for cross-computer enforcement. Keep signed releases and proof
 separate from the existing hardware. No additional factory reset.
 
+21:55 PST · Active Studio release, PR #887. Initial checkpoint passed
+6,202 checks and a build. Hosted tests caught additional reconnect, wiring,
+first-click and owner-phone issues. No publication yet. Verify the fixes,
+then check the exact published files and repeat both independent and grouped
+play in regular and fresh Chrome sessions. For the 33-item status and next
+steps see Documents / Lightweaver Bench / 2026-12-26 / Reliability checklist.
+Recovered steps are still first-attempt failures. The second piece is running
+a 12-light test design pending the original wiring.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

@@ -1,6 +1,6 @@
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning } from './clientPattern.js';
 import { connectCardTransport } from '../lib/cardTransport.js';
-import { canControlCard, cardControlBinding, observeCardController } from '../lib/cardController.js';
+import { canControlCard, cardControlBinding, cardControlGeneration, getCardController, observeCardController } from '../lib/cardController.js';
 import { acquireCardBridgeFromGesture, adoptDiscoveredCardBridgeIdentity, getCardBridgeState, sendCardBridgeRequest, cardBridgeFeatureGap } from '../lib/cardBridge.js';
 import { normalizeCardCustomerControls } from '../lib/cardCustomerControls.js';
 import { deviceTime, needsTime } from '../lib/dayLight.js';
@@ -122,10 +122,39 @@ export async function connectClient(host, { bridge = false, expectedCardId = '',
     if (result?.ok !== true || result.cardId !== identity.cardId) throw new Error(result?.error || 'The card did not confirm that change.');
     return result;
   };
-  // The person's phone knows the time; a piece that follows the day and has lost it takes it from here.
-  session.keepTime = async status => {
-    if (!canControlCard(link(status)) || !(Number(status?.capabilities?.dayLight) >= 1) || !status.day?.on || !needsTime(status.day)) return;
-    try { await session.write('/api/day', { time: deviceTime(), expectedCardId: identity.cardId }); } catch { /* the next visit tries again */ }
+  // Opening a player can only correct an already owned piece. A deliberate
+  // clock repair can claim a free card, never take one from another window.
+  session.keepTime = async (status, { deliberate = false, signal, current = () => true } = {}) => {
+    if (!(Number(status?.capabilities?.dayLight) >= 1) || !status.day?.on || !needsTime(status.day)) return null;
+    const target = link(status);
+    const owned = canControlCard(target);
+    if (!owned && !deliberate) return null;
+    const generation = cardControlGeneration(identity.cardId);
+    const same = () => !signal?.aborted && current() && binding && cardControlBinding(target) === binding;
+    try {
+      if (!same()) throw new Error('The piece changed. Check it again.');
+      const fresh = await check();
+      const control = getCardController(identity.cardId);
+      if (!same() || control.generation !== generation || (owned && !canControlCard(target))
+        || !(Number(fresh.capabilities?.dayLight) >= 1) || !fresh.day) throw new Error('The piece changed. Check it again.');
+      if (!fresh.day.on || !needsTime(fresh.day)) return fresh.day;
+      if (control.busy || fresh.controller?.busy) throw new Error('Let the save or test finish before setting the time.');
+      const result = await request('/api/day', {
+        method: 'POST', body: { time: deviceTime(), expectedCardId: identity.cardId },
+        controllerIntent: deliberate && !owned ? 'Day' : undefined,
+        ...(signal && { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }),
+      });
+      const report = result?.report;
+      if (!same() || !canControlCard(target) || cardControlGeneration(identity.cardId) !== generation + (owned ? 0 : 1)
+        || result?.ok !== true || result.cardId !== identity.cardId || (result.bootId && result.bootId !== identity.bootId)
+        || report?.known !== true || !Number.isFinite(report.epoch) || needsTime(report)) {
+        throw new Error('The card did not confirm the time.');
+      }
+      return report;
+    } catch (error) {
+      if (deliberate) throw error;
+      return null;
+    }
   };
   return session;
 }

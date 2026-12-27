@@ -46,7 +46,8 @@ import { openLocalCardPage } from '../../../lib/cardBridge.js';
 import { isUncertainCardWriteFailure } from '../../../lib/cardTransientFailure.js';
 import { captureCardMutation } from '../../../lib/cardTransport.js';
 import { prepareEditorSave } from '../../../lib/editorControl.js';
-import { cardControlBinding } from '../../../lib/cardController.js';
+import { cardControlBinding, controllerCapable, knownController } from '../../../lib/cardController.js';
+import { authorizeSaveTrial } from '../../../lib/wiringTrial.js';
 import { readPersistedCardIdentity } from '../../../lib/cardIdentity.js';
 import { installedByThisBrowser } from '../../../lib/projectLifecycle.js';
 import { connectedCardConfigLimitBytes, preflightCardStorage } from '../../../lib/cardCapabilityEvidence.js';
@@ -56,7 +57,7 @@ import { clearCardProject } from '../../../lib/cardClearProject.js';
 import { BENCH_PROJECT_ID } from '../../../lib/benchConfig.js';
 import { getLightTestActivity, setLightTestActivity } from '../../../lib/lightTestActivity.js';
 import { mergeCardLooksIntoController, readCardLooksController } from '../../../lib/lookLossGuard.js';
-import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
+import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, isCardTransportConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { groupingsUseBankColours } from '../../../lib/groupings.js';
 import { LOOK_PALETTE_WAITS, cardPlaysLookPalettes } from '../../../lib/lookPalette.js';
 import { installRecordedMediaForRuntimePackage, mediaReceiptMatches } from '../../../lib/cardRecordedMedia.js';
@@ -326,13 +327,14 @@ export function CardPushControl({
   // matching reads that it asks for after any restart.
   const settleLinkAfterTestRestart = async attempt => {
     const { host } = attempt;
-    if (!captureCardMutation(host).exactWritesRequired) return;
+    if (!captureCardMutation(host).exactWritesRequired && !knownController(attempt.prepared.cardId)) return;
     for (let read = 0; read < 2; read += 1) {
       const transport = getCardLinkState().transport;
       const status = await readCardStatusEnvelope({ host, transport, timeoutMs: CARD_SLOW_READ_MS });
       const link = getCardLinkState();
-      if (!isCardLinkConnected(link) && link.state !== 'revalidating') return;
-      if (isCardLinkConnected(link) && link.validatedBootId === status.bootId) return;
+      // A running wiring trial is reachable but refuses ordinary commands.
+      if (!isCardTransportConnected(link) && link.state !== 'revalidating') return;
+      if (isCardTransportConnected(link) && link.validatedBootId === status.bootId) return;
       reportCardStatusEnvelope({ host, status, transport });
     }
   };
@@ -349,13 +351,26 @@ export function CardPushControl({
           ? `The card reports: ${status.outputInitialization.message}. Restore the working setup or check again.`
           : 'Studio could not verify the test outputs and their pixel allocation. Restore the working setup or check again.');
     }
+    return status;
+  };
+
+  const checkSaveTrial = async (restore, status) => {
+    const { attempt } = wiringCandidate;
+    const link = getCardLinkState();
+    if (!attempt.testedBinding || !knownController(attempt.prepared.cardId) || controllerCapable(link)) return;
+    const options = { host: attempt.host, transport: link.transport, timeoutMs: CARD_SLOW_READ_MS };
+    const [fresh, wiring] = await Promise.all([status || readCardStatusEnvelope(options), getCardWiringStatus(options)]);
+    assertCurrentAttempt(attempt);
+    return authorizeSaveTrial(wiringCandidate, fresh, wiring, restore);
   };
 
   const showActiveWiringTest = async attempt => {
     setWiringTestState('checking-outputs');
     try {
-      await verifyWiringTestOutput(attempt);
       await settleLinkAfterTestRestart(attempt);
+      attempt.testedBinding = cardControlBinding(getCardLinkState());
+      attempt.testSelection = readPersistedCardIdentity()?.pickerSelectionId;
+      await verifyWiringTestOutput(attempt);
       setWiringTestState('testing');
       setLightTestActivity('testing');
       setPushStatus('Testing the new wiring. Check that the lights are steady. The card will restore the working setup automatically if you do not confirm it.');
@@ -1018,8 +1033,10 @@ export function CardPushControl({
     try {
       if (visible) {
         assertCurrentAttempt(wiringCandidate.attempt);
+        let checkWiringTarget;
         try {
-          await verifyWiringTestOutput(wiringCandidate.attempt);
+          const status = await verifyWiringTestOutput(wiringCandidate.attempt);
+          checkWiringTarget = await checkSaveTrial(false, status);
         } catch (error) {
           setWiringTestState('unverified');
           setPushStatus(error.message);
@@ -1029,6 +1046,7 @@ export function CardPushControl({
           host: wiringCandidate.attempt.host,
           transport: getCardLinkState().transport,
           timeoutMs: CARD_SLOW_READ_MS,
+          checkWiringTarget,
         });
         setPushStatus('Verifying the confirmed wiring on the card…');
         const { verification, sample } = await waitForReadyDeploymentVerification(
@@ -1053,7 +1071,8 @@ export function CardPushControl({
         assertCurrentAttempt(wiringCandidate.attempt);
         // The rollback speaks for itself if the card cannot be read here.
         await settleLinkAfterTestRestart(wiringCandidate.attempt).catch(() => {});
-        await rollbackCardWiringCandidate(wiringCandidate.activationId, { host: wiringCandidate.attempt.host, transport: getCardLinkState().transport });
+        const checkWiringTarget = await checkSaveTrial(true);
+        await rollbackCardWiringCandidate(wiringCandidate.activationId, { host: wiringCandidate.attempt.host, transport: getCardLinkState().transport, checkWiringTarget });
         failedAttemptRef.current = wiringCandidate.attempt;
         dispatchAction({ type: 'fail', error: 'Wiring test rolled back.' });
         setPushStatus(installerSetup

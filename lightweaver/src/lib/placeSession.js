@@ -349,7 +349,7 @@ export function boundControlRequest(piece, body) {
 
 // A write may have landed even if the reply was cut off. Never retry it here,
 // guess that it worked, or let a reply from another card confirm this one.
-async function checkControlReply(response, piece, body) {
+export async function checkControlReply(response, piece, body) {
   const reject = reason => { throw Object.assign(new Error(reason), { reason }); };
   let ack;
   try { ack = await response.json(); } catch { reject('unconfirmed'); }

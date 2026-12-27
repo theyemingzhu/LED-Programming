@@ -6,6 +6,7 @@ import { selectedTestTarget, testGrantLoss, testGrantMatches, testTarget } from 
 import { beginControllerTest, canControlCard, getCardController, noteControllerScreen } from '../../../lib/cardController.js';
 import { editorLeads, hasEditorInput, useCheckingLights, useEditorController } from '../../../lib/editorControl.js';
 import { checkingFirstLights } from '../../../lib/firstInstallState.js';
+import { beginToolPlayback } from './layoutToolPress.js';
 
 export { ensureLiveStreamPermission };
 
@@ -69,7 +70,7 @@ export function useLiveStreamFollowing(cardId) {
 // `screen` names the Studio screen the control lives on (these controls are all
 // in Layout). The claim drives only while that screen is in front (see
 // lightsDirector.setFrontScreen), and parks while the owner is elsewhere.
-export function useLiveFrameStream({ running: requested, getFrame, host, cardId, projectId, bootId = '', editorFollow = false, level = 'screen', screen = 'layout', source = '', fps = LIVE_FPS, immediateStop = false, testActive = requested, onTestLost }) {
+export function useLiveFrameStream({ running: requested, getFrame, host, cardId, projectId, bootId = '', editorFollow = false, level = 'screen', screen = 'layout', source = '', fps = LIVE_FPS, immediateStop = false, testActive = requested, onTestLost, toolPress }) {
   const switching = useSyncExternalStore(subscribeCardSwitch, cardSwitchPending, cardSwitchPending);
   const inFront = useSyncExternalStore(subscribeToLights, foreground, () => null) === screen;
   const shown = useSyncExternalStore(subscribeVisibility, visible, () => false);
@@ -80,7 +81,9 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
   const eligible = requested && !checking && !switching && inFront && shown && cardId && link.card?.id === cardId && boot
     && boot === link.readiness?.bootId && (!editorFollow || link.readiness?.projectId === projectId);
   const test = level === 'test';
-  const armed = test && testActive;
+  const tool = toolPress !== undefined;
+  const scoped = test || tool;
+  const armed = scoped && testActive;
   const target = armed ? testTarget(cardId, boot, projectId, screen) : '';
   const selected = useSyncExternalStore(subscribeCardLink, () => armed ? selectedTestTarget(getCardLinkState(), screen) : '', () => '');
   const [testGrant, setTestGrant] = useState(null);
@@ -91,9 +94,13 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
   useEffect(() => {
     if (!armed) { setTestGrant(null); return undefined; }
     if (!eligible || !target || target !== selectedTestTarget(getCardLinkState(), screen)
-      || !hasEditorInput(cardId, projectId, screen)) return undefined;
+      || !(tool ? toolPress?.(target) : hasEditorInput(cardId, projectId, screen))) {
+      if (tool && requested) lost.current?.('lost');
+      return undefined;
+    }
     let cancelled = false;
-    const grant = beginControllerTest(getCardLinkState(), source || 'Test lights');
+    const grant = test ? beginControllerTest(getCardLinkState(), source || 'Test lights')
+      : beginToolPlayback(getCardLinkState(), source);
     void grant.then(result => {
       if (cancelled) return;
       if (!result.ok) { lost.current?.('lost'); return; }
@@ -114,9 +121,9 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
     if (!reason) return;
     setTestGrant(null);
     lost.current?.(reason);
-    void getLightsDirector().whenSettled().then(() => testGrant.end());
+    void getLightsDirector().whenSettled().then(() => testGrant.end?.());
   }, [armed, testGrant, selected, control, shown, inFront, switching, checking]);
-  const permitted = canControlCard(link) && (test ? testGrantMatches(testGrant, target, selected, control) : editorLeads(control) && !control.busy);
+  const permitted = canControlCard(link) && (scoped ? testGrantMatches(testGrant, target, selected, control) : editorLeads(control) && !control.busy);
   const running = Boolean(eligible && permitted);
   const id = useRef(null);
   if (id.current === null) id.current = `live-stream-${hookCount += 1}`;
@@ -148,7 +155,7 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
         return !cardSwitchPending() && !document.hidden && !checkingFirstLights(cardId) && now.card?.id === cardId
           && now.readiness?.bootId === boot && (!editorFollow || now.readiness?.projectId === projectId)
           && getCardController(cardId).generation === control.generation && canControlCard(now)
-          && (test ? testGrantMatches(testGrant, target, selectedTestTarget(now, screen), getCardController(cardId))
+          && (scoped ? testGrantMatches(testGrant, target, selectedTestTarget(now, screen), getCardController(cardId))
             : editorLeads(getCardController(cardId)) && !getCardController(cardId).busy);
       },
       level: levelRef.current,
@@ -166,7 +173,7 @@ export function useLiveFrameStream({ running: requested, getFrame, host, cardId,
     };
     // Discovery may find the same card at another address. Keep the session
     // on its starting address while the paired card and project stay the same.
-  }, [running, cardId, projectId, boot, screen, control.generation, editorFollow, immediateStop, test, target, testGrant]);
+  }, [running, cardId, projectId, boot, screen, control.generation, editorFollow, immediateStop, test, scoped, target, testGrant]);
   // Declared after the claim effect so it cleans up after the release on unmount.
   useEffect(() => () => getLightsDirector().forget(id.current), []);
   const live = useSyncExternalStore(

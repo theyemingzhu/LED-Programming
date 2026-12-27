@@ -2822,7 +2822,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     useEffect(() => {
       if (!restartPick) return;
       const timer = setTimeout(() => {
-        if ((restartPick.checkFirst || restartPick.pickup) && restartPick.epoch === restartPickEpoch.current) {
+        if (restartPick.epoch !== restartPickEpoch.current) return;
+        if (restartPick.checkFirst || restartPick.pickup) {
           setStatusKind('err');
           setStatus('Studio could not verify playback. Check the card and select the pattern again.');
         }
@@ -3689,17 +3690,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       if (!restartPick?.pickup) return;
       const link = getCardLinkState();
       const decision = previewAfterPickup(restartPick, {
+        epoch: restartPickEpoch.current,
         link, paired: pairedAt(link), projectId, generation: projectLifecycle.generation,
         untouched: Boolean(openingStarter(link)), ready: currentPatternPreviewAccess() === 'ready',
         active: active && !document.hidden && !cardBlackedOut && !comp && !lightsHeld()
-          && !handoffInvalid && selectedTarget?.id === restartPick.targetId
-          && restartPick.epoch === restartPickEpoch.current,
+          && !handoffInvalid && selectedTarget?.id === restartPick.targetId,
       });
-      if (decision === 'wait') return;
       // Apply the tile through the normal editor only after its real project
       // and targets exist. This also leaves the starter's draft untouched.
       if (decision === 'preview') selectCard({ id: restartPick.look.patternId });
-      else cancelRestartPick();
+      else if (decision === 'cancel') cancelRestartPick();
     }, [restartPick, cardLink, projectLifecycle, projectId, currentProject, active, cardBlackedOut, comp,
       handoffInvalid, selectedTarget, currentPatternPreviewAccess, cancelRestartPick]);
     // A click on a tile fills the selected cell of the open comp: the same write

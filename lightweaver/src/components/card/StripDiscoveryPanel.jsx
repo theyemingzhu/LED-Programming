@@ -21,8 +21,8 @@ import { useEditorController } from '../../lib/editorControl.js';
 import { getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../../lib/cardLink.js';
 import { currentCardSwitch } from '../../lib/cardSwitch.js';
 import { getCardWiringStatus, rollbackCardWiringCandidate } from '../../lib/cardWiringSafety.js';
-import { consumeDiscoverySweep, countSetupMatches, discoveryResumeBlocker, discoveryTarget, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
-import { clearTemporaryDiscovery, INSTALLED_PROJECT, mayStartCounting, WIRING_BUSY } from '../../lib/stripDiscoveryRecovery.js';
+import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
+import { clearTemporaryDiscovery, countingRoute, INSTALLED_PROJECT, mayStartCounting, sameCountingRoute, WIRING_BUSY } from '../../lib/stripDiscoveryRecovery.js';
 import {
   BenchInstallError,
   installBenchConfig,
@@ -835,13 +835,14 @@ export function StripDiscoveryPanel({
   const [countSetup, setCountSetup] = useState(null);
   const countRequested = useRef(false);
   const resumeCheck = useRef(null);
-  const noteSetupPlayback = ready => {
-    if (!ready?.bootId || !cardId || ready.cardId !== cardId || ready.projectId !== BENCH_PROJECT_ID) {
+  const noteSetupPlayback = (ready, source = cardLink) => {
+    if (!ready?.bootId || !cardId || ready.cardId !== cardId || source?.readiness?.cardId !== cardId
+      || ready.projectId !== BENCH_PROJECT_ID) {
       throw new Error('The card did not confirm the temporary setup. Check it before counting.');
     }
     countRequested.current = true;
     resumeCheck.current = null;
-    setCountSetup({ host, cardId, before: bootId, bootId: ready.bootId,
+    setCountSetup({ ...countingRoute(source), before: source.validatedBootId, bootId: ready.bootId,
       projectRevision: ready.projectRevision, projectFingerprint: ready.projectFingerprint });
     setQuestionPause('');
   };
@@ -908,6 +909,7 @@ export function StripDiscoveryPanel({
         onHealth: report => {
           if (!active || countTest.current !== held) return;
           if (!held.current()) return pause('Control changed. Check the card before counting.');
+          if (report.reason === 'physical-frame-unsupported') return pause(COUNT_ORDER_UNSUPPORTED);
           noteStreamHealth(report);
           if (report.delivered && !report.truncated) setQuestionPause('');
         },
@@ -1090,24 +1092,33 @@ export function StripDiscoveryPanel({
     const original = link.readiness;
     const transport = link.transport;
     const target = discoveryTarget(link);
+    const route = countingRoute(link);
+    const currentHost = () => getCardLinkState().host;
     const selection = readPersistedCardIdentity()?.pickerSelectionId;
     const generation = cardControlGeneration(cardId);
     const selected = status => {
       const live = getCardLinkState();
       const saved = readPersistedCardIdentity();
       if (!mountedRef.current || currentCardSwitch() || saved?.id !== cardId || saved.pickerSelectionId !== selection
-        || live.host !== host || live.card?.id !== cardId || live.transport !== transport) return false;
-      if (!status) return true;
+        || live.card?.id !== cardId || live.transport !== transport) return false;
+      if (!status) return live.host === route.host || Boolean(route.stationIp && live.host === route.stationIp);
+      if (!sameCountingRoute(live, route) || !sameCountingRoute({ ...live, readiness: status }, route)) return false;
       return discoveryCardId(live) === cardId && live.validatedBootId === status.bootId
         && (status.bootId !== original.bootId || (discoveryTarget(live) === target
           && generation === cardControlGeneration(cardId) && canControlCard(live)));
     };
     return clearTemporaryDiscovery({
-      original, candidate, activationId, selected,
-      readStatus: () => readCardStatusEnvelope({ host, transport, timeoutMs: 2200 }),
-      readWiring: () => getCardWiringStatus({ host, transport }),
-      rollback: id => rollbackCardWiringCandidate(id, { host, transport }),
-      report: status => reportCardStatusEnvelope({ host, transport, status }),
+      original, candidate, activationId, selected, route: currentHost,
+      readStatus: () => readCardStatusEnvelope({ host: currentHost(), transport, timeoutMs: 2200 }),
+      readWiring: () => getCardWiringStatus({ host: currentHost(), transport }),
+      rollback: id => rollbackCardWiringCandidate(id, { host: currentHost(), transport }),
+      report: status => {
+        const host = currentHost();
+        if (!sameCountingRoute({ host, transport, readiness: status }, route)) {
+          throw new Error('The card’s Wi-Fi address changed. Check the card before counting.');
+        }
+        reportCardStatusEnvelope({ host, transport, status });
+      },
       clearOnce: async status => {
         // Rolling back our own staged candidate has restarted this card.
         // Ask only for a free controller on its reverified setup.
@@ -1117,7 +1128,7 @@ export function StripDiscoveryPanel({
         }
         const granted = cardControlGeneration(cardId);
         const current = discoveryTarget(getCardLinkState());
-        return clearCardProject({ host, transport, verifyDiscovery: () => {
+        return clearCardProject({ host: currentHost(), transport, verifyDiscovery: () => {
           if (!selected(status) || current !== discoveryTarget(getCardLinkState())
             || granted !== cardControlGeneration(cardId) || !canControlCard(getCardLinkState())) {
             throw new Error('The card changed before clearing. Check it again.');
@@ -1157,6 +1168,12 @@ export function StripDiscoveryPanel({
 
   const startDiscovery = async ({ clearedTarget = '', selectedRoles = portRoles, focusPin = null } = {}) => {
     if (focusPin !== null && newPinNeedsReplacement(focusPin)) return;
+    const unsupported = countBridgeBlocker(getCardLinkState().transport, getCardBridgeState().version);
+    if (unsupported) {
+      setFailureDetail('');
+      setFailure(unsupported);
+      return;
+    }
     const availablePins = new Set(selectablePortRoles.map(entry => entry.pin));
     const cardSelectedRoles = normalizePortRoles(selectedRoles.map(entry => availablePins.has(entry.pin)
       ? entry : { ...entry, role: PORT_ROLE_UNUSED, pixelCount: 0 }));
@@ -1188,7 +1205,7 @@ export function StripDiscoveryPanel({
         throw new Error('Reconnect the card and check its pins before counting.');
       }
       if (!mayStartCounting(link.readiness)) throw new Error(INSTALLED_PROJECT);
-      const fresh = await readCardStatusEnvelope({ host, transport: link.transport });
+      const fresh = await readCardStatusEnvelope({ host: link.host, transport: link.transport });
       if (!mountedRef.current || currentCardSwitch() || discoveryTarget(getCardLinkState()) !== target
         || fresh?.cardId !== cardId || fresh.bootId !== link.validatedBootId
         || !mayStartCounting(fresh) || (fresh.projectFingerprint || '') !== (link.readiness.projectFingerprint || '')
@@ -1205,9 +1222,9 @@ export function StripDiscoveryPanel({
       // update — throws, so the probe phase is never entered against a card
       // that cannot light a pixel.
       await installBenchConfig({
-        host,
+        host: link.host,
         config: selectedBench.config,
-        onPlaybackReady: noteSetupPlayback,
+        onPlaybackReady: ready => noteSetupPlayback(ready, link),
         flowId: flowIdRef.current,
         initial: true,
         transport: link.transport,
@@ -1777,6 +1794,10 @@ export function StripDiscoveryPanel({
   // (discovery-stream-live, above).
   useEffect(() => {
     if (!lighting) { dismissNoticeKey('discovery-stream-status'); return; }
+    if (questionPause === 'retry' && failure === COUNT_ORDER_UNSUPPORTED) {
+      dismissNoticeKey('discovery-stream-status');
+      return;
+    }
     if (questionPause === 'retry') {
       publishNotice({
         key: 'discovery-stream-status', tone: 'warning',
@@ -1808,7 +1829,7 @@ export function StripDiscoveryPanel({
       return;
     }
     dismissNoticeKey('discovery-stream-status');
-  }, [lighting, streamHealth, questionPause]);
+  }, [lighting, streamHealth, questionPause, failure]);
 
   // Frame truncation is additive — it can be true at the same time as the
   // stream is otherwise healthy — so it gets its own key rather than sharing
