@@ -2978,7 +2978,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       noteCardCheckHold();
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
       try {
-        const stillOurs = await prepareEditorSave(getCardLinkState(), byItself);
+        const stillOurs = await prepareEditorSave(cardLink, byItself);
         if (!stillOurs) return;
         if (compHoldingLights.current) await suspendLights('save');
         await savePreviewToCardRun(byItself === true, stillOurs);
@@ -4368,6 +4368,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               {/* Save to card sits in the top bar, in the place Layout has it. */}
               <RoomSlot name="save" active={active}>
                 <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook} needsSave={!keepsItself && !previewCue}
+                  allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
                   saving={storing} following={following} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
                 <SaveToCardButton
                   connected={connected}

@@ -13,7 +13,8 @@ import {
 import { getCardPatternFingerprint } from '../../lib/cardPatternBank.js';
 import { deriveCardLifecycle } from '../../lib/cardLifecycle.js';
 import { deriveCardSessionView } from '../../lib/cardSessionView.js';
-import { pushLivePreviewToCard, readCardPatternsFromCard, readCardZonesFromCard } from '../../lib/cardLiveControl.js';
+import { readCardPatternsFromCard, readCardZonesFromCard } from '../../lib/cardLiveControl.js';
+import { firstRunLookKey, playFirstRunLook } from '../../lib/firstRunLook.js';
 import {
   applyCustomerControlAcknowledgement, beginCustomerControl, createCardCustomerControls, normalizeCardCustomerControls,
 } from '../../lib/cardCustomerControls.js';
@@ -50,15 +51,23 @@ function useCardLooks({ enabled, link, host }) {
   const [playing, setPlaying] = useState('');
   const [reload, setReload] = useState(0);
   const generation = useRef(0);
+  const pending = useRef(null);
   const cardId = link?.card?.id || '';
   const transport = link?.transport;
-  const key = `${cardId}:${link?.readiness?.bootId || ''}:${link?.readiness?.projectId || ''}:${host}:${reload}`;
+  const key = JSON.stringify([firstRunLookKey(link), host, reload]);
+
+  useLayoutEffect(() => {
+    pending.current = null;
+    setPlaying('');
+    setControls(null);
+    setError('');
+    return () => { generation.current++; };
+  }, [enabled, key]);
 
   useEffect(() => {
-    if (!enabled) { setControls(null); return undefined; }
+    if (!enabled) return undefined;
     let live = true;
     const mine = ++generation.current;
-    setError('');
     retryWhileTransient(() => Promise.all([
       readCardZonesFromCard({ host, transport, expectedCardId: cardId, timeoutMs: 1800 }),
       readCardPatternsFromCard({ host, transport, expectedCardId: cardId, timeoutMs: 1800 }),
@@ -74,35 +83,33 @@ function useCardLooks({ enabled, link, host }) {
 
   // Never touches brightness: only the look (and, for a card sitting dark, the blackout flag).
   const play = useCallback(async patternId => {
-    if (!controls?.view || playing) return false;
+    if (!enabled || !controls?.view || pending.current) return false;
     const patch = { patternId, ...(controls.view.blackout ? { blackout: false } : {}) };
     const optimistic = beginCustomerControl(controls, patch);
+    const mine = generation.current;
+    pending.current = optimistic;
+    const current = () => generation.current === mine && pending.current === optimistic;
+    setError('');
     setPlaying(patternId);
     setControls(optimistic);
-    const look = { ...optimistic.view.look, blackout: optimistic.view.blackout, syncZones: true };
     try {
-      const response = await pushLivePreviewToCard(look, {
-        host,
-        expectedCardId: cardId,
-        preferBridge: link?.transport === 'bridge',
-        latestOnly: false,
-        autoDiscover: false,
-        revision: optimistic.command.id,
-        exactCardPatternId: look.patternId,
-        expectedControlPatch: patch,
-        installedControlPatch: true,
-      });
+      const response = await playFirstRunLook({ link, host, optimistic, current });
+      if (!current()) return false;
       const settled = applyCustomerControlAcknowledgement(optimistic, optimistic.command.id, response);
       setControls(settled);
+      if (settled.failure) setError('The card did not confirm the look. Check the card again.');
       return !settled.failure;
     } catch (failure) {
+      if (!current()) return false;
       setControls(applyCustomerControlAcknowledgement(optimistic, optimistic.command.id, failure));
-      setError('The card did not take that look. Try again.');
+      setError(failure?.reason === 'controller-held' ? 'Another window has control. Release control there first.'
+        : failure?.reason === 'controller-busy' ? 'A save or test is in progress. Let it finish first.'
+        : 'The card did not confirm the look. Check the card again.');
       return false;
     } finally {
-      setPlaying('');
+      if (current()) { pending.current = null; setPlaying(''); }
     }
-  }, [controls, playing, host, cardId, link?.transport]);
+  }, [controls, enabled, host, link]);
 
   return { view: controls?.view || null, error, playing, play, retry: () => setReload(count => count + 1) };
 }
@@ -236,7 +243,8 @@ function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFi
   const { link, run } = useCardProjectLink();
   const [done, setDone] = useState(() => readFirstRunGuideDone());
   const [busy, setBusy] = useState(false);
-  const [lightsOn, setLightsOn] = useState(false);
+  const [litCard, setLitCard] = useState('');
+  const lightsOn = Boolean(litCard && litCard === firstRunLookKey(liveLink));
 
   // A blank card answers too (isCardLinkConnected leaves it out: it has no project to command).
   const answering = connected === true || isCardLinkConnected(liveLink || storeLink)
@@ -281,7 +289,7 @@ function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFi
     setBusy(true);
     try { await run(link.primary.id); } finally { setBusy(false); }
   };
-  const turnOn = async id => { if (await looks.play(id)) setLightsOn(true); };
+  const turnOn = async id => { if (await looks.play(id)) setLitCard(firstRunLookKey(liveLink)); };
 
   const doors = { card: onFindCard || null, project: blank || link?.primary ? openProject : null };
   const labelFor = step => (step.id === 'project' && link?.primary?.id?.startsWith('sign-in') ? START_SIGN_IN.door : step.door);
@@ -320,6 +328,7 @@ function GuideBody({ onFindCard, finding, networkQuestion, wifiCheck, onCancelFi
       <ol className="sh-steps" data-current={guide.currentId}>
         {guide.steps.map(step => (
           <Step key={step.id} step={step} networkQuestion={step.id === 'card' && networkQuestion} wifiCheck={step.id === 'card' ? check : null}>
+            {step.id === 'lights' && canPlay && looks.error && <p className="sh-wait" role="alert">{looks.error}</p>}
             {step.id === 'lights' ? (
               canPlay ? (
                 tiles.length ? (

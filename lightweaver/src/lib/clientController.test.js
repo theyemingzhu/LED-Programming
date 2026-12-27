@@ -66,7 +66,7 @@ test('a time repair cannot take another controller, change a busy card or revive
   await assert.rejects(session.keepTime(status, { deliberate: true, signal: AbortSignal.abort() }));
   const original = { ...status };
   status.day = { on: true, known: true, epoch: Math.floor(Date.now() / 1000), offset: -new Date().getTimezoneOffset() };
-  assert.deepEqual(await session.keepTime(original, { deliberate: true }), status.day);
+  assert.deepEqual(await session.keepTime(original, { deliberate: true }), JSON.parse(JSON.stringify(status.day)));
   status.day = { on: false, known: false };
   assert.deepEqual(await session.keepTime(original, { deliberate: true }), status.day);
   assert.deepEqual(sent, []);

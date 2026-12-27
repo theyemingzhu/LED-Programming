@@ -22,6 +22,38 @@ const trial = {
   activationId: wiring.activationId, outputs, testBoot: testing.bootId, testHead: testing.projectHead,
 };
 
+test('a booted trial waits through transitional ready replies before showing the physical verdict', async t => {
+  const { waitForSaveTrial } = await import('./wiringTrial.js');
+  const { getSharedCardLink } = await import('./cardLink.js');
+  const { cardControlBinding } = await import('./cardController.js');
+  const host = '192.168.42.73';
+  const initial = { ...testing, runtimePhase: 'ready', knownGoodProject: true };
+  const link = { host, transport: 'direct', state: 'connected-direct', card: { id: board.cardId },
+    readiness: initial, validatedBootId: initial.bootId };
+  t.mock.method(getSharedCardLink(), 'getState', () => link);
+  const candidate = { activationId: wiring.activationId, attempt: { host, prepared: {
+    ...trial.prepared, config: { ...trial.prepared.config, piece: { id: 'piece' } },
+  }, bootBeforeTest: 'old', testedBinding: cardControlBinding(link) } };
+  let elapsed = 0;
+  const read = {
+    wait: async ms => { elapsed += ms; },
+    readStatus: async () => elapsed < 1500 ? initial : testing, readWiring: async () => wiring,
+  };
+  assert.equal(await waitForSaveTrial(candidate, initial, read), testing);
+  assert.ok(elapsed >= 1500 && elapsed <= 3000);
+  assert.equal(await waitForSaveTrial(candidate, testing, read), testing);
+  for (const wrong of [{ projectId: 'other' }, { bootId: 'newer' }, { projectHead: 'different' },
+    { safeMode: true }, { outputReady: false }, { wiringProbation: { active: false } }]) {
+    await assert.rejects(waitForSaveTrial(candidate, initial, { ...read, readStatus: async () => ({ ...testing, ...wrong }) }),
+      { reason: 'candidate-mismatch' });
+  }
+  await assert.rejects(waitForSaveTrial(candidate, initial, { ...read, readWiring: async () => ({ ...wiring, activationId: 'other' }) }),
+    { reason: 'candidate-mismatch' });
+  elapsed = 0;
+  await assert.rejects(waitForSaveTrial(candidate, initial, { ...read, readStatus: async () => initial }), /starting/);
+  assert.ok(elapsed > 0 && elapsed <= 5000);
+});
+
 test('a deliberate save verdict may reclaim only its exact active legacy test boot', async t => {
   const { authorizeSaveTrial } = await import('./wiringTrial.js');
   const { getSharedCardLink } = await import('./cardLink.js');

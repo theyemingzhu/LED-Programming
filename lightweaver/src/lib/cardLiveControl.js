@@ -28,17 +28,20 @@ import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import {
   CARD_RESTARTED_REASON,
   CARD_TRANSPORTS,
+  activateCardTransport,
   connectCardTransport,
   captureCardMutation,
   fetchCardMutation,
   getActiveCardTransportAuthority,
+  probeCardTransport,
   reacquireCardTransportAuthority,
 } from './cardTransport.js';
 import { discoverCardWiring, getCardWiringStatus, rollbackCardWiringCandidate } from './cardWiringSafety.js';
 import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 import { isTransientCardFailure } from './cardTransientFailure.js';
-import { getCardLinkState } from './cardLink.js';
-import { cardControlBinding, cardControlGeneration, controllerForCommand, knownController, noteControllerScreen } from './cardController.js';
+import { getCardLinkState, projectAfterLayoutBackup } from './cardLink.js';
+import { pendingLayoutBackup } from './installedLayoutBackup.js';
+import { canControlCard, cardControlBinding, cardControlGeneration, controllerForCommand, knownController, noteControllerScreen, observeCardController } from './cardController.js';
 import { cardSwitchPending } from './cardSwitch.js';
 import { sanitizeProjectId } from './projectIdentity.js';
 
@@ -73,10 +76,32 @@ async function manualControl(host, options, screen, { link, generation } = manua
 // The drawer holds this proof across the editor handoff and any readback.
 // Only a positively confirmed installed look can update the public caption.
 export async function startInstalledControl(link) {
-  const check = await manualControl(link.host, { expectedCardId: link.card?.id }, 'Card',
-    { link, generation: cardControlGeneration(link.card?.id) });
+  const id = link.card?.id;
+  const verify = (target, generation) => manualControl(link.host, { expectedCardId: id }, 'Card', { link: target, generation });
+  let check = await verify(link, cardControlGeneration(id));
+  const generation = cardControlGeneration(id);
   return {
-    check,
+    check: () => check?.(),
+    async beforeWrite() {
+      // Returning the editor's stream can overlap the preceding install's
+      // offline copy. Its verified receipt alone can advance the same grant.
+      const pending = pendingLayoutBackup(link);
+      const copy = pending && await pending.catch(() => null);
+      const current = getCardLinkState();
+      const readiness = projectAfterLayoutBackup(current, link.readiness);
+      const changed = () => { throw new CardPushError('controller-changed', 'Control changed. Check this card before continuing.'); };
+      if (pending && (!copy?.ok || !copy.verifiedHead || copy.verifiedHead !== current.layoutBackup?.verifiedHead)) changed();
+      if (readiness !== link.readiness) {
+        const next = { ...link, readiness };
+        if (!check || cardControlBinding(next) !== cardControlBinding(current) || current.host !== link.host
+          || current.operationGeneration !== link.operationGeneration || current.disconnectGeneration !== link.disconnectGeneration) changed();
+        observeCardController(current);
+        if (generation !== cardControlGeneration(id) || !canControlCard(current)) changed();
+        check = await verify(next, generation);
+        link = next;
+      }
+      check?.();
+    },
     confirm(pattern) {
       check?.();
       if (check) noteControllerScreen(link, 'Card', { source: pattern?.label !== pattern?.id ? pattern?.label : '' });
@@ -653,11 +678,70 @@ function waitForRecoveryRetry(ms, setTimeoutImpl = setTimeout) {
 // Same limit as a save's restart wait (CARD_RESTART_WAIT_MS).
 const RECOVERY_RESTART_WAIT_MS = 45000;
 
+function checkRecoveryLink(target, afterRestart = false) {
+  if (!target) return true;
+  const { before, selection } = target;
+  const current = getCardLinkState();
+  const changed = () => { throw new CardPushError('binding-changed', 'The card or project changed. Check the card again before recovering the lights.'); };
+  if (current.card?.id !== before.card.id || current.host !== before.host || current.transport !== before.transport
+    || current.disconnectGeneration !== before.disconnectGeneration || readPersistedCardIdentity()?.pickerSelectionId !== selection
+    || cardSwitchPending()) changed();
+  if (!afterRestart) {
+    if (current.operationGeneration !== before.operationGeneration || !cardControlBinding(current)
+      || cardControlBinding(current) !== cardControlBinding(before)) changed();
+    return true;
+  }
+  // Only the link's normal pair of matching answers can establish the new boot.
+  if (!cardControlBinding(current) || current.validatedBootId === before.validatedBootId) return false;
+  const previous = before.readiness;
+  const next = current.readiness;
+  if (current.retiredBootId !== before.validatedBootId
+    || previous.capabilities?.controllerLease !== next.capabilities?.controllerLease
+    || (previous.projectId ?? previous.piece?.id) !== (next.projectId ?? next.piece?.id)
+    || ['projectHead', 'projectRevision', 'projectFingerprint', 'buildId'].some(key => previous[key] !== next[key])) changed();
+  return true;
+}
+
+// A direct authority belongs to just one boot. Reopen that route only for
+// the exact authority this recovery restarted. Probe before activation so a
+// changed project or another owner cannot replace the live transport.
+async function recoveryTransport(host, options) {
+  const target = options.recoveryTarget;
+  if (!target?.authority) return options.authority;
+  const { before, authority } = target;
+  const id = before.card.id;
+  const current = getCardLinkState();
+  const generation = cardControlGeneration(id);
+  const previous = getActiveCardTransportAuthority();
+  const unchanged = () => !authority.revoked && authority.cardId === id && authority.bootId === before.validatedBootId
+    && normalizeCardHost(authority.host) === normalizeCardHost(host)
+    && (!previous || previous === authority) && previous === getActiveCardTransportAuthority();
+  const changed = () => { throw new CardPushError('binding-changed', 'Check the card again before recovering the lights.'); };
+  if (!unchanged()) changed();
+  const route = { host, expectedCardId: id, fetchImpl: options.fetchImpl, signal: options.signal, timeoutMs: options.timeoutMs || 3000 };
+  const probe = await probeCardTransport(route);
+  const live = getCardLinkState();
+  const status = probe.readiness;
+  if (!probe.connected || !unchanged() || !checkRecoveryLink(target, true) || cardControlGeneration(id) !== generation
+    || current.operationGeneration !== live.operationGeneration || current.validatedBootId !== live.validatedBootId
+    || cardControlBinding({ ...live, readiness: status }) !== cardControlBinding(live)
+    || status.capabilities?.controllerLease !== live.readiness.capabilities?.controllerLease
+    || (status.capabilities?.controllerLease && (status.controller?.active !== false || status.controller?.busy !== false
+      || status.controller.generation !== live.readiness.controller?.generation))) changed();
+  const next = activateCardTransport(probe, { ...route, acknowledge: false });
+  if (!next.connected) changed();
+  return next;
+}
+
 async function redeliverRecoveryAfterRestart(host, payload, options = {}) {
   const deadline = Date.now() + (options.restartTimeoutMs || RECOVERY_RESTART_WAIT_MS);
   await waitForRecoveryRetry(options.restartSettleMs ?? 800, options.setTimeoutImpl);
   let lastError = null;
   do {
+    if (!checkRecoveryLink(options.recoveryTarget, true)) {
+      await waitForRecoveryRetry(options.restartRetryMs ?? 500, options.setTimeoutImpl);
+      continue;
+    }
     try {
       // Use the same budget the rest of the recovery path uses (options.timeoutMs,
       // default 3000ms) — not a stale 1200ms cap. A card that answers ok but
@@ -672,10 +756,14 @@ async function redeliverRecoveryAfterRestart(host, payload, options = {}) {
           })
         : await postRecoverLightsToHost(host, payload, {
             ...options,
+            authority: await recoveryTransport(host, options),
             timeoutMs: options.timeoutMs || 3000,
           });
       return requireRecoveryAcknowledgement(response);
     } catch (error) {
+      // A verified link has already reconnected. An uncertain reply is not
+      // permission to replay a light command on it or a later installation.
+      if (options.recoveryTarget) throw error;
       lastError = error;
       if (Date.now() >= deadline) break;
       await waitForRecoveryRetry(options.restartRetryMs ?? 500, options.setTimeoutImpl);
@@ -694,7 +782,12 @@ async function finishRecovery(host, payload, response, options = {}) {
   // The restart is Studio's own: the link reads the silence as "Restarting
   // card", never "stopped responding". A reboot request whose reply is lost
   // is not a failure; the redelivery below proves the card came back.
-  noteCardRestartPlanned({ waitMs: options.restartTimeoutMs || RECOVERY_RESTART_WAIT_MS });
+  const { recoveryTarget } = options;
+  checkRecoveryLink(recoveryTarget);
+  if (recoveryTarget && response.cardId && response.cardId !== recoveryTarget.before.card.id) {
+    throw new CardPushError('wrong-card', 'A different card answered. Check the card again.');
+  }
+  let planned = false;
   try {
     try {
       if (recoveryUsesBridge(options)) {
@@ -703,12 +796,22 @@ async function finishRecovery(host, payload, response, options = {}) {
         await requestCardReboot(host, options);
       }
     } catch (rebootError) {
-      if (Number(rebootError?.status) >= 400) throw rebootError;
+      if (rebootError?.requestSent === false || rebootError?.reason === 'wrong-card'
+        || Number(rebootError?.status) >= 400) throw rebootError;
+    }
+    // Planning clears the live proof that the reboot itself must present.
+    // Keep it until dispatch, and never retire a newer boot or another card.
+    const current = getCardLinkState();
+    if (!recoveryTarget || (current.card?.id === recoveryTarget.before.card.id
+      && current.operationGeneration === recoveryTarget.before.operationGeneration
+      && current.validatedBootId === recoveryTarget.before.validatedBootId)) {
+      noteCardRestartPlanned({ waitMs: options.restartTimeoutMs || RECOVERY_RESTART_WAIT_MS });
+      planned = true;
     }
     const restored = await redeliverRecoveryAfterRestart(host, payload, options);
     return { ...restored, restarted: true };
   } finally {
-    noteCardRestartSettled();
+    if (planned && (!recoveryTarget || getCardLinkState().card?.id === recoveryTarget.before.card.id)) noteCardRestartSettled();
   }
 }
 
@@ -1935,6 +2038,11 @@ export async function identifyCardLights(options = {}) {
 
 export async function recoverCardLights(look = {}, options = {}) {
   const host = options.host || readStoredCardHost();
+  const before = getCardLinkState();
+  if (options.restartCard === true && before.card?.id) {
+    options = { ...options, recoveryTarget: { before, selection: readPersistedCardIdentity()?.pickerSelectionId,
+      authority: options.authority || getActiveCardTransportAuthority(host) } };
+  }
   await (options.suspendLightsImpl || suspendLights)('recover');
   const useBridge = recoveryUsesBridge(options);
   // The wiring-safety reads below take the same route as the recovery send;
@@ -1984,6 +2092,7 @@ export async function recoverCardLights(look = {}, options = {}) {
       await waitForRecoveryRetry(options.restartRetryMs ?? 500, options.setTimeoutImpl);
     }
   }
+  checkRecoveryLink(options.recoveryTarget);
   if (useBridge) {
     try {
       const response = await sendCardBridgeRequest('recover-lights', payload, { host, timeoutMs: options.timeoutMs || 3000 });
@@ -1995,7 +2104,7 @@ export async function recoverCardLights(look = {}, options = {}) {
   try {
     return await finishRecovery(host, payload, await postRecoverLightsToHost(host, payload, options), options);
   } catch (error) {
-    if (options.autoDiscover !== false) {
+    if (!options.recoveryTarget && options.autoDiscover !== false) {
       const found = await discoverCardStatus({
         preferredHost: host,
         timeoutMs: Math.min(options.timeoutMs || 3000, 900),

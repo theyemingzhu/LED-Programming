@@ -8,6 +8,7 @@ import { wifiJoinPending } from '../../lib/wifiJoinPending.js';
 import { useFollow } from '../../lib/followState.js';
 import { lightCheckState } from '../../lib/lightTestSession.js';
 import { useCheckingLights, useEditorController } from '../../lib/editorControl.js';
+import { canOfferViewerSave } from '../../lib/viewerSave.js';
 import { subscribePinTest, visiblePinTest } from '../../lib/pinTestStatus.js';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useCardTabs } from '../../v3/CardTabsContext.jsx';
@@ -60,7 +61,7 @@ function blankSetupId(link, cards) {
 // button, beside the words only when Studio may not store by itself: the card
 // holds another design, the wiring changed, or storing failed.
 // A press on the words stores the design now; nobody has to.
-export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, following = null, compact = false, note = '', onKeepNow = null, installerSetup = false, children, testId }) {
+export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, allowViewerSave = onPiece, following = null, compact = false, note = '', onKeepNow = null, installerSetup = false, children, testId }) {
   const follow = useFollow();
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const id = link.card?.id || link.expectedCard?.id;
@@ -95,6 +96,10 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
   const asks = connected && needsSave && !saving && !test;
   if (asks && (compact || !(following ?? follow.state))) return children;
   const state = test || (saving ? 'keeping' : !connected ? (returning ? 'reconnecting' : 'away') : (following ?? follow.state) || (onPiece ? 'stored' : 'own'));
+  if (state === 'viewing' && !asks && allowViewerSave && onKeepNow && layoutHasLights && !cardSwitchPending()
+    && canOfferViewerSave({ control, link, cards, paired: readPersistedCardIdentity(), projectId, installation: projectLifecycle.installation })) {
+    return <span className={`lw-piece${compact ? ' is-compact' : ''}`} data-follow={state} data-testid="piece-status">{children}</span>;
+  }
   const [tone, words, hint] = WORDS[state];
   const previewCue = !!test || ['checking-preview', 'retry-preview', 'preview-waiting', 'viewing', 'light-test'].includes(state);
   const powerHold = state === 'lights-off' || state === 'checking-lights';

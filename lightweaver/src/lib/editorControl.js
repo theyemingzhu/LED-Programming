@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getCardLinkState } from './cardLink.js';
+import { getCardLinkState, projectAfterLayoutBackup } from './cardLink.js';
 import { canControlCard, cardControlBinding, getCardController, requestCardControl, subscribeCardControllers } from './cardController.js';
 import { cardSwitchPending } from './cardSwitch.js';
 import { getLightsDirector } from './lightsDirector.js';
@@ -80,12 +80,24 @@ export async function prepareEditorSave(link, automatic = false) {
   const cardId = link?.card?.id;
   const binding = cardControlBinding(link);
   const before = getCardController(cardId);
-  const sameTarget = () => binding && !cardSwitchPending() && !checkingFirstLights(cardId)
-    && !globalThis.document?.hidden && binding === cardControlBinding(getCardLinkState());
+  const sameTarget = () => {
+    const live = getCardLinkState();
+    if (!binding || cardSwitchPending() || checkingFirstLights(cardId) || globalThis.document?.hidden
+      || live.host !== link.host || live.transport !== link.transport || live.operationGeneration !== link.operationGeneration
+      || live.disconnectGeneration !== link.disconnectGeneration
+      || live.expectedCard?.pickerSelectionId !== link.expectedCard?.pickerSelectionId) return false;
+    const current = cardControlBinding(live);
+    if (current === binding) return true;
+    // Recording an overlay can outlast the first install's layout backup.
+    // A receipt for this installation can advance just its offline copy.
+    const expected = projectAfterLayoutBackup(live, link.readiness);
+    return Boolean(current && expected !== link.readiness && current === cardControlBinding({ ...link, readiness: expected }));
+  };
   if (!sameTarget() || before.busy) return null;
-  if (!canControlCard(link)) {
+  const selected = getCardLinkState();
+  if (!canControlCard(selected)) {
     if (automatic) return null;
-    const result = await requestCardControl(link, { screen: 'Save to card', save: true });
+    const result = await requestCardControl(selected, { screen: 'Save to card', save: true });
     if (!result.ok) throw new Error(result.message);
   }
   const generation = getCardController(cardId).generation;

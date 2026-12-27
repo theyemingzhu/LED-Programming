@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createStripColorTest, stripColorPath } from './stripColorTest.js';
+
+test('color check buttons keep their visible names when a tooltip appears under the pointer', () => {
+  const source = readFileSync(new URL('../components/layout/wire/StripColorOrderCheck.jsx', import.meta.url), 'utf8');
+  const buttons = source.match(/<button\b[\s\S]*?<\/button>/g);
+  const unstable = [];
+  for (const button of buttons.filter(item => item.includes('data-tooltip='))) {
+    const caption = button.match(/>([^<>]+)<\/button>$/)[1].trim();
+    const label = caption.startsWith('{') ? caption : JSON.stringify(caption);
+    if (!button.includes('aria-label=' + label)) unstable.push(caption);
+  }
+  assert.deepEqual(unstable, []);
+});
 
 function fixture(options = {}) {
   const link = {

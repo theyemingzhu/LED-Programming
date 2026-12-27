@@ -980,7 +980,19 @@ async function keeping(page: any, baseURL: string) {
     await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
   };
   // Each design is saved to its own card once, by hand, as the first save always is.
-  const firstSave = async (card: any) => {
+  // The first install produces exactly one recovery copy. Its final commit can
+  // arrive after the installed badge. Check the copy and count it separately
+  // from any later automatic install, regardless of which reply arrived first.
+  const checkCopy = async (card: any) => {
+    const source = card === cards.tree ? tree : mandala;
+    await expect.poll(() => card.state.projectStore?.projectId, { timeout: 25_000 }).toBe(source.id);
+    const copy = JSON.parse(card.state.projectStore.text);
+    expect(copy.project.backup.kind).toBe('layout-only');
+    expect(copy.project.name).toBe(source.name);
+    expect(copy.project.layout.strips.map((s: any) => s.pixelCount)).toEqual(source.layout.strips.map(s => s.pixelCount));
+    expect(configWrites(card).filter((r: any) => r.path === '/api/projects/commit')).toHaveLength(1);
+  };
+  const firstSave = async (card: any, { waitForCopy = true } = {}) => {
     await page.getByTestId('layout-check-and-install').click();
     const correct = page.getByRole('button', { name: 'The lights look correct' });
     await expect(correct).toBeVisible({ timeout: 40_000 });
@@ -996,7 +1008,9 @@ async function keeping(page: any, baseURL: string) {
     await page.evaluate(() => { window.location.hash = '#screen=layout'; });
     await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing', { timeout: 40_000 });
     expect(frames()).toBe(atSave);
-    return configWrites(card).length;
+    const install = configWrites(card).filter((r: any) => r.path !== '/api/projects/commit');
+    if (waitForCopy) await checkCopy(card);
+    return install.length + 1;
   };
   const change = async (swatch: string, { follows = true } = {}) => {
     await page.getByTestId('mode-arrange').click();
@@ -1005,7 +1019,7 @@ async function keeping(page: any, baseURL: string) {
     if (follows) await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
     else await expect(page.locator('[data-follow="follows"]')).toHaveCount(0);
   };
-  return { cards, quiet, edited, firstSave, change };
+  return { cards, quiet, edited, firstSave, checkCopy, change };
 }
 
 test('a design kept by itself only ever goes to its own card, also when another card is opened before the time is up', async ({ page, baseURL }) => {
@@ -1578,8 +1592,10 @@ test('choosing an installed Fire after a Plasma draft still shows Fire after lea
 test('an earlier Layout edit cannot auto-save over the newer choice in card controls', async ({ page, baseURL }, info) => {
   const quietMs = defaultTimingName() === 'real' ? 120_000 : 10_000;
   test.setTimeout(105_000 + quietMs);
-  const { cards, quiet, firstSave, change } = await keeping(page, baseURL!);
-  const expected = await firstSave(cards.tree);
+  const { cards, quiet, firstSave, checkCopy, change } = await keeping(page, baseURL!);
+  // Let the worker edit and press Next while this installation's backup may
+  // still be in flight. Waiting for the copy here would hide a dropped press.
+  const expected = await firstSave(cards.tree, { waitForCopy: false });
   await quiet(quietMs);
   await change('ocean');
   await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows');
@@ -1596,6 +1612,7 @@ test('an earlier Layout edit cannot auto-save over the newer choice in card cont
   await page.screenshot({ path: info.outputPath('keep-instead-of-saving.png') });
   await page.getByRole('button', { name: 'Close card controls' }).click();
   const installed = commands()[0].body.patternId;
+  await checkCopy(cards.tree);
   expect(configWrites(cards.tree)).toHaveLength(expected);
   await page.waitForTimeout(quietMs + 4_000);
   await page.screenshot({ path: info.outputPath('kept-after-quiet.png') });

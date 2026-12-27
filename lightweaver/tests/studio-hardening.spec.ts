@@ -52,7 +52,9 @@ async function waitForOceanOnCard(card: any) {
   }, { timeout: 15000 }).toContain('ocean');
 }
 
-async function mockConnectedCard(page: any, cardId = 'lw-studio-hardening', options: any = {}) {
+// A live control grant is keyed by a chip ID. A descriptive alias here would
+// leave the fixture in viewing mode before the simulated save even starts.
+async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options: any = {}) {
   const firmwareVersion = options.firmwareVersion || HARDENING_FIRMWARE_VERSION;
   const buildId = options.buildId || HARDENING_BUILD_ID;
   // The fixture represents an already wired card by default. A synthetic
@@ -454,7 +456,7 @@ test('Settings installs the exact requested revision when an edit happens during
   let configRequested = false;
   let releaseConfig: (() => void) | null = null;
   const configGate = new Promise<void>(resolve => { releaseConfig = resolve; });
-  await mockConnectedCard(page, 'lw-studio-hardening', {
+  await mockConnectedCard(page, 'lw-57ad10c0de01', {
     onConfigRequest: () => { configRequested = true; },
     configGate: () => configGate,
     // The subject is the WRITE, so the card must not already hold this exact
@@ -490,7 +492,7 @@ test('Settings installs the exact requested revision when an edit happens during
 test('Settings records a current install only after exact card read-back', async ({ page }) => {
   // A card that already holds this exact project would make Install a
   // truthful no-op (redundant-install gate); this test is about the write.
-  await mockConnectedCard(page, 'lw-studio-hardening', { seedStaleInstall: true });
+  await mockConnectedCard(page, 'lw-57ad10c0de01', { seedStaleInstall: true });
   await openPreferences(page);
   const name = page.locator('.set-row', { hasText: 'Project name' }).locator('input');
   await name.fill('Exact settings install');
@@ -505,7 +507,7 @@ test('a stale revision-zero install acknowledgement cannot label a replacement p
   let configRequested = false;
   let releaseConfig: (() => void) | null = null;
   const configGate = new Promise<void>(resolve => { releaseConfig = resolve; });
-  await mockConnectedCard(page, 'lw-studio-hardening', {
+  await mockConnectedCard(page, 'lw-57ad10c0de01', {
     onConfigRequest: () => { configRequested = true; },
     configGate: () => configGate,
     // Nothing is edited before Install here, so the card must not already
@@ -547,7 +549,7 @@ test('Pattern card write is pending, disables conflicts, and exposes retry after
 
 test('Pattern confirms the exact draft revision installed on the card', async ({ page }) => {
   let installedConfig: any = null;
-  await mockConnectedCard(page, 'lw-studio-hardening', {
+  await mockConnectedCard(page, 'lw-57ad10c0de01', {
     onConfigRequest: (config: any) => { installedConfig = config; },
   });
   await page.getByPlaceholder('Search patterns').fill('ocean');
@@ -587,7 +589,7 @@ test('Pattern acknowledgement does not install an unrelated edit made while pend
 });
 
 test('staged light test restores the last Studio-confirmed look after a lost activation response', async ({ page }) => {
-  const cardId = 'lw-bench-hardening';
+  const cardId = 'lw-57ad10c0de02';
   // The initial Ocean-only edit must start from the same physical segments as
   // Studio. A single full-strip segment is a structural wiring change and
   // correctly stages a light test before this test's later wiring edit.
@@ -711,7 +713,7 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
 });
 
 test('Show reports live only after the first frame acknowledgement', async ({ page }) => {
-  await mockConnectedCard(page, 'lw-show-hardening');
+  await mockConnectedCard(page, 'lw-57ad10c0de03');
   await page.addInitScript(() => {
     (window as any).__showFrames = [];
     class DelayedWebSocket {
@@ -739,7 +741,7 @@ test('Show delivery failure is visible and leaves playback retryable', async ({ 
   // Same paired card as the acknowledgement test above: Show refuses to open a
   // stream at all without one ("Connect this Lightweaver card before sending
   // live control"), so without this the delivery-failure path is unreachable.
-  await mockConnectedCard(page, 'lw-show-failure-hardening');
+  await mockConnectedCard(page, 'lw-57ad10c0de04');
   await page.addInitScript(() => {
     class FailedWebSocket {
       static OPEN = 1; readyState = 0; bufferedAmount = 0; onopen = null; onclose = null; onerror = null;
@@ -897,7 +899,7 @@ test('installer invalidates signoff when the edited revision changes', async ({ 
 });
 
 test('installer invalidates signoff when the installed revision changes', async ({ page }) => {
-  const card = await mockConnectedCard(page, 'lw-signoff-installed');
+  const card = await mockConnectedCard(page, 'lw-57ad10c0de05');
   const { authorize } = card;
   await markInstallerReady(page);
   // The signoff is valid here, taken against whatever the card held before
@@ -935,17 +937,17 @@ test('installer invalidates signoff when the installed revision changes', async 
 });
 
 test('installer invalidates signoff when a different card is paired', async ({ page }) => {
-  await mockConnectedCard(page, 'lw-signoff-card-a');
+  await mockConnectedCard(page, 'lw-57ad10c0de06');
   await markInstallerReady(page);
-  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-signoff-card-a');
+  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-57ad10c0de06');
   await expect.poll(() => page.evaluate(() => {
     try { return JSON.parse(localStorage.getItem('lw_installer_signoff_v2') || 'null')?.identity?.cardId || null; }
     catch { return null; }
-  })).toBe('lw-signoff-card-a');
-  await mockConnectedCard(page, 'lw-signoff-card-b');
+  })).toBe('lw-57ad10c0de06');
+  await mockConnectedCard(page, 'lw-57ad10c0de07');
   await expect(page.locator('.inst-signoff input[type="checkbox"]:checked')).toHaveCount(0);
   await expect(page.getByText('Ready to ship', { exact: true })).toHaveCount(0);
-  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-signoff-card-b');
+  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-57ad10c0de07');
 });
 
 test('Settings controls expose stable accessible names', async ({ page }) => {

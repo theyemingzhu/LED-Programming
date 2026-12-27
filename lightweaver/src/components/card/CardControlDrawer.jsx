@@ -170,6 +170,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
     };
     let proof;
     const write = async () => {
+      await proof?.beforeWrite();
       if (!commandIsCurrent()) throw Object.assign(new Error('Card session changed during control.'), { reason: 'superseded' });
       proof?.check?.();
       try { return await pushLivePreviewToCard(look, controlOptions); }

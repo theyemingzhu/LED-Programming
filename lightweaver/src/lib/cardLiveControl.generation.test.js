@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getCardLinkState, getSharedCardLink, reportDirectCardStatus } from './cardLink.js';
-import { getCardController, releaseCardControl, requestCardControl } from './cardController.js';
+import { controllerForCommand, getCardController, observeCardController, releaseCardControl, requestCardControl } from './cardController.js';
+import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
 import { flashSectionOnCard, postPlaylistControlToCard, startInstalledControl, stopCardLights } from './cardLiveControl.js';
 
 async function bench(t, cardId) {
@@ -10,7 +11,8 @@ async function bench(t, cardId) {
   const status = { app: 'Lightweaver', provisioningContractVersion: 1, firmwareVersion: '1.9.1',
     buildId: 'b'.repeat(40), runtimePhase: 'ready', cardId, bootId: 'boot-1', knownGoodProject: true,
     commandReady: true, outputReady: true, playbackReady: true, projectId: 'tree', projectHead: 'a'.repeat(64),
-    capabilities: { controllerLease: 1 }, controller: { active: false, generation: 0, busy: false } };
+    projectRevision: 2, projectFingerprint: 'c'.repeat(16),
+    capabilities: { controllerLease: 1, ownerNoTouch: 1 }, controller: { active: false, generation: 0, busy: false } };
   const connect = () => reportDirectCardStatus({ connected: true, host, card, status, allowAdopt: true });
   connect();
   t.after(() => getSharedCardLink().destroy());
@@ -78,6 +80,41 @@ test('an installed look is named only on confirmation under its original grant',
   await reclaim();
   assert.throws(() => operation.confirm({ id: 'fire', label: 'Fire' }), { reason: 'controller-changed' });
   assert.equal(getCardController(id).source, '');
+});
+
+test('a drawer press waits for the manual install backup and uses its verified head only', async t => {
+  const id = 'lw-10aa20230005';
+  const { host } = await bench(t, id);
+  const link = getCardLinkState();
+  const status = link.readiness;
+  const operation = await startInstalledControl(link);
+  const commit = await controllerForCommand(link, '/api/projects/commit');
+  const head = 'f'.repeat(64);
+  let completed;
+  const copy = saveInstalledLayoutBackup({
+    host, project: { id: status.projectId }, prepared: { cardId: id, config: { ...status, piece: { id: status.projectId } } },
+    getAuthority: () => ({ cardId: id, bootId: status.bootId, request: async () => status }),
+    read: async ({ emptyResult }) => emptyResult,
+    write: () => new Promise(resolve => { completed = resolve; }),
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof completed, 'function');
+  let ready = false;
+  const sending = operation.beforeWrite().then(() => { ready = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ready, false, 'the press is held while its own backup is in flight');
+  commit.accepted({ expectedHead: status.projectHead, contentHash: head });
+  completed({ ok: true, verifiedHead: head });
+  await copy;
+  observeCardController(getCardLinkState());
+  await sending;
+  assert.equal(getCardLinkState().readiness.projectHead, head);
+  operation.check();
+  operation.confirm({ id: 'fire', label: 'Fire' });
+  assert.equal(getCardController(id).source, 'Fire');
+  reportDirectCardStatus({ connected: true, host, card: { id },
+    status: { ...status, projectHead: 'c'.repeat(64) }, allowAdopt: true });
+  await assert.rejects(operation.beforeWrite(), { reason: 'controller-changed' });
 });
 
 test('a zone flash cannot restore brightness after leaving and returning to the same card', async t => {

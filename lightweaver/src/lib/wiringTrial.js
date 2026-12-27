@@ -19,6 +19,45 @@ import { wifiJoinPending } from './wifiJoinPending.js';
 
 const changed = message => Object.assign(new Error(message), { reason: 'candidate-mismatch', requestSent: false });
 
+// During a restart the candidate can be lit before the card reports its
+// confirmation phase. Wait on reads alone. The verdict still needs its
+// independent, fresh authorization when the person presses the button.
+export async function waitForSaveTrial({ attempt, activationId }, status, {
+  wait = ms => new Promise(resolve => setTimeout(resolve)),
+  readStatus = readCardStatusEnvelope, readWiring = getCardWiringStatus,
+} = {}) {
+  const starting = read => read?.runtimePhase === 'ready' && read.knownGoodProject === true
+    && read.commandReady === false && read.wiringProbation?.active === true;
+  if (!starting(status)) return status;
+  const { host, prepared, testedBinding } = attempt;
+  const link = getCardLinkState();
+  const options = { host, transport: link.transport, timeoutMs: 2000 };
+  const check = read => {
+    const current = getCardLinkState();
+    if (currentCardSwitch() || !testedBinding || current.host !== host || current.transport !== link.transport
+      || current.operationGeneration !== link.operationGeneration || cardControlBinding(current) !== testedBinding
+      || cardControlBinding({ ...link, readiness: read }) !== testedBinding || read.safeMode
+      || read.projectId !== prepared.config.piece?.id || !(read.wiringProbation?.remainingMs > 0)
+      || !verifyCardWiringTestOutputs(prepared, read, attempt.bootBeforeTest).ok) {
+      throw changed('The card or the active light test changed. Check the card again.');
+    }
+  };
+  for (let n = 0; n < 6; n += 1) {
+    check(status);
+    await wait(500);
+    check(status);
+    status = await readStatus(options);
+    if (starting(status)) continue;
+    check(status);
+    const wiring = await readWiring(options);
+    check(status);
+    if (wiring.remainingMs > 0 && classifyCardDeploymentResume({ ...prepared, activationId }, wiring) === 'resume-confirmation'
+      && isExactProbationWiringMutation('wiring-confirm', { activationId }, status, wiring, prepared)) return status;
+    throw changed('The card or the active light test changed. Check the card again.');
+  }
+  throw changed('The card is still starting the light test. Check outputs again.');
+}
+
 // A save can replace the whole project. On a pre-lease card its fresh test
 // boot needs local control again, but only for this deliberate verdict.
 // A failed output is a reason to restore, never a reason to prevent it.

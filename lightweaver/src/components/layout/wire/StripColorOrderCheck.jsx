@@ -34,6 +34,7 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
     : !['free', 'owned'].includes(control.state) ? 'Take control of the card to check colors.'
     : '';
   const startHint = unavailable || 'Show two temporary colors on this piece.';
+  const applyLabel = view.order === view.solved ? 'Confirm ' + view.solved : 'Apply ' + view.solved + ' to this card';
   const applyHint = view.order === view.solved ? 'Verify the current color order on this card.'
     : 'Change the color order on every strip connected to this card.';
 
@@ -97,9 +98,9 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
           <span className="lwb-detail">{running ? 'Checking the whole piece' : view.phase === 'error' ? 'Check stopped'
             : confirmed ? 'Colors confirmed for this project' : 'Colors not checked yet'}</span>
         </div>
-        {!open && <button type="button" className="btn lwb-quiz-open" disabled={!!unavailable}
+        {!open && <button type="button" className="btn lwb-quiz-open" disabled={!!unavailable} aria-label="Check colors"
           title={startHint} data-tooltip={startHint} onClick={start}>Check colors</button>}
-        {running && <button type="button" className="btn" title="Stop showing the test colors." data-tooltip="Stop showing the test colors." onClick={stop}>Stop test</button>}
+        {running && <button type="button" className="btn" aria-label="Stop test" title="Stop showing the test colors." data-tooltip="Stop showing the test colors." onClick={stop}>Stop test</button>}
       </div>
       {open && <div className="lwb-quiz-body">
         {WAITING[view.phase] && <p className="lwb-quiz-status" role="status">{WAITING[view.phase]}</p>}
@@ -111,7 +112,8 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
           <p className="lwb-quiz-hint">Choose the color on the piece. Stop if strips show different colors.</p>
           <div className="lwb-quiz-answers" role="group" aria-label="What color do you see?"
             style={{ gridTemplateColumns: 'repeat(' + view.answers.length + ', 1fr)' }}>
-            {view.answers.map(channel => <button key={channel} type="button"
+            {/* A new answer can land under the pointer. Keep the hover hint out of its name. */}
+            {view.answers.map(channel => <button key={channel} type="button" aria-label={COLORS[channel]}
               className={'lwb-quiz-answer is-' + channel.toLowerCase()}
               title={`The piece shows ${COLORS[channel].toLowerCase()}.`} data-tooltip={`The piece shows ${COLORS[channel].toLowerCase()}.`}
               onClick={() => void job.current?.answer(channel)}>{COLORS[channel]}</button>)}
@@ -121,17 +123,17 @@ export function StripColorOrderCheck({ cardLink, expanded = false, intent = null
           <p className="lwb-quiz-hint">{view.order === view.solved
             ? 'Your answers match the card’s color order.'
             : 'This changes every strip on this card from ' + view.order + ' to ' + view.solved + '.'}</p>
-          <button type="button" className="btn primary" title={applyHint} data-tooltip={applyHint} onClick={() => void job.current?.apply()}>
-            {view.order === view.solved ? 'Confirm ' + view.solved : 'Apply ' + view.solved + ' to this card'}
+          <button type="button" className="btn primary" aria-label={applyLabel} title={applyHint} data-tooltip={applyHint} onClick={() => void job.current?.apply()}>
+            {applyLabel}
           </button>
         </>}
         {view.phase === 'error' && <p className="lwb-quiz-status is-err" role="alert">{view.message}</p>}
         {view.phase === 'done' && <p role="status" className="lwb-quiz-status is-ok">Order verified on this card.</p>}
         {!running && !quick && <>
           <p className="lwb-quiz-hint">{unavailable || 'Show two temporary colors. You choose whether to change the order.'}</p>
-          <button type="button" className="btn" disabled={!!unavailable} title={startHint} data-tooltip={startHint} onClick={start}>Start color check</button>
+          <button type="button" className="btn" aria-label="Start color check" disabled={!!unavailable} title={startHint} data-tooltip={startHint} onClick={start}>Start color check</button>
         </>}
-        {!running && quick && <button type="button" className="btn" title="Return to Patterns." data-tooltip="Return to Patterns." onClick={stop}>Close</button>}
+        {!running && quick && <button type="button" className="btn" aria-label="Close" title="Return to Patterns." data-tooltip="Return to Patterns." onClick={stop}>Close</button>}
         <p className="lwb-detail lwb-quiz-order">Project order · <b data-testid="strip-color-order">{saved || 'Unknown'}</b></p>
       </div>}
     </section>

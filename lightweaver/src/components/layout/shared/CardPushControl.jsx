@@ -47,7 +47,7 @@ import { isUncertainCardWriteFailure } from '../../../lib/cardTransientFailure.j
 import { captureCardMutation } from '../../../lib/cardTransport.js';
 import { prepareEditorSave } from '../../../lib/editorControl.js';
 import { cardControlBinding, controllerCapable, knownController } from '../../../lib/cardController.js';
-import { authorizeSaveTrial } from '../../../lib/wiringTrial.js';
+import { authorizeSaveTrial, waitForSaveTrial } from '../../../lib/wiringTrial.js';
 import { readPersistedCardIdentity } from '../../../lib/cardIdentity.js';
 import { installedByThisBrowser } from '../../../lib/projectLifecycle.js';
 import { connectedCardConfigLimitBytes, preflightCardStorage } from '../../../lib/cardCapabilityEvidence.js';
@@ -364,13 +364,15 @@ export function CardPushControl({
     return authorizeSaveTrial(wiringCandidate, fresh, wiring, restore);
   };
 
-  const showActiveWiringTest = async attempt => {
+  const showActiveWiringTest = async (attempt, activationId = wiringCandidate?.activationId) => {
     setWiringTestState('checking-outputs');
     try {
       await settleLinkAfterTestRestart(attempt);
       attempt.testedBinding = cardControlBinding(getCardLinkState());
       attempt.testSelection = readPersistedCardIdentity()?.pickerSelectionId;
-      await verifyWiringTestOutput(attempt);
+      const status = await verifyWiringTestOutput(attempt) || getCardLinkState().readiness;
+      await waitForSaveTrial({ attempt, activationId }, status);
+      assertCurrentAttempt(attempt);
       setWiringTestState('testing');
       setLightTestActivity('testing');
       setPushStatus('Testing the new wiring. Check that the lights are steady. The card will restore the working setup automatically if you do not confirm it.');
@@ -735,7 +737,7 @@ export function CardPushControl({
           setWiringTestState('staged');
           setPushStatus('This exact wiring installation is already staged. Continue with its light test; nothing was sent again.');
         } else if (attempt.resumeAction === 'resume-physical-test' || attempt.resumeAction === 'resume-confirmation') {
-          await showActiveWiringTest(attempt);
+          await showActiveWiringTest(attempt, attempt.wiringStatus.activationId);
         }
         failedAttemptRef.current = null;
         return;
@@ -907,7 +909,7 @@ export function CardPushControl({
         }
         setWiringCandidate({ activationId: status.activationId, attempt: pending });
         if (action === 'resume-activation') setWiringTestState('staged');
-        else await showActiveWiringTest(pending);
+        else await showActiveWiringTest(pending, status.activationId);
         failedAttemptRef.current = null;
         if (action === 'resume-activation') setPushStatus('This exact wiring installation is staged. Continue the light test; nothing was sent again.');
       } catch (error) {

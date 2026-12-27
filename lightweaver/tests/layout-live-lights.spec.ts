@@ -343,6 +343,11 @@ test('A deliberate color check in Settings uses red then green frames and a sepa
   await panel.getByRole('button', { name: 'Green', exact: true }).click();
   await expect(panel).toContainText('Step 2 of 2');
   await expect.poll(picture).toEqual(['004000']);
+  // On narrower windows the remaining buttons move under the pointer.
+  // A hover tooltip must not become part of the button's spoken name.
+  const red = panel.locator('.lwb-quiz-answer.is-r');
+  await red.hover();
+  await expect(red).toHaveAccessibleName('Red');
   await panel.getByRole('button', { name: 'Red', exact: true }).click();
   const apply = panel.getByRole('button', { name: 'Apply RGB to this card', exact: true });
   await expect(apply).toBeEnabled();

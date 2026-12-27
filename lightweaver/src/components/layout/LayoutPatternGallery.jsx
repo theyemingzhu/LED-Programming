@@ -45,7 +45,7 @@ export function LayoutPatternGallery({ stripName, currentPatternId, previewSegme
           aria-pressed={currentPatternId === pattern.id}
           onPointerEnter={() => setAuditionId(pattern.id)}
           onFocus={() => setAuditionId(pattern.id)}
-          onClick={() => { setAuditionId(pattern.id); onChoose(pattern.id); }}>
+          onClick={event => { setAuditionId(pattern.id); onChoose(pattern.id, event.isTrusted); }}>
         <span className="la-pattern-preview" style={{ background: pattern.grad }} aria-hidden="true"/>
         <span>{pattern.label}</span>
       </button>)}
