@@ -18,8 +18,8 @@
 #include "LightweaverWifiChannelPolicy.h"
 #include "LightweaverUsbWifiPolicy.h"
 #include "LightweaverWifiCredentialPolicy.h"
-#include "LightweaverOwnerCapability.h"
 #include "LightweaverController.h"
+#include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
 #include "LightweaverHttpFrameStream.h"
@@ -685,6 +685,9 @@ String studioBridgeScript() {
                 "if(lwFrameWs.readyState===0)return{relayed:false,reason:'relay-connecting'};"
                 "if(lwFrameWs.bufferedAmount>8192)return{relayed:false,reason:'relay-congested'};"
                 "try{lwFrameWs.send(b);return{relayed:true,reason:''}}catch(_){return{relayed:false,reason:'relay-send-failed'}}};"
+              // Bind credentials to this message only. Timers and queued
+              // frames must never inherit a later window's controller.
+              "const lwPostFor=guard=>guard?(p,b,t)=>request(p,{method:'POST',headers:{'Content-Type':'application/json',...guard},body:JSON.stringify(b||{})},t):post;"
               "window.addEventListener('message',async ev=>{"
                 "const m=ev.data||{};"
                 "if(m.app!=='LightweaverStudioBridge'||!lwBridgeAllowed(ev.origin))return;"
@@ -694,19 +697,24 @@ String studioBridgeScript() {
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response:{released:true}});"
                   "setTimeout(()=>lwCloseBridgeUtility('disconnected'),0);return"
                 "}"
-                "const legacyPost=post;"
+                "const fail=e=>lwBridgeReply(ev,{id:m.id,type:m.type,ok:false,reason:e&&e.reason||(/^HTTP /.test(e&&e.message||'')?'http':'runtime-rejected'),error:e.message||String(e)});"
+                "const proof=m.controller;"
+                "if((proof||m.type==='controller')&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))return fail(lwBridgeError('forbidden','controller opener mismatch'));"
+                "if(proof&&(!proof.cardId||!proof.bootId||!proof.controllerId||!Number.isInteger(proof.generation)||proof.generation<1||proof.generation>4294967295))return fail(lwBridgeError('invalid-payload','controller proof incomplete'));"
+                "const guard=proof?{'X-Lightweaver-Card-Id':proof.cardId,'X-Lightweaver-Boot-Id':proof.bootId,'X-Lightweaver-Controller':proof.controllerId,'X-Lightweaver-Controller-Generation':String(proof.generation)}:null;"
+                "const post=lwPostFor(guard);"
+                // The phone can request an idle card but cannot evict a
+                // controller or reserve protected work. This is independent
+                // of the player's ordinary route allowlist below.
+                "if(m.type==='controller'){"
+                  "const p=m.payload||{};"
+                  "if(ev.origin==='https://light.mandalacodes.com'&&(!['claim','renew','release'].includes(p.action)||(p.busy!=null&&p.busy!==false)))return fail(lwBridgeError('forbidden','client controller operation unavailable'));"
+                  "try{return lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response:await post('/api/controller',p)})}catch(e){return fail(e)}"
+                "}"
                 "try{let response=null;const lwClientLoad=ev.origin==='https://light.mandalacodes.com'&&m.type==='config';if(lwClientLoad&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','client opener mismatch');"
-                  // Bind the credential to this message. Never read the latest
-                  // window claim later from a timer, queued frame or reply.
-                  "const proof=m.controller;"
-                  "if((proof||m.type==='controller')&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','controller opener mismatch');"
-                  "if(proof&&(!proof.cardId||!proof.bootId||!proof.controllerId||!Number.isInteger(proof.generation)||proof.generation<1))throw lwBridgeError('invalid-payload','controller proof incomplete');"
-                  "const guard=proof?{'X-Lightweaver-Card-Id':proof.cardId,'X-Lightweaver-Boot-Id':proof.bootId,'X-Lightweaver-Controller':proof.controllerId,'X-Lightweaver-Controller-Generation':String(proof.generation)}:{};"
-                  "const post = proof?(p,b,t)=>request(p,{method:'POST',headers:{'Content-Type':'application/json',...guard},body:JSON.stringify(b||{})},t):legacyPost;"
                   "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
-                    "if(m.type==='controller'){const p=m.payload||{};if(!['claim','renew','release'].includes(p.action)||(p.busy!=null&&p.busy!==false))throw lwBridgeError('forbidden','client controller operation unavailable')}"
-                    "else if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
+                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
                     "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','playlistGoto','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
                   "}"
                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
@@ -735,7 +743,6 @@ String studioBridgeScript() {
                     "const r=await fetch('/api/exact/v1/card-name',{method:'POST',headers:{'Content-Type':'application/json',...guard,'X-Lightweaver-Card-Id':p.expectedCardId,'X-Lightweaver-Boot-Id':p.expectedBootId},body:JSON.stringify({cardName:p.cardName})});"
                     "response=await r.json().catch(()=>({ok:false}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(response.reason||(!r.ok?'http':'runtime-rejected'),response.error||response.reason||('HTTP '+r.status))}"
-                  "else if(m.type==='controller'){response=await post('/api/controller',m.payload||{})}"
                   "else if(m.type==='owner-capability'){response=await post('/api/owner/capability',m.payload||{})}"
                   "else if(m.type==='media-begin'||m.type==='media-chunk'||m.type==='media-commit'||m.type==='media-abort'){response=await post('/api/media/'+m.type.slice(6),m.payload||{},30000)}"
                   "else if(m.type==='media-read'){response=await post('/api/media/read',m.payload||{},30000)}"
@@ -768,7 +775,7 @@ String studioBridgeScript() {
                     "if(shouldReboot){response.rebooting=true;setTimeout(()=>post('/api/reboot',{}),250)}"
                   "}else{throw lwBridgeError('invalid-payload','unknown bridge request')}"
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response})"
-                "}catch(e){lwBridgeReply(ev,{id:m.id,type:m.type,ok:false,reason:e&&e.reason||(/^HTTP /.test(e&&e.message||'')?'http':'runtime-rejected'),error:e.message||String(e)})}"
+                "}catch(e){fail(e)}"
               "});");
   return script;
 }

@@ -110,7 +110,7 @@ int main() {
   assert(retired == 1);
   const char* routes[] = {"/api/owner/capability", "/api/control", "/api/config", "/api/stream/lease",
       "/api/stream/frame", "/api/stream/stop", "/api/wiring/candidate", "/api/projects/commit",
-      "/api/media/chunk", "/api/reboot", "/api/update/begin", "/json/state"};
+      "/api/media/chunk", "/api/reboot", "/api/update/begin", "/api/day", "/json/state"};
   for (const char* uri : routes) {
     web.route(uri);
     web.requestHeaders.clear();

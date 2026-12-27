@@ -70,6 +70,10 @@ for (const [i, proof] of [[1, owner], [2, next], [3, owner]]) {
 }
 await send('control', {}, next, {});
 await send('control', {}, { ...next, generation: 0 });
+await send('control', {}, { ...next, generation: 0x100000000 });
+await send('controller', { action: 'take', ...next }, undefined, {});
+await handler({ source: opener, origin: 'https://light.mandalacodes.com',
+  data: { app: 'LightweaverStudioBridge', type: 'controller', payload: { action: 'claim', ...next }, id: 2 } });
 assert.equal(writes.length, 4);
 assert.equal(replies.at(-1).ok, false);
 assert.doesNotMatch(JSON.stringify(replies), /private-/);
