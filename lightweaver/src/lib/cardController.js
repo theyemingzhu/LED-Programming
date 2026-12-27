@@ -469,21 +469,28 @@ export function createCardController({
       if (interrupted && entry.snapshot.generation === generation) entry.interruptedUntil = entry.expires;
     };
   }
-  function headers(link) {
+  function headers(link, { layoutRead = false } = {}) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!valid(target, entry)) throw failed(entry?.snapshot.state === 'other' ? 'controller-held' : 'controller-required');
-    entry.lastUse = now();
-    entry.expiresAway = 0;
+    // Opening a saved drawing checks the same grant as a write, but it
+    // does not turn an idle return into an active edit.
+    if (!target.localOnly || !layoutRead) {
+      entry.lastUse = now();
+      entry.expiresAway = 0;
+    }
     if (target.localOnly) return {};
     return { 'X-Lightweaver-Controller': controllerId,
       'X-Lightweaver-Controller-Generation': String(entry.wire.generation),
       'X-Lightweaver-Card-Id': target.id, 'X-Lightweaver-Boot-Id': target.bootId };
   }
-  function localChange(target, body, isCurrent) {
+  function localChange(target, body, isCurrent, start) {
     const key = PREFIX + target.id;
     const change = () => {
-      if (!isCurrent()) return denied('controller-changed');
+      // The grant and its stored copy must expire together. Waiting for
+      // the browser lock is part of this request's original deadline.
+      const expiresAt = start + TTL;
+      if (!isCurrent() || expiresAt <= now()) return denied('controller-changed');
       const old = readLocal(target);
       const wasMine = old?.owner === tabId;
       if (old?.busy && !wasMine) return denied('controller-busy');
@@ -496,7 +503,7 @@ export function createCardController({
       const info = { id: target.id, bootId: target.bootId, active: !release, owner: tabId,
         generation: (body.expectedGeneration + (body.action === 'renew' ? 0 : 1)) >>> 0,
         busy: !!body.busy, label: body.label, screen: body.screen, source: body.source || '',
-        expiresAt: now() + TTL, expiresInMs: TTL };
+        expiresAt, expiresInMs: TTL };
       try {
         // Keep the sequence, never the holder or its private credential.
         // A brand-new window must not reuse a previous generation.
@@ -524,7 +531,7 @@ export function createCardController({
     if (opening) publish(entry, { state: 'checking', message: '' });
     let reply;
     try {
-      reply = await (target.localOnly ? localChange(target, body, current) : post(target, body, options));
+      reply = await (target.localOnly ? localChange(target, body, current, start) : post(target, body, options));
     } catch { reply = denied('controller-unconfirmed'); }
     if (entry.token !== token) return denied('controller-changed');
     const info = reply?.controller;
@@ -766,7 +773,7 @@ const manual = new Map([
 // starts, frame cleanup, preview restores and permission refresh never can.
 // A probation verdict after reboot has its own exact activation proof and
 // cannot obtain a controller until that verdict has finished.
-export async function controllerForCommand(link, path, { signal, fetchImpl, screen = '' } = {}) {
+export async function controllerForCommand(link, path, { signal, fetchImpl, screen = '', layoutRead = false } = {}) {
   const target = targetOf(link);
   if (!target || signal?.aborted) throw failed('binding-changed');
   const route = path.split('?')[0];
@@ -780,7 +787,7 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
     if (!result.ok) throw failed(result.reason);
   }
   const generation = cardControlGeneration(target.id);
-  const headers = cardControllerHeaders(link);
+  const headers = registry().headers(link, { layoutRead });
   const verify = current => {
     if (signal?.aborted || generation !== cardControlGeneration(target.id)
       || cardControlBinding(current) !== target.key || !canControlCard(current)) throw failed('controller-changed');

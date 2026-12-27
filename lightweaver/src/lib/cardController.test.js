@@ -195,9 +195,10 @@ test('an idle local save grant can expire off-screen before its timer wakes, wit
 });
 
 test('a deferred idle expiry still settles if the worker returns just before its timer wakes', async () => {
-  for (const action of ['timer', 'poll', 'renewed', 'rival', 'used', 'other timer']) {
+  for (const action of ['timer', 'poll', 'renewed', 'rival', 'used', 'busy', 'writing', 'other timer']) {
     const shared = storage();
-    const c = bench({ storage: shared });
+    let busy = false;
+    const c = bench({ storage: shared, blocked: () => busy });
     const target = link(status(sky, { capabilities: {}, controller: undefined }));
     c.select(target);
     await c.request(target, { screen: 'Save to card', save: true });
@@ -209,6 +210,9 @@ test('a deferred idle expiry still settles if the worker returns just before its
     c.advance(4000);
     c.select(target);
     assert.equal(c.get(sky).state, 'owned');
+    c.headers(target, { layoutRead: true });
+    if (action === 'busy') busy = true;
+    if (action === 'writing') c.holdCommand(target, c.get(sky).generation);
     if (action === 'renewed') {
       await c.renew(sky);
       c.advance(14000);
@@ -227,6 +231,40 @@ test('a deferred idle expiry still settles if the worker returns just before its
     assert.equal(c.get(sky).state, available ? 'free' : action === 'rival' ? 'other' : 'view', action);
     assert.equal((await c.request(target, { screen: 'Layout', editor: true })).ok, available, action);
   }
+});
+
+test('waiting for a browser lock cannot extend a local lease beyond its control deadline', async () => {
+  const shared = storage();
+  const c = bench({ storage: shared, locks: {
+    request: async (name, options, grant) => { c.advance(15); return grant({}); },
+  } });
+  const tree = link(status(sky, { capabilities: {}, controller: undefined }));
+  c.select(tree);
+  assert.ok((await c.request(tree, { save: true })).ok);
+  c.select(link(status(spirit)));
+  c.advance(10000);
+  await c.renew(sky);
+  c.advance(4000);
+  c.select(tree);
+  c.advance(987);
+  await c.renew(sky);
+  assert.equal(c.canControl(tree), false);
+  assert.equal(JSON.parse(shared.getItem('lw_card_controller_v1:' + sky)).expiresAt, 16000);
+  c.advance(100);
+  c.observe(tree);
+  assert.equal(c.get(sky).state, 'free');
+});
+
+test('a browser lock granted past the deadline cannot leave a phantom owner', async () => {
+  const shared = storage();
+  const c = bench({ storage: shared, locks: {
+    request: async (name, options, grant) => { c.advance(15001); return grant({}); },
+  } });
+  const tree = link(status(sky, { capabilities: {}, controller: undefined }));
+  c.select(tree);
+  assert.equal((await c.request(tree, { save: true })).ok, false);
+  assert.equal(c.canControl(tree), false);
+  assert.equal(shared.getItem('lw_card_controller_v1:' + sky), null);
 });
 
 test('an explicit draft, released grant, missed active timer or rival must not become a free idle return', async () => {

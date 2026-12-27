@@ -347,10 +347,11 @@ export function createTransportAuthority({
       const current = liveLink();
       if (current.card?.id !== immutableSnapshot.cardId || current.readiness?.bootId !== immutableSnapshot.bootId
         || normalizeCardHost(current.host) !== normalizedHost) throw authorityError('transport-revoked');
-      const reading = (path === '/api/owner/capability' && init.layoutRead)
-        || (readOnlyPermission && !isCardMutation(path, init.method) && /^\/api\/projects\/(list|read)\b/.test(path));
+      const projectRead = !isCardMutation(path, init.method) && /^\/api\/projects\/(list|read)\b/.test(path);
+      const reading = (path === '/api/owner/capability' && init.layoutRead) || (readOnlyPermission && projectRead);
       if (!reading || !canReadWithoutControl(current)) {
-        controller = await controllerForCommand(current, path, { signal: init.signal, fetchImpl: doFetch, screen: init.controllerIntent });
+        controller = await controllerForCommand(current, path, { signal: init.signal, fetchImpl: doFetch, screen: init.controllerIntent,
+          layoutRead: reading || projectRead });
       }
       assertCurrent();
       if (!reading && waitingForProject(immutableSnapshot.cardId)) throw switchingError();

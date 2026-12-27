@@ -271,10 +271,15 @@ test('a pending Wi-Fi join cannot take live controls from Sky after a reload', a
   expect.soft(await openId(page)).toBe(tree.id);
   expect(cards.mandala.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toHaveLength(0);
   await expect.soft(menu(page)).toContainText('still joining Wi-Fi', { timeout: 1500 });
-  // Check while the card is still joining. If it has already finished,
-  // background discovery can correctly remove the button before the press.
-  await menu(page).getByRole('button', { name: 'Check again' }).click({ timeout: 5000 });
-  cards.mandala.state.wifiHandoffGeneration = 0;
+  // Finish the join on the new status request. Finishing ahead of the
+  // click can hide the button. Finishing after it can miss the reply.
+  const retry = menu(page).getByRole('button', { name: 'Check again' });
+  await expect(retry).toBeEnabled();
+  await page.route(url => url.hostname === MANDALA_HOST && url.pathname === '/api/status', route => {
+    cards.mandala.state.wifiHandoffGeneration = 0;
+    return route.fallback();
+  }, { times: 1 });
+  await retry.click({ timeout: 5000 });
   await expect(spirit).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
   await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
   await page.keyboard.press('Escape');
