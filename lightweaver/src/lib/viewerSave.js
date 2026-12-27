@@ -1,4 +1,13 @@
 import { cardControlBinding } from './cardController.js';
+import { cardHoldsDesign } from './keepOnPiece.js';
+import { cardChangedSinceSeen } from './patternGate.js';
+
+// The starter can preview a look even on a matching card. Its sample
+// strips must never qualify for a quiet save or the top bar's shortcut.
+export function patternStorageTarget({ layoutHasLights, installation, readiness, cardId, projectId }) {
+  return layoutHasLights === true && cardHoldsDesign({ installation, readiness, cardId, projectId })
+    && !cardChangedSinceSeen(installation, readiness);
+}
 
 // Viewing grants no light control. On a ready, idle installation the user
 // can still press Save. The press goes through the normal ownership checks.

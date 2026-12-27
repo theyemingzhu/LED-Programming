@@ -22,6 +22,7 @@ async function boot(page: Page, vp: { width: number; height: number }, hash = '/
   // install from being classed as a rewire (harness limit, see report).
   project.devices.standaloneController.led.type = 'WS2812B';
   project.devices.standaloneController.led.maxMilliamps = 2000;
+  project.layout.starterPending = false;
   const fp = cardProjectFingerprint(project);
   const c: any = (buildCardRuntimePackageFromProject({
     projectId: project.id, projectName: project.name, projectRevision: 0, projectFingerprint: fp,

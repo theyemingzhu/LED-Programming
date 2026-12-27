@@ -12,6 +12,7 @@ const SIX_LOOKS = JSON.parse(BENCH_PATTERNS_TEXT).patterns;
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { createDefaultProject, defaultStandaloneController } from './projectModel.js';
 import { recoveredProjectFromCardParts } from './cardPickup.js';
+import { automaticPickupCurrent, holdCardPickup } from './cardPicker.js';
 import { compileWiring } from './wiringCompiler.js';
 import { cardSectionDifference } from './cardSectionSync.js';
 import { buildCardRuntimePackageFromProject } from './cardRuntimeProject.js';
@@ -432,6 +433,43 @@ function deferredReply() {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 }
+
+test('opening a saved artwork during automatic startup retires late card reconstruction or a matched copy', async () => {
+  for (const strategy of ['reconstruct', 'resolved']) {
+    const { deps, calls, context } = makeDeps();
+    const reply = deferredReply();
+    const reading = deferredReply();
+    const isCurrent = automaticPickupCurrent(context.cardLink);
+    if (strategy === 'reconstruct') {
+      deps.io.readCardStatusEnvelope = async () => statusEnvelope({ outputs: [{ id: 'out1', pin: 16, pixels: 30 }] });
+      deps.io.readCardPatternsFromCard = () => { reading.resolve(); return reply.promise; };
+    } else {
+      deps.io.readCardProjectEvidence = () => { reading.resolve(); return reply.promise; };
+    }
+    const pickup = guardedResolutionRun(deps, { strategy, isCurrent });
+    await reading.promise;
+    const release = holdCardPickup(CARD_ID);
+    release();
+    reply.resolve(strategy === 'resolved' ? projectEvidence() : { patterns: [{ id: 'fire', label: 'Fire' }] });
+    await pickup;
+    assert.equal(calls.appliedParts.length, 0, strategy);
+    assert.equal(calls.replace + calls.association + calls.save + calls.openPatterns + calls.issued.length, 0, strategy);
+  }
+});
+
+test('a saved browser match rechecks automatic pickup at the moment of replacement', async () => {
+  const { deps, calls } = makeDeps();
+  let current = true;
+  deps.actions.replaceProject = async (_, options) => {
+    current = false;
+    if (options.canApply?.() === false) return { ok: false, reason: 'cancelled' };
+    calls.replace++;
+    return { ok: true };
+  };
+  await guardedResolutionRun(deps, { strategy: 'resolved', isCurrent: () => current });
+  assert.equal(calls.save, 1);
+  assert.equal(calls.replace + calls.association + calls.issued.length, 0);
+});
 
 test('reconstruct ignores a delayed status after card, boot, or new-project context changes', async () => {
   const changes = [

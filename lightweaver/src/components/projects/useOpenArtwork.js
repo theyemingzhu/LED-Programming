@@ -8,6 +8,8 @@ import { installedProjectIdFromCardStatus } from '../../lib/cardReadiness.js';
 import { holdCardPickup, mergeAccountCards, readCardPickerRecords } from '../../lib/cardPicker.js';
 import { cardTabRecords } from '../../lib/cardTabs.js';
 import { canManageStudio } from '../../lib/studioAccess.js';
+import { waitForCardStartup } from '../../lib/studioCardBootstrap.js';
+import { cardSwitchPending } from '../../lib/cardSwitch.js';
 import { openOnCard } from '../../v3/useFoundCard.js';
 
 const problem = message => ({ ok: false, error: { message } });
@@ -58,10 +60,15 @@ export function useOpenArtwork(library) {
     pending.current = controller;
     const { signal } = controller;
     const target = artwork.cardId;
+    const projectId = artwork.projectId;
     const projects = library.activeProjects || [];
     const cards = library.cards || [];
     const project = projects.find(row => row.id === artwork.projectId);
     const drawing = !target && offlineDrawing(artwork, latest);
+    const assigned = () => {
+      const row = latest.current?.artworks?.find(item => item.id === artwork.id);
+      return row?.projectId === projectId && row?.cardId === target;
+    };
     const needsCard = () => problem(`Choose a card for ${artwork.name} before opening it. Check its project in Artworks and places.`);
     if (!target && !drawing?.current()) return needsCard();
 
@@ -69,9 +76,8 @@ export function useOpenArtwork(library) {
     const open = async (selected = getCardLinkState(), check) => {
       let requested;
       const canApply = () => {
-        const row = latest.current?.artworks?.find(item => item.id === artwork.id);
         const now = getCardLinkState();
-        return !signal.aborted && (!check || check.current()) && row?.projectId === artwork.projectId && row.cardId === target
+        return !signal.aborted && (!check || check.current()) && assigned()
           && (target ? cardIdAtHand(now) === target && now.operationGeneration === selected.operationGeneration : drawing.current(requested));
       };
       const changed = problem('The card or project changed. Choose the piece again.');
@@ -109,8 +115,21 @@ export function useOpenArtwork(library) {
     const records = cardTabRecords(mergeAccountCards(readCardPickerRecords(), cards), [artwork]);
     const record = records.find(row => row.id === target) || { id: target };
     const failed = `Connect ${name} before opening ${artwork.name}.`;
-    if (cardIdAtHand(getCardLinkState()) !== target && !record.host && !record.address && !record.hostname) return problem(failed);
-    const result = await openOnCard(record, open, { signal, readBlank: true, preserveFailureMessage: true, label: `Opening ${artwork.name} on ${name}…` });
+    const waiting = cardIdAtHand(getCardLinkState()) !== target && !record.host && !record.address && !record.hostname;
+    const release = holdCardPickup(target, signal);
+    let result;
+    try {
+      let expectedProject;
+      if (waiting) {
+        const returned = await waitForCardStartup(target, { signal, current: () => !cardSwitchPending() && assigned() });
+        if (signal.aborted) return cancelled;
+        if (!returned || returned !== getCardLinkState() || !assigned()) return problem(failed);
+        expectedProject = { ...returned.readiness, projectId: installedProjectIdFromCardStatus(returned.readiness) };
+      }
+      result = await openOnCard(record, open, { signal, expectedProject, readBlank: true, preserveFailureMessage: true, label: `Opening ${artwork.name} on ${name}…` });
+    } finally {
+      release();
+    }
     if (signal.aborted || result?.reason === 'cancelled') return cancelled;
     if (result?.reason === 'shared-project') return problem(result.message);
     return result?.ok ? result : problem(`${artwork.name} did not open on ${name}. ${result?.message || failed}`);

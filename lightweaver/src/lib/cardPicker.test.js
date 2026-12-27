@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   accountPickerRecords,
+  automaticPickupCurrent,
   canOpenPickerCard,
   captureReinstalledSelection,
   directProbingBlocked,
@@ -41,6 +42,22 @@ const cardC = 'lw-33333333c123';
 const hostA = '192.168.33.10';
 const hostB = '192.168.33.11';
 const hostC = '192.168.33.12';
+
+test('a chosen artwork retires even an earlier automatic pickup that answers after the choice ends', () => {
+  const link = { card: { id: cardA } };
+  const current = automaticPickupCurrent(link);
+  const unrelated = automaticPickupCurrent({ card: { id: cardB } });
+  assert.equal(current(), true);
+  const finish = holdCardPickup(cardA);
+  const during = automaticPickupCurrent(link);
+  assert.equal(current(), false);
+  assert.equal(unrelated(), true);
+  finish();
+  assert.equal(current(), false);
+  assert.equal(during(), false);
+  assert.equal(unrelated(), true);
+  assert.equal(automaticPickupCurrent(link)(), true);
+});
 
 test('an explicit independent drawing read pauses automatic pickup only on that returning card', () => {
   const controller = new AbortController();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getCardController, observeCardController } from './cardController.js';
 import { getSharedCardLink } from './cardLink.js';
 import { editorLeads, prepareEditorSave } from './editorControl.js';
-import { canOfferViewerSave } from './viewerSave.js';
+import { canOfferViewerSave, patternStorageTarget } from './viewerSave.js';
 
 const id = 'lw-112233445566';
 const paired = { id, pickerSelectionId: 'picked' };
@@ -15,6 +15,15 @@ const link = { card: { id }, expectedCard: paired, host: 'lightweaver.local', va
   state: 'connected-direct', transport: 'direct', readiness };
 const cards = { connected: true, liveId: id, edited: { id } };
 const args = { paired, link, cards, projectId, installation, control: { state: 'free' } };
+
+test('a matching installation never makes the starter preview strips eligible for a pattern save', () => {
+  const target = { projectId, installation, readiness, cardId: id, layoutHasLights: true };
+  assert.equal(patternStorageTarget(target), true);
+  assert.equal(patternStorageTarget({ ...target, layoutHasLights: false }), false);
+  assert.equal(patternStorageTarget({ ...target, projectId: 'other' }), false);
+  assert.equal(patternStorageTarget({ ...target, cardId: 'other' }), false);
+  assert.equal(patternStorageTarget({ ...target, readiness: { ...readiness, projectFingerprint: 'cd'.repeat(32) } }), false);
+});
 
 test('an idle exact installation offers an explicit save on Wi-Fi or through the card page without claiming', () => {
   assert.equal(canOfferViewerSave(args), true);

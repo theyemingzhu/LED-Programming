@@ -205,7 +205,7 @@ import { canControlCard, getCardController, noteControllerScreen } from '../lib/
 import { claimEditor, editorLeads, editorMaySend, prepareEditorSave, useCheckingLights, useEditorController } from '../lib/editorControl.js';
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
-import { cardHoldsDesign } from '../lib/keepOnPiece.js';
+import { patternStorageTarget } from '../lib/viewerSave.js';
 
 const SAVE_RESTART_NOTICE = 'Restarting the card…';
 
@@ -566,6 +566,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       projectName,
       projectRevision,
       projectLifecycle,
+      layoutHasLights,
       strips,
       selectStrip,
       hidden,
@@ -2968,7 +2969,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }
     };
     const savePreviewToCard = async ({ byItself = false } = {}) => {
-      if (installPreparing || cardSwitchPending()) return;
+      if (!layoutHasLights || installPreparing || cardSwitchPending()) return;
       if (staleCardConflict) setStaleCardConflict(false);
       if (lookLoss) setLookLoss(null);
       if (lookKeepOutcome) setLookKeepOutcome(null);
@@ -4005,8 +4006,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const recordedLook = !hasChangedAssignments && lifecycleLabel(projectLifecycle) === 'Installed on card';
     const pieceHasLook = recordedLook && lifecycleLabel(projectLifecycle, { projectId, cardLink, cardLifecycle }) === 'Installed on card';
     const pieceIsOurs = installGate.allowed && !editingProjectOnly && !handoffInvalid && !cardBlackedOut && !staleCardConflict && !lookLoss
-      && cardHoldsDesign({ installation: projectLifecycle.installation, readiness: cardLink?.readiness, cardId: liveCardId, projectId })
-      && !cardChangedSinceSeen(projectLifecycle.installation, cardLink?.readiness);
+      && patternStorageTarget({ layoutHasLights, installation: projectLifecycle.installation, readiness: cardLink?.readiness, cardId: liveCardId, projectId });
     const storing = cardSave.status === 'pending' || installPreparing;
     const wiringUntested = useWiringNeedsTest();
     const unchecked = unverifiedDraftTargets(previewChecks, draftLooks, liveCardId);
@@ -4027,7 +4027,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       held: wiringUntested || Boolean(appliedInPlace) || holdPreviewSave || Boolean(comp && compPreviewError), saving: storing,
       save: () => { void savePreviewToCard({ byItself: true }); },
     });
-    const keepsItself = !holdPreviewSave && cardSave.status !== 'failed' && (pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed));
+    const keepsItself = layoutHasLights && !holdPreviewSave && cardSave.status !== 'failed' && (pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed));
     // A single look is played by the card itself, so "follows" means it plays this one.
     const lookOnCardNow = !previewDiffers && preview.following;
     const previewCue = !keeping.failed && preview.saveCue;
@@ -4755,7 +4755,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <span>{row.pixelCount} LEDs</span>
                       </p>;
                     })()}
-                    {!previewCue && cardHoldsLine && <span className="pm-cardholds" data-testid="card-holds" title={cardHoldsLine}>{cardHoldsLine}</span>}
+                    {layoutHasLights && !previewCue && cardHoldsLine && <span className="pm-cardholds" data-testid="card-holds" title={cardHoldsLine}>{cardHoldsLine}</span>}
                     <button
                       type="button"
                       className="wordlink"

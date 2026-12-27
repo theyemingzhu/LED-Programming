@@ -229,6 +229,39 @@ test('a cancelled offline drawing read frees the remembered card and cannot open
   expect(card.requests.filter(r => r.method === 'POST' && (r.path === '/api/control' || r.path === '/api/config'))).toEqual([]);
 });
 
+test('an assigned artwork opens on the first press while the remembered card is still returning', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { second, artwork } = seedLibrary(fixture, { cardId: CARD_ID });
+  const card = practiceCardFor(second);
+  await fixture.install(page);
+  await card.install(page);
+  let allowReply!: () => void;
+  const returning = new Promise<void>(resolve => { allowReply = resolve; });
+  let waiting = false;
+  await page.route(url => url.hostname === 'lightweaver.local' && ['/api/status', '/api/firmware-info'].includes(url.pathname), async route => {
+    if (route.request().method() === 'GET') {
+      waiting = true;
+      await returning;
+    }
+    await route.fallback();
+  });
+  await openCardHome(page, card);
+  const dialog = await openProjects(page);
+  try {
+    await expect.poll(() => waiting, { timeout: 5_000 }).toBe(true);
+    await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+    await expect(dialog).toBeVisible();
+    // The read capability is separate from installing or playing a look.
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  } finally {
+    allowReply();
+  }
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  expect(await page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe(artwork.id);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  expect(fixture.updateCount).toBe(0);
+});
+
 test('when the version cannot be recorded online the card save still reads as saved, with one quiet line and a retry', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const { project, artwork, second } = seedLibrary(fixture, { cardId: CARD_ID });

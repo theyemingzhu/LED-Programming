@@ -13,7 +13,7 @@ import { openStudioPlace } from './harness/rooms';
 // shared `test` from ./studioTest, which explains the whole trap in one place.
 
 async function mockLocalCard(page: any, options: any = {}) {
-  const cardId = options.cardId || 'lw-workflow-card';
+  const cardId = options.cardId || 'lw-70f100000001';
   const cardName = options.cardName || 'Workflow test card';
   const firmwareVersion = '1.0.0';
   const buildId = 'workflow-test-build';
@@ -153,6 +153,9 @@ async function mockLocalCard(page: any, options: any = {}) {
 
 async function gotoAuthorizedPatterns(page: any, card: any) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  // Time the connection from the first rendered Studio screen. A cold
+  // development server may still be loading the editor at DOMContentLoaded.
+  await expect(page.getByTestId('room-switch')).toBeVisible();
   await expect(page.getByTestId('card-link-status')).toContainText(/connected|direct/i, { timeout: 5000 });
   const issued = await page.evaluate(async authorization => {
     const { issueCardEditAuthorization } = await import('/src/lib/cardEditAuthorization.js');

@@ -14,7 +14,7 @@ import { allowLanProbes } from './usbInspection.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import {
   canControlCard, canReadWithoutControl, cardControlBinding, cardControlGeneration, controllerCapable, controllerForCommand,
-  knownController, withControllerHeaders,
+  holdConfigCommand, knownController, withControllerHeaders,
 } from './cardController.js';
 
 // Re-exported so callers that need to know WHETHER a persisted identity
@@ -110,7 +110,11 @@ function dispatchCardMutation(url, init, fetchImpl, captured, host, proof) {
     init = withControllerHeaders(init, proof);
   }
   const request = exact ? exactCardWriteRequest(url, init, captured) : { url, init };
-  const response = fetchImpl(request.url, exact ? { ...request.init, targetAddressSpace: 'local' } : request.init);
+  const send = () => fetchImpl(request.url, exact ? { ...request.init, targetAddressSpace: 'local' } : request.init);
+  if (proof && init.method === 'POST' && new URL(url).pathname === '/api/config') {
+    return postHeldConfig(proof, init.body, send);
+  }
+  const response = send();
   return proof ? Promise.resolve(response).then(reply => {
     if (reply.ok && !reply.redirected) {
       // Keep the raw response readable by the caller. A bare HTTP 200
@@ -125,6 +129,24 @@ function dispatchCardMutation(url, init, fetchImpl, captured, host, proof) {
     }
     return reply;
   }) : response;
+}
+
+async function postHeldConfig(proof, body, send) {
+  const finish = holdConfigCommand(proof);
+  let outcome;
+  try {
+    const response = await send();
+    if (!response.ok) outcome = response;
+    else if (!response.redirected) {
+      // Preserve the original body for the save's own verification.
+      outcome = response.clone ? await response.clone().json().catch(() => null) : response;
+      if (outcome?.ok === true) proof.accepted(body, outcome);
+    }
+    return response;
+  } catch (error) {
+    outcome = error;
+    throw error;
+  } finally { finish(outcome); }
 }
 
 function ownerSessionId() {
@@ -346,9 +368,11 @@ export function createTransportAuthority({
     const guarded = withControllerHeaders(fetchInit, controller);
     const request = exactWrite ? exactCardWriteRequest(url, guarded, immutableSnapshot) : { url, init: guarded };
     const started = Date.now();
-    const response = await doFetch(request.url, request.init);
-    if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
+    const finish = controller && path === '/api/config' && init.method === 'POST' ? holdConfigCommand(controller) : null;
+    let outcome;
     try {
+      const response = await doFetch(request.url, request.init);
+      if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
       const result = await parseJsonResponse(response);
       assertCurrent({ requestSent: true });
       if (controller && controller.generation !== cardControlGeneration(immutableSnapshot.cardId)) {
@@ -358,8 +382,10 @@ export function createTransportAuthority({
       if (path === '/api/status' && result?.cardId === immutableSnapshot.cardId && result.bootId === immutableSnapshot.bootId) {
         noteVerifiedCardReply(normalizedHost, result.cardId, started);
       }
+      outcome = result;
       return result;
     } catch (error) {
+      outcome = error;
       if (exactWrite && ['wrong-card', 'card-restarted'].includes(error.code)) {
         revoked = true;
         revocationReason = error.code;
@@ -367,7 +393,7 @@ export function createTransportAuthority({
         error.requestSent = true;
       }
       throw error;
-    }
+    } finally { finish?.(outcome); }
   };
   const authority = {
     connected: true,

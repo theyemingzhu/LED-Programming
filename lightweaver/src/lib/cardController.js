@@ -2,6 +2,7 @@
 // only be coordinated within this browser profile, never across computers.
 import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
 import { getCardWriteLeaseRegistry } from './cardWriteLease.js';
+import { classifyCardReadiness } from './cardReadiness.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { cardNameFromStatus } from './cardNameRules.js';
@@ -66,6 +67,12 @@ function targetOf(link) {
     status.projectRevision ?? null, status.projectFingerprint || '', status.buildId || '']);
   const localOnly = !status.capabilities?.controllerLease;
   return { id, bootId, head, key, host, localOnly, transport: link.transport, status };
+}
+
+function confirmedConfig({ status, id }) {
+  return Boolean(status && status.ok !== false && !status.provisionalSetup
+    && !status.wiringProbation?.active && !status.hasCandidate
+    && classifyCardReadiness(status, { expectedCardId: id }).connected);
 }
 
 function wireInfo(info) {
@@ -143,6 +150,7 @@ export function createCardController({
   function stop(entry, reason, message = '') {
     clearTimeout(entry.timer);
     entry.expected = null;
+    entry.interruptedUntil = 0;
     entry.flight = null;
     entry.token = null;
     entry.expires = 0;
@@ -163,8 +171,15 @@ export function createCardController({
     const saved = localRecord(target);
     if (!saved?.owner || !(saved.expiresAt > now() && saved.expiresAt <= now() + TTL)) return null;
     try {
-      const end = JSON.parse(storage?.getItem(RETIRED + target.id) || 'null');
-      if (end?.owner === saved.owner && end.bootId === saved.bootId && end.generation === saved.generation) return null;
+      const marker = JSON.parse(storage?.getItem(RETIRED + target.id) || 'null');
+      const end = marker?.afterConfig || marker;
+      if (end?.owner === saved.owner && end.bootId === saved.bootId && end.generation === saved.generation) {
+        if (!marker.afterConfig) return null;
+        // A save can finish before the next status poll. Only that exact
+        // installed config on the same healthy boot settles the old grant.
+        if (!saved.busy && Array.isArray(end.keys) && end.keys.includes(target.key)
+          && (target.confirmedConfig ?? confirmedConfig(target))) return null;
+      }
     } catch { /* Keep the ordinary expiry if the marker is unavailable. */ }
     return saved;
   }
@@ -218,6 +233,7 @@ export function createCardController({
     if (prior?.bootId === target.bootId && wireInfo(wire) && prior.wire && later(prior.wire.generation, wire.generation)) return;
     const status = target.status;
     seen.set(target.id, { id: target.id, key: target.key, bootId: target.bootId, localOnly: target.localOnly,
+      confirmedConfig: target.localOnly && confirmedConfig(target),
       at: now(), revision: Number.isSafeInteger(status.projectRevision) ? status.projectRevision : null,
       project: (status.projectId || status.piece?.id) && !status.provisionalSetup && status.knownGoodProject !== false
         ? caption(status.projectName || status.piece?.name) : '',
@@ -324,7 +340,7 @@ export function createCardController({
       keys.add(targetOf({ ...link, readiness: { ...readiness, projectHead: body.projectFingerprint } })?.key);
     }
     keys.delete(target.key);
-    if (keys.size) entry.expected = { keys, until: now() + 30000 };
+    if (keys.size) entry.expected = { keys, until: now() + 30000, config: path === '/api/config' };
   }
   function select(link) {
     const next = targetOf(link)?.id || '';
@@ -360,17 +376,21 @@ export function createCardController({
     retired = true;
     for (const entry of entries.values()) {
       const { target, wire, snapshot } = entry;
+      const pending = entry.expected?.until > now() ? entry.expected : null;
       if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && !entry.flight
-        && !entry.commands && !blocked(target.id, true) && entry.expires > now()
-        && !wire?.busy && wire?.active && !(entry.expected?.until > now())) {
+        && !entry.commands && !(entry.interruptedUntil > now()) && !blocked(target.id, true) && entry.expires > now()
+        && !wire?.busy && wire?.active && (!pending || (target.localOnly && pending.config))) {
         if (target.localOnly) {
           const owner = readLocal(target);
           if (owner?.owner === tabId && owner.generation === wire.generation) {
             // Never replace the shared owner record without a lock. A newer
             // generation ignores this marker. At most one marker per card.
-            try { storage.setItem(RETIRED + target.id, JSON.stringify({
-              owner: tabId, bootId: target.bootId, generation: wire.generation,
-            })); } catch { /* The old lease expires normally. */ }
+            const end = { owner: tabId, bootId: target.bootId, generation: wire.generation };
+            // Older windows must not mistake a conditional retirement for
+            // an unconditional one. Store no project body or credential.
+            const marker = pending ? { afterConfig: { ...end, keys: [...pending.keys] } } : end;
+            try { storage.setItem(RETIRED + target.id, JSON.stringify(marker)); }
+            catch { /* The old lease expires normally. */ }
           }
         } else if (target.transport === 'direct') {
           // The browser can discard a keepalive. Never retry, bridge or
@@ -407,13 +427,24 @@ export function createCardController({
   }
   // A group command is shorter than an installation, but a pagehide can
   // still land between sending it and receiving its acknowledgement.
-  function holdCommand(link, generation) {
+  function holdCommand(link, generation, { config = false } = {}) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!valid(target, entry) || generation !== entry.snapshot.generation
       || (entry.flight && entry.action === 'release')) throw failed('controller-changed');
+    // Patterns can save without the installer wrapper. The same-tab write
+    // lease is re-entrant and keeps other windows from taking a live save.
+    const lease = config && globalThis.window
+      ? getCardWriteLeaseRegistry().acquire({ cardId: target.id, operation: 'install-project' }) : null;
+    if (lease && !lease.ok) throw failed('controller-busy');
     entry.commands = (entry.commands || 0) + 1;
-    return () => { entry.commands -= 1; };
+    return (interrupted = false) => {
+      lease?.release();
+      entry.commands -= 1;
+      // A dropped save may still be writing. Later renewals cannot extend
+      // this hold or transfer it to another grant.
+      if (interrupted && entry.snapshot.generation === generation) entry.interruptedUntil = entry.expires;
+    };
   }
   function headers(link) {
     const target = targetOf(link);
@@ -587,11 +618,12 @@ export function createCardController({
     const same = () => (generation == null || entry.snapshot.generation === generation)
       && (!provisional || (entry.snapshot.reason === 'group' && !entry.groupSignal));
     if (!same()) return denied('controller-changed');
-    if (entry.snapshot.busy || entry.testing || entry.commands || blocked(target.id, true)) return denied('controller-busy');
+    const busy = () => entry.snapshot.busy || entry.testing || entry.commands || entry.interruptedUntil > now() || blocked(target.id, true);
+    if (busy()) return denied('controller-busy');
     if (entry.flight) {
       await entry.flight;
       if (!valid(target, entry) || !same()) return denied('controller-changed');
-      if (entry.snapshot.busy || entry.testing || entry.commands || blocked(target.id, true)) return denied('controller-busy');
+      if (busy()) return denied('controller-busy');
     }
     return run(entry, 'release', { screen: entry.snapshot.screen, fetchImpl: entry.fetchImpl, provisional });
   }
@@ -728,7 +760,19 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
     try { registry().accepted(link, generation, route, typeof body === 'string' ? JSON.parse(body) : body); }
     catch { /* An unreadable body cannot establish the next binding. */ }
   };
-  return { generation, headers, verify, accepted, holdCommand: () => registry().holdCommand(link, generation) };
+  return { generation, headers, verify, accepted, holdCommand: options => registry().holdCommand(link, generation, options) };
+}
+
+// Config is posted by more than the full installer. Hold its exact grant
+// through dispatch and receipt even for a quick Patterns save.
+export function holdConfigCommand(proof) {
+  const done = proof.holdCommand({ config: true });
+  return outcome => {
+    const refused = ['not-sent', 'rejected'].includes(outcome?.delivery)
+      || (outcome?.status >= 400 && outcome.status < 500) || (outcome?.ok === false && !outcome.status);
+    const accepted = outcome?.ok === true && outcome.state !== 'staged' && !outcome.rebooting && !outcome.requiresReboot;
+    done(!refused && !accepted);
+  };
 }
 
 // Never replace a caller's earlier proof with a fresh controller or a new boot.

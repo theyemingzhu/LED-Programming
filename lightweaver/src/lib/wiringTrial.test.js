@@ -22,8 +22,7 @@ const trial = {
   activationId: wiring.activationId, outputs, testBoot: testing.bootId, testHead: testing.projectHead,
 };
 
-test('a booted trial waits through transitional ready replies before showing the physical verdict', async t => {
-  const { waitForSaveTrial } = await import('./wiringTrial.js');
+async function startingSaveTrial(t) {
   const { getSharedCardLink } = await import('./cardLink.js');
   const { cardControlBinding } = await import('./cardController.js');
   const host = '192.168.42.73';
@@ -34,6 +33,30 @@ test('a booted trial waits through transitional ready replies before showing the
   const candidate = { activationId: wiring.activationId, attempt: { host, prepared: {
     ...trial.prepared, config: { ...trial.prepared.config, piece: { id: 'piece' } },
   }, bootBeforeTest: 'old', testedBinding: cardControlBinding(link) } };
+  return { candidate, initial };
+}
+
+test('the default timer spaces status reads across the 1.5 second startup of an active trial', async t => {
+  const { waitForSaveTrial } = await import('./wiringTrial.js');
+  const { candidate, initial } = await startingSaveTrial(t);
+  const start = performance.now();
+  const reads = [];
+  const status = await waitForSaveTrial(candidate, initial, {
+    readStatus: async () => {
+      const elapsed = performance.now() - start;
+      reads.push(elapsed);
+      return elapsed < 1500 ? initial : testing;
+    },
+    readWiring: async () => wiring,
+  });
+  assert.equal(status, testing);
+  assert.ok(reads.length >= 1 && reads.length <= 4);
+  assert.ok(reads[0] >= 450);
+});
+
+test('a booted trial waits through transitional ready replies before showing the physical verdict', async t => {
+  const { waitForSaveTrial } = await import('./wiringTrial.js');
+  const { candidate, initial } = await startingSaveTrial(t);
   let elapsed = 0;
   const read = {
     wait: async ms => { elapsed += ms; },

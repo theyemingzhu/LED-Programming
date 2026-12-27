@@ -14,7 +14,7 @@ const menu = (page: Page) => page.getByTestId('controller-menu');
 const panel = (page: Page) => page.getByTestId('controller-panel');
 const controls = (page: Page, state: string) => expect(menu(page)).toHaveAttribute('data-state', state, { timeout: 14_000 });
 
-function board(legacy = false) {
+function board(legacy = false, { matchingStrip = false } = {}) {
   const spec = { ...cardState('playing'), cardNameSupported: true, cardName: 'Spirit', projectName: 'Mandala Test',
     pin: 16, pixels: 12, patternBank: 3, lookZoneSets: true, ownerNoTouch: true,
     exactWrites: true, studioStreamPriority: true };
@@ -39,6 +39,18 @@ function board(legacy = false) {
     previewPlayback: { syncZones: false, zones: [] },
     initialOutputs: [{ id: 'out16', pin: 16, pixels: 12, segments: [{ id: 'run-s16', count: 12, direction: 'forward' }] }],
   });
+  // Match the practice board's already installed strip. A change of LED
+  // type would correctly take the separate wiring-test path instead.
+  if (matchingStrip) {
+    const led = project.devices.standaloneController.led;
+    led.type = 'WS2812B';
+    led.colorOrder = 'GRB';
+    led.colorOrderConfirmed = true;
+    led.confirmedColorOrder = 'GRB';
+    project.layout.wiring.locked = true;
+    project.layout.wiring.verified = true;
+    project.layout.wiring.runs.forEach(run => { run.verified = true; });
+  }
   const guard = new ControllerGuard();
   if (!legacy) card.state.controllerGuard = guard;
   const open = async (page: Page, screen = 'pattern') => {
@@ -171,6 +183,47 @@ test('old firmware names its browser-only limit and coordinates two tabs without
   await press(other, 'release');
   await expect(menu(page)).not.toHaveAttribute('data-state', 'owned');
   expect(card.requests.filter(r => r.path === '/api/controller')).toEqual([]);
+});
+
+test('a second tab cannot take an old card during the first tab’s pending save', async ({ page }, info) => {
+  const { open, card } = board(true, { matchingStrip: true });
+  const other = await page.context().newPage();
+  let allowSave!: () => void;
+  const waiting = new Promise<void>(resolve => { allowSave = resolve; });
+  let started = 0;
+  try {
+    await open(page);
+    await open(other);
+    await pick(page, 'Ocean');
+    await controls(page, 'owned');
+    await controls(other, 'other');
+    await openMenu(other);
+    const takeover = other.getByTestId('controller-take');
+    await expect(takeover).toBeEnabled();
+    await page.route(url => url.hostname === HOST && /^\/api\/(exact\/v1\/)?config$/.test(url.pathname), async route => {
+      if (route.request().method() === 'POST') {
+        started++;
+        await waiting;
+      }
+      await route.fallback();
+    });
+    const save = page.getByTestId('pattern-install-on-card');
+    await expect(save).toHaveAttribute('data-save-state', 'differs');
+    await save.click();
+    await expect.poll(() => started).toBe(1);
+    await expect(takeover).toBeDisabled({ timeout: 4_000 });
+    await expect(other.getByTestId('controller-message')).toContainText('Wait for the save or test to finish.');
+    await controls(page, 'owned');
+    await other.screenshot({ path: info.outputPath('waiting-for-the-first-save.png') });
+    allowSave();
+    await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+    expect(started).toBe(1);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+    await expect(takeover).toBeEnabled();
+  } finally {
+    allowSave();
+    await other.close();
+  }
 });
 
 test('controller unavailable on an occupied card leaves Patterns and Layout as drafts with no takeover', async ({ page, browser }, info) => {

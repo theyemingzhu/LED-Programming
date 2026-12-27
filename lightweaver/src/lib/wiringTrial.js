@@ -2,6 +2,7 @@
 // A staged ID is never a verdict. Read the active candidate on its own boot
 // before asking about the lights, and once again before the physical verdict.
 import { isExactProbationWiringMutation } from './cardBridge.js';
+import { preflightCardCommissioningWiringVerdict } from './cardCommissioningFlow.js';
 import { normalizeCardHost } from './cardConnection.js';
 import { cardControlBinding, observeCardController, requestCardControl } from './cardController.js';
 import { classifyCardDeploymentResume, verifyCardWiringTestOutputs } from './cardDeployment.js';
@@ -23,7 +24,7 @@ const changed = message => Object.assign(new Error(message), { reason: 'candidat
 // confirmation phase. Wait on reads alone. The verdict still needs its
 // independent, fresh authorization when the person presses the button.
 export async function waitForSaveTrial({ attempt, activationId }, status, {
-  wait = ms => new Promise(resolve => setTimeout(resolve)),
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
   readStatus = readCardStatusEnvelope, readWiring = getCardWiringStatus,
 } = {}) {
   const starting = read => read?.runtimePhase === 'ready' && read.knownGoodProject === true
@@ -56,6 +57,43 @@ export async function waitForSaveTrial({ attempt, activationId }, status, {
     throw changed('The card or the active light test changed. Check the card again.');
   }
   throw changed('The card is still starting the light test. Check outputs again.');
+}
+
+// Commissioning has its own fenced flow and candidate evidence. The local
+// controller for the boot that started the trial cannot decide its outcome.
+export function captureCommissioningTrial(flow, link) {
+  return {
+    flowId: flow.flowId, activationId: flow.project.pendingActivationId, cardId: link.card?.id,
+    host: link.host, transport: link.transport, bootId: link.validatedBootId,
+    disconnect: link.disconnectGeneration || 0, selection: readPersistedCardIdentity()?.pickerSelectionId,
+    lease: link.readiness?.capabilities?.controllerLease,
+  };
+}
+
+export async function authorizeCommissioningTrial({ trial, flow, observed, status, wiring, mutation, assertAuthority }) {
+  const binding = cardControlBinding(observed);
+  const check = read => {
+    assertAuthority();
+    const link = getCardLinkState();
+    const pairing = readPersistedCardIdentity();
+    if (!trial?.bootId || trial.bootId === observed.validatedBootId || trial.lease
+      || trial.flowId !== flow.flowId || trial.activationId !== flow.project.pendingActivationId
+      || trial.cardId !== flow.expectedCard.id || pairing?.id !== trial.cardId || pairing.pickerSelectionId !== trial.selection
+      || currentCardSwitch() || link.host !== trial.host || link.transport !== trial.transport
+      || (link.disconnectGeneration || 0) !== trial.disconnect || link.readiness?.capabilities?.controllerLease
+      || !binding || cardControlBinding(link) !== binding || cardControlBinding({ ...link, readiness: read }) !== binding
+      || read.capabilities?.controllerLease || !read.wiringProbation?.active || !(read.wiringProbation.remainingMs > 0)
+      || !preflightCardCommissioningWiringVerdict(flow, read, wiring, observed.validatedBootId, { mutation }).ok) {
+      throw changed('The card or the active light test changed. Check the card again.');
+    }
+    return link;
+  };
+  const link = check(status);
+  observeCardController(link);
+  const grant = await requestCardControl(link, { screen: 'Wiring', save: true });
+  if (!grant.ok) throw changed(grant.message);
+  check(status);
+  return check;
 }
 
 // A save can replace the whole project. On a pre-lease card its fresh test

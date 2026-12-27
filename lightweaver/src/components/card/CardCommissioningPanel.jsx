@@ -37,6 +37,7 @@ import { assignProductionWiringIdentity } from '../../lib/productionWiringIdenti
 import { canPushDirectlyToCard, discoverCardStatus, readStoredCardHost, readStoredCardHostHistory } from '../../lib/cardConnection.js';
 import { compileWiring } from '../../lib/wiringCompiler.js';
 import { createWiringChaseSession } from '../../lib/wiringChase.js';
+import { authorizeCommissioningTrial, captureCommissioningTrial } from '../../lib/wiringTrial.js';
 import {
   CARD_COMMISSIONING_CHANGED_EVENT,
   CARD_COMMISSIONING_STAGES,
@@ -301,6 +302,7 @@ export function CardCommissioningPanel({
   // already-on-LAN route remains a secondary recovery instead of asking the
   // owner to diagnose which boot path the card took.
   const markerSessionRef = useRef(null);
+  const activatedTrial = useRef(null);
   const markerTimeoutRef = useRef(null);
   const acknowledgementPersistenceRef = useRef('');
   const autoReconnectAttemptRef = useRef('');
@@ -1341,6 +1343,7 @@ export function CardCommissioningPanel({
     }
     const generation = observed.operationGeneration || 0;
     const bootId = observed.validatedBootId;
+    const trial = !candidateVerdictOnly && flow.project.pendingActivationId ? captureCommissioningTrial(flow, observed) : null;
     const status = await readCardStatusEnvelope({
       host: observed.host, transport: observed.transport, timeoutMs: 3000,
     });
@@ -1379,7 +1382,12 @@ export function CardCommissioningPanel({
         }
       };
       assertAuthority();
-      return { lease: claim.lease, host: observed.host, assertAuthority };
+      const checkWiringTarget = candidateVerdictOnly && activatedTrial.current?.bootId !== bootId
+        && !observed.readiness?.capabilities?.controllerLease
+        ? await authorizeCommissioningTrial({
+          trial: activatedTrial.current, flow, observed, status, wiring, mutation: verdictType, assertAuthority,
+        }) : undefined;
+      return { lease: claim.lease, host: observed.host, assertAuthority, trial, checkWiringTarget };
     } catch (error) {
       await releaseCardRestoration(flow.flowId, claim.lease.id).catch(() => false);
       throw error;
@@ -1430,6 +1438,7 @@ export function CardCommissioningPanel({
       if (status?.state !== 'testing' || status?.activationId !== activationId) {
         throw new Error('The card did not start the exact temporary wiring test.');
       }
+      activatedTrial.current = mutationAuthority.trial;
       setLightCheckState('testing');
     } catch (error) {
       const session = markerSessionRef.current;
@@ -1480,7 +1489,7 @@ export function CardCommissioningPanel({
           ? window.__LW_CONFIRM_COMMISSIONING_WIRING_FOR_TEST__
           : confirmCardWiringCandidate;
         mutationAuthority.assertAuthority();
-        const status = await confirm(activationId, { host: mutationAuthority.host });
+        const status = await confirm(activationId, { host: mutationAuthority.host, checkWiringTarget: mutationAuthority.checkWiringTarget });
         const readFinalStatus = typeof window.__LW_READ_FINAL_COMMISSIONING_WIRING_FOR_TEST__ === 'function'
           ? window.__LW_READ_FINAL_COMMISSIONING_WIRING_FOR_TEST__
           : getCardWiringStatus;
@@ -1508,7 +1517,7 @@ export function CardCommissioningPanel({
           ? window.__LW_ROLLBACK_COMMISSIONING_WIRING_FOR_TEST__
           : rollbackCardWiringCandidate;
         mutationAuthority.assertAuthority();
-        const status = await rollback(activationId, { host: mutationAuthority.host });
+        const status = await rollback(activationId, { host: mutationAuthority.host, checkWiringTarget: mutationAuthority.checkWiringTarget });
         if (status?.state !== 'known-good' || (status?.activationId && status.activationId !== activationId)) {
           throw new Error('The card did not restore the previous working wiring.');
         }

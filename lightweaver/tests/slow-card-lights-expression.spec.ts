@@ -28,6 +28,15 @@ async function openRehearsal(page: Page, { holdFirstReply = false } = {}) {
   await openSceneEditor(page);
   // Naming the scene commits it to the project, which rehearsal requires.
   await page.getByLabel('Scene title').fill('Rehearsal scene');
+  // A valid connection does not itself own the output. This rehearsal
+  // intentionally edits the connected piece before writing its scene.
+  const control = page.getByTestId('controller-menu');
+  await expect(control).toHaveAttribute('data-state', 'free');
+  await control.click();
+  await page.getByTestId('controller-claim').click();
+  await expect(control).toHaveAttribute('data-state', 'owned');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('controller-panel')).toHaveCount(0);
   // Rehearsal needs this exact card connected as its owner.
   await page.evaluate(async () => {
     // The app's own module instance (Vite versions its static imports).

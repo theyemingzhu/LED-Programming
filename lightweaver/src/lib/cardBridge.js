@@ -6,7 +6,7 @@ import {
   rememberVerifiedPairedCardHost,
   writeStoredCardHost,
 } from './cardConnection.js';
-import { controllerForCommand, controllerLink } from './cardController.js';
+import { controllerForCommand, controllerLink, holdConfigCommand } from './cardController.js';
 import {
   adoptExpectedCardIdentity,
   classifyPairedCardReadiness,
@@ -2930,6 +2930,7 @@ function checkedBridgeRequest(type, payload, {
   return (async () => {
     let lastError = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      let finish, outcome;
       try {
         if (verifyProbationWiring) {
           // Both reads come from this verified card tab immediately before the
@@ -2959,6 +2960,7 @@ function checkedBridgeRequest(type, payload, {
         }
         if (grant) grant.verify(controllerLink(requestCardId));
         const headers = grant?.headers;
+        if (grant && type === 'config') finish = holdConfigCommand(grant);
         const response = await bridgeRequestAttempt(type, payload, {
           resolvedHost,
           targetOrigin,
@@ -2971,8 +2973,10 @@ function checkedBridgeRequest(type, payload, {
           } : null,
         });
         if (response?.ok !== false) grant?.accepted(payload, response);
+        outcome = response;
         return response;
       } catch (error) {
+        outcome = error;
         lastError = error;
         // The two lines below re-attach the listener and re-adopt the opener —
         // the reconnect this loop exists to perform. They were unreachable for
@@ -2993,7 +2997,7 @@ function checkedBridgeRequest(type, payload, {
         attachCardBridgeListener();
         bootstrapCardBridgeFromOpener();
         if (!bridgeWindow || bridgeTargetClosed()) throw error;
-      }
+      } finally { finish?.(outcome); }
     }
     throw lastError || bridgeError('Card bridge request failed.', 'bridge');
   })();

@@ -12,7 +12,7 @@ import { useProject } from '../state/ProjectContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { getCardLinkState } from '../lib/cardLink.js';
 import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } from '../lib/cardPickup.js';
-import { keepProjectForCardControls } from '../lib/cardPicker.js';
+import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { createProjectLibraryRecord, saveProjectLibraryRecord } from '../lib/projectStorage.js';
 import { createProjectId } from '../lib/projectModel.js';
@@ -227,7 +227,8 @@ export function CardPickup({ cardLink, active }) {
     // Quiet by design: the owner did nothing, so a failure raises no alert;
     // Card Home still offers "Open installed project".
     let active = true;
-    const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => active);
+    const current = automaticPickupCurrent(cardLink);
+    const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => active && current());
     openCardProject({ starterCurrent }).catch(error => console.warn('Lightweaver card pick-up did not complete', error));
     return () => { active = false; doneRef.current = ''; };
   }, [key]);

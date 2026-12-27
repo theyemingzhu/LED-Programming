@@ -229,11 +229,17 @@ async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options:
   // The project this card holds is the one the app just created, so learn it
   // from the app rather than inventing an id the open project can never match.
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_autosave_v3'))).not.toBeNull();
-  const installedProject = await page.evaluate(async () => {
+  const installedProject = await page.evaluate(async previewOnly => {
     const { cardProjectFingerprint } = await import('/src/lib/cardProjectResolver.js');
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
-    return { id: project?.id || '', fingerprint: cardProjectFingerprint(project) };
-  });
+    // A card with a finished drawing is different from the 44-pixel
+    // illustration in a new, empty workspace.
+    if (!previewOnly) {
+      project.layout.starterPending = false;
+      localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    }
+    return { id: project.id, fingerprint: cardProjectFingerprint(project) };
+  }, options.previewOnly === true);
   cardProject.id = installedProject.id;
   // A card that already holds this exact project at this exact revision has
   // nothing left to receive (CardPushControl's redundant-install gate,
@@ -528,13 +534,33 @@ test('a stale revision-zero install acknowledgement cannot label a replacement p
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
 });
 
+test('a pattern on the starter illustration cannot install preview pixels on the card', async ({ page }) => {
+  const installs: string[] = [];
+  await mockConnectedCard(page, 'lw-57ad10c0de08', { previewOnly: true, onConfigRequest: () => installs.push('write') });
+  await page.getByPlaceholder('Search patterns').fill('ocean');
+  await page.getByRole('button', { name: 'All sections' }).click();
+  await page.locator('[data-pattern-id="ocean"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
+  const save = page.getByTestId('pattern-install-on-card');
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveText(/Add lights first/);
+  expect(installs).toEqual([]);
+});
+
 test('Pattern card write is pending, disables conflicts, and exposes retry after failure', async ({ page }) => {
   await mockConnectedCard(page);
   await page.route('**/api/config', async route => {
     await new Promise(resolve => setTimeout(resolve, 1500));
     await route.fulfill({ status: 503, json: { ok: false } });
   });
+  // A visit alone cannot take control. Make the intended edit before
+  // exercising the refused write.
+  await page.getByPlaceholder('Search patterns').fill('ocean');
+  await page.getByRole('button', { name: 'All sections' }).click();
+  await page.locator('[data-pattern-id="ocean"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
   const save = page.getByTestId('pattern-install-on-card');
+  await expect(save).toBeEnabled();
   await save.click();
   await expect(save).toBeDisabled();
   await expect(page.getByRole('button', { name: /Card tools/ })).toBeDisabled();

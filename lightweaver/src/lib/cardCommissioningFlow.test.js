@@ -459,7 +459,7 @@ test('saved commissioning acknowledgement never authorizes restore without a fre
   );
 });
 
-test('probation authorizes only the fresh exact candidate verdict and denies drift or expiry', () => {
+function commissioningProbation() {
   const acknowledged = acknowledgeCommissionedCard(completeCardInstall(beginCardCommissioning({
     source: 'web-serial', operation: installed.operation, strategy: 'clean-recovery',
     projectRecord, projectRevision: 7, flowId: 'flow-probation-verdict', now: 10,
@@ -487,6 +487,75 @@ test('probation authorizes only the fresh exact candidate verdict and denies dri
     projectRevision: 7, projectFingerprint: flow.project.fingerprint,
     wiringRevision: 2, wiringDigest: 'd'.repeat(64), ledType: 'WS2812B',
     colorOrder: 'GRB', maxMilliamps: 2000, candidateOutputs: outputs, remainingMs: 90000 };
+  return { flow, status, wiring, outputs };
+}
+
+test('a deliberate commissioning verdict can control the exact restarted legacy candidate once', async t => {
+  const { getSharedCardLink } = await import('./cardLink.js');
+  const { controllerForCommand, createCardController, observeCardController } = await import('./cardController.js');
+  const { authorizeCommissioningTrial, captureCommissioningTrial } = await import('./wiringTrial.js');
+  const { confirmCardWiringCandidate, rollbackCardWiringCandidate } = await import('./cardWiringSafety.js');
+  const { getCardWriteLeaseRegistry } = await import('./cardWriteLease.js');
+  const storage = memoryStorage();
+  const host = 'lightweaver.local';
+  storage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: installed.cardId, address: host }));
+  globalThis.window = { localStorage: storage };
+  t.after(() => { getCardWriteLeaseRegistry().close(); delete globalThis.window; });
+  const link = readiness => ({ state: 'connected-direct', transport: 'direct', host, card: { id: installed.cardId },
+    readiness, validatedBootId: readiness.bootId });
+  let active;
+  t.mock.method(getSharedCardLink(), 'getState', () => active);
+  for (const mutation of ['wiring-confirm', 'wiring-rollback']) {
+    const { flow, wiring, status } = commissioningProbation();
+    active = link(readyStatus({ bootId: 'before-' + mutation }));
+    observeCardController(active);
+    await controllerForCommand(active, '/api/wiring/activate');
+    const trial = captureCommissioningTrial(flow, active);
+    status.bootId = 'tested-' + mutation;
+    status.wiringProbation = { active: true, remainingMs: 90000 };
+    active = link(status);
+    observeCardController(active);
+    const restore = mutation === 'wiring-rollback';
+    const send = restore ? rollbackCardWiringCandidate : confirmCardWiringCandidate;
+    const path = restore ? '/api/wiring/rollback' : '/api/wiring/confirm';
+    const writes = [];
+    const fetchImpl = async (url, init) => {
+      if (init.method !== 'POST') return Response.json(status);
+      writes.push([new URL(url).pathname, JSON.parse(init.body).activationId]);
+      return Response.json({ ok: true, activationId: wiring.activationId, state: restore ? 'rolled-back' : 'known-good' });
+    };
+    assert.equal(preflightCardCommissioningWiringVerdict(flow, status, wiring, active.validatedBootId, { mutation }).ok, true);
+    const proof = { trial, flow, observed: active, status, wiring, mutation, assertAuthority: () => {} };
+    const grant = changes => authorizeCommissioningTrial({ ...proof, ...changes });
+    await assert.rejects(send(wiring.activationId, { host, transport: 'direct', fetchImpl }), { reason: 'controller-required' });
+    for (const change of [{ bootId: status.bootId }, { cardId: 'lw-ff1122334455' }, { selection: 'other' },
+      { activationId: 'other' }, { disconnect: 1 }, { lease: 1 }]) {
+      await assert.rejects(grant({ trial: { ...trial, ...change } }), { reason: 'candidate-mismatch' });
+    }
+    for (const change of [{ projectHead: 'foreign' }, { bootId: 'other' }, { wiringProbation: { active: false } },
+      { capabilities: { controllerLease: 1 } }, { safeMode: true }]) {
+      await assert.rejects(grant({ status: { ...status, ...change } }), { reason: 'candidate-mismatch' });
+    }
+    await assert.rejects(grant({ wiring: { ...wiring, activationId: 'changed' } }), { reason: 'candidate-mismatch' });
+    await assert.rejects(grant({ assertAuthority: () => { throw new Error('Lease lost'); } }), /Lease lost/);
+    const other = createCardController({ storage, schedule: false });
+    other.observe(active);
+    assert.ok((await other.request(active)).ok);
+    await assert.rejects(grant(), /Another window/);
+    assert.ok((await other.release(active)).ok);
+    other.close();
+    const checkWiringTarget = await grant();
+    const options = { host, transport: 'direct', fetchImpl, checkWiringTarget };
+    await assert.rejects(send(wiring.activationId, { ...options,
+      fetchImpl: async () => Response.json({ ...status, bootId: 'rebooted-again' }),
+    }), { reason: 'candidate-mismatch' });
+    await send(wiring.activationId, options);
+    assert.deepEqual(writes, [[path, wiring.activationId]]);
+  }
+});
+
+test('probation authorizes only the fresh exact candidate verdict and denies drift or expiry', () => {
+  const { flow, status, wiring, outputs } = commissioningProbation();
   const verdict = (candidateFlow = flow, candidateStatus = status, candidateWiring = wiring, bootId = 'boot-fresh') =>
     preflightCardCommissioningWiringVerdict(candidateFlow, candidateStatus, candidateWiring, bootId).ok;
   assert.equal(verdict(), true);

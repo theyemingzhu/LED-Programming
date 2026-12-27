@@ -41,6 +41,13 @@ test('What the piece is doing holds one place on Layout and Patterns, with no Sa
   const layoutSave = page.getByTestId('layout-check-and-install');
   const follows = () => expect(page.getByTestId('piece-status')).toContainText('The piece follows your screen', { timeout: 30_000 });
   await expect(layoutSave).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+  // Opening the right drawing is not a request to take the lights from
+  // another screen. A deliberate pattern choice starts live editing.
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  await expect(layoutSave).toContainText('On the card');
+  await page.getByTestId('mode-arrange').click();
+  await page.getByTestId('layers-panel').locator('.lyr-scroll .lyr-row').first().click();
+  await page.getByTestId('pattern-swatch-ocean').click();
   await follows();
   const before = (await layoutSave.boundingBox())!;
   await shot(page, 'layout-on-the-card');

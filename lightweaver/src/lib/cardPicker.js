@@ -454,13 +454,21 @@ export function canSwitchPickerCard(currentId, targetId) {
     && !pickerSwitchBusy(getSharedCardLink(), currentId, targetId);
 }
 
-// Don't let a background reconnect pick up its own project while the owner
-// is opening an independent drawing. No pairing preference is changed.
+// A card read can return even after the owner's choice has finished.
+// Retire that read without affecting other cards or the saved pairing.
 const pickupHolds = new Set();
+const pickupChoices = new Map();
+export function automaticPickupCurrent(link) {
+  const id = link?.card?.id;
+  if (!id || keepProjectForCardControls(link)) return () => false;
+  const choice = pickupChoices.get(id);
+  return () => link.card?.id === id && choice === pickupChoices.get(id) && !keepProjectForCardControls(link);
+}
 export function holdCardPickup(id, signal) {
   const hold = { id };
   const finish = () => { pickupHolds.delete(hold); signal?.removeEventListener('abort', finish); };
   if (id && !signal?.aborted) {
+    pickupChoices.set(id, Symbol());
     pickupHolds.add(hold);
     signal?.addEventListener('abort', finish, { once: true });
   }

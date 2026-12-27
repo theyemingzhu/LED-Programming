@@ -14,6 +14,7 @@ function makeOversizedProject() {
   const project = createDefaultProject();
   project.id = 'oversized-card-ui-fixture';
   project.name = 'Oversized card UI fixture';
+  project.layout.starterPending = false;
   const patterns = CARD_PATTERN_BANK.slice(0, 32);
   project.devices.standaloneController.playlist = patterns.map((pattern, order) => ({
     id: pattern.id,
@@ -133,7 +134,7 @@ test('Settings renders an oversized project and reports exact capacity on save',
 
   const requestsBefore = requests.length;
   await page.goto('/#screen=card&section=setup&task=install-project&next=patterns');
-  await prepareCardHomeInstall(page, 'lw-card-storage-ui-settings');
+  await prepareCardHomeInstall(page, 'lw-c570aa000002');
   const draftBefore = await page.evaluate(() => {
     const draft = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     return { id: draft.id, name: draft.name, playlist: draft.devices?.standaloneController?.playlist };
@@ -227,7 +228,7 @@ test('Patterns Save to card preserves exact capacity feedback', async ({ page })
   });
   const project = makeOversizedProject();
   capacityErrorForProject(project);
-  const bindCardToOpenProject = await pairReadyCard(page, 'lw-card-storage-ui');
+  const bindCardToOpenProject = await pairReadyCard(page, 'lw-c570aa000001');
   // A failed preview now holds storage. Model the confirmed preview that
   // makes capacity the next decision, leaving all storage routes blocked.
   const previews: string[] = [];
@@ -235,7 +236,7 @@ test('Patterns Save to card preserves exact capacity feedback', async ({ page })
     const request = route.request().postDataJSON();
     previews.push(request.patternId);
     await route.fulfill({ json: {
-      ok: true, cardId: 'lw-card-storage-ui', patternId: request.patternId, revision: request.revision,
+      ok: true, cardId: 'lw-c570aa000001', patternId: request.patternId, revision: request.revision,
     } });
   });
 

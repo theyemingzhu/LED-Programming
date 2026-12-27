@@ -15,6 +15,7 @@ function sectionProject(id: string) {
   const project = createDefaultProject();
   project.id = id;
   project.name = 'Section row fixture';
+  project.layout.starterPending = false;
   project.layout.patchBoard.patches[0].playback.patternId = 'fire';
   project.layout.patchBoard.patches[1].playback.patternId = 'ocean';
   return project;

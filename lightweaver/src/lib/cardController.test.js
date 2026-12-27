@@ -461,6 +461,96 @@ test('pagehide retires only the leaving window’s exact 3500 grants before a re
   assert.equal(next.canControl(first), true);
 });
 
+function legacyConfig() {
+  const shared = storage(), events = new EventTarget();
+  let saving = false;
+  const first = bench({ events, storage: shared, blocked: () => saving });
+  const next = bench({ storage: shared, tabId: 'fresh document' });
+  const before = link(status(sky, {
+    app: 'Lightweaver', ok: true, provisioningContractVersion: 1, buildId: 'old-card', firmwareVersion: '1.0.0',
+    commandReady: true, outputReady: true, runtimePhase: 'ready', knownGoodProject: true,
+    capabilities: {}, controller: undefined, projectHead: '', projectRevision: 0,
+  }));
+  const config = { piece: { id: 'tree' }, projectRevision: 1, projectFingerprint: 'b'.repeat(64) };
+  const after = link({ ...before.readiness, projectRevision: 1, projectFingerprint: config.projectFingerprint });
+  return { shared, events, first, next, before, after,
+    async save() {
+      assert.equal((await first.request(before)).ok, true);
+      first.accepted(before, first.get(sky).generation, '/api/config', config);
+    },
+    saving: () => { saving = true; },
+    hide: () => events.dispatchEvent(new Event('pagehide')),
+  };
+}
+
+test('an idle 3500 save followed by reload retires only on the expected ready config, without taking control', async () => {
+  const { first, next, before, after, save, hide } = legacyConfig();
+  await save();
+  next.observe(after);
+  assert.equal(next.get(sky).state, 'other');
+  assert.equal((await next.request(after)).ok, false);
+  hide();
+  for (const invalid of [
+    before.readiness, { ...after.readiness, projectRevision: 2 }, { ...after.readiness, projectId: 'another' },
+    { ...after.readiness, projectFingerprint: 'c'.repeat(64) }, { ...after.readiness, projectHead: head },
+    { ...after.readiness, buildId: 'changed' }, { ...after.readiness, commandReady: false },
+    { ...after.readiness, safeMode: true }, { ...after.readiness, wiringProbation: { active: true } },
+    { ...after.readiness, provisionalSetup: true }, { ...after.readiness, hasCandidate: true },
+  ]) {
+    next.observe(link(invalid));
+    assert.equal((await next.request(link(invalid))).ok, false);
+  }
+  assert.equal(first.canControl(before), false);
+  next.observe(after);
+  assert.equal(next.get(sky).state, 'free');
+  assert.equal(next.canControl(after), false);
+  assert.deepEqual(next.sent, []);
+  assert.equal((await next.request(after, { save: true })).ok, true);
+});
+
+test('a reload before the next config poll never interrupts a held write, command, test or newer holder', async () => {
+  for (const job of ['save', 'command', 'test', 'newer']) {
+    const { first, next, before, after, shared, save, saving, hide } = legacyConfig();
+    const other = bench({ storage: shared, tabId: 'other' });
+    await save();
+    if (job === 'save') saving();
+    if (job === 'command') first.holdCommand(before, first.get(sky).generation);
+    if (job === 'test') assert.equal((await first.setTest(before, true)).ok, true);
+    if (job === 'newer') assert.equal((await other.request(after, { take: true })).ok, true);
+    hide();
+    next.observe(after);
+    assert.equal((await next.request(after)).ok, false, job);
+    if (job === 'newer') assert.equal(other.canControl(after), true);
+  }
+});
+
+test('a read-only list clears the departed owner only for a fresh confirmed config', async () => {
+  const { before, after, next, save, hide } = legacyConfig();
+  await save();
+  hide();
+  const sight = target => next.sight({ ...target.readiness, host: target.host, reachable: true });
+  sight(before);
+  assert.ok(next.rows()[0].label);
+  sight(after);
+  assert.equal(next.rows()[0].label, '');
+  assert.equal(next.canControl(after), false);
+  assert.deepEqual(next.sent, []);
+});
+
+test('an interrupted command stays protected only for its original grant even with a later renewal', async () => {
+  const c = bench();
+  const current = link();
+  c.select(current);
+  await c.request(current);
+  const finish = c.holdCommand(current, c.get(sky).generation);
+  finish(true);
+  c.advance(5000);
+  await c.renew(sky);
+  assert.equal((await c.release(current)).reason, 'controller-busy');
+  c.advance(10001);
+  assert.equal((await c.release(current)).ok, true);
+});
+
 test('pagehide preserves a busy test and active save until their guards expire', async () => {
   const shared = storage();
   const events = new EventTarget();

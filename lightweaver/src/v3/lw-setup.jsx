@@ -55,7 +55,7 @@ import { FoundCard } from '../components/card/FoundCard.jsx';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
 import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
-import { keepProjectForCardControls } from '../lib/cardPicker.js';
+import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
@@ -632,7 +632,7 @@ export function SetupScreen({
     return { ok: true };
   };
 
-  const startFromCard = async () => {
+  const startFromCard = async (current = () => true) => {
     setAdoptionError('');
     setAdoptionNotice('');
     const runToken = ++reconstructionRunTokenRef.current;
@@ -677,14 +677,14 @@ export function SetupScreen({
     }, {
       strategy: 'reconstruct',
       preserveCurrentProject: !untouchedStarter,
-      isCurrent: () => reconstructionRunTokenRef.current === runToken,
+      isCurrent: () => current() && reconstructionRunTokenRef.current === runToken,
       projectMarker,
       isProjectLifecycleMarkerCurrent,
       initialStatus: cardState.status,
       allowDirectRetry: typeof window !== 'undefined' && window.location.protocol === 'http:',
       onStatus: status => setCardState(previous => ({ ...previous, status, read: true })),
     });
-    if (reconstructionRunTokenRef.current !== runToken) return;
+    if (!current() || reconstructionRunTokenRef.current !== runToken) return;
     if (!result.ok) reportAdoptionFailure(result.reason, result.error || null, result.message);
   };
 
@@ -693,7 +693,7 @@ export function SetupScreen({
     pendingProbe: { current: null },
     probeSignature: { current: '' },
   });
-  const loadResolvedProject = async (match = resolution.resolved, { showPatterns = false } = {}) => {
+  const loadResolvedProject = async (match = resolution.resolved, { showPatterns = false, isCurrent } = {}) => {
     if (!match?.project) return;
     setAdoptionError('');
     setAdoptionNotice('');
@@ -709,6 +709,7 @@ export function SetupScreen({
     // installation. Only a deliberate saved-project choice goes to Patterns.
     await cardActions.adoptCardProject({
       strategy: 'resolved',
+      isCurrent,
       selectionKey: resolvedMatchKey(match),
       flight: setupAdoptionFlightRef.current,
       report: state => {
@@ -725,7 +726,7 @@ export function SetupScreen({
     });
   };
 
-  const openInstalledProject = async () => {
+  const openInstalledProject = async (current = () => true) => {
     // The panel can render from live readiness before the background resolver
     // finishes. Check the library here so an early press still keeps the artwork.
     const exactCopy = resolveCardProject({
@@ -733,14 +734,14 @@ export function SetupScreen({
       cloudProjects: activeCloudProjects,
       browserProjects: readBrowserProjects?.() || browserProjects,
     });
-    if (exactCopy.status === 'match') return loadResolvedProject(exactCopy);
-    if (resolution.kind === 'saved-match') return loadResolvedProject();
+    if (exactCopy.status === 'match') return loadResolvedProject(exactCopy, { isCurrent: current });
+    if (resolution.kind === 'saved-match') return loadResolvedProject(resolution.resolved, { isCurrent: current });
     // Card Home used to reconstruct straight strips here, losing the layout
     // that the very same card opened from Patterns. Try its stored copy
     // before rebuilding, while the starter is still truly untouched.
     if (untouchedStarter && !artworkReadOnly && cardLink?.readiness?.projectHead) {
       const token = ++reconstructionRunTokenRef.current;
-      const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => token === reconstructionRunTokenRef.current);
+      const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => current() && token === reconstructionRunTokenRef.current);
       const backup = await readInstalledBackup(cardLink);
       if (!starterCurrent()) return;
       if (backup) {
@@ -749,7 +750,7 @@ export function SetupScreen({
         if (result.reason !== 'invalid') return reportAdoptionFailure(result.reason);
       }
     }
-    return startFromCard();
+    return startFromCard(current);
   };
 
   // Project adoption is always explicit; card control never replaces the browser draft.
@@ -1043,7 +1044,8 @@ export function SetupScreen({
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
     autoPickupKeyRef.current = autoPickupKey;
     ownerAskedToAdoptRef.current = false;
-    openInstalledProject().catch(error => reportAdoptionFailure('', error)).finally(() => {
+    const current = automaticPickupCurrent(cardLink);
+    openInstalledProject(current).catch(error => { if (current()) reportAdoptionFailure('', error); }).finally(() => {
       if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
     });
   }, [autoPickupKey]);

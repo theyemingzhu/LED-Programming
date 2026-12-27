@@ -45,6 +45,16 @@ steps see Documents / Lightweaver Bench / 2026-12-26 / Reliability checklist.
 Recovered steps are still first-attempt failures. The second piece is running
 a 12-light test design pending the original wiring.
 
+23:06 PST · PR #888 merged as 212f4628, register only. Control across
+computers is still parked. Card firmware and published site are unchanged.
+PR #887 reached 74ed69ed with 6,250 checks and a production build. The
+release remains blocked. Engineering checks reproduced a stale tab owner
+after Save, a starter illustration offered for install, an immediate click
+on a returning artwork and a lost verdict after a wiring restart. Verify the
+corrected branch under delay, especially replacing one controller with
+another and reopening a saved project without replaying it. Retain public
+build and physical-card results separately from the practice-card runs.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls
