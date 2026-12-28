@@ -793,14 +793,26 @@ test('Show delivery failure is visible and leaves playback retryable', async ({ 
 });
 
 test('lazy route shows its fallback while the screen module loads', async ({ page }) => {
+  // Hold the module until this test actually sees the loading indicator.
+  // A fixed delay can expire between two browser observations on a busy host.
+  let resume!: () => void;
+  const held = new Promise<void>(resolve => { resume = resolve; });
+  let requested = false;
   await page.route('**/src/v3/lw-show.jsx*', async route => {
-    await new Promise(resolve => setTimeout(resolve, 400));
+    requested = true;
+    await held;
     await route.continue();
   });
-  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await openStudioPlace(page, 'Show');
-  await expect(page.locator('.route-loading')).toHaveText('Loading Studio screen…');
+  try {
+    await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    await openStudioPlace(page, 'Show');
+    await expect.poll(() => requested).toBe(true);
+    await expect(page.locator('.route-loading')).toHaveText('Loading Studio screen…');
+  } finally {
+    resume();
+  }
   await expect(page.getByTestId('show-stage')).toBeVisible();
+  await expect(page.locator('.route-loading')).toHaveCount(0);
 });
 
 test('opening the USB installer leaves the Layout editor unloaded until it is needed', async ({ page }) => {
