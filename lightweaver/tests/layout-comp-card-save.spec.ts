@@ -53,17 +53,29 @@ async function cardReports(page: Page, capabilities: Record<string, number>) {
   }, capabilities);
 }
 
+// Wiring is a button in the old inspector and a tab in the current panel.
+// A reload with saved layers can return to Arrange instead.
+async function openWiringRows(page: Page, expected: number) {
+  const wiring = page.getByTestId('mode-wiring');
+  await expect(wiring).toBeVisible();
+  if (await wiring.getAttribute('aria-selected') !== 'true') await wiring.click();
+  const rows = page.getByTestId('wiring-panel').locator('[data-wire-row]');
+  await expect(rows).toHaveCount(expected);
+  return rows;
+}
+
 async function seedPiece(page: Page, defs: StripDef[]) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
-  await expect(page.locator('.la-strip-row')).toHaveCount(1);
-  const count = page.locator('.la-strip-detail .la-row-count input').first();
+  const rows = await openWiringRows(page, 1);
+  const count = rows.first().locator('[data-wire-pixels]');
   await count.fill(String(LEDS_PER_STRIP));
   await count.blur();
+  await expect(count).toHaveValue(String(LEDS_PER_STRIP));
+  await rows.first().locator('.lyr-tab').dblclick();
   for (let index = 1; index < defs.length; index += 1) {
-    await page.locator('.la-strip-item.is-editing .la-strip-menu > summary').click();
-    await page.locator('.la-strip-item.is-editing .la-strip-menu-popover').getByRole('button', { name: 'Duplicate strip' }).click();
-    await expect(page.locator('.la-strip-row')).toHaveCount(index + 1);
+    await page.getByTestId('sadv-duplicate').click();
+    await expect(rows).toHaveCount(index + 1);
   }
   await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBe(defs.length);
   await expect.poll(async () => (await saved(page))?.layout?.wiring?.runs?.length).toBe(defs.length);
@@ -92,7 +104,7 @@ async function seedPiece(page: Page, defs: StripDef[]) {
     sessionStorage.setItem('test.wings.next', JSON.stringify(project));
   }, { stripDefs: defs, arrangement: twoLayers(ids) });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('.la-strip-row')).toHaveCount(defs.length);
+  await openWiringRows(page, defs.length);
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.length).toBe(2);
   return ids;
 }
@@ -141,7 +153,7 @@ async function blankCardAndWings(page: Page, observePlayback: boolean | 'wifi-ga
   }, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
   const ids = await seedPiece(page, PIECE);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('.la-strip-row')).toHaveCount(PIECE.length);
+  await openWiringRows(page, PIECE.length);
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.length).toBe(2);
   await expect.poll(() => linkConnected(page), { timeout: SETTLE_MS, message: 'the practice card must be connected before the save' }).toBe(true);
   return { card, ids, timing };
@@ -152,8 +164,9 @@ const configPosts = (card: { requests: { method: string; path: string; body: unk
 
 async function openArrange(page: Page) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('mode-arrange')).toBeVisible();
-  await page.getByTestId('mode-arrange').click();
+  const arrange = page.getByTestId('mode-arrange-tab').or(page.getByRole('button', { name: 'Arrange', exact: true }));
+  await expect(arrange).toBeVisible();
+  await arrange.click();
   await expect(page.getByTestId('layers-panel')).toBeVisible();
   await expect(page.getByTestId('arrangement-tabs')).toBeVisible();
 }
@@ -255,18 +268,50 @@ async function installWings(page: Page) {
   await expect(page.getByText('Installed on card', { exact: true })).toBeVisible({ timeout: SETTLE_MS });
 }
 
-test('the piece follows the composition on Patterns by itself, follows edits and lets go when the page is left, without saving', async ({ page }, info) => {
+type WingsCard = Awaited<ReturnType<typeof blankCardAndWings>>['card'];
+
+async function openPassivePatterns(page: Page, card: WingsCard) {
+  const frames = card.frames.length;
+  const requests = card.requests.length;
+  // A hash change alone keeps the previous test or editor's grant. Reopen
+  // as a new document so a controller would have to make a new claim.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  const controller = page.getByTestId('controller-menu');
+  await expect(controller).toHaveAttribute('data-card-id', card.state.cardId, { timeout: SETTLE_MS });
+  await expect(controller).toHaveAttribute('data-state', 'free', { timeout: 3500 });
+  return async () => {
+    await expect(controller).toHaveAttribute('data-state', 'free');
+    expect(card.frames, 'no preview before a pattern press').toHaveLength(frames);
+    expect(card.requests.slice(requests).filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')
+      .map(r => r.path), 'a passive visit neither takes control nor changes the card').toEqual([]);
+  };
+}
+
+async function playWings(page: Page, card: WingsCard, pattern: string) {
+  const before = card.frames.length;
+  await openPatternTiles(page);
+  await page.getByTestId('pattern-tile-' + pattern).click();
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-state', 'owned', { timeout: SETTLE_MS });
+  await follow(page, 'follows', SETTLE_MS);
+  await expect.poll(() => card.frames.length).toBeGreaterThan(before + 3);
+}
+
+test('the piece follows the composition after a pattern press, follows edits and lets go when the page is left, without saving', async ({ page }, info) => {
   const { card } = await blankCardAndWings(page, true);
   const streaming = async () => (await card.handleBridge('status', {})).response?.streaming;
   await installWings(page);
   card.outOfBandBlackout(true);
-  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('piece-status')).toBeVisible({ timeout: 20_000 });
+  const stillPassive = await openPassivePatterns(page, card);
+  await follow(page, 'lights-off', SETTLE_MS);
   await page.waitForTimeout(3000);
   await page.screenshot({ path: info.outputPath('external-off.png') });
   expect(await streaming(), 'lights that are off stay off').toBe(false);
+  await stillPassive();
   card.outOfBandBlackout(false);
-  await follow(page, 'follows', 30_000);
+  await follow(page, 'viewing', 30_000);
+  await stillPassive();
+  await playWings(page, card, 'plasma');
   await expect.poll(streaming).toBe(true);
   await openPatternTiles(page);
   await page.getByTestId('pattern-tile-aurora').click();
@@ -277,8 +322,11 @@ test('the piece follows the composition on Patterns by itself, follows edits and
   await follow(page, 'follows');
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
   await expect.poll(streaming).toBe(false);
-  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await follow(page, 'follows', SETTLE_MS);
+  const reopened = await openPassivePatterns(page, card);
+  await follow(page, 'viewing', SETTLE_MS);
+  await reopened();
+  await playWings(page, card, 'ocean');
+  await expect.poll(streaming).toBe(true);
   expect(configPosts(card), 'only the initial install wrote a project').toHaveLength(1);
 });
 
@@ -286,9 +334,10 @@ test('a Wi-Fi gap while the piece follows Patterns recovers without a click or s
   const { card, timing } = await blankCardAndWings(page, 'wifi-gap');
   await installWings(page);
   card.outOfBandBlackout(false);
-  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await follow(page, 'follows', SETTLE_MS);
-  await expect.poll(() => card.frames.length).toBeGreaterThan(3);
+  const stillPassive = await openPassivePatterns(page, card);
+  await follow(page, 'viewing', SETTLE_MS);
+  await stillPassive();
+  await playWings(page, card, 'aurora');
 
   // Status disappears and any existing socket drops. No new frame can
   // reach the practice card until the same device answers again.
@@ -307,9 +356,14 @@ for (const place of ['Layout', 'Patterns'] as const) {
     await installWings(page);
     card.outOfBandBlackout(false);
     const open = place === 'Layout' ? () => openArrange(page) : async () => { await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' }); };
+    // The first save grants no editor playback. A visit stays passive until
+    // the user actually changes a pattern on this card.
+    const framesAtInstall = card.frames.length;
     await open();
-    await follow(page, 'follows', SETTLE_MS);
+    await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', card.state.cardId, { timeout: SETTLE_MS });
+    await follow(page, 'viewing', SETTLE_MS);
     await page.waitForTimeout(5000);
+    expect(card.frames, 'opening the design sends no frames').toHaveLength(framesAtInstall);
     expect(configPosts(card), 'opening the design stores nothing').toHaveLength(1);
 
     if (place === 'Layout') {
@@ -320,9 +374,15 @@ for (const place of ['Layout', 'Patterns'] as const) {
       await page.getByTestId('pattern-tile-aurora').click();
     }
     // Nobody presses anything from here on.
+    await follow(page, 'follows', SETTLE_MS);
+    await expect.poll(() => card.frames.length).toBeGreaterThan(framesAtInstall);
     await follow(page, 'keeping', SETTLE_MS);
     await expect(page.getByTestId('piece-status')).toContainText('Keeping it on the piece');
-    await follow(page, 'follows', SETTLE_MS);
+    // A successful quiet store can end the preview lease on restart.
+    // Require the actual storage receipt on the same card, not a new lease.
+    await expect(page.locator('[data-save-state="on-card"]').first()).toBeVisible({ timeout: SETTLE_MS });
+    await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', card.state.cardId);
+    await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', /^(viewing|follows)$/);
     // A stale restart spinner on the next card sent a worker back into setup
     // even after Patterns reported successful storage of the selected look.
     await expect(page.getByText('Restarting the card…', { exact: true })).not.toBeVisible({ timeout: 3500 });
