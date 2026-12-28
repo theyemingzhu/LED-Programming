@@ -201,3 +201,18 @@ test('selected annotation and selection strokes remain screen-sized at both nume
     await expect(label).toHaveCSS('pointer-events', 'all');
   }
 });
+
+test('Layout stops filtering the full sheet at deep zoom and restores its shadow at fit', async ({ page }) => {
+  await createTwoLineStrips(page);
+  const sheet = page.getByTestId('layout-artboard').locator('.lw-artboard-sheet');
+  const svg = page.locator('.lw-viewport svg');
+  const width = async () => Number((await svg.getAttribute('viewBox'))?.split(/\s+/)[2]);
+  const startWidth = await width();
+  await expect(sheet).toHaveCSS('filter', /drop-shadow/);
+  for (let n = 0; n < 12; n += 1) await page.keyboard.press('Control+=');
+  await expect.poll(width).toBeLessThan(startWidth / 24);
+  await expect(sheet).toHaveCSS('filter', 'none');
+  await expect(page.getByTestId('layout-artboard').locator('.lw-artboard-edge')).toBeAttached();
+  await fitAll(page);
+  await expect(sheet).toHaveCSS('filter', /drop-shadow/);
+});

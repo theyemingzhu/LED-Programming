@@ -77,6 +77,9 @@ const LANDED_RUN_MS = 700;
 // The LED 1 badge shares the first LED's blue, so the two read as one mark.
 const FIRST_LED_MARK = 'oklch(74% 0.14 145)';
 const LIGHT_SCREEN_PX = 2.4;
+// Chromium can rasterize the shadow over the entire zoomed sheet, even
+// when the viewport shows only a small patch of its interior.
+const MAX_SHADOW_SIDE_PX = 4096;
 
 // "Left side" -> "the left side"; "Side 1" -> "side 1".
 const sideNoun = label => `${/^side\b/i.test(label) ? '' : 'the '}${label.charAt(0).toLowerCase()}${label.slice(1)}`;
@@ -828,12 +831,14 @@ export function LayoutCanvas({
             {chrome && artboardShown && !wallView && (() => {
               const vb = parsedVb(viewBox);
               if (!(vb.w > 0 && vb.h > 0)) return null;
+              const sheetPixels = Math.max(vb.w, vb.h) * (window.devicePixelRatio || 1) / annotationScale;
               const mm = Number(chrome.pxPerMm) > 0 ? Number(chrome.pxPerMm) : 0;
               // A dot every centimetre at the piece's real size; every 5 cm when that would crowd.
               const cm = mm * 10;
               const pitch = cm > 0 ? (cm / vbScale >= 9 ? cm : cm * 5) : 0;
               return (
-                <g className="lw-artboard" data-testid="layout-artboard" pointerEvents="none">
+                <g className="lw-artboard" data-testid="layout-artboard" pointerEvents="none"
+                   data-no-shadow={sheetPixels > MAX_SHADOW_SIDE_PX || undefined}>
                   {pitch > 0 && (
                     <defs>
                       <pattern id="lw-artboard-grid" patternUnits="userSpaceOnUse" x={vb.x} y={vb.y} width={pitch} height={pitch}>
