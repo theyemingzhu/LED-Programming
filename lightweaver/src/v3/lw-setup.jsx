@@ -1555,8 +1555,12 @@ export function SetupScreen({
         // A rename edits the project in Studio. A shared id does not mean
         // the name on the card has changed, even after an online save.
         const cardOnly = installedHome && (!installedProjectOpen || rememberedInstalled);
-        const cardTitle = displaySession.installation.name || 'Installed project';
-        const separateTitle = installedHome && !cardOnly && cardTitle !== projectDisplayName;
+        // The card title may arrive after the controls below become usable.
+        // Keep its line in place. Equal titles alone do not prove a match.
+        const separateTitle = installedHome && !cardOnly;
+        const reportedTitle = displaySession.installation.name;
+        const cardTitle = reportedTitle && (!separateTitle || reportedTitle !== openProjectName)
+          ? reportedTitle : 'Installed project';
         const studioCount = studioTypedLedCount(currentProject);
         const cardCount = cardReportedLedCount(cardLink?.readiness);
         const body = (
@@ -1590,7 +1594,7 @@ export function SetupScreen({
                       <strong>{openProjectName}</strong><em>Rename</em>
                     </button>
                   )}
-                  {(installedHome || installedText) && <small className={installedHome ? 'lw-sr' : undefined} data-testid="setup-identity-installed">{installedHome ? 'Installed project' : installedText}</small>}
+                  {(installedHome || installedText) && <small className={installedHome ? 'lw-sr' : undefined} aria-hidden={separateTitle || undefined} data-testid="setup-identity-installed">{installedHome ? 'Installed project' : installedText}</small>}
                 </div>
                 {separateTitle && (
                   <div data-testid="setup-card-project-title"><span>On the card</span><strong>{cardTitle}</strong></div>

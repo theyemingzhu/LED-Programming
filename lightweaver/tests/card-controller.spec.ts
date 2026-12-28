@@ -268,6 +268,35 @@ test('a second tab cannot take an old card during the first tab’s pending save
   }
 });
 
+// A compact status can omit the title. Both forms of the same installation
+// must put the cable button under the same place on the screen.
+for (const width of [1331, 390]) test('a matching card title never moves the USB button at width ' + width, async ({ page }, info) => {
+  const { card, open } = board(true, { matchingStrip: true });
+  const position = async (name: string) => {
+    card.state.projectName = name;
+    await open(page, 'card&section=overview');
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1280 });
+    await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 12_000 });
+    await expect(page.getByTestId('card-draft-difference')).toContainText('Studio can’t confirm that these copies match.');
+    const cable = page.getByTestId('find-usb-card');
+    await expect(cable).toBeVisible();
+    await cable.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(name ? 'matching-title.png' : 'pending-title.png') });
+    return cable.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x + window.scrollX), Math.round(rect.y + window.scrollY), Math.round(rect.height)];
+    });
+  };
+  const pending = await position('');
+  await page.goto('about:blank');
+  await card.drainReplies();
+  await page.unrouteAll({ behavior: 'wait' });
+  const matched = await position('Mandala Test');
+  expect(matched).toEqual(pending);
+  await expect(page.getByTestId('setup-card-project-title')).toContainText('Installed project');
+  expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toEqual([]);
+});
+
 test('the same tile after a reload previews the unsent comp only after a new press', async ({ page }, info) => {
   const { card, open } = board(true, { matchingStrip: true });
   const cell = page.getByTestId('comp-cell-c1-whole');
