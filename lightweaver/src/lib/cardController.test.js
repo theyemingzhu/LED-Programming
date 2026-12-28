@@ -845,10 +845,10 @@ test('pagehide retires only the leaving window’s exact 3500 grants before a re
   assert.equal(next.canControl(first), true);
 });
 
-function legacyConfig() {
+function legacyConfig(locks) {
   const shared = storage(), events = new EventTarget();
   let saving = false;
-  const first = bench({ events, storage: shared, blocked: () => saving });
+  const first = bench({ events, storage: shared, blocked: () => saving, locks });
   const next = bench({ storage: shared, tabId: 'fresh document' });
   const before = link(status(sky, {
     app: 'Lightweaver', ok: true, provisioningContractVersion: 1, buildId: 'old-card', firmwareVersion: '1.0.0',
@@ -866,6 +866,89 @@ function legacyConfig() {
     hide: () => events.dispatchEvent(new Event('pagehide')),
   };
 }
+
+// The five-second heartbeat has asked for the browser lock, but the page
+// leaves before Chrome delivers it. No request has gone to a card.
+async function heldLocalRenewal(pendingConfig = false) {
+  const locks = {};
+  const setup = legacyConfig(locks);
+  const { first, next, before, after } = setup;
+  await setup.save();
+  first.select(pendingConfig ? before : after);
+  first.advance(5000);
+  next.advance(5000);
+  const key = 'lw_card_controller_v1:' + sky;
+  let resume;
+  locks.request = (name, options, change) => {
+    assert.equal(name, key);
+    return new Promise(resolve => { resume = () => resolve(change({})); });
+  };
+  const heartbeat = first.renew(sky);
+  assert.ok(resume);
+  return { ...setup, key, async finish() {
+    resume();
+    assert.equal((await heartbeat).reason, 'controller-changed');
+  } };
+}
+
+test('a reload during local renewal retires the idle grant without transferring or rewriting it', async () => {
+  for (const pending of [false, true]) {
+    const { shared, first, next, before, after, key, hide, finish } = await heldLocalRenewal(pending);
+    const grant = shared.getItem(key);
+    hide();
+    assert.equal(shared.getItem(key), grant);
+    if (pending) {
+      next.observe(before);
+      assert.equal((await next.request(before, { group: true })).ok, false);
+    }
+    next.observe(after);
+    assert.equal(next.get(sky).state, 'free');
+    assert.equal(next.canControl(after), false);
+    assert.equal(shared.getItem(key), grant);
+    assert.equal((await next.request(after, { group: true })).ok, true);
+    const current = shared.getItem(key);
+    assert.equal(JSON.parse(current).generation, JSON.parse(grant).generation + 1);
+    await finish();
+    assert.equal(shared.getItem(key), current);
+    assert.equal(first.canControl(after), false);
+    assert.equal(next.canControl(after), true);
+    assert.deepEqual([...first.sent, ...next.sent], []);
+  }
+});
+
+test('pagehide during local renewal cannot retire a rival, stale generation, busy card, write or command', async () => {
+  for (const reason of ['rival', 'generation', 'busy', 'save', 'command', 'interrupted']) {
+    const { first, next, after, key, hide, finish, shared, saving } = await heldLocalRenewal();
+    const grant = JSON.parse(shared.getItem(key));
+    if (reason === 'rival') grant.owner = 'another tab';
+    if (reason === 'generation') grant.generation++;
+    if (reason === 'busy') grant.busy = true;
+    if (reason === 'save') saving();
+    if (reason === 'command') first.holdCommand(after, first.get(sky).generation);
+    if (reason === 'interrupted') first.holdCommand(after, first.get(sky).generation)(true);
+    shared.setItem(key, JSON.stringify(grant));
+    hide();
+    await finish();
+    assert.equal(shared.getItem('lw_retired_controller_v1:' + sky), null, reason);
+    assert.deepEqual(JSON.parse(shared.getItem(key)), grant);
+    next.observe(after);
+    assert.equal((await next.request(after, { group: true })).ok, false, reason);
+  }
+});
+
+test('pagehide keeps firmware renewal and pending activation guarded', async () => {
+  for (const activation of [false, true]) {
+    const events = new EventTarget();
+    const c = bench({ events });
+    const current = link();
+    await c.request(current);
+    if (activation) c.holdActivation(current, c.get(sky).generation, { activationId: 'one' })({ delivery: 'unknown' });
+    const heartbeat = c.renew(sky);
+    events.dispatchEvent(new Event('pagehide'));
+    assert.equal((await heartbeat).ok, false);
+    assert.deepEqual(c.sent.map(body => body.action), activation ? ['claim'] : ['claim', 'renew']);
+  }
+});
 
 test('an idle 3500 save followed by reload retires only on the expected ready config, without taking control', async () => {
   const { first, next, before, after, save, hide } = legacyConfig();

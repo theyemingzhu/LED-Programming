@@ -490,12 +490,16 @@ export function createCardController({
     for (const entry of entries.values()) {
       const { target, wire, snapshot } = entry;
       const pending = entry.expected?.until > now() ? entry.expected : null;
-      if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && !entry.flight && !entry.activation
+      // A local heartbeat can be waiting for the browser lock at reload.
+      // It sends nothing, and stop() invalidates its callback before it can
+      // renew. Other operations and firmware renewals still need their reply.
+      const localRenewal = target.localOnly && entry.action === 'renew';
+      if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && (!entry.flight || localRenewal) && !entry.activation
         && !entry.commands && !(entry.interruptedUntil > now()) && !blocked(target.id, true) && entry.expires > now()
         && !wire?.busy && wire?.active && (!pending || (target.localOnly && pending.config))) {
         if (target.localOnly) {
           const owner = readLocal(target);
-          if (owner?.owner === tabId && owner.generation === wire.generation) {
+          if (owner?.owner === tabId && owner.generation === wire.generation && !owner.busy) {
             // Never replace the shared owner record without a lock. A newer
             // generation ignores this marker. At most one marker per card.
             const end = { owner: tabId, bootId: target.bootId, generation: wire.generation };
