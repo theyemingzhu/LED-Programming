@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
-import { DarkReports, useDarkReports } from './DarkReports.jsx';
+import { DarkReports, DarkReportsButton, useDarkReports } from './DarkReports.jsx';
 import { HandoffCard } from './HandoffCard.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { clearPlaceTogetherRequest, getPlaceTogetherRequest, subscribePlaceTogetherRequest } from '../../lib/placeTogetherRequest.js';
@@ -330,6 +330,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
   // Build, test and hand over: the maker's own view of each piece.
   const { checks, record } = usePieceChecks(library, canAdd);
   const dark = useDarkReports(library, canAdd);
+  const reportsRef = useRef(null);
   const { places, artworks, currentArtwork } = library;
   const cards = library.cards || [];
   const projects = useMemo(() => {
@@ -530,6 +531,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
     <section className="artworks-list" data-testid="artworks-list" aria-label="Artworks">
       <div className="artworks-head">
         <h3>Artworks</h3>
+        {canAdd && <DarkReportsButton reports={dark.reports} problem={dark.problem} panelRef={reportsRef} />}
         {canManage && hasAny && (
           <button type="button" className="btn ghost-sm" aria-pressed={editing} onClick={() => { setEditing(value => !value); setForm(null); }}>
             {editing ? 'Done' : 'Edit'}
@@ -542,7 +544,6 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'find' })}>Find cards on this Wi-Fi</button>
         )}
       </div>
-      <DarkReports reports={dark.reports} problem={dark.problem} onAnswer={dark.answer} />
       {form?.kind === 'find' && (
         <FindCards places={places} artworks={artworks} projects={projects} accountCards={cards}
           busy={busy === 'found'} onClose={() => setForm(null)} onMake={makeFromCards} />
@@ -650,7 +651,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
                   <strong>{artwork.name}</strong>
                   {canAdd && title && title !== artwork.name && <span>Uses {title}</span>}
                   <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
-                  {dark.reports?.some(report => report.artworkId === artwork.id) && <span className="artworks-told" data-testid="artwork-told">Told you it’s dark</span>}
+                  {canAdd && dark.reports?.some(report => report.artworkId === artwork.id) && <span className="artworks-told" data-testid="artwork-told">Told you it’s dark</span>}
                   {artwork.registryCode && <span data-testid="artwork-plate">{artwork.registryCode}</span>}
                   {current && <em className="artworks-current">Current</em>}
                 </button>
@@ -675,6 +676,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
         </div>
       ))}
       {notice && <p ref={noticeRef} className="cloud-library-notice" role="alert">{notice}</p>}
+      {canAdd && <DarkReports panelRef={reportsRef} reports={dark.reports} problem={dark.problem} onAnswer={dark.answer} />}
       {(together || wallId) && (() => {
         const place = places.find(item => item.id === (wallId || together));
         const inPlace = grouped.find(group => group.place.id === place?.id)?.artworks.filter(artwork => artwork.cardId) || [];

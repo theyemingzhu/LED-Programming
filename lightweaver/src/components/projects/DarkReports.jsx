@@ -1,4 +1,4 @@
-// The top of the Artworks list: every piece someone told you is dark, what it
+// Reports on the Artworks list: every piece someone told you is dark, what it
 // most likely means, and the two answers to it. The email links here with
 // report=<id>, and with seen=1 when its "I've seen it" was pressed.
 // Contract: docs/dark-piece.md.
@@ -72,7 +72,8 @@ function ReportCard({ report, linked, onAnswer }) {
   const act = async kind => { setBusy(true); await onAnswer(report.id, kind); setBusy(false); };
   const photo = `/api/library/reports/${encodeURIComponent(report.id)}/photo`;
   return (
-    <article className="dark-report" data-testid="dark-report" data-seen={report.seenAt ? 'yes' : 'no'} data-linked={linked ? 'yes' : undefined}>
+    <article className="dark-report" data-testid="dark-report" data-seen={report.seenAt ? 'yes' : 'no'} data-linked={linked ? 'yes' : undefined}
+      tabIndex={linked ? -1 : undefined} aria-label={reportTitle(report)}>
       {report.hasPhoto && <a href={photo} target="_blank" rel="noopener"><img src={photo} alt={`Photo of ${report.name || 'the piece'} from its owner`} /></a>}
       <div className="dark-report-copy">
         <h4>{reportTitle(report)}</h4>
@@ -91,13 +92,44 @@ function ReportCard({ report, linked, onAnswer }) {
   );
 }
 
-export function DarkReports({ reports, problem, onAnswer }) {
-  const [linked] = useState(() => linkedReport().id);
-  if (problem) return <p className="cloud-library-notice" role="alert">{problem}</p>;
-  if (!reports?.length) return null;
+function showReports(panel) {
+  const target = panel?.querySelector('[data-linked="yes"]') || panel;
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: 'start' });
+}
+
+// The slot is the same size before and after the request, even on a wrapped header.
+export function DarkReportsButton({ reports, problem, panelRef }) {
+  const count = reports?.length || 0;
+  const label = problem ? 'Reports need attention'
+    : count === 1 ? `Reports from owners, 1 open. ${reportTitle(reports[0])}` : `Reports from owners, ${count} open`;
   return (
-    <div className="dark-reports" data-testid="dark-reports">
-      {reports.map(report => <ReportCard key={report.id} report={report} linked={report.id === linked} onAnswer={onAnswer} />)}
+    <span className="dark-reports-slot" aria-live="polite" aria-atomic="true">
+      {(count > 0 || problem) && (
+        <button type="button" className="btn ghost-sm" data-testid="dark-reports-open" aria-label={label}
+          title={label} onClick={() => showReports(panelRef.current)}>
+          Reports {problem ? '!' : count > 99 ? '99+' : count}
+        </button>
+      )}
+    </span>
+  );
+}
+
+export function DarkReports({ reports, problem, onAnswer, panelRef }) {
+  const [linked] = useState(() => linkedReport().id);
+  const visited = useRef(false);
+  useEffect(() => {
+    // Follow an explicit email link once. A normal list refresh or an answer
+    // must not take the keyboard away from the worker.
+    if (!linked || visited.current || !reports?.some(report => report.id === linked)) return;
+    visited.current = true;
+    if (document.activeElement === document.body) showReports(panelRef.current);
+  }, [linked, reports, panelRef]);
+  if (!reports?.length && !problem) return null;
+  return (
+    <div className="dark-reports" data-testid="dark-reports" ref={panelRef} tabIndex={-1} role="region" aria-label="Reports from owners">
+      {problem && <p className="cloud-library-notice" role="alert">{problem}</p>}
+      {reports?.map(report => <ReportCard key={report.id} report={report} linked={report.id === linked} onAnswer={onAnswer} />)}
     </div>
   );
 }

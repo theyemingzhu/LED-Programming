@@ -1,5 +1,11 @@
-/* Pieces someone said are dark, at the top of the Artworks list. Tokens only. */
-.dark-reports { display: grid; gap: var(--space-3); margin-block: var(--space-3) var(--space-4); }
+/* Keep the place controls still while the report count loads. */
+.dark-reports-slot {
+  display: grid; grid-template-columns: minmax(0, 1fr); flex: 0 0 9em; max-width: 100%;
+  height: var(--control-h); font-size: var(--text-small); min-width: 0;
+}
+.dark-reports-slot .btn.ghost-sm { padding-inline: var(--space-2); color: var(--warn); border-color: var(--warn); }
+.dark-reports { display: grid; min-width: 0; gap: var(--space-3); margin-block: var(--space-3) var(--space-4); overflow-wrap: anywhere; }
+.dark-reports:focus-visible, .dark-report:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .dark-report {
   display: flex; flex-wrap: wrap; gap: var(--space-4); padding: var(--space-4);
   border: 1px solid var(--warn); border-radius: var(--r-lg); background: var(--bg-elev); color: var(--text-hi);
@@ -32,4 +38,10 @@
 .artworks-edit-inline { display: flex; flex-wrap: wrap; align-items: center; }
 .artworks-hint { margin: 0; color: var(--text-mid); }
 .artworks-told { color: var(--warn); }
+.artworks-row.is-card:not(.is-editing) .artworks-pick { position: relative; }
+.artworks-row.is-card:not(.is-editing) .artworks-told {
+  position: absolute; inset-block-start: var(--space-2); inset-inline-start: var(--space-2);
+  max-width: calc(100% - var(--space-4)); padding: var(--space-1) var(--space-2);
+  background: var(--bg-panel); border-radius: var(--r-md); font-size: var(--text-small);
+}
 .artworks-plug { display: grid; gap: var(--space-1); }
