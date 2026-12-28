@@ -4,6 +4,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { createDefaultProject } from '../src/lib/projectModel.js';
+import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
+import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
@@ -1537,6 +1539,108 @@ for (const change of ['rename', 'new layout', 'card changed', 'newer revision', 
   expect(configWrites(cards.mandala)).toEqual([]);
 });
 
+async function watchCrossSave(page: Page) {
+  // A final-state assertion alone misses the dangerous few frames seen in Guest.
+  await page.evaluate(() => {
+    const leaks = new Set<string>();
+    const inspect = () => {
+      for (const item of Array.from(document.querySelectorAll('button, [role="button"]'))) {
+        const label = item.textContent?.trim() || '';
+        if (/keep (Tree|Mandala) and save to card|put (Tree|Mandala) on it|replace (Tree|Mandala)/i.test(label)
+          && (item as HTMLElement).offsetWidth && (item as HTMLElement).offsetHeight) leaks.add(label);
+      }
+    };
+    const observer = new MutationObserver(inspect);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+    (window as any).__stopCheckingCrossSave = () => { observer.disconnect(); return Array.from(leaks); };
+  });
+}
+
+test('a second Connect in the address picker opens the selected backup without offering the first project', async ({ page, baseURL }, info) => {
+  test.setTimeout(90_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+  for (const [card, source] of [[cards.tree, tree], [cards.mandala, mandala]] as const) {
+    const envelope = createProjectEnvelope(
+      layoutBackupFromProject(source, { owner: { accountId: 'owner', name: 'owner@example.test' }, at: 1 }),
+      { source: { kind: 'card', cardId: card.state.cardId } },
+    );
+    card.state.projectStore = { projectId: envelope.projectId, head: envelope.contentHash, text: canonicalProjectJson(envelope) };
+  }
+  await page.getByTestId('card-tabs-add').click();
+  await page.getByTestId('card-tabs-find').click();
+  const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+  const find = async (host: string, id: string) => {
+    await picker.getByLabel('Card address').fill(host);
+    await picker.getByRole('button', { name: 'Check address' }).click();
+    const row = picker.locator('[data-card-id="' + id + '"]');
+    await expect(row).toContainText('Reachable');
+    return row.getByRole('button', { name: /^Connect / });
+  };
+  await (await find(MANDALA_HOST, MANDALA_CARD)).click();
+  await expect(page.getByRole('heading', { name: 'Mandala is connected' })).toBeVisible({ timeout: 25_000 });
+  const connectTree = await find(TREE_HOST, TREE_CARD);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let reading = false;
+  await page.route('http://' + TREE_HOST + '/api/projects/read**', async route => {
+    reading = true;
+    await hold;
+    await route.fallback();
+  });
+  await watchCrossSave(page);
+  try {
+    await connectTree.click();
+    await expect.poll(() => reading, { timeout: 12_000 }).toBe(true);
+    await page.screenshot({ path: info.outputPath('second-connect-pending.png') });
+  } finally {
+    release();
+  }
+  const connected = page.getByRole('heading', { name: 'Tree is connected' });
+  await expect.soft(connected).toBeVisible({ timeout: 15_000 });
+  expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(connected).toBeVisible({ timeout: 20_000 });
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
+  expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST'
+    && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+for (const openMenuInstead of [false, true]) test('a remembered card opens on the first tab press while its Wi-Fi check is pending'
+  + (openMenuInstead ? ' unless the worker then chooses its menu' : ''), async ({ page, baseURL }, info) => {
+  test.setTimeout(75_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, hash: '#screen=card' });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let reading = false;
+  await page.route('http://' + MANDALA_HOST + '/api/status**', async route => {
+    reading = true;
+    await hold;
+    await route.fallback();
+  });
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Tree is connected' })).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => reading, { timeout: 12_000 }).toBe(true);
+    await press(page, MANDALA_CARD);
+    await expect(tab(page, MANDALA_CARD).locator('.ct-main')).toHaveAttribute('aria-busy', 'true');
+    if (openMenuInstead) {
+      await openMenu(page, MANDALA_CARD);
+      await expect(menu(page)).toBeVisible();
+    }
+    await page.screenshot({ path: info.outputPath('first-tab-while-reading.png') });
+  } finally {
+    release();
+  }
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 15_000 });
+  await expect(tab(page, openMenuInstead ? TREE_CARD : MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: openMenuInstead ? 'Tree is connected' : 'Mandala is connected' })).toBeVisible();
+  if (openMenuInstead) await expect(menu(page)).toBeVisible();
+  expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST'
+    && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
 test('a clean signed-out switch never flashes a proposal to replace one recovered project with the other', async ({ page, baseURL }, info) => {
   test.setTimeout(95_000);
   const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
@@ -1555,20 +1659,7 @@ test('a clean signed-out switch never flashes a proposal to replace one recovere
   await page.getByRole('button', { name: 'Card settings' }).click();
   await expect(page.getByText('Mandala is on this card', { exact: true })).toBeVisible();
   for (const [next, piece] of [[TREE_CARD, 'Tree'], [MANDALA_CARD, 'Mandala']]) {
-    // A final-state assertion alone misses the dangerous few frames seen in Guest.
-    await page.evaluate(() => {
-      const leaks = new Set<string>();
-      const inspect = () => {
-        for (const item of Array.from(document.querySelectorAll('button, [role="button"]'))) {
-          const label = item.textContent?.trim() || '';
-          if (/keep (Tree|Mandala) and save to card|put (Tree|Mandala) on it|replace (Tree|Mandala)/i.test(label)
-            && (item as HTMLElement).offsetWidth && (item as HTMLElement).offsetHeight) leaks.add(label);
-        }
-      };
-      const observer = new MutationObserver(inspect);
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
-      (window as any).__stopCheckingCrossSave = () => { observer.disconnect(); return Array.from(leaks); };
-    });
+    await watchCrossSave(page);
     await press(page, next);
     await connected(piece);
     await expect(tab(page, next)).toHaveAttribute('data-edited', 'true');
