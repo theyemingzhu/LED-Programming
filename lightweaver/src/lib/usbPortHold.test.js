@@ -62,18 +62,32 @@ function windows() {
 }
 const asked = { heardMs: 40, waitMs: 1_500 };
 
-test('another window lets go, keeps an install, or is not there at all', async () => {
+test('another window lets go, keeps an install, or is not there at all', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const channel = windows();
   const port = makePort({ readable: stream(), writable: stream() });
   const serial = { getPorts: async () => [port] };
-  assert.equal(await askOtherWindowsForCable({ channel: channel(), ...asked }), 'none');
+  async function ask(waitMs = asked.waitMs) {
+    const pending = askOtherWindowsForCable({ channel: channel(), ...asked, waitMs });
+    let settled = false;
+    const finish = () => { settled = true; };
+    pending.then(finish, finish);
+    // Let getPorts and close finish between the channel's 1 ms deliveries.
+    for (let ms = 0; ms < asked.heardMs + waitMs; ms++) {
+      t.mock.timers.tick(1);
+      await new Promise(resolve => setImmediate(resolve));
+      if (settled) return pending;
+    }
+    assert.fail('Cable check did not settle within the listening and release windows');
+  }
+  assert.equal(await ask(), 'none');
   const stop = answerForCable({ channel: channel(), serial, waitMs: 3_000 });
+  t.after(stop);
   const token = registerActiveUsbInspection({ cardId: 'lw-283e4e8fee68', release: () => true });
-  assert.equal(await askOtherWindowsForCable({ channel: channel(), ...asked }), 'busy');
-  clearActiveUsbInspection(token);
-  assert.equal(await askOtherWindowsForCable({ channel: channel(), ...asked, waitMs: 4_000 }), 'freed');
-  assert.equal(await askOtherWindowsForCable({ channel: channel(), ...asked }), 'none');
-  stop();
+  try { assert.equal(await ask(), 'busy'); }
+  finally { clearActiveUsbInspection(token); }
+  assert.equal(await ask(4_000), 'freed');
+  assert.equal(await ask(), 'none');
 });
 
 const refused = () => Object.assign(new Error('x'), { code: 'usb-open-failed', cause: { name: 'NetworkError' } });
