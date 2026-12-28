@@ -56,7 +56,8 @@ onmessage = ({data}) => {
 ${dialect !== 'modern' ? '})();' : ''}`;
 
 /** One outstanding frame per owner. No execution fallback is permitted. */
-export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern', onWaiting = null, animatedPreview = false } = {}) {
+export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern', onWaiting = null,
+  animatedPreview = false, layoutPreview = false } = {}) {
   if (dialect !== 'modern' && dialect !== 'mapper') throw new Error('Unsupported pattern dialect.');
   const workerSource = workerSourceFor(dialect);
   let frame = null, port = null, ready = null, pending = null;
@@ -117,7 +118,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
       if (sourcesKey !== null && key !== sourcesKey) teardown();
       const labels = Array.isArray(descriptors) ? descriptors.map(pair => Array.isArray(pair) ? pair.slice() : null) : [];
       const currentBudget = () => frameBudget({ deadlineMs, warmed: lastReplyShipped, dialect,
-        sources: packet.sources, descriptors: labels, animatedPreview });
+        sources: packet.sources, descriptors: labels, animatedPreview, layoutPreview });
       await (ready || initialize(currentBudget()));
       if (disposed) throw new Error('Pattern service disposed.');
       if (pending) throw new Error('Pattern frame already pending.');

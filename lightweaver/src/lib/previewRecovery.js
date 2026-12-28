@@ -5,7 +5,7 @@ const FRAMES_TO_REARM_RECOVERY = 300;
 
 // Only exact bundled bytes can earn scheduling tolerance, including every
 // strip and blend. Mapper, custom code and caller-supplied limits stay put.
-export function frameBudget({ deadlineMs, warmed, dialect, sources, descriptors, animatedPreview = false }) {
+export function frameBudget({ deadlineMs, warmed, dialect, sources, descriptors, animatedPreview = false, layoutPreview = false }) {
   const ordinary = { shipped: false, waitMs: deadlineMs };
   if (dialect !== 'modern' || deadlineMs !== 500 || !Array.isArray(descriptors) || !descriptors.length) return ordinary;
   const checked = new Set();
@@ -20,7 +20,9 @@ export function frameBudget({ deadlineMs, warmed, dialect, sources, descriptors,
   // Patterns can open with the same busy browser that just lost a worker.
   // Keep its usual 550 ms warning even on a fresh or replacement sandbox.
   if (animatedPreview) return { shipped: true, waitMs: 1100, extraWindow: true };
-  return { shipped: true, waitMs: warmed ? 1100 : deadlineMs };
+  // A paused Layout requests a single still on open. Give its cold worker
+  // the normal running budget, without a second window or an extra retry.
+  return { shipped: true, waitMs: warmed || layoutPreview ? 1100 : deadlineMs };
 }
 
 // Count turns the page actually had to receive a reply. A shipped preview
