@@ -29,7 +29,7 @@ export function usbOpenFailure(port, cause) {
 
 // A Windows CH340 can briefly reject an open just after the previous
 // handle closed. Retry only this native open, before any command, on
-// the same idle device and within the original caller's deadline.
+// the same idle device and within the caller's performance.now() deadline.
 export async function openEspSerial(port, open, { signal, deadline = Infinity } = {}) {
   try {
     return await open();
@@ -38,9 +38,9 @@ export async function openEspSerial(port, open, { signal, deadline = Infinity } 
     const available = () => !signal?.aborted && !serialPortCleanupState(port)
       && port.connected !== false && !port.readable && !port.writable;
     if (error?.name !== 'NetworkError' || !isCh340Port(port) || !available()
-      || Date.now() + pause >= deadline) throw error;
+      || performance.now() + pause >= deadline) throw error;
     await new Promise(resolve => setTimeout(resolve, pause));
-    if (!available() || Date.now() >= deadline) throw error;
+    if (!available() || performance.now() >= deadline) throw error;
     return open();
   }
 }

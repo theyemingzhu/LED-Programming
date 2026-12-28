@@ -81,7 +81,8 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     if (requireOpen) throw usbOpenFailure(port || {});
     return null;
   }
-  const openDeadline = Date.now() + timeoutMs;
+  // The native open, CH340 retry and hello share one elapsed-time budget.
+  const openDeadline = performance.now() + timeoutMs;
   let reader, writer, closed = false, done = false;
   const ids = new Set();
   let problem = '', answer = null, sent = false;
@@ -123,7 +124,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
       // Before a reader exists only cancellation can settle the result.
       // A native open cannot be aborted, so its late handle must stay reserved.
       result.then(() => 'cancelled'),
-      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, openDeadline - Date.now())); }),
+      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, openDeadline - performance.now())); }),
     ]);
     clearTimeout(timer);
     if (outcome === 'timed-out' || outcome === 'cancelled') {
@@ -145,8 +146,8 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     if (signal?.aborted || done) return null;
     // A Windows driver can need two seconds to open the port. Keep the
     // overall cap and start the short silence check only once it is open.
-    const deadline = Math.min(openDeadline, Date.now() + replyTimeoutMs);
-    if (Date.now() >= deadline) throw new Error('USB check timed out before the first hello');
+    const deadline = Math.min(openDeadline, performance.now() + replyTimeoutMs);
+    if (performance.now() >= deadline) throw new Error('USB check timed out before the first hello');
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     const decoder = new TextDecoder();
@@ -183,7 +184,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
       }) + '\n');
       try {
         for (let offset = 0; offset < frame.length; offset += SERIAL_WRITE_CHUNK_BYTES) {
-          if (closed || done || Date.now() >= deadline) return;
+          if (closed || done || performance.now() >= deadline) return;
           await writer.write(frame.subarray(offset, offset + SERIAL_WRITE_CHUNK_BYTES));
           if (offset + SERIAL_WRITE_CHUNK_BYTES < frame.length) await delay(SERIAL_WRITE_PACE_MS);
         }
@@ -193,15 +194,15 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     // The paired address check has less than a second. Leave room for
     // a second, read-only hello if its first reply was lost. Never reopen
     // the port, reset the card, or extend the deadline to send a retry.
-    const retryDelay = Math.min(RESEND_MS, Math.max(350, (deadline - Date.now()) / 2));
+    const retryDelay = Math.min(RESEND_MS, Math.max(350, (deadline - performance.now()) / 2));
     void (async () => {
-      while (!done && !closed && Date.now() < deadline) {
+      while (!done && !closed && performance.now() < deadline) {
         await send();
         await delay(retryDelay);
       }
     })();
     let timeoutTimer;
-    const timeout = new Promise(resolve => { timeoutTimer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); });
+    const timeout = new Promise(resolve => { timeoutTimer = setTimeout(() => resolve(null), Math.max(0, deadline - performance.now())); });
     try { answer = await Promise.race([result, timeout]); } finally { clearTimeout(timeoutTimer); }
     if (!answer && !done && !sent && !problem) problem = INTERRUPTED;
   } catch (error) {

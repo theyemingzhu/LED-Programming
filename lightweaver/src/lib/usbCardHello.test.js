@@ -61,6 +61,30 @@ test('a temporarily unavailable CH340 opens again before the first hello without
   assert.deepEqual(port.writes.map(r => r.command), ['hello']);
 });
 
+test('a wall clock step during the CH340 retry does not consume the USB hello budget', async t => {
+  let wallTime = Date.now();
+  t.mock.method(Date, 'now', () => wallTime);
+  const port = fakePort(r => [ok(r)]);
+  port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
+  const open = port.open;
+  let attempts = 0;
+  port.open = async () => {
+    if (++attempts === 1) {
+      // Adjust only the wall clock during the driver's real 200 ms pause.
+      setTimeout(() => { wallTime += 60_000; }, 25);
+      throw new DOMException('Driver still releasing', 'NetworkError');
+    }
+    return open();
+  };
+  const hello = await helloUsbCard({ port });
+  assert.equal(hello?.cardId, GOOD.cardId);
+  assert.equal(hello.bootId, GOOD.bootId);
+  assert.equal(attempts, 2);
+  assert.equal(port.opened, 1);
+  assert.equal(port.closed, 1);
+  assert.deepEqual(port.writes.map(r => r.command), ['hello']);
+});
+
 test('a temporary CH340 open failure never gets a second attempt after cancellation, timeout or removal', async () => {
   for (const stop of ['cancel', 'deadline', 'remove', 'denied', 'occupied']) {
     const controller = new AbortController();
