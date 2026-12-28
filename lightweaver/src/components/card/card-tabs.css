@@ -49,6 +49,18 @@
 .ct-bar[data-tight-pair] .ct-piece { display: none; }
 .ct-bar[data-tight-pair] .ct-main[data-following] { position: relative; padding-block-end: var(--space-3); }
 .ct-bar[data-tight-pair] .ct-live { position: absolute; inset: auto 0 0; line-height: var(--space-3); text-align: center; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) {
+  /* A short Studio build label can leave just enough room to exit the
+     tight layout. Keep Following below both names on either side of that
+     breakpoint, leaving the project title in the wider tab. */
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-main[data-following] { position: relative; padding-block-end: var(--space-3); }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-live { position: absolute; inset: auto 0 0; line-height: var(--space-3); text-align: center; overflow: hidden; text-overflow: ellipsis; }
+  .ct-bar:has(.ct-slot + .ct-slot) .ct-piece { flex-basis: 0; flex-grow: 1; }
+  /* Save the space for the names, without reducing type or hit targets. */
+  .ct-bar[data-tight-pair] { gap: calc(var(--space-1) / 2); }
+  .ct-bar[data-tight-pair] .ct-main { gap: calc(var(--space-1) / 2); padding-inline-start: calc(var(--space-1) / 2); }
+  .ct-bar[data-tight-pair] .is-edited .ct-main { padding-inline-end: 0; }
+}
 
 .ct-menu { width: min(340px, calc(100vw - 16px)); }
 .ct-controller[data-state="owned"] { color: var(--accent-hi); border-color: var(--accent-line); }
