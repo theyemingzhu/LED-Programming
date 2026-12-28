@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
-import { getCardController, noteSeenCard } from '../../lib/cardController.js';
+import { controllerLink, getCardController, noteSeenCard, releaseCardControl } from '../../lib/cardController.js';
 import { preparePlaceLook } from '../../lib/placeLook.js';
 import { withInstalledLook } from '../../lib/installedLook.js';
 import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
@@ -62,7 +62,7 @@ export function usePlaceSession({
   const choice = useMemo(() => ({ target, linkedKey, members }), [target, linkedKey, members]);
   const [outcome, setOutcome] = useState(null);
   const [feedback, setFeedback] = useState(null);
-  const setSentence = (text, spread = null) => setFeedback({ choice, text, spread });
+  const setSentence = (text, spread = null, required = false) => setFeedback({ choice, text, spread, required });
   const { report, sentence, spread } = placeFeedback(choice, feedback, outcome);
   const [searching, setSearching] = useState(false);
   // Where a search found each piece while this panel has been open: cardId to hosts.
@@ -291,6 +291,41 @@ export function usePlaceSession({
     return { ...optionsRef.current, signal: stopRef.current?.signal, assignment: assignment.current,
       current: () => live.current && choice === choseRef.current && mine === generation.current };
   };
+  // Rejoin is a new request for one released card. Never retry a look or
+  // apply an earlier subset decision when the available pieces change.
+  const onControl = async (piece, row) => {
+    if (sending || finding || searching || row.busy || !piece.reachable || row.id !== piece.cardId
+      || !piecesRef.current?.includes(piece) || (!row.owned && !row.rejoin)) return;
+    const permissions = round();
+    if (!permissions.current()) return;
+    setSending(true);
+    setAllLook('');
+    setOutcome(null);
+    setSentence(row.owned ? `Releasing ${piece.name}…` : `Checking ${piece.name}…`);
+    try {
+      let failure;
+      if (row.owned) {
+        const result = await releaseCardControl(controllerLink(row.id), { generation: row.generation });
+        if (!result.ok) failure = result;
+      } else if (piecesRef.current.some(other => other !== piece && other.cardId === row.id)) {
+        failure = { reason: 'duplicate-card' };
+      } else {
+        const result = await reservePlace([piece], { ...permissions, rejoin: row.rejoin });
+        if (result.stopped) failure = result.failures.get(piece.artworkId) || { reason: 'controller-changed' };
+      }
+      if (!permissions.current()) return;
+      if (failure) {
+        checkFailures([{ ...failure, status: 'failed', artworkId: piece.artworkId }]);
+        setSentence(failure.message || controlFailureSentence({ ...failure, name: piece.name }));
+        return;
+      }
+      const others = report?.blocked?.filter(item => item.artworkId !== piece.artworkId && item.status !== 'ready');
+      const message = row.owned ? `Released ${piece.name}.` : `You control ${piece.name}. Choose a look to play.`;
+      setSentence(others?.length ? `${message} ${sendSentence(others)}` : message);
+    } finally {
+      if (live.current) setSending(false);
+    }
+  };
   const prepare = async (list, ready, retry, subset) => {
     const permissions = round();
     const reservation = await reservePlace(list, {
@@ -304,10 +339,10 @@ export function usePlaceSession({
       const results = list.map(({ name, artworkId }) => ({ name, artworkId,
         ...(reservation.failures.get(artworkId) || { status: 'ready' }) }));
       checkFailures(results);
-      setOutcome({ choice, summary: { discovered: reservation.discovered,
+      setOutcome({ choice, blocked: results, summary: { discovered: reservation.discovered,
         available: reservation.available, accepted: 0, verified: 0 },
         retry: reservation.available && retry ? () => permissions.current() && retry(reservation.failures) : null });
-      setSentence(sendSentence(results));
+      setSentence(sendSentence(results), null, results.some(result => result.reason === 'controller-required'));
       setSending(false);
       return null;
     }
@@ -358,7 +393,8 @@ export function usePlaceSession({
     const result = await sendToOne(piece, action, { ...permissions, onLateReceipt });
     if (!permissions.current()) { if (live.current) setSending(false); return; }
     apply([result], action);
-    setSentence(result.status === 'changed' ? `Changed on ${piece.name}.` : controlFailureSentence(result));
+    setSentence(result.status === 'changed' ? `Changed on ${piece.name}.` : controlFailureSentence(result),
+      null, result.reason === 'controller-required');
     setSending(false);
     acceptedRef.current?.(piece.artworkId, action, [result]);
     return [result];
@@ -529,6 +565,7 @@ export function usePlaceSession({
 
   return {
     hush, acceptedRef, members,
+    controllerActions: { onControl, required: feedback?.choice === choice && feedback.required ? feedback : null },
     runAvailable: report?.retry,
     controlSummary: report?.summary || { discovered: reachable.length, accepted: 0, verified: 0,
       available: reachable.filter(piece => {

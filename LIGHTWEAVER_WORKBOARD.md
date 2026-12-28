@@ -9,6 +9,24 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Rejoin a released piece · 23:23 PST
+
+First tries in Studio 3513 now total seven of eight group commands.
+Both cards still reported Fire after 31 minutes. Releasing Mandala
+left just Tree held. All then asked the operator to take Mandala
+back without offering that action. Reloading once recovered both
+receipts. The controller list also reversed the left and right order.
+
+The app owner repaired the two group views. The primary reproduced
+both faults, checked the screens and integrated the browser tests.
+The group offers a fresh claim on an explicitly released member.
+It cannot take another operator's card or replay an old pattern.
+The next choice is deliberate. The list follows the artwork order.
+All 183 focused Node checks and two sets of six isolated browser
+checks passed. The second set includes a competing owner and a
+refresh before reclaiming. Recheck the handoff on the public site.
+The actual cards still say “This browser only”.
+
 ### First-use recovery and switching · 23:06 PST
 
 Studio 3513 found both on a second normal open. One window took and

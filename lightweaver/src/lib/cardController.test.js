@@ -40,6 +40,28 @@ function bench(overrides = {}) {
   return { ...controls, sent, advance: ms => { now += ms; } };
 }
 
+test('a browser-only group rejoin claims only the free generation shown at release', async () => {
+  const memory = storage();
+  const a = bench({ storage: memory });
+  const b = bench({ storage: memory, tabId: 'b' });
+  const target = link(status(spirit, { capabilities: {} }));
+  a.observe(target);
+  assert.ok((await a.request(target, { group: true })).ok);
+  assert.ok((await a.release(target)).ok);
+  assert.equal((await a.request(target, { group: true })).reason, 'controller-required');
+  const rejoin = a.rows()[0].rejoin;
+  assert.ok(rejoin);
+  b.observe(target);
+  assert.ok((await b.request(target, { group: true })).ok);
+  assert.equal((await a.request(target, { group: true, rejoin })).ok, false);
+  assert.equal(b.canControl(target), true);
+  assert.ok((await b.release(target)).ok);
+  a.observe(target);
+  assert.equal((await a.request(target, { group: true, rejoin })).ok, false);
+  assert.ok((await a.request(target, { group: true, rejoin: a.rows()[0].rejoin })).ok);
+  assert.equal(a.get(spirit).reason, 'group');
+});
+
 test('Return to Card waits for the one busy-off reply and never touches a restarted test', async () => {
   const id = 'lw-0000000001be';
   const first = link(status(id));

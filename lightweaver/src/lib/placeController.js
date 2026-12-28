@@ -13,6 +13,20 @@ const linkFor = (piece, readiness) => ({
   card: { id: piece.cardId }, host: piece.host, validatedBootId: piece.bootId, transport: 'direct', readiness,
 });
 
+// The controller registry remembers discovery order across the entire
+// window. Here follow the pieces on this wall, once per physical card.
+export function orderedPlaceControllers(pieces, rows) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const listed = [];
+  for (const piece of pieces) {
+    const row = byId.get(piece.cardId);
+    if (!piece.reachable || !row) continue;
+    byId.delete(piece.cardId);
+    listed.push({ piece, row, duplicate: pieces.some(other => other !== piece && other.cardId === piece.cardId) });
+  }
+  return listed;
+}
+
 export function roomMismatch(piece, status) {
   if (status?.cardId !== piece.cardId) return 'wrong-card';
   if (status.bootId !== piece.bootId) return 'card-restarted';
@@ -24,7 +38,7 @@ export function roomMismatch(piece, status) {
 }
 
 export async function reservePlaceControls(pieces, {
-  ready = () => true, fetchImpl, read, signal, assignment, current = () => true, allowPartial = false, guardControllers = false, excluded,
+  ready = () => true, fetchImpl, read, signal, assignment, current = () => true, allowPartial = false, guardControllers = false, excluded, rejoin,
 } = {}) {
   const checked = new Map();
   const claimed = [];
@@ -61,6 +75,13 @@ export async function reservePlaceControls(pieces, {
       return;
     }
     if (!live()) return failed(piece, 'selection-changed');
+    const sameRelease = () => {
+      const previous = controllerLink(piece.cardId);
+      return pieces.length === 1 && rejoin.id === piece.cardId && previous?.host === piece.host
+        && cardControlBinding(previous) === cardControlBinding(linkFor(piece, piece))
+        && getCardController(piece.cardId).generation === rejoin.generation;
+    };
+    if (rejoin && !sameRelease()) return failed(piece, 'controller-changed');
     if (!guardControllers && !knownController(piece.cardId) && !piece.capabilities?.controllerLease) return;
     try {
       const status = await read(piece);
@@ -69,6 +90,7 @@ export async function reservePlaceControls(pieces, {
       if (mismatch) return failed(piece, mismatch);
       const link = linkFor(piece, status);
       if (!cardControlBinding(link)) return failed(piece, 'binding-changed');
+      if (rejoin && !sameRelease()) return failed(piece, 'controller-changed');
       const previous = controllerLink(piece.cardId);
       if (previous && canControlCard(previous) && cardControlBinding(previous) !== cardControlBinding(link)) {
         return failed(piece, 'preview-changed');
@@ -78,7 +100,12 @@ export async function reservePlaceControls(pieces, {
       if (owner.busy || owner.state === 'checking' || currentCardSwitch()?.cardId === piece.cardId) {
         return failed(piece, 'controller-busy', { label: owner.label });
       }
-      if (!canControlCard(link) && owner.state !== 'free') {
+      if (rejoin && !owner.localOnly && status.controller?.generation !== rejoin.wireGeneration) {
+        return failed(piece, owner.state === 'other' ? 'controller-held' : 'controller-changed',
+          { label: owner.label, screen: owner.screen });
+      }
+      const released = rejoin && owner.reason === 'release' && owner.state === 'view' && !owner.label;
+      if (!canControlCard(link) && owner.state !== 'free' && !released) {
         return failed(piece, owner.label ? 'controller-held' : 'controller-required', { label: owner.label, screen: owner.screen });
       }
       checked.set(piece.cardId, link);
@@ -93,7 +120,11 @@ export async function reservePlaceControls(pieces, {
     if (!link || failures.has(piece.artworkId)) continue;
     try {
       if (!canControlCard(link)) {
-        const grant = await requestCardControl(link, { screen: pieces.length > 1 ? 'All together' : piece.name, group: true, fetchImpl, signal });
+        const grant = await requestCardControl(link, {
+          screen: rejoin || pieces.length > 1 ? 'All together' : piece.name, group: true, fetchImpl,
+          // Let a late claim return so cancellation can release just that grant.
+          ...(rejoin ? { rejoin, editCurrent: live } : { signal }),
+        });
         if (!grant.ok) { failed(piece, grant.reason, { label: getCardController(piece.cardId).label }); continue; }
         claimed.push({ link, generation: getCardController(piece.cardId).generation });
         if (!live()) break;
@@ -132,7 +163,9 @@ export async function reservePlaceControls(pieces, {
   }
   const stopped = blocked() || failures.size === pieces.length;
   if (stopped) {
-    await Promise.allSettled(claimed.map(({ link, generation }) => releaseCardControl(link, { generation, provisional: true })));
+    await Promise.allSettled(claimed.map(({ link, generation }) => releaseCardControl(link, { generation, provisional: true, keepReleased: !!rejoin })));
+  } else if (rejoin) {
+    noteControllerScreen(checked.get(rejoin.id), 'All together', { groupSignal: assignment || signal });
   }
   const accepted = (piece, action) => {
     if (!live() || !proofs.has(piece.cardId)) return;

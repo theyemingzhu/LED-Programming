@@ -144,6 +144,26 @@ test('All respects a second computer and never silently sends to an incomplete g
   expect(cards.map(card => controls(card).filter(req => req.body.patternId).map(r => r.body.patternId)))
     .toEqual([['ocean', 'aurora'], ['aurora']]);
   await page.screenshot({ path: info.outputPath('group-recovered.png') });
+
+  // The member was free when its button appeared. A second controller
+  // can acquire it just before the operator tries to bring it back.
+  const list = panel.getByTestId('place-controllers');
+  await list.getByText('Who has control?', { exact: true }).click();
+  const member = list.locator('[data-card-id="' + cardIdAt(1) + '"]');
+  await member.getByTestId('controller-row-release').click();
+  const take = member.getByRole('button', { name: /Take control/ });
+  await expect(take).toBeEnabled();
+  external('claim');
+  await take.click();
+  await expect(title).toContainText('Stage PC controls Mandala');
+  await expect(member).toContainText('Stage PC');
+  await expect(take).toHaveCount(0);
+  await expect(summary).toContainText('1 available · 0 accepted · 0 verified');
+  expect(guards[1].visits.filter(v => v.action === 'take')).toEqual([]);
+  expect(guards[1].status(right.state).label).toBe('Stage PC');
+  expect(cards.map(card => controls(card).filter(req => req.body.patternId).map(r => r.body.patternId)))
+    .toEqual([['ocean', 'aurora'], ['aurora']]);
+  await page.screenshot({ path: info.outputPath('handoff-peer.png') });
 });
 
 test('a covering Studio stream is separate from the installed look in both views until Look again', async ({ page }) => {
@@ -170,6 +190,94 @@ test('a covering Studio stream is separate from the installed look in both views
   await expect(ember).toHaveAttribute('aria-pressed', 'true');
   await expect(wall.getByTestId('wall-card').first()).not.toContainText('Studio stream');
   expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+});
+
+for (const lease of [false, true]) test('Rejoin a released group member without a reload ' + (lease ? 'with a card lease' : 'in this browser'), async ({ page }, info) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  if (lease) for (const card of cards) card.state.controllerGuard = new ControllerGuard();
+  const panel = await openPanel(page);
+  const list = panel.getByTestId('place-controllers');
+  const summary = panel.getByTestId('place-control-summary');
+  const row = (i: number) => list.locator('[data-card-id="' + cardIdAt(i) + '"]');
+  const play = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+  const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await play('Ocean');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  await list.getByText('Who has control?', { exact: true }).click();
+  await row(1).getByTestId('controller-row-release').click();
+  await expect(row(1)).toHaveAttribute('data-owned', 'false');
+  await expect(row(0)).toHaveAttribute('data-owned', 'true');
+  if (!lease) {
+    await panel.getByRole('button', { name: 'Look again' }).click();
+    await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+    await expect(row(1)).toHaveAttribute('data-owned', 'false');
+  }
+  await play('Aurora');
+  await expect(panel.getByTestId('place-sentence')).toContainText('Take control of Mandala first.');
+  await expect(summary).toContainText('1 available · 0 accepted · 0 verified');
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+  const take = row(1).getByRole('button', { name: /Take control/ });
+  await expect(take).toBeEnabled({ timeout: 3000 });
+  await page.screenshot({ path: info.outputPath('released-member.png') });
+  await take.click();
+  await expect(row(1)).toHaveAttribute('data-owned', 'true');
+  await expect(row(0)).toHaveAttribute('data-owned', 'true');
+  await expect(summary).toContainText('2 available · 0 accepted · 0 verified');
+  await expect(panel.getByTestId('place-sentence')).not.toContainText('Take control of Mandala first.');
+  await expect(panel.getByTestId('place-run-available')).toHaveCount(0);
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+  await play('Aurora');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  expect(sent()).toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
+});
+
+test('Wall control follows the artwork order when the maker swaps the two sides', async ({ page }, info) => {
+  const { place, cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
+  const wall = await openWall(page, place.id, 2);
+  const list = wall.getByTestId('place-controllers');
+  await list.getByText('Who has control?', { exact: true }).click();
+  const rows = list.getByTestId('controller-row');
+  await expect(rows).toHaveCount(2);
+  await wall.getByTestId('wall-piece').nth(1).press('ArrowLeft');
+  await expect(wall.getByTestId('wall-sentence')).toHaveText('The order is saved.');
+  expect(await order(page)).toEqual(['Mandala', 'Tree']);
+  await expect(wall.getByTestId('wall-found')).toHaveText('2 of 2 found');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('data-card-id', cardIdAt(1), { timeout: 3000 });
+  await expect(rows.last()).toHaveAttribute('data-card-id', cardIdAt(0));
+  await page.screenshot({ path: info.outputPath('control-order.png') });
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+});
+
+test('A closed control list on the wall opens when an idle member needs explicit control', async ({ page }, info) => {
+  const { place, cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const wall = await openWall(page, place.id, 2);
+  const list = wall.getByTestId('place-controllers');
+  const header = list.getByText('Who has control?', { exact: true });
+  const row = list.locator('[data-card-id="' + cardIdAt(0) + '"]');
+  const play = (name: string) => wall.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+  const summary = wall.getByTestId('place-control-summary');
+  await play('Ocean');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  await header.click();
+  await row.getByTestId('controller-row-release').click();
+  await expect(row).toHaveAttribute('data-owned', 'false');
+  await header.click();
+  await expect(row).toBeHidden();
+  await play('Aurora');
+  await expect(wall.getByTestId('wall-sentence')).toContainText('Take control of Tree first.');
+  const take = row.getByRole('button', { name: /Take control/ });
+  await expect(take).toBeVisible({ timeout: 3000 });
+  await take.click();
+  await expect(row).toHaveAttribute('data-owned', 'true');
+  await expect(summary).toContainText('2 available · 0 accepted · 0 verified');
+  await expect(wall.getByTestId('place-run-available')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('control-return.png') });
+  await play('Aurora');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  expect(cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId)))
+    .toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
 });
 
 test('Who has control lists both IDs, releases just one and retires a closed group', async ({ page }, info) => {
