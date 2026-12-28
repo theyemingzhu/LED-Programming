@@ -16,6 +16,10 @@ test('counting LEDs: frames reach the card after the colour step and leaving end
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
   await expect.poll(() => linkState(page), { timeout: 30_000 }).toMatch(/^connected-/);
+  // The connected card is on the home Wi-Fi with its own network off, so its
+  // setup address goes silent, as on a real card. Left answering, it could win
+  // Studio's search after the restart, at an address the counting setup never named.
+  await page.route('http://192.168.4.1/**', route => route.abort('connectionrefused'));
   await page.getByTestId('setup-lights-action').click();
   const lit = page.locator('[data-testid="discovery-pin-map"] .is-pulse[data-pin="18"]');
   await expect(lit).toBeVisible({ timeout: 60_000 });
