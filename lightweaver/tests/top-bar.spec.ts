@@ -23,7 +23,7 @@ for (const width of [1440, 1240]) {
   test(`Layout's bar is one row at ${width}px, in reading order, with the card's controls together`, async ({ page }) => {
     await open(page, { width });
     await expect(page.getByTestId('card-project-chip')).toBeVisible({ timeout: 30_000 });
-    const ids = ['topbar-brand', 'menu-button', 'room-switch', 'project-name-edit', 'layout-preview-play', 'layout-light', 'layout-check-and-install', 'topbar-account'];
+    const ids = ['menu-button', 'topbar-brand', 'room-switch', 'project-name-edit', 'layout-preview-play', 'layout-light', 'layout-check-and-install', 'topbar-account'];
     const xs = [];
     for (const id of ids) xs.push(await left(page, id));
     expect(xs).toEqual([...xs].sort((a, b) => a - b));
