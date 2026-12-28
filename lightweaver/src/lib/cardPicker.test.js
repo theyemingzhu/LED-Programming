@@ -25,7 +25,8 @@ import {
 import { cardWord } from './cardWords.js';
 import { CARD_IDENTITY_STORAGE_KEY, persistCardIdentity, readPersistedCardIdentity } from './cardIdentity.js';
 import { readStoredCardHost, writeStoredCardHost } from './cardConnection.js';
-import { disconnectCardLink, getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink } from './cardLink.js';
+import { adoptDiscoveredDirectCard, disconnectCardLink, getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink } from './cardLink.js';
+import { pairDiscoveredCard } from './cardPairing.js';
 import { getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
@@ -109,6 +110,60 @@ function routeStatuses(routes, requests) {
     const body = routes[new URL(url).hostname];
     return { ok: !!body, status: body ? 200 : 404, json: async () => body };
   };
+}
+
+async function switchAfterDirectPair(t, scenario) {
+  const storage = storageFixture(t);
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); link.destroy(); });
+  const capabilities = { exactWrites: { version: 1 } };
+  const prior = status(cardA, { projectId: 'mandala', capabilities });
+  const current = scenario === 'wrong boot' ? { ...prior, bootId: 'other-boot' }
+    : scenario === 'pending' ? { ...prior, wifi: { transitionPending: true } } : prior;
+  const requests = [];
+  const fetchImpl = routeStatuses({ [hostA]: current, [hostB]: status(cardB, { projectId: 'tree', capabilities }) }, requests);
+  const card = { id: cardA, host: hostA, firmwareVersion: prior.firmwareVersion, buildId: prior.buildId };
+  link.dispatch({ type: 'direct-status', connected: true, card, host: hostA, readiness: prior });
+  assert.equal(link.getState().reason, 'found-unpaired');
+  assert.equal(storage.getItem('lw_card_picker_card_v1:' + cardA), null);
+  if (scenario === 'existing') rememberPickerCard({ id: cardA, host: hostC, address: hostC, projectId: 'prior' });
+  const result = await pairDiscoveredCard(link.getState(), {
+    adoptDirect: options => adoptDiscoveredDirectCard({ ...options, fetchImpl }), retryLimit: 0,
+  });
+  if (scenario === 'wrong boot') {
+    assert.equal(result.reason, 'wrong-card');
+    assert.equal(readPersistedCardIdentity(), null);
+  } else {
+    assert.equal(result.ok, true, result.message);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+  }
+  if (scenario === 'forget') assert.ok(forgetPickerCard(cardA));
+  const selected = await selectPickerCard({ id: cardB, host: hostB }, { connect: true, keepProject: true, fetchImpl });
+  assert.equal(selected.connected, true, selected.reason);
+  assert.equal(readPersistedCardIdentity().id, cardB);
+  assert.equal(link.getState().card.id, cardB);
+  assert.ok(requests.every(({ url, init }) => url.endsWith('/api/status') && (init?.method || 'GET') === 'GET'));
+  return readCardPickerRecords();
+}
+
+test('a direct first pairing by IP keeps a separate tab after opening another card', async t => {
+  const records = await switchAfterDirectPair(t, 'first');
+  assert.deepEqual(records.map(({ id }) => id).sort(), [cardA, cardB]);
+  const prior = records.find(row => row.id === cardA);
+  assert.equal(prior.address, hostA);
+  assert.equal(prior.host, hostA);
+  assert.equal(prior.projectId, 'mandala');
+});
+
+for (const scenario of ['existing', 'forget', 'pending', 'wrong boot']) {
+  test('direct first pairing respects the previous card record: ' + scenario, async t => {
+    const records = await switchAfterDirectPair(t, scenario);
+    const prior = records.find(row => row.id === cardA);
+    if (scenario === 'existing') {
+      assert.equal(prior.host, hostC);
+      assert.equal(prior.projectId, 'prior');
+    } else assert.equal(prior, undefined);
+  });
 }
 
 test('USB status recovery is limited to one lost reply on the selected cable', async t => {

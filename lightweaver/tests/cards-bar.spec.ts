@@ -1641,6 +1641,66 @@ for (const openMenuInstead of [false, true]) test('a remembered card opens on th
     && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
+test('Find another card keeps Open in place and retains both guest tabs after a first pairing by IP', async ({ page, baseURL }, info) => {
+  test.setTimeout(110_000);
+  await page.setViewportSize({ width: 1333, height: 1282 });
+  const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+  for (const card of [cards.mandala, cards.tree]) Object.assign(card.state, { firmwareVersion: '1.9.1', buildNumber: 3500 });
+  await page.getByRole('button', { name: 'Wi-Fi or firmware' }).click({ timeout: 18000 });
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+  await dialog.getByRole('button', { name: 'Enter a known card IP' }).click();
+  await dialog.getByLabel('Card hostname').fill(MANDALA_HOST);
+  await dialog.getByRole('button', { name: 'Find at this address' }).click();
+  await expect(dialog).toContainText(MANDALA_CARD);
+  await dialog.getByRole('button', { name: 'Connect this card', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Continue in Setup' }).click();
+  const connected = (name: string) => expect(page.getByRole('heading', { name: name + ' is connected' })).toBeVisible({ timeout: 20_000 });
+  await expect(tab(page, MANDALA_CARD)).toContainText('Mandala');
+  // Return to the ordinary Card page once the paired design has opened.
+  await expect(page.getByText('Mandala is on this card', { exact: true })).toBeAttached({ timeout: 20_000 });
+  await page.goto(STUDIO_ORIGIN + '/#screen=card', { waitUntil: 'domcontentloaded' });
+  await connected('Mandala');
+  // Keep the last few batches in flight while the first result appears.
+  await page.route(url => /^192\.168\.18\.2[0-4]\d$/.test(url.hostname), async route => {
+    await new Promise(resolve => setTimeout(resolve, 325));
+    await route.abort('connectionrefused');
+  });
+  await page.getByTestId('playback-find-another').click();
+  const panel = page.getByTestId('find-another-card');
+  const open = panel.getByRole('button', { name: 'Open Tree', exact: true });
+  await expect(open).toBeVisible({ timeout: 25_000 });
+  const stop = panel.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stop).toBeVisible({ timeout: 2000 });
+  const box = await open.boundingBox();
+  if (!box) throw Error('Missing Open Tree while searching');
+  await page.screenshot({ path: info.outputPath('looking-for-second.png') });
+  await expect(stop).toBeHidden({ timeout: 25_000 });
+  await page.screenshot({ path: info.outputPath('found-second.png') });
+  const after = await open.boundingBox();
+  if (!after) throw Error('Missing Open Tree after searching');
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  expect.soft(Math.abs(after.y - box.y), 'Do not slide Create into the Open position').toBeLessThan(1);
+  const original = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent, { x, y });
+  expect.soft(original).toBe('Open Tree');
+  await watchCrossSave(page);
+  if (original === 'Open Tree') await page.mouse.click(x, y);
+  else await open.click(); // Also diagnose loss of the first tab when the button moved.
+  await connected('Tree');
+  await page.screenshot({ path: info.outputPath('opened-second.png') });
+  expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
+  await expect(tab(page, TREE_CARD)).toContainText('Tree');
+  await expect(tab(page, MANDALA_CARD)).toContainText('Mandala', { timeout: 4000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await connected('Tree');
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20000 });
+  await press(page, MANDALA_CARD);
+  await connected('Mandala');
+  await expect(tab(page, TREE_CARD)).toContainText('Tree');
+  expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST'
+    && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
 test('a clean signed-out switch never flashes a proposal to replace one recovered project with the other', async ({ page, baseURL }, info) => {
   test.setTimeout(95_000);
   const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });

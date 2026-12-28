@@ -136,6 +136,20 @@ export function rememberPickerCard(record) {
   } catch { return false; }
 }
 
+// A first pairing made outside Manage cards has only one current identity.
+// Keep a separate address hint at approval, never recreate it on a switch.
+export function rememberFirstDirectPairing(link) {
+  const id = link.card?.id;
+  const status = link.readiness;
+  if (!HARDWARE_ID.test(id || '') || link.state !== 'connected-direct' || status?.cardId !== id
+    || !link.validatedBootId || link.validatedBootId !== status.bootId || status.provisionalSetup
+    || wifiJoinPending(status.wifi) || readPersistedCardIdentity()?.id !== id) return;
+  try {
+    const record = pickerCardFromStatus(link.host, status);
+    if (record?.exactWrites && record.host && browserStorage()?.getItem(CARD_PREFIX + id) === null) rememberPickerCard(record);
+  } catch { /* The verified connection does not depend on remembering a tab. */ }
+}
+
 export function readPickerLabel(id) {
   if (!HARDWARE_ID.test(id || '')) return '';
   try { return cleanText(browserStorage()?.getItem(LABEL_PREFIX + id), 80); }

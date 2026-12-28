@@ -29,6 +29,12 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
       {busy && !pairing && !cards.length && target && targetPiece?.summary && (
         <div className="find-card-target"><ProjectPreview summary={targetPiece.summary} /><strong>Looking for {target}</strong></div>
       )}
+      {/* Ending the search must not slide Create under a pointer aimed at Open. */}
+      {cards.map(card => card.usb ? <UsbCard key={card.id} card={card} find={find} wifiScanPending={wifiScanPending(find, card)} /> : (
+        <fieldset key={card.id} disabled={usbLocked || working} style={{ display: 'contents' }}>
+          <FoundCard card={card} find={find} onUpdate={onOptions} />
+        </fieldset>
+      ))}
       <CardLoadingStatus className="lw-setup-progress">
         {!busy ? '' : cards.length && target ? `Still looking for ${target}.` : (find.message || 'Looking for your card…')}
       </CardLoadingStatus>
@@ -38,11 +44,6 @@ export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, on
       {ended && cards.length > 0 && !chosen && !find.message && target && (
         <p role="status">{target} did not answer. {cards.length === 1 ? 'This card did.' : 'These cards did.'}</p>
       )}
-      {cards.map(card => card.usb ? <UsbCard key={card.id} card={card} find={find} wifiScanPending={wifiScanPending(find, card)} /> : (
-        <fieldset key={card.id} disabled={usbLocked || working} style={{ display: 'contents' }}>
-          <FoundCard card={card} find={find} onUpdate={onOptions} />
-        </fieldset>
-      ))}
       {find.usbNote && <p role="status" data-testid="find-usb-note">{find.usbNote}</p>}
       {ended && !cards.length && find.message && (
         <p className="card-connection-failure" role="status" data-testid="setup-pair-failure">{find.message}</p>

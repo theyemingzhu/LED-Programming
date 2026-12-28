@@ -9,6 +9,22 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### A second card in Guest Chrome · 28 Dec, 00:42 PST
+
+Studio 3514 lost Spirit after first pairing by address and opening
+Sky. While searching, Open Tree shifted up 28 px and another action
+occupied the same spot. In the isolated reproduction the shift was
+27.94 px. Keep search notices below results. A fresh approved direct
+pairing now keeps a per-card tab without restoring deleted entries.
+The regression passed twice, including nine related browser checks
+and 137 units. Old missing records still need explicit pairing.
+
+Separately the plus menu listed both as soon as the network was known.
+It blocked Connect during the rest of the search. Both attempts to
+connect to Spirit just afterwards failed verification. Sky stayed
+selected. No install or pattern change on this path. Repeat after
+release from a fresh Guest and a returning session.
+
 ### Returning to a two-card group · 28 Dec, 00:22 PST
 
 Public Studio 3514 opened both real Wi-Fi cards on the first try.
