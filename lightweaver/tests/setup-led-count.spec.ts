@@ -184,3 +184,35 @@ test('typed LED count lights the strip and tells the owner to look', async ({ pa
   await expect(page.getByTestId('setup-led-count-status')).toBeVisible();
   await expect(page.getByTestId('setup-led-count-status')).toHaveCount(1);
 });
+
+test('the setup count keeps its verified route while a Wi-Fi status refresh sees the old boot', async ({ page }) => {
+  test.setTimeout(65_000);
+  const readHost = () => page.evaluate(async () => (await import('/src/lib/cardLink.js')).getSharedCardLink().getState().host);
+  const sent: string[] = [];
+  page.on('request', request => {
+    const { host, pathname } = new URL(request.url());
+    if (request.method() === 'POST' && ['/api/config', '/api/reboot', '/api/recover-lights'].includes(pathname)) {
+      sent.push(host + pathname);
+    }
+  });
+  await page.getByTestId('setup-led-count').fill('41');
+  const initialHost = await readHost();
+  expect(initialHost).toBe(CARD_HOST);
+  await page.getByRole('button', { name: 'Use this count' }).click();
+  const status = page.getByTestId('setup-led-count-status');
+  await expect(status).toHaveText('Restarting the card…');
+  await expect.poll(() => oldBootReadsAfterReboot).toBeGreaterThan(0);
+  // The old boot still replies on .local and advertises its station IP.
+  // Rejoining Wi-Fi and returning to Studio both refresh the card status.
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => oldBootReadsAfterReboot).toBeGreaterThan(3);
+  expect.soft(await readHost()).toBe(initialHost);
+  expect(recoveryWrites).toHaveLength(0);
+  releaseReboot();
+  await expect(status).toContainText(/41 lights are set.*Look at the strip/i);
+  expect(countWrites).toHaveLength(1);
+  expect(rebootWrites).toBe(1);
+  expect(recoveryWrites).toEqual([expect.objectContaining({ patternId: 'warm-white' })]);
+  expect(sent).toEqual(['/api/config', '/api/reboot', '/api/recover-lights'].map(path => initialHost + path));
+});

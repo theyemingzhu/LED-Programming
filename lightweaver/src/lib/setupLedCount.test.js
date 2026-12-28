@@ -1,6 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import * as count from './applyLedCountToCard.js';
+import { isBenchProjectEvidence } from './benchConfig.js';
+import { cardConnectionOptionsFor, conflictsWithHeldRoute, discoverCardStatus } from './cardConnection.js';
+import { waitForCardRestart } from './cardDeployment.js';
+import { getSharedCardLink, initialCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reduceCardLink, reportCardStatusEnvelope } from './cardLink.js';
+import { activateCardTransport, getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } from './cardTransport.js';
+import { observeCardController, releaseCardControl } from './cardController.js';
+import { recoverCardLights } from './cardLiveControl.js';
+import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
+import { readPersistedCardIdentity } from './cardIdentity.js';
+import { beginStudioHardwareOperation, hasStudioHardwareOperation } from './studioHardwareOperation.js';
+
+// A real link captures fetch when it is created, including for its own
+// keepalive. Fence off all I/O before any test can construct that link.
+const originalFetch = globalThis.fetch;
+test.before(() => {
+  globalThis.fetch = async () => { throw new Error('Unexpected network request in the count fixture.'); };
+});
+test.after(() => {
+  getSharedCardLink().destroy();
+  globalThis.fetch = originalFetch;
+});
 
 const status = {
   cardId: 'fixture-card-a', bootId: 'fixture-boot', buildNumber: 41,
@@ -215,4 +237,155 @@ test('only the original card returning with the new count can be asked to turn o
     { projectFingerprint: 'a'.repeat(16) }, { outputReady: false }, { outputInitialization: { ok: false } }]) {
     assert.equal(count.setupCountMatchesRestart({ ...returned, ...drift }, status, runtimePackage), false);
   }
+});
+
+// Run Setup's click handler against the real discovery and restart logic. A
+// status read on the selected name can advertise another route to this chip.
+async function runCountInSetup(change = '', integration) {
+  const source = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
+  const action = source.slice(source.indexOf('const applyLedCount = async'), source.indexOf('// Preserve the direct Save'));
+  const host = '127.0.0.10';
+  const card = { id: 'lw-11111111a123' };
+  const before = { ...status, app: 'Lightweaver', provisioningContractVersion: 1, cardId: card.id,
+    runtimePhase: 'ready', knownGoodProject: true, outputReady: true, commandReady: true, playbackReady: true,
+    wifi: { transport: 'station', transition: 'station', transitionPending: false, stationIp: '127.0.0.41' } };
+  let live = initialCardLinkState(host);
+  const link = integration ? getSharedCardLink() : { dispatch: event => { live = reduceCardLink(live, event); } };
+  if (integration) integration.after(link.subscribe(() => {
+    live = link.getState();
+    observeCardController(live);
+  }));
+  const observe = (host, readiness) => link.dispatch({ type: 'direct-status', connected: true,
+    host, card, expectedCard: card, readiness });
+  observe(host, before);
+  const held = [], recovery = [], { pushes, options } = fixture(before);
+  let message, after, reads = 0, elapsed = 0, storedHost = host, failure;
+  const sent = [];
+  if (integration) {
+    integration.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+      const { hostname, pathname } = new URL(url);
+      if (init.method === 'POST') sent.push([hostname, pathname]);
+      if (pathname === '/api/firmware-info' || pathname === '/api/status') return Response.json(after || before);
+      if (pathname === '/api/wiring/status') return Response.json({ ok: true, cardId: card.id, state: 'known-good' });
+      if (pathname === '/api/recover-lights') return Response.json({ ok: true, recovered: true,
+        diagnostics: { rendered: true, frameSubmitted: true, nonBlackPixels: 41, brightnessByte: 140 } });
+      throw new Error('Unexpected test request ' + pathname);
+    });
+    const initial = activateCardTransport({ connected: true, host, card, readiness: before }, { expectedCardId: card.id });
+    assert.equal(initial.connected, true);
+    integration.after(() => revokeActiveCardTransportAuthority());
+  }
+  const poll = async reply => {
+    const found = await discoverCardStatus({
+      preferredHost: storedHost, expectedCard: card, activeLink: live, persist: false,
+      pinLiveRoute: change !== 'already running' && hasStudioHardwareOperation(),
+      fetchImpl: async () => ({ ok: true, json: async () => reply }),
+    });
+    if (hasStudioHardwareOperation() && conflictsWithHeldRoute(found, live, card, storedHost)) return;
+    // reportDirectCardStatus remembers the route before the reducer can
+    // discard the old boot. Simulate online then visible during the restart.
+    storedHost = found.host;
+    observe(found.host, found.status);
+  };
+  const deps = {
+    ledCountState: {}, countPin: 18, cardTakesCount: true, cardLink: live, cardState: { status: before },
+    setLedCountState: state => { message = state.message; }, setLedCountDraft() {}, setRecheckTick() {},
+    isCardLinkConnected, isBenchProjectEvidence, cardConnectionOptionsFor, getCardLinkState: () => live,
+    reportCardStatusEnvelope: integration ? reportCardStatusEnvelope : ({ host, status }) => { observe(host, status); return live; },
+    readPersistedCardIdentity: integration ? readPersistedCardIdentity
+      : () => change === 'selection' && reads > 1 ? { ...card, pickerSelectionId: 'later-selection' } : card,
+    cardSwitchPending: () => change === 'switch' && reads > 1,
+    activateCardTransport, getActiveCardTransportAuthority,
+    beginStudioHardwareOperation, setupCountMatchesRestart: count.setupCountMatchesRestart,
+    noteCardRestartPlanned: () => noteCardRestartPlanned({ link }),
+    noteCardRestartSettled: () => noteCardRestartSettled({ link }),
+    applyCardParts: async () => ({ ok: change !== 'refused' }),
+    applySetupLedCount: input => {
+      held.push(hasStudioHardwareOperation());
+      return count.applySetupLedCount({ ...input, writeCount: async request => {
+        const saved = await count.applyLedCountOnCard({ ...options, ...request });
+        const { config } = saved.runtimePackage;
+        after = { ...before, bootId: 'restarted', outputs: config.led.outputs, projectFingerprint: config.projectFingerprint };
+        return { ...saved, result: { ...saved.result, requiresReboot: true } };
+      } });
+    },
+    waitForCardRestart: opts => waitForCardRestart({ ...opts, now: () => elapsed, sleep: async ms => { elapsed += ms; } }),
+    readCardStatusEnvelope: async () => {
+      if (!reads++) { await poll(before); return before; }
+      if (change === 'old boot') return before;
+      if (reads === 2) held.push(hasStudioHardwareOperation());
+      if (!integration && reads === 2 && change !== 'second boot') await poll(after);
+      if (change === 'second boot' && reads > 2) return { ...after, bootId: 'restarted-again' };
+      if (change === 'disconnect') live = { ...live, disconnectGeneration: live.disconnectGeneration + 1 };
+      if (change === 'new restart') noteCardRestartPlanned({ link });
+      if (change === 'route') live = { ...live, host: before.wifi.stationIp };
+      if (change === 'card') return { ...after, cardId: 'lw-99999999a123' };
+      if (change === 'outputs') return { ...after, outputs: before.outputs };
+      return after;
+    },
+    recoverCardLights: async (look, target) => {
+      recovery.push(target);
+      held.push(hasStudioHardwareOperation());
+      if (integration) {
+        try { return await recoverCardLights(look, { ...target, reclaimFrameStreams: async () => {} }); }
+        catch (error) { failure = error; throw error; }
+      }
+      await poll(after);
+      if (change === 'recovery refused') throw new Error('refused');
+    },
+  };
+  await new Function(...Object.keys(deps), action + '\nreturn applyLedCount(41);')(...Object.values(deps));
+  return { live, storedHost, message, held, recovery, writes: pushes.length, failure, sent };
+}
+
+test('typed count keeps its selected route during the save, checked restart and recovery', async t => {
+  const previous = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  for (const phase of ['new poll', 'already running']) {
+    const result = await runCountInSetup(phase);
+    assert.match(result.message, /41 lights are set\. Look at the strip/);
+    assert.deepEqual(result.held, [true, true, true]);
+    assert.deepEqual(result.recovery, [{ host: '127.0.0.10', transport: 'direct',
+      expectedCardId: result.live.card.id, autoDiscover: false }]);
+    assert.equal(result.storedHost, '127.0.0.10');
+    assert.equal(result.live.host, '127.0.0.10');
+    assert.equal(result.writes, 1);
+    assert.equal(hasStudioHardwareOperation(), false);
+  }
+});
+
+test('typed count releases its route on every failure without retrying or recovering a changed target', async t => {
+  const previous = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  for (const change of ['refused', 'disconnect', 'route', 'card', 'old boot', 'outputs', 'new restart',
+    'second boot', 'selection', 'switch', 'recovery refused']) {
+    const result = await runCountInSetup(change);
+    assert.equal(result.writes, change === 'refused' ? 0 : 1, change);
+    assert.equal(result.recovery.length, change === 'recovery refused' ? 1 : 0, change);
+    if (change === 'recovery refused') assert.equal(result.recovery[0].autoDiscover, false);
+    assert.doesNotMatch(result.message, /Look at the strip/);
+    assert.equal(hasStudioHardwareOperation(), false);
+    assert.equal(Boolean(result.live.plannedRestartUntil), change === 'new restart', change);
+  }
+});
+
+test('typed count can recover on the same host when only Setup has heard the new boot', async t => {
+  const previous = globalThis.window;
+  const store = new Map([['lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-11111111a123' })]]);
+  globalThis.window = Object.assign(new EventTarget(), { localStorage: {
+    getItem: key => store.get(key) || null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key),
+  } });
+  t.after(async () => {
+    await releaseCardControl(getSharedCardLink().getState());
+    resetCardWriteLeaseRegistryForTests();
+    if (previous === undefined) delete globalThis.window; else globalThis.window = previous;
+  });
+  const result = await runCountInSetup('quiet link', t);
+  assert.ifError(result.failure);
+  assert.match(result.message, /41 lights are set\. Look at the strip/);
+  assert.equal(result.live.state, 'connected-direct');
+  assert.equal(result.live.validatedBootId, 'restarted');
+  assert.deepEqual(result.sent, [['127.0.0.10', '/api/recover-lights']]);
 });
