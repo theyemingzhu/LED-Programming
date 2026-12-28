@@ -23,7 +23,8 @@ function quickStep(extras) {
       together ? '--trace=off' : '--trace=retain-on-failure',
       '--output=test-results/quick-' + name,
       ...(together ? ['--workers=3', '--fully-parallel', '--max-failures=0'] : ['--workers=1', '--max-failures=1']),
-      ...files, '--grep', selected.map(([, title]) => title).join('|'),
+      // Match the same literal words the result reporter uses, including parentheses.
+      ...files, '--grep', selected.map(([, title]) => title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
     ],
     env: { LW_ALLOW_PHYSICAL_CARD: '0', LW_PRACTICE_TIMING: 'fast', LW_QUICK_ACTION: name, LW_QUICK_MODE: together ? 'parallel' : 'single' },
   };

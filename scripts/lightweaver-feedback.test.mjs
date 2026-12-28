@@ -124,6 +124,9 @@ test('USB, addresses, startup, names and window handoff select their focused che
     ['lib/cardElements.js', 'elements'],
     ['lib/cardDisplayName.js', 'elements'],
     ['lib/editorControl.js', 'press'],
+    ['lib/installedLook.js', 'shared'],
+    ['lib/cardTabProject.js', 'shared'],
+    ['v3/CompCardPreview.jsx', 'shared'],
   ]) {
     assert.equal(chooseCheck([], ['lightweaver/src/' + path]), key);
     assert.equal(chooseCheck([record(key, 3, 'failed')]), key);

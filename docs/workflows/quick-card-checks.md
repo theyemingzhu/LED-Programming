@@ -36,7 +36,8 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `restart` | A delayed restart collides with the editor connection | Recover once on the verified new boot. Stop if another editor has taken control. |
 | `elements` | A label or a numbered element opens the wrong card | Fill the first 118 names. Select Oxygen 2 and Neon 2 by ID after reopening. |
 | `press` | A second window cannot play a pattern on the same card | Click a pattern while the previous editor is idle. Check the selected look on the same installation and verify the old window stops sending. |
-| `parallel` | Several of these paths changed | Run all twenty-one checks in up to three workers. The normal guard blocks local card traffic. |
+| `shared` | Returning to a saved card plays another card’s edit without a press | Save Ocean, select the other card with the same project, choose Ripple, then return. The editor keeps Ripple. The first card receives no new frames or writes. |
+| `parallel` | Several of these paths changed | Run all twenty-two checks in up to three workers. The normal guard blocks local card traffic. |
 | `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
 | `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
 

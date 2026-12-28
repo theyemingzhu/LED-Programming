@@ -46,6 +46,8 @@ export const quickCases = new Map([
     'Fill the first 118 names. Reopen both numbered cards and check the selected ID after reload.']],
   ['press', ['card-controller', 'a deliberate pattern press checks control in the same browser during idle editor', /editorControl|cardController[.]pattern/i,
     'Click in the other window. Verify the previous owner yields on the same installation and its late frames stop.']],
+  ['shared', ['cards-bar', 'quick return to the shared composition keeps the other card’s edit off this card until a new press (saved)', /installedLook|cardTabProject|CompCardPreview/i,
+    'Let one card finish saving. Edit the same project on the other. On return keep the shared look and check for zero new frames or writes.']],
   ['popup', ['journey-open-studio', 'a verified open-studio bridge message applies', /[cC]ardBridge|[oO]pen[-S].*tudio/,
     'Check the source window, boot and saved project before the queued edit. Verify that leaving cancels it.']],
 ]);

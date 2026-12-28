@@ -12,7 +12,7 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.equal(pair.command, 'node');
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
-  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press'];
+  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared'];
   for (const name of [...actions, 'parallel']) {
     const [job] = resolveDevelopmentSteps('quick', [name]);
     assert.equal(job.env.LW_ALLOW_PHYSICAL_CARD, '0');
@@ -27,6 +27,12 @@ test('quick runs isolate one failure or run the independent practice checks toge
     assert.ok(job.args.some(arg => arg.startsWith('--output=test-results/quick-')));
     assert.ok(!job.args.includes('--pass-with-no-tests'));
   }
+  const [shared] = resolveDevelopmentSteps('quick', ['shared']);
+  const filter = new RegExp(shared.args[shared.args.indexOf('--grep') + 1]);
+  const title = 'quick return to the shared composition keeps the other card’s edit off this card until a new press';
+  assert.ok(shared.args.includes('tests/cards-bar.spec.ts'));
+  assert.ok(filter.test(title + ' (saved)'));
+  assert.ok(!filter.test(title) && !filter.test(title + ' (control only)') && !filter.test(title + ' saved'));
   const config = await readFile(new URL('lightweaver/tests/quick-playwright.config.ts', repoRoot), 'utf8');
   assert.match(config, /screenshot:\s*'only-on-failure'/);
   const [parallel] = resolveDevelopmentSteps('quick', ['parallel']);
