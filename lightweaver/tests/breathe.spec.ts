@@ -28,7 +28,11 @@ test('a pretend headband turns the piece from gold to green to violet, and nothi
   await shot(page, 'layout-1-choices');
   await page.getByTestId('breathe-start').click();
   await expect(page.getByTestId('breathe-learning')).toBeVisible();
-  await choose(page, 'pretend', 'focus');
+  // The headband learns its own baseline. A steady Focus during learning
+  // and during the first observation measures noise, not a change of state.
+  // Include Calm in the same learning period before the first transition.
+  await choose(page, 'pretend', 'calm');
+  await expect(page.getByTestId('breathe-learning')).toHaveText(/(?:[2-9]\d|100)%$/);
   for (const [mind, is] of [['focus', 'red'], ['calm', 'green'], ['deep', 'blue']]) {
     await choose(page, 'pretend', mind);
     await expect(page.getByTestId(`breathe-mind-${mind}`)).toHaveAttribute('data-lead', 'true', { timeout: 30000 });
