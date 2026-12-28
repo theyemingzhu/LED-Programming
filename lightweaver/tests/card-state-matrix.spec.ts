@@ -196,7 +196,14 @@ async function expectNotStuck(page: Page, note: string) {
     for (const candidate of candidates) {
       if (!(await candidate.isVisible())) continue;
       const text = ((await candidate.textContent()) || '').trim();
-      if (text && busyText.test(text)) busy.push(text.slice(0, 60));
+      if (!text || !busyText.test(text)) continue;
+      // The ellipsis on this idle button promises a file chooser. Still fail
+      // if the action is disabled, busy, or no longer has its file input.
+      if (text === 'Open project file…' && await candidate.evaluate(node =>
+        node.matches('button[data-testid="setup-import-project"]:enabled')
+        && !node.closest('[aria-busy="true"], [aria-disabled="true"]')
+        && Boolean(node.ownerDocument.querySelector('input[type=file][data-testid="setup-import-input"]:enabled')))) continue;
+      busy.push(text.slice(0, 60));
     }
     return busy;
   };
@@ -320,12 +327,11 @@ for (const browser of BROWSER_STATES) {
 }
 
 // ---------------------------------------------------------------------------
-// Tier 2 — the https lane. Same card, same three assertions, but Studio is
-// served at led.mandalacodes.com, where it CANNOT fetch the card directly and
-// must go through the card page. Every walkthrough before this suite drove the
-// local http Studio, so this whole transport shipped untested.
+// Tier 2 — the https lane. Check Find on the same screen when Wi-Fi is
+// allowed, reuse of an already-open bridge, and the explicit card-page
+// fallback when the browser refuses direct local network access.
 // ---------------------------------------------------------------------------
-import { installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { allowLocalNetwork, installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
 import { testBaseURL } from './testPort.mjs';
 
@@ -377,7 +383,33 @@ for (const spec of CARD_STATES) {
   });
 }
 
-test('[T2] a remembered factory card resumes on one Find when its card page was closed', async ({ page }) => {
+test('[T2] a remembered factory card resumes on one Find over allowed Wi-Fi without a popup', async ({ page }) => {
+  const card = createCardSimulator(cardState('factory-blank'));
+  await allowLocalNetwork(page);
+  const bridge = await serveHttpsCardPage(page, card);
+  await remembers.seed(page);
+  const popups: Page[] = [];
+  page.on('popup', tab => popups.push(tab));
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=setup`, { waitUntil: 'domcontentloaded' });
+  const find = page.getByTestId('setup-connect-card');
+  await expect(find).toHaveAccessibleName(/Find my card|Reconnect this card/);
+  expect(await storedCardId(page)).toBe(MATRIX_CARD_ID);
+  expect(await linkState(page)).not.toMatch(CONNECTED);
+  // The card has just rejoined Wi-Fi. One press must reach it directly.
+  await card.install(page, [MATRIX_HOST]);
+  await find.click();
+  await expect.poll(() => linkState(page), { timeout: CONNECT_BUDGET_MS, intervals: [250] }).toBe('connected-direct');
+  await expect(page.getByRole('button', { name: 'Connect this card', exact: true })).toHaveCount(0);
+  await expectUnaided(page, 'remembered card on Wi-Fi');
+  expect(popups).toHaveLength(0);
+  expect(bridge.navigations).toHaveLength(0);
+  expect(await storedCardId(page)).toBe(MATRIX_CARD_ID);
+  expect(card.requests.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
+  expect(card.unhandled).toEqual([]);
+});
+
+test('[T2] a remembered factory card resumes on one explicit page open when the network is denied', async ({ page }) => {
+  await allowLocalNetwork(page, 'denied');
   const card = createCardSimulator(cardState('factory-blank'));
   const bridge = await serveHttpsCardPage(page, card);
   await remembers.seed(page);
@@ -391,10 +423,15 @@ test('[T2] a remembered factory card resumes on one Find when its card page was 
   expect(popups, 'Studio opened a card page without permission').toHaveLength(0);
 
   await find.click();
+  const open = page.getByTestId('setup-open-card-page');
+  await expect(open).toBeVisible({ timeout: CONNECT_BUDGET_MS });
+  expect(popups, 'Find must stay in Studio').toHaveLength(0);
+  expect(bridge.navigations).toHaveLength(0);
+  await open.click();
   await expect.poll(() => linkState(page), { timeout: CONNECT_BUDGET_MS, intervals: [250] }).toBe('connected-bridge');
   await expect(page.getByRole('button', { name: 'Connect this card', exact: true })).toHaveCount(0);
   await expectUnaided(page, 'remembered card with a closed card page');
-  expect(popups, 'one Find should open one card page').toHaveLength(1);
+  expect(popups, 'one explicit press opens one card page').toHaveLength(1);
   expect(bridge.navigations.filter(navigation => navigation.served)).toHaveLength(1);
   expect(await storedCardId(page)).toBe(MATRIX_CARD_ID);
   expect(card.requests.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
@@ -402,6 +439,9 @@ test('[T2] a remembered factory card resumes on one Find when its card page was 
 });
 
 test('[T2] a fresh factory card on the card page waits for explicit pairing', async ({ page }) => {
+  await allowLocalNetwork(page, 'denied');
+  const popups: Page[] = [];
+  page.on('popup', tab => popups.push(tab));
   const card = createCardSimulator(cardState('factory-blank'));
   const bridge = await serveHttpsCardPage(page, card);
   await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=setup`, { waitUntil: 'domcontentloaded' });
@@ -410,8 +450,14 @@ test('[T2] a fresh factory card on the card page waits for explicit pairing', as
   await connect.click();
   const panel = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await panel.getByRole('button', { name: 'Find card already on Wi-Fi', exact: true }).click();
+  const open = panel.getByTestId('connection-open-card-page');
+  await expect(open).toBeVisible({ timeout: CONNECT_BUDGET_MS });
+  expect(popups, 'Find must stay in Studio').toHaveLength(0);
+  expect(bridge.navigations).toHaveLength(0);
+  await open.click();
   const pair = panel.getByRole('button', { name: 'Connect this card', exact: true });
   await expect(pair).toBeVisible();
+  expect(popups, 'one explicit press opens one card page').toHaveLength(1);
   await expect(panel.getByText(MATRIX_CARD_ID, { exact: true })).toBeVisible();
   expect(await storedCardId(page)).toBeNull();
   expect(await linkState(page)).not.toMatch(CONNECTED);

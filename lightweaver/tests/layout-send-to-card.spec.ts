@@ -8,6 +8,8 @@ import { createDefaultProject } from '../src/lib/projectModel.js';
 import { compileWiring } from '../src/lib/wiringCompiler.js';
 
 const TEST_CARD_ID = 'lw-layout-tests';
+// Post-install control and ownership require a valid hardware identity.
+const EXACT_CARD_ID = 'lw-a40b3350ca7d';
 const TEST_BUILD_ID = 'a'.repeat(40);
 
 // The save-picker stub this file used to carry inline now arrives with the
@@ -48,16 +50,25 @@ async function mockLocalCard(page: any, options: any = {}) {
         app: 'Lightweaver',
         provisioningContractVersion: 1,
         ok: true,
-        cardId: TEST_CARD_ID,
+        cardId: options.cardId || TEST_CARD_ID,
         firmwareVersion: '1.0.0',
         buildId: TEST_BUILD_ID,
         bootId: card.bootId,
         runtimePhase: runtimeReady ? 'ready' : 'recovering',
-        knownGoodProject: true,
+        knownGoodProject: runtimeReady,
         commandReady: runtimeReady,
-        outputReady: runtimeReady,
+        outputReady: true,
         playbackReady: runtimeReady,
         ...(options.exposeCandidateRuntime ? { wiringProbation: { active: card.testing } } : {}),
+        // During probation the outputs are lit while normal commands are gated.
+        // Report the candidate actually running on this boot for the verdict.
+        ...(!runtimeReady ? {
+          configValid: true, wiringProbation: { active: true, remainingMs: 84000 },
+          wiringRevision: runtimeConfig?.wiringRevision,
+          wiringDigest: runtimeConfig?.wiringDigest,
+          productionJobId: runtimeConfig?.productionJobId,
+          productionJobDigest: runtimeConfig?.productionJobDigest,
+        } : {}),
         projectId: runtimeConfig?.piece?.id || '',
         projectRevision: runtimeConfig?.projectRevision ?? 0,
         projectFingerprint: runtimeConfig?.projectFingerprint ?? '',
@@ -83,7 +94,7 @@ async function mockLocalCard(page: any, options: any = {}) {
           ok: true,
           app: 'Lightweaver',
           provisioningContractVersion: 1,
-          cardId: TEST_CARD_ID,
+          cardId: options.cardId || TEST_CARD_ID,
           firmwareVersion: '1.0.0',
           buildId: TEST_BUILD_ID,
           bootId: card.bootId,
@@ -167,7 +178,8 @@ async function mockLocalCard(page: any, options: any = {}) {
         state,
         candidateState,
         hasCandidate,
-        cardId: TEST_CARD_ID,
+        bootedCandidate: card.testing,
+        cardId: options.cardId || TEST_CARD_ID,
         firmwareVersion: '1.0.0',
         buildId: TEST_BUILD_ID,
         ...(hasCandidate ? { activationId: card.activationId } : {}),
@@ -216,11 +228,11 @@ async function mockLocalCard(page: any, options: any = {}) {
   return card;
 }
 
-async function gotoWire(page: any, { verified = false, transformProject = null as null | ((project: any) => void), url = '/#screen=card&section=setup&task=install-project' } = {}) {
+async function gotoWire(page: any, { cardId = TEST_CARD_ID, verified = false, transformProject = null as null | ((project: any) => void), url = '/#screen=card&section=setup&task=install-project' } = {}) {
   await page.addInitScript(cardId => {
     localStorage.clear();
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId }));
-  }, TEST_CARD_ID);
+  }, cardId);
   const seedUrl = verified && url.includes('&next=patterns') ? url.replace('&next=patterns', '') : url;
   await page.goto(seedUrl, { waitUntil: 'domcontentloaded' });
   if (!verified) {
@@ -336,8 +348,11 @@ test('Open Patterns starts an exact staged light test and keeps confirmation in 
     currentOutputs: [{ id: 'bench', pin: 18, pixels: 256 }],
     forceStagedConfig: true,
     testingRuntimeNotReady: true,
+    exposeCandidateRuntime: true,
+    cardId: EXACT_CARD_ID,
   });
   await gotoWire(page, {
+    cardId: EXACT_CARD_ID,
     verified: true,
     transformProject(project: any) {
       const outer = project.layout.strips[0];

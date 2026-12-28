@@ -19,7 +19,15 @@ Windows interruption. The restored test layout matched its controller.
 The tree reported a different revision. Both reported the installed
 sections after the interruption instead of the previously selected shared
 look. No evidence identifies when playback changed. No controller reset
-or additional installation was requested in that check.
+or additional installation was requested in that check. A later shared
+Fire choice had no visible acknowledgement on its first press. After
+reload the next press and an independent read both returned Fire on two
+cards. Physical output remains unobserved.
+
+Pending release checks cover preserving an active USB inspection when the
+clock moves, a direct single-window search, explicit page fallback and
+first pattern presses on a dark or older controller. Preserve the exact
+target, startup and project gates on every retry.
 
 After release, compare the returning and clean first starts, five target
 changes, installed project readback, then both, left, right and both.

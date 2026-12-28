@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { playFirstRunLook } from './firstRunLook.js';
+import * as looks from './firstRunLook.js';
+import { createProjectLifecycle } from './projectLifecycle.js';
 import { buildLivePreviewControlPayload, requireLivePreviewAcknowledgement } from './cardLiveControl.js';
 
 const id = 'lw-012345678901';
@@ -14,7 +15,7 @@ const optimistic = { view: { look: { patternId: pick.id, brightness: 0.9 }, patt
 function rig(options = {}) {
   const calls = [];
   let active = true, selected = link;
-  const run = () => playFirstRunLook({ link, host, optimistic, current: () => active }, {
+  const run = () => looks.playFirstRunLook({ link, host, optimistic, current: () => active }, {
     getLink: () => selected,
     claim: async target => {
       calls.push('claim');
@@ -47,6 +48,91 @@ function rig(options = {}) {
   });
   return { run, calls };
 }
+
+const installed = { ...status, app: 'Lightweaver', provisioningContractVersion: 1, configSchemaVersion: 1,
+  capabilitiesVersion: 2, firmwareVersion: '1.1.29', buildId: 'a'.repeat(40), runtimePhase: 'ready',
+  knownGoodProject: true, configValid: true, safeMode: false, playbackReady: true, outputReady: true,
+  provisionalSetup: false, currentPatternId: 'aurora' };
+const paired = { id, address: host, firmwareVersion: installed.firmwareVersion, buildId: installed.buildId };
+const legacy = { ...link, expectedCard: paired, readiness: installed };
+const starter = { link: legacy, paired, project: { id: 'starter', layout: { starterPending: true } },
+  projectLifecycle: createProjectLifecycle(), targetId: 'all', control: { state: 'free' } };
+
+test('a trusted starter tile can play one compiled pattern without altering the editor or card settings', async () => {
+  for (const [patternId, readiness] of [['plasma', installed], ['aurora', { ...installed,
+    projectId: 'lightweaver-bench-discovery-v1', projectRevision: 1, currentPatternId: 'blackout' }]]) {
+    const context = { ...starter, link: { ...legacy, readiness } };
+    const before = structuredClone(context);
+    const calls = [];
+    const key = looks.starterPatternKey(context, patternId);
+    assert.ok(key);
+    await looks.playStarterPattern({ link: context.link, patternId, current: () => key === looks.starterPatternKey(context, patternId) }, {
+      getLink: () => context.link,
+      claim: async () => {
+        calls.push('claim');
+        return { check() {}, confirm: p => calls.push(p.id) };
+      },
+      handoff: async (piece, send) => {
+        assert.equal(piece.projectId, readiness.projectId);
+        return send();
+      },
+      push: async (look, options) => {
+        calls.push('post');
+        assert.equal(options.previewStillCurrent(), true);
+        assert.equal(options.expectedBootId, readiness.bootId);
+        assert.equal(options.pinTransport, true);
+        assert.equal(options.autoDiscover, false);
+        assert.deepEqual(buildLivePreviewControlPayload(look, options), { patternId, syncZones: true, cancelStream: true });
+        return requireLivePreviewAcknowledgement({ ok: true, cardId: id, appliedPatternId: patternId }, look, options);
+      },
+    });
+    assert.deepEqual(calls, ['claim', 'post', patternId]);
+    assert.deepEqual(context, before);
+  }
+});
+
+test('starter playback excludes drafts, zones, custom or substituted patterns and unsafe targets', () => {
+  const key = (patch, pattern = 'plasma') => looks.starterPatternKey({ ...starter, ...patch }, pattern);
+  for (const change of [{ targetId: 'strip-1' }, { project: { id: 'real', layout: { starterPending: false } } },
+    { projectLifecycle: createProjectLifecycle({ editedRevision: 1 }) },
+    { projectLifecycle: createProjectLifecycle({ restored: true }) },
+    { projectLifecycle: createProjectLifecycle({ persistence: { destination: 'file', revision: 0 } }) },
+    { paired: null }, { paired: { ...paired, id: 'lw-000000000000' } }, { paired: { ...paired, address: 'wrong.local' } },
+    { paired: { ...paired, exactWritesRequired: true } }, { control: { state: 'owned', busy: true } },
+    ...['other', 'view', 'busy'].map(state => ({ control: { state } })),
+    ...[{ validatedBootId: '' }, { expectedCard: null }, { requiresStableRevalidation: true }, { transport: 'bridge' },
+      { state: 'revalidating' }, { handoffCorrelation: 'new' }].map(patch => ({ link: { ...legacy, ...patch } })),
+    ...[{ knownGoodProject: false }, { provisionalSetup: true }, { provisionalSetup: undefined }, { projectId: '' },
+      { projectId: 'starter' }, { productionJobId: 'job' }, { projectFingerprint: 'ab'.repeat(16) },
+      { commandReady: false }, { playbackReady: false }, { safeMode: true }, { streaming: true }, { controller: { busy: true } },
+      { outputSourceClass: 'external' }, { wiringProbation: { active: true } }, { wifi: { transitionPending: true } },
+      { cardId: 'lw-000000000000' }, { bootId: 'later' }].map(patch => ({ link: { ...legacy, readiness: { ...installed, ...patch } } })),
+  ]) assert.equal(key(change), '', JSON.stringify(change));
+  for (const pattern of ['my-custom-look', 'gradient', 'blackout', '']) assert.equal(key({}, pattern), '');
+  for (const change of [{ projectLifecycle: createProjectLifecycle({ generation: 1 }) },
+    { link: { ...legacy, disconnectGeneration: 1 } }, { link: { ...legacy, readiness: { ...installed, projectRevision: 1 } } },
+    { link: { ...legacy, operationGeneration: 5 } }]) assert.notEqual(key(change), key({}));
+});
+
+test('a switch, late rival or hidden editor during a starter claim cannot send or retry', async () => {
+  for (const denied of [false, true]) {
+    let current = true;
+    const calls = [];
+    const play = looks.playStarterPattern({ link: legacy, patternId: 'plasma', current: () => current }, {
+      getLink: () => legacy,
+      claim: async () => {
+        calls.push('claim');
+        if (denied) throw Object.assign(new Error('held'), { reason: 'controller-held' });
+        current = false;
+        return { check() {}, confirm: () => calls.push('confirmed') };
+      },
+      handoff: async (_piece, send) => send(),
+      push: async () => calls.push('post'),
+    });
+    await assert.rejects(play, { reason: denied ? 'controller-held' : 'superseded' });
+    assert.deepEqual(calls, ['claim']);
+  }
+});
 
 test('an explicit guide tap claims once and confirms only the applied installed pattern', async () => {
   const { run, calls } = rig();

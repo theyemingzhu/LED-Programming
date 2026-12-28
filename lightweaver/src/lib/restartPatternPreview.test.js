@@ -41,6 +41,27 @@ test('the first tap can follow exactly one automatic replacement of the empty st
   ]) assert.equal(previewAfterPickup(pending, { ...opened, ...change }), 'cancel');
 });
 
+test('only a deliberate pick on an already dark card may follow pickup through the same blackout', () => {
+  const dark = { ...reading, currentPatternId: 'blackout' };
+  const tied = { ...plan, priorBoot: reading.bootId, starterId: 'empty', darkAtPress: true };
+  const pending = { ...pick, plan: tied };
+  const paired = { ...state.paired, address: link.host };
+  const opening = { ...state, link: { ...link, readiness: dark }, paired, projectId: 'empty', untouched: true };
+  const opened = { ...opening, projectId: plan.projectId, generation: plan.generation + 1 };
+  assert.equal(previewAfterPickup(pending, opening), 'wait');
+  assert.equal(previewAfterPickup(pending, opened), 'preview');
+  assert.equal(previewAfterPickup({ ...pick, plan: { ...tied, darkAtPress: false } }, opened), 'cancel');
+  assert.equal(previewAfterRestore(pending, { ...opening, projectId: plan.projectId }), 'unavailable');
+  for (const patch of [{ currentPatternId: 'fire' }, { safeMode: true }, { streaming: true },
+    { playlist: { playing: true } }, { frameSource: 'artnet' }, { outputSourceClass: 'external' },
+    { playbackReady: false }, { bootId: 'replacement' }, { projectId: 'another' },
+    { projectRevision: 2 }, { projectFingerprint: 'other' }]) {
+    assert.equal(previewAfterPickup(pending, { ...opened, link: { ...link, readiness: { ...dark, ...patch } } }), 'cancel');
+  }
+  assert.equal(previewAfterPickup(pending, { ...opened, active: false }), 'cancel');
+  assert.equal(previewAfterPickup(pending, { ...opened, paired: { ...paired, pickerSelectionId: 'other' } }), 'cancel');
+});
+
 test('a pickup rendered again while claiming control cannot cancel or repeat the consumed tap', () => {
   const pending = { ...pick, epoch: 1, plan: { ...plan, priorBoot: reading.bootId, starterId: 'empty' } };
   const opened = { ...state, paired: { ...state.paired, address: link.host }, generation: plan.generation + 1, epoch: 1 };

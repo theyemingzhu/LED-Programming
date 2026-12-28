@@ -34,7 +34,11 @@ export function previewAfterInterruption(pick, state) {
 // This pick has never been sent. While Studio verifies the stored pairing,
 // the old host can be stale. Only the same selection on a verified, live
 // direct link can play it. Never open a second route to settle a pending tap.
-export function previewAfterRestore(pick, { link, paired, projectId, generation, active, ready, restoring, now = Date.now() }) {
+export function previewAfterRestore(pick, state) {
+  return evaluateRestore(pick, state, false);
+}
+
+function evaluateRestore(pick, { link, paired, projectId, generation, active, ready, restoring, now = Date.now() }, darkAtPress) {
   const { plan, time } = pick;
   if (!active || !(now >= time && now - time < TRANSIENT_RETRY_WINDOW_MS)
     || !plan.cardId || paired?.id !== plan.cardId || (paired.pickerSelectionId || '') !== plan.picker
@@ -51,7 +55,7 @@ export function previewAfterRestore(pick, { link, paired, projectId, generation,
     || (plan.priorBoot && plan.priorBoot !== live?.bootId)
     || !live?.bootId || live.bootId !== link.validatedBootId || live.cardId !== plan.cardId || link.card?.id !== plan.cardId
     || live.playbackReady !== true || live.commandReady !== true
-    || playbackOccupied(live)) return 'unavailable';
+    || playbackOccupied(live, darkAtPress)) return 'unavailable';
   return 'preview';
 }
 
@@ -71,14 +75,16 @@ export function previewAfterPickup(pick, state) {
     : { ...plan, generation: plan.generation + 1 };
   if (!live || live.projectId !== plan.projectId || live.projectFingerprint !== plan.projectFingerprint
     || live.projectRevision !== plan.projectRevision || !plan.priorBoot || plan.host !== state.link.host
-    || previewAfterRestore({ ...pick, plan: expected }, { ...state, restoring: false }) !== 'preview') return 'cancel';
+    || evaluateRestore({ ...pick, plan: expected }, { ...state, restoring: false }, plan.darkAtPress === true) !== 'preview') return 'cancel';
   return waiting ? (state.untouched ? 'wait' : 'cancel') : 'preview';
 }
 
-function playbackOccupied(live) {
-  return live?.blackout || live?.safeMode || live?.streaming || live?.playlist?.playing
-    || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external'
-    || live?.currentPatternId === 'blackout';
+function playbackOccupied(live, darkAtPress = false) {
+  // Only initial project pickup may carry a tap made on a dark card. A
+  // later blackout (or another window starting playback) cancels that tap.
+  const changed = darkAtPress ? live?.currentPatternId !== 'blackout' : live?.blackout || live?.currentPatternId === 'blackout';
+  return changed || live?.safeMode || live?.streaming || live?.playlist?.playing
+    || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external';
 }
 
 function evaluatePendingPreview(pick, { link, paired, projectId, generation, active, ready, now = Date.now() }, checkFirst) {

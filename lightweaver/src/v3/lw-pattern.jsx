@@ -14,6 +14,9 @@ import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { passivePatternAccessLoss, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
 import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave } from '../lib/restartPatternPreview.js';
 import { cardPickupKey } from '../lib/cardPickup.js';
+import { firstRunLookKey, playStarterPattern, starterPatternKey } from '../lib/firstRunLook.js';
+import { checkingFirstLights } from '../lib/firstInstallState.js';
+import { getLightsDirector } from '../lib/lightsDirector.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { tilePiece } from '../lib/carvedTile.js';
@@ -204,7 +207,7 @@ import { SaveToCardButton } from '../components/topbar/SaveToCardButton.jsx';
 import { PieceStatus } from '../components/topbar/PieceStatus.jsx';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
-import { canControlCard, getCardController, noteControllerScreen } from '../lib/cardController.js';
+import { canControlCard, getCardController, knownController, noteControllerScreen } from '../lib/cardController.js';
 import { claimEditor, editorLeads, editorMaySend, prepareEditorSave, useCheckingLights, useEditorController } from '../lib/editorControl.js';
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
@@ -3634,22 +3637,25 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       return paired?.id ? { ...paired, address: paired.address || link?.host || '' } : paired;
     };
     // Select a browse card: pattern -> preview; saved mix -> apply look.
-    const selectCard = (p, { preview = true, target = selectedTarget } = {}) => {
+    const selectCard = (p, { preview = true, target = selectedTarget, trustedTile = false } = {}) => {
       if (handoffInvalid) return;
       cancelRestartPick();
       if (preview && !p.mix && REAL_PATTERN_BY_ID.has(p.id) && !saveRestarting && !editingSavedLook
-        && active && !document.hidden && !cardBlackedOut && !comp && target?.id === ALL_SECTIONS_TARGET_ID) {
+        && active && !document.hidden && !comp && target?.id === ALL_SECTIONS_TARGET_ID) {
         const link = getCardLinkState();
         const live = link.readiness;
         const paired = pairedAt(link);
-        if (paired?.id && openingStarter(link) && live.projectId !== projectId && live.cardId === paired.id
+        const darkAtPress = trustedTile && cardLink?.readiness?.currentPatternId === 'blackout'
+          && live?.currentPatternId === 'blackout' && Boolean(firstRunLookKey(link))
+          && firstRunLookKey(cardLink) === firstRunLookKey(link);
+        if ((!cardBlackedOut || darkAtPress) && paired?.id && openingStarter(link) && live.projectId !== projectId && live.cardId === paired.id
           && link.host === paired.address && link.validatedBootId === live.bootId) {
           invalidatePendingPreview();
           setPatternCardGate('');
           setRestartPick({
             pickup: true, look: { patternId: p.id }, targetId: target.id, epoch: restartPickEpoch.current,
             time: Date.now(), plan: {
-              starterId: projectId, generation: projectLifecycle.generation, host: link.host,
+              starterId: projectId, generation: projectLifecycle.generation, host: link.host, darkAtPress,
               cardId: paired.id, picker: paired.pickerSelectionId || '', priorBoot: live.bootId,
               disconnect: link.disconnectGeneration, projectId: live.projectId,
               projectRevision: live.projectRevision, projectFingerprint: live.projectFingerprint,
@@ -3736,7 +3742,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         epoch: restartPickEpoch.current,
         link, paired: pairedAt(link), projectId, generation: projectLifecycle.generation,
         untouched: Boolean(openingStarter(link)), ready: currentPatternPreviewAccess() === 'ready',
-        active: active && !document.hidden && !cardBlackedOut && !comp && !lightsHeld()
+        active: active && !document.hidden && (!cardBlackedOut || restartPick.plan.darkAtPress) && !comp && !lightsHeld()
           && !handoffInvalid && selectedTarget?.id === restartPick.targetId,
       });
       // Apply the tile through the normal editor only after its real project
@@ -3745,15 +3751,49 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       else if (decision === 'cancel') cancelRestartPick();
     }, [restartPick, cardLink, projectLifecycle, projectId, currentProject, active, cardBlackedOut, comp,
       handoffInvalid, selectedTarget, currentPatternPreviewAccess, cancelRestartPick]);
+    // With no installed fingerprint the starter must stay untouched. Only
+    // the tile press itself can ask for one built-in, whole-piece look.
+    const starterEditor = useRef(null);
+    starterEditor.current = placeScope && currentProject?.id === projectId && !handoffInvalid
+      && !layersMode && !comp && !editingSavedLook && !hasUnsavedLookChanges && !selectedTargetHasDraft
+      && !lightCheck && !saveRestarting && !savingLayoutCopy && !installPreparing && !cardSave.conflictsDisabled
+      ? { project: currentProject, projectLifecycle, targetId: selectedTarget?.id } : null;
+    const tryStarterPattern = p => {
+      if (!starterEditor.current || p.mix || !REAL_PATTERN_BY_ID.has(p.id)) return false;
+      const target = link => {
+        const id = link?.card?.id;
+        if (!starterEditor.current || !knownController(id) || currentPatternPreviewAccess() !== 'ready'
+          || document.hidden || lightsHeld() || checkingFirstLights(id) || getLightsDirector().getFrontScreen() !== 'pattern') return '';
+        return starterPatternKey({ ...starterEditor.current, link, paired: pairedAt(link), control: getCardController(id) }, p.id);
+      };
+      const key = target(cardLink);
+      if (!key) return false;
+      cancelRestartPick();
+      invalidatePendingPreview();
+      setPatternCardGate('');
+      const epoch = restartPickEpoch.current;
+      const current = () => epoch === restartPickEpoch.current && target(getCardLinkState()) === key;
+      void playStarterPattern({ link: cardLink, patternId: p.id, current }).then(() => {
+        if (!current()) return;
+        setPlaceLook({ scope: placeScope, patternId: p.id, confirmedAt: performance.now(), before: getCardLinkState().readiness });
+        setStatusKind('ok');
+        setStatus(`Playing ${p.label} on the card.`);
+      }).catch(error => {
+        if (!current() || error?.reason === 'superseded') return;
+        setStatusKind('err');
+        setStatus(error?.message || 'The card did not confirm playback. Check the card and choose the pattern again.');
+      });
+      return true;
+    };
     // A click on a tile fills the selected cell of the open comp: the same write
     // as dropping a swatch on that cell in the comps sheet. Anything that cannot
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
-    const pickTile = p => {
+    const pickTile = (p, trusted = false) => {
       if (layersMode && targetRow && tileFitsCell(p)) {
         updateArrangements(current => setCellLook(current, compId, openColumnId, patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true }));
         return;
       }
-      selectCard(p);
+      if (!trusted || !tryStarterPattern(p)) selectCard(p, { trustedTile: trusted });
     };
 
     // The pattern in the large picture, and the one before or after it in the library.
@@ -4976,7 +5016,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           event.dataTransfer.setData(PATTERN_DRAG_TYPE, p.id);
                         }}
                         onDragEnd={() => setPatternDropTargetId('')}
-                        onClick={() => pickTile(p)}
+                        onClick={event => pickTile(p, event.isTrusted)}
                         title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
                         {/* Speed rides the LED window's top-right corner; the
