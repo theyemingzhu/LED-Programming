@@ -4,6 +4,7 @@ import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
 import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
+import { captureConnectedUsb, connectedUsbIdentity, protectsConnectedCard } from '../lib/connectedUsbCard.js';
 import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
 import { WipedCardNote } from '../components/card/WipedCardNote.jsx';
 import { CardOnCable, NewCardIntro, NewCardReady } from '../components/card/NewCard.jsx';
@@ -2366,14 +2367,30 @@ import { withHomePage } from '../lib/homeRoute.js';
       setWifiNetworks([]);
     };
 
-    const refuseConnectedCard = id => {
+    const refuseConnectedCard = (id, answer, protectedAtStart) => {
       const live = getCardLinkState();
-      if (!newCard || !isCardLinkConnected(live) || live.card?.id !== id) return;
+      if (!newCard || (!protectsConnectedCard(live, id) && !protectsConnectedCard(protectedAtStart, id))) return;
       const own = new Error('The card on the cable is the one you are connected to. Nothing was erased. Plug in the card you want to set up, then look again.');
       own.code = 'wrong-usb-card';
       own.connectedId = id;
+      own.connectedUsb = captureConnectedUsb(live, answer);
       throw own;
     };
+
+    const connectedUsb = connectedUsbIdentity(cardLink, cardState.connectedUsb);
+    const retireUsbMatch = useCallback(() => {
+      setCardState(previous => previous.connectedUsb ? { ...previous, connectedUsb: null } : previous);
+    }, []);
+    useEffect(() => {
+      const proof = cardState.connectedUsb;
+      if (!proof) return;
+      if (!connectedUsbIdentity(cardLink, proof)) { retireUsbMatch(); return; }
+      const disconnected = event => {
+        if ((event.port || event.target) === proof.port) retireUsbMatch();
+      };
+      navigator.serial?.addEventListener?.('disconnect', disconnected);
+      return () => navigator.serial?.removeEventListener?.('disconnect', disconnected);
+    }, [cardState.connectedUsb, cardLink, retireUsbMatch]);
 
     const stopChangedSetup = () => {
       if (!mountedRef.current) return;
@@ -2393,6 +2410,7 @@ import { withHomePage } from '../lib/homeRoute.js';
       && currentStartupUsbSearch(choice) && canCheckOtherHardware(choice);
     const findCard = async ({ preservingTarget = '', suppliedPort = null, selection = captureUsbSelection(), setupChoice = null, startupChoice = null, forPiece = false } = {}) => {
       if (findingRef.current || installingRef.current) return;
+      const protectedAtStart = newCard ? getCardLinkState() : null;
       if (setupChoice && (cardState.otherHardware !== setupChoice || suppliedPort !== setupChoice.port || !canCheckOtherHardware(setupChoice))) {
         stopChangedSetup();
         return;
@@ -2532,7 +2550,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           helloPort = await selectEspSerialPort({ suppliedPort, signal });
           inspectedHello = await helloUsbCard({ port: helloPort, signal });
           if (!mountedRef.current) return;
-          if (inspectedHello) refuseConnectedCard(inspectedHello.cardId);
+          if (inspectedHello) refuseConnectedCard(inspectedHello.cardId, { port: helloPort, hello: inspectedHello }, protectedAtStart);
         }
         const inspectPort = (port, previous = null) => replaceInstallConnection({
           previous,
@@ -2559,7 +2577,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             mismatch.code = 'wrong-usb-card';
             throw mismatch;
           }
-          refuseConnectedCard(hardware.cardId);
+          refuseConnectedCard(hardware.cardId, { port: connection.transport?.device, hardware }, protectedAtStart);
         } catch (error) {
           await releaseInspectedConnection(connection.loader, connection.transport);
           clearWifiForm();
@@ -2771,7 +2789,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           return;
         }
         setCardState({ state: 'error', hardware: null, error: error?.message || String(error),
-          connectedId: error?.connectedId,
+          connectedId: error?.connectedId, connectedUsb: error?.connectedUsb,
           openRejected: error?.code === 'usb-open-failed',
           // After switching physical sockets the old grant can still be
           // listed. Let the next click select the COM socket explicitly.
@@ -2837,6 +2855,7 @@ import { withHomePage } from '../lib/homeRoute.js';
     const chooseDifferentCard = async () => {
       if (findingRef.current || installingRef.current) return;
       setEraseConfirmed(false);
+      retireUsbMatch();
       const selection = captureUsbSelection();
       const route = window.location.href;
       const signal = usbSelectionRef.current;
@@ -3399,6 +3418,18 @@ import { withHomePage } from '../lib/homeRoute.js';
       && getActiveUsbInspection() === inspectionRef.current && !inspectionReleaseRef.current
       && !inspectionInvalidRef.current && loaderRef.current && transportRef.current
       && transportRef.current.device?.connected !== false);
+    // Wi-Fi can finish reconnecting after the chip check. Retire this
+    // inspection and its consent even if that connection later drops.
+    const connectedDuringInspection = newCard && cardState.state === 'ready' && installState === 'idle'
+      && protectsConnectedCard(cardLink, cardState.hardware?.cardId);
+    useEffect(() => {
+      if (!connectedDuringInspection || installingRef.current) return;
+      setEraseConfirmed(false);
+      clearWifiForm();
+      setCardState({ state: 'error', hardware: null, choosePort: true,
+        error: 'This card connected while Studio was checking USB. Nothing was erased. Choose another USB port.' });
+      void releaseHeldInspection({ clearRegistry: true, preserveState: true, invalidate: true });
+    }, [connectedDuringInspection]);
     const startFactoryReset = (expectedCardId = '') => {
       if (findingRef.current || installingRef.current || resumeUsbBusyRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
       // Changing from update to reset can keep the exact inspection still
@@ -3561,7 +3592,8 @@ import { withHomePage } from '../lib/homeRoute.js';
       const pieceInstall = getPieceSetup().phase === 'working';
       if ((!eraseConfirmed && !(pieceInstall && bootAreaErased)) || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current || findingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
-      if (newCard && cardState.hardware.cardId === connectedCardId) return;
+      if (newCard && (cardState.hardware.cardId === connectedCardId
+        || protectsConnectedCard(getCardLinkState(), cardState.hardware.cardId))) return;
       installingRef.current = true;
       setWifiPasswordVisible(false);
       setInstallState('installing');
@@ -3590,7 +3622,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         if (!mountedRef.current || !holdsUsbCard(cardState.hardware.cardId)) {
           throw new Error('The USB connection changed. Select the card again. Nothing was erased.');
         }
-        refuseConnectedCard(cardState.hardware.cardId);
+        refuseConnectedCard(cardState.hardware.cardId, { port: transportRef.current.device, hardware: cardState.hardware });
       };
       try {
         checkTarget();
@@ -3685,7 +3717,8 @@ import { withHomePage } from '../lib/homeRoute.js';
         transportRef.current = null;
         installingRef.current = false;
         setInstallState('error');
-        setCardState({ state: 'error', hardware: null, error: `Installation stopped: ${error?.message || String(error)}. USB was released.` });
+        setCardState({ state: 'error', hardware: null, connectedId: error?.connectedId, connectedUsb: error?.connectedUsb,
+          error: `Installation stopped: ${error?.message || String(error)}. USB was released.` });
       }
     };
 
@@ -4223,10 +4256,16 @@ import { withHomePage } from '../lib/homeRoute.js';
             : cardState.fromFind ? 'Choose USB port' : cardState.otherCard || cardState.otherHardware ? 'Choose another USB port' : newCard ? 'Find the card on USB' : 'Find connected card'}
         </button>
         {newCard && cardState.state === 'error' && <div className="install-check-error" role="alert">
-          <span>{cardState.error}
-            {onOpenCardSettings && connectedCardId && cardState.connectedId === connectedCardId && <>
+          <span>{connectedUsb && <strong data-testid="connected-usb-identity">
+            USB verified {connectedUsb.name && `${connectedUsb.name} · `}{connectedUsb.id}.{' '}
+          </strong>}
+            {cardState.connectedId && !connectedUsb ? 'The card or connection changed. Nothing was erased. Check the USB port again.' : cardState.error}
+            {onOpenCardSettings && connectedUsb && <>
               {' '}To reset this card, open <button type="button" className="lw-link"
-                onClick={() => onOpenCardSettings(connectedCardId)}>Card settings</button> and choose “Flash card and start fresh”.
+                onClick={() => {
+                  if (connectedUsbIdentity(getCardLinkState(), cardState.connectedUsb)) onOpenCardSettings(connectedUsb.id);
+                  else retireUsbMatch();
+                }}>Card settings</button> and choose “Flash card and start fresh”.
             </>}
           </span>
         </div>}
@@ -4394,7 +4433,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             </details>
           ))}
 
-          {cardState.state === 'ready' && !preservingMode && releaseReady && (
+          {cardState.state === 'ready' && !connectedDuringInspection && !preservingMode && releaseReady && (
             <section className="card install-action-card install-confirm">
               <div className="install-action-copy">
                 <h2>{newCard ? 'Erase this card' : 'Confirm the reset'}</h2>

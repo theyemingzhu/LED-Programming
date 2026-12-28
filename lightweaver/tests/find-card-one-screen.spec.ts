@@ -1716,12 +1716,16 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
   }
 });
 
-test('the connected card on the cable is refused before anything restarts or is erased', async ({ page, baseURL, request }) => {
+test('the connected card on the cable is refused before anything restarts or is erased', async ({ page, baseURL, request }, info) => {
   await erasableCable(page, request, { cardId: TREE_CARD });
-  const { card } = await studio(page, baseURL!, connectedTree);
+  const { card } = await studio(page, baseURL!, {
+    ...connectedTree, beforeOpen: async current => { current.state.bootId = 'boot-old'; },
+  });
   await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Find the card on USB' }).click({ timeout: 30_000 });
   await expect(page.getByRole('alert').filter({ hasText: 'the one you are connected to. Nothing was erased.' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('connected-usb-identity')).toContainText(TREE_CARD);
+  await page.screenshot({ path: info.outputPath('connected-usb-identity.png') });
   await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__cable)).toMatchObject({ inspections: 0, writes: [] });
   expect(changes(card)).toEqual([]);
