@@ -1673,6 +1673,19 @@ test('card-to-Studio return hydrates the selected pattern and preserves bridge c
     await route.fulfill({ json: { ok: true, cardId, patternId: request.patternId, revision: request.revision } });
   });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  // Match the real card page. It can grant an edit only after verifying
+  // the installed project. The app deliberately refuses a premature grant.
+  await expect.poll(() => page.evaluate(async () => {
+    const { getCardLinkState } = await import('/src/lib/cardLink.js');
+    const link = getCardLinkState();
+    const status = link.readiness;
+    return {
+      cardId: status?.cardId, bootId: link.validatedBootId,
+      firmwareVersion: status?.firmwareVersion, buildId: status?.buildId,
+      projectId: status?.projectId, projectFingerprint: status?.projectFingerprint,
+      ready: status?.commandReady,
+    };
+  })).toEqual({ cardId, bootId, firmwareVersion, buildId, projectId: project.id, projectFingerprint, ready: true });
   await page.evaluate(async authorization => {
     const { issueCardEditAuthorization } = await import('/src/lib/cardEditAuthorization.js');
     if (!issueCardEditAuthorization(authorization)) throw new Error('test authorization was rejected');
