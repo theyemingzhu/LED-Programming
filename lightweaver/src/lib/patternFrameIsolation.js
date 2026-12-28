@@ -56,7 +56,8 @@ onmessage = ({data}) => {
 ${dialect !== 'modern' ? '})();' : ''}`;
 
 /** One outstanding frame per owner. No execution fallback is permitted. */
-export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern', onWaiting = null, animatedPreview = false } = {}) {
+export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern', onWaiting = null,
+  animatedPreview = false, layoutPreview = false } = {}) {
   if (dialect !== 'modern' && dialect !== 'mapper') throw new Error('Unsupported pattern dialect.');
   const workerSource = workerSourceFor(dialect);
   let frame = null, port = null, ready = null, pending = null;
@@ -75,12 +76,13 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
     if (current) { current.stopDeadline(); current.reject(error); }
     teardown();
   }
-  function initialize() {
+  function initialize(budget) {
     if (ready) return ready;
     ready = new Promise((resolve, reject) => {
       const channel = new MessageChannel(); port = channel.port1;
-      const timer = setTimeout(() => fail(new Error('Pattern isolation startup deadline.')), startupMs);
-      cancelStartup = error => { clearTimeout(timer); reject(error); };
+      const stopStartup = startFrameDeadline({ ...budget, startupMs }, fail, null,
+        () => port === channel.port1 && frame?.isConnected);
+      cancelStartup = error => { stopStartup(); reject(error); };
       frame = document.createElement('iframe');
       frame.hidden = true; frame.dataset.patternIsolation = '';
       frame.sandbox = 'allow-scripts';
@@ -91,7 +93,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
       frame.srcdoc = `<meta http-equiv="Content-Security-Policy" content="${policy}"><script>${bootstrapSource}</script>`;
       frame.onload = () => frame?.contentWindow?.postMessage('pattern-isolation-init', '*', [channel.port2]);
       port.onmessage = ({ data }) => {
-        if (data?.ready === true) { clearTimeout(timer); cancelStartup = null; resolve(); return; }
+        if (data?.ready === true) { stopStartup(); cancelStartup = null; resolve(); return; }
         const current = pending;
         if (!current || data?.id !== current.id) return;
         if (data.pixels instanceof Uint8Array && data.pixels.length === current.length
@@ -112,16 +114,19 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
       if (disposed) throw new Error('Pattern service disposed.');
       if (pending) throw new Error('Pattern frame already pending.');
       const packet = packPatternFrameJob({ sources, samples }, { argumentCount: dialect === 'mapper' ? 12 : 21 });
-      const key = JSON.stringify(sources);
+      const key = JSON.stringify(packet.sources);
       if (sourcesKey !== null && key !== sourcesKey) teardown();
-      await initialize();
+      const labels = Array.isArray(descriptors) ? descriptors.map(pair => Array.isArray(pair) ? pair.slice() : null) : [];
+      const currentBudget = () => frameBudget({ deadlineMs, warmed: lastReplyShipped, dialect,
+        sources: packet.sources, descriptors: labels, animatedPreview, layoutPreview });
+      await (ready || initialize(currentBudget()));
       if (disposed) throw new Error('Pattern service disposed.');
       if (pending) throw new Error('Pattern frame already pending.');
-      const budget = frameBudget({ deadlineMs, warmed: lastReplyShipped, dialect, sources, descriptors, animatedPreview });
+      const budget = currentBudget();
       if (sourcesKey === null) { port.postMessage({ type: 'start', runtime: workerSource }); sourcesKey = key; }
       return new Promise((resolve, reject) => {
         const id = ++serial;
-        const stopDeadline = startFrameDeadline(budget, () => fail(new Error('Pattern execution deadline exceeded.')),
+        const stopDeadline = startFrameDeadline(budget, fail,
           budget.waitMs > deadlineMs ? onWaiting : null, () => frame?.isConnected);
         pending = { id, length: samples.length * 3, resolve, reject, stopDeadline, shipped: budget.shipped };
         // Bootstrap's fixed sample-count metadata stays compatible; all pixel
@@ -129,6 +134,12 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
         port.postMessage({ type: 'render', job: { id, ...packet, samples: { length: packet.sampleCount } } },
           [packet.numbers.buffer, packet.tags.buffer, packet.sourceIndices.buffer]);
       });
+    },
+    retirePreview() {
+      if (!animatedPreview || disposed || pending || cancelStartup || !lastReplyShipped || !frame?.isConnected) return false;
+      lastReplyShipped = false;
+      teardown();
+      return true;
     },
     dispose() { disposed = true; fail(new Error('Pattern service disposed.')); },
   };

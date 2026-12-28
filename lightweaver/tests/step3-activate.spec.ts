@@ -108,11 +108,35 @@ test('bench card: the card stages the wiring but its reply is lost, and the owne
   await moveCardToProject(page, card);
 });
 
-test('bench card, Real-timing: a card answering in 3.5 s gets its staged wiring within 25 s of the press', async ({ page }) => {
+for (const dropTrialStatus of [false, true]) test(dropTrialStatus
+  ? 'bench card: one lost status after activation still reaches confirmation without another write'
+  : 'bench card, Real-timing: a card answering in 3.5 s gets its staged wiring within 25 s of the press', async ({ page }) => {
   // On the real card the candidate was sent 70 s after the press.
-  const { card } = createBenchDiscoveryPracticeCard({ timing: 'real' });
-  const pressedAt: number[] = [];
-  page.on('console', () => {});
+  const { card } = createBenchDiscoveryPracticeCard({ timing: dropTrialStatus ? 'fast' : 'real' });
+  // Abort only the first status read after the card reports that the staged
+  // wiring is being tested. Writes still go to the guarded practice card.
+  if (dropTrialStatus) await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    let activating = false;
+    let testing = false;
+    (window as any).__missedTrialStatus = 0;
+    window.fetch = async (input: RequestInfo | URL, options?: RequestInit) => {
+      const req = input instanceof Request ? input : null;
+      const url = new URL(req?.url || String(input), location.href);
+      const method = options?.method || req?.method || 'GET';
+      if (url.hostname !== 'lightweaver.local') return fetch(input, options);
+      if (method === 'POST' && url.pathname === '/api/wiring/activate') activating = true;
+      if (testing && method === 'GET' && url.pathname === '/api/status' && !url.search
+        && !(window as any).__missedTrialStatus) {
+        (window as any).__missedTrialStatus++;
+        throw new DOMException('signal is aborted without reason', 'AbortError');
+      }
+      const response = await fetch(input, options);
+      if (activating && method === 'GET' && url.pathname === '/api/wiring/status' && response.ok
+        && (await response.clone().json()).state === 'testing') testing = true;
+      return response;
+    };
+  });
   await card.install(page);
   await seedCard(page, card);
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
@@ -125,16 +149,23 @@ test('bench card, Real-timing: a card answering in 3.5 s gets its staged wiring 
   await page.evaluate(() => { window.location.hash = '#screen=layout'; });
   const install = page.getByTestId('layout-check-and-install').first();
   await expect(install).toBeEnabled({ timeout: 20000 });
-  card.setReplyDelay(3500);
-  pressedAt.push(Date.now());
+  card.setReplyDelay(dropTrialStatus ? 110 : 3500);
+  const pressedAt = Date.now();
   await install.click();
   await expect.poll(() => card.requests.find(r => r.method === 'POST' && r.path === '/api/wiring/candidate')?.at || 0, { timeout: 90000 }).toBeGreaterThan(0);
-  const sentAfterMs = card.requests.find(r => r.method === 'POST' && r.path === '/api/wiring/candidate')!.at - pressedAt[0];
+  const sentAfterMs = card.requests.find(r => r.method === 'POST' && r.path === '/api/wiring/candidate')!.at - pressedAt;
   console.log(`[step3] candidate sent ${sentAfterMs} ms after the press`);
   // 25 s, not 20: since L1 (2026-11-24) every save first re-reads the card's
   // look list so it can never drop looks, one more 3.5 s round trip here.
   expect(sentAfterMs).toBeLessThan(25000);
-  await expect(page.getByTestId('wiring-test-start').or(page.getByTestId('wiring-test-confirm')).first()).toBeVisible({ timeout: 60000 });
+  // A transient Start button is replaced as auto-activation begins. Keep
+  // the latency in force until the real confirmation action is available.
+  await expect(page.getByTestId('wiring-test-confirm')).toBeEnabled({ timeout: dropTrialStatus ? 20_000 : 60_000 });
+  await expect(page.getByTestId('wiring-test-confirm')).toBeVisible();
+  if (dropTrialStatus) expect(await page.evaluate(() => (window as any).__missedTrialStatus)).toBe(1);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path.startsWith('/api/wiring/')).map(r => r.path))
+    .toEqual(['/api/wiring/candidate', '/api/wiring/activate']);
+  expect(card.state.wiringTestActive).toBe(true);
   card.setReplyDelay(0);
 });
 

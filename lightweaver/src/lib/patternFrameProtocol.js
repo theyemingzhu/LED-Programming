@@ -69,7 +69,9 @@ export function packPatternFrameJob({ sources, samples }, { argumentCount = 21 }
     sourceIndices[i] = sample.source;
     for (let j = 0; j < ARGUMENTS; j++) write(i * ARGUMENTS + j, args[j]);
   }
-  return { sources, sampleCount: count, numbers, tags, sourceIndices, values, transportBytes };
+  // Worker startup is asynchronous. Never dispatch a caller's later edits
+  // under an earlier source check.
+  return { sources: sources.slice(), sampleCount: count, numbers, tags, sourceIndices, values, transportBytes };
 }
 
 /** This exact function is embedded into the opaque Worker; no host bridge. */

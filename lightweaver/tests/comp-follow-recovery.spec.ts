@@ -714,6 +714,88 @@ for (const screen of ['Patterns', 'Layout']) test(screen + ' stopped preview hol
   expect(JSON.stringify(writes()[1].body)).toContain(layout ? 'fire' : 'aurora');
 });
 
+test('two attached Plasma renderer stalls keep the comp moving without another worker or save', async ({ page }) => {
+  const { card, follows, pick } = await tree(page, undefined, { wholePlasma: true });
+  await page.evaluate(() => {
+    const post = MessagePort.prototype.postMessage;
+    const state = (window as any).__plasmaStall = { armed: false, dropped: 0, sent: 0 };
+    Object.defineProperty(MessagePort.prototype, 'postMessage', { configurable: true,
+      value(this: MessagePort, ...args: any[]) {
+        const job = args[0]?.type === 'render' && args[0].job;
+        if (job && job.sources.some((code: string) => code.includes('Overlapping sine waves on x/y position'))) {
+          if (state.armed) { state.armed = false; state.dropped++; return; }
+          state.sent++;
+        }
+        return Reflect.apply(post, this, args);
+      },
+    });
+  });
+  const renderer = page.locator('iframe[data-pattern-isolation]');
+  const sent = () => page.evaluate(() => (window as any).__plasmaStall.sent);
+  const baseline = card.requests.length;
+  for (const n of [1, 2]) {
+    await expect(renderer).toHaveCount(1);
+    await page.evaluate(() => { (window as any).__plasmaStall.armed = true; });
+    await expect.poll(() => page.evaluate(() => (window as any).__plasmaStall.dropped)).toBe(n);
+    await expect(renderer).toHaveCount(n === 1 ? 1 : 0);
+    if (n === 1) {
+      const before = await sent();
+      await expect.poll(sent, { timeout: 8_000 }).toBeGreaterThan(before + 2);
+    }
+    await follows();
+    const picture = latestPicture(card.frames);
+    expect(picture).toHaveLength(708);
+    await expect.poll(() => latestPicture(card.frames)).not.toEqual(picture);
+  }
+  const last = await sent();
+  const before = card.frames.length;
+  await expect.poll(() => card.frames.length).toBeGreaterThan(before + 12);
+  expect(await sent()).toBe(last);
+  await expect(page.getByText('Pattern preview stopped:', { exact: false })).toHaveCount(0);
+  expect(card.requests.slice(baseline).filter(r => r.method === 'POST'
+    && ['/api/config', '/api/projects/commit', '/api/wiring/activate'].includes(r.path))).toEqual([]);
+  await pick('Ocean');
+  await expect(renderer).toHaveCount(1);
+  await follows();
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'ocean');
+});
+
+test('three late Aurora replies give way to a fresh comp picture without a new command', async ({ page }) => {
+  const { card, follows, pick } = await tree(page, undefined, { wholePlasma: true });
+  await pick('Aurora');
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
+  await follows();
+  const first = card.frames.length;
+  await expect.poll(() => card.frames.length).toBeGreaterThan(first + 12);
+  const before = card.requests.length;
+  await page.evaluate(() => {
+    const post = MessagePort.prototype.postMessage;
+    (window as any).__auroraDelays = 0;
+    Object.defineProperty(MessagePort.prototype, 'postMessage', { configurable: true,
+      value(this: MessagePort, ...args: any[]) {
+        const job = args[0]?.type === 'render' && args[0].job;
+        if (job && (window as any).__auroraDelays < 3
+          && job.sources.some((code: string) => code.includes('const curtain = fbm('))) {
+          (window as any).__auroraDelays++;
+          setTimeout(() => Reflect.apply(post, this, args), 800);
+          return;
+        }
+        return Reflect.apply(post, this, args);
+      },
+    });
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).__auroraDelays), { timeout: 8_000 }).toBe(3);
+  await expect(page.locator('iframe[data-pattern-isolation]')).toHaveCount(0);
+  await follows();
+  const after = card.frames.length;
+  const picture = latestPicture(card.frames);
+  await expect.poll(() => card.frames.length).toBeGreaterThan(after + 12);
+  expect(latestPicture(card.frames)).not.toEqual(picture);
+  await expect(page.getByText('Pattern preview stopped:', { exact: false })).toHaveCount(0);
+  expect(card.requests.slice(before).filter(r => r.method === 'POST'
+    && ['/api/control', '/api/config', '/api/projects/commit', '/api/wiring/activate'].includes(r.path))).toEqual([]);
+});
+
 test('a stopped preview releases the stream and a new pattern restores delivery', async ({ page }) => {
   const { card, follows, status, marker, pick, attempts } = await tree(page);
   const renderer = page.locator('iframe[data-pattern-isolation]');

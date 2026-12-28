@@ -23,6 +23,7 @@ import { CANVAS_TOOL_HINTS } from './CanvasTools.jsx';
 import { JoinLine, useJoinTool } from './joinTool.jsx';
 import { WireJumperLayer } from '../wire/WireJumperLayer.jsx';
 import { useWireToolGestures } from '../wire/useWireToolGestures.js';
+import { layoutPreviewNotice } from '../hooks/layoutFrameOwner.js';
 import { WIRING_TOOL_HINTS, useWirePrefs } from '../wire/wireToolsStore.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { setSymmetryFold } from '../../../lib/pieceSymmetry.js';
@@ -200,6 +201,7 @@ export function LayoutCanvas({
     showLeds: ledsShown, frameStore, layoutPreviewError, retryLayoutPreview, stripSamples: previewSamples, stripArrows,
     patternDrop = null, patternLanded = null, wiringMarker = null, wiringLightSource = null,
   } = lightPreview;
+  const previewNotice = layoutPreviewError && !layoutPreviewError.waiting ? layoutPreviewNotice(layoutPreviewError) : null;
   const plainFrame = useFrameStore(frameStore);
   const patternFrame = useTimelinePicture() || plainFrame;
   // A pattern that just landed shows for LANDED_RUN_MS, then its token is spent.
@@ -735,13 +737,13 @@ export function LayoutCanvas({
         <div className="dotgrid"/>
         <div className="stage" ref={stageRef} data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
              onPointerEnter={() => setPointerOverCanvas(true)} onPointerLeave={() => setPointerOverCanvas(false)}>
-        {!wirePicture && layoutPreviewError && !layoutPreviewError.waiting && (
-          <div role="status" data-testid="layout-preview-error" title={layoutPreviewError.message} style={{
+        {!wirePicture && previewNotice && (
+          <div role="status" data-testid="layout-preview-error" title={previewNotice.title} style={{
             position: 'absolute', top: 70, left: 10, maxWidth: 'calc(100% - 20px)', zIndex: 12,
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
             padding: '6px 10px', background: 'var(--bg-panel)', border: '1px solid var(--border)', borderRadius: 6,
           }}>
-            <span>Light preview stopped.</span>
+            <span>Light preview stopped. {previewNotice.detail}</span>
             <button type="button" className="btn" onClick={retryLayoutPreview}>Retry</button>
           </div>
         )}

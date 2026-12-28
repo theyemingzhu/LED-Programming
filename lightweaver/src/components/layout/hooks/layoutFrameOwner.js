@@ -1,5 +1,18 @@
 import { createPreviewRecovery } from '../../../lib/previewRecovery.js';
 
+// A worker can return arbitrary text. Display only known local failure
+// categories, also on devices where the title is never shown.
+export function layoutPreviewNotice(error) {
+  if (error?.message === 'Pattern execution deadline exceeded.') {
+    return { title: 'Pattern execution deadline exceeded.', detail: 'The picture took too long.' };
+  }
+  if (error?.message === 'Pattern isolation startup deadline.') {
+    return { title: 'Pattern isolation startup deadline.', detail: 'The preview did not start in time.' };
+  }
+  if (error?.name === 'DataCloneError') return { detail: 'Studio could not prepare this layout.' };
+  return { detail: 'Studio could not draw this pattern.' };
+}
+
 /** One running frame and one replaceable animation request. A changed input
  * identity owns a fresh isolated service; late promises can never publish.
  * Failures leave the consumer's last valid frame intact until retry/change.
@@ -26,7 +39,7 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
     // Include preparation failures in the same fail-closed path as worker errors.
     let result;
     try {
-      service ||= createService({ onWaiting: () => {
+      service ||= createService({ layoutPreview: true, onWaiting: () => {
         if (disposed || currentGeneration !== generation) return;
         waiting = true;
         onWaiting?.(true);

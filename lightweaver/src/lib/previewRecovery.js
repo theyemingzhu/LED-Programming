@@ -1,45 +1,70 @@
 import { isShippedPreviewSource } from './patternRegistry.js';
+import { fixedPreviewFor } from './fixedPreviewPixels.js';
 
 const FRAMES_TO_REARM_RECOVERY = 300;
 
 // Only exact bundled bytes can earn scheduling tolerance, including every
 // strip and blend. Mapper, custom code and caller-supplied limits stay put.
-export function frameBudget({ deadlineMs, warmed, dialect, sources, descriptors, animatedPreview = false }) {
+export function frameBudget({ deadlineMs, warmed, dialect, sources, descriptors, animatedPreview = false, layoutPreview = false }) {
   const ordinary = { shipped: false, waitMs: deadlineMs };
-  if (dialect !== 'modern' || deadlineMs !== 500 || !descriptors?.length) return ordinary;
+  if (dialect !== 'modern' || deadlineMs !== 500 || !Array.isArray(descriptors) || !descriptors.length) return ordinary;
   const checked = new Set();
-  for (const [id, index] of descriptors) {
-    if (!sources[index] || !isShippedPreviewSource(id, sources[index])) return ordinary;
+  for (const pair of descriptors) {
+    if (!Array.isArray(pair) || pair.length !== 2) return ordinary;
+    const [id, index] = pair;
+    if (!Number.isInteger(index) || index < 0 || index >= sources.length
+      || !sources[index] || !isShippedPreviewSource(id, sources[index])) return ordinary;
     checked.add(index);
   }
   if (checked.size !== sources.length) return ordinary;
   // Patterns can open with the same busy browser that just lost a worker.
   // Keep its usual 550 ms warning even on a fresh or replacement sandbox.
   if (animatedPreview) return { shipped: true, waitMs: 1100, extraWindow: true };
-  return { shipped: true, waitMs: warmed ? 1100 : deadlineMs };
+  // A paused Layout requests a single still on open. Give its cold worker
+  // the normal running budget, without a second window or an extra retry.
+  return { shipped: true, waitMs: warmed || layoutPreview ? 1100 : deadlineMs };
 }
 
 // Count turns the page actually had to receive a reply. A shipped preview
 // with its sandbox still attached can use one more window. No repost, reset
 // or open-ended wait. A detached sandbox cannot possibly reply.
 const DEADLINE_TURNS = 10;
-export function startFrameDeadline({ waitMs, extraWindow }, onExpired, onWaiting, attached) {
+// Worker-supplied errors can have any message. Only the page's timer can
+// establish an attached, animated preview timeout.
+const attachedTimeouts = new WeakSet();
+export function startFrameDeadline({ waitMs, extraWindow, startupMs }, onExpired, onWaiting, attached) {
+  if (startupMs !== undefined) {
+    const timer = setTimeout(() => {
+      const error = new Error('Pattern isolation startup deadline.');
+      if (startupMs === 3000 && extraWindow && attached()) attachedTimeouts.add(error);
+      onExpired(error);
+    }, startupMs);
+    return () => clearTimeout(timer);
+  }
   let turns = 0;
   const timer = setInterval(() => {
     turns += 1;
     if (turns === DEADLINE_TURNS / 2) onWaiting?.();
-    if (turns < DEADLINE_TURNS || (extraWindow && turns < 2 * DEADLINE_TURNS && attached())) return;
+    if (turns < DEADLINE_TURNS) return;
+    const stillAttached = extraWindow && attached();
+    if (stillAttached && turns < 2 * DEADLINE_TURNS) return;
     clearInterval(timer);
-    onExpired();
+    const error = new Error('Pattern execution deadline exceeded.');
+    if (stillAttached) attachedTimeouts.add(error);
+    onExpired(error);
   }, waitMs / DEADLINE_TURNS);
   return () => clearInterval(timer);
 }
 
+function previewIds(options) {
+  if (!options?.patternId) return [];
+  return [...new Set([options.patternId, options.blendPatternId, options.blendSourcePatternId,
+    ...(options.strips || []).map(strip => strip?.patternId)].filter(Boolean))];
+}
+
 function shippedPreview(options) {
-  if (!options?.patternId) return false;
-  const ids = new Set([options.patternId, options.blendPatternId, options.blendSourcePatternId,
-    ...(options.strips || []).map(strip => strip?.patternId)].filter(Boolean));
-  return [...ids].every(id => isShippedPreviewSource(id));
+  const ids = previewIds(options);
+  return ids.length > 0 && ids.every(id => isShippedPreviewSource(id));
 }
 
 export function canRetryPreviewTile({ trusted, error, selected, id, strips }) {
@@ -47,22 +72,43 @@ export function canRetryPreviewTile({ trusted, error, selected, id, strips }) {
     && shippedPreview({ patternId: strips?.[0]?.patternId, strips });
 }
 
-// A lost worker can interrupt a healthy show. A source that never worked,
-// repeated stalls or any unrecognized source still stop the preview.
+// Retry a lost worker once. A second attached timeout for a previously
+// painted stock look can switch to fixed math instead of retrying again.
 export function createPreviewRecovery() {
   let paintedGeneration = null, retriedGeneration = null, recoveredFrames = 0;
-  let lateGeneration = null, lateReplies = 0;
+  let paintedOwner = null, paintedIds = [];
+  let lateGeneration = null, lateOwner = null, lateReplies = 0;
+  let fixedGeneration = null, fixed = null, retryIds = [];
+  function useFixed(generation, options, expectedIds, retire) {
+    const ids = previewIds(options);
+    if (fixedGeneration === generation || ids.length !== expectedIds.length || ids.some((id, i) => id !== expectedIds[i])) return false;
+    const next = fixedPreviewFor(ids);
+    if (!next || (retire && !retire())) return false;
+    fixed = next;
+    fixedGeneration = generation;
+    return true;
+  }
   return {
-    fresh(generation, { owner, currentOwner, hidden, delayed }) {
+    rendererFor(generation, service) {
+      return fixedGeneration === generation && fixed ? fixed : service;
+    },
+    fresh(generation, { owner, currentOwner, hidden, delayed, look, retire }) {
       if (hidden || owner !== currentOwner) return false;
       if (!delayed) return true;
-      // The stream has already paused. Sample the current look and clock
-      // before resuming. A worker that only ever replies late must stop.
-      if (generation !== lateGeneration) { lateGeneration = generation; lateReplies = 0; }
-      if (++lateReplies >= 3) throw new Error('The preview could not keep up.');
+      if (generation !== lateGeneration || owner !== lateOwner) {
+        lateGeneration = generation; lateOwner = owner; lateReplies = 0;
+      }
+      // Discard all three. If this same owner previously painted this exact
+      // stock look, retire the late worker and resample on the next tick.
+      if (++lateReplies >= 3 && !(owner && owner === paintedOwner && paintedGeneration === generation
+        && retire && useFixed(generation, look, paintedIds, retire))) throw new Error('The preview could not keep up.');
       return false;
     },
-    painted(generation) {
+    painted(generation, owner, look) {
+      if (generation !== paintedGeneration || owner !== paintedOwner) {
+        paintedOwner = owner;
+        paintedIds = previewIds(look);
+      }
       paintedGeneration = generation;
       lateReplies = 0;
       if (retriedGeneration === generation && ++recoveredFrames >= FRAMES_TO_REARM_RECOVERY) {
@@ -70,10 +116,15 @@ export function createPreviewRecovery() {
       }
     },
     takeRetry(generation, error, options) {
-      if (error?.message !== 'Pattern execution deadline exceeded.'
-        || paintedGeneration !== generation || retriedGeneration === generation
-        || !shippedPreview(options)) return false;
+      if (paintedGeneration !== generation || fixedGeneration === generation || !shippedPreview(options)) return false;
+      if (retriedGeneration === generation) {
+        // A real deadline on the attached replacement may occur before
+        // its ready message. Never start a third sandbox in either case.
+        return attachedTimeouts.has(error) && useFixed(generation, options, retryIds);
+      }
+      if (error?.message !== 'Pattern execution deadline exceeded.') return false;
       retriedGeneration = generation;
+      retryIds = previewIds(options);
       recoveredFrames = 0;
       return true;
     },

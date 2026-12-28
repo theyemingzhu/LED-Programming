@@ -31,9 +31,27 @@ export function keepIsDue({ pending, owed, projectId, held, saving, tries, gener
   return Boolean(pending && projectId && owed.includes(projectId) && !held && !saving && tries < KEEP_TRIES);
 }
 
-// Whether the card that answers is the one this browser saved this design to,
-// and still says it holds it. An erased card says nothing, a card with another
-// piece says another name, and neither is ever written without a press.
+// A restored receipt is only a memory until reverifyInstallation has confirmed
+// it. A later install may have identical content but a different revision.
 export function cardHoldsDesign({ installation, readiness, cardId, projectId }) {
-  return Boolean(projectId && cardId && installation?.cardId === cardId && readiness?.projectId === projectId);
+  if (!projectId || !cardId || installation?.verified !== true || installation.cardId !== cardId
+    || readiness?.cardId !== cardId || (readiness.projectId ?? readiness.piece?.id) !== projectId
+    || !Number.isSafeInteger(readiness.projectRevision) || readiness.projectRevision < 0
+    || readiness.projectRevision !== installation.projectRevision) return false;
+  const fingerprint = readiness.projectFingerprint;
+  // Older firmware reports an empty fingerprint (omitted by firmware-info
+  // normalization). Only a verified record made that way has a stand-in.
+  if (installation.projectFingerprint === '') {
+    return (fingerprint === '' || fingerprint === undefined) && /^[a-f0-9]{16,64}$/.test(installation.studioFingerprint);
+  }
+  return typeof fingerprint === 'string' && /^[a-f0-9]{16,64}$/.test(installation.projectFingerprint)
+    && fingerprint.trim().toLowerCase() === installation.projectFingerprint;
+}
+
+// Every preflight answer must still name the installation that armed the timer.
+export function stillHoldsDesign(link, installation, projectId, ...readings) {
+  const cardId = link?.card?.id;
+  const bootId = link?.validatedBootId;
+  return Boolean(bootId && [link.readiness, ...readings].every(readiness =>
+    readiness?.bootId === bootId && cardHoldsDesign({ installation, readiness, cardId, projectId })));
 }

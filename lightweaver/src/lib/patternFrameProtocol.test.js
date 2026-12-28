@@ -6,6 +6,13 @@ import { compile, evalPixel } from './patterns.js';
 const source = 'return {r: index, g: stripProgress * 255, b: reflectionProgress * 255};';
 const sample = args => ({ source: 0, args });
 
+test('the validated source table cannot change during asynchronous worker startup', () => {
+  const sources = [source];
+  const packet = packPatternFrameJob({ sources, samples: [sample([1])] });
+  sources[0] = 'changed';
+  assert.deepEqual(packet.sources, [source]);
+});
+
 test('packed fields reproduce native pixel argument defaults and exact RGB', () => {
   const inputs = [[], [3], [3, .2, .4, 2, .7, 12, [], .3, .5, {}, 'strip-a', .8, .1, .2, .3,
     { reflectionProgress: .4, kaleidoscopeProgress: .6, reflectionDistance: .8, reflectionSegment: 2, reflectionPoint: { x: .1, y: .9 }, isReflectionPoint: true }],

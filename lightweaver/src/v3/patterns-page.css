@@ -3,6 +3,13 @@
    Loaded after patterns-studio.css; scoped to .pm-studio so it wins by
    specificity. */
 
+.pm-new-layout {
+  display: grid; place-content: center; justify-items: center; gap: var(--space-3);
+  padding: var(--space-4); text-align: center; overflow-wrap: anywhere;
+}
+.pm-new-layout h2 { margin: 0; font-size: var(--text-title); color: var(--text-hi); }
+.pm-new-layout p { margin: 0; font-size: var(--text-body); color: var(--text-mid); }
+
 /* ── No letterspaced mono capitals on this page ─────────────────────────── */
 .pm.pm-workspace.pm-studio :is(.sec-h .t, .sec-h .m, .chip, .pm-saved, .pt-count, .pm-ledmode button, .pm-bank-scope, .pm-preview-meta .t, .pm-preview-meta .m, .pm-piece-toggle, .pmcard-nm, .mixtag, .pm-showall, .pm-section-footer, .pm-cardholds, .pmcard-pl-lab, .stack-library-tabs button) {
   font-family: var(--font-ui);

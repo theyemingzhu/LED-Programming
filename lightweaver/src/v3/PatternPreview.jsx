@@ -735,6 +735,7 @@ export function PatternPreview({
           busy = true;
           const generation = generationRef.current;
           const visibleAtRequest = visibility;
+          const look = { patternId: p.patternId, blendPatternId: p.blendPatternId, strips: p.visibleStrips };
           delayed = false;
           requested = generation;
           renderIsolatedPixelFrame({
@@ -749,21 +750,20 @@ export function PatternPreview({
             normBounds: p.normBounds, perStripPalettes: p.perStripPalettes,
             patternParamsById: p.patternParamsById, stripPhases: p.stripPhases,
             symmetry: p.symmetry || null, sidesMirrored: p.sidesMirrored,
-          }, service).then(frame => {
+          }, recovery.rendererFor(generation, service)).then(frame => {
             if (!alive || generation !== generationRef.current) return;
             if (p.previewOwner && !recovery.fresh(generation, {
-              owner: p.previewOwner, currentOwner: propsRef.current.previewOwner, delayed,
+              owner: p.previewOwner, currentOwner: propsRef.current.previewOwner, delayed, look, retire: service.retirePreview,
               hidden: document.hidden || visibility !== visibleAtRequest,
             })) return;
             paint(frame);
             if (delayed || p.waiting) setWaiting(false);
-            recovery.painted(generation);
+            recovery.painted(generation, p.previewOwner, look);
           }).catch(error => {
             if (!alive || generation !== generationRef.current) return;
-            // A timed-out worker has already been torn down. If this exact
-            // generation was painting shipped patterns, let the next frame
-            // start a fresh sandbox once. Repeated stalls still stop playback.
-            if (recovery.takeRetry(generation, error, { patternId: p.patternId, blendPatternId: p.blendPatternId, strips: p.visibleStrips })) return;
+            // A timed-out worker is already gone. Always resample at the next
+            // animation tick, including when switching to fixed stock math.
+            if (recovery.takeRetry(generation, error, look)) return;
             failedGeneration = generation;
             setPreviewError(error?.message?.includes('deadline')
               ? 'Pattern preview stopped: isolated rendering took too long or is unavailable in this browser.'

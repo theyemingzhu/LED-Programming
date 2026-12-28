@@ -7,7 +7,96 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
-## Studio and card control — active, 2026-12-27
+## Studio and card control — active, 2026-12-28
+
+### Same-piece revision guard · 28 Dec, 07:22 PST · active
+
+Shipped — Studio build 3516, firmware build 3500 (#891). The first returning
+Chrome visit found both cards. Six group and solo choices verified including
+both handoffs. The earlier USB and separate-draft failures remain open.
+Guest still needs a correction for the name after returning from Tree.
+
+A guarded browser reproduced an extra quiet configuration and restart when
+another installation advanced the same project's revision. Require the
+verified receipt, matching boot and revision at each existing read, including
+the last read before sending. Explicit saves still follow the review route.
+First a deliberate Ripple install and then a quiet Plasma save survived
+reload. Changed or incomplete evidence kept the draft separate. The
+five repeated checks included a fresh tab and an active Wi-Fi gap. No claim
+of cross-computer locking, physical USB verification or light output.
+
+### Return after a save · 28 Dec, 05:58 PST · active
+
+#891 merged at a0abca69. Publication proof pending when recorded.
+GitHub saw frames in 9.9 seconds after strip counting restarted. The
+hotspot check also passed. One setup entry and one slow activation needed
+a retry. The first attempts remain failures.
+
+The next batch covers a local ownership renewal during reload. The
+previous window blocked All for ten seconds. Suspending its next renewal
+reproduced it. The repair passed two forced runs, both ordinary and
+interrupted reloads on this batch, and 155 focused checks. Different
+owners and work in progress stay protected.
+
+The practice wiring restart lost confirmation on two attempts. A brief
+Start button could fool the test. On older firmware the first repair
+never ran. The final version reached a usable confirmation twice each
+with a lost read and with 3.5-second replies. Each recorded one candidate,
+one activation and no automatic confirmation. Another nine checks covered
+recovery and refused outputs. Repeat the original journeys in Chrome after
+publication. Keep the original projects, card identities and physical
+observations separate from these engineering results.
+
+### Reliable return to playback · 28 Dec, 03:36 PST
+
+Shipped — Studio build 3515, firmware build 3500 (#890, e2e51ce0).
+In regular Chrome all five presses reached their intended target. Zero
+of five ran cleanly through storage. Sky saved twice despite preview
+errors. Spirit's separate draft stayed live without a confirmed save.
+Replaying an installed pattern also triggered a second storage cycle.
+On fresh Windows Guest, the USB restart check failed twice. Wi-Fi search
+missed both cards twice. Checking by local name restored both installed
+projects on first try. Neither card copy contains the original drawing.
+
+Local batch after group return. First Find releases the two native USB
+signals in order after a verified reply and names the failed verification
+step. Focused checks passed 171 cases and two runs of three browser cases.
+Other fixes cover an empty layout, delayed frames, repeat play, visibility
+of preview-only drafts and keeping the chosen address while counting.
+Repeat fresh Find, switching, automatic storage and opening a new project
+after publication. No firmware changes. No observed physical light output.
+
+### Initial setup and group playback · 28 Dec, 04:37 PST
+
+Regular Chrome 3515 found both physical cards on first launch. All → Fire
+verified both. After five minutes Look again still read Fire from both.
+Spirit's settings hid its project name despite Control reporting it.
+Actual LED output, USB recovery and five clean saves remain unverified.
+
+Isolated checks for this batch. The guarded restart and readback passed
+252 tests. Two forced 409 card-restarted replies each led to one config,
+one attempted reboot and new-boot frames. The earlier build sent zero
+frames. The count retained its selected address through Wi-Fi refresh in
+three browser checks with 15 unit cases for safe recovery. No real card
+was programmed in these engineering checks.
+
+Next sprint. App owns typed card ID recovery in the picker. Primary owns
+integration, checks and public Chrome observations. Keep live device reads,
+first failures, recoveries and software-only evidence separate.
+
+### Empty layout in Patterns · 28 Dec, 02:31 PST
+
+3514. Regular Chrome showed 0 strips in New layout and 44 sample LEDs
+in Patterns twice. Add lights first stayed disabled. Both installed
+projects and revisions stayed intact. The separate Sky draft preview
+also stopped on two visits. Check it again after #890.
+
+Local correction. Explicit new projects begin empty. The practice
+project still has circles. Patterns waits for the first strip. Model
+and browser regressions failed before and passed after, with 67 Node
+checks and six browser cases in isolation. No card commands in the new
+test. Repeat + → New layout → Patterns in regular Chrome after release
+and recheck both installed projects before closing the Bench item.
 
 ### Address checks and stable connections · 28 Dec, 01:33 PST
 
