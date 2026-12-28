@@ -28,8 +28,8 @@ function realCard(state: 'playing' | 'factory-blank', cardId = MATRIX_CARD_ID, e
   });
 }
 
-async function startStudio(page: Page, baseURL: string, paired: boolean, address = '', beforeNavigate?: () => Promise<void>, entry = setup, allowed = true) {
-  await installHttpsStudio(page, baseURL);
+async function startStudio(page: Page, baseURL: string, paired: boolean, address = '', beforeNavigate?: () => Promise<void>, entry = setup, allowed = true, { reuseModules = false } = {}) {
+  await installHttpsStudio(page, baseURL, { reuseModules });
   await allowLocalNetwork(page, allowed ? 'granted' : 'denied');
   await page.addInitScript(({ paired, id, firmwareVersion, buildId, host, address }) => {
     if (paired) {
@@ -227,7 +227,11 @@ for (const module of ['main.jsx', 'v3/lw-layout.jsx']) {
         attempts++;
         return failLoad && attempts <= 3 ? route.abort('failed') : route.fallback();
       });
-    }, layout ? STUDIO_ORIGIN + '/#screen=layout' : setup);
+    }, layout ? STUDIO_ORIGIN + '/#screen=layout' : setup, true, { reuseModules: true });
+    // A lazy layout request follows the initial module graph. Measure the
+    // unchanged recovery budget from the injected fault. Failed scripts are
+    // never cached and both retries must pass through the route above.
+    await expect.poll(() => attempts).toBeGreaterThan(0);
     await expect(page.getByRole('alert')).toHaveText(/Studio could not open/, { timeout: 12000 });
     expect(attempts).toBe(2);
     failLoad = false;
