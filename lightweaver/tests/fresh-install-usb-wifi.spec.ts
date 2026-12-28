@@ -273,6 +273,80 @@ for (const scenario of ['same boot', 'missed read', 'real restart'] as const) te
   }
 });
 
+for (const outcome of ['USB release refused', 'late native port', 'stale native handle'] as const) {
+  test('the first return after the factory write handles ' + outcome + ' without another erase', async ({ page, request }) => {
+    await openFreshInstaller(page, request, 'connected', { skipFind: true });
+    await page.evaluate(outcome => {
+      const w = window as any;
+      const find = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+      const log = w.__usbWifiFixture;
+      Object.assign(log, { emptyChecks: 0, staleOpens: 0, replacementOpens: 0, extraChoosers: 0 });
+      w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+        const found = await find();
+        const transport = found.connection.transport;
+        const port = transport.device;
+        const disconnect = transport.disconnect;
+        transport.disconnect = async () => {
+          await disconnect();
+          if (!log.flashWrites.length) return true;
+          if (outcome === 'USB release refused') throw new DOMException('Release refused', 'NetworkError');
+          // A native S3 can get a new handle before the old one receives a
+          // disconnect event. Chromium then rejects open with NetworkError.
+          const open = port.open.bind(port);
+          port.connected = outcome === 'stale native handle';
+          if (port.connected) port.open = async () => {
+            log.staleOpens++;
+            throw new DOMException('Failed to open serial port.', 'NetworkError');
+          };
+          const back = {
+            connected: true, getInfo: port.getInfo,
+            get readable() { return port.readable; }, get writable() { return port.writable; },
+            async open() { log.replacementOpens++; await open(); },
+            close: port.close,
+          };
+          let absentAt = 0;
+          (navigator as any).serial.getPorts = async () => {
+            absentAt ||= performance.now();
+            if (outcome === 'late native port' && performance.now() - absentAt < 650) { log.emptyChecks++; return []; }
+            return [back];
+          };
+          (navigator as any).serial.requestPort = async () => {
+            log.extraChoosers++;
+            throw new DOMException('Unexpected chooser', 'NotFoundError');
+          };
+          return true;
+        };
+        return found;
+      };
+    }, outcome);
+    await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
+    await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
+    await install(page);
+    if (outcome === 'USB release refused') {
+      const alert = page.getByRole('alert').filter({ hasText: 'USB release could not be confirmed' }).first();
+      await expect(alert).toBeVisible({ timeout: 15_000 });
+      await expect(alert).not.toContainText('USB was released.');
+      await expect(alert).toContainText('The firmware write finished.');
+      await expect(alert).toContainText('Do not erase it again.');
+    } else {
+      await expect(page.getByRole('button', { name: 'Join Wi-Fi over USB' })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText(/Studio lost USB|erase it again|USB connection is in use/)).toHaveCount(0);
+    }
+    const log = await page.evaluate(() => (window as any).__usbWifiFixture);
+    expect(log.flashWrites).toEqual([{ eraseAll: true, addresses: [0] }]);
+    expect(log.disconnects).toBe(1);
+    expect(log.provisionCount).toBe(0);
+    expect(log.extraChoosers).toBe(0);
+    expect(log.replacementOpens).toBe(outcome === 'USB release refused' ? 0 : 1);
+    if (outcome === 'stale native handle') {
+      expect(log.staleOpens).toBeGreaterThan(0);
+      expect(log.staleOpens).toBeLessThan(4);
+    }
+    if (outcome === 'late native port') expect(log.emptyChecks).toBeGreaterThan(0);
+    expect(log.commands.map((entry: any) => entry.command)).toEqual(outcome === 'USB release refused' ? [] : ['hello']);
+  });
+}
+
 test('CH340 waits for the rebooted parser and asks once without another chooser', async ({ page, request }) => {
   await openFreshInstaller(page, request, 'uart-ready');
   await install(page);

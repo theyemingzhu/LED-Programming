@@ -262,17 +262,25 @@ test('Save to card writes a layout-only backup to the card, and it reads back', 
   expect(found.head).toBe(card.state.projectStore!.head);
 });
 
-for (const editWhileSaving of [false, true]) test(editWhileSaving
-  ? 'edits while saving the offline layout stay unsaved'
-  : 'saving in Patterns updates the offline layout for the next browser with one config write', async ({ page }) => {
+for (const [mode, name] of [
+  ['normal', 'saving in Patterns updates the offline layout for the next browser with one config write'],
+  ['edit', 'edits while saving the offline layout stay unsaved'],
+  ['lost', 'one lost final layout read recovers after saving in Patterns without rewriting'],
+  ['refused', 'a refused final read warns about the unverified offline layout without rewriting'],
+  ['status', 'a status poll sees the new layout before the exact commit reply in Patterns'],
+] as const) test(name, async ({ page }) => {
+  const editWhileSaving = mode === 'edit';
   const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
+  const earlyStatus = mode === 'status';
+  const exact = earlyStatus || mode === 'lost' || mode === 'refused';
+  if (exact) Object.assign(card.state, { exactWrites: true, firmwareVersion: '1.9.1', buildNumber: 3500 });
   await card.install(page);
-  await page.addInitScript(({ id, firmwareVersion, buildId }) => {
+  await page.addInitScript(({ id, firmwareVersion, buildId, exact }) => {
     if (window !== window.top) return;
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId, ...(exact && { exactWritesRequired: true }) }));
     localStorage.setItem('lw_card_host', 'lightweaver.local');
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
-  }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
+  }, { id: MATRIX_CARD_ID, firmwareVersion: exact ? '1.9.1' : MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID, exact });
   const project = await readyInstallProject(page, edited => {
     edited.id = MATRIX_PROJECT_ID;
     edited.name = 'Matrix piece';
@@ -289,12 +297,55 @@ for (const editWhileSaving of [false, true]) test(editWhileSaving
   await page.getByTestId('layout-send-to-card').click();
   await expect.poll(() => card.state.projectStore?.projectId, { timeout: 30000 }).toBe(MATRIX_PROJECT_ID);
   const firstHead = card.state.projectStore!.head;
+  // The simulator sets its head before the browser gets the commit reply.
+  // Open Patterns only after Studio has verified this exact first installation.
+  await expect.poll(() => page.evaluate(async () => {
+    const { getCardLinkState } = await import('/src/lib/cardLink.js');
+    const link = getCardLinkState();
+    return { id: link.card?.id, boot: link.validatedBootId, head: link.layoutBackup?.verifiedHead,
+      fingerprint: link.readiness?.projectFingerprint, revision: link.readiness?.projectRevision };
+  })).toEqual({ id: MATRIX_CARD_ID, boot: card.state.bootId, head: firstHead,
+    fingerprint: card.state.projectFingerprint, revision: card.state.projectRevision });
   const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config').length;
   const before = writes();
   await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
   await page.getByTestId('pattern-tile-plasma').click();
   const save = page.getByTestId('pattern-install-on-card');
   await expect(save).toBeEnabled({ timeout: 15000 });
+  const commits = () => card.requests.filter(r => r.path === '/api/projects/commit').length;
+  const beforeCommits = commits();
+  const firstBoot = card.state.bootId;
+  const start = card.requests.length;
+  let committedHead = '';
+  const checks: string[] = [];
+  let releaseRefresh: (() => void) | undefined;
+  if (exact) {
+    card.setRestartSilence(process.env.LW_PRACTICE_TIMING === 'real' ? 14_000 : 900);
+    await page.evaluate(() => {
+      let warned = false;
+      const observer = new MutationObserver(() => {
+        const text = document.querySelector('[data-testid="pattern-card-status"]')?.textContent;
+        if (text?.includes('The offline layout copy was not refreshed.')) warned = true;
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      (window as any).__sawLayoutWarning = () => warned;
+    });
+    // Observe only the writer's verification of this head. A later Card
+    // screen read through another permission cannot stand in for it.
+    await page.route('**/api/projects/read**', async route => {
+      const req = route.request(), h = req.headers();
+      const generation = h['x-lightweaver-operation-generation'];
+      if (!committedHead || req.method() !== 'GET' || h['x-lightweaver-expected-head'] !== committedHead
+        || (checks.length && generation !== checks[0])) return route.fallback();
+      expect(new URL(req.url()).searchParams.get('id')).toBe(MATRIX_PROJECT_ID);
+      expect(h['x-lightweaver-card-id']).toBe(MATRIX_CARD_ID);
+      expect(h['x-lightweaver-boot-id']).toBe(card.state.bootId);
+      expect(Number(generation)).toBeGreaterThan(0);
+      checks.push(generation);
+      if (mode === 'refused') return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' }, json: { ok: false } });
+      return route.fallback();
+    });
+  }
   const release = card.holdNextReply('/api/projects/commit');
   try {
     await save.click();
@@ -302,12 +353,60 @@ for (const editWhileSaving of [false, true]) test(editWhileSaving
     await expect.poll(() => card.state.projectStore?.head, { timeout: 30000 }).not.toBe(firstHead);
     await expect(save).toBeDisabled();
     await expect(save).toHaveAttribute('data-save-state', 'saving');
+    // The menu can independently list and read the new head with the same
+    // card and operation generation. Hold its list reply while counting the
+    // writer's GETs. The writer never lists between commit and verification.
+    if (exact) {
+      releaseRefresh = card.holdNextReply('/api/projects/list');
+      page.once('close', releaseRefresh);
+    }
+    if (earlyStatus) {
+      // Wait for a real Studio poll. The practice card has already advanced
+      // the saved head, but Chrome still has no receipt for the upload.
+      await expect.poll(() => page.evaluate(async () => {
+        const { getCardLinkState } = await import('/src/lib/cardLink.js');
+        return getCardLinkState().readiness?.projectHead;
+      }), { timeout: 11000 }).toBe(card.state.projectStore!.head);
+      await expect(save).toHaveAttribute('data-save-state', 'saving');
+    }
+    committedHead = card.state.projectStore!.head;
+    if (mode === 'lost') card.respondThenDrop('/api/projects/read');
     if (editWhileSaving) await page.getByTestId('pattern-tile-ocean').click({ timeout: 2000 });
   } finally { release(); }
   await expect(save).toBeEnabled();
   // When the card can store automatically the control reports live
   // playback. Its save state (and the readback below) proves persistence.
   await expect(save).toHaveAttribute('data-save-state', editWhileSaving ? 'differs' : 'on-card', { timeout: 2_000 });
+  if (mode === 'normal') {
+    // A save can complete while an earlier status poll still describes
+    // the prior installation. A false project warning must not survive.
+    await expect(page.getByRole('alert').filter({ hasText: 'Open Card and verify that this exact Studio project' })).toHaveCount(0);
+  }
+  if (exact) {
+    const warned = () => page.evaluate(() => (window as any).__sawLayoutWarning());
+    const verified = () => page.evaluate(async () => {
+      const { getCardLinkState } = await import('/src/lib/cardLink.js');
+      return getCardLinkState().layoutBackup?.verifiedHead;
+    });
+    if (mode === 'refused') {
+      await expect.poll(warned).toBe(true);
+      expect(await verified()).not.toBe(committedHead);
+    } else {
+      await expect.poll(verified).toBe(committedHead);
+      expect(await warned()).toBe(false);
+    }
+    expect(card.state.bootId).not.toBe(firstBoot);
+    const posts = card.requests.slice(start).filter(r => r.method === 'POST');
+    expect(posts.filter(r => r.path === '/api/reboot')).toHaveLength(1);
+    expect(posts.find(r => r.path === '/api/projects/commit')?.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
+    releaseRefresh?.();
+    expect(checks).toHaveLength(mode === 'lost' ? 2 : 1);
+    expect(commits() - beforeCommits).toBe(1);
+    if (mode === 'refused') {
+      expect(writes()).toBe(before + 1);
+      return;
+    }
+  }
   if (editWhileSaving) {
     // Live playback can return before the previous write is acknowledged.
     // The new look must remain selected without claiming it was stored.

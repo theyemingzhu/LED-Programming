@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { cardTabRecords } from './cardTabs.js';
 import {
   deriveFirstRunGuide, firstVisitCards, markFirstRunGuideDone, readFirstRunGuideDone, startStepWords,
   MAX_HEADLINE_WORDS, MAX_LINE_WORDS, MAX_START_WORDS, START_SUCCESS,
@@ -9,6 +10,22 @@ function memoryStorage() {
   const data = {};
   return { getItem: key => (key in data ? data[key] : null), setItem: (key, value) => { data[key] = String(value); } };
 }
+
+test('a first visit can offer the exact project verified on the account card’s local name or artwork address', () => {
+  const id = 'lw-000000000001';
+  const projectId = 'p-tree';
+  const artworks = [{ cardId: id, cardAddress: '192.168.42.73', projectId: 'c-tree' }];
+  const library = { session: { status: 'authenticated', role: 'worker' }, cards: [{ cardId: id, projectId }], artworks };
+  const [record] = cardTabRecords([{ id, projectId, fromAccount: true }], artworks);
+  const base = { id, record, piece: 'Tree', dot: 'on', projectId, saved: { projectId, item: { source: 'online', id: 'c-tree' } } };
+  for (const host of ['lightweaver-0001.local', artworks[0].cardAddress]) {
+    const answer = { host, cardId: id, bootId: 'live', projectId, reachable: true, exact: true };
+    const tab = { ...base, answer };
+    assert.deepEqual(firstVisitCards(library, [tab]), [tab]);
+    assert.deepEqual(firstVisitCards(library, [{ ...tab, answer: { ...answer, cardId: 'lw-ffffffff0001' } }]), []);
+    assert.deepEqual(firstVisitCards(library, [{ ...tab, answer: { ...answer, host: '192.168.42.74' } }]), []);
+  }
+});
 
 test('a first visit only offers the named account project on a freshly answering Wi-Fi tab', () => {
   const id = 'lw-40402bad4f7c';

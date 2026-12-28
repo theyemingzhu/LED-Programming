@@ -90,26 +90,27 @@ function switchCheckFor(selected, stillSelected, signal, expectedProject) {
 
 // Never infer the previous installation from the tab or from a later poll.
 // The card at the same address could have restarted or been given new work.
-function returnTarget(link) {
+function returnTarget(link, allowEmptyHead = false) {
   const id = link.card?.id;
   const status = link.readiness;
   const projectId = installedProjectIdFromCardStatus(status);
   if (!isCardLinkConnected(link) || !id || !link.host || status?.cardId !== id || !projectId || wifiJoinPending(status.wifi)
     || !status.bootId || status.bootId !== link.validatedBootId || !Number.isSafeInteger(status.projectRevision)
-    || !status.projectFingerprint || !status.projectHead) return null;
+    || !status.projectFingerprint || (!status.projectHead && !(allowEmptyHead && status.projectHead === ''))) return null;
   const { bootId, projectRevision, projectFingerprint, projectHead } = status;
   return { id, host: link.host, expectedProject: { projectId, bootId, projectRevision, projectFingerprint, projectHead } };
 }
 
 // A picker selection is only half of a switch. Keep the old controls away
 // from the new link until the matching design has actually opened.
-export async function openOnCard(card, open, { signal, label = 'Opening the piece…', preserveFailureMessage = false, allowBlank = false, readBlank = false, expectedProject } = {}) {
+export async function openOnCard(card, open, { signal, label = 'Opening the piece…', preserveFailureMessage = false,
+  allowBlank = false, readBlank = false, allowEmptySourceHead = false, expectedProject } = {}) {
   const cancelled = { ok: false, reason: 'cancelled' };
   if (signal?.aborted) return cancelled;
   const finish = beginCardSwitch(card.id, label);
   if (!finish) return { ok: false, reason: 'card-busy', message: 'Another piece is still opening.' };
   const before = getCardLinkState();
-  const previous = returnTarget(before);
+  const previous = returnTarget(before, allowEmptySourceHead);
   // An assigned artwork can be read for a verified replacement that has no
   // commands yet. An older picker record may not even have its address.
   // Installation and writes always keep their normal selection checks.
@@ -206,7 +207,7 @@ export function usePickerConnection() {
   const openCardProject = useOpenCardProject();
   return (card, options) => {
     const before = getCardLinkState();
-    if (!guest.current || !options.connect || !card.exactWrites || !returnTarget(before)
+    if (!guest.current || !options.connect || !card.exactWrites || !returnTarget(before, true)
       || before.expectedCard?.id !== before.card.id || before.missedPings || pendingLayoutBackup(before)) {
       return selectPickerCard(card, options);
     }
@@ -234,7 +235,8 @@ export function usePickerConnection() {
       // into the library over a full original, even as a switch backup.
       const opened = await openCardProject({ useBackup: true, backup, starterCurrent: unchanged, switchCheck: check });
       return opened.ok ? selection : opened;
-    }, { signal: options.signal, expectedProject: card, preserveFailureMessage: sharedId, label: 'Opening the installed piece…' });
+    }, { signal: options.signal, expectedProject: card, preserveFailureMessage: sharedId,
+      allowEmptySourceHead: before.readiness.projectHead === '', label: 'Opening the installed piece…' });
   };
 }
 

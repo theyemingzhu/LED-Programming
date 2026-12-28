@@ -14,7 +14,8 @@ import { getCardLinkState } from '../lib/cardLink.js';
 import { cardPickupKey, noteOpenedPickerCopy, projectFromCardParts, recoveredProjectFromCardParts } from '../lib/cardPickup.js';
 import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
-import { createProjectLibraryRecord, saveProjectLibraryRecord } from '../lib/projectStorage.js';
+import { createProjectLibraryRecord, listProjectLibraryRecords, saveProjectLibraryRecord } from '../lib/projectStorage.js';
+import { verifiedTabRecovery } from '../lib/cardTabRecovery.js';
 import { createProjectId } from '../lib/projectModel.js';
 import { ARTWORK_READONLY_KIND } from '../lib/artworkSend.js';
 import { cardCopyOrigin, cardPartialOrigin } from '../lib/projectCopyLabel.js';
@@ -146,6 +147,18 @@ export function useOpenCardProject() {
         return null;
       } catch { return changed; }
     };
+    const recordInstallation = (replacement, status, readiness, pickup) => {
+      const marker = replacement.marker || {};
+      markProjectInstalled?.({
+        generation: marker.generation,
+        revision: marker.revision,
+        cardId: status?.cardId || readiness.cardId || '',
+        projectRevision: Number(status?.projectRevision ?? readiness.projectRevision),
+        projectFingerprint: status?.projectFingerprint || readiness.projectFingerprint || '',
+        studioFingerprint: studioFingerprintForCard(replacement.project, getCardLinkState(), status?.projectFingerprint || readiness.projectFingerprint),
+        verified: true,
+      }, pickup ? { adoptedProject: replacement.project } : { project: replacement.project });
+    };
     const applyCardParts = async (parts, status = null, { canApply } = {}) => {
       // The card reads can finish after the owner has started editing the
       // blank project. Check both the live card and the original workspace
@@ -180,24 +193,14 @@ export function useOpenCardProject() {
         const failed = await detachPrevious(replacement, selected);
         if (failed) return failed;
       }
-      const marker = replacement.marker || {};
-      markProjectInstalled?.({
-        generation: marker.generation,
-        revision: marker.revision,
-        cardId: status?.cardId || readiness.cardId || '',
-        projectRevision: Number(status?.projectRevision ?? readiness.projectRevision),
-        projectFingerprint: status?.projectFingerprint || readiness.projectFingerprint || '',
-        studioFingerprint: studioFingerprintForCard(replacement.project, getCardLinkState(), status?.projectFingerprint || readiness.projectFingerprint),
-        verified: true,
-      }, pickup ? { adoptedProject: replacement.project } : { project: replacement.project });
+      recordInstallation(replacement, status, readiness, pickup);
       return { ok: true };
     };
     // The card's offline layout copy: strips and wiring, no artwork.
-    const openBackup = async found => {
+    const openBackup = async (found, selected = getCardLinkState()) => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };
       if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
       if (originRef.current?.kind === ARTWORK_READONLY_KIND) return { ok: false, reason: 'read-only-artwork' };
-      const selected = getCardLinkState();
       const cardId = String(selected?.card?.id || '').trim();
       const lifecycle = readProjectLifecycle();
       const before = { generation: lifecycle.generation, revision: lifecycle.editedRevision };
@@ -206,6 +209,11 @@ export function useOpenCardProject() {
         || found.project.id !== found.projectId || (selected.readiness.projectHead && found.head !== selected.readiness.projectHead)))) {
         return { ok: false, reason: 'card-project-mismatch' };
       }
+      const recovery = preferInstalled && switchCheck && !starterCurrent && !useBackup && !asCopy
+        ? await verifiedTabRecovery({ link: selected, backup: found, records: listProjectLibraryRecords,
+          inspect: cardActions.adoptCardProject, current }) : null;
+      const canApply = () => current() && (!recovery || recovery.unchanged());
+      if (!canApply()) return { ok: false, reason: 'card-project-mismatch' };
       // Saving an empty starter would turn it into a library project and
       // defeat the untouched-starter check. Owner-initiated switches still save.
       const saved = starterCurrent ? null : await cardActions.saveBeforeSwitch?.();
@@ -215,7 +223,7 @@ export function useOpenCardProject() {
       }
       if (!starterCurrent && switchCheck && !await switchCheck.verifyTarget()) return { ok: false, reason: 'card-project-mismatch' };
       const { cardBinding, ...layout } = found.project;
-      const replacement = await replaceProject(asCopy
+      const replacement = await replaceProject(recovery?.project || (asCopy
         ? {
           ...found.project,
           id: createProjectId(),
@@ -226,10 +234,17 @@ export function useOpenCardProject() {
           ...(cardBinding?.cardId === cardId ? { cardBinding } : {}),
           ...(found.projectId ? { id: found.projectId } : {}),
           origin: cardPartialOrigin(cardId),
-        }, { confirmDiscard: () => true, canApply: current });
+        }), { confirmDiscard: () => true, canApply });
       if (replacement?.ok && !asCopy && selected.readiness?.cardId === cardId) {
         const failed = await detachPrevious(replacement, selected);
         if (failed) return failed;
+        if (recovery) {
+          if (!replacement.project || !recovery.unchanged(replacement.project)) {
+            return { ok: false, reason: 'card-project-mismatch', replacementCommitted: true };
+          }
+          recordInstallation(replacement, selected.readiness, selected.readiness, true);
+          return { ok: true, source: 'browser' };
+        }
         noteOpenedPickerCopy(readProjectLifecycle, selected.readiness, found, replacement.marker);
       }
       return replacement?.ok ? { ok: true, source: 'backup' } : { ok: false, reason: replacement?.reason || 'replace-failed' };
@@ -251,14 +266,15 @@ export function useOpenCardProject() {
       // Not in any library this browser can read: the card's own layout copy
       // keeps the wiring and strips, which beats guessing straight strips.
       if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
-      const selected = getCardLinkState();
+      const link = getCardLinkState();
+      const selected = { ...link, readiness: { ...link.readiness } };
       const found = await readInstalledBackup(selected, EMPTY_CARD_BACKUP);
       if (switchCheck && !targetCurrent(selected)) return { ok: false, reason: 'card-project-mismatch' };
       // A failed read on a deliberate switch cannot turn generated strips
       // into a verified replacement for the saved layout. A confirmed empty
       // list or a card with no layout head still permits reconstruction.
       if (switchCheck && selected.readiness?.projectHead && !found) return { ok: false, reason: 'layout-read-failed' };
-      if (found && found !== EMPTY_CARD_BACKUP) return openBackup(found);
+      if (found && found !== EMPTY_CARD_BACKUP) return openBackup(found, selected);
     }
     if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
     return cardActions.adoptCardProject({ strategy: 'reconstruct', applyCardParts, isCurrent: starterCurrent,

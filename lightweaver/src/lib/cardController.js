@@ -3,6 +3,7 @@
 import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
 import { getCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { classifyCardReadiness } from './cardReadiness.js';
+import { supportsExactCardWrites } from './cardExactWrites.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { cardNameFromStatus } from './cardNameRules.js';
@@ -175,6 +176,7 @@ export function createCardController({
       && !entry.activation && !entry.commands && !entry.expected && !(entry.interruptedUntil > now()));
     clearTimeout(entry.timer);
     entry.activation = null;
+    entry.layoutCommit = null;
     entry.expected = null;
     entry.interruptedUntil = 0;
     entry.flight = null;
@@ -341,6 +343,7 @@ export function createCardController({
     if (!target) return;
     let entry = entries.get(target.id);
     if (entry?.restarting && entry.target.bootId === target.bootId) return;
+    if (entry?.layoutCommit?.observe(link, target)) return;
     // Ordinary control can follow a new address. An unfinished rejoin
     // belongs only to the route that was checked for this press.
     if (entry?.flight && entry.token?.rejoin
@@ -555,6 +558,62 @@ export function createCardController({
     const due = entry.activation.due;
     entry.activation = null;
     if (due) void renew(entry.target.id);
+  }
+  // The card can publish the new offline head while its commit reply is
+  // still travelling. This poll alone cannot confirm a save. Fence both
+  // bindings until the exact commit reply and this same observation agree.
+  function holdLayoutCommit(link, generation, body, signal) {
+    const target = targetOf(link);
+    const entry = entries.get(target?.id);
+    if (entry?.layoutCommit) throw failed('controller-busy');
+    if (!valid(target, entry) || entry.expected || entry.activation || entry.testing || entry.snapshot.busy || selected !== target.id
+      || !confirmedConfig(target) || link.validatedBootId !== target.bootId || !supportsExactCardWrites(target.status)
+      || !target.head || !target.status.projectFingerprint
+      || !Number.isSafeInteger(target.status.projectRevision) || !body?.projectId || body.projectId !== target.status.projectId
+      || body.cardId !== target.id || body.bootId !== target.bootId || body.expectedHead !== target.head
+      || !Number.isSafeInteger(body.operationGeneration) || body.operationGeneration < 1 || body.operationGeneration !== link.operationGeneration
+      || !/^[a-f0-9]{64}$/.test(body.contentHash) || body.contentHash === target.head) return null;
+    const next = targetOf({ ...link, readiness: { ...target.status, projectHead: body.contentHash } });
+    const visit = selectionVersion;
+    const finish = holdCommand(link, generation);
+    const matches = (current, observed, key) => observed?.key === key && observed.localOnly === target.localOnly
+      && observed.host === target.host && observed.transport === target.transport && current.state === link.state
+      && current.validatedBootId === target.bootId && supportsExactCardWrites(observed.status)
+      && current.operationGeneration === link.operationGeneration && current.disconnectGeneration === link.disconnectGeneration
+      && observed.status.firmwareVersion === target.status.firmwareVersion && observed.status.buildNumber === target.status.buildNumber
+      && confirmedConfig(observed) && !signal?.aborted && visit === selectionVersion && !entry.expected
+      && valid(target, entry) && entry.snapshot.generation === generation && !entry.testing && !entry.snapshot.busy
+      && (!entry.activation || entry.activation === pending)
+      && (target.localOnly || (wireInfo(observed.status.controller) && observed.status.controller.active
+        && observed.status.controller.generation === entry.wire.generation && !observed.status.controller.busy));
+    const pending = entry.layoutCommit = {
+      observe(current, observed) {
+        if (matches(current, observed, next.key)) {
+          entry.activation = pending;
+          return true;
+        }
+        if (observed.key === target.key && (entry.activation === pending || !matches(current, observed, target.key))) stop(entry, 'lost');
+        return false;
+      },
+    };
+    return (receipt, current) => {
+      finish();
+      if (entry.layoutCommit !== pending) return;
+      entry.layoutCommit = null;
+      // A fresh link may already have arrived before React's observer runs.
+      const live = targetOf(current);
+      const advanced = entry.activation === pending || live?.key === next.key;
+      if (entry.activation === pending) entry.activation = null;
+      if (receipt?.ok !== true || receipt.head !== body.contentHash || receipt.capabilityHeadAdvanced !== true
+        || (receipt.projectHead !== undefined && receipt.projectHead !== receipt.head)
+        || ['cardId', 'bootId', 'operationGeneration', 'ownerSessionId', 'projectId'].some(key => receipt[key] !== undefined && receipt[key] !== body[key])
+        || !matches(current, live, advanced ? next.key : target.key)) {
+        stop(entry, 'lost');
+        return;
+      }
+      accepted(link, generation, '/api/projects/commit', body, receipt);
+      if (advanced) observe(current);
+    };
   }
   // The candidate restarts the board. A heartbeat during the POST may
   // already reach the new boot, before the old one has replied to Studio.
@@ -914,7 +973,7 @@ export function createCardController({
     return target && { card: { id }, host: target.host, transport: target.transport, readiness: target.status };
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
-  return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, renewing,
+  return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
     sight, rows, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
@@ -1009,6 +1068,7 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
     catch { /* An unreadable body cannot establish the next binding. */ }
   };
   return { generation, headers, verify, accepted, holdCommand: options => registry().holdCommand(link, generation, options),
+    holdLayoutCommit: route === '/api/projects/commit' ? body => registry().holdLayoutCommit(link, generation, body, signal) : undefined,
     holdActivation: activation ? body => registry().holdActivation(link, generation, body) : undefined };
 }
 

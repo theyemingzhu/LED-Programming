@@ -48,6 +48,9 @@ test.beforeEach(async ({ page }) => {
   await page.route(`http://${CARD_HOST}/**`, route => route.fulfill({
     status: 404, contentType: 'application/json', body: '{}',
   }));
+  // The station IP in /api/status can become the address of a later probe.
+  // Own it before the page starts, including requests outside the status API.
+  await page.route(`http://${blankStatus().wifi.stationIp}/**`, route => route.abort());
   await page.route('http://192.168.4.1/**', route => route.abort());
 
   await page.goto('/#screen=setup', { waitUntil: 'domcontentloaded' });
@@ -92,17 +95,24 @@ test('Setup lists only what is still to do, in order, with one active task', asy
 });
 
 test('bottom-left attention opens the exact Setup task instead of a competing connection screen', async ({ page }) => {
-  await page.route(`http://${CARD_HOST}/api/status`, route => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify(commissionedStatus()),
-  }));
+  const ready = commissionedStatus();
+  for (const host of [CARD_HOST, ready.wifi.stationIp]) {
+    await page.route(url => url.origin === `http://${host}` && url.pathname === '/api/status', route =>
+      route.request().method() === 'GET' ? route.fulfill({ json: ready }) : route.abort());
+  }
   await page.evaluate(async ({ cardId, host, readiness }) => {
     const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+    const { persistCardIdentity } = await import('/src/lib/cardIdentity.js');
+    // A project save belongs to a paired card. An unpaired Wi-Fi poll would
+    // otherwise retire this fixture's verified link before its restart.
+    const card = { id: cardId, firmwareVersion: readiness.firmwareVersion, buildId: readiness.buildId };
+    if (!persistCardIdentity(card)) throw new Error('Could not save the setup fixture pairing.');
     const link = getSharedCardLink();
-    const event = { type: 'card-verified', via: 'direct', host, card: { id: cardId }, readiness };
+    const event = { type: 'card-verified', via: 'direct', host, card, expectedCard: card, readiness };
     link.dispatch(event);
     link.dispatch(event);
     link.dispatch({ type: 'operation-failed' });
-  }, { cardId: CARD_ID, host: CARD_HOST, readiness: commissionedStatus() });
+  }, { cardId: CARD_ID, host: CARD_HOST, readiness: ready });
   const status = page.getByTestId('card-link-status');
   await expect(status).toHaveAccessibleName(/Needs attention/);
   await openCardFromBar(page);
@@ -123,6 +133,37 @@ test('bottom-left attention opens the exact Setup task instead of a competing co
   await expect(choice.getByTestId('setup-import-project')).toHaveAccessibleName('Open project file…');
   await expect(choice.getByTestId('setup-start-from-card')).toHaveAccessibleName('Open copy from card');
   await expect(choice.getByTestId('setup-overwrite-card')).toHaveAccessibleName('Save open project to card');
+
+  // Keep the last unresolved project reply in place, as it is while an
+  // accepted save restarts a card. Neither state permits replacing the draft.
+  await page.evaluate(async () => {
+    const { beginStudioHardwareOperation } = await import('/src/lib/studioHardwareOperation.js');
+    (window as any).__endSetupWrite = beginStudioHardwareOperation('install-project');
+  });
+  const noSecondChoice = () => expect.soft(page.locator(
+    '#setup-project-choice, [data-testid="setup-import-project"], [data-testid="setup-overwrite-card"], [data-testid="setup-start-from-card"]',
+  )).toHaveCount(0, { timeout: 2000 });
+  await noSecondChoice();
+  await page.evaluate(async () => {
+    const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+    getSharedCardLink().dispatch({ type: 'card-restart-planned', at: Date.now() });
+    (window as any).__endSetupWrite();
+  });
+  await expect(page.getByRole('heading', { name: 'Checking the save', exact: true })).toBeVisible();
+  await noSecondChoice();
+  // After a failed verification, allow the operator to recover again.
+  await page.evaluate(async ({ cardId, host, readiness }) => {
+    const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+    const link = getSharedCardLink();
+    link.dispatch({ type: 'card-restart-settled' });
+    const card = { id: cardId, firmwareVersion: readiness.firmwareVersion, buildId: readiness.buildId };
+    const event = { type: 'card-verified', via: 'direct', host, card, expectedCard: card, readiness };
+    link.dispatch(event);
+    link.dispatch(event);
+    link.dispatch({ type: 'operation-failed' });
+  }, { cardId: CARD_ID, host: CARD_HOST, readiness: ready });
+  await expect(choice.getByTestId('setup-import-project')).toBeEnabled();
+  await expect(choice.getByTestId('setup-overwrite-card')).toBeEnabled();
 });
 
 test('blank card enters shared light discovery before Layout', async ({ page }) => {

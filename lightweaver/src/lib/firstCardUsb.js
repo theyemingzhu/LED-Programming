@@ -13,6 +13,7 @@ import { readCardEditIntent } from './cardEditIntent.js';
 import { lanProbesHeld } from './usbInspection.js';
 import { holdUsbWifiChange } from './usbWifiChangeEntry.js';
 import { beginUsbAction } from './usbActionTrail.js';
+import { captureConnectedUsb } from './connectedUsbCard.js';
 
 const NETWORK_BLOCKED = 'Allow local network access in site settings next to the address, then try again.';
 const STATION_KEY = 'lw_first_usb_station_v1';
@@ -69,7 +70,7 @@ function firstFindRoute() {
 // Only the first deliberate Find on native USB can reconcile a restart.
 // Opening a USB-UART bridge can itself reset the board. Never choose a
 // replacement port or interrupt an inspection that took over the cable.
-function nativeRestartCheck({ port, serial, original, hello, signal, trail }) {
+function nativeRestartCheck({ port, serial, original, hello, signal, trail, onConfirmed }) {
   if (!port || !firstFindRoute()) return null;
   const available = () => {
     try {
@@ -96,6 +97,7 @@ function nativeRestartCheck({ port, serial, original, hello, signal, trail }) {
       if (!available()) return 'restart-port-changed';
       if (!fresh) return 'restart-usb-silent';
       if (!matches(fresh)) return 'restart-usb-mismatch';
+      onConfirmed(fresh);
       trail.note('verify', fresh, 'wifi');
       return true;
     },
@@ -109,7 +111,7 @@ export async function findFirstCardOverUsb({
   choose = false, chooseAnother = false, retryStation, onProblem, onSelectedPort, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
   readPair = readPersistedCardIdentity, forgot = cardIdentityForgotAfter, held = lanProbesHeld,
   readUpdate = readFirmwareUpdateSession, hello = helloUsbCard,
-  connect = connectHelloCardOverWifi, handoff = holdUsbWifiChange, onNetworkQuestion,
+  connect = connectHelloCardOverWifi, handoff = holdUsbWifiChange, onNetworkQuestion, onVerifiedCable,
 } = {}) {
   const started = Date.now();
   const trail = beginUsbAction('usb', 'card', undefined, retryStation ? 'wifi' : 'usb');
@@ -146,15 +148,22 @@ export async function findFirstCardOverUsb({
     if (!current()) return 'cancelled';
     if (permission.state === 'denied') return blocked();
     if (permission.state !== 'granted') onNetworkQuestion?.();
+    let cableAnswer = reply;
     const result = await connect(reply, { signal, firstUse: {
       current: () => current() && permission.state !== 'denied', permission,
       // Only a fresh cable reply can describe the installed copy. A saved
       // station hint has no project evidence and must never supply any.
       installed: port && reply.hasProject === true ? reply : null,
       restart: choose && port && state()?.operationGeneration === operationGeneration
-        ? nativeRestartCheck({ port, serial, original: reply, hello, signal, trail }) : null,
+        ? nativeRestartCheck({ port, serial, original: reply, hello, signal, trail, onConfirmed: fresh => { cableAnswer = fresh; } }) : null,
     } });
     if (result?.ok) {
+      // A station hint alone is never a cable observation. After a restart,
+      // only the second USB answer can match the verified live connection.
+      if (port && onVerifiedCable && !signal?.aborted) {
+        const proof = captureConnectedUsb(state(), { port, hello: cableAnswer });
+        if (proof) onVerifiedCable(proof);
+      }
       trail.note('project', result.authority?.readiness, 'wifi');
       trail.finish('ok');
       return 'connected';

@@ -27,15 +27,15 @@ test('a design is stored only after an edit here, on the piece that already hold
   assert.equal(keepIsDue({ ...due, tries: KEEP_TRIES }), false);
 });
 
-test('an unstored edit is remembered over a reload', () => {
+test('an unstored edit is remembered over a reload', async () => {
   const map = new Map();
   const storage = { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) };
-  setKeepOwed('a', true, storage);
+  await setKeepOwed('a', true, storage);
   assert.deepEqual(readKeepOwed(storage), ['a']);
-  setKeepOwed('b', true, storage);
-  setKeepOwed('b', false, storage);
+  await setKeepOwed('b', true, storage);
+  await setKeepOwed('b', false, storage);
   assert.deepEqual(readKeepOwed(storage), ['a'], 'work on another piece in between does not lose it');
-  setKeepOwed('a', false, storage);
+  await setKeepOwed('a', false, storage);
   assert.deepEqual(readKeepOwed(storage), []);
 });
 
@@ -44,47 +44,110 @@ function quietStorage() {
   return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
 }
 
-test('a quiet marker survives a passive visit, a different window and an older edit of the same card', () => {
+test('a quiet marker survives a passive visit, a different window and an older edit of the same card', async () => {
   const storage = quietStorage();
   const edit = { cardId: 'one', token: 'current' };
-  setKeepOwed('a', true, storage, edit);
+  await setKeepOwed('a', true, storage, edit);
   for (const viewer of [undefined, null, { cardId: 'one', token: 'elsewhere' }, { cardId: 'two', token: 'current' }]) {
-    setKeepOwed('a', false, storage, viewer);
+    await setKeepOwed('a', false, storage, viewer);
     assert.deepEqual(readKeepOwed(storage), ['a']);
   }
   const later = { cardId: 'one', token: 'newer' };
-  setKeepOwed('a', true, storage, later);
+  await setKeepOwed('a', true, storage, later);
   assert.deepEqual(readKeepOwed(storage), ['a'], 'edits do not duplicate the old project entry');
-  setKeepOwed('a', false, storage, edit);
+  await setKeepOwed('a', false, storage, edit);
   assert.deepEqual(readKeepOwed(storage), ['a']);
-  setKeepOwed('a', false, storage, later);
+  await setKeepOwed('a', false, storage, later);
   assert.deepEqual(readKeepOwed(storage), []);
 });
 
-test('a quiet marker persists across a reload as a reminder and never as a controller grant', () => {
+test('a quiet marker persists across a reload as a reminder and never as a controller grant', async () => {
   const storage = quietStorage();
-  setKeepOwed('a', true, storage, { cardId: 'one', token: 'local', generation: 3 });
+  await setKeepOwed('a', true, storage, { cardId: 'one', token: 'local', generation: 3 });
   const waiting = { ...due, owed: readKeepOwed(storage), generation: 3 };
   assert.equal(keepIsDue(waiting), false, 'reload has no editor grant');
   assert.equal(keepIsDue({ ...waiting, editGeneration: 3, held: true }), false, 'Stage is open');
   assert.equal(keepIsDue({ ...waiting, editGeneration: 3, generation: 4 }), false, 'takeover');
   assert.equal(keepIsDue({ ...waiting, editGeneration: 3 }), true, 'the original editor after changing screens');
   assert.deepEqual(JSON.parse(storage.getItem('lw_keep_on_piece_v1')), ['a']);
-  for (let i = 0; i < 24; ++i) setKeepOwed('a', true, storage, { cardId: 'other-' + i, token: 'edit-' + i });
+  for (let i = 0; i < 24; ++i) await setKeepOwed('a', true, storage, { cardId: 'other-' + i, token: 'edit-' + i });
   assert.equal(JSON.parse(storage.getItem('lw_keep_on_piece_edits_v1')).length, 20);
 });
 
-test('a quiet marker remains when either of two cards with the same project saves first', () => {
+test('a quiet marker remains when either of two cards with the same project saves first', async () => {
   for (const order of [['one', 'two'], ['two', 'one']]) {
     const storage = quietStorage();
     const edits = order.map(cardId => ({ cardId, token: 'edit-' + cardId }));
-    setKeepOwed('legacy', true, storage);
-    for (const edit of edits) setKeepOwed('a', true, storage, edit);
-    setKeepOwed('a', false, storage, edits[0]);
+    await setKeepOwed('legacy', true, storage);
+    for (const edit of edits) await setKeepOwed('a', true, storage, edit);
+    await setKeepOwed('a', false, storage, edits[0]);
     assert.deepEqual(readKeepOwed(storage), ['legacy', 'a']);
-    setKeepOwed('a', false, storage, edits[1]);
+    await setKeepOwed('a', false, storage, edits[1]);
     assert.deepEqual(readKeepOwed(storage), ['legacy']);
   }
+});
+
+// Two windows share an origin. Requests for the same Web Lock wait their turn.
+function sharedLocks() {
+  const queues = new Map();
+  return { request(name, options, run) {
+    assert.equal(options.mode, 'exclusive');
+    const result = (queues.get(name) || Promise.resolve()).then(run);
+    queues.set(name, result);
+    return result;
+  } };
+}
+
+test('a finished save cannot erase a new edit published between its last read and its first write', async () => {
+  for (const [cardId, projectId] of [['two', 'b'], ['two', 'a'], ['one', 'a']]) {
+    const storage = quietStorage();
+    const locks = sharedLocks();
+    const first = { cardId: 'one', token: 'first' };
+    const next = { cardId, token: 'later' };
+    await setKeepOwed('a', true, storage, first, locks);
+    let published;
+    const resume = () => {
+      published ??= setKeepOwed(projectId, true, storage, next, locks);
+    };
+    const finishing = {
+      ...storage,
+      setItem(key, value) { resume(); storage.setItem(key, value); },
+      removeItem(key) { resume(); storage.removeItem(key); },
+    };
+    await setKeepOwed('a', false, finishing, first, locks);
+    assert.ok(published);
+    await published;
+    const owed = readKeepOwed(storage);
+    assert.equal(keepIsDue({ ...due, projectId, owed, generation: 2, editGeneration: 2 }), true,
+      'the newer editor still owes its save after changing rooms');
+    assert.deepEqual(owed, [projectId], 'a reload still sees the outstanding project');
+    assert.equal(keepIsDue({ ...due, projectId, owed, generation: 2 }), false, 'a reload gets no permission to write');
+    await setKeepOwed(projectId, false, storage, next, locks);
+    assert.deepEqual(readKeepOwed(storage), []);
+  }
+});
+
+test('queued publications and a stale same-card completion are compared under the lock', async () => {
+  const storage = quietStorage();
+  const locks = sharedLocks();
+  const old = { cardId: 'one', token: 'old' };
+  const newer = { cardId: 'one', token: 'new' };
+  const other = { cardId: 'two', token: 'also' };
+  await setKeepOwed('a', true, storage, old, locks);
+  await Promise.all([
+    setKeepOwed('a', true, storage, newer, locks),
+    setKeepOwed('b', true, storage, other, locks),
+    setKeepOwed('a', false, storage, old, locks),
+  ]);
+  assert.deepEqual(readKeepOwed(storage), ['a', 'b']);
+  const refused = { request: async () => { throw new Error('Lock unavailable'); } };
+  await setKeepOwed('a', false, storage, newer, refused);
+  assert.deepEqual(readKeepOwed(storage), ['a', 'b'], 'a failed lock must not remove an edit outside the queue');
+  await Promise.all([
+    setKeepOwed('a', false, storage, newer, locks),
+    setKeepOwed('b', false, storage, other, locks),
+  ]);
+  assert.deepEqual(readKeepOwed(storage), []);
 });
 
 test('a quiet marker requires the original editor generation or a receipt for its exact save', () => {

@@ -15,6 +15,8 @@ export const CARD_COMMISSIONING_STAGES = Object.freeze([
 export const CARD_COMMISSIONING_STORAGE_KEY = 'lw_card_commissioning_registry_v2';
 export const CARD_COMMISSIONING_BACKUP_STORAGE_KEY = 'lw_card_commissioning_registry_v2_backup';
 export const CARD_COMMISSIONING_ACTIVE_KEY = 'lw_card_commissioning_active_v2';
+const FACTORY_WRITE_KEY = 'lw_card_factory_write_v1';
+const USB_UNCONFIRMED = 'usb-unconfirmed:';
 export const CARD_COMMISSIONING_CHANGED_EVENT = 'lightweaver-card-commissioning-changed';
 
 const VERSION = 1;
@@ -728,6 +730,7 @@ export function leaveIncompleteCardInstall(flowId, { sessionStorage = defaultSes
   const active = readCardCommissioning({ sessionStorage, storage });
   if (!flowId || active?.flowId !== flowId || !interruptedInstallMissingCardId(active)) return false;
   sessionStorage.removeItem(CARD_COMMISSIONING_ACTIVE_KEY);
+  forgetFactoryWrite(sessionStorage);
   notify(null);
   return true;
 }
@@ -776,6 +779,61 @@ export function hasLocalCardInspection() {
   return Boolean(id && activeFlowId(tab) === id);
 }
 
+// A flow is saved BEFORE erasing. Record the verified write separately from
+// the USB close result. Either receipt permits only a fresh Wi-Fi check after
+// reload. Neither releases a port or replaces signed release and card proof.
+let verifiedRelease = null;
+export function observeReinstallRelease(manifest) {
+  verifiedRelease = manifest && { buildId: manifest.buildId, buildNumber: manifest.buildNumber, firmwareVersion: manifest.firmwareVersion };
+}
+
+function factoryWriteKey(flow) {
+  const target = flow?.installTarget;
+  if (flow?.source !== 'web-serial' || flow.operation !== 'install-current-release'
+    || flow.flowType !== 'studio-project' || flow.strategy !== 'clean-recovery' || flow.stage !== 'install-safely'
+    || flow.expectedCard || flow.usbWifiAttempt || flow.project?.restoredAt || flow.project?.pendingActivationId
+    || !target?.previousBootId || !/^lw-[a-f0-9]{12}$/.test(target.id)
+    || !Number.isSafeInteger(target.buildNumber) || target.buildNumber <= 0
+    || !target.firmwareVersion || !/^[a-f0-9]{40}$/.test(target.buildId)) return '';
+  return JSON.stringify([flow.flowId, flow.registryGeneration, target.id, target.previousBootId, target.buildId]);
+}
+
+function sameRelease(target, release) {
+  return target.buildId === release?.buildId && target.buildNumber === release.buildNumber
+    && target.firmwareVersion === release.firmwareVersion;
+}
+
+function forgetFactoryWrite(tab) {
+  try { tab?.removeItem?.(FACTORY_WRITE_KEY); } catch { /* A stale receipt cannot match a new generation. */ }
+}
+
+export function noteCompletedFactoryWrite(flow, manifest, { resetSource, writeStarted, writeFinished, released } = {}) {
+  const key = factoryWriteKey(flow);
+  try {
+    if (!key || writeStarted !== true || writeFinished !== true || typeof released !== 'boolean'
+      || resetSource?.cardId !== flow.installTarget.id || resetSource.bootId !== flow.installTarget.previousBootId
+      || !sameRelease(flow.installTarget, manifest)) return false;
+    const current = readCardCommissioning();
+    if (key !== factoryWriteKey(current) || !sameRelease(current.installTarget, manifest)) return false;
+    const tab = defaultSessionStorage();
+    localInspections.set(tab, flow.flowId);
+    const receipt = released ? key : USB_UNCONFIRMED + key;
+    tab.setItem(FACTORY_WRITE_KEY, receipt);
+    return tab.getItem(FACTORY_WRITE_KEY) === receipt;
+  } catch { return false; }
+}
+
+export function factoryWriteReturn(flow) {
+  const key = factoryWriteKey(flow);
+  if (!key || hasLocalCardInspection() || !(flow.updatedAt < Math.floor(globalThis.performance?.timeOrigin))) return '';
+  try {
+    const tab = defaultSessionStorage();
+    const receipt = tab.getItem(FACTORY_WRITE_KEY);
+    if (activeFlowId(tab) !== flow.flowId || (receipt !== key && receipt !== USB_UNCONFIRMED + key)) return '';
+    return sameRelease(flow.installTarget, verifiedRelease) ? 'find' : 'check-release';
+  } catch { return ''; }
+}
+
 // A New Card flash records the target before erasing. USB can disappear on
 // reboot, leaving this tab waiting even after a later, independent Wi-Fi join.
 // Never retire a live installer, a pending USB join or a project restore.
@@ -786,6 +844,7 @@ export function interruptedNewCardInspection(cardId) {
     || (route.get('screen') === 'flash' && route.get('mode') === 'install')) return null;
   const flow = readCardCommissioning();
   if (waitingForReinstallChoice(flow) && flow.installTarget.id === cardId && noRestorationInProgress(flow)) return flow;
+  if (flow?.installTarget?.id === cardId && factoryWriteReturn(flow) === 'find' && noRestorationInProgress(flow)) return flow;
   return flow?.operation === 'inspect-card' && flow.source === 'web-serial'
     && flow.stage === 'install-safely' && flow.flowType === 'studio-project'
     && flow.updatedAt < Math.floor(globalThis.performance?.timeOrigin) && flow.installTarget?.id === cardId
@@ -798,7 +857,15 @@ export function interruptedNewCardInspection(cardId) {
 export function leaveVerifiedNewCardInspection(inspection, status) {
   const current = interruptedNewCardInspection(status.cardId);
   if (!current || current.flowId !== inspection.flowId || current.registryGeneration !== inspection.registryGeneration) return false;
-  if (current.operation === 'install-current-release') return leaveVerifiedBlankReinstall(current, status, status.wifi?.stationIp);
+  if (current.operation === 'install-current-release') {
+    const host = status.wifi?.stationIp;
+    if (current.stage === 'set-up-card') return leaveVerifiedBlankReinstall(current, status, host);
+    if ((status.capabilities?.controllerLease || status.controller)
+      && (status.controller?.active !== false || status.controller?.busy !== false)) return false;
+    if (status.wiringProbation?.active || status.productionJobId || status.productionJobDigest) return false;
+    const resumed = resumeInstalledCardAfterInterruption(current, status, { stationIp: host });
+    return resumed.ok && verifiedBlankReinstall(resumed.flow, status, host) && detachSetupPointer();
+  }
   if (status.buildNumber !== current.installTarget.buildNumber || status.provisionalSetup
     || classifyCardReadiness(status, { expectedCard: current.installTarget }).blank !== true
     || !resumeInstalledCardAfterInterruption(current, status).ok
@@ -818,6 +885,7 @@ function detachSetupPointer() {
   const tab = defaultSessionStorage();
   if (!tab?.removeItem) return false;
   try { tab.removeItem(CARD_COMMISSIONING_ACTIVE_KEY); } catch { return false; }
+  forgetFactoryWrite(tab);
   notify(null);
   return true;
 }
@@ -1203,6 +1271,7 @@ export async function writeCardCommissioning(flow, { storage = defaultStorage(),
     flow.registryGeneration = serializable.registryGeneration;
     sessionStorage?.setItem?.(CARD_COMMISSIONING_ACTIVE_KEY, flow.flowId);
     if (sessionStorage?.setItem) {
+      forgetFactoryWrite(sessionStorage);
       if (flow.operation === 'inspect-card' && flow.source === 'web-serial' && flow.stage === 'install-safely') {
         localInspections.set(sessionStorage, flow.flowId);
       } else localInspections.delete(sessionStorage);
@@ -1414,6 +1483,7 @@ export async function clearCardCommissioning({ storage = defaultStorage(), sessi
   if (parseRegistry(storage, timestamp).registry.revision !== baseRevision) throw new Error('Card setup registry changed during clear.');
   persistRegistry(storage, registry);
   sessionStorage?.removeItem?.(CARD_COMMISSIONING_ACTIVE_KEY);
+  forgetFactoryWrite(sessionStorage);
   notify(null);
   return true;
   });

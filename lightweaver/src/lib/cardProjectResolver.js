@@ -3,7 +3,7 @@ import { normalizePatchBoard } from './patchBoard.js';
 
 // capabilities: what the card reports, so a project whose playlist spans
 // several arrangements is rebuilt the way it was sent (with zone sets).
-export function cardProjectFingerprint(project, capabilities = undefined) {
+export function cardProjectConfig(project, capabilities = undefined) {
   try {
     const strips = project?.layout?.strips || [];
     return prepareCardDeployment({
@@ -24,10 +24,14 @@ export function cardProjectFingerprint(project, capabilities = undefined) {
       groupings: project?.layout?.groupings || null,
       standaloneController: project?.devices?.standaloneController || {},
       ...(capabilities ? { cardCapabilities: capabilities } : {}),
-    }).config.projectFingerprint;
+    }).config;
   } catch {
-    return '';
+    return null;
   }
+}
+
+export function cardProjectFingerprint(project, capabilities = undefined) {
+  return cardProjectConfig(project, capabilities)?.projectFingerprint || '';
 }
 
 // Every fingerprint a card could legitimately hold for this project: the one

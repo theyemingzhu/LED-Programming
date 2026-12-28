@@ -1,4 +1,5 @@
 import { canonicalProjectJson, ProjectHeadConflictError, sha256Canonical, validateProjectEnvelope } from './projectRepository.js';
+import { retryWhileTransient } from './cardTransientFailure.js';
 
 export const CARD_PROJECT_MAX_CHUNK_BYTES = 2048;
 
@@ -47,6 +48,16 @@ function mutationBinding(authority, capability, expectedHead) {
   };
 }
 
+// A transport interruption can lose the final GET after the card has
+// committed. An HTTP decision, stale identity or unreadable reply cannot
+// be repaired by asking for the same project again.
+function interruptedRead(error) {
+  if (error?.status || error?.name === 'AbortError' || error?.delivery === 'rejected' || error?.delivery === 'not-sent') return false;
+  const reasons = [error?.reason, error?.code].filter(Boolean);
+  return reasons.length ? reasons.every(reason => ['network', 'offline', 'timeout', 'bridge-timeout', 'no-answer'].includes(reason))
+    : error instanceof TypeError && /failed to fetch|networkerror|network request failed|fetch failed/i.test(error.message);
+}
+
 export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PROJECT_MAX_CHUNK_BYTES } = {}) {
   if (!authority?.request) throw new TypeError('A verified card transport authority is required.');
   const source = Object.freeze({ kind: 'card', cardId: authority.cardId || '', label: `Lightweaver ${authority.cardId || 'card'}` });
@@ -71,6 +82,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       }
       const headers = ownerHeaders(authority, capability, expectedHead);
       const binding = mutationBinding(authority, capability, expectedHead);
+      const { host, transport } = authority;
       if (signal?.aborted) throw abortError();
       const valid = validateProjectEnvelope(envelope);
       const bytes = new TextEncoder().encode(canonicalProjectJson(valid));
@@ -126,7 +138,29 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       if (committed?.capabilityHeadAdvanced === false) throw new Error('The card saved the project but the editing permission expired. Pair again before continuing.');
       authority.advanceOwnerCapabilityHead?.(committed?.head || valid.contentHash);
       const readbackHeaders = ownerHeaders(authority, requireCapability(authority), committed?.head || valid.contentHash);
-      const readback = await authority.request(`/api/projects/read?id=${queryId(valid.projectId)}`, { headers: readbackHeaders, signal });
+      const receiptMatches = committed?.ok === true && committed.head === valid.contentHash
+        && committed.capabilityHeadAdvanced === true && (committed.projectHead === undefined || committed.projectHead === committed.head)
+        && ['cardId', 'bootId', 'operationGeneration', 'ownerSessionId'].every(key => committed[key] === undefined || committed[key] === binding[key]);
+      const sameCommit = () => receiptMatches && readbackHeaders['X-Lightweaver-Capability'] === capability
+        && !signal?.aborted && !authority.revoked && authority.connected !== false && !authority.readOnlyPermission
+        && host && authority.host === host && transport && authority.transport === transport
+        && binding.cardId && authority.cardId === binding.cardId && binding.bootId && authority.bootId === binding.bootId
+        && binding.ownerSessionId && authority.ownerSessionId === binding.ownerSessionId
+        && Number.isSafeInteger(binding.operationGeneration) && binding.operationGeneration > 0 && authority.operationGeneration === binding.operationGeneration
+        && authority.ownerCapability === capability && Number.isFinite(authority.ownerCapabilityRemainingMs) && authority.ownerCapabilityRemainingMs > 0
+        && authority.ownerCapabilityExpectedHead === committed.head;
+      // Never repeat a write or renew a permission. Recheck the same grant
+      // across the short wait and the response, using the original deadline.
+      const readback = await retryWhileTransient(async retry => {
+        if (retry && !sameCommit()) throw new Error('Card changed before the layout could be verified.');
+        const result = await authority.request(`/api/projects/read?id=${queryId(valid.projectId)}`, { headers: readbackHeaders, signal });
+        if (retry && !sameCommit()) throw new Error('Card changed before the layout could be verified.');
+        // A retry must reproduce the exact envelope, including its revision.
+        if (retry && (result?.ok === false || sha256Canonical(result?.envelope || result) !== transferHash)) {
+          throw new Error('Card project readback did not match the upload.');
+        }
+        return result;
+      }, { attempts: 2, delayMs: 150, canRetry: error => interruptedRead(error) && sameCommit() });
       const verified = validateProjectEnvelope(readback?.envelope || readback);
       if (verified.contentHash !== valid.contentHash) throw new Error('Card project readback hash did not match.');
       return verified;

@@ -20,6 +20,8 @@ import { allowLanProbes, getActiveUsbInspection } from './usbInspection.js';
 
 import { cardPageAnswers, directReach } from './cardReach.js';
 import { localStudioHandoffCandidate } from './cardStudioHandoff.js';
+import { cardNameFromId } from './cardDiscoveryHints.js';
+export { cardNameFromId };
 
 export const CARD_FIND_TIMEOUT_MS = 45_000;
 export const CARD_FIND_HANDOFF_TIMEOUT_MS = 240_000;
@@ -29,12 +31,6 @@ const CARD_PAGE_HOST_MS = 12_000;
 // 12 s after a restart, so a pass that finds nothing is repeated.
 const SWEEP_AGAIN_MS = 4_000;
 let activeSearch;
-
-// The name every card takes on a fresh Wi-Fi setup: the last four digits of its
-// own id (resetWifi, LightweaverStorage.cpp). It needs no remembered address.
-export function cardNameFromId(cardId = '') {
-  return /^lw-[a-f\d]{12}$/.test(cardId) ? `lightweaver-${cardId.slice(-4)}.local` : '';
-}
 
 export function bestKnownHost(link = {}) {
   const paired = readPersistedCardIdentity();

@@ -24,7 +24,7 @@ function load(path, names, imports) {
   return Function(...Object.keys(bindings), '"use strict";\n' + body + '\nreturn {' + names + '};')(...Object.values(bindings));
 }
 
-async function playing(t) {
+async function playing(t, { passive = false } = {}) {
   // CompCardPreview returns null. It never draws or needs a real document.
   const document = { nodeType: 9, addEventListener() {}, removeEventListener() {} };
   const previous = [globalThis.window, globalThis.document, globalThis.IS_REACT_ACT_ENVIRONMENT];
@@ -83,6 +83,7 @@ async function playing(t) {
   });
   await render(null);
   assert.equal(state.requests, 0);
+  if (passive) return { state, render };
   await act(async () => replayRef.current({ isTrusted: true, type: 'click' }));
   assert.equal(state.claim.getFrame(), 'first');
   assert.equal(state.claim.validate(), true);
@@ -100,6 +101,18 @@ async function playing(t) {
   };
   return { state, pause, fresh, render, unmount };
 }
+
+test('an unowned draft remains a viewer during local renderer delays', async t => {
+  const { state, render } = await playing(t, { passive: true });
+  for (const delay of [true, false, true, false]) {
+    await render(delay ? { waiting: true } : null);
+    assert.equal(getFollow().state, 'viewing');
+    assert.equal(state.claim, null);
+    assert.equal(state.requests, 0);
+  }
+  await render('Pattern preview stopped');
+  assert.equal(getFollow().state, 'preview-stopped');
+});
 
 test('one 800ms delayed frame pauses an armed comp replay until the next fresh picture', async t => {
   const { state, pause, fresh } = await playing(t);

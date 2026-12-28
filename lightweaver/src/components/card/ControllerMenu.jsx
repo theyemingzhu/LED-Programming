@@ -5,6 +5,7 @@ import {
   subscribeCardControllers, viewCardDraft,
 } from '../../lib/cardController.js';
 import { getFrameEvidence } from '../../lib/lightsDirector.js';
+import { useFollow } from '../../lib/followState.js';
 import { getSharedCardLink } from '../../lib/cardLink.js';
 import { useDismiss, usePlaceAbove } from './useBarPopover.js';
 import { ControllerRow, useControllerRows } from './ControllerRows.jsx';
@@ -17,7 +18,8 @@ function currentScreen() {
 }
 
 function FrameTimes({ id, status, grantedAt }) {
-  const [now, update] = useState(Date.now);
+  const follow = useFollow();
+  const [, update] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => update(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -25,7 +27,11 @@ function FrameTimes({ id, status, grantedAt }) {
   const frame = getFrameEvidence(id);
   if (!frame || frame.cardId !== id || frame.bootId !== status.bootId || frame.projectId !== status.projectId
     || !frame.ackAt || frame.ackAt < grantedAt) return null;
+  const now = Date.now();
   const age = at => Math.max(0, Math.floor((now - at) / 1000)) + 's ago';
+  if (frame.level === 'screen' && frame.screen === 'pattern' && follow.who === 'patterns' && follow.state !== 'follows') {
+    return <div>Previous picture accepted {age(frame.ackAt)}{frame.changedAt ? ` · Last change ${age(frame.changedAt)}` : ''}</div>;
+  }
   return <div>Last frame accepted {age(frame.ackAt)}{frame.changedAt ? ` · Picture changed ${age(frame.changedAt)}` : ''}</div>;
 }
 

@@ -41,7 +41,7 @@ import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 import { isTransientCardFailure } from './cardTransientFailure.js';
 import { getCardLinkState, projectAfterLayoutBackup } from './cardLink.js';
 import { pendingLayoutBackup } from './installedLayoutBackup.js';
-import { canControlCard, cardControlBinding, cardControlGeneration, controllerForCommand, knownController, noteControllerScreen, observeCardController } from './cardController.js';
+import { canControlCard, cardControlBinding, cardControlGeneration, controllerForCommand, controllerLink, getCardController, knownController, noteControllerScreen, observeCardController } from './cardController.js';
 import { cardSwitchPending } from './cardSwitch.js';
 import { sanitizeProjectId } from './projectIdentity.js';
 
@@ -711,13 +711,21 @@ async function recoveryTransport(host, options) {
   const { before, authority } = target;
   const id = before.card.id;
   const current = getCardLinkState();
-  const generation = cardControlGeneration(id);
   const previous = getActiveCardTransportAuthority();
   const unchanged = () => !authority.revoked && authority.cardId === id && authority.bootId === before.validatedBootId
     && normalizeCardHost(authority.host) === normalizeCardHost(host)
     && (!previous || previous === authority) && previous === getActiveCardTransportAuthority();
   const changed = () => { throw new CardPushError('binding-changed', 'Check the card again before recovering the lights.'); };
   if (!unchanged()) changed();
+  // The link has verified the new boot, but the tab may still show our
+  // acknowledged restart. Retire only that old binding before fencing the
+  // probe so the tab's delayed observation cannot look like a new claim.
+  const tracked = controllerLink(id);
+  if (tracked?.host === before.host && tracked.transport === before.transport
+    && cardControlBinding(tracked) === cardControlBinding(before) && getCardController(id).reason === 'restart') {
+    observeCardController(current);
+  }
+  const generation = cardControlGeneration(id);
   const route = { host, expectedCardId: id, fetchImpl: options.fetchImpl, signal: options.signal, timeoutMs: options.timeoutMs || 3000 };
   const probe = await probeCardTransport(route);
   const live = getCardLinkState();

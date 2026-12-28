@@ -528,7 +528,12 @@ export async function prepareInitialScreen() {
   // Card can reconnect without downloading the drawing editor. Entering
   // Layout directly still mounts its canvas and menus with the saved work.
   const entry = hash || window.location.hash;
-  if (studioViewFromHash(entry, { screenKeys: SCREEN_KEYS }) !== 'card') {
+  const screen = studioViewFromHash(entry, { screenKeys: SCREEN_KEYS });
+  if (__LIGHTWEAVER_BUILD_TARGET__ === 'public-https' && screen === 'pattern') {
+    // Start Patterns alongside reconnection. The lazy screen still handles
+    // a slow or failed download when it mounts.
+    void import('./lw-pattern.jsx').catch(() => {});
+  } else if (screen !== 'card') {
     SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
   }
 }

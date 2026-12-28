@@ -20,7 +20,7 @@ import { mergeAccountCards, readCardPickerRecords } from '../lib/cardPicker.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
 import { giveCardWords } from '../lib/cardWords.js';
-import { applyCardTabPoll, cardTabRecords, deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
+import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
 import { findPiece, pieceFromReads } from '../lib/placeSession.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
@@ -49,7 +49,6 @@ function OpeningCard({ label }) {
   );
 }
 
-const hostsOf = card => [card.address, card.host, card.hostname].filter(Boolean);
 const tabAnswer = piece => ({ reachable: piece?.reachable === true, reason: piece?.reason, piece: piece?.reachable ? piece : null });
 
 function useOtherCards(cards, liveId) {

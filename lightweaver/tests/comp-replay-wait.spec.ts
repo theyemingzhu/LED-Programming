@@ -177,6 +177,7 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
       await choose('plasma');
       // choose waits for an accepted frame, not merely an attempted POST.
       expect(configs().length, 'The new frame must arrive before the next config').toBe(1);
+      await expect(chip).toHaveText('Save pending');
       await verifiedSave('plasma', 2, afterSave);
       await reopen('plasma', true);
       expect(configs()).toHaveLength(2);

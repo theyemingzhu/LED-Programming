@@ -54,3 +54,104 @@ test('card mutations reject absent owner capability and preserve head on cancell
   });
   await assert.rejects(() => capable.save(envelope(), null, { signal: controller.signal }), error => error.name === 'AbortError');
 });
+
+function committedCopy(read, { transport = 'direct-lna', commit = {} } = {}) {
+  const document = envelope();
+  const controller = new AbortController();
+  const calls = [];
+  const authority = {
+    host: 'practice.invalid', transport, cardId: 'lw-one', bootId: 'boot-a', operationGeneration: 3,
+    ownerSessionId: 'session', ownerCapability: 'permission', ownerCapabilityRemainingMs: 50000,
+    ownerCapabilityExpectedHead: null,
+    advanceOwnerCapabilityHead(head) { this.ownerCapabilityExpectedHead = head; },
+    async request(path, init) {
+      calls.push({ path, headers: init.headers, method: init.method || 'GET', signal: init.signal, index: init.body?.chunkIndex });
+      if (path === '/api/projects/commit') return { ok: true, head: document.contentHash, capabilityHeadAdvanced: true, ...commit };
+      if (path === '/api/projects/read?id=p1') return read(calls.filter(c => c.method === 'GET').length, authority, document, controller);
+      return { ok: true };
+    },
+  };
+  const save = () => createCardProjectRepository({ authority }).save(document, null, { signal: controller.signal });
+  return { document, calls, save };
+}
+
+test('a dropped final layout read verifies the committed copy with one more GET and no more writes', async () => {
+  for (const transport of ['direct-lna', 'legacy-bridge']) {
+    const { document, calls, save } = committedCopy((attempt, _, copy) => {
+      if (attempt === 1) throw transport === 'direct-lna' ? new TypeError('Failed to fetch')
+        : Object.assign(new Error('Bridge response lost'), { reason: 'bridge-timeout' });
+      return copy;
+    }, { transport });
+    assert.equal((await save()).contentHash, document.contentHash);
+    const paths = calls.map(c => c.path);
+    for (const operation of ['preflight', 'begin', 'commit']) {
+      assert.equal(paths.filter(p => p.endsWith('/' + operation)).length, 1);
+    }
+    const chunks = calls.filter(c => c.path.endsWith('/chunk'));
+    assert.ok(chunks.length);
+    assert.deepEqual(chunks.map(c => c.index), chunks.map((_, index) => index));
+    assert.deepEqual(paths.slice(paths.indexOf('/api/projects/commit') + 1),
+      ['/api/projects/read?id=p1', '/api/projects/read?id=p1']);
+    const [first, second] = calls.slice(-2);
+    assert.equal(first.method, 'GET');
+    assert.equal(first.headers['X-Lightweaver-Expected-Head'], document.contentHash);
+    assert.equal(second.signal, first.signal);
+    assert.deepEqual(second, first);
+  }
+});
+
+test('a dropped read cannot follow a changed connection, grant or incomplete commit receipt', async () => {
+  for (const changed of [
+    { host: 'other.invalid' }, { transport: 'legacy-bridge' }, { cardId: 'lw-two' }, { bootId: 'boot-b' },
+    { ownerSessionId: 'new' }, { operationGeneration: 4 }, { revoked: true }, { ownerCapability: 'replacement' },
+    { ownerCapabilityRemainingMs: 0 }, { ownerCapabilityRemainingMs: Infinity }, { ownerCapabilityExpectedHead: 'new' },
+    { readOnlyPermission: true }, { connected: false }, null,
+  ]) {
+    const { calls, save } = committedCopy((_, authority, copy, controller) => {
+      if (changed) Object.assign(authority, changed);
+      else controller.abort();
+      throw new TypeError('Failed to fetch');
+    });
+    await assert.rejects(save(), /Failed to fetch/);
+    assert.equal(calls.filter(c => c.method === 'GET').length, 1, JSON.stringify(changed));
+  }
+  for (const commit of [{ ok: false }, { projectHead: 'changed' }, { bootId: 'later' }, { cardId: 'lw-two' },
+    { operationGeneration: 8 }, { head: null }, { capabilityHeadAdvanced: null }]) {
+    const { calls, save } = committedCopy(() => { throw new TypeError('Failed to fetch'); }, { commit });
+    await assert.rejects(save());
+    assert.ok(calls.filter(c => c.method === 'GET').length <= 1);
+  }
+});
+
+test('a card refusal or invalid layout is never retried as a network interruption', async () => {
+  for (const problem of [
+    { status: 403 }, { status: 409 }, { status: 423 }, { status: 503 }, { delivery: 'rejected' },
+    { reason: 'card-restarted' }, { reason: 'network', code: 'wrong-card' }, { name: 'AbortError' }, null,
+  ]) {
+    const { calls, save } = committedCopy((_, authority, copy) => {
+      if (problem) throw Object.assign(new TypeError('Failed to fetch'), problem);
+      return { ...copy, contentHash: '0'.repeat(64) };
+    });
+    await assert.rejects(save());
+    assert.equal(calls.filter(c => c.method === 'GET').length, 1, JSON.stringify(problem));
+  }
+});
+
+test('the one verification retry checks permission across the delay and rejects a late or conflicting reply', async () => {
+  for (const fault of ['expired', 'changed-while-reading', 'conflict', 'stale-revision', 'refused', 'interrupted-again']) {
+    const { calls, save } = committedCopy((attempt, authority, copy) => {
+      if (attempt === 1) {
+        if (fault === 'expired') setImmediate(() => { authority.ownerCapabilityRemainingMs = 0; });
+        throw new TypeError('Failed to fetch');
+      }
+      if (fault === 'changed-while-reading') authority.operationGeneration++;
+      if (fault === 'conflict') return createProjectEnvelope({ ...createDefaultProject(), id: 'another-project' });
+      if (fault === 'stale-revision') return { ...copy, localRevision: copy.localRevision + 1 };
+      if (fault === 'refused') return { ok: false, envelope: copy };
+      if (fault === 'interrupted-again') throw new TypeError('Failed to fetch');
+      return copy;
+    });
+    await assert.rejects(save());
+    assert.equal(calls.filter(c => c.method === 'GET').length, fault === 'expired' ? 1 : 2);
+  }
+});

@@ -88,6 +88,8 @@ export async function flashFirmware(loader, file, address, eraseAll, onProgress,
   const data = new Uint8Array(await file.arrayBuffer());
   // A synchronous final identity check follows the last asynchronous read.
   beforeWrite?.();
+  // flashFirmwareAndRelease owns the bounded reset and USB release. Calling
+  // loader.after here would change RTS/DTR before that timeout even starts.
   await writeVerifiedFlash(loader, {
     fileArray: [{ data, address }],
     flashMode: 'keep',
@@ -99,12 +101,10 @@ export async function flashFirmware(loader, file, address, eraseAll, onProgress,
       onProgress(total > 0 ? written / total : 0);
     },
   });
-  await loader.after('hard_reset');
 }
 
 // Preserving bootstrap needs to read back the exact application bytes before
-// reset. Keep that bounded write separate from the technician/factory helper,
-// which intentionally resets as soon as its write completes.
+// its own reset. Keep its app-only write separate from the factory workflow.
 export async function writeApplicationWithoutReset(loader, data, address, eraseAll, onProgress) {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || 0);
   if (address !== 0x10000 || eraseAll !== false || bytes.byteLength < 1) {

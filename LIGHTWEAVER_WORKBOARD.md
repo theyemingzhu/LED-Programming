@@ -9,6 +9,24 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Hardware names and recovery · 28 Dec, 12:14 PST · active
+
+Studio 3517. Sky is now Oxygen (…4f7c, Tree, 553 LEDs) and Spirit is
+Neon (…ee68, Mandala Test, 12 LEDs). Both remained on 1.9.1 build 3500
+and kept the names across a real Wi-Fi reload (R567). The original
+Mandala was never built. Rhodium is an offline account entry. No person
+is watching the LEDs. Only the controller with the full confirmed Neon
+ID is an installation target. Never erase, reboot or update Oxygen.
+
+The next clear check is Guest → Find my card on Windows, with a fresh
+USB choice, then compare Settings and the active project. Check the
+saved revision and layout separately. A warning after a matching save
+and an early group availability count still need hardware follow-up.
+Keep automatic name allocation, shared project switching and deliberate
+two-tab takeover separate from these USB checks. Opening the same online
+project on a second card must retain all its compositions. A tab switch
+alone cannot authorize a write.
+
 ### Connect, return and keep the right project · 28 Dec, 10:05 PST · active
 
 Shipped — Studio build 3517, firmware build 3500 (#892). Ordinary Chrome

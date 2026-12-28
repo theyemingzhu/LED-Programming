@@ -49,13 +49,23 @@ export async function openEspSerial(port, open, { signal, deadline = Infinity } 
 // wired to the card's reset and BOOT pins. Windows drivers then hold a healthy
 // card down, so it plays nothing and says nothing. RTS goes first: DTR first
 // would pull reset for a moment. Never throws; a driver without it is left alone.
-export async function releaseUartLines(port) {
+export async function releaseUartLines(port, stillCurrent = () => true) {
   if (!isCh340Port(port) || typeof port.setSignals !== 'function') return;
+  const budget = 300;
+  const deadline = performance.now() + budget;
+  let expired = false, timer;
   const release = (async () => {
+    if (port.connected === false || !stillCurrent()) return;
     await port.setSignals({ requestToSend: false });
+    // The driver cannot cancel RTS. Its reply may arrive after this port
+    // has closed and reopened for another check, or before a late timer.
+    if (expired || performance.now() >= deadline || port.connected === false || !isCh340Port(port) || !stillCurrent()) return;
     await port.setSignals({ dataTerminalReady: false });
   })().catch(() => {});
-  await Promise.race([release, new Promise(resolve => setTimeout(resolve, 300))]);
+  await Promise.race([release, new Promise(resolve => {
+    timer = setTimeout(() => { expired = true; resolve(); }, budget);
+  })]);
+  clearTimeout(timer);
 }
 
 export function isNativeEspPort(port) {

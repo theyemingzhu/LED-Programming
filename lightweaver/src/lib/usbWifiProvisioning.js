@@ -159,6 +159,54 @@ export function interruptedNewCardTarget(flow, interruptedFlowId) {
   return target;
 }
 
+// Only an empty list warrants another lookup. Chrome's NetworkError
+// alone cannot tell a busy port from one lost in a USB restart.
+async function returningGrant(serial, port, signal, deadline, maybeBusy) {
+  if (!serial?.getPorts || signal?.aborted || performance.now() >= deadline) return null;
+  const limit = new AbortController();
+  const stop = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
+  const timer = setTimeout(() => limit.abort(), deadline - performance.now());
+  try {
+    let pause = Math.min(maybeBusy ? 400 : 500, (deadline - performance.now()) / 2);
+    while (!stop.aborted && !serialPortCleanupState(port)) {
+      await new Promise(resolve => {
+        const done = () => {
+          clearTimeout(wait);
+          stop.removeEventListener('abort', done);
+          resolve();
+        };
+        const wait = setTimeout(done, pause);
+        stop.addEventListener('abort', done, { once: true });
+      });
+      if (stop.aborted || performance.now() >= deadline || serialPortCleanupState(port)) return null;
+      let lookup = 'unavailable';
+      const grant = await singleGrantedEspPort({
+        async getPorts() {
+          let ports;
+          try { ports = await serial.getPorts(); }
+          catch (error) {
+            if (usbPermissionDenied(error)) lookup = 'denied';
+            throw error;
+          }
+          if (!Array.isArray(ports)) return [];
+          const connected = ports.filter(candidate => candidate?.connected !== false);
+          lookup = connected.length ? 'listed' : 'empty';
+          // Count unknown adapters too, before the ESP filter runs.
+          return connected.length === 1 ? connected : [];
+        },
+      }, { signal: stop });
+      if (lookup === 'denied') throw failure('port_denied');
+      // Without evidence that the original disappeared, only its
+      // ordinary same-port retries may continue. Never guess a new port.
+      if (lookup === 'unavailable' && maybeBusy) return port;
+      if (lookup !== 'empty') return grant;
+      maybeBusy = false;
+      pause = 500;
+    }
+    return null;
+  } finally { clearTimeout(timer); }
+}
+
 // No HTTP, browser storage, logging, or event bus participates in this channel.
 // Only this explicitly selected, freshly verified USB port receives secrets.
 // A factory restart may remove the original Web Serial handle. Re-open only
@@ -166,28 +214,26 @@ export function interruptedNewCardTarget(flow, interruptedFlowId) {
 // the second read-only hello must still match the exact signed install target.
 async function reconnectInstalledUsb(options, serial) {
   const { port, signal } = options;
+  const deadline = performance.now() + Math.min(options.openTimeoutMs, options.helloReadyTimeoutMs || options.openTimeoutMs);
   let adapter;
   try { adapter = port.getInfo?.(); } catch { /* The device may have detached. */ }
   try {
     if (port.connected === false) throw failure('disconnected');
-    return await openWifiPort(options);
+    return await openWifiPort(options, Boolean(adapter && serial?.getPorts));
   } catch (error) {
-    if (error?.code !== 'disconnected' || signal?.aborted || serialPortCleanupState(port)) throw error;
-    await delay(500);
-    if (signal?.aborted || serialPortCleanupState(port)) throw error;
-    // On Windows the old handle can still say connected after it has
-    // disappeared from the grant list. Never substitute an ambiguous grant.
-    const grant = await singleGrantedEspPort(serial, { signal });
-    const next = grant || port;
-    if (next !== port) {
-      if (!adapter) throw error;
-      let info;
-      try { info = next.getInfo(); } catch { throw error; }
-      if (info.usbVendorId !== adapter.usbVendorId || info.usbProductId !== adapter.usbProductId) throw error;
-    }
-    if (signal?.aborted || next.connected === false || next.readable || next.writable || serialPortCleanupState(next)) throw error;
+    if (error?.code !== 'disconnected' || !adapter || signal?.aborted || serialPortCleanupState(port)) throw error;
+    const next = await returningGrant(serial, port, signal, deadline, error.maybeBusy);
+    if (!next || signal?.aborted || serialPortCleanupState(port) || next.connected === false
+      || (error.missingHandle && next === port) || port.readable || port.writable
+      || next.readable || next.writable || serialPortCleanupState(next)) throw error;
+    let info;
+    try { info = next.getInfo(); } catch { throw error; }
+    if (info?.usbVendorId !== adapter.usbVendorId || info?.usbProductId !== adapter.usbProductId) throw error;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw error;
+    if (error.maybeBusy && next === port) return openWifiPort({ ...options, openTimeoutMs: remaining });
     const session = await openWifiPort({ ...options, port: next, waitForUartBoot: false,
-      openTimeoutMs: Math.min(6_000, options.openTimeoutMs) });
+      openTimeoutMs: Math.min(6_000, remaining) });
     return { ...session, reconnectedPort: next };
   }
 }
@@ -200,7 +246,8 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   return afterInstall ? reconnectInstalledUsb(options, serial) : openWifiPort(options);
 }
 
-async function openWifiPort({ port, expected, openTimeoutMs, requestTimeoutMs, helloReadyTimeoutMs, waitForUartBoot, signal, afterInstall }) {
+async function openWifiPort({ port, expected, openTimeoutMs, requestTimeoutMs, helloReadyTimeoutMs, waitForUartBoot, signal, afterInstall },
+  checkGrantOnNetworkError = false) {
   if (!port?.open) throw failure('identity_mismatch');
   // These are elapsed budgets for this session. A system clock adjustment
   // cannot consume a fresh USB restart or extend its retries.
@@ -210,7 +257,7 @@ async function openWifiPort({ port, expected, openTimeoutMs, requestTimeoutMs, h
   // handler reaches its main loop. Share the existing open budget with hello.
   const helloDeadline = helloReadyTimeoutMs > 0 ? startedAt + Math.min(openTimeoutMs, helloReadyTimeoutMs) : 0;
   while (true) {
-    if (signal?.aborted) throw failure('disconnected');
+    if (signal?.aborted || (afterInstall && port.connected === false)) throw failure('disconnected');
     const remainingMs = deadline - performance.now();
     if (remainingMs <= 0) throw failure('disconnected');
     const held = serialPortCleanupState(port);
@@ -220,7 +267,13 @@ async function openWifiPort({ port, expected, openTimeoutMs, requestTimeoutMs, h
     const opening = (async () => port.open({ baudRate: 115200 }))();
     let timer, cancelOpen;
     const outcome = await Promise.race([
-      opening.then(() => 'opened', error => usbPermissionDenied(error) ? 'denied' : 'retry'),
+      opening.then(() => 'opened', error => {
+        if (usbPermissionDenied(error)) return 'denied';
+        if (checkGrantOnNetworkError && error?.name === 'NetworkError') return 'check-grant';
+        // Windows can report connected on a handle lost in the restart.
+        // Only a definite disappearance gives way to a new grant.
+        return afterInstall && error?.name === 'NotFoundError' ? 'missing' : 'retry';
+      }),
       new Promise(resolve => {
         cancelOpen = () => resolve('cancelled');
         timer = setTimeout(() => resolve('timed-out'), remainingMs);
@@ -237,8 +290,10 @@ async function openWifiPort({ port, expected, openTimeoutMs, requestTimeoutMs, h
         'USB serial port is still finishing an earlier open. Retry after it clears.');
       throw failure('disconnected');
     }
-    if (outcome === 'opened') { await releaseUartLines(port); break; }
+    if (outcome === 'opened') { await releaseUartLines(port, () => !signal?.aborted); break; }
     if (outcome === 'denied') throw failure('port_denied');
+    if (outcome === 'check-grant') throw Object.assign(failure('disconnected'), { maybeBusy: true });
+    if (outcome === 'missing') throw Object.assign(failure('disconnected'), { missingHandle: true });
     await delay(Math.min(400, Math.max(0, deadline - performance.now())));
   }
   let reader, writer, closed = false, pending = null, buffer = '', identity = null, attempt = null;
@@ -383,12 +438,13 @@ async function openWifiPort({ port, expected, openTimeoutMs, requestTimeoutMs, h
       if (ready === false) throw failure('disconnected');
     }
     while (true) {
-      const remainingMs = helloDeadline - performance.now();
-      if (helloDeadline && remainingMs <= 0) throw failure('timeout');
+      const budget = helloDeadline || (afterInstall ? deadline : 0);
+      const remainingMs = budget - performance.now();
+      if (budget && remainingMs <= 0) throw failure('timeout');
       try {
         helloAttempts++;
         ({ reply } = await request('hello', {}, {
-          timeoutMs: helloDeadline ? Math.min(requestTimeoutMs, remainingMs) : requestTimeoutMs,
+          timeoutMs: budget ? Math.min(requestTimeoutMs, remainingMs) : requestTimeoutMs,
           keepOpenOnTimeout: Boolean(helloDeadline),
         }));
         break;
