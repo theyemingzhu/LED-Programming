@@ -98,7 +98,11 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'false');
   // Calm was kept with plus; unlocked, the take lands in it and not in a copy.
   await page.getByTestId('comp-lock-c1').click();
-  await page.getByTestId('comp-paint-row').click();
+  // The tool strip's Paint live is the one way in: the sheet ends with its last row.
+  const lastRow = (await page.getByTestId('comps-grid').locator('[role="rowheader"]').last().boundingBox())!;
+  const sheet = (await page.getByTestId('comps-grid-body').boundingBox())!;
+  expect(sheet.y + sheet.height - lastRow.y - lastRow.height).toBeLessThan(lastRow.height / 2);
+  await page.getByTestId('layout-tool-paint').click();
   await expect(page.getByTestId('paint-live-touch')).toBeVisible();
   // Done is in the Control bar, beside Record.
   await expect(page.getByTestId('control-bar-slot').getByTestId('paint-live-done')).toBeVisible();
