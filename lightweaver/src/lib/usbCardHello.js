@@ -75,7 +75,7 @@ function readIdentity(reply) {
  * slower flash-read inspection. With requireOpen, distinguish genuine silence
  * from a failed open, an interrupted check or an unverifiable reply.
  */
-export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false } = {}) {
+export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false, singleRequest = false } = {}) {
   if (signal?.aborted) return null;
   if (!port?.open || serialPortCleanupState(port)) {
     if (requireOpen) throw usbOpenFailure(port || {});
@@ -198,6 +198,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     void (async () => {
       while (!done && !closed && performance.now() < deadline) {
         await send();
+        if (singleRequest) return;
         await delay(retryDelay);
       }
     })();

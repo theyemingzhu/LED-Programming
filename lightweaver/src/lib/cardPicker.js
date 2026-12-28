@@ -587,14 +587,42 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
       && link.getState().operationGeneration === previousLink.operationGeneration
       && isCardLinkUserDisconnected(link.getState()) === disconnected && !cardIdentityForgotAfter(startedAt);
   };
-  const probe = connect && expectedBootId
+  let probe = connect && expectedBootId
     ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal, permission: firstUse?.permission },
       () => selectionUnchanged() && !pickerSwitchBusy(link, previousPairing?.id, id))
     : await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   if (!probe.connected) return { ok: false, reason: probe.reason };
-  if (expectedBootId && probe.readiness?.bootId !== expectedBootId) return { ok: false, reason: 'boot-changed' };
+  if (expectedBootId && probe.readiness?.bootId !== expectedBootId) {
+    const refused = { ok: false, reason: 'boot-changed' };
+    const check = firstUse?.restart;
+    const original = check?.original;
+    const { bootId, projectHead } = probe.readiness;
+    const current = () => !signal?.aborted && selectionUnchanged() && !pickerSwitchBusy(link, null, id);
+    // A different boot never inherits the original hello. Require the same
+    // working project and build at this station before rechecking the cable.
+    const matches = status => status?.cardId === id && status.bootId === bootId
+      && status.wifi?.transition === 'station' && status.wifi.stationIp === host && !wifiJoinPending(status.wifi)
+      && !status.provisionalSetup && !status.wiringProbation?.active && !status.controller?.busy
+      && status.projectHead === projectHead && supportsExactCardWrites(status)
+      && !usbControlsProblem(original, status);
+    if (!connect || previousPairing || controlsChoice || explicitReconnect || keepProject || reinstall || expectedProject
+      || original?.cardId !== id || original.bootId !== expectedBootId || original.wifi?.stationIp !== host
+      || original.hasProject !== true || !original.buildId || !original.buildNumber || !original.projectId
+      || !original.projectFingerprint || !Number.isSafeInteger(original.projectRevision)
+      || !bootId || typeof projectHead !== 'string' || !matches(probe.readiness) || !current()) return refused;
+    const unverified = { ok: false, reason: 'restart-unverified' };
+    if (!await check.confirm(bootId, current) || !current()) return unverified;
+    // Closing the port can be the event that restarts a board. Verify it
+    // independently after close, without retrying a lost reply or any write.
+    probe = await probeCardTransport({ host, expectedCardId: id, fetchImpl, signal, pinLocalHandoff: true, timeoutMs: 1800 });
+    if (!current()) return { ok: false, reason: 'connection-superseded' };
+    if (probe.reason === 'wrong-card') return { ok: false, reason: 'wrong-card' };
+    if (!probe.connected) return unverified;
+    if (probe.readiness.bootId !== bootId) return { ok: false, reason: 'restarted-again' };
+    if (!matches(probe.readiness) || !await check.granted() || !current()) return unverified;
+  }
   if (wifiJoinPending(probe.readiness?.wifi)) {
     return { ok: false, reason: 'wifi-pending', card: discoveryRecord(probe, listProjectLibraryRecords()) };
   }
