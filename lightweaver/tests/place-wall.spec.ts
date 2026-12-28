@@ -146,6 +146,32 @@ test('All respects a second computer and never silently sends to an incomplete g
   await page.screenshot({ path: info.outputPath('group-recovered.png') });
 });
 
+test('a covering Studio stream is separate from the installed look in both views until Look again', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
+  const tree = cards[0].state;
+  cards[0].refuse('/api/status', { status: 200, times: Infinity, body: {
+    cardId: tree.cardId, bootId: tree.bootId, currentPatternId: 'ember', currentLookId: 'ember',
+    streaming: true, studioStream: true, frameSource: 'studio',
+  } });
+  const panel = await openPanel(page);
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await expect(panel.getByTestId('place-playing')).toHaveText('Tree · Studio stream · card look Ember');
+  await expect(panel.getByTestId('place-row').filter({ hasText: 'Tree' })).toContainText('Studio stream · card look Ember');
+  await expect(panel.getByTestId('wall-looks').getByRole('button', { name: 'Ember' })).toHaveAttribute('aria-pressed', 'false');
+  await panel.getByTestId('place-open-wall').click();
+  const wall = page.getByTestId('wall-view');
+  await expect(wall.getByTestId('wall-found')).toHaveText('2 of 2 found');
+  await expect(wall.getByTestId('wall-card').first()).toContainText('Studio stream · card look Ember');
+  const ember = wall.getByTestId('wall-looks').getByRole('button', { name: 'Ember' });
+  await expect(ember).toHaveAttribute('aria-pressed', 'false');
+  cards[0].refuse('/api/status', { status: 200, times: 0 });
+  await wall.getByRole('button', { name: 'Look again' }).click();
+  await expect(ember).toHaveAttribute('aria-pressed', 'true');
+  await expect(wall.getByTestId('wall-card').first()).not.toContainText('Studio stream');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+});
+
 test('Who has control lists both IDs, releases just one and retires a closed group', async ({ page }, info) => {
   const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
   const guards = cards.map(card => card.state.controllerGuard = new ControllerGuard());

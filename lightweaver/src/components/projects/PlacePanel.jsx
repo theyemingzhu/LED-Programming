@@ -11,7 +11,8 @@ import { openCardLinkWhenReady } from '../../lib/cardWaitPage.js';
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
-import { ALL_PIECES, foundSentence, pieceSpot, placeMembers, sharedLook, spotLabel } from '../../lib/placeSet.js';
+import { groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
+import { ALL_PIECES, foundSentence, pieceSpot, placeMembers, spotLabel } from '../../lib/placeSet.js';
 import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { LinkPieces } from './LinkPieces.jsx';
@@ -27,7 +28,6 @@ const WallStrip = lazy(() => import('./WallStrip.jsx'));
 const WallLooks = lazy(() => import('./WallLooks.jsx'));
 
 const percent = value => Math.round(value * 100);
-const playsNow = piece => (piece.blackout ? 'off' : piece.looks.find(look => look.id === piece.currentLookId)?.name || 'its own look');
 
 const SCENE_NAME_MAX = 60;
 const sceneKey = value => String(value).trim().toLowerCase();
@@ -96,7 +96,7 @@ function PieceRow({ piece, spot = '', page, nobody }) {
       {!piece.reachable && page ? (
         <a className="place-own-page" data-testid="place-own-page" href={page} target="_blank" rel="noopener noreferrer" onClick={event => openCardLinkWhenReady(event, page)}>Open {piece.name}</a>
       ) : <strong>{piece.name}</strong>}
-      {piece.reachable ? <span className="place-plays">{playsNow(piece)}</span>
+      {piece.reachable ? <span className="place-plays">{pieceLookLine(piece)}</span>
         : (!nobody || hint) && <span className="place-missing">{hint || 'not found on this network'}</span>}
     </li>
   );
@@ -126,7 +126,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, missing, choices, allOff, blocked, chosen, send, finding, sending, searching, sentence, spread,
-    controlSummary, runAvailable,
+    controlSummary, runAvailable, lastChoice,
     find, searchWifi, canSearch, sendAll, sendOne, glow, allLook, setAllLook, slider, setSlider, sliderRef,
     arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene, blink, hush, putBack,
   } = usePlaceResume(usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, linked: linkedIds, readProject, ...session }),
@@ -137,7 +137,8 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const forWhom = all ? groupTarget(heard, linked.length, everyPiece) : chosen?.name;
   const partial = all && heard.length < linked.length;
   const dark = heard.filter(piece => piece.blackout);
-  const playing = dark.length ? null : sharedLook(heard);
+  const { playing, line } = groupLookReport(heard);
+  const report = line || (all && lastChoice);
   const off = all ? allOff : chosen?.blackout === true;
   const offLine = all && !partial ? (own.length ? 'The linked pieces are off' : 'Every piece is off')
     : `${forWhom} ${heard.length === 1 ? 'is' : 'are'} off`;
@@ -180,6 +181,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
               {heard.length > 0 ? <p className="place-panel-line place-playing" data-testid="place-playing">
                 {off ? offLine
                   : dark.length ? (dark.length === 1 ? `${dark[0].name} is off.` : `${dark.length} pieces are off.`)
+                  : report ? report
                   : playing ? (choosesByTile(linked.length) && !partial ? <>Look: <strong>{playing}</strong></> : <>Playing <strong>{playing}</strong> on {forWhom}</>)
                   : heard.length > 1 ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
               </p> : !linked.length && <p className="place-panel-line place-playing" data-testid="place-not-linked">Link pieces to play them together.</p>}

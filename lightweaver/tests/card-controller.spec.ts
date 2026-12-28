@@ -192,6 +192,13 @@ test('a second tab cannot take an old card during the first tab’s pending save
   const waiting = new Promise<void>(resolve => { allowSave = resolve; });
   let started = 0;
   try {
+    const counters = new Map<Page, number>();
+    const sentBy = (sender: Page) => counters.get(sender) || 0;
+    for (const sender of [page, other]) sender.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/stream/frame')) {
+        counters.set(sender, sentBy(sender) + 1);
+      }
+    });
     await open(page);
     await open(other);
     await pick(page, 'Ocean');
@@ -219,9 +226,36 @@ test('a second tab cannot take an old card during the first tab’s pending save
     await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
     expect(started).toBe(1);
     expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
-    // A verified save retires the previous controller. The next window
-    // must be able to claim the free card without overriding another owner.
-    await controls(other, 'free');
+    // Neither the config nor the exact backup retired this editor. It is
+    // still playing on the same boot. Wait for fresh frames, not just the
+    // green receipt, before trying to take over from the second window.
+    expect(sentBy(page)).toBeGreaterThan(0);
+    expect(sentBy(other)).toBe(0);
+    const savedFrames = card.frames.length;
+    await expect.poll(() => card.frames.length, { timeout: 14_000 }).toBeGreaterThan(savedFrames + 3);
+    await controls(page, 'owned');
+    await controls(other, 'other');
+    // Keep the viewer’s open menu through both the config and backup reads.
+    // Closing it makes Take vanish just as it becomes safe to use.
+    await expect(panel(other)).toBeVisible();
+    await expect(takeover).toBeEnabled();
+    await other.screenshot({ path: info.outputPath('available-after-the-first-save.png') });
+    await press(other, 'take');
+    await controls(page, 'other');
+    await expect(page.getByTestId('piece-status')).not.toHaveAttribute('data-follow', 'follows');
+    // The new owner can send its own comp. Count each source so a correct
+    // handoff cannot hide an old tab still issuing requests.
+    const oldOwnerAtTake = sentBy(page);
+    const newOwnerAtTake = sentBy(other);
+    await expect.poll(() => sentBy(other), { timeout: 10_000 }).toBeGreaterThan(newOwnerAtTake + 4);
+    expect(sentBy(page)).toBe(oldOwnerAtTake);
+    await controls(page, 'other');
+    await openMenu(other);
+    await press(other, 'release');
+    // Neither window should resume the other editor’s abandoned preview.
+    // A released or replaced controller must deliberately claim again.
+    await controls(page, 'view');
+    await controls(other, 'view');
     await openMenu(other);
     await expect(other.getByTestId('controller-claim')).toBeEnabled();
     await press(other, 'claim');

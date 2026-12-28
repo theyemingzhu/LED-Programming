@@ -62,7 +62,7 @@ export function PieceChooser({ artworks, pieces = null, target, onChange }) {
     : unavailable === 'wifi-pending' ? `${which} is still joining Wi-Fi`
     : pieceCheckHint(unavailable) ? `${which} · ${pieceCheckHint(unavailable)}`
     : !heard.length ? `${which} was not found`
-    : heard.some(piece => piece.blackout) ? `Selected: ${which}` : `Playing on ${which}`;
+    : heard.some(piece => piece.blackout || piece.stream || piece.lookConflict) ? `Selected: ${which}` : `Playing on ${which}`;
   return (
     <div className="place-tiles">
       <div className="place-tiles-set" data-all={all || undefined} {...group}>{options.map(button)}</div>
