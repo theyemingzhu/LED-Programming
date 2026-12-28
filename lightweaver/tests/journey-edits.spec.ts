@@ -202,6 +202,12 @@ test('[J07] Card Home tracks an active light test, agrees again once the card le
   const card = createCardSimulator(spec, { cardId: j07CardId });
   await boot(page, spec, '/', page => seedKnownCard(page, j07CardId), card);
   await waitConnectedUnaided(page, 'J07 connect');
+  // A confirmed transport can precede adoption of the installed layout.
+  // A temporary empty project's ID is also truthy, so require the exact one.
+  await expect.poll(async () => (await readProject(page)).id, {
+    message: 'Studio must open the installed project before the wiring test starts',
+    timeout: CONNECT_BUDGET_MS,
+  }).toBe(spec.projectId);
 
   // Part 1 — the card enters a light test on its own (as it does mid-install,
   // between activate and the owner's confirmation); Card Home must show it
@@ -217,7 +223,7 @@ test('[J07] Card Home tracks an active light test, agrees again once the card le
   await expect.poll(async () => (await readProject(page)).id, {
     message: 'the initial project adoption must persist before the probation baseline',
     timeout: CONNECT_BUDGET_MS,
-  }).toBeTruthy();
+  }).toBe(spec.projectId);
   const projectBefore = await readProject(page);
 
   // Part 2 — the card's own probation clock elapses with nobody confirming or
@@ -254,10 +260,9 @@ test('[J07] Card Home tracks an active light test, agrees again once the card le
   // projectFingerprint (32+ hex chars, cardProjectFingerprint elsewhere in
   // the app; tests/harness/cardStates.ts's 'installed-match' fixture uses
   // 'f'.repeat(32)). The final confirm read-back below requires the two to be
-  // EXACTLY equal (assertCommissioningFinalWiringStatus), so rather than
-  // inventing a value, compute the flow's real fingerprint first and make the
-  // simulated card report that same value — matching what this fixture would
-  // report, not asserting a coincidence.
+  // EXACTLY equal (assertCommissioningFinalWiringStatus). Stage the new
+  // fingerprint with the candidate so it changes on activation. Altering
+  // the live project before staging would invalidate its controller.
   const built = await page.evaluate(async ({ cardId, firmwareVersion, buildId, host, projectId }) => {
     const commissioning = await import('/src/lib/cardCommissioningFlow.js');
     const now = Date.now();
@@ -288,20 +293,20 @@ test('[J07] Card Home tracks an active light test, agrees again once the card le
     return { flow };
   }, { cardId: j07CardId, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID, host: cardHost, projectId: MATRIX_PROJECT_ID });
 
-  card.state.projectFingerprint = built.flow.project.fingerprint;
-
-  const staged = await page.evaluate(async ({ host }) => {
+  const priorFingerprint = card.state.projectFingerprint;
+  const staged = await page.evaluate(async ({ host, projectFingerprint }) => {
     const { stageCardWiringCandidate, readCardWiringCandidateEvidence } = await import('/src/lib/cardWiringSafety.js');
     const status = await stageCardWiringCandidate(
-      { led: { pixels: 55, outputs: [{ pin: 18 }] } },
+      { projectFingerprint, led: { pixels: 55, outputs: [{ pin: 18 }] } },
       { host, transport: 'direct' },
     );
     // Independent read-back, exactly as the production commissioning flow
     // requires before it will trust a staged candidate.
     await readCardWiringCandidateEvidence(status.activationId, { host, transport: 'direct' });
     return { activationId: status.activationId };
-  }, { host: cardHost });
+  }, { host: cardHost, projectFingerprint: built.flow.project.fingerprint });
   expect(staged.activationId, 'fixture sanity: staging a candidate must return a real activation id').toBeTruthy();
+  expect(card.state.projectFingerprint).toBe(priorFingerprint);
 
   await page.evaluate(async ({ activationId, flow: builtFlow }) => {
     const commissioning = await import('/src/lib/cardCommissioningFlow.js');
@@ -333,6 +338,7 @@ test('[J07] Card Home tracks an active light test, agrees again once the card le
   expect(activatePosts.length, 'Start 90-second light test must activate the staged candidate exactly once').toBe(1);
   expect(card.state.wiringTestActive, 'activating the candidate must put the card into its testing/probation window').toBe(true);
   expect(card.state.pixels, 'activating the candidate must apply the staged pixel count').toBe(55);
+  expect(card.state.projectFingerprint).toBe(built.flow.project.fingerprint);
 
   // Activation rebooted the card (a real bootId change, exactly like the
   // firmware's own reboot into the candidate). The card link's own

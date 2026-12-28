@@ -522,7 +522,7 @@ test('a stalled URL card hint gets only a bounded head start before mDNS fallbac
   const browser = fakeBrowser('?cardHost=192.168.18.70');
   await withFakeBrowser(browser, async () => {
     cardConnection.bootstrapCardHostFromLocation();
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const requested = [];
     const found = await cardConnection.discoverCardStatus({
       expectedCard: { id: 'lw-gallery', hostname: 'lightweaver.local' },
@@ -542,7 +542,7 @@ test('a stalled URL card hint gets only a bounded head start before mDNS fallbac
     });
     assert.equal(requested[0], '192.168.18.70');
     assert.equal(found.host, 'lightweaver.local');
-    assert.ok(Date.now() - startedAt < 1_000, 'fallback should start after the bounded head start, not the fetch timeout');
+    assert.ok(performance.now() - startedAt < 1_000, 'fallback should start after the bounded head start, not the fetch timeout');
   });
 });
 
