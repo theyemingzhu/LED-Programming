@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLightsDirector, LIGHTS_LEVEL, lightsHeld } from './lightsDirector.js';
 import { suspendLights } from './lightsHold.js';
+import { beginCompAction } from './editorTrail.js';
+import { clearCardActionTrail, readCardActionTrail } from './cardActionTrail.js';
 
 // A clock and timers the test advances by hand.
 function makeClock() {
@@ -86,6 +88,41 @@ test('losing the foreground grant during handoff never asks for new frame permis
   assert.deepEqual(log, []);
   assert.equal(sessions.length, 0);
   assert.equal(director.isFollowing('c1'), false);
+});
+
+test('one press records just the first accepted frame for that exact comp and card', async () => {
+  clearCardActionTrail();
+  const { director, sessions, clock } = setup({ undelivered: true });
+  const events = () => readCardActionTrail().recent;
+  const old = [{ sourcePatternId: 'ripple' }], next = [{ sourcePatternId: 'ripple' }];
+  const press = beginCompAction({ cardId: 'c1', bootId: 'boot-1' }, 'p1', 'ripple', old, true);
+  let segments = old;
+  director.setFrontScreen('pattern');
+  const claim = claimOf(director, 'art', '', { ...editorClaim, screen: 'pattern', bootId: 'boot-1',
+    getFrame: () => {
+      const pixels = ['#111111'];
+      press.tag(pixels, segments);
+      return pixels;
+    } });
+  await director.whenSettled();
+  const session = sessions[0];
+  const ack = tag => session.emit({ state: 'live', delivered: true, frameTag: tag });
+  ack(session.tag);
+  assert.deepEqual(events().map(e => e.step), ['start']);
+  segments = next;
+  await clock.advance(70);
+  const delayed = session.tag;
+  claim.setSource('changed');
+  ack(delayed);
+  assert.deepEqual(events().map(e => e.step), ['start', 'preview']);
+  await clock.advance(70);
+  ack(session.tag);
+  for (let i = 0; i < 20; i++) { await clock.advance(70); ack(session.tag); }
+  assert.deepEqual(events().map(e => e.step), ['start', 'preview', 'reply', 'ok']);
+  assert.equal(events().at(-1).code, 'preview-only');
+  assert.deepEqual(readCardActionTrail().frozen, []);
+  claim.release();
+  await director.whenSettled();
 });
 
 test('an earlier frame cannot establish the source after a comp or Timeline change', async () => {

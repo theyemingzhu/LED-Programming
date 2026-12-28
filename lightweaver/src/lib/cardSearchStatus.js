@@ -45,7 +45,11 @@ export function whereItLooked(find, cards, canUseUsb) {
   const onUsb = find.cableIds.length;
   const overlap = find.cableIds.filter(id => wifiIds.has(id)).length;
   const count = number => `${number} ${number === 1 ? 'card' : 'cards'}`;
-  const wifi = onWifi ? `${count(onWifi)} on Wi-Fi` : find.busy || find.checkingUsbWifi ? 'Looking on Wi-Fi' : find.cut ? 'Wi-Fi search stopped' : 'No card found on Wi-Fi';
+  // After connecting, this panel clears its search results. The active
+  // connection alone says nothing about how many other cards are online.
+  const activeOnly = find.liveId && onWifi === 1 && !find.busy && !find.listing && !find.ended;
+  const wifi = activeOnly ? 'This card is connected on Wi-Fi'
+    : onWifi ? `${count(onWifi)} on Wi-Fi` : find.busy || find.checkingUsbWifi ? 'Looking on Wi-Fi' : find.cut ? 'Wi-Fi search stopped' : 'No card found on Wi-Fi';
   if (!canUseUsb) return `${wifi}.`;
   if (find.cableState === 'silent') return `${wifi}. ${USB_NO_REPLY}`;
   if (overlap && onUsb === 1) {

@@ -237,9 +237,17 @@ test('Rejoin a group member after a second tab takes and releases it', async ({ 
   const panel = await openPanel(page);
   const list = panel.getByTestId('place-controllers');
   const summary = panel.getByTestId('place-control-summary');
+  const sentence = panel.getByTestId('place-sentence');
   const row = (i: number) => list.locator('[data-card-id="' + cardIdAt(i) + '"]');
   const play = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
   const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  const expectLastCommand = async () => {
+    await expect(summary).toHaveText('2 discovered · 1 available · Last command · 2 accepted · 2 verified');
+    await expect(sentence).toHaveText('Control changed. Check who has control before playing again.');
+    await expect(panel.getByTestId('place-playing')).toHaveText('Last reported look · Ocean');
+    await expect(panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    expect(sent()).toEqual([['ocean'], ['ocean']]);
+  };
   const other = await page.context().newPage();
   await fixture.install(other);
   const id = cardIdAt(1), address = '192.168.1.31';
@@ -254,7 +262,8 @@ test('Rejoin a group member after a second tab takes and releases it', async ({ 
   }, { version: 1, id, address, firmwareVersion, buildId, exactWritesRequired: true });
   await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
   await play('Ocean');
-  await expect(summary).toContainText('2 accepted · 2 verified');
+  await expect(summary).toHaveText('2 discovered · 2 available · 2 accepted · 2 verified');
+  await expect(sentence).toContainText('Changed on 2 of 2. Playing left to right.');
   await list.getByText('Who has control?', { exact: true }).click();
   await other.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const menu = other.getByTestId('controller-menu');
@@ -266,9 +275,13 @@ test('Rejoin a group member after a second tab takes and releases it', async ({ 
   await expect(row(1)).toHaveAttribute('data-owned', 'false');
   const take = row(1).getByRole('button', { name: /Take control/ });
   await expect(take).toHaveCount(0);
+  await expectLastCommand();
   await other.getByTestId('controller-release').click({ timeout: 8000 });
   await expect(menu).not.toHaveAttribute('data-state', 'owned');
   await page.bringToFront();
+  // The peer is gone, but the released card is still parked until a deliberate rejoin.
+  await expect(row(1)).toContainText('No one has control');
+  await expectLastCommand();
   await panel.getByRole('button', { name: 'Look again' }).click();
   await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
   await play('Aurora');
@@ -282,7 +295,8 @@ test('Rejoin a group member after a second tab takes and releases it', async ({ 
   await expect(summary).toContainText('2 available · 0 accepted · 0 verified');
   expect(sent()).toEqual([['ocean'], ['ocean']]);
   await play('Aurora');
-  await expect(summary).toContainText('2 accepted · 2 verified');
+  await expect(summary).toHaveText('2 discovered · 2 available · 2 accepted · 2 verified');
+  await expect(sentence).toContainText('Changed on 2 of 2. Playing left to right.');
   expect(sent()).toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
   await page.screenshot({ path: info.outputPath('peer-rejoined.png') });
 });

@@ -399,9 +399,9 @@ test('cancelling a strict USB check after a malformed reply stays quiet', async 
 
 test('silence resolves null and the port is closed', async () => {
   const port = fakePort(() => []);
-  const started = Date.now();
+  const started = performance.now();
   assert.equal(await helloUsbCard({ port, timeoutMs: 250 }), null);
-  assert.ok(Date.now() - started < 1500);
+  assert.ok(performance.now() - started < 1500);
   assert.equal(port.closed, 1);
 });
 

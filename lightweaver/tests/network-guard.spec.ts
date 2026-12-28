@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GUARD_PORT, GUARD_PROBE_PATH, checkGuardLog, guardTestIgnore, physicalCardAllowed } from './harness/networkGuard';
+import { GUARD_PORT, GUARD_PROBE_PATH, checkGuardLog, guardLogPath, guardTestIgnore, physicalCardAllowed } from './harness/networkGuard';
 
 test.skip(physicalCardAllowed, 'LW_ALLOW_PHYSICAL_CARD=1 turns the guard off on purpose');
 
@@ -56,6 +56,35 @@ test('the run fails when anything tried to WRITE to a private-network address', 
   expect(() => checkGuardLog(log)).not.toThrow();
   fs.writeFileSync(log, `${new Date().toISOString()}\tpublic\tbrowser CONNECT\thttps://example.com:443\n`);
   expect(() => checkGuardLog(log)).not.toThrow();
+});
+
+test('simultaneous guards report only their own reads and writes, even after a stale run on the same port', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lw-runs-'));
+  try {
+    const runner = {};
+    const first = guardLogPath(root, 18201, runner);
+    const worker = guardLogPath(root, 18201, { ...runner });
+    const second = guardLogPath(root, 18202, { ...runner });
+    const stale = guardLogPath(root, 18201, {});
+    const archives = path.join(root, 'test-results');
+    expect(worker).toBe(first);
+    expect(path.dirname(first)).not.toBe(archives);
+    const write = (id: string) => `2026-01-01T00:00:00Z\tPRIVATE\tnode POST\thttp://${id}.local/api/config\n`;
+    fs.mkdirSync(path.dirname(first), { recursive: true });
+    fs.appendFileSync(stale, write('old'));
+    fs.appendFileSync(first, '2026-01-01T00:00:00Z\tPRIVATE\tbrowser GET\thttp://first.local/api/status\n');
+    fs.appendFileSync(second, write('second'));
+    fs.appendFileSync(worker, write('first'));
+    expect(() => checkGuardLog(second, archives)).toThrow(/NETWORK GUARD: 1 WRITE[\s\S]*second\.local/);
+    expect(fs.readFileSync(stale, 'utf8')).toBe(write('old'));
+    expect(() => checkGuardLog(first, archives)).toThrow(/NETWORK GUARD: 1 WRITE[\s\S]*first\.local\/api\/config/);
+    expect(fs.existsSync(second)).toBe(false);
+    expect(fs.readFileSync(stale, 'utf8')).toBe(write('old'));
+    const evidence = fs.readdirSync(archives).map(name => fs.readFileSync(path.join(archives, name), 'utf8'));
+    expect(evidence).toHaveLength(2);
+    expect(evidence).toContain(write('second'));
+    expect(evidence).toContainEqual(expect.stringContaining('first.local/api/status'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('the live-hardware specs are not collected by default', () => {

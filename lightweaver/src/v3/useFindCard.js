@@ -9,6 +9,7 @@ import { findCardById, stopQuietCardSearch } from '../lib/cardFindById.js';
 import { NO_ANSWER, NO_OTHER, cardSearchMessage, mergeFoundCard, wifiScanPending } from '../lib/cardSearchStatus.js';
 import { pickerCardFromStatus, readCardPickerRecords, searchPickerCards, wifiJoinPending } from '../lib/cardPicker.js';
 import { isCardLinkConnected } from '../lib/cardLink.js';
+import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { directReach } from '../lib/cardReach.js';
 import { chooseUsbCard, putUsbCardOnWifi, readUsbCards } from '../lib/usbCards.js';
 import { useFoundCard } from './useFoundCard.js';
@@ -56,6 +57,16 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   const pairedId = paired?.id || cardLink?.expectedCard?.id || cardLink?.card?.id || '';
   const liveId = isCardLinkConnected(cardLink) ? cardLink.card?.id || '' : '';
   const designCardId = starter ? '' : cardForProject(project, { ...memory, remoteId, prefer: liveId || pairedId });
+  // A design can be on two cards. A fresh answer from this one outweighs
+  // its older association for the switch offer only, never for a save.
+  const status = cardLink?.readiness;
+  const installedHere = liveId && liveId === cardLink.expectedCard?.id && liveId === status?.cardId
+    && (!paired || (paired.id === liveId && paired.pickerSelectionId === cardLink.expectedCard.pickerSelectionId))
+    && status.bootId && status.bootId === cardLink.validatedBootId
+    && !cardLink.missedPings && !cardLink.requiresStableRevalidation && !cardLink.cardBlank && !cardLink.handoffCorrelation
+    && status.ok !== false && status.playbackReady === true && !wifiJoinPending(status.wifi) && !status.wifi?.networkBindingsPending
+    && !status.wiringProbation?.active && !status.hasCandidate && !status.provisionalSetup && !isBenchProjectEvidence(status)
+    && project?.id && status.projectId === project.id && (!status.piece?.id || status.piece.id === project.id);
   const targetId = designCardId || pairedId;
   const targetPiece = targetId === designCardId && designCardId
     ? { name: project?.name || '', summary: lastPieceForCard(targetId, memory)?.summary || null }
@@ -263,7 +274,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     pieces: actions.pieces, describe: card => describeFoundCard(card, memory),
     // The open design plays on another card than the one connected now.
     connected: Boolean(liveId),
-    elsewhere: Boolean(liveId && designCardId && designCardId !== liveId),
+    elsewhere: Boolean(liveId && designCardId && designCardId !== liveId && !installedHere),
     usbNote, usbReload: usbReload && Boolean(usbNote), cableIds, usbBusy, usbWorking, cableState: usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, usbChanged, joinWifi,
     look, stop, reset, act, clearChosen: () => setChosen(null),
   };

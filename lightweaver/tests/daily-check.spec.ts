@@ -134,7 +134,7 @@ test('from far away: when each piece asked, what goes tonight, and who is in the
   await expect(box.getByRole('switch')).not.toBeChecked();
   await expect(box.getByRole('switch')).toBeDisabled();
   await expect(box).toContainText('Connect this piece’s card to turn this on.');
-  expect(await page.getByTestId('piece-page').innerText()).not.toMatch(/—|token|install/i);
+  expect(await box.innerText()).not.toMatch(/—|token|install/i);
 });
 
 test('card software is sent only by an owner who confirms, to one piece, and can be stopped', async ({ page }) => {

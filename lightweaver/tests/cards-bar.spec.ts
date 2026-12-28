@@ -2,7 +2,7 @@
 // being edited, switching, swapping, and what never happens without a press that
 // names it. Contract: docs/cards-bar.md.
 import { expect, test, type Page } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
@@ -1128,6 +1128,16 @@ for (const pendingRenewal of [false, true]) test(pendingRenewal
   });
   await test.step('Establish the installation and change Spirit only', async () => {
     const initial = await firstSave(spirit);
+    const saves = () => page.evaluate(() => {
+      const trail = JSON.parse(sessionStorage.getItem('lw_card_action_trail_v1') || '{}');
+      type Entry = { kind: string; step: string; click: number; code: string; cardId?: string };
+      const events: Entry[] = (trail.recent || []).filter((e: Entry) => e.kind === 'save');
+      return events.filter(e => e.step === 'ok' && e.code === 'stored').map(e => ({
+        trigger: events.find(x => e.click === x.click && x.step === 'start')?.code,
+        checked: events.some(x => e.click === x.click && x.step === 'verified' && x.cardId && x.cardId === e.cardId),
+      }));
+    });
+    await expect.poll(saves, { timeout: 4000 }).toEqual([{ trigger: 'manual-save', checked: true }]);
     await quiet(1200);
     await change('ocean');
     await expect.poll(() => configWrites(spirit).length, { timeout: 20_000 }).toBe(initial + 1);
@@ -1136,6 +1146,9 @@ for (const pendingRenewal of [false, true]) test(pendingRenewal
     expect(looks(sky)).toEqual([]);
     expect(JSON.stringify(configWrites(spirit).at(-1).body)).toContain(mandala.id);
     expect(JSON.stringify(configWrites(spirit).at(-1).body)).toContain('ocean');
+    expect(await saves()).toEqual([
+      { trigger: 'manual-save', checked: true }, { trigger: 'quiet-save', checked: true },
+    ]);
     stored = spirit.state.projectFingerprint;
     expect(stored).toBeTruthy();
     saved = initial + 1;
@@ -1204,6 +1217,34 @@ for (const pendingRenewal of [false, true]) test(pendingRenewal
     expect([looks(sky).slice(before[0]), looks(spirit).slice(before[1])]).toEqual([['aurora'], ['aurora']]);
     expect(writes()).toEqual([0, saved]);
     await page.screenshot({ path: info.outputPath('both-verified.png') });
+  });
+  await test.step('Read the local action receipts without exposing the card identifiers', async () => {
+    await page.goto(STUDIO_ORIGIN + '/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+    const report = page.getByTestId('card-action-text');
+    await expect(report).toBeVisible();
+    const text = await report.inputValue();
+    for (const step of ['switch', 'save', 'group']) expect(text.toLowerCase()).toContain(step);
+    for (const privateValue of [TREE_CARD, MANDALA_CARD, TREE_HOST, MANDALA_HOST, tree.id, mandala.id]) {
+      expect(text).not.toContain(privateValue);
+    }
+    // Capture the proposed text inside this browser. Leave the real clipboard alone.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async (value: string) => { (window as any).__checkedTrail = value; },
+      } });
+    });
+    const log = page.getByTestId('card-action-trail');
+    await log.getByRole('button', { name: 'Copy recent check' }).click();
+    await expect(log.getByRole('status')).toContainText('Copied');
+    expect(await page.evaluate(() => (window as any).__checkedTrail)).toBe(text);
+    await page.screenshot({ path: info.outputPath('receipts.png') });
+    await log.getByRole('button', { name: 'Clear recent check' }).click();
+    await expect(report).toHaveCount(0);
+    await expect(log.getByRole('button', { name: 'Copy recent check' })).toBeDisabled();
+    expect(await page.evaluate(() => sessionStorage.getItem('lw_card_action_trail_v1'))).toBeNull();
+    expect([sky.state.projectId, spirit.state.projectId, spirit.state.projectFingerprint]).toEqual([tree.id, mandala.id, stored]);
+    expect(onBoth()).toEqual(['aurora', 'aurora']);
+    expect(writes()).toEqual([0, saved]);
   });
 });
 
@@ -1762,6 +1803,7 @@ test('Find another card keeps Open in place and retains both guest tabs after a 
   await page.getByRole('button', { name: 'Wi-Fi or firmware' }).click({ timeout: 18000 });
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+  await dialog.getByText('Connection details', { exact: true }).click();
   await dialog.getByRole('button', { name: 'Enter a known card IP' }).click();
   await dialog.getByLabel('Card hostname').fill(MANDALA_HOST);
   await dialog.getByRole('button', { name: 'Find at this address' }).click();
@@ -2253,7 +2295,7 @@ async function emptyGuestPicker(page: Page, baseURL: string) {
   const row = (id: string) => picker.locator('[data-card-id="' + id + '"]');
   const changes = () => [...cards.tree.requests, ...cards.mandala.requests]
     .filter(r => r.method === 'POST' && r.path !== '/api/owner/capability');
-  return { picker, address, check, row, changes };
+  return { picker, address, check, row, changes, cards };
 }
 
 test('Check address gives the worker time to allow the local network before timing the card', async ({ page, baseURL }, info) => {
@@ -2417,3 +2459,333 @@ test('New layout from Patterns waits for its first real strip without previewing
       && ['/api/control', '/api/stream/start', '/api/stream/frame'].includes(request.path))).toEqual([]);
   }
 });
+
+test('Guest can recover from an empty search by card ID and last four without pairing either card', async ({ page, baseURL }, info) => {
+  const { picker, address, check, row, changes, cards } = await emptyGuestPicker(page, baseURL!);
+  const first = 'lightweaver-' + MANDALA_CARD.slice(-4) + '.local';
+  const second = 'lightweaver-' + TREE_CARD.slice(-4) + '.local';
+  await cards.mandala.install(page, [first]);
+  await cards.tree.install(page, [second]);
+  await picker.getByRole('button', { name: 'Find cards' }).click();
+  await expect(picker).toContainText('No cards replied.');
+  await page.screenshot({ path: info.outputPath('recover-by-id.png') });
+  await expect.soft(picker).toContainText(/card ID.*last 4/i, { timeout: 1000 });
+  const hosts: string[] = [];
+  await page.route(/^http:\/\/[^/]+\.local\/api\/status/, async route => {
+    if (route.request().method() === 'GET') hosts.push(new URL(route.request().url()).hostname);
+    await route.fallback();
+  });
+  for (const [input, id, host] of [
+    [MANDALA_CARD.toUpperCase(), MANDALA_CARD, first],
+    [TREE_CARD.slice(-4).toUpperCase(), TREE_CARD, second],
+  ]) {
+    await address.fill(input);
+    await check.click();
+    await expect(picker).toContainText(id);
+    await expect(row(id)).toContainText('Reachable');
+    await expect(row(id).getByRole('button', { name: /^Connect / })).toBeEnabled();
+    expect(hosts.splice(0)).toEqual([host]);
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect(changes()).toEqual([]);
+  }
+  await page.screenshot({ path: info.outputPath('both-returned.png') });
+  await row(MANDALA_CARD).getByRole('button', { name: /^Connect / }).click();
+  await expect(row(MANDALA_CARD)).toContainText('Connected', { timeout: 16_000 });
+  await expect(page.getByRole('heading', { name: 'Mandala is connected' })).toBeVisible({ timeout: 20_000 });
+  await expect(row(TREE_CARD)).toContainText('Reachable');
+  expect(changes()).toEqual([]);
+});
+
+test('A different card sharing the requested suffix cannot become a Connect choice', async ({ page, baseURL }, info) => {
+  const { picker, address, check, row, changes, cards } = await emptyGuestPicker(page, baseURL!);
+  const host = 'lightweaver-' + TREE_CARD.slice(-4) + '.local';
+  await cards.tree.install(page, [host]);
+  await address.fill('lw-99999999' + TREE_CARD.slice(-4));
+  await check.click();
+  await expect(picker).toContainText(/different card answered/i);
+  await expect(row(TREE_CARD)).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: /^Connect / })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  await page.screenshot({ path: info.outputPath('same-suffix-wrong-card.png') });
+  await address.fill(TREE_CARD);
+  await check.click();
+  await expect(picker).toContainText(TREE_CARD);
+  await expect(row(TREE_CARD)).toContainText('Reachable');
+  expect(changes()).toEqual([]);
+});
+
+for (const shared of [false, true]) test('Guest reopening a card from its strips keeps both projects separate'
+  + (shared ? ' even with a shared ID and Escape during the read' : ' after a normal switch'), async ({ page, baseURL }, info) => {
+  test.setTimeout(85_000);
+  const { picker, address, check, row, changes, cards } = await emptyGuestPicker(page, baseURL!);
+  // One card can supply an offline layout. The other can supply only the
+  // installed strips, which used to keep the previous project's title.
+  installCardCopies(cards);
+  for (const card of [cards.mandala, cards.tree]) Object.assign(card.state, { firmwareVersion: '1.9.1', buildNumber: 3500 });
+  const spiritId = shared ? tree.id : mandala.id;
+  Object.assign(cards.mandala.state, {
+    projectStore: null, projectId: spiritId, projectName: 'Mandala Test', projectFingerprint: 'c'.repeat(32),
+  });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let reading = false;
+  const connect = async (host: string, card: string) => {
+    await address.fill(host);
+    await check.click();
+    await expect(row(card)).toContainText('Reachable');
+    await row(card).getByRole('button', { name: /^Connect / }).click();
+    if (shared && card === TREE_CARD) {
+      try {
+        await expect.poll(() => reading, { timeout: 12_000 }).toBe(true);
+        await expect(page.locator('.ct-opening')).toBeVisible();
+        expect.soft(await row(card).textContent()).not.toContain('Connected');
+        await page.keyboard.press('Escape');
+        await expect(picker).toBeVisible({ timeout: 2000 });
+        expect(changes()).toEqual([]);
+      } finally {
+        release();
+      }
+    }
+    await expect(row(card)).toContainText('Connected', { timeout: 16000 });
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+  };
+  const home = (name: string) => page.getByRole('heading', { name: name + ' is connected' });
+  await connect(MANDALA_HOST, MANDALA_CARD);
+  await expect(home('Mandala Test')).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Card settings' }).click();
+  await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText('Mandala Test');
+  if (shared) await page.route('http://' + TREE_HOST + '/api/projects/read**', async route => {
+    reading = true;
+    await hold;
+    await route.fallback();
+  });
+  await page.getByTestId('card-tabs-add').click();
+  await page.getByTestId('card-tabs-find').click();
+  await connect(TREE_HOST, TREE_CARD);
+  const offline = page.getByRole('button', { name: 'Open the offline copy', exact: true });
+  await expect(offline.or(home('Tree'))).toBeVisible({ timeout: 20000 });
+  if (await offline.isVisible()) await offline.click();
+  await expect(home('Tree')).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Card settings' }).click();
+  await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText('Tree');
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
+  await press(page, MANDALA_CARD);
+  await expect(home('Mandala Test')).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  for (const phase of ['switched', 'reopened']) {
+    if (phase === 'reopened') await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 16000 });
+    await expect(page.getByTestId('pattern-project-preview')).toBeVisible();
+    const title = page.getByTestId('project-name-edit');
+    await expect(title).toBeVisible();
+    await page.screenshot({ path: info.outputPath('same-editor-' + phase + '.png') });
+    expect.soft(await title.innerText()).toBe('Mandala Test');
+    expect.soft(await openId(page)).toBe(spiritId);
+    const stored = await page.evaluate(() => {
+      const get = (key: string) => JSON.parse(localStorage.getItem(key) || '{}');
+      const identify = (doc: any) => [doc.id, doc.name, doc.origin?.cardId, doc.layout?.strips?.length];
+      const copies = ['lw_autosave_v3', 'lw_autosave_v3_backup'].map(key => {
+        const p = get(key);
+        return [...identify(p), p.cardBinding?.cardId];
+      });
+      const records = get('lw_project_library_v1').records.map((r: any) => identify(r.project));
+      return { copies, records };
+    });
+    const partial = [spiritId, 'Mandala Test', MANDALA_CARD, 1];
+    expect.soft(stored.copies).toEqual([[...partial, MANDALA_CARD], [...partial, MANDALA_CARD]]);
+    expect.soft(stored.records).toHaveLength(2);
+    expect.soft(stored.records).toContainEqual(partial);
+    expect.soft(stored.records).toContainEqual([tree.id, 'Tree', TREE_CARD, tree.layout.strips.length]);
+    expect(changes()).toEqual([]);
+  }
+});
+
+test('Card settings separates a local title from the name Spirit actually reports', async ({ page, baseURL }, info) => {
+  test.setTimeout(65_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, signedOut: true, hash: '#screen=card' });
+  Object.assign(cards.mandala.state, { firmwareVersion: '1.9.1', buildNumber: 3500, projectName: 'Mandala Test' });
+  // The browser may still have a rename and the binding of a different
+  // board with this same project. Neither is an installation receipt.
+  await page.evaluate(({ spirit, host, local }) => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+      version: 1, id: spirit, firmwareVersion: '1.9.1', buildId: 'b'.repeat(40), address: host,
+      exactWritesRequired: true, pickerSelectionId: 'worker-picked-spirit',
+    }));
+    localStorage.setItem('lw_chip_card_host', host);
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(local));
+    localStorage.setItem('lw_autosave_v3_backup', JSON.stringify(local));
+  }, { spirit: MANDALA_CARD, host: MANDALA_HOST,
+    local: { ...mandala, name: 'Tree', cardBinding: { cardId: TREE_CARD, at: 1, projectRevision: 1 } } });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 18_000 });
+  await page.getByRole('button', { name: 'Card settings' }).click();
+  await expect(page.getByTestId('setup-card-project-title').locator('strong')).toHaveText('Mandala Test');
+  await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText('Tree');
+  const line = page.getByTestId('card-project-link-line');
+  await expect(line).toBeVisible();
+  await page.screenshot({ path: info.outputPath('reported-and-local.png') });
+  expect.soft(await line.innerText()).toContain('Mandala Test is on this card');
+  await expect.soft(page.getByText('Tree plays on another card.', { exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Find another card', exact: true }).first()).toBeVisible();
+  expect([...cards.tree.requests, ...cards.mandala.requests]
+    .filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+for (const width of [1333, 390, 320]) {
+  test('a new worker can verify an ID from Wi-Fi or firmware before starting a search at ' + width, async ({ page, baseURL }, info) => {
+    test.setTimeout(80_000);
+    await page.setViewportSize({ width, height: width === 320 ? 650 : 800 });
+    const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+    const { firmwareVersion, buildNumber, buildId } = JSON.parse(
+      await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'),
+    );
+    Object.assign(cards.mandala.state, { firmwareVersion, buildNumber, buildId });
+    await cards.mandala.install(page, ['lightweaver-' + MANDALA_CARD.slice(-4) + '.local']);
+    const calls = () => [...cards.tree.requests, ...cards.mandala.requests];
+    const settings = page.getByRole('button', { name: 'Wi-Fi or firmware' });
+    await settings.click({ timeout: 18000 });
+    const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+    const entry = dialog.getByRole('button', { name: 'Enter card ID or address' });
+    await expect(entry).toBeVisible({ timeout: 5_000 });
+    const picker = dialog.getByRole('region', { name: 'Lightweaver cards' });
+    const field = picker.getByLabel('Card address');
+    const fits = async () => {
+      await expect(dialog).toBeInViewport({ ratio: .99 });
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    };
+    await fits();
+    const initial = calls().length;
+    await entry.press('Enter');
+    await expect(field).toBeFocused();
+    await fits();
+    await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(entry).toBeFocused();
+    await entry.click();
+    await expect(field).toBeFocused();
+    expect(calls()).toHaveLength(initial);
+    await field.fill(width === 320 ? MANDALA_CARD : MANDALA_CARD.slice(-4));
+    await picker.getByRole('button', { name: 'Check address' }).click();
+    const row = picker.locator('[data-card-id="' + MANDALA_CARD + '"]');
+    await expect(row).toContainText('Reachable');
+    await expect(picker.getByRole('status')).toContainText('Spirit · ' + MANDALA_CARD);
+    const connect = row.getByRole('button', { name: /^Connect / });
+    await connect.scrollIntoViewIfNeeded();
+    await expect(connect).toBeInViewport({ ratio: .99 });
+    await fits();
+    await page.screenshot({ path: info.outputPath('checked-id-' + width + '.png') });
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    if (width === 390) {
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(settings).toBeFocused();
+      expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    } else {
+      await connect.click();
+      await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 18_000 });
+      await expect(picker).toBeHidden();
+      await page.screenshot({ path: info.outputPath('connected-id-' + width + '.png') });
+      await expect(dialog.getByText('Update this card before setup continues.', { exact: true })).toBeHidden();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(MANDALA_CARD);
+    }
+    expect(calls().filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  });
+}
+
+test('a Guest can check a card ID after a Wi-Fi miss and close during a late reply', async ({ page, baseURL }, info) => {
+  test.setTimeout(105_000);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+  await page.route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
+  const settings = page.getByRole('button', { name: 'Wi-Fi or firmware' });
+  await settings.click({ timeout: 18_000 });
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  const entry = dialog.getByRole('button', { name: 'Enter card ID or address', exact: true });
+  await expect(entry).toBeVisible();
+  await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+  await expect(entry).toBeEnabled({ timeout: 2_500 });
+  await expect(dialog.getByRole('heading', { name: 'Use the card ID or address' })).toBeVisible({ timeout: 9_000 });
+  await expect(dialog).not.toContainText('Check its power');
+  await page.screenshot({ path: info.outputPath('empty-wifi-result.png') });
+  await entry.click();
+  const picker = dialog.getByRole('region', { name: 'Lightweaver cards' });
+  const field = picker.getByLabel('Card address');
+  await expect(field).toBeFocused();
+  const host = 'lightweaver-' + MANDALA_CARD.slice(-4) + '.local';
+  await cards.mandala.install(page, [host]);
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  let requested = false;
+  await page.route('http://' + host + '/api/status**', async route => {
+    requested = true;
+    await waiting;
+    await route.fallback();
+  });
+  try {
+    await field.fill(MANDALA_CARD);
+    await picker.getByRole('button', { name: 'Check address' }).click();
+    await expect.poll(() => requested).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(settings).toBeFocused();
+  } finally {
+    release();
+  }
+  await settings.click();
+  await entry.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  await expect(picker.locator('[data-card-id]')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  expect([...cards.tree.requests, ...cards.mandala.requests]
+    .filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+for (const enter of [true, false]) {
+  test('a Guest can ' + (enter ? 'check an exact ID while the default Wi-Fi name is waiting' : 'let the default Wi-Fi name answer before entering an ID'), async ({ page, baseURL }) => {
+    const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+    await page.getByRole('button', { name: 'Wi-Fi or firmware' }).click({ timeout: 18_000 });
+    const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+    await cards.mandala.install(page, ['lightweaver-' + MANDALA_CARD.slice(-4) + '.local']);
+    await cards.tree.install(page, ['lightweaver.local']);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let requested = false;
+    let answered = false;
+    await page.route('http://lightweaver.local/api/status**', async route => {
+      requested = true;
+      await hold;
+      await route.fallback();
+      answered = true;
+    });
+    const entry = dialog.getByRole('button', { name: 'Enter card ID or address', exact: true });
+    const picker = dialog.getByRole('region', { name: 'Lightweaver cards' });
+    try {
+      await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+      await expect.poll(() => requested).toBe(true);
+      await expect(entry).toBeEnabled({ timeout: 2_500 });
+      if (enter) {
+        await entry.click();
+        const field = picker.getByLabel('Card address');
+        await expect(field).toBeFocused();
+        await field.fill(MANDALA_CARD);
+        await picker.getByRole('button', { name: 'Check address' }).click();
+        await expect(picker.getByRole('status')).toContainText('Spirit · ' + MANDALA_CARD);
+      }
+    } finally { release(); }
+    await expect.poll(() => answered).toBe(true);
+    if (enter) {
+      await expect(picker.getByRole('status')).toContainText('Spirit · ' + MANDALA_CARD);
+      await expect(dialog).not.toContainText(TREE_CARD);
+      await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(entry).toBeFocused();
+      await expect(dialog.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeEnabled();
+    } else {
+      await expect(dialog).toContainText(TREE_CARD);
+      await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeEnabled();
+      await expect(entry).toHaveCount(0);
+    }
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST')).toEqual([]);
+  });
+}

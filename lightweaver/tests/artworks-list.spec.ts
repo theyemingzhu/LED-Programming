@@ -24,7 +24,7 @@ async function openProjects(page: Page) {
 
 test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
-test('an owner makes a place and an artwork, sees it as not sent yet, and opens its project by picking it', async ({ page }) => {
+test('an owner makes a place and an artwork, sees no version sent online, and opens its project by picking it', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   fixture.seed('Lotus piece');
   await fixture.install(page);
@@ -54,7 +54,7 @@ test('an owner makes a place and an artwork, sees it as not sent yet, and opens 
   const row = list.getByTestId('artwork-row');
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('Lotus');
-  await expect(row.getByTestId('artwork-status')).toHaveText('not sent yet');
+  await expect(row.getByTestId('artwork-status')).toHaveText('No version sent online');
   await expect(row.getByTestId('artwork-plate')).toHaveText('AR-7K2M9QXP');
   expect(fixture.artworks.size).toBe(1);
   await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
@@ -720,7 +720,7 @@ for (const interruption of ['failed refresh', 'late old list'] as const) {
     const line = dialog.getByTestId('attach-card');
     await expect(line).toContainText(ATTACH_LINE, { timeout: 25_000 });
     const status = dialog.getByTestId('artwork-status');
-    await expect(status).toHaveText('version 1');
+    await expect(status).toHaveText('Online version 1 reported installed');
     await line.getByLabel('Artwork for the connected card').selectOption({ label: 'Austin: Lotus (replace its card)' });
     let release!: () => void;
     const hold = new Promise<void>(r => { release = r; });
@@ -752,13 +752,13 @@ for (const interruption of ['failed refresh', 'late old list'] as const) {
       else {
         // Release the original read *after* the new card's seen report and
         // resulting refresh. Neither should hide a late stale assignment.
-        await expect(status).toContainText('version 1 ready, seen');
+        await expect(status).toContainText('Online version 1 ready · Last online report');
       }
     } finally { release(); }
     await page.waitForTimeout(1_200);
     await page.screenshot({ path: info.outputPath('replacement-' + interruption.replaceAll(' ', '-') + '.png') });
     await expect.soft(line).toHaveCount(0, { timeout: 1_500 });
-    await expect(status).toContainText('version 1 ready', { timeout: 1_500 });
+    await expect(status).toContainText('Online version 1 ready', { timeout: 1_500 });
     expect(lotus.installedRevision).toBeNull();
     expect(updates).toBe(1);
     expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toEqual([]);

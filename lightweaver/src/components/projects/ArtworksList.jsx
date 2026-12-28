@@ -450,7 +450,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
     const result = await library.publishArtwork(artwork.id, revision);
     setBusy('');
     if (!result.ok && result.reason !== 'stale-session') {
-      setNotice(errorSentence(result.error, 'The version could not be sent. Try again.'));
+      setNotice(errorSentence(result.error, 'The version could not be sent online. Try again.'));
     }
   };
 
@@ -671,6 +671,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
                 {groups && <PieceBar groups={groups} onOpen={() => onOpenPiece(artwork.id)} />}
                 {send && (
                   <button type="button" className="btn ghost-sm artwork-send" data-testid="artwork-send"
+                    title="Make this version available online. This leaves the card unchanged."
                     disabled={busy === `send-${artwork.id}`} onClick={() => void sendVersion(artwork, send.version)}>{send.label}</button>
                 )}
                 {software > 0 && (

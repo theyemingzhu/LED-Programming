@@ -179,7 +179,8 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
           {pieces && (heard.length > 0 || canLink) && (
             <div className="place-now">
               {heard.length > 0 ? <p className="place-panel-line place-playing" data-testid="place-playing">
-                {off ? offLine
+                {controlSummary.historical ? (playing ? `Last reported look · ${playing}` : 'Look again to check the pieces.')
+                  : off ? offLine
                   : dark.length ? (dark.length === 1 ? `${dark[0].name} is off.` : `${dark.length} pieces are off.`)
                   : report ? report
                   : playing ? (choosesByTile(linked.length) && !partial ? <>Look: <strong>{playing}</strong></> : <>Playing <strong>{playing}</strong> on {forWhom}</>)
@@ -192,7 +193,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
           {putBack && <button type="button" className="btn primary place-put-back" data-testid="place-put-back" disabled={sending || searching} onClick={() => void putBack()}>Put the wall back as it was</button>}
           {heard.length > 0 && (
             <>
-              <Suspense fallback={null}><WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={playing} disabled={sending}
+              <Suspense fallback={null}><WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={controlSummary.historical ? '' : playing} disabled={sending}
                 label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} /></Suspense>
               <div className="place-controls" data-testid="place-controls">
                 <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
@@ -260,7 +261,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
             </details>
           )}
           {all && pieces && !finding && controlSummary && <div className="place-panel-line" data-testid="place-control-summary">
-            {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.accepted} accepted · {controlSummary.verified} verified
+            {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.historical && 'Last command · '}{controlSummary.accepted} accepted · {controlSummary.verified} verified
           </div>}
           {sentence && <p className="place-sentence" role="status" data-testid="place-sentence" data-spread-ms={spread ?? undefined}>
             {blocked && nobody && hasSavedPage && sentence === NOT_REACHED_SENTENCE

@@ -6,6 +6,8 @@ import { classifyCardReadiness } from './cardReadiness.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { cardNameFromStatus } from './cardNameRules.js';
+import { beginCardAction, finishCardAction } from './cardActionTrail.js';
+import { actionTarget } from './editorTrail.js';
 
 const PREFIX = 'lw_card_controller_v1:';
 const RETIRED = 'lw_retired_controller_v1:';
@@ -933,7 +935,17 @@ export const canControlCard = link => registry().canControl(link);
 export const cardControllerHeaders = link => registry().headers(link);
 export const noteControllerScreen = (link, screen, options) => registry().note(link, screen, options);
 export const setCardControllerTest = (link, active, screen) => registry().setTest(link, active, screen);
-export const releaseCardControl = (link, options) => registry().release(link, options);
+export function releaseCardControl(link, options) {
+  // A room can roll back its provisional grants. Only the explicit Release
+  // buttons name an observed generation without that provisional flag.
+  if (options?.provisional || options?.generation == null) return registry().release(link, options);
+  const id = beginCardAction('release', actionTarget(link));
+  const result = registry().release(link, options);
+  result.then(reply => finishCardAction(id, reply.ok ? 'ok' : 'blocked', {
+    code: reply.ok ? 'released' : reply.reason === 'controller-busy' ? 'controller-busy' : 'denied',
+  }), () => finishCardAction(id, 'failed', { code: 'unconfirmed' }));
+  return result;
+}
 export const viewCardDraft = link => registry().view(link);
 export const setControllerLabel = name => registry().setLabel(name);
 export const getControllerLabel = () => registry().getLabel();

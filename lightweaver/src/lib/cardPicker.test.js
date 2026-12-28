@@ -373,6 +373,80 @@ function addressPermission(initial = 'prompt') {
   });
 }
 
+test('Check address reads one station for a full card ID or four characters, without connecting or sweeping', async t => {
+  storageFixture(t);
+  const numeric = 'lw-111111110073';
+  for (const [input, host, id] of [
+    ['  ' + cardA.toUpperCase() + ' ', 'lightweaver-a123.local', cardA],
+    ['A123', 'lightweaver-a123.local', cardA],
+    ['0073', 'lightweaver-0073.local', numeric],
+    ['a123.local', 'a123.local', cardB],
+    ['gallery-west', 'gallery-west.local', cardB],
+    [hostB, hostB, cardB],
+  ]) {
+    const requests = [], seen = [];
+    const result = await searchPickerCards({
+      hosts: [input], typedAddress: true, permission: async () => ({ state: 'granted' }),
+      fetchImpl: routeStatuses({ [host]: status(id, { wifi: {
+        transport: 'station', transition: 'station', transitionPending: false, stationIp: hostC,
+      } }) }, requests),
+      onCard: card => seen.push(card.id),
+    });
+    assert.deepEqual(requests.map(({ url, init }) => [url, init.method, init.redirect]),
+      [['http://' + host + '/api/status', 'GET', 'error']], input);
+    assert.deepEqual(seen, [id]);
+    assert.deepEqual(result.cards.map(card => [card.id, card.host]), [[id, host]]);
+    assert.equal(readPersistedCardIdentity(), null);
+  }
+});
+
+test('Check address never publishes or remembers a different chip, even with a matching suffix or incompatible reply', async t => {
+  storageFixture(t);
+  persistCardIdentity({ id: cardC, address: hostC });
+  const collision = 'lw-22222222a123';
+  for (const [input, id] of [[cardA, collision], ['a123', cardB]]) {
+    for (const fields of [{}, { provisioningContractVersion: 0 }]) {
+      const requests = [], seen = [];
+      const result = await searchPickerCards({
+        hosts: [input], typedAddress: true, permission: async () => null,
+        fetchImpl: routeStatuses({ 'lightweaver-a123.local': status(id, fields) }, requests),
+        onCard: card => { seen.push(card.id); rememberPickerCard(card); },
+      });
+      assert.equal(result.reason, 'wrong-card');
+      assert.deepEqual(result.cards, []);
+      assert.deepEqual(seen, []);
+      assert.deepEqual(readCardPickerRecords().map(card => card.id), [cardC]);
+      assert.equal(readPersistedCardIdentity().id, cardC);
+      assert.equal(requests.length, 1);
+    }
+  }
+});
+
+test('ID shorthand is only for manual checks, and a cancelled lookup ignores its late matching reply', async t => {
+  storageFixture(t);
+  const requests = [];
+  await searchPickerCards({
+    hosts: ['a123'], fetchImpl: routeStatuses({}, requests),
+  });
+  assert.deepEqual(requests.map(r => new URL(r.url).hostname), ['a123.local']);
+
+  const task = new AbortController();
+  const seen = [];
+  const result = await searchPickerCards({
+    hosts: [cardA], typedAddress: true, signal: task.signal, permission: async () => null,
+    onCard: card => seen.push(card),
+    fetchImpl: async url => {
+      requests.push({ url });
+      task.abort();
+      return { ok: true, json: async () => status(cardA) };
+    },
+  });
+  assert.deepEqual(requests.map(r => new URL(r.url).hostname), ['a123.local', 'lightweaver-a123.local']);
+  assert.deepEqual(result.cards, []);
+  assert.deepEqual(seen, []);
+  assert.deepEqual(readCardPickerRecords(), []);
+});
+
 test('Check address lets Chrome wait for Allow, then gives the card its full read budget', async t => {
   storageFixture(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });

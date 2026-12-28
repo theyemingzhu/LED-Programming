@@ -9,6 +9,106 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Connect, return and keep the right project · 28 Dec, 10:05 PST · active
+
+Shipped — Studio build 3517, firmware build 3500 (#892). Ordinary Chrome
+reached both pieces on the first visit. Two fresh Guest cable permissions
+opened Spirit’s project. Both then said USB was unchecked. A new layout
+from either piece stayed empty and left both installed projects intact.
+All five solo changes reached the selected card, only two stored cleanly.
+All six group actions received the intended replies. A takeover left the
+old “2 available” count in place (R486). Guest found neither card without
+an address on two visits. Connect could keep the other project open
+(R427, R445) or return to an older draft. No Guest write. No visual proof.
+
+Current batch checks discovery by ID, two offline copies, saved settings,
+group ownership and quiet saves. Separately reproduced a stale route
+after discovery, a late recovery rejected after reboot, and the offer to
+install again after losing the USB reply. Keep those follow-up regressions
+separate from the first-attempt record. Compare the worker’s actual
+project, startup look, wiring and saved revision on reopening, including
+the other card after every switch. Preserve signed firmware, full identity,
+no account or button requirement, no repeat erase and no automatic replay.
+
+### First return, restart and storage · 28 Dec, 07:07 PST · active
+
+Shipped — Studio build 3516, firmware build 3500 (#891). Both installed
+projects opened on the first returning Chrome visit. Six group and solo
+commands verified, including both handoffs (R209). The group still showed
+two available while another tab held one card. That tab’s preview stopped
+twice. Guest missed both searches (R224, R230). Each local name worked.
+After Sky’s offline Tree, Spirit’s player said Mandala Test and the
+Patterns editor said Tree, even after reload (R251, R254). No Guest save.
+
+Separate engineering checks reproduced the wrong editor name in both
+autosaves. The repaired build preserved the two records through reload.
+A native USB close after the station reply could change the boot. Both
+positive cases now acknowledge the original boot once, even after one
+missed read. A changed boot still blocks the handoff. First Find and
+install require separate hardware proof. No visual, power or reset claim.
+
+The local release command repeated 79 desktop specs. Comparing both
+lists removed 908 duplicates and kept all 1,519 distinct cases in those
+two commands, with the separate filters and matrix unchanged. The quick
+suite now selects 13 actions. Record the first miss and require the same
+scenario to work again before reporting recovery. The 90% timing goal
+is measured separately from the repair.
+
+### Card receipts and recovery · 28 Dec, 06:14 PST · active
+
+Shipped — Studio build 3516, firmware build 3500 (#891). Returning Chrome
+found both installed projects without a retry. One press of All → Current
+sections returned 2 accepted and 2 verified. Left → Ocean reported a change
+on Tree alone. The original 3515 Guest and USB failures remain on record.
+The work below needs a first attempt through the public site after release.
+
+Run `node scripts/lightweaver-dev.mjs quick next` first for a known fault.
+See [Checking a card repair](docs/workflows/quick-card-checks.md). The eight
+practice cases passed together without a retry in about 90 s. A missing
+manual save receipt failed first and passed with both ordinary reload
+and reload during control renewal. A save needs a verified readback.
+A faster reproduction alone cannot close a fault. Compare identical
+checks and track real card outcomes separately. No LED observation,
+physical power cycle, new erase or cross-computer lock is claimed.
+
+### Faster feedback · 28 Dec, 04:44 PST · active
+
+The primary integrates a short isolated two-card journey, the release
+checks, the test clock and a worker handoff. Player owns the local
+30-second diagnostic history and display. Comps connects switch, play,
+storage and group acknowledgments. The app owner covers USB stages and
+the delayed second read. No card, credential, firmware or upload changes.
+Keep the actual Chrome journey separate from the software checks.
+Studio 3515 remains the verified live release. The selected connection
+label and actual project title passed 183 focused checks and four isolated
+browser cases. Both still need a live first attempt.
+
+### Two different cards and two recovery copies · 28 Dec, 04:17 PST
+
+Shipped — Studio build 3515, firmware build 3500 (#890). Clean Guest
+found neither board in two searches. Checking each full Wi-Fi name
+verified the two IDs. Spirit opened Mandala Test (12 lights) and Sky
+opened the offline Tree (553 lights). Both reported a match and warned
+that original artwork was missing. Returning to Spirit showed Tree in
+Patterns and Mandala Test on the card. Reload kept the mismatch. Recent
+projects listed two copies of Mandala Test and no Tree. Stopped before
+sending any look or save.
+
+Local changes. Check one ID or its last four characters on the first
+screen. Keep the current project during lookup. On a verified change,
+start a strip recovery from a clean document and keep each recovery
+record separate from saved originals. Show the card’s own title. Keep
+the switch open through the selected read. The former early Connected
+message allowed Escape to cancel a switch while it was still opening.
+
+Browser checks reproduced the old failures and passed after repair,
+including different layouts with a shared project ID, interrupted reads,
+two independent returns, fresh controls at 320 px, Back and an empty
+Wi-Fi search. Retest on a published build in a new Guest. Compare Control,
+Card settings, Patterns and recent copies on both selections and reload.
+No erase, firmware change, brightness or power adjustment. LED output,
+a physical power cycle and two Windows restarts remain unverified.
+
 ### Same-piece revision guard · 28 Dec, 07:22 PST · active
 
 Shipped — Studio build 3516, firmware build 3500 (#891). The first returning

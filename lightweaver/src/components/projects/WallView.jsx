@@ -202,7 +202,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
           {heard.length > 0 && (
             <>
               <PlayToggle pieces={heard} name={forWhom} disabled={sending} onSend={send} />
-              <WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={playing} disabled={sending}
+              <WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={controlSummary.historical ? '' : playing} disabled={sending}
                 label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} />
               <label className="wall-brightness">
                 <span>Brightness</span>
@@ -214,7 +214,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
           )}
           <div className="wall-said">
             {all && pieces && !finding && controlSummary && <span className="place-panel-line" data-testid="place-control-summary">
-              {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.accepted} accepted · {controlSummary.verified} verified<br />
+              {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.historical && 'Last command · '}{controlSummary.accepted} accepted · {controlSummary.verified} verified<br />
             </span>}
             {all && runAvailable && <button type="button" className="btn" disabled={sending || searching}
               data-testid="place-run-available" onClick={() => void runAvailable()}>Play on available pieces</button>}

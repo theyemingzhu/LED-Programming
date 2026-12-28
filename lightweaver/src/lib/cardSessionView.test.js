@@ -24,11 +24,26 @@ test('the installed status line stays in place when the card reports the open ti
     return title(session, installed, open, remembered, project.name, project.name);
   };
   assert.equal(row(''), 'Installed project');
-  assert.equal(row('Mandala Test'), 'Installed project');
+  assert.equal(row('Mandala Test'), 'Mandala Test');
   assert.equal(row('Original Mandala'), 'Original Mandala');
   assert.equal(row('Other', { open: false }), '');
   assert.equal(row('Remembered', { remembered: true }), '');
   assert.equal(row('Missing', { installed: false }), '');
+});
+
+test('a matching title never establishes a match or carries across an installation on the same boot', () => {
+  const project = { id: 'art', name: 'Mandala Test' };
+  const live = { ...link, readiness: { ...link.readiness, projectHead: 'latest' } };
+  const view = change => deriveCardSessionView({
+    link: live, project, status: { ...live.readiness, projectName: 'Mandala Test', ...change },
+  });
+  assert.equal(view({}).installation.name, 'Mandala Test');
+  assert.equal(view({}).differenceCopy, 'Studio can’t confirm that these copies match.');
+  assert.equal(view({}).capabilities.draftEdit, false);
+  for (const change of [
+    { cardId: 'lw-other' }, { bootId: 'another' }, { projectId: 'other' }, { projectId: '' },
+    { piece: { id: 'other' } }, { projectRevision: 2 }, { projectFingerprint: 'bbb' }, { projectHead: 'old' },
+  ]) assert.equal(view(change).installation.name, 'Installed project', JSON.stringify(change));
 });
 
 test('saving reviews current installed output counts, never stale discovery counts', async () => {

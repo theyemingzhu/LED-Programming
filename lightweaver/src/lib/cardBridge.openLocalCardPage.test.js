@@ -1182,36 +1182,130 @@ function installOpenStudioLocationTracking(win, {
     },
   });
   const replaceStateCalls = [];
-  win.history = { replaceState: (state, title, url) => replaceStateCalls.push(url) };
+  win.history = { replaceState: (state, title, url) => {
+    replaceStateCalls.push(url);
+    const next = new URL(url, win.location.href);
+    win.location.search = next.search;
+    win.location.hash = next.hash;
+  } };
   return { replaceStateCalls, hrefAssignments: () => hrefAssignments };
 }
 
-test('open-studio from the tracked bridge window at the resolved card origin applies the intent in place, without a reload', () => {
-  const host = '192.168.50.100';
+async function linkedPopup(host) {
   const tab = fakeCardTab();
-  const { win, emitMessage } = stubWindow({ openResult: tab });
-  const location = installOpenStudioLocationTracking(win);
-
+  const { win, values, emitMessage } = stubWindow({ openResult: tab });
+  const location = installOpenStudioLocationTracking(win, { hash: '#screen=pattern', search: '?cardBridge=1&editLook=old' });
+  const identity = { cardId: 'lw-02a0b1c2d3e4', firmwareVersion: '1.0.0', buildId: 'build-paired' };
+  const status = { app: 'Lightweaver', provisioningContractVersion: 1, ...identity,
+    bootId: 'boot-paired', runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true,
+    playbackReady: true, projectId: 'installed', projectRevision: 4, projectFingerprint: 'a'.repeat(64) };
+  values.set('lw_card_identity_v1', JSON.stringify({ version: 1, id: identity.cardId }));
+  const emit = data => emitMessage({ origin: `http://${host}`, source: tab,
+    data: { app: 'LightweaverCardBridge', version: 7, ...data } });
+  const reply = response => emit({ id: tab.postMessages.at(-1).message.id, ok: true, response });
   assert.equal(openLocalCardPage(host).ok, true);
-  emitMessage({
-    origin: `http://${host}`, source: tab,
-    data: { app: 'LightweaverCardBridge', type: 'ready', host, version: 7 },
-  });
+  emit({ type: 'ready', host });
+  reply(identity);
+  const reading = sendCardBridgeRequest('status', {}, { host, timeoutMs: 100 });
+  reply(status);
+  await reading;
+  const link = { state: 'connected-bridge', transport: 'bridge', host,
+    card: getCardBridgeState().card, readiness: status, validatedBootId: status.bootId,
+    bridgeLifecycle: getCardBridgeState().lifecycle };
+  return { win, emit, location, link, tab };
+}
+
+test('open-studio first verifies the current project in Card, then passes the selection to Patterns only once', async () => {
+  const { win, emit, location, link, tab } = await linkedPopup('192.168.50.107');
+  const bridge = await import('./cardBridge.js');
+  const requests = tab.postMessages.length;
+  emit({ type: 'open-studio', editPattern: 'fire' });
+  assert.equal(win.location.hash, '#screen=card&section=overview');
+  assert.equal(win.location.search, '?cardBridge=1', 'no abandoned or pending intent in history');
+  assert.equal(location.hrefAssignments(), 0);
+  const check = bridge.pendingPopupEdit(link);
+  assert.equal(check.intent, 'pattern:fire');
+  assert.equal(bridge.takePopupEdit(link), null, 'Patterns cannot claim ahead of adoption');
+  bridge.completePopupEdit(check, link, true);
+  assert.equal(win.location.hash, '#screen=pattern');
+  assert.deepEqual(bridge.takePopupEdit(link), { editPattern: 'fire', editLook: '', refused: false });
+  assert.equal(bridge.takePopupEdit(link), null);
+  assert.equal(tab.postMessages.length, requests, 'routing itself sends no commands');
+});
+
+test('open-studio refusal never replays and an old check cannot complete a newer intent', async () => {
+  const { win, emit, link } = await linkedPopup('192.168.50.108');
+  const bridge = await import('./cardBridge.js');
+  emit({ type: 'open-studio', editPattern: 'fire' });
+  const first = bridge.pendingPopupEdit(link);
+  emit({ type: 'open-studio', editPattern: 'plasma' });
+  const next = bridge.pendingPopupEdit(link);
+  bridge.completePopupEdit(first, link, true);
+  assert.equal(win.location.hash, '#screen=card&section=overview');
+  bridge.completePopupEdit(next, link, false);
+  assert.deepEqual(bridge.takePopupEdit(link), { editPattern: 'plasma', editLook: '', refused: true });
+  assert.equal(win.location.search, '?cardBridge=1');
+  assert.equal(bridge.takePopupEdit(link), null);
+  assert.equal(bridge.pendingPopupEdit(link), null);
+});
+
+test('open-studio cannot follow a changed host, card, bridge, boot or installed project', async () => {
+  const { emit, link } = await linkedPopup('192.168.50.109');
+  const bridge = await import('./cardBridge.js');
+  for (const changed of [
+    { host: 'other.local' }, { state: 'connected-direct', transport: 'direct' },
+    { card: { ...link.card, id: 'lw-222222222222' } }, { bridgeLifecycle: link.bridgeLifecycle + 1 },
+    { readiness: { ...link.readiness, bootId: 'next' }, validatedBootId: 'next' },
+    { readiness: { ...link.readiness, projectRevision: 5 } },
+    { readiness: { ...link.readiness, projectFingerprint: 'b'.repeat(64) } },
+  ]) {
+    emit({ type: 'open-studio', editPattern: 'fire' });
+    const request = bridge.pendingPopupEdit(link);
+    assert.equal(request.intent, 'pattern:fire');
+    bridge.completePopupEdit(request, { ...link, ...changed }, true);
+    assert.equal(bridge.pendingPopupEdit(link), null, 'the old binding returning cannot revive the check');
+    assert.equal(bridge.takePopupEdit(link), null);
+  }
+  emit({ type: 'open-studio', editPattern: 'fire' });
+  bridge.completePopupEdit(bridge.pendingPopupEdit(link), link, true);
+  assert.equal(bridge.takePopupEdit({ ...link, bridgeLifecycle: link.bridgeLifecycle + 1 }).refused, true);
+  assert.equal(bridge.takePopupEdit(link), null);
+});
+
+test('open-studio cannot surface an abandoned request on a later trip back to Card or Patterns', async () => {
+  const { emit, link, win } = await linkedPopup('192.168.50.110');
+  const bridge = await import('./cardBridge.js');
+  const visit = hash => {
+    win.location.hash = hash;
+    win.dispatchEvent({ type: 'hashchange' });
+  };
+  emit({ type: 'open-studio', editPattern: 'fire' });
+  const check = bridge.pendingPopupEdit(link);
+  visit('#screen=layout');
+  visit('#screen=card&section=overview');
+  bridge.completePopupEdit(check, link, true);
+  assert.equal(bridge.takePopupEdit(link), null);
+  emit({ type: 'open-studio', editPattern: 'plasma' });
+  bridge.completePopupEdit(bridge.pendingPopupEdit(link), link, true);
+  visit('#screen=layout');
+  visit('#screen=pattern');
+  assert.equal(bridge.takePopupEdit(link), null);
+});
+
+test('open-studio from the tracked bridge window at the resolved card origin applies the intent in place, without a reload', async () => {
+  const host = '192.168.50.100';
+  const { win, emit, link, location } = await linkedPopup(host);
+  const bridge = await import('./cardBridge.js');
   assert.equal(win.focusCalls, 0);
-
-  emitMessage({
-    origin: `http://${host}`, source: tab,
-    data: {
-      app: 'LightweaverCardBridge', type: 'open-studio', version: 7,
-      editLook: 'combo-aurora', editPattern: '',
-      href: `http://${host}/#studioBridge=1`,
-    },
-  });
-
+  emit({ type: 'open-studio', editLook: 'combo-aurora', editPattern: '', href: `http://${host}/#studioBridge=1` });
+  const check = bridge.pendingPopupEdit(link);
+  assert.equal(check.intent, 'look:combo-aurora');
+  bridge.completePopupEdit(check, link, true);
   assert.equal(win.location.hash, '#screen=pattern');
   assert.equal(location.hrefAssignments(), 0, 'location.href must never be assigned — that is a reload');
   assert.equal(location.replaceStateCalls.length, 1);
-  assert.ok(location.replaceStateCalls[0].includes('editLook=combo-aurora'));
+  assert.ok(!location.replaceStateCalls[0].includes('editLook='));
+  assert.deepEqual(bridge.takePopupEdit(link), { editLook: 'combo-aurora', editPattern: '', refused: false });
   assert.equal(win.focusCalls, 1, 'this Studio tab (window), not the card tab, is focused');
 });
 
@@ -1261,57 +1355,28 @@ test('open-studio from the tracked window but a mismatched origin is ignored', (
   assert.equal(location.hrefAssignments(), 0);
 });
 
-test('open-studio prefers the message\'s own editLook/editPattern fields over a foreign-origin href', () => {
+test('open-studio prefers the message\'s own editLook/editPattern fields over a foreign-origin href', async () => {
   const host = '192.168.50.103';
-  const tab = fakeCardTab();
-  const { win, emitMessage } = stubWindow({ openResult: tab });
-  const location = installOpenStudioLocationTracking(win);
-
-  assert.equal(openLocalCardPage(host).ok, true);
-  emitMessage({
-    origin: `http://${host}`, source: tab,
-    data: { app: 'LightweaverCardBridge', type: 'ready', host, version: 7 },
-  });
-
-  emitMessage({
-    origin: `http://${host}`, source: tab,
-    data: {
-      app: 'LightweaverCardBridge', type: 'open-studio', version: 7,
-      editLook: 'combo-aurora', editPattern: '',
-      href: 'https://evil.example/?editLook=zzz&editPattern=zzz',
-    },
-  });
-
-  assert.equal(win.location.hash, '#screen=pattern');
+  const { win, emit, link, location } = await linkedPopup(host);
+  const bridge = await import('./cardBridge.js');
+  emit({ type: 'open-studio', editLook: 'combo-aurora', editPattern: '',
+    href: 'https://evil.example/?editLook=zzz&editPattern=zzz' });
+  assert.equal(win.location.hash, '#screen=card&section=overview');
   assert.equal(location.replaceStateCalls.length, 1);
-  assert.ok(location.replaceStateCalls[0].includes('editLook=combo-aurora'));
+  assert.equal(bridge.pendingPopupEdit(link).intent, 'look:combo-aurora');
   assert.ok(!location.replaceStateCalls[0].includes('zzz'), 'the foreign href must never be consulted when the message carries its own field');
 });
 
-test('open-studio falls back to the href\'s own query params only when the message carries neither field directly, and only for a same-origin href', () => {
+test('open-studio falls back to the href\'s own query params only when the message carries neither field directly, and only for a same-origin href', async () => {
   const host = '192.168.50.104';
-  const tab = fakeCardTab();
-  const { win, emitMessage } = stubWindow({ openResult: tab });
-  const location = installOpenStudioLocationTracking(win, { origin: 'https://led.mandalacodes.com' });
-
-  assert.equal(openLocalCardPage(host).ok, true);
-  emitMessage({
-    origin: `http://${host}`, source: tab,
-    data: { app: 'LightweaverCardBridge', type: 'ready', host, version: 7 },
-  });
-
-  emitMessage({
-    origin: `http://${host}`, source: tab,
-    data: {
-      app: 'LightweaverCardBridge', type: 'open-studio', version: 7,
-      editLook: '', editPattern: '',
-      href: 'https://led.mandalacodes.com/?cardBridge=1&editPattern=fire#screen=card&section=overview',
-    },
-  });
-
-  assert.equal(win.location.hash, '#screen=pattern');
+  const { win, emit, link, location } = await linkedPopup(host);
+  const bridge = await import('./cardBridge.js');
+  emit({ type: 'open-studio', editLook: '', editPattern: '',
+    href: 'https://led.mandalacodes.com/?cardBridge=1&editPattern=fire#screen=card&section=overview' });
+  assert.equal(win.location.hash, '#screen=card&section=overview');
   assert.equal(location.replaceStateCalls.length, 1);
-  assert.ok(location.replaceStateCalls[0].includes('editPattern=fire'));
+  assert.equal(bridge.pendingPopupEdit(link).intent, 'pattern:fire');
+  assert.ok(!location.replaceStateCalls[0].includes('editPattern='));
 });
 
 test('open-studio with neither a direct field nor a same-origin href carries no intent, but still moves the hash', () => {

@@ -1,4 +1,5 @@
 import { createLeanLightsSession } from './lightsDirectorSession.js';
+import { pressForFrame } from './editorTrail.js';
 import { lightsHeld, registerLightsHolder } from './lightsHold.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority, supportsExactCardWrites } from './cardTransport.js';
@@ -130,7 +131,8 @@ export function createLightsDirector({
     const issued = turn;
     const level = driver.level === LIGHTS_LEVEL.test ? 'test' : 'screen';
     const valid = () => issued === turn && !parked && pickWinner() === driver && driver.validate?.() !== false;
-    return { valid, level, screen: frontScreen || driver.screens?.[0] || '', source: driver.source, pixels: frame.slice() };
+    return { valid, level, screen: frontScreen || driver.screens?.[0] || '', source: driver.source,
+      press: pressForFrame(frame), pixels: frame.slice() };
   }
   function acknowledge(token, tag) {
     const tick = now();
@@ -140,6 +142,7 @@ export function createLightsDirector({
     picture = tag.pixels;
     acknowledged = { cardId: token.cardId, bootId: token.bootId, projectId: token.projectId, level: tag.level, screen: tag.screen,
       source: tag.source, ackAt: tick, changedAt: changed ? tick : acknowledged.changedAt };
+    tag.press?.accepted(token);
   }
   let snapshot = Object.freeze({ state: 'idle', driver: null, delivered: false, error: null, restored: null, stalledMs: 0, otherWindow: false });
   let session = null;

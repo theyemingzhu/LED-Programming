@@ -27,6 +27,11 @@ tiers below still control how much automated evidence runs inside that mode.
 Use this by default for one reproducible browser, interaction, copy, layout, or
 local state defect.
 
+For a card problem, use the [short card checks](workflows/quick-card-checks.md).
+`node scripts/lightweaver-dev.mjs quick next` selects a focused practice case.
+`quick report` shows prior misses and recovery. A timing improvement never
+substitutes for a correct result on the original route.
+
 1. Keep one stable Studio process running:
 
    ```bash
