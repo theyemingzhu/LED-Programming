@@ -107,13 +107,14 @@ async function probeRememberedCard(hosts, options) {
   const [preferred, ...fallbacks] = hosts;
   const controller = new AbortController();
   if (!preferred) return recoverPairedAddress(options, controller.signal);
+  let droppedFirstReply = false;
   const probe = async (host, initial = false) => {
     controller.signal.throwIfAborted();
     const result = await probeTransport({ host, expectedCardId, signal: controller.signal });
     controller.signal.throwIfAborted();
     if (initial && host === options.pairedAddress && interruptedStatusRead(result) && options.canReadAgain()) {
       // One dropped packet should not require a cable or a page reload.
-      // Give the same station one more chance during its normal head start.
+      droppedFirstReply = true;
       await new Promise(resolve => setTimeout(resolve, 90));
       return retryPreferred();
     }
@@ -153,7 +154,14 @@ async function probeRememberedCard(hosts, options) {
   const grace = recent ? SAVED_CARD_RECHECK_MS + quick : quick;
   let usbTimer, refusalTimer;
   const usb = new Promise(resolve => {
-    usbTimer = setTimeout(resolve, grace);
+    usbTimer = setTimeout(() => {
+      if (recent || !droppedFirstReply) return resolve();
+      // A reset leaves little of the short USB lead for the same-address
+      // recheck. Give that read a bounded head start, ending on refusal.
+      // A silent old IP still gets the original fast cable fallback.
+      usbTimer = setTimeout(resolve, VERIFIED_CARD_HEAD_START_MS);
+      preferredProbe.catch(resolve);
+    }, grace);
     if (grace > quick) preferredProbe.catch(() => {
       if (!controller.signal.aborted) refusalTimer = setTimeout(resolve, CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
     });
