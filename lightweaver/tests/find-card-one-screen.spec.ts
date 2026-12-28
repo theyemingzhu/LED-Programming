@@ -1932,3 +1932,47 @@ test('a second Studio window that left the cable open gives it to this one', asy
   await page.getByTestId('find-usb-card').click();
   await expect(page.getByTestId('usb-card')).toHaveAccessibleName(/Found Mandala/, { timeout: 25_000 });
 });
+
+for (const held of ['left-open', 'stuck'] as const) {
+  test('a slow Studio window answers about its cable before another program is blamed: ' + held, async ({ page, baseURL, context }) => {
+    await cable(page, { granted: false });
+    const { card } = await studio(page, baseURL!);
+    await page.evaluate(() => localStorage.setItem('test_cable_held', '1'));
+    const other = await context.newPage();
+    await cable(other, { held });
+    const peer = await studio(other, baseURL!);
+    await page.getByTestId('setup-connect-card').click();
+    // A live peer heard the question, but Chrome's port list takes longer
+    // than the window in which a silent peer is normally ruled out.
+    await other.evaluate(() => {
+      const serial = (navigator as any).serial;
+      const original = serial.getPorts.bind(serial);
+      (window as any).__delayedLists = 0;
+      serial.getPorts = async () => {
+        (window as any).__delayedLists += 1;
+        await new Promise(resolve => setTimeout(resolve, 600));
+        return original();
+      };
+    });
+    await page.getByTestId('find-usb-card').click();
+    const cardRow = page.getByTestId('usb-card');
+    const note = page.getByTestId('find-usb-note');
+    await expect(cardRow.or(note.filter({ hasText: /another program|another Studio window/i })).first())
+      .toBeVisible({ timeout: 25_000 });
+    expect(await other.evaluate(() => (window as any).__delayedLists)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => (window as any).__cable.chooser)).toBe(1);
+    if (held === 'left-open') {
+      await expect(cardRow).toHaveAccessibleName(/Found Mandala/);
+      await expect(note).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).__cable.sent.map((r: any) => r.command))).toEqual(['hello']);
+    } else {
+      await expect(note).toContainText(/another Studio window/i);
+      await expect(note).not.toContainText(/another program|unplug|close that window/i);
+      await expect(cardRow).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).__cable.sent)).toEqual([]);
+      expect(await other.evaluate(() => localStorage.getItem('test_cable_held'))).toBe('1');
+    }
+    expect(changes(card)).toEqual([]);
+    expect(changes(peer.card)).toEqual([]);
+  });
+}
