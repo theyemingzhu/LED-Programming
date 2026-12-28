@@ -440,6 +440,9 @@ test('the top bar opens Account, and a Google return lands on the same screen', 
 test('Account opens directly and explains why a new worker may receive no code', async ({ page }) => {
   await installSignInFixture(page);
   await page.goto('/#screen=layout');
+  // Vite can still be loading the editor when navigation finishes. Start the
+  // four-second account check as soon as the independent toolbar appears.
+  await expect(page.getByTestId('topbar-brand')).toBeVisible();
   await expect(page.getByTestId('topbar-account')).toHaveText('Sign in', { timeout: 4000 });
   await openAccount(page);
   const account = page.getByTestId('home-account-page');
