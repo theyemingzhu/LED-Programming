@@ -54,6 +54,7 @@ const tabAnswer = piece => ({ reachable: piece?.reachable === true, reason: piec
 
 function useOtherCards(cards, liveId) {
   const [answers, setAnswers] = useState({});
+  const [checking, setChecking] = useState(true);
   const latestAnswers = useRef({});
   useEffect(() => {
     // Only display committed poll results. A setup at a new address can
@@ -81,19 +82,24 @@ function useOtherCards(cards, liveId) {
   const look = useCallback(async () => {
     const mine = ++round.current;
     const others = cardsRef.current.filter(card => card.id !== liveRef.current && hostsOf(card).length);
-    if (!others.length || document.visibilityState === 'hidden') return;
-    if (!canPushDirectlyToCard() && await localNetworkAnswer() !== 'granted') return;
+    if (!others.length || document.visibilityState === 'hidden'
+      || (!canPushDirectlyToCard() && await localNetworkAnswer() !== 'granted')) {
+      if (mine === round.current) setChecking(false);
+      return;
+    }
     if (mine !== round.current) return;
     await Promise.all(others.map(async card => {
       const piece = await findPiece({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hostsOf(card) } });
       if (mine !== round.current || card.id === liveRef.current) return;
       setAnswers(now => applyCardTabPoll(now, card, tabAnswer(piece)));
     }));
+    if (mine === round.current) setChecking(false);
   }, []);
   // Asked again when the list or the linked card changes: the card just left is
   // the one a person looks at next.
   const key = `${liveId}|${cards.map(card => `${card.id}@${hostsOf(card).join(',')}`).join('|')}`;
   useEffect(() => {
+    setChecking(true);
     const first = setTimeout(look, 400);
     const timer = setInterval(look, CARD_LOOK_MS);
     const onFront = () => { if (document.visibilityState === 'visible') void look(); };
@@ -111,7 +117,7 @@ function useOtherCards(cards, liveId) {
     }
     before.current = { id, connected, readiness, host };
   }, []);
-  return { answers, look, left, reportJoined };
+  return { answers, checking, look, left, reportJoined };
 }
 
 export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = true, children }) {
@@ -140,7 +146,7 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     // `names`, `version` and the link's id stand for changes in this browser's own storage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [enabled, accountCards, artworks, liveId, connected, names, version]);
-  const { answers, look, left, reportJoined } = useOtherCards(records, connected ? liveId : '');
+  const { answers, checking, look, left, reportJoined } = useOtherCards(records, connected ? liveId : '');
   useEffect(() => { left(liveId, connected, readiness, link?.host); }, [left, liveId, connected, readiness, link?.host]);
 
   const memory = useMemo(() => ({ cloudProjects, artworks, accountCards, browserRecords: listProjectLibraryRecords() }),
@@ -174,13 +180,13 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     const numbers = numberCards(all);
     const words = giveCardWords(all, { taken: [...records.map(record => record.label || record.cardName), ...accountCards.map(row => row.name)] });
     return deriveCardTabs({
-      records, answers, numbers, words, memory,
+      records, answers, checking, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
       live: liveId ? { id: liveId, dot, wifiPending, verified, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
       nameFor: record => cardDisplayName(record.id, undefined, { accountName: accountCards.find(row => row.cardId === record.id)?.name || '' }),
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, accountCards, artworks, memory, liveId, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
+  }, [records, answers, checking, accountCards, artworks, memory, liveId, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({

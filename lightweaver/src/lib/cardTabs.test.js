@@ -4,6 +4,7 @@ import { applyCardTabPoll, cardTabRecords, deriveCardTabs, editedCardId, fitCard
 import { describeFoundCard } from './cardMemory.js';
 import { numberCards } from './cardNumbers.js';
 import { cardWord, giveCardWords } from './cardWords.js';
+import * as bar from './cardTabs.js';
 
 const A = 'lw-40402bad4f7c'; const B = 'lw-283e4e8fee68'; const C = 'lw-aabbccddeeff';
 test('a pending replacement does not put the pencil on another card holding the same layout', async () => {
@@ -20,6 +21,38 @@ const cloudProjects = [
 ];
 const memory = { cloudProjects };
 const answer = (projectId, projectName = '') => ({ reachable: true, piece: { projectId, projectName } });
+
+test('one early press on a known card waits only for its first check and switches to the exact piece', () => {
+  const record = { id: B, address: '192.168.42.73', projectId: 'p-mandala', exactWrites: true };
+  const source = { card: { id: A }, validatedBootId: 'start', operationGeneration: 7, disconnectGeneration: 2,
+    readiness: { cardId: A, bootId: 'start', projectId: 'p-tree' } };
+  const tab = (result, changes = {}, checking = true) => deriveCardTabs({
+    records: [{ ...record, ...changes }], memory, checking, answers: result ? { [B]: result } : {},
+  })[0];
+  const found = { reachable: true, piece: { cardId: B, bootId: 'second', exact: true, projectId: record.projectId, host: record.address } };
+  assert.equal(tab().firstCheck, true, 'the saved address is awaiting its first poll');
+  const press = bar.waitForCardTab(tab(), source, 100);
+  const resolve = (next, link = source, time = 250) => bar.checkedCardTab(press, next, link, time);
+  assert.equal(resolve(tab()), 'wait');
+  assert.equal(resolve(tab(found)), 'switch');
+  for (const result of [{ reachable: false }, { reachable: false, reason: 'wifi-pending' },
+    ...[{ cardId: A }, { bootId: '' }, { projectId: '' }, { projectId: 'new' }, { exact: false }]
+      .map(changes => ({ ...found, piece: { ...found.piece, ...changes } }))]) {
+    assert.equal(resolve(tab(result)), 'menu', JSON.stringify(result));
+    assert.equal(bar.waitForCardTab(tab(result), source), null);
+  }
+  for (const changes of [{ projectId: '' }, { address: '' }, { noProject: true }, { incompatible: true }]) {
+    assert.equal(bar.waitForCardTab(tab(null, changes), source), null);
+  }
+  assert.equal(bar.waitForCardTab(tab(null, {}, false), source), null);
+  for (const changes of [{ card: { id: B } }, { validatedBootId: 'new' }, { operationGeneration: 8 }, { disconnectGeneration: 3 }]) {
+    assert.equal(resolve(tab(found), { ...source, ...changes }), 'cancel');
+  }
+  assert.equal(resolve(tab(found, { address: '192.168.42.74' })), 'cancel');
+  assert.equal(resolve(tab(found, { projectId: 'new' })), 'cancel');
+  assert.equal(resolve(undefined), 'cancel');
+  assert.equal(resolve(tab(found), source, 6100), 'cancel');
+});
 
 test('the freshly empty tab uses only its verified address and keeps the former design for restoration', () => {
   const prior = { id: B, host: '192.168.18.201', address: '192.168.18.201', projectId: 'p-mandala', projectTitle: 'Mandala' };
