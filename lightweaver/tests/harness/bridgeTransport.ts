@@ -18,19 +18,27 @@
 //  2. A fake card tab, backed by the SAME simulator as the direct lane. One
 //     card, two transports; the alternative is two fixtures that drift apart,
 //     which is the drift that hid these faults in the first place.
-import type { Page } from '@playwright/test';
+import type { APIResponse, Page } from '@playwright/test';
 import type { CardSimulator } from './cardSimulator';
 
 export const STUDIO_ORIGIN = 'https://led.mandalacodes.com';
 
 /** Serve the real app at the real production origin. */
-export async function installHttpsStudio(page: Page, localBaseURL: string) {
+export async function installHttpsStudio(page: Page, localBaseURL: string, { reuseModules = false } = {}) {
+  // Routing disables Chromium's HTTP cache. Multi-reload tests can reuse just
+  // this page's identical Vite scripts. Every document, card read and write
+  // still crosses its normal route on every navigation.
+  const scripts = new Map<string, APIResponse>();
   await page.route(`${STUDIO_ORIGIN}/**`, async route => {
     try {
       const requested = new URL(route.request().url());
       // page.request.fetch bypasses routing, so there is no loop. The hash never
       // reaches the server, so only pathname + search are forwarded.
       const method = route.request().method();
+      const reusable = reuseModules && method === 'GET' && route.request().resourceType() === 'script'
+        && /^\/(src|node_modules)\//.test(requested.pathname);
+      const cached = reusable && scripts.get(requested.href);
+      if (cached) return await route.fulfill({ response: cached });
       const upstream = await page.request.fetch(
         `${localBaseURL}${requested.pathname}${requested.search}`,
         {
@@ -42,6 +50,8 @@ export async function installHttpsStudio(page: Page, localBaseURL: string) {
           maxRetries: method === 'GET' || method === 'HEAD' ? 2 : 0,
         },
       );
+      if (reusable && upstream.status() === 200 && /javascript/i.test(upstream.headers()['content-type'])
+        && !upstream.headers()['set-cookie']) scripts.set(requested.href, upstream);
       await route.fulfill({ response: upstream });
     } catch (error) {
       // A request still on its way when the test ends has nobody to answer.

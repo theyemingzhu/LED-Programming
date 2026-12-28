@@ -124,7 +124,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
       });
     });
   }
-  await installHttpsStudio(page, baseURL!);
+  await installHttpsStudio(page, baseURL!, { reuseModules: true });
   await page.addInitScript(host => {
     if (!localStorage.getItem('lw_chip_card_host_history')) {
       localStorage.setItem('lw_chip_card_host_history', JSON.stringify([host]));
