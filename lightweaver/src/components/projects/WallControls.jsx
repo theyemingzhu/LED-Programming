@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { IconPause, IconPlay } from '../card/CardIcons.jsx';
 import { pieceCheckHint } from '../../lib/placeSession.js';
 import { ALL_PIECES, pieceSpot } from '../../lib/placeSet.js';
+import './wall.css';
 
 export function groupTarget(heard, total, everyone = 'every piece') {
   if (heard.length === total) return everyone;

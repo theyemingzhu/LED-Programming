@@ -5,6 +5,7 @@
 // answer offers. Nothing here decides wording.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { getCardWriteLeaseRegistry } from '../lib/cardWriteLease.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { useProject } from '../state/ProjectContext.jsx';
@@ -42,6 +43,15 @@ export function nameForCardStrips(cardId) {
   if (word) return `${word} strips`;
   const short = String(cardId || '').replace(/^lw-/, '').slice(0, 6);
   return short ? `Card ${short} strips` : 'Card strips';
+}
+
+function backupSelectionKey(link) {
+  const status = link?.readiness;
+  return JSON.stringify([
+    link?.card?.id, status?.cardId, status?.bootId, link?.validatedBootId,
+    installedProjectIdFromCardStatus(status), status?.projectHead, status?.projectRevision, status?.projectFingerprint,
+    link?.host, link?.transport, link?.operationGeneration, link?.disconnectGeneration,
+  ]);
 }
 
 export function useCardProjectLink() {
@@ -83,7 +93,7 @@ export function useCardProjectLink() {
     const now = studioFingerprintsForCard(serializeProject(), cardLink).map(value => String(value || '').toLowerCase());
     return !now.includes(recorded);
   }, [connected, projectId, installation, readiness?.projectFingerprint, cardId, serializeProject, cardLink]);
-  const bootKey = JSON.stringify([cardId, readiness?.bootId, installedId, readiness?.projectHead, cardLink?.disconnectGeneration]);
+  const bootKey = backupSelectionKey(cardLink);
   // An old result cannot describe the new card, even for the render before
   // the effect runs. Only an actual empty list confirms there is no copy.
   const backupPending = backupRead?.key !== bootKey;
@@ -95,9 +105,17 @@ export function useCardProjectLink() {
     let timer = null;
     // The card's transport can still be settling right after connect, so a
     // miss is asked again a few times. Silence still proves nothing.
+    const current = link => live && isCardLinkConnected(link) && backupSelectionKey(link) === bootKey;
+    const retry = tries => { timer = setTimeout(() => attempt(tries), 1500); };
     const attempt = tries => {
-      readCardBackupResult(getCardLinkState()).then(found => {
-        if (!live) return;
+      const link = getCardLinkState();
+      if (!current(link)) return;
+      // A passive layout check asks for its own permission. Let the writer
+      // finish on this card first, without spending any read attempts.
+      const writers = getCardWriteLeaseRegistry();
+      if (writers.holds(cardId) || writers.readOwner(cardId)) return retry(tries);
+      readCardBackupResult(link).then(found => {
+        if (!current(getCardLinkState())) return;
         if (found === EMPTY_CARD_BACKUP) { setBackupRead({ key: bootKey, backup: null }); return; }
         if (found) {
           if (found.projectId === installedId && (!readiness?.projectHead || found.head === readiness.projectHead)) {
@@ -105,12 +123,12 @@ export function useCardProjectLink() {
           }
           return;
         }
-        if (tries > 1) timer = setTimeout(() => attempt(tries - 1), 1500);
+        if (tries > 1) retry(tries - 1);
       });
     };
     if (connected && cardId) attempt(6);
     return () => { live = false; if (timer) clearTimeout(timer); };
-  }, [connected, bootKey, installedId, readiness?.projectHead]);
+  }, [connected, cardId, bootKey, installedId, readiness?.projectHead]);
   // Never merge an unrelated browser record into a cloud match. Factory-blank
   // cards get the separate read-only suggestion on Card Home.
   const memory = cardId ? readCardProjectMemory()[cardId] || null : null;

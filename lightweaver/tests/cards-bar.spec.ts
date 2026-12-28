@@ -68,7 +68,7 @@ async function studio(page: Page, baseURL: string, {
   cards.mandala.state.bootId = 'boot-mandala-1';
   if (installedMandala) cards.mandala.state.projectFingerprint = installedMandala;
   if (spiritJoining) Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 7 });
-  await installHttpsStudio(page, baseURL);
+  await installHttpsStudio(page, baseURL, { reuseModules: true });
   const library = new LibraryFixture(signedOut ? null : cleanWorker ? 'worker' : 'owner');
   await library.install(page);
   for (const [id, document] of [['c-tree', tree], ['c-mandala', mandalaDocument]] as const) {

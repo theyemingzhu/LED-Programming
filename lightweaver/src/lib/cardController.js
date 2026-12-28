@@ -177,6 +177,7 @@ export function createCardController({
     clearTimeout(entry.timer);
     entry.activation = null;
     entry.layoutCommit = null;
+    entry.freeAtClaim = null;
     entry.expected = null;
     entry.interruptedUntil = 0;
     entry.flight = null;
@@ -374,6 +375,7 @@ export function createCardController({
     }
     entry.target = target;
     if (entry.observed !== target.status) {
+      entry.freeAtClaim = null;
       entry.observed = target.status;
       record(target);
     }
@@ -584,8 +586,11 @@ export function createCardController({
       && confirmedConfig(observed) && !signal?.aborted && visit === selectionVersion && !entry.expected
       && valid(target, entry) && entry.snapshot.generation === generation && !entry.testing && !entry.snapshot.busy
       && (!entry.activation || entry.activation === pending)
-      && (target.localOnly || (wireInfo(observed.status.controller) && observed.status.controller.active
-        && observed.status.controller.generation === entry.wire.generation && !observed.status.controller.busy));
+      && (target.localOnly || (wireInfo(observed.status.controller) && !observed.status.controller.busy
+        && (observed.status.controller.active
+          ? observed.status.controller.generation === entry.wire.generation
+          : observed.status === target.status && observed.status === entry.freeAtClaim
+            && later(entry.wire.generation, observed.status.controller.generation))));
     const pending = entry.layoutCommit = {
       observe(current, observed) {
         if (matches(current, observed, next.key)) {
@@ -728,6 +733,10 @@ export function createCardController({
     const token = { rejoin: !!options.rejoin };
     const start = now();
     const opening = action === 'claim' || action === 'take';
+    // A layout commit can finish before the first poll after a claim. Only
+    // the exact free report we claimed from can still predate our grant.
+    const freeAtClaim = action === 'claim' && !target.localOnly && entry.wire === target.status.controller
+      && !entry.wire.active && !entry.wire.busy ? target.status : null;
     const before = entry.snapshot;
     const body = { action, cardId: target.id, bootId: target.bootId, expectedProjectHead: target.head,
       controllerId, expectedGeneration: entry.wire.generation, label: ownLabel + suffix, screen: short(options.screen) || 'Studio',
@@ -776,6 +785,7 @@ export function createCardController({
     entry.wire = info;
     if (!target.localOnly && target.key === entry.target.key) record(target, info);
     if (opening) {
+      entry.freeAtClaim = freeAtClaim === entry.observed ? freeAtClaim : null;
       entry.fetchImpl = options.fetchImpl;
       entry.lastUse = now();
     }

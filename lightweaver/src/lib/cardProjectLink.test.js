@@ -1,12 +1,118 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deriveCardProjectLink } from './cardProjectLink.js';
 import { BENCH_PROJECT_ID } from './benchConfig.js';
+import { createCardWriteLeaseRegistry } from './cardWriteLease.js';
+import { readCardLayoutBackup } from './cardLayoutBackup.js';
+import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 
 const FP_A = 'a'.repeat(32);
 const FP_B = 'b'.repeat(32);
 const testStrip = { id: 'strip-proj', name: 'Test Strip', fingerprint: FP_A };
 const lotusCard = { projectId: 'lotus', projectName: 'Gallery Lotus', projectFingerprint: FP_B };
+
+// Exercise the actual passive hook effect with a controllable clock, not the
+// explicit pickup or save paths. The JSX providers are not loaded by Node.
+function passivePickup(t, { misses = 1, writing = false } = {}) {
+  const values = new Map();
+  const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
+  const registry = tabId => createCardWriteLeaseRegistry({ tabId, storage, BroadcastChannel: null });
+  const local = registry('this-tab'), other = registry('other-tab');
+  t.after(() => { local.close(); other.close(); });
+  const cardId = 'lw-123456789abc';
+  const initialWriter = writing && local.acquire({ cardId, operation: 'activate-wiring' });
+  const readiness = { cardId, projectId: 'tree', bootId: 'first', projectHead: 'layout', projectRevision: 1 };
+  const cardLink = { card: { id: cardId }, host: 'practice.invalid', transport: 'direct', readiness, operationGeneration: 7 };
+  const EMPTY_CARD_BACKUP = Symbol();
+  const requested = [], results = [];
+  let selected = cardLink, timer, cleanup;
+  const deps = {
+    cardLink, readiness, cardId, installedId: readiness.projectId, connected: true, backupRead: null, EMPTY_CARD_BACKUP,
+    getCardLinkState: () => selected, isCardLinkConnected: link => Boolean(link?.card), installedProjectIdFromCardStatus,
+    getCardWriteLeaseRegistry: () => local, useEffect: effect => { cleanup = effect(); },
+    setTimeout: (fn, ms) => { assert.equal(ms, 1500); timer = fn; return 1; }, clearTimeout: () => { timer = null; },
+    setBackupRead: value => { if (value) results.push(value); },
+    readCardBackupResult: link => readCardLayoutBackup({
+      authority: { ownerNoTouch: 1, issueOwnerCapability: async options => {
+        requested.push([link.card.id, options.layoutRead]);
+        if (misses-- > 0) throw new Error('Permission changed during the first read');
+      } },
+      repositoryFactory: () => ({ list: async () => [] }), emptyResult: EMPTY_CARD_BACKUP,
+    }),
+  };
+  const source = readFileSync(new URL('../v3/useCardProjectLink.js', import.meta.url), 'utf8');
+  new Function(...Object.keys(deps),
+    source.slice(source.indexOf('function nameForCardStrips('), source.indexOf('export function useCardProjectLink('))
+    + source.slice(source.indexOf('  const bootKey ='), source.indexOf('  // Never merge')))(...Object.values(deps));
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  return { requested, results, cardId, flush, cleanup, initialWriter,
+    hold: (writer = local, id = cardId) => writer.acquire({ cardId: id, operation: 'install-project' }), other,
+    change: patch => { selected = { ...cardLink, ...patch }; },
+    tick: async () => { const callback = timer; timer = null; callback?.(); await flush(); },
+  };
+}
+
+test('a passive layout retry waits out the same card write, then opens on the first free attempt', async t => {
+  for (const remote of [false, true]) {
+    const p = passivePickup(t);
+    await p.flush();
+    const writer = p.hold(remote ? p.other : undefined);
+    assert.equal(writer.ok, true);
+    for (let i = 0; i < 7; i++) await p.tick();
+    assert.deepEqual(p.requested, [[p.cardId, true]]);
+    assert.equal(p.results.length, 0);
+    writer.release();
+    await p.tick();
+    assert.deepEqual(p.requested, [[p.cardId, true], [p.cardId, true]]);
+    assert.equal(p.results.length, 1);
+    assert.equal(p.results[0].backup, null);
+    p.cleanup();
+  }
+});
+
+test('a passive first read waits during activation and a closed view never resumes it', async t => {
+  for (const close of [false, true]) {
+    const p = passivePickup(t, { misses: 0, writing: true });
+    assert.equal(p.initialWriter.ok, true);
+    await p.flush();
+    assert.deepEqual(p.requested, []);
+    if (close) p.cleanup();
+    p.initialWriter.release();
+    await p.tick();
+    assert.equal(p.requested.length, close ? 0 : 1);
+    assert.equal(p.results.length, close ? 0 : 1);
+  }
+});
+
+test('a passive retry cannot follow another selection or a cancelled view', async t => {
+  for (const patch of [{ card: { id: 'another' } }, { operationGeneration: 8 }, { host: 'other.invalid' }, { readiness: { bootId: 'second' } }, null]) {
+    const p = passivePickup(t);
+    await p.flush();
+    if (patch) p.change(patch);
+    else p.cleanup();
+    await p.tick();
+    assert.deepEqual(p.requested, [[p.cardId, true]]);
+  }
+});
+
+test('a passive result returning after reselection cannot mark the new card empty', async t => {
+  const p = passivePickup(t, { misses: 0 });
+  p.change({ operationGeneration: 8 });
+  await p.flush();
+  assert.equal(p.requested.length, 1);
+  assert.equal(p.results.length, 0);
+});
+
+test('a write on another card does not delay or extend the normal six layout attempts', async t => {
+  const p = passivePickup(t, { misses: 10 });
+  await p.flush();
+  const writer = p.hold(undefined, 'other');
+  for (let i = 0; i < 8; i++) await p.tick();
+  assert.equal(p.requested.length, 6);
+  assert.equal(p.results.length, 0);
+  writer.release();
+});
 
 test('the open project on the card matches, with no action', () => {
   const link = deriveCardProjectLink({ card: { projectId: 'strip-proj', projectName: 'Test Strip', projectFingerprint: FP_A }, openProject: testStrip });

@@ -6,6 +6,7 @@ import { matchesPickerProject } from './cardPicker.js';
 import { canControlCard, cardControlGeneration, observeCardController } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
 import { readCardLayoutBackup } from './cardLayoutBackup.js';
+import { createDefaultProject } from './projectModel.js';
 
 function fixture() {
   const cardId = 'lw-tree';
@@ -85,6 +86,55 @@ test('a dropped backup acknowledgement cannot replay the save', async () => {
   opts.write = async () => { count++; throw new Error('lost reply'); };
   assert.deepEqual(await saveInstalledLayoutBackup(opts), { ok: false, reason: 'failed' });
   assert.equal(count, 1);
+});
+
+test('a stalled final layout GET after a verified restart leaves time for one read of the same commit', async () => {
+  const { opts, authority, previous, status } = fixture();
+  delete opts.write;
+  opts.project = { ...createDefaultProject(), id: status.projectId };
+  previous.head = status.projectHead = opts.previousStatus.projectHead = 'a'.repeat(64);
+  const posts = [], reads = [], chunks = [], confirmations = [];
+  opts.publish = event => confirmations.push(event.copy.verifiedHead);
+  let grantCount = 0;
+  Object.assign(authority, {
+    host: opts.host, transport: 'direct-lna', ownerSessionId: 'owner', operationGeneration: 3,
+    ownerCapabilityRemainingMs: 55000,
+    issueOwnerCapability({ expectedProjectHead }) {
+      grantCount++;
+      this.ownerCapability = 'grant';
+      this.ownerCapabilityExpectedHead = expectedProjectHead;
+    },
+    advanceOwnerCapabilityHead(head) { this.ownerCapabilityExpectedHead = head; },
+    async request(path, init) {
+      if (path === '/api/status') return status;
+      if (init.method === 'POST') {
+        posts.push({ path, signal: init.signal });
+        if (path.endsWith('/chunk')) chunks.push(Buffer.from(init.body.data, 'base64'));
+        if (path.endsWith('/commit')) return { ok: true, head: init.body.contentHash, capabilityHeadAdvanced: true };
+        return { ok: true };
+      }
+      reads.push({ path, ...init });
+      if (reads.length === 1) return new Promise((_, reject) => {
+        const limit = setTimeout(() => reject(new Error('Missing abort')), 48000);
+        init.signal.addEventListener('abort', () => {
+          clearTimeout(limit);
+          reject(init.signal.reason);
+        }, { once: true });
+      });
+      return JSON.parse(Buffer.concat(chunks).toString());
+    },
+  });
+  const result = await saveInstalledLayoutBackup(opts);
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(grantCount, 1);
+  assert.deepEqual(posts.map(p => p.path.split('/').pop()), ['preflight', 'begin', ...chunks.map(() => 'chunk'), 'commit']);
+  assert.deepEqual(reads.map(r => r.path), ['/api/projects/read?id=piece', '/api/projects/read?id=piece']);
+  assert.equal(reads[0].signal.aborted, true);
+  assert.equal(reads[1].signal, posts[0].signal);
+  assert.equal(reads[1].signal.aborted, false);
+  assert.deepEqual(reads[0].headers, reads[1].headers);
+  assert.equal(reads[1].headers['X-Lightweaver-Expected-Head'], result.verifiedHead);
+  assert.deepEqual(confirmations, [result.verifiedHead]);
 });
 
 function connectedCopy() {

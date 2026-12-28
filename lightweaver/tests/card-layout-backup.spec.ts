@@ -266,13 +266,14 @@ for (const [mode, name] of [
   ['normal', 'saving in Patterns updates the offline layout for the next browser with one config write'],
   ['edit', 'edits while saving the offline layout stay unsaved'],
   ['lost', 'one lost final layout read recovers after saving in Patterns without rewriting'],
+  ['stalled', 'a stalled verification GET recovers the exact offline copy before the save expires'],
   ['refused', 'a refused final read warns about the unverified offline layout without rewriting'],
   ['status', 'a status poll sees the new layout before the exact commit reply in Patterns'],
 ] as const) test(name, async ({ page }) => {
   const editWhileSaving = mode === 'edit';
   const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
   const earlyStatus = mode === 'status';
-  const exact = earlyStatus || mode === 'lost' || mode === 'refused';
+  const exact = earlyStatus || mode === 'lost' || mode === 'stalled' || mode === 'refused';
   if (exact) Object.assign(card.state, { exactWrites: true, firmwareVersion: '1.9.1', buildNumber: 3500 });
   await card.install(page);
   await page.addInitScript(({ id, firmwareVersion, buildId, exact }) => {
@@ -342,6 +343,11 @@ for (const [mode, name] of [
       expect(h['x-lightweaver-boot-id']).toBe(card.state.bootId);
       expect(Number(generation)).toBeGreaterThan(0);
       checks.push(generation);
+      if (mode === 'stalled' && checks.length === 1) {
+        // Keep the first verification unanswered. Only Studio's own
+        // deadline may start a second read, never another write.
+        return;
+      }
       if (mode === 'refused') return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' }, json: { ok: false } });
       return route.fallback();
     });
@@ -353,12 +359,16 @@ for (const [mode, name] of [
     await expect.poll(() => card.state.projectStore?.head, { timeout: 30000 }).not.toBe(firstHead);
     await expect(save).toBeDisabled();
     await expect(save).toHaveAttribute('data-save-state', 'saving');
-    // The menu can independently list and read the new head with the same
-    // card and operation generation. Hold its list reply while counting the
-    // writer's GETs. The writer never lists between commit and verification.
+    // Menu refreshes can share the writer's generation and ask for the
+    // same head repeatedly while the first GET stalls. Hold every new list
+    // until verification finishes. The writer goes straight to read.
     if (exact) {
-      releaseRefresh = card.holdNextReply('/api/projects/list');
-      page.once('close', releaseRefresh);
+      const refresh = new Promise<void>(resolve => { releaseRefresh = resolve; });
+      page.once('close', releaseRefresh!);
+      await page.route('**/api/projects/list**', async route => {
+        if (route.request().method() === 'GET') await refresh;
+        await route.fallback();
+      });
     }
     if (earlyStatus) {
       // Wait for a real Studio poll. The practice card has already advanced
@@ -373,7 +383,7 @@ for (const [mode, name] of [
     if (mode === 'lost') card.respondThenDrop('/api/projects/read');
     if (editWhileSaving) await page.getByTestId('pattern-tile-ocean').click({ timeout: 2000 });
   } finally { release(); }
-  await expect(save).toBeEnabled();
+  await expect(save).toBeEnabled(mode === 'stalled' ? { timeout: 14_000 } : {});
   // When the card can store automatically the control reports live
   // playback. Its save state (and the readback below) proves persistence.
   await expect(save).toHaveAttribute('data-save-state', editWhileSaving ? 'differs' : 'on-card', { timeout: 2_000 });
@@ -400,7 +410,7 @@ for (const [mode, name] of [
     expect(posts.filter(r => r.path === '/api/reboot')).toHaveLength(1);
     expect(posts.find(r => r.path === '/api/projects/commit')?.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId: card.state.bootId });
     releaseRefresh?.();
-    expect(checks).toHaveLength(mode === 'lost' ? 2 : 1);
+    expect(checks).toHaveLength(mode === 'lost' || mode === 'stalled' ? 2 : 1);
     expect(commits() - beforeCommits).toBe(1);
     if (mode === 'refused') {
       expect(writes()).toBe(before + 1);

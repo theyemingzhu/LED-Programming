@@ -2,6 +2,18 @@ import { canonicalProjectJson, ProjectHeadConflictError, sha256Canonical, valida
 import { retryWhileTransient } from './cardTransientFailure.js';
 
 export const CARD_PROJECT_MAX_CHUNK_BYTES = 2048;
+const READ_MS = 6000;
+const SETTLE_MS = 150;
+const layoutDeadlines = new WeakMap();
+
+// The layout budget starts before permission and upload. Only the signal
+// issued here has a known deadline. Never guess one for another caller.
+export function layoutBackupSignal() {
+  const budget = 45000;
+  const signal = AbortSignal.timeout(budget);
+  layoutDeadlines.set(signal, performance.now() + budget);
+  return signal;
+}
 
 function abortError() {
   const error = new Error('Project upload was cancelled.');
@@ -140,6 +152,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       const readbackHeaders = ownerHeaders(authority, requireCapability(authority), committed?.head || valid.contentHash);
       const receiptMatches = committed?.ok === true && committed.head === valid.contentHash
         && committed.capabilityHeadAdvanced === true && (committed.projectHead === undefined || committed.projectHead === committed.head)
+        && (committed.projectId === undefined || committed.projectId === valid.projectId)
         && ['cardId', 'bootId', 'operationGeneration', 'ownerSessionId'].every(key => committed[key] === undefined || committed[key] === binding[key]);
       const sameCommit = () => receiptMatches && readbackHeaders['X-Lightweaver-Capability'] === capability
         && !signal?.aborted && !authority.revoked && authority.connected !== false && !authority.readOnlyPermission
@@ -149,18 +162,40 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
         && Number.isSafeInteger(binding.operationGeneration) && binding.operationGeneration > 0 && authority.operationGeneration === binding.operationGeneration
         && authority.ownerCapability === capability && Number.isFinite(authority.ownerCapabilityRemainingMs) && authority.ownerCapabilityRemainingMs > 0
         && authority.ownerCapabilityExpectedHead === committed.head;
+      // A stalled final GET must not spend the whole upload budget when
+      // there is time for two reads. Limit only the direct, abortable GET.
+      const deadline = transport === 'direct-lna' && layoutDeadlines.get(signal);
+      const remaining = () => Math.min(deadline - performance.now(), authority.ownerCapabilityRemainingMs);
+      const limit = deadline && sameCommit() && remaining() >= 2 * READ_MS + SETTLE_MS
+        ? AbortSignal.timeout(READ_MS) : null;
       // Never repeat a write or renew a permission. Recheck the same grant
       // across the short wait and the response, using the original deadline.
       const readback = await retryWhileTransient(async retry => {
-        if (retry && !sameCommit()) throw new Error('Card changed before the layout could be verified.');
-        const result = await authority.request(`/api/projects/read?id=${queryId(valid.projectId)}`, { headers: readbackHeaders, signal });
-        if (retry && !sameCommit()) throw new Error('Card changed before the layout could be verified.');
-        // A retry must reproduce the exact envelope, including its revision.
-        if (retry && (result?.ok === false || sha256Canonical(result?.envelope || result) !== transferHash)) {
+        if (retry && (!sameCommit() || (deadline && remaining() < READ_MS))) {
+          throw new Error('Card changed before the layout could be verified.');
+        }
+        const readSignal = !retry && limit ? AbortSignal.any([signal, limit]) : signal;
+        let result;
+        try {
+          result = await authority.request(`/api/projects/read?id=${queryId(valid.projectId)}`, { headers: readbackHeaders, signal: readSignal });
+        } catch (error) {
+          if (!retry && limit?.aborted && !signal.aborted && !error?.status && !error?.delivery
+            && !error?.reason && typeof error?.code !== 'string'
+            && (error === limit.reason || error?.name === 'AbortError')) {
+            throw Object.assign(new Error('The card took too long to return its layout.'), { reason: 'timeout' });
+          }
+          throw error;
+        }
+        if ((retry || limit) && (readSignal?.aborted || !sameCommit() || (deadline && remaining() <= 0))) {
+          throw new Error('Card changed before the layout could be verified.');
+        }
+        // A bounded read must reproduce the exact envelope, including its revision.
+        if ((retry || limit) && (result?.ok === false || sha256Canonical(result?.envelope || result) !== transferHash)) {
           throw new Error('Card project readback did not match the upload.');
         }
         return result;
-      }, { attempts: 2, delayMs: 150, canRetry: error => interruptedRead(error) && sameCommit() });
+      }, { attempts: 2, delayMs: SETTLE_MS, canRetry: error => interruptedRead(error) && sameCommit()
+        && (!deadline || remaining() >= READ_MS + SETTLE_MS) });
       const verified = validateProjectEnvelope(readback?.envelope || readback);
       if (verified.contentHash !== valid.contentHash) throw new Error('Card project readback hash did not match.');
       return verified;

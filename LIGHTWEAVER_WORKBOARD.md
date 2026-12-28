@@ -9,6 +9,23 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### First opening and offline save · 28 Dec, 13:15 PST · active
+
+Studio 3518 and firmware 1.9.1 build 3500 on Oxygen and Neon. Both were
+reachable on the returning profile. Studio acknowledged all five pattern
+previews. The last Fire save warned “The lights are updated. The offline
+layout copy was not refreshed.” Guest later saw Plasma in the editor for
+Tree. Evidence R568–636 and R660–666. The lamps are unobserved.
+
+Guest failed automatic Wi-Fi discovery twice. The 4f7c and ee68 checks
+worked. Find another card located Neon but opening Mandala Test disconnected.
+The offline copy then opened as Ripple. Play patterns displayed an old
+Fire message after the switch (R639–694). No save in Guest. Next, verify
+the USB return on COM4 and repeat that exact fresh-browser switch after
+release. Only the full Neon ID is eligible for a reinstall. Keep the saved
+projects and Oxygen protected. The numbered element names are a separate
+browser change.
+
 ### Hardware names and recovery · 28 Dec, 12:14 PST · active
 
 Studio 3517. Sky is now Oxygen (…4f7c, Tree, 553 LEDs) and Spirit is

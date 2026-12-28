@@ -1,6 +1,6 @@
 // Finding a card, start to finish, on the public site. Each test is one of the
 // three dead ends an owner photographed on 2026-12-26, or the way out of it.
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Frame, type Locator, type Page } from '@playwright/test';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { normalizeSavedLooks } from '../src/lib/sectionLookModel.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
@@ -43,7 +43,7 @@ async function studio(page: Page, baseURL: string, {
   const { card } = createPracticeCard(state === 'factory-blank' ? { ...base, exactWrites: true, ownerNoTouch: true } as any : { ...base, projectId: priorPiece.id, projectName: priorPiece.name, exactWrites: true, ownerNoTouch: true } as any, {
     timing: 'real', cardId, overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   });
-  await installHttpsStudio(page, baseURL);
+  await installHttpsStudio(page, baseURL, { reuseModules: true });
   const library = new LibraryFixture(signedIn ? 'owner' : null);
   await library.install(page);
   if (signedIn) {
@@ -114,7 +114,9 @@ async function studio(page: Page, baseURL: string, {
     }
   }, { paired, pairedAddress });
   await allowLocalNetwork(page);
-  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=setup`, { waitUntil: 'domcontentloaded' });
+  // This fixture intercepts every Vite module separately. Start the account
+  // deadline once the initial document has its resources.
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=setup`, { waitUntil: 'load' });
   if (signedIn) await expect.poll(() => library.requestLog.some(entry => /cards$/.test(entry))).toBe(true);
   return { card, library };
 }
@@ -1274,7 +1276,7 @@ test('a silent card without a saved design can start a fresh project without ado
   expect(fresh.state.currentId).toBe(configs[0].body.startupPatternId);
   expect(changes(card)).toEqual([]);
   expect(library.projects.get('c-tree')!.document).toEqual(source);
-  expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0 });
+  expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0, exit: [] });
   // Start with an independent profile, no account, no browser copy, no USB
   // and the same practice controller. The worker must recover the circle
   // from the card itself, not a fallback row inferred from the output pin.
@@ -1462,12 +1464,24 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
     const saved = writes(fresh).find((entry: any) => entry.path === '/api/config').body;
     expect(saved.startupPatternId).toBeTruthy();
     expect(saved.looks.some((look: any) => look.id === saved.startupPatternId)).toBe(true);
-    const oldBoot = fresh.state.bootId;
-    fresh.reboot();
-    retiredBoots.set(oldBoot, fresh.state.bootId);
-    expect(fresh.state.bootId).not.toBe(oldBoot);
+    // Switch the practice card's boot as the returning document commits.
+    // Previously the still-live old document could renew its lease on the
+    // new boot before Chrome even started navigating.
+    async function reopenAfterPowerCycle() {
+      const before = fresh.state.bootId;
+      const onCommit = (frame: Frame) => {
+        if (frame !== page.mainFrame()) return;
+        page.off('framenavigated', onCommit);
+        fresh.reboot();
+        retiredBoots.set(before, fresh.state.bootId);
+      };
+      page.on('framenavigated', onCommit);
+      try { await page.reload({ waitUntil: 'domcontentloaded' }); }
+      finally { page.off('framenavigated', onCommit); }
+      expect(fresh.state.bootId).not.toBe(before);
+    }
+    await reopenAfterPowerCycle();
     expect(fresh.state.currentId).toBe(saved.startupPatternId);
-    await page.reload({ waitUntil: 'domcontentloaded' });
     const tab = (id: string) => page.locator('.ct-tab[data-card="' + id + '"]');
     for (const [id, name] of [[MANDALA_CARD, 'Mandala'], [TREE_CARD, 'Tree']]) {
       await expect(tab(id)).toHaveAttribute('data-dot', 'on', { timeout: 30_000 });
@@ -1490,7 +1504,7 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
       const reopened = await page.context().newPage();
       await page.close();
       page = reopened;
-      await installHttpsStudio(page, baseURL!);
+      await installHttpsStudio(page, baseURL!, { reuseModules: true });
       await library.install(page);
       await allowLocalNetwork(page);
       await card.install(page, [connectedTree.pairedAddress]);
@@ -1546,12 +1560,9 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
       expect(fresh.state.projectName).toBe('Mandala');
       expect(fresh.state.pixels).toBe(previous.state.pixels);
       expect(fresh.state.stationIp).not.toBe(previous.state.stationIp);
-      const retryBoot = fresh.state.bootId;
       await page.evaluate(() => sessionStorage.setItem('practice-usb-disconnected', '1'));
-      fresh.reboot();
-      expect(fresh.state.bootId).not.toBe(retryBoot);
+      await reopenAfterPowerCycle();
       expect(fresh.state.currentId).toBe(saved.startupPatternId);
-      await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(tab(TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
       await expect(tab(MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
       await expect(tab(MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 15_000 });
@@ -1606,15 +1617,11 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
       await page.getByTestId('card-menu-choose').click();
       await page.getByTestId('piece-picker').getByRole('button', { name: /Mandala/ }).click();
       await put(mandala, tree, 3);
-      const lastBoot = fresh.state.bootId;
       const restored = configs().at(-1).body.candidate;
       expect(restored.startupPatternId).toBeTruthy();
       expect(restored.looks.some((look: any) => look.id === restored.startupPatternId)).toBe(true);
-      fresh.reboot();
-      retiredBoots.set(lastBoot, fresh.state.bootId);
-      expect(fresh.state.bootId).not.toBe(lastBoot);
+      await reopenAfterPowerCycle();
       expect(fresh.state.currentId).toBe(restored.startupPatternId);
-      await page.reload({ waitUntil: 'domcontentloaded' });
       for (const [id, name] of [[TREE_CARD, 'Tree'], [MANDALA_CARD, 'Mandala']]) {
         await expect(tab(id)).toHaveAttribute('data-dot', 'on', { timeout: 30_000 });
         await expect(tab(id)).toContainText(name);
@@ -1630,7 +1637,7 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
     expect(writes(fresh).filter((entry: any) => entry.path === '/api/config')).toHaveLength(1);
     expect(writes(fresh).filter((entry: any) => entry.path === '/api/wiring/candidate')).toHaveLength(full ? 2 : 0);
     expect(changes(card)).toEqual([]);
-    expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0 });
+    expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0, exit: [] });
     if (linkedRestore) {
       // The group needs to find Spirit independent of the editor's active
       // connection. The same named looks have different ids on each card.
@@ -1673,7 +1680,7 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
       expect(changes(card).filter((r: any) => r.path === '/api/config')).toHaveLength(0);
       expect(changes(fresh).filter((r: any) => r.path === '/api/config')).toHaveLength(1);
       expect(changes(fresh).filter((r: any) => r.path === '/api/wiring/candidate')).toHaveLength(full ? 2 : 0);
-      expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0 });
+      expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0, exit: [] });
       await page.screenshot({ path: info.outputPath('separate-after-usb.png') });
       if (full) {
         // Reopen after independent playback. More → Look on all is Studio's
@@ -1706,7 +1713,7 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
           if (Date.now() >= until) break;
           await page.waitForTimeout(Math.min(2500, until - Date.now()));
         } while (true);
-        expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0 });
+        expect(await page.evaluate(() => (window as any).__cable)).toEqual({ sent: [], writes: [], inspections: 0, exit: [] });
         if (guarded) {
           // The page being closed can attempt to relinquish its old controller
           // once, after our deliberate reboot. Correct behavior is 409, no

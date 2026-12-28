@@ -9,6 +9,7 @@ import { recordStatusRead } from './cardConnection.js';
 import { canControlCard, cardControlGeneration, knownController, observeCardController } from './cardController.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
 import { LAYOUT_BACKUP_KIND, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
+import { layoutBackupSignal } from './cardProjectRepository.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const skipped = reason => ({ ok: false, reason });
@@ -147,7 +148,7 @@ export async function saveInstalledLayoutBackup({
     writing = pending;
     try {
       pending.done = write({
-        authority, project, card: status, owner, expectedHead: head, signal: AbortSignal.timeout(45000),
+        authority, project, card: status, owner, expectedHead: head, signal: layoutBackupSignal(),
       });
       const result = await pending.done;
       if (result?.ok && result.verifiedHead && writing === pending && !authority.revoked && stillSelected()) {

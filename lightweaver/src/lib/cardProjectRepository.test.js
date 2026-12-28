@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createCardProjectRepository } from './cardProjectRepository.js';
+import { createCardProjectRepository, layoutBackupSignal } from './cardProjectRepository.js';
 import { createProjectEnvelope } from './projectRepository.js';
 import { createDefaultProject } from './projectModel.js';
 
@@ -71,7 +71,7 @@ function committedCopy(read, { transport = 'direct-lna', commit = {} } = {}) {
       return { ok: true };
     },
   };
-  const save = () => createCardProjectRepository({ authority }).save(document, null, { signal: controller.signal });
+  const save = (signal = controller.signal) => createCardProjectRepository({ authority }).save(document, null, { signal });
   return { document, calls, save };
 }
 
@@ -115,7 +115,7 @@ test('a dropped read cannot follow a changed connection, grant or incomplete com
     await assert.rejects(save(), /Failed to fetch/);
     assert.equal(calls.filter(c => c.method === 'GET').length, 1, JSON.stringify(changed));
   }
-  for (const commit of [{ ok: false }, { projectHead: 'changed' }, { bootId: 'later' }, { cardId: 'lw-two' },
+  for (const commit of [{ ok: false }, { projectHead: 'changed' }, { projectId: 'other' }, { bootId: 'later' }, { cardId: 'lw-two' },
     { operationGeneration: 8 }, { head: null }, { capabilityHeadAdvanced: null }]) {
     const { calls, save } = committedCopy(() => { throw new TypeError('Failed to fetch'); }, { commit });
     await assert.rejects(save());
@@ -153,5 +153,53 @@ test('the one verification retry checks permission across the delay and rejects 
     });
     await assert.rejects(save());
     assert.equal(calls.filter(c => c.method === 'GET').length, fault === 'expired' ? 1 : 2);
+  }
+});
+
+test('a bounded layout read cannot spend the last of the original budget or a short grant on a retry', async t => {
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  for (const reason of ['upload', 'slow first read', 'short grant']) {
+    const signal = layoutBackupSignal();
+    const { calls, save } = committedCopy((attempt, authority) => {
+      if (reason === 'short grant') authority.ownerCapabilityRemainingMs = 6000;
+      if (reason === 'slow first read') elapsed += 39000;
+      throw new TypeError('Failed to fetch');
+    });
+    if (reason === 'upload') elapsed += 39000;
+    await assert.rejects(save(signal), /Failed to fetch/);
+    const gets = calls.filter(c => c.method === 'GET');
+    assert.equal(gets.length, 1, reason);
+    assert.equal(gets[0].signal === signal, reason === 'upload');
+  }
+});
+
+test('a final GET timeout cannot override cancellation, a refusal, a changed target or a late result', async t => {
+  let outer, first;
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController();
+    if (ms === 45000) outer = controller;
+    else if (ms === 6000) first = controller;
+    return controller.signal;
+  });
+  for (const fault of ['aborted', 'changed boot', 'expired', 'refusal', 'revoked', 'late', 'other revision', 'second stall']) {
+    const { calls, save } = committedCopy((attempt, authority, copy) => {
+      if (attempt === 2) {
+        if (fault === 'second stall') outer.abort();
+        return copy;
+      }
+      if (fault === 'other revision') return { ...copy, localRevision: copy.localRevision + 1 };
+      first.abort(new DOMException('Timed out', 'TimeoutError'));
+      if (fault === 'aborted') outer.abort();
+      if (fault === 'changed boot') authority.bootId = 'other';
+      if (fault === 'expired') authority.ownerCapabilityRemainingMs = 0;
+      if (fault === 'refusal') throw Object.assign(new Error('Refused'), { status: 403 });
+      if (fault === 'revoked') throw Object.assign(new Error('Revoked'), { name: 'AbortError', reason: 'transport-revoked' });
+      if (fault === 'late') return copy;
+      throw first.signal.reason;
+    });
+    await assert.rejects(save(layoutBackupSignal()));
+    assert.equal(calls.filter(c => c.method === 'GET').length, fault === 'second stall' ? 2 : 1, fault);
+    assert.equal(calls.filter(c => c.path.endsWith('/commit')).length, 1, fault);
   }
 });
