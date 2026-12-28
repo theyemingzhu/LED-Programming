@@ -1824,17 +1824,28 @@ test('owner reviews and promotes the exact customer draft revision and reports c
   draft.document.name = 'Customer draft opened by owner';
   await review.getByRole('button', { name: 'Open draft' }).click();
   await expect(page.getByLabel('Project name')).toHaveValue('Customer draft opened by owner');
+  const draftList = '**/api/library/projects/' + encodeURIComponent(official.id) + '/drafts';
+  const refreshed = page.waitForResponse(draftList);
   page.once('dialog', dialog => dialog.accept());
   await review.getByRole('button', { name: 'Apply to main as new revision' }).click();
+  await refreshed;
   expect(fixture.promotionBodies).toEqual([{ officialBaseRevision: 2, draftBaseRevision: 1 }]);
   expect(fixture.projects.get(official.id)?.revision).toBe(3);
   await expect(page.getByText('Applied customer draft to the official project as a new revision.')).toBeVisible();
 
+  // A second review fetches new metadata. Changing the fixture while that
+  // read is pending can hand the owner revision 2 and make promotion valid.
+  await review.getByRole('button', { name: 'Close review' }).click();
+  await expect(review).toBeHidden();
+  const reopened = page.waitForResponse(draftList);
   await chooseProjectAction(page, 'Review drafts');
+  await reopened;
+  await expect(review.getByText('Client One · revision 1')).toBeVisible();
   draft.revision += 1;
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('region', { name: 'Draft review for Official installation' }).getByRole('button', { name: 'Apply to main as new revision' }).click();
   await expect(page.getByText('The library record changed since it was opened.')).toBeVisible();
+  expect(fixture.promotionBodies[1]).toEqual({ officialBaseRevision: 3, draftBaseRevision: 1 });
   expect(fixture.projects.get(official.id)?.revision).toBe(3);
 });
 

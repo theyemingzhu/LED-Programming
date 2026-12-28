@@ -105,10 +105,17 @@ async function prepareCountStream(held, link, active, { permission, readAuthorit
 // same card must never receive a frame made for the previous output order.
 export function countSetupMatches(link, expected, layout) {
   const status = link?.readiness;
+  return status?.playbackReady !== false && status?.outputReady !== false && status?.commandReady !== false
+    && sameCountSetup(link, expected, layout);
+}
+
+// A starting card may be identified for a status read before it is
+// ready for frames. Only countSetupMatches above authorizes playback.
+export function sameCountSetup(link, expected, layout) {
+  const status = link?.readiness;
   if (!expected || !discoveryTarget(link) || !sameCountingRoute(link, expected)
     || status.cardId !== expected.cardId || !isBenchProjectEvidence(status)
-    || status.projectId !== BENCH_PROJECT_ID || status.playbackReady === false
-    || status.outputReady === false || status.commandReady === false) return false;
+    || status.projectId !== BENCH_PROJECT_ID) return false;
   if (expected.projectRevision != null && status.projectRevision !== expected.projectRevision) return false;
   if (expected.projectFingerprint && status.projectFingerprint !== expected.projectFingerprint) return false;
   if (expected.projectHead && status.projectHead !== expected.projectHead) return false;

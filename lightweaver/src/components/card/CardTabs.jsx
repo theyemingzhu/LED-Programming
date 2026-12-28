@@ -6,9 +6,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { isCardTransportConnected } from '../../lib/cardConnectionFlow.js';
-import { cardIdAtHand } from '../../lib/cardLink.js';
+import { cardIdAtHand, getCardLinkState } from '../../lib/cardLink.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
-import { fitCardTabs, visibleEditedCardId } from '../../lib/cardTabs.js';
+import { checkedCardTab, fitCardTabs, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
 import { ControllerMenu } from './ControllerMenu.jsx';
 import { controllerMenuScope, hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
@@ -27,8 +27,10 @@ const PLUS = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.500v9M3.5
 const ARROW = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 10L8 6.500 11.500 10"/></svg>;
 // The card's own update, as a mark; its words are the mouse-over and the menu.
 export const UPDATE_MARK = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11.500V4.500M5 7.500l3-3 3 3"/></svg>;
-// About what a tab takes: its words, and room for the mark, the pencil or arrow, the gaps, and "Following".
-const tabWidth = tab => 84 + Math.min(150, tab.displayName.length * 7) + Math.min(84, (tab.piece || '').length * 6.5) - (tab.piece ? 0 : 36) + (tab.isLive ? 60 : 0);
+// Size by identity, never by which card has the pencil or a fresh frame.
+// The dot, menu, gaps and Following fit inside the same tab on each press.
+const tabWidth = tab => 112 + Math.min(150, tab.displayName.length * 7)
+  + Math.min(144, (tab.piece || '').length * 6.5) + (tab.groupStart ? 22 : 0);
 export const OPEN_CARD_MENU = 'lw-open-card-menu';
 
 /** What the connected card says in one word, and whether it asks for a press of its own. */
@@ -62,7 +64,7 @@ function CardTab({ tab, live, edited, streaming, open, badge, action, switches, 
       <button ref={tabRef} type="button" className="ct-main" data-testid={testId} {...(chip ? null : status)}
         data-needs-you={live?.needsYou || undefined} data-following={streaming || undefined}
         aria-label={name} aria-current={edited ? 'true' : undefined} aria-busy={switching || undefined} {...(switches ? null : { 'aria-haspopup': 'dialog', 'aria-expanded': open })}
-        title={`${tab.displayName}: ${word}.${pieceStatus}${edited ? ' You are editing it.' : switches ? ` Press to edit ${tab.piece}.` : ''}`}
+        title={`${tab.displayName}: ${word}.${pieceStatus}${edited ? ' You are editing it.' : switches && tab.piece ? ` Press to edit ${tab.piece}.` : ''}`}
         onClick={onPress}>
         {chip && status
           ? <span className="ct-status" role="img" aria-label={name} data-testid="card-link-status" {...status}><i className="ct-dot" aria-hidden="true" /><span className="sr-only">{word}</span></span>
@@ -151,6 +153,7 @@ export function CardTabs({
   const menuId = useId();
   const { openPiece, newLayout } = useFoundCard();
   const [switchingId, setSwitchingId] = useState('');
+  const [waiting, setWaiting] = useState(null);
   const [notice, setNotice] = useState('');
   const status = liveCardStatus({ lifecycle, surface, savePending, connectionOnly, restoring, blackout });
   const liveMenu = useLiveCardMenu({ link, firmwareStatus, summary, open: Boolean(openId) && openId === liveId });
@@ -193,7 +196,7 @@ export function CardTabs({
     && link.readiness?.cardId === live.id && link.readiness.bootId && !link.requiresStableRevalidation;
   const showController = controlTarget || (seen && !switchingCard);
   const pencil = visibleEditedCardId(edited?.id, connected ? liveId : '', globalThis.location?.hash);
-  const controllerWidth = !showController ? 0 : width < 540 ? 28 : 84;
+  const controllerWidth = !showController && !seen ? 0 : width < 540 ? 28 : 84;
   const room = width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130);
   const { shown, hidden } = fitCardTabs(tabs, {
     width: room, compact: width < 480, tabWidth,
@@ -217,14 +220,21 @@ export function CardTabs({
   // layout that only the card holds is a choice, and its menu asks.
   const switches = tab => Boolean(actions.manage) && edited?.id !== tab.id && tab.dot === 'on' && Boolean(tab.piece) && !tab.empty
     && (!tab.isLive || (connected && Boolean(tab.saved?.item)));
+  const canWait = tab => tab.firstCheck && actions.manage && connected && !switchingCard && edited?.id !== tab.id;
   const press = async tab => {
     if (switchingId) return;
+    const choice = canWait(tab) && waitForCardTab(tab, getCardLinkState());
+    if (choice) {
+      close(false);
+      setWaiting(choice);
+      return;
+    }
     if (!switches(tab)) { openMenu(tab); return; }
     close(false);
     setSwitchingId(tab.id);
     let failure = '';
     try {
-      const result = await openPiece(tab.record);
+      const result = await openPiece(tab.record, { preferInstalled: true });
       if (!result?.ok) failure = result?.message || `${tab.piece} did not open. Nothing was changed.`;
     } catch (error) {
       failure = error?.message || `${tab.piece} did not open. Nothing was changed.`;
@@ -234,6 +244,29 @@ export function CardTabs({
     // Its menu says what went wrong and what can be done about it.
     if (failure) { openCard(tab.id); setNotice(failure); }
   };
+  // The next gesture owns the screen. Never let a late poll steal it from
+  // the menu, a different tab, or a different page.
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    const cancel = () => setWaiting(null);
+    const events = ['pointerdown', 'keydown', 'hashchange', 'visibilitychange'];
+    const timer = setTimeout(cancel, Math.max(0, waiting.until - performance.now()));
+    events.forEach(name => window.addEventListener(name, cancel, true));
+    return () => {
+      clearTimeout(timer);
+      events.forEach(name => window.removeEventListener(name, cancel, true));
+    };
+  }, [waiting]);
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    const tab = tabs.find(item => item.id === waiting.id);
+    const next = !connected || !actions.manage || switchingCard || switchingId || openId || edited?.id === waiting.id
+      ? 'cancel' : checkedCardTab(waiting, tab, getCardLinkState());
+    if (next === 'wait') return;
+    setWaiting(null);
+    if (next === 'switch' && switches(tab)) void press(tab);
+    else if (next !== 'cancel') openCard(tab.id);
+  });
   // One physical card, one tab. Keep its name as the menu button and put
   // setup/recovery alongside it only when that card actually answered.
   const setup = surface === 'setup' && lifecycle?.state === 'setup-required' && link?.cardBlank
@@ -262,14 +295,15 @@ export function CardTabs({
         </span>
       )}
       {shown.map(tab => (
-        <span key={tab.id} className="ct-slot" data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
+        <span key={tab.id} className="ct-slot" style={{ '--ct-slot-width': `${tabWidth(tab) + (inlineCard && tab.isLive ? 130 : 0)}px` }}
+          data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
           {tab.groupStart && <span className="ct-linked" title="These cards play together" role="img" aria-label="Linked cards">{LINKED}</span>}
           <CardTab tab={tab} edited={pencil === tab.id} open={openId === tab.id} streaming={tab.isLive && following}
             action={inlineCard && tab.isLive ? control : null}
             live={tab.isLive ? { ...status, state: lifecycle?.state || '', tooOld: summary.tooOld, needsYou: liveMenu.needsYou } : null}
             badge={tab.isLive ? firmwareBadge : updateReady(tab)
               ? <button type="button" className="ct-update" data-testid="card-tab-update" aria-label={`Update ready for ${tab.displayName}`} title="Update ready" onClick={() => { if (openId !== tab.id) openMenu(tab); }}>{UPDATE_MARK}</button> : null}
-            switches={switches(tab)} switching={switchingId === tab.id} onPress={() => press(tab)} onMenu={() => openMenu(tab)}
+            switches={switches(tab) || canWait(tab)} switching={switchingId === tab.id || waiting?.id === tab.id} onPress={() => press(tab)} onMenu={() => openMenu(tab)}
             tabRef={node => { if (node) anchors.current.set(tab.id, node); else anchors.current.delete(tab.id); }} />
         </span>
       ))}
@@ -278,6 +312,7 @@ export function CardTabs({
       {!status.quiet && !inlineCard && control}
       {showController && <ControllerMenu key={controlTarget ? controllerMenuScope(link) : 'list'}
         link={controlTarget ? link : null} name={live?.displayName} compact={width < 540} saving={savePending} tabs={tabs} />}
+      {!showController && seen && <span aria-hidden="true" style={{ flex: `0 0 ${controllerWidth - 4}px` }} />}
       {onFindCard && <AddMenu onFindCard={onFindCard} onNewLayout={newLayout} />}
       {/* A state that asks for a press announces itself (CardStatusControl). */}
       {status.quiet && <span className="card-status-announcement" role="status" aria-live="polite">{status.word}</span>}

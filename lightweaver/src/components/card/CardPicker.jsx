@@ -11,9 +11,9 @@ import {
   rememberPickerCard,
   renamePickerCard,
   searchPickerCards,
-  selectPickerCard,
   syncAccountLabels,
 } from '../../lib/cardPicker.js';
+import { usePickerConnection } from '../../v3/useFoundCard.js';
 import { checkedPickerRoutes } from '../../lib/cardPickerRoutes.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import {
@@ -69,6 +69,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   const request = useRef(null);
   const renameTrigger = useRef(null);
   const cloud = useOptionalCloudLibrary();
+  const selectCard = usePickerConnection();
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const accountCards = cloud?.cards || NO_ACCOUNT_CARDS;
 
@@ -173,7 +174,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     return run(card.id, async signal => {
       setVerified('');
       const host = reachable.get(card.id)?.[0] || normalizePickerAddress(card.host || card.address || card.hostname);
-      const result = await selectPickerCard({ ...card, host }, {
+      const result = await selectCard({ ...card, host }, {
         connect: !card.wifiPending && (card.exactWrites || card.fromAccount === true), explicitReconnect: true, signal,
       });
       if (signal.aborted) return;
@@ -197,7 +198,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
           'storage-unavailable': 'This browser could not save the selected card.',
           'connection-superseded': 'The card connection changed during verification. Try again.',
         };
-        setFailure(messages[result.reason] || 'Could not verify this card. Find cards again or check its current address.');
+        setFailure(messages[result.reason] || result.message || 'Could not verify this card. Find cards again or check its current address.');
       }
     });
   }

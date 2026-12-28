@@ -12,7 +12,7 @@ const HEARD_MS = 400;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export const USB_STUCK_MESSAGE = 'This page still holds the cable from an earlier step. Reload the page to let it go, then press “It is on a USB cable” again.';
-export const USB_OTHER_WINDOW_MESSAGE = 'Another Studio window or tab is using this cable. Close that window, then try again.';
+export const USB_OTHER_WINDOW_MESSAGE = 'Another Studio window or tab may still be using this cable. Keep it connected and let any installation or USB check finish, then try again.';
 export const USB_OTHER_PROGRAM_MESSAGE = 'Studio could not open the cable. Another program may be using it, such as Arduino or a serial monitor. Close it, or unplug the cable and plug it in again. Then try again.';
 
 const quietReads = new WeakMap();
@@ -43,7 +43,14 @@ export async function freeUsbPort(port, { signal, waitMs = FREE_WAIT_MS, idleMs 
     if (state === 'pending' || !unlocked(port)) idleSince = 0;
     else idleSince ||= Date.now();
     if (idleSince && (state === 'failed' || Date.now() - idleSince >= idleMs)) {
-      if (port.readable || port.writable) await Promise.race([Promise.resolve().then(() => port.close()).catch(() => {}), sleep(1_000)]);
+      if (port.readable || port.writable) {
+        // An install can start, or a checking window close, in this gap.
+        const close = Promise.resolve().then(() => {
+          if (!signal?.aborted && !inTask() && unlocked(port)) return port.close();
+        }).catch(() => {});
+        await Promise.race([close, sleep(1_000)]);
+        if (signal?.aborted || inTask()) return false;
+      }
       if (!port.readable && !port.writable) clearSerialPortBlock(port);
       if (usbPortIsFree(port)) return true;
       idleSince = 0;
@@ -66,30 +73,48 @@ function openChannel() {
 export async function askOtherWindowsForCable({ channel = openChannel(), heardMs = HEARD_MS, waitMs = FREE_WAIT_MS } = {}) {
   if (!channel) return 'none';
   const id = globalThis.crypto.randomUUID();
+  const checkUntil = Date.now() + heardMs + waitMs;
   const windows = new Map();
-  channel.onmessage = ({ data }) => { if (data?.id === id && data.from) windows.set(data.from, data.state); };
+  channel.onmessage = ({ data }) => {
+    if (data?.id !== id || !data.from || Date.now() >= checkUntil || windows.get(data.from) === 'busy') return;
+    if (data.state === 'none') windows.delete(data.from);
+    else windows.set(data.from, data.state);
+  };
   try {
-    channel.postMessage({ ask: true, id });
+    channel.postMessage({ ask: true, id, checkUntil });
     await sleep(heardMs);
-    const until = Date.now() + waitMs;
-    while ([...windows.values()].includes('holding') && Date.now() < until) await sleep(100);
+    while (Date.now() < checkUntil) {
+      const states = [...windows.values()];
+      if (states.includes('busy') || !states.some(state => state === 'checking' || state === 'holding')) break;
+      await sleep(Math.min(100, checkUntil - Date.now()));
+    }
     if (!windows.size) return 'none';
     return [...windows.values()].every(state => state === 'freed') ? 'freed' : 'busy';
   } finally { channel.close(); }
 }
 
-/** The other side of that question. Answers only while this window holds a cable. */
+/** Tell a new requester we heard it before the browser lists its USB ports. */
 export function answerForCable({ channel = openChannel(), serial = globalThis.navigator?.serial, waitMs = FREE_WAIT_MS - 1_000 } = {}) {
   if (!channel || typeof serial?.getPorts !== 'function') return () => {};
   const from = globalThis.crypto.randomUUID();
+  let closed = false;
   channel.onmessage = async ({ data }) => {
-    if (!data?.ask) return;
-    const say = state => channel.postMessage({ id: data.id, from, state });
-    const held = (await Promise.resolve(serial.getPorts()).catch(() => [])).filter(port => !usbPortIsFree(port));
-    if (!held.length) return;
+    if (!data?.ask || !data.id) return;
+    // Older requesters treat any reply from a window with no open port
+    // as busy. Only opt-in requests understand 'checking' and 'none'.
+    const checks = Number.isFinite(data.checkUntil);
+    const signal = { get aborted() { return closed || (checks && Date.now() >= data.checkUntil); } };
+    const say = state => { if (!signal.aborted) channel.postMessage({ id: data.id, from, state }); };
+    if (signal.aborted) return;
+    if (checks) say('checking');
+    let held;
+    try { held = (await serial.getPorts()).filter(port => !usbPortIsFree(port)); }
+    catch { if (checks) say('busy'); return; }
+    if (signal.aborted) return;
+    if (!held.length) { if (checks) say('none'); return; }
     say('holding');
-    const freed = await Promise.all(held.map(port => freeUsbPort(port, { waitMs })));
+    const freed = await Promise.all(held.map(port => freeUsbPort(port, { waitMs, signal })));
     say(freed.every(Boolean) ? 'freed' : 'busy');
   };
-  return () => channel.close();
+  return () => { closed = true; channel.close(); };
 }

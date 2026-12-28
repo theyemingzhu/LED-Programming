@@ -1716,12 +1716,31 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
   }
 });
 
-test('the connected card on the cable is refused before anything restarts or is erased', async ({ page, baseURL, request }) => {
+test('the connected card on the cable is refused before anything restarts or is erased', async ({ page, baseURL, request }, info) => {
   await erasableCable(page, request, { cardId: TREE_CARD });
-  const { card } = await studio(page, baseURL!, connectedTree);
+  const { card } = await studio(page, baseURL!, {
+    ...connectedTree, beforeOpen: async current => { current.state.bootId = 'boot-old'; },
+  });
   await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Find the card on USB' }).click({ timeout: 30_000 });
   await expect(page.getByRole('alert').filter({ hasText: 'the one you are connected to. Nothing was erased.' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('connected-usb-identity')).toContainText(TREE_CARD);
+  await page.screenshot({ path: info.outputPath('connected-usb-identity.png') });
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__cable)).toMatchObject({ inspections: 0, writes: [] });
+  expect(changes(card)).toEqual([]);
+});
+
+test('a stale USB boot is still protected but never claims a fresh cable match', async ({ page, baseURL, request }) => {
+  await erasableCable(page, request, { cardId: TREE_CARD });
+  const { card } = await studio(page, baseURL!, connectedTree);
+  expect(card.state.bootId).not.toBe('boot-old');
+  await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Find the card on USB' }).click({ timeout: 30_000 });
+  const alert = page.getByRole('alert').filter({ hasText: 'Nothing was erased.' });
+  await expect(alert).toContainText('Check the USB port again.', { timeout: 15_000 });
+  await expect(page.getByTestId('connected-usb-identity')).toHaveCount(0);
+  await expect(alert.getByRole('button', { name: 'Card settings' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__cable)).toMatchObject({ inspections: 0, writes: [] });
   expect(changes(card)).toEqual([]);
@@ -1731,7 +1750,10 @@ test('one press of Open installer after the same USB card warning reaches the in
   const id = 'lw-012345670099';
   await erasableCable(page, request, { cardId: id });
   const { firmwareVersion, buildId, buildNumber } = await (await request.get('/firmware/release-manifest.json')).json();
-  const { card } = await studio(page, baseURL!, { ...connectedTree, paired: id, cardId: id, release: { firmwareVersion, buildId, buildNumber } });
+  const { card } = await studio(page, baseURL!, {
+    ...connectedTree, paired: id, cardId: id, release: { firmwareVersion, buildId, buildNumber },
+    beforeOpen: async current => { current.state.bootId = 'boot-old'; },
+  });
   await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Find the card on USB' }).click({ timeout: 30_000 });
   await expect(page.getByRole('alert').filter({ hasText: 'the one you are connected to. Nothing was erased.' })).toBeVisible({ timeout: 15_000 });
@@ -1932,3 +1954,47 @@ test('a second Studio window that left the cable open gives it to this one', asy
   await page.getByTestId('find-usb-card').click();
   await expect(page.getByTestId('usb-card')).toHaveAccessibleName(/Found Mandala/, { timeout: 25_000 });
 });
+
+for (const held of ['left-open', 'stuck'] as const) {
+  test('a slow Studio window answers about its cable before another program is blamed: ' + held, async ({ page, baseURL, context }) => {
+    await cable(page, { granted: false });
+    const { card } = await studio(page, baseURL!);
+    await page.evaluate(() => localStorage.setItem('test_cable_held', '1'));
+    const other = await context.newPage();
+    await cable(other, { held });
+    const peer = await studio(other, baseURL!);
+    await page.getByTestId('setup-connect-card').click();
+    // A live peer heard the question, but Chrome's port list takes longer
+    // than the window in which a silent peer is normally ruled out.
+    await other.evaluate(() => {
+      const serial = (navigator as any).serial;
+      const original = serial.getPorts.bind(serial);
+      (window as any).__delayedLists = 0;
+      serial.getPorts = async () => {
+        (window as any).__delayedLists += 1;
+        await new Promise(resolve => setTimeout(resolve, 600));
+        return original();
+      };
+    });
+    await page.getByTestId('find-usb-card').click();
+    const cardRow = page.getByTestId('usb-card');
+    const note = page.getByTestId('find-usb-note');
+    await expect(cardRow.or(note.filter({ hasText: /another program|another Studio window/i })).first())
+      .toBeVisible({ timeout: 25_000 });
+    expect(await other.evaluate(() => (window as any).__delayedLists)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => (window as any).__cable.chooser)).toBe(1);
+    if (held === 'left-open') {
+      await expect(cardRow).toHaveAccessibleName(/Found Mandala/);
+      await expect(note).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).__cable.sent.map((r: any) => r.command))).toEqual(['hello']);
+    } else {
+      await expect(note).toContainText(/another Studio window/i);
+      await expect(note).not.toContainText(/another program|unplug|close that window/i);
+      await expect(cardRow).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).__cable.sent)).toEqual([]);
+      expect(await other.evaluate(() => localStorage.getItem('test_cable_held'))).toBe('1');
+    }
+    expect(changes(card)).toEqual([]);
+    expect(changes(peer.card)).toEqual([]);
+  });
+}

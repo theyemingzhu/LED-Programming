@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { getCardLinkState } from '../lib/cardLink.js';
-import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } from '../lib/cardPickup.js';
+import { cardPickupKey, noteOpenedPickerCopy, projectFromCardParts, recoveredProjectFromCardParts } from '../lib/cardPickup.js';
 import { automaticPickupCurrent, keepProjectForCardControls } from '../lib/cardPicker.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { createProjectLibraryRecord, saveProjectLibraryRecord } from '../lib/projectStorage.js';
@@ -48,11 +48,12 @@ export async function readCardBackupOnce(cardLink) {
 }
 // An installed playback config and the editable layout are separate stores.
 // A different project or a superseded head must not become the open draft.
-export async function readInstalledBackup(link) {
+export async function readInstalledBackup(link, emptyResult = null) {
   const initial = link?.readiness;
   const id = installedProjectIdFromCardStatus(initial || {});
   if (!id || !initial?.projectHead || !initial.bootId) return null;
-  const found = await readCardBackupOnce(link);
+  const found = await readCardBackupResult(link);
+  if (found === EMPTY_CARD_BACKUP) return emptyResult;
   return found?.projectId === id && found?.head === initial.projectHead ? found : null;
 }
 
@@ -92,12 +93,12 @@ export async function saveCardBackupAfterInstall(options) {
 }
 
 export function useOpenCardProject() {
-  const { serializeProject, replaceProject, markProjectInstalled, origin } = useProject();
+  const { serializeProject, replaceProject, markProjectInstalled, readProjectLifecycle, origin } = useProject();
   const cardActions = useCardActions();
   // Read live: an adoption that began before a piece was opened must still see it.
   const originRef = useRef(origin);
   originRef.current = origin;
-  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck } = {}) => {
+  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
       // This window's work shares the card project's id, so the save barrier
@@ -172,7 +173,8 @@ export function useOpenCardProject() {
         report({ status: 'error', message: 'Studio could not save the current project first, so nothing was replaced.' });
         return { ok: false, reason: saved.reason || 'save-failed' };
       }
-      const cardId = String(getCardLinkState()?.card?.id || '').trim();
+      const selected = getCardLinkState();
+      const cardId = String(selected?.card?.id || '').trim();
       const replacement = await replaceProject(asCopy
         ? {
           ...found.project,
@@ -184,6 +186,9 @@ export function useOpenCardProject() {
           ...(found.projectId ? { id: found.projectId } : {}),
           origin: cardPartialOrigin(cardId),
         }, { confirmDiscard: () => true, canApply: () => (!starterCurrent || starterCurrent()) && (!switchCheck || switchCheck.current()) });
+      if (replacement?.ok && !asCopy && selected.readiness?.cardId === cardId) {
+        noteOpenedPickerCopy(readProjectLifecycle, selected.readiness, found, replacement.marker);
+      }
       return replacement?.ok ? { ok: true, source: 'backup' } : { ok: false, reason: replacement?.reason || 'replace-failed' };
     };
     if (useBackup) return openBackup(backup || await readCardBackupOnce(getCardLinkState()));
@@ -191,8 +196,8 @@ export function useOpenCardProject() {
     // Rebuilding straight strips from the card is the fallback, or the explicit
     // "Rebuild from the card" request.
     if (!rebuild && cardActions.openLibraryProject) {
-      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck });
-      if (fromLibrary.ok) return { ok: true, source: 'library' };
+      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck, preferInstalled });
+      if (fromLibrary.ok) return { ok: true, source: fromLibrary.source || 'library' };
       if (fromLibrary.replacementCommitted || fromLibrary.reason === 'card-read-timeout'
         || fromLibrary.reason === 'card-project-mismatch') return fromLibrary;
       if (fromLibrary.reason !== 'not-in-library') {
@@ -208,7 +213,7 @@ export function useOpenCardProject() {
     }
     if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
     return cardActions.adoptCardProject({ strategy: 'reconstruct', applyCardParts, isCurrent: starterCurrent, openPatterns: () => {}, report });
-  }, [cardActions, serializeProject, replaceProject, markProjectInstalled]);
+  }, [cardActions, serializeProject, replaceProject, markProjectInstalled, readProjectLifecycle]);
 }
 
 export function CardPickup({ cardLink, active }) {

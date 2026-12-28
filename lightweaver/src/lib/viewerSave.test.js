@@ -6,6 +6,8 @@ import React from 'react';
 import { getCardController, observeCardController } from './cardController.js';
 import { getSharedCardLink } from './cardLink.js';
 import { editorLeads, prepareEditorSave } from './editorControl.js';
+import { cardActionReducer, createCardActionState } from './cardAction.js';
+import { CARD_READ_RETRY, cardGaveNoAnswer, withCardReadRetry } from './cardPushClient.js';
 import { canOfferViewerSave, patternStorageTarget } from './viewerSave.js';
 
 const id = 'lw-112233445566';
@@ -18,6 +20,94 @@ const link = { card: { id }, expectedCard: paired, host: 'lightweaver.local', va
   state: 'connected-direct', transport: 'direct', readiness };
 const cards = { connected: true, liveId: id, edited: { id } };
 const args = { paired, link, cards, projectId, installation, control: { state: 'free' } };
+
+// Run the actual Patterns preflight and its header slot with the previous
+// installation still verified. Stop before issuing any hardware command.
+async function interruptedSave(interruption, byItself = false) {
+  const source = readFileSync(new URL('../v3/lw-pattern.jsx', import.meta.url), 'utf8');
+  const handler = source.slice(source.indexOf('const savePreviewToCard = async'), source.indexOf('const saveReceipt ='));
+  const start = source.indexOf('<PieceStatus testId="pattern-install-on-card"');
+  const slot = source.slice(start, source.indexOf('</PieceStatus>', start) + '</PieceStatus>'.length);
+  const { code } = transformSync(`const render = () => (${slot})`, { loader: 'jsx' });
+  const noop = () => {};
+  let allowed = true, reads = 0, writes = 0, message = '';
+  let cardSave = createCardActionState();
+  const deps = {
+    cardLink: link, cardHost: link.host, layoutHasLights: true, cardSwitchPending: () => false, installPreparing: false,
+    projectId, liveCardId: id, previewEditor: { current: { active: true, generation: 1, projectId } },
+    setSavedDraft: noop, setInstallPreparing: noop, noteCardCheckHold: noop, noteCardCheckRelease: noop,
+    staleCardConflict: false, lookLoss: null, lookKeepOutcome: null, compHoldingLights: {}, saveAnywayRef: {},
+    prepareEditorSave: async () => {
+      if (interruption === 'refused') throw new Error('Another window has control.');
+      return interruption === 'before' ? null : () => allowed;
+    },
+    editingProjectOnly: false, currentPatternInstallAccess: () => 'ready', installIntentRef: {}, projectAuthorizationRef: {},
+    pendingSaveRef: {}, cancelRestartPick: noop, projectLifecycle: { installation, generation: 1, editedRevision: 0 },
+    draftLooks: {}, board: {}, standaloneController: {}, serializeProject: noop,
+    preparePatternSave: () => ({ prepared: { runtimePackage: {} } }), runtimePackageForCardOperation: noop,
+    setHandoffUrl: noop, setStatusKind: noop, setStatus: value => { message = value; }, setSavingLayoutCopy: noop,
+    prepareCardStoragePayload: noop, connectedCardConfigLimitBytes: noop, checkCardLayoutWriteSafety: async () => ({ ok: true }),
+    withCardReadRetry: (read, options) => withCardReadRetry(read, { ...options, sleep: noop }), CARD_READ_RETRY, cardGaveNoAnswer,
+    readCardProjectEvidence: async () => { reads++; if (interruption === 'silent') throw new TypeError('offline'); return readiness; },
+    matchesCurrentCardProjectEvidence: () => true, structurallyInstalledRecord: () => installation, studioFingerprintsForCard: noop,
+    cardChangedSinceSeen: () => false, readCardStatusEnvelope: async () => readiness,
+    getCardWiringStatus: async () => {
+      allowed = false;
+      if (interruption === 'replacement') deps.previewEditor.current.generation++;
+      return {};
+    },
+    assertCardDeploymentPreflightIdentity: noop,
+    cardConfigRequiresWiringTest: () => false, cardReadingRef: { current: readiness }, allowLookRemovalRef: {},
+    newSaveAttemptId: () => { writes++; }, dispatchCardSave: action => { cardSave = cardActionReducer(cardSave, action); },
+    React, PieceStatus: 'piece-status', SaveToCardButton: 'save-button', connected: true, pieceHasLook: true,
+    hasUnsavedLookChanges: false, pieceIsOurs: true, holdPreviewSave: false, colorOrderOpen: false, switchingCard: false,
+    comp: false, previewCue: false, following: 'viewing', storing: false, cardBlackedOut: false, currentSave: false,
+    stackInstallBlockerIds: null, handoffInvalid: false, installGate: { allowed: true }, savingLayoutCopy: false,
+  };
+  const save = new Function(...Object.keys(deps), handler + '\nreturn savePreviewToCard;')(...Object.values(deps));
+  await save({ byItself });
+  const slotDeps = { ...deps, savePreviewToCard: save, cardSave, keepsItself: cardSave.status !== 'failed' };
+  const props = new Function(...Object.keys(slotDeps), code + '\nreturn render().props;')(...Object.values(slotDeps));
+  return { reads, writes, message, cardSave, props };
+}
+
+test('Patterns cannot confirm a failed save with the previous installation after all reads time out', async () => {
+  const { reads, writes, message, props } = await interruptedSave('silent');
+  assert.equal(reads, CARD_READ_RETRY.tries);
+  assert.equal(writes, 0);
+  assert.match(message, /Not saved to the card: it did not answer/);
+  assert.equal(props.children.props.children, 'Retry card save');
+  assert.equal(props.children.props.onCard, false);
+  assert.equal(props.onPiece, false);
+});
+
+test('Patterns reports an interrupted manual save before a check or while waiting for wiring, without a send', async () => {
+  for (const stage of ['wiring', 'before']) {
+    const { reads, writes, message, props } = await interruptedSave(stage);
+    assert.equal(reads, stage === 'before' ? 0 : 1);
+    assert.equal(writes, 0);
+    assert.match(message, /Nothing was sent/);
+    assert.equal(props.children.props.onCard, false);
+    assert.equal(props.children.props.children, 'Retry card save');
+    const quiet = await interruptedSave(stage, true);
+    assert.equal(quiet.cardSave.status, 'idle');
+    assert.equal(quiet.message, '');
+    assert.equal(quiet.writes, 0);
+  }
+  const replacement = await interruptedSave('replacement');
+  assert.equal(replacement.cardSave.status, 'idle');
+  assert.equal(replacement.message, '');
+  assert.equal(replacement.writes, 0);
+  assert.equal(replacement.props.children.props.onCard, true);
+});
+
+test('Patterns keeps the controller refusal and does not confirm a save against the earlier receipt', async () => {
+  const { reads, writes, message, props } = await interruptedSave('refused');
+  assert.equal(reads, 0);
+  assert.equal(writes, 0);
+  assert.equal(message, 'Another window has control.');
+  assert.equal(props.children.props.onCard, false);
+});
 
 test('a matching installation never makes the starter preview strips eligible for a pattern save', () => {
   const target = { projectId, installation, readiness, cardId: id, layoutHasLights: true };

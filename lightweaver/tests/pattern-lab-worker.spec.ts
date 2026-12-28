@@ -558,6 +558,9 @@ test('does not publish a superseded frame before the coalesced replacement dispa
 });
 
 test('cancels queued work and rejects forged geometry budgets without trusting render allocation hints', async ({ page }) => {
+  // The protocol test owns a separate worker. Let Studio mount the lab
+  // first so Vite is not loading the entire editor against its 2s deadline.
+  await expect(page.getByTestId('pattern-lab-mapped-preview')).toBeVisible({ timeout: 18_000 });
   const result = await page.evaluate(async () => {
     const {
       PATTERN_LAB_WORKER_BUDGETS,

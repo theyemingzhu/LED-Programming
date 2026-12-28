@@ -102,6 +102,21 @@ test('no copy contains a dash used as punctuation', () => {
 
 const backup = { projectId: 'lotus', revision: 4, owner: { accountId: 'acct-adrian', name: 'Adrian' } };
 
+test('a pending read on a second installed card never offers to overwrite it with the first project', () => {
+  const input = { card: { ...lotusCard, cardId: 'B' }, openProject: testStrip };
+  for (const signedIn of [true, false]) {
+    const pending = deriveCardProjectLink({ ...input, signedIn, backupPending: true });
+    assert.equal(pending.secondary, null);
+    const confirmedEmpty = deriveCardProjectLink({ ...input, signedIn, backupPending: false });
+    assert.equal(confirmedEmpty.secondary.id, 'keep-and-save', 'an intentional transfer remains available');
+    const recovered = { ...testStrip, origin: { kind: 'card-partial', cardId: 'A' } };
+    assert.equal(deriveCardProjectLink({ ...input, signedIn, openProject: recovered }).secondary, null);
+    assert.equal(deriveCardProjectLink({ ...input, signedIn, openProject: { ...testStrip, installedCardId: 'A' } }).secondary, null);
+  }
+  const arrived = deriveCardProjectLink({ ...input, backup });
+  assert.equal(arrived.primary.id, 'open-offline-backup');
+});
+
 test('signed out with a backup: the offline copy is primary, sign in is secondary', () => {
   const link = deriveCardProjectLink({ card: lotusCard, signedIn: false, openProject: testStrip, backup });
   assert.equal(link.state, 'different-not-in-library');

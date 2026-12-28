@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } from './cardPickup.js';
+import * as picker from './cardPickup.js';
 import { createProjectLifecycle, currentInstallation, lifecycleRecordFromState, markEdited, markInstalled, replaceProjectLifecycle } from './projectLifecycle.js';
 import { createDefaultProject, migrateProject, normalizeCardBinding } from './projectModel.js';
 import { ensureLibraryRecordFor, recallCardProject, rememberCardProject } from './cardProjectMemory.js';
@@ -13,6 +14,43 @@ const ok = { project: starter, projectLifecycle: createProjectLifecycle(), conne
 
 test('an untouched starter on a proven card picks up once per boot', () => {
   assert.equal(cardPickupKey(ok), 'lw-one:b1');
+});
+
+test('Connect can follow a second installed card from the untouched offline layout it just opened', () => {
+  const lifecycle = replaceProjectLifecycle(createProjectLifecycle());
+  const read = () => lifecycle;
+  const project = { id: 'art', origin: { kind: 'card-partial', cardId: 'lw-one' } };
+  const status = { ...readiness, projectRevision: 2, projectHead: 'head-one' };
+  const source = { project, read, status, next: { id: 'lw-two', projectId: 'other' } };
+  const picked = { head: status.projectHead, projectId: project.id, project };
+  const marker = { generation: lifecycle.generation, revision: 0 };
+  assert.equal(picker.canFollowPickerCopy(source), false, 'a provenance label alone proves nothing');
+  picker.noteOpenedPickerCopy(read, status, picked, marker);
+  assert.equal(picker.canFollowPickerCopy(source), true);
+  assert.equal(picker.canFollowPickerCopy({ ...source, read: () => lifecycle }), false, 'another window');
+  for (const change of [
+    { project: { ...project, id: 'different' } }, { pending: true }, { next: { id: 'lw-two', projectId: '' } },
+    { next: { id: 'lw-one', projectId: 'other' } }, { next: { id: 'lw-two', projectId: 'art' } },
+    ...[{ cardId: 'other' }, { projectHead: 'different' }, { projectRevision: 3 }, { bootId: 'restarted' },
+      { projectFingerprint: 'cd'.repeat(16) }, { provisionalSetup: true }, { knownGoodProject: false },
+    ].map(patch => ({ status: { ...status, ...patch } })),
+  ]) assert.equal(picker.canFollowPickerCopy({ ...source, ...change }), false, JSON.stringify(change));
+  lifecycle.editedRevision++;
+  assert.equal(picker.canFollowPickerCopy(source), false, 'draft work must remain open');
+});
+
+test('a verified unchanged install can follow another piece, a restored draft or stale installation cannot', () => {
+  const status = { ...readiness, projectRevision: 2, projectHead: 'head-one' };
+  const installation = { ...status, verified: true };
+  const original = { installedRevision: 0, installation };
+  const input = { project: { id: 'art' }, status, next: { id: 'lw-two', projectId: 'other' } };
+  const eligible = change => picker.canFollowPickerCopy({ ...input, read: () => createProjectLifecycle({ ...original, ...change }) });
+  assert.equal(eligible({}), true);
+  assert.equal(eligible({ restored: true }), false);
+  assert.equal(eligible({ editedRevision: 1 }), false);
+  assert.equal(eligible({ installation: { ...installation, verified: false } }), false);
+  assert.equal(eligible({ installation: { ...installation, cardId: 'different' } }), false);
+  assert.equal(eligible({ installation: { ...installation, projectFingerprint: 'cd'.repeat(16) } }), false);
 });
 test('owner work, an unproven card or a production job never picks up', () => {
   assert.equal(cardPickupKey({ ...ok, project: { ...starter, layout: { starterPending: false } } }), '');

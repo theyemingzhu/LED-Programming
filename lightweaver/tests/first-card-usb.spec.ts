@@ -8,7 +8,7 @@ import { testBaseURL } from './testPort.mjs';
 const cardId = 'lw-112233aabbcc';
 const host = '192.168.18.70';
 
-type CableCase = '' | 'lost' | 'slow' | 'list' | 'stalled-list' | 'busy' | 'setup-open' | 'setup-hello' | 'setup-ready';
+type CableCase = '' | 'lost' | 'slow' | 'list' | 'stalled-list' | 'busy' | 'native-restart' | 'setup-open' | 'setup-hello' | 'setup-ready';
 async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: CableCase = '') {
   const spec = { ...cardState('playing'), exactWrites: true, ownerNoTouch: true };
   const card = createCardSimulator(spec, { cardId });
@@ -18,7 +18,8 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
     const log = (window as any).__firstUsb = { chooser: 0, opens: 0, closes: 0, commands: [] as string[] };
     let sink: ReadableStreamDefaultController<Uint8Array>;
     const port: any = {
-      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+      getInfo: () => fault === 'native-restart'
+        ? { usbVendorId: 0x303a, usbProductId: 0x1001 } : { usbVendorId: 0x1a86, usbProductId: 0x7523 },
       open: async () => {
         log.opens++;
         if ((fault === 'setup-open' || (window as any).__holdSwitchOpen) && log.opens === 2) {
@@ -48,6 +49,7 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
           if (request.command === 'hello') sink.enqueue(new TextEncoder().encode(JSON.stringify({
             ...request, ok: true, cardId, bootId, buildId, buildNumber, firmwareVersion,
             wifi: { transition: 'station', stationIp: host }, hasProject: true, ...project,
+            ...(fault === 'native-restart' && log.opens === 2 ? { bootId: 'boot-matrix-1' } : {}),
             ...((window as any).__replaceUsbHello || {}),
           }) + '\n'));
         } });
@@ -58,7 +60,7 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
       getPorts: async () => {
         if (fault === 'list') await new Promise(resolve => setTimeout(resolve, 2050));
         if (fault === 'stalled-list') return new Promise(() => {});
-        return granted ? [port] : [];
+        return granted || (fault === 'native-restart' && log.chooser > 0) ? [port] : [];
       },
       requestPort: async () => {
         (window as any).__activeChoice = navigator.userActivation.isActive;
@@ -1353,6 +1355,40 @@ for (const fault of ['setup-open', 'setup-hello', 'setup-ready'] as const) {
     expect(await registry()).toBe(before);
   });
 }
+
+for (const changedAgain of [false, true]) test('the first native cable check ' + (changedAgain
+  ? 'refuses a second restart after the port closes'
+  : 'matches the new Wi-Fi boot to a fresh read of the same port'), async ({ page }, info) => {
+  const card = await installCable(page, false, 'before-restart', 'native-restart');
+  card.state.stationIp = host;
+  const checks: number[] = [];
+  await page.route('http://' + host + '/api/status*', async route => {
+    if (route.request().method() === 'GET') {
+      checks.push(await page.evaluate(() => (window as any).__firstUsb.closes));
+      if (changedAgain && checks.length === 2) card.state.bootId = 'after-second-close';
+    }
+    await route.fallback();
+  });
+  await allowLocalNetwork(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
+  await page.getByTestId('first-run-card-door').click();
+  if (changedAgain) {
+    await expect(page.getByText(/restarted again after the USB check/)).toBeVisible({ timeout: 12_000 });
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect(card.requests.every(r => r.method === 'GET')).toBe(true);
+  } else {
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  }
+  expect(checks.slice(0, 2)).toEqual([1, 2]);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 1, opens: 2, closes: 2, commands: ['hello', 'hello'] });
+  await page.screenshot({ path: info.outputPath(changedAgain ? 'second-restart.png' : 'confirmed-boot.png') });
+  await finishHostedCheck(page, card);
+});
 
 test('a restart between USB and Wi-Fi cannot offer a network change for a stale boot', async ({ page }) => {
   const card = await installCable(page, true, 'previous-boot');
