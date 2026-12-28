@@ -18,11 +18,11 @@ import {
 } from '../../lib/beaconProbe.js';
 import { beginControllerTest, canControlCard, cardControlGeneration, controllerLink, getCardController, requestCardControl } from '../../lib/cardController.js';
 import { useEditorController } from '../../lib/editorControl.js';
-import { getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../../lib/cardLink.js';
+import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../../lib/cardLink.js';
 import { currentCardSwitch } from '../../lib/cardSwitch.js';
 import { beginStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
 import { getCardWiringStatus, rollbackCardWiringCandidate } from '../../lib/cardWiringSafety.js';
-import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
+import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, sameCountSetup, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, INSTALLED_PROJECT, mayStartCounting, sameCountingRoute, WIRING_BUSY } from '../../lib/stripDiscoveryRecovery.js';
 import {
   BenchInstallError,
@@ -854,6 +854,20 @@ export function StripDiscoveryPanel({
     if (!countSetup || !testTarget || countTarget) return;
     if (bootId === countSetup.before && bootId !== countSetup.bootId) return;
     setQuestionPause(cardId === countSetup.cardId && bootId !== countSetup.bootId ? 'restart' : 'retry');
+    // The installer saw playback ready, but the shared link can still
+    // have the new boot's first, not-yet-ready status. Ask its verified
+    // route once, before a discovery poll races the setup hotspot.
+    if (!countRequested.current || currentCardSwitch() || bootId !== countSetup.bootId
+      || bootId === countSetup.before || cardLink.transport !== 'direct'
+      || !sameCountSetup(cardLink, countSetup, session.benchLayout)) return;
+    const accept = captureCardStatusRecheck(cardLink);
+    const finish = beginStudioHardwareOperation('discovery-setup');
+    let active = true;
+    void readCardStatusEnvelope({ host: cardLink.host, transport: 'direct', timeoutMs: 12000 }).then(status => {
+      if (active && countRequested.current && !currentCardSwitch()
+        && countSetupMatches({ ...cardLink, readiness: status }, countSetup, session.benchLayout)) accept(status);
+    }).catch(() => { /* keep the question paused for an ordinary reconnect */ }).finally(finish);
+    return () => { active = false; finish(); };
   }, [lighting, testTarget, cardId, bootId, countTarget, countSetup]);
 
   const stopCountStream = useCallback(() => {

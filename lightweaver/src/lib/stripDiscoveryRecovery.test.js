@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { conflictsWithHeldRoute } from './cardConnection.js';
+import { createCardLink, captureCardStatusRecheck } from './cardLink.js';
 import { beginStudioHardwareOperation, hasStudioHardwareOperation } from './studioHardwareOperation.js';
-import { discoveryTarget } from './stripDiscoverySweep.js';
+import { countSetupMatches, discoveryTarget, sameCountSetup } from './stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, mayStartCounting, sameCountingRoute } from './stripDiscoveryRecovery.js';
 
 const cardId = 'lw-d15c0ae00001';
@@ -32,6 +33,71 @@ test('a restart can replace a local name only with the same verified station add
         .map(change => ({ wifi: { ...wifi, ...change } }))]
       .map(change => ({ readiness: { ...selected.readiness, ...change } }))]) {
     assert.equal(sameCountingRoute({ ...selected, ...change }, route), false);
+  }
+});
+
+test('a just-paired but still starting count checks its own station before a background hotspot race', async t => {
+  const previous = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  const panel = readFileSync(new URL('../components/card/StripDiscoveryPanel.jsx', import.meta.url), 'utf8');
+  const startup = panel.slice(panel.indexOf('const countMatches ='), panel.indexOf('const stopCountStream ='));
+  const wifi = { transport: 'station', phase: 'connected', transition: 'none', transitionPending: false,
+    hostname: 'lightweaver', stationIp: '192.168.18.70', ip: '192.168.18.70' };
+  const source = { host: 'lightweaver.local', transport: 'direct', readiness: { ...blank, wifi } };
+  const status = { ...restored, wifi, projectHead: restored.projectFingerprint, outputs: [{ pin: 18, pixels: 256 }] };
+  const starting = { ...status, commandReady: false, playbackReady: false };
+  const countSetup = { ...countingRoute(source), before: blank.bootId, bootId: status.bootId,
+    projectRevision: status.projectRevision, projectFingerprint: status.projectFingerprint };
+  const session = { benchLayout: [{ pin: 18, count: 256 }] };
+  const card = { id: cardId };
+  for (const scenario of ['success', 'no request', 'other boot', 'different outputs', 'other project', 'superseded', 'switch', 'left', 'timeout']) {
+    const link = createCardLink({ host: source.host, directPingIntervalMs: 60000 });
+    t.after(() => link.destroy());
+    const observe = (host, readiness) => link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness });
+    observe(source.host, source.readiness);
+    observe(source.host, starting);
+    assert.equal(link.getState().state, 'revalidating');
+    observe(wifi.stationIp, { ...starting });
+    const cardLink = link.getState();
+    assert.equal(cardLink.state, 'connected-direct');
+    assert.equal(countSetupMatches(cardLink, countSetup, session.benchLayout), false);
+    let cleanup, answer;
+    const reads = [];
+    const deps = { countSetupMatches, sameCountSetup, cardId, cardLink, countSetup, session, countRequested: { current: scenario !== 'no request' },
+      bootId: status.bootId, testTarget: discoveryTarget(cardLink), lighting: true,
+      useEffect: effect => { cleanup = effect(); }, setQuestionPause: () => {}, beginStudioHardwareOperation,
+      currentCardSwitch: () => scenario === 'switch' && reads.length > 0,
+      captureCardStatusRecheck: before => captureCardStatusRecheck(before, { link }),
+      readCardStatusEnvelope: ({ host, transport }) => {
+        reads.push([host, transport]);
+        return new Promise((resolve, reject) => { answer = data => scenario === 'timeout' ? reject(new Error('timeout')) : resolve(data); });
+      },
+    };
+    new Function(...Object.keys(deps), startup)(...Object.values(deps));
+    if (scenario === 'no request') {
+      assert.deepEqual(reads, []);
+      assert.equal(hasStudioHardwareOperation(), false);
+      continue;
+    }
+    const hotspot = { connected: true, host: '192.168.4.1', status };
+    if (!hasStudioHardwareOperation() || !conflictsWithHeldRoute(hotspot, link.getState(), card, wifi.stationIp)) {
+      observe(hotspot.host, status);
+    }
+    assert.equal(link.getState().host, wifi.stationIp);
+    assert.deepEqual(reads, [[wifi.stationIp, 'direct']]);
+    if (scenario === 'left') cleanup();
+    if (scenario === 'superseded') observe(wifi.stationIp, { ...starting });
+    const change = { 'other boot': { bootId: 'third-boot' }, 'different outputs': { outputs: [{ pin: 21, pixels: 256 }] },
+      'other project': { projectFingerprint: 'unrelated' } }[scenario];
+    answer({ ...status, ...change });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(countSetupMatches(link.getState(), countSetup, session.benchLayout), scenario === 'success', scenario);
+    assert.equal(link.getState().readiness.commandReady, scenario === 'success', scenario);
+    assert.equal(link.getState().validatedBootId, status.bootId);
+    assert.equal(link.getState().operationGeneration, cardLink.operationGeneration);
+    assert.equal(hasStudioHardwareOperation(), false);
+    cleanup();
   }
 });
 
