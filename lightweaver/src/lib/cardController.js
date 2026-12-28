@@ -9,6 +9,7 @@ import { cardNameFromStatus } from './cardNameRules.js';
 
 const PREFIX = 'lw_card_controller_v1:';
 const RETIRED = 'lw_retired_controller_v1:';
+const SAVED = 'lw_saved_controller_v1:';
 const LABEL = 'lw_controller_label_v1';
 const TTL = 15000;
 const PERIOD = 5000;
@@ -73,6 +74,17 @@ function confirmedConfig({ status, id }) {
   return Boolean(status && status.ok !== false && !status.provisionalSetup
     && !status.wiringProbation?.active && !status.hasCandidate
     && classifyCardReadiness(status, { expectedCardId: id }).connected);
+}
+
+// Only the controller panel's visibility can survive a verified same-piece
+// refresh. Actions and their AbortControllers always use cardControlBinding.
+export function controllerMenuScope(link) {
+  const target = targetOf(link);
+  const status = link?.readiness;
+  const project = status?.projectId ?? status?.piece?.id;
+  const review = target?.localOnly && project && target.bootId === link.validatedBootId && confirmedConfig(target);
+  return JSON.stringify([link?.card?.id, link?.host, link?.transport, link?.operationGeneration, link?.disconnectGeneration,
+    status?.bootId, status?.buildId, project, review ? 'legacy-review' : target?.key || status?.projectHead]);
 }
 
 function wireInfo(info) {
@@ -172,6 +184,25 @@ export function createCardController({
         && Number.isSafeInteger(saved.generation) && saved.generation >= 0 ? saved : null;
     } catch { return null; }
   }
+  // A receipt in another window can invalidate our last read, never grant
+  // control or supply card state. Reject the old key immediately. Once the
+  // writer sees the new config or commits the backup, wait for our own
+  // live read of that exact key, including the final layout head.
+  function noteLocalSave(entry, target, change) {
+    if (!target.localOnly) return;
+    try {
+      storage.setItem(SAVED + target.id, JSON.stringify({ owner: tabId, bootId: target.bootId,
+        generation: entry.wire.generation, ...change }));
+    } catch { /* The ordinary card check still applies. */ }
+  }
+  function needsLocalRead(target, holder) {
+    if (!holder || holder.owner === tabId) return false;
+    try {
+      const hint = JSON.parse(storage?.getItem(SAVED + target.id) || 'null');
+      return hint?.owner === holder.owner && hint.bootId === target.bootId && hint.generation === holder.generation
+        && (hint.required ? hint.required !== target.key : hint.replaced === target.key);
+    } catch { return false; }
+  }
   function readLocal(target) {
     const saved = localRecord(target);
     if (!saved?.owner || !(saved.expiresAt > now() && saved.expiresAt <= now() + TTL)) return null;
@@ -224,7 +255,7 @@ export function createCardController({
     publish(entry, { state: entry.flight ? 'checking' : state, label: info.active ? short(info.label) : '',
       ...(state === 'free' ? { message: '' } : {}),
       screen: info.active ? short(info.screen) : '', busy: info.busy,
-      source: info.active ? caption(info.source) : '', localOnly: entry.target.localOnly });
+      source: info.active ? caption(info.source) : '', localOnly: entry.target.localOnly, recheck: !!info.recheck });
     plan(entry);
   }
   function syncLocal(entry) {
@@ -240,7 +271,7 @@ export function createCardController({
       stop(entry, 'lost');
       entry.parked = false;
     }
-    const info = saved ? { ...saved, active: true, expiresInMs: saved.expiresAt - now() }
+    const info = saved ? { ...saved, active: true, expiresInMs: saved.expiresAt - now(), recheck: needsLocalRead(entry.target, saved) }
       : { generation: previous?.generation ?? entry.wire?.generation ?? 0, active: false, busy: false };
     report(entry, info);
   }
@@ -302,6 +333,7 @@ export function createCardController({
     // independently reported. Older requests remain bound to the old key.
     if (entry?.expected?.keys.has(target.key) && entry.expected.until > now()
       && valid(entry.target, entry) && entry.target.localOnly === target.localOnly) {
+      noteLocalSave(entry, target, { required: target.key });
       if (entry.target.status.projectId !== target.status.projectId) publish(entry, { source: '' });
       entry.expected = null;
       entry.target = target;
@@ -377,7 +409,10 @@ export function createCardController({
       keys.add(targetOf({ ...link, readiness: { ...readiness, projectHead: body.projectFingerprint } })?.key);
     }
     keys.delete(target.key);
-    if (keys.size) entry.expected = { keys, until, config, operationGeneration: link.operationGeneration };
+    if (keys.size) {
+      entry.expected = { keys, until, config, operationGeneration: link.operationGeneration };
+      noteLocalSave(entry, target, config ? { replaced: target.key } : { required: [...keys][0] });
+    }
   }
   function select(link) {
     const next = targetOf(link)?.id || '';
@@ -402,6 +437,7 @@ export function createCardController({
   function received(event) {
     if (retired) return;
     const id = event?.data?.id || (event?.key?.startsWith(PREFIX) ? event.key.slice(PREFIX.length)
+      : event?.key?.startsWith(SAVED) ? event.key.slice(SAVED.length)
       : event?.key?.startsWith(RETIRED) ? event.key.slice(RETIRED.length) : '');
     const entry = entries.get(id);
     if (!entry) return;
@@ -551,11 +587,13 @@ export function createCardController({
       if (old?.busy && !wasMine) return denied('controller-busy');
       if (body.action === 'claim' && old) return denied('controller-held');
       if (body.action === 'take' && (!old || wasMine)) return denied('controller-changed');
+      if (body.action === 'take' && (blocked(target.id, true) || currentCardSwitch())) return denied('controller-busy');
+      if (body.action === 'take' && needsLocalRead(target, old)) return denied('binding-changed');
       if (['renew', 'release'].includes(body.action) && !wasMine) return denied('controller-changed');
       if (body.expectedGeneration !== (localRecord(target)?.generation || 0)) return denied('controller-changed');
       if (!storage) return denied('controller-storage');
       const release = body.action === 'release';
-      const info = { id: target.id, bootId: target.bootId, active: !release, owner: tabId,
+      const info = { id: target.id, bootId: target.bootId, active: !release, ...(!release && { owner: tabId }),
         generation: (body.expectedGeneration + (body.action === 'renew' ? 0 : 1)) >>> 0,
         busy: !!body.busy, label: body.label, screen: body.screen, source: body.source || '',
         expiresAt, expiresInMs: TTL };
@@ -565,7 +603,10 @@ export function createCardController({
         if (release) storage.setItem(key, JSON.stringify({ id: target.id, bootId: target.bootId, generation: info.generation }));
         else storage.setItem(key, JSON.stringify(info));
         if (!release && readLocal(target)?.owner !== tabId) return denied('controller-storage');
-        try { storage.removeItem?.(RETIRED + target.id); } catch { /* Already obsolete. */ }
+        try {
+          storage.removeItem?.(RETIRED + target.id);
+          if (body.action !== 'renew') storage.removeItem?.(SAVED + target.id);
+        } catch { /* Already obsolete. */ }
       } catch { return denied('controller-storage'); }
       return { ok: true, cardId: target.id, bootId: target.bootId, controller: info };
     };
@@ -685,6 +726,7 @@ export function createCardController({
     if (target.localOnly) {
       const seen = entry.wire;
       syncLocal(entry);
+      if (options.take && entry.snapshot.recheck) return denied('binding-changed');
       if (options.take && (seen?.generation !== entry.wire?.generation || seen?.owner !== entry.wire?.owner)) {
         return denied('controller-changed');
       }

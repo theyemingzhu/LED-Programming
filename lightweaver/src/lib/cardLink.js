@@ -1469,6 +1469,15 @@ export function createCardLink({
   return {
     getState: () => state,
     probeTimeout,
+    // A second window just finished a save. Bring forward the normal read
+    // of this connection only. Its reply follows every ordinary link guard.
+    checkForController(expected) {
+      if (destroyed || state !== expected || isHidden() || state.handoffCorrelation || state.requiresStableRevalidation) return false;
+      if (state.state === 'connected-direct' && !directPinging) scheduleDirectPing(0);
+      else if (state.state === 'connected-bridge' && !pinging) schedulePing(0);
+      else return false;
+      return true;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
