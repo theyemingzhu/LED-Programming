@@ -48,12 +48,50 @@ export function forgetPageWifi() {
 // answered for it (docs/blank-card-path.md, "What each line waits for").
 export const PIECE_STEPS = Object.freeze(['software', 'wifi', 'load', 'lights', 'piece']);
 
-export function pieceStepLabel(step, { name = '', network = '' } = {}) {
-  if (step === 'software') return 'Card software installed';
-  if (step === 'wifi') return network ? `Joined ${network}` : 'Join your Wi-Fi';
-  if (step === 'load') return `Loading ${name}: layout, wiring and looks`;
-  if (step === 'lights') return 'Lights on';
-  return `Added to your pieces as "${name}"`;
+export function pieceStepState(step, setup, wifiState = '') {
+  if (setup.problem?.step === step) return 'stopped';
+  if (setup.done.includes(step)) return 'done';
+  if (setup.step !== step) return 'later';
+  // USB verification and joining have their own retry controls below the list.
+  if ((step === 'software' || step === 'wifi') && ['error', 'failed', 'configured', 'save-pending'].includes(wifiState)) return 'stopped';
+  return 'now';
+}
+
+export function pieceStepLabel(step, { state = 'later', name = '', network = '', percent = null, wifiState = '' } = {}) {
+  if (step === 'software') {
+    if (state === 'done') return 'Card software installed';
+    if (state === 'stopped') return 'Card software not confirmed';
+    if (state !== 'now') return 'Install card software';
+    // The last byte is written before the running card can verify the install.
+    if (percent === null || percent >= 1) return 'Checking card software…';
+    const amount = percent > 0 ? ` ${Math.min(99, Math.round(percent * 100))}%` : '';
+    return `Installing card software…${amount}`;
+  }
+  if (step === 'wifi') {
+    if (state === 'done') return network ? `Joined ${network}` : 'Joined Wi-Fi';
+    if (state === 'stopped') return 'Wi-Fi setup paused';
+    if (state !== 'now') return 'Join Wi-Fi';
+    if (wifiState === 'joining') return 'Joining Wi-Fi…';
+    if (['connecting', 'joined', 'saving-progress'].includes(wifiState)) return 'Checking the Wi-Fi connection…';
+    return wifiState === 'ready' ? 'Waiting for Wi-Fi details' : 'Setting up Wi-Fi…';
+  }
+  if (step === 'load') return {
+    later: `Load ${name}`, now: `Loading ${name} with its layout, wiring and looks…`,
+    stopped: `Could not confirm ${name} on the card`, done: `Loaded ${name}`,
+  }[state];
+  if (step === 'lights') return {
+    later: 'Check the lights', now: 'Checking the lights…', stopped: 'Light check paused', done: 'Lights on',
+  }[state];
+  return {
+    later: 'Save to your pieces', now: 'Saving to your pieces…', stopped: 'Save not confirmed', done: 'Saved in your pieces',
+  }[state];
+}
+
+// A replacement can keep the artwork's name even if the chosen project has another title.
+export function pieceArtworkName(setup) {
+  if (!setup.artworkId || !setup.card?.cardId) return '';
+  const artwork = setup.pieces.find(item => item.artworkId === setup.artworkId && item.cardId === setup.card.cardId);
+  return artwork?.name && artwork.name !== setup.name ? artwork.name : '';
 }
 
 // phase:

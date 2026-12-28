@@ -280,7 +280,8 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     // The open design plays on another card than the one connected now.
     connected: Boolean(liveId),
     elsewhere: Boolean(liveId && designCardId && designCardId !== liveId && !installedHere),
-    usbNote, usbReload: usbReload && Boolean(usbNote), cableIds, usbBusy, usbWorking, cableState: usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, usbChanged, joinWifi,
+    usbNote, usbReload: usbReload && Boolean(usbNote), cableIds, setupUsbId: firstCable?.setupId,
+    usbBusy, usbWorking, cableState: usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, usbChanged, joinWifi,
     look, stop, reset, act, clearChosen: () => setChosen(null),
   };
 }
