@@ -3997,7 +3997,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
         <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />
       )}
-      <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
+      {/* Picking up a starter layout would cancel a customer's pending read of the published piece. */}
+      <CardPickup cardLink={cardLink} active={!customerHome && !inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
       <DesignCard active={!customerHome && !artworkReadOnly} />
 
       {wrapRoom(

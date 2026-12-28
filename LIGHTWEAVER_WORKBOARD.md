@@ -9,6 +9,16 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Customer opening and USB return · 28 Dec, 13:46 PST · active
+
+Studio 3519 on Chrome Guest found Neon on COM4 and opened Mandala Test.
+Settings said Neon, the tab said Spirit, and a second cable check confirmed
+the same ID. Settings reported 1.9.1 build 3500 (R695–713). No hardware
+write. A guarded slow download also exposed a customer opening race on
+reconnect. The published project now keeps priority over automatic pickup.
+Verify the restart and return via COM4 on the published repair, with the
+full Neon ID and a recovery file. Preserve Oxygen and the saved originals.
+
 ### First opening and offline save · 28 Dec, 13:15 PST · active
 
 Studio 3518 and firmware 1.9.1 build 3500 on Oxygen and Neon. Both were
