@@ -111,7 +111,17 @@ for (const viewport of [
 
 async function zoomToTerminal(page: any, controlTitle: string) {
   const svg = page.locator('.lw-viewport svg');
-  for (let index = 0; index < 80; index += 1) {
+  // Traverse the middle of the range using Studio's keyboard zoom. Finish
+  // with the menu and prove an extra click at the clamp changes nothing.
+  // Reopening the menu more than 120 times made this a test of pointer speed.
+  const inward = controlTitle === 'Zoom in';
+  for (let index = 0; index < 31; index += 1) {
+    await page.keyboard.press(inward ? 'Control+=' : 'Control+-');
+  }
+  const width = async () => Number((await svg.getAttribute('viewBox'))?.split(/\s+/)[2]);
+  if (inward) await expect.poll(width).toBeLessThan(640 / 1e4);
+  else await expect.poll(width).toBeGreaterThan(640 / 1e-4);
+  for (let index = 0; index < 49; index += 1) {
     const previousViewBox = await svg.getAttribute('viewBox');
     await (controlTitle === 'Zoom in' ? zoomIn(page) : zoomOut(page));
     await overCanvas(page);
@@ -132,7 +142,7 @@ async function zoomToTerminal(page: any, controlTitle: string) {
   }
   const lastViewBox = await svg.getAttribute('viewBox');
   const zoomPercentage = await page.getByTestId('layout-canvas-zoom').textContent();
-  throw new Error(`${controlTitle} did not reach its terminal clamp within 80 clicks (zoom ${zoomPercentage}, viewBox ${lastViewBox}).`);
+  throw new Error(`${controlTitle} did not reach its terminal clamp within 80 steps (zoom ${zoomPercentage}, viewBox ${lastViewBox}).`);
 }
 
 async function fitSelectionView(page: any) {
