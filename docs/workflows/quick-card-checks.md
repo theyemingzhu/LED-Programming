@@ -30,7 +30,11 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `preview` | A paused project takes time to draw | Opening it and reloading it keep the picture visible without starting playback. |
 | `restore` | The offline copy fails to open on the way back | Keep both copies intact. A second deliberate press must restore the original branch positions without writing to a card. |
 | `viewer` | Another window opens Layout while a change is pending | Changing screens in the editor still saves exactly once. The viewing window writes nothing. |
-| `parallel` | Several of these paths changed | Run all fifteen checks in up to three workers. The normal guard blocks local card traffic. |
+| `reinstall` | A factory write finishes before USB disappears | On reload show the completed write. Verify the same blank card on Wi-Fi, then restore once. No repeated erase or Wi-Fi submission. |
+| `addresses` | A worker has a stale address and an ID-only record | Find the first card via its artwork and the other via its default name. Check both full IDs before playing separately and together. |
+| `startup` | Guest returns to a stale draft after switching | Reopen the installed pattern and wiring. Keep the other draft. |
+| `restart` | A delayed restart collides with the editor connection | Recover once on the verified new boot. Stop if another editor has taken control. |
+| `parallel` | Several of these paths changed | Run all nineteen checks in up to three workers. The normal guard blocks local card traffic. |
 | `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
 | `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
 
@@ -61,10 +65,13 @@ the time saved only after equivalent runs finish on the same system.
 1. Save the first screenshot and exact words before reloading. Keep the
    intended and actual recipient, action, last successful step and observed
    storage receipt together. Write down whether the card was real or simulated.
-2. For a practice failure inspect the first failed assertion and its local
-   trace under `lightweaver/test-results/quick-<name>/`. Preserve relevant
-   evidence before another run reuses the directory. Never publish raw traces
-   or real network details.
+2. For a practice failure inspect the first failed assertion and screenshot
+   under `lightweaver/test-results/quick-<name>/`. Parallel checks keep failure
+   screenshots and skip tracing to reduce the load on slower computers.
+   Run the failing action alone to capture a trace if it fails again. Keep
+   the first outcome even when the isolated check passes. Save the evidence
+   before a run reuses its directory. Never publish raw traces or real
+   network details.
 3. Reproduce the missing event deliberately. Hold one renewal, delay one read,
    or change one simulated boot. Keep the other variables fixed. A failure
    that disappears under normal timing still needs this check. Split failures
@@ -93,7 +100,7 @@ An untested path and a path that never failed earn no repair credit.
 
 The local file `~/.lightweaver/LED-Programming/quick-checks.jsonl` records
 an allowlisted check name, run type, time, duration, result and retry
-or duplicate flags. A skipped, retried or duplicate action fails the
+or duplicate flags. An unrelated, skipped, retried or duplicate action fails the
 quick command even if the browser runner reports an overall success.
 It contains no trace text, project content or credentials. Each failure
 stays in the count. **Open** means the most recent attempt failed, was

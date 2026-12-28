@@ -369,6 +369,7 @@ export function createTransportAuthority({
     const guarded = withControllerHeaders(fetchInit, controller);
     const request = exactWrite ? exactCardWriteRequest(url, guarded, immutableSnapshot) : { url, init: guarded };
     const started = Date.now();
+    const layoutCommit = exactWrite && init.method === 'POST' && controller?.holdLayoutCommit?.(init.body);
     const finish = controller?.holdActivation?.(init.body)
       || (controller && path === '/api/config' && init.method === 'POST' ? holdConfigCommand(controller) : null);
     let outcome;
@@ -377,10 +378,16 @@ export function createTransportAuthority({
       if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
       const result = await parseJsonResponse(response);
       assertCurrent({ requestSent: true });
+      if (layoutCommit) {
+        const selected = readPersistedCardIdentity();
+        if (selected?.id !== paired.id || (selected.pickerSelectionId || '') !== (paired.pickerSelectionId || '')) {
+          throw authorityError('transport-revoked', { requestSent: true });
+        }
+      }
       if (controller && controller.generation !== cardControlGeneration(immutableSnapshot.cardId)) {
         throw authorityError('controller-changed', { requestSent: true });
       }
-      if (result?.ok !== false && (!result?.head || result.head === init.body?.contentHash)) controller?.accepted(init.body, result);
+      if (!layoutCommit && result?.ok !== false && (!result?.head || result.head === init.body?.contentHash)) controller?.accepted(init.body, result);
       if (path === '/api/status' && result?.cardId === immutableSnapshot.cardId && result.bootId === immutableSnapshot.bootId) {
         noteVerifiedCardReply(normalizedHost, result.cardId, started);
       }
@@ -395,7 +402,10 @@ export function createTransportAuthority({
         error.requestSent = true;
       }
       throw error;
-    } finally { finish?.(outcome); }
+    } finally {
+      finish?.(outcome);
+      if (layoutCommit) layoutCommit(outcome, liveLink());
+    }
   };
   const authority = {
     connected: true,

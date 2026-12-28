@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
-import { CARD_TRANSPORTS } from './cardTransport.js';
+import { activateCardTransport, CARD_TRANSPORTS, revokeActiveCardTransportAuthority } from './cardTransport.js';
+import { getCardLinkState, getSharedCardLink, reportDirectCardStatus } from './cardLink.js';
+import { requestCardControl, selectCardController } from './cardController.js';
+import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 
 import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readBackLivePreview, readRestartedPreview, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
 
@@ -796,3 +799,83 @@ for (const transport of ['local-origin', 'direct-lna']) {
     assert.ok(calls.every(call => call.expectedCardId === options.expectedCardId));
   });
 }
+
+test('restart observation during the fresh recovery read accepts only the same unclaimed boot', async t => {
+  const host = '127.0.0.1';
+  const { window, fetch } = globalThis;
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  globalThis.window = httpsBrowserWithIdentity();
+  t.after(() => {
+    revokeActiveCardTransportAuthority();
+    getSharedCardLink().destroy();
+    resetCardWriteLeaseRegistryForTests();
+    globalThis.window = window;
+    globalThis.fetch = fetch;
+  });
+  async function check(scenario, cardId) {
+    let status = { app: 'Lightweaver', provisioningContractVersion: 1, firmwareVersion: '1.1.29',
+      buildId: 'b'.repeat(40), runtimePhase: 'ready', cardId, bootId: 'before', knownGoodProject: true,
+      commandReady: true, outputReady: true, playbackReady: true, projectId: 'tree', projectHead: 'a'.repeat(64),
+      projectRevision: 1, projectFingerprint: 'f'.repeat(16), capabilities: {} };
+    globalThis.window.localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+      version: 1, id: cardId, name: 'Bonsai', address: host, pickerSelectionId: cardId,
+    }));
+    const report = () => reportDirectCardStatus({ connected: true, host, card: { id: cardId }, status });
+    const writes = [];
+    let observed = false;
+    const fetchImpl = async (url, init = {}) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/wiring/status') return Response.json({ state: 'known-good' });
+      if (path === '/api/status' && status.bootId === 'after' && !observed) {
+        // CardTabsContext may run its layout effect after the link's two replies
+        // have unblocked recovery, while the transport is still being probed.
+        const link = getCardLinkState();
+        assert.equal(link.validatedBootId, 'after');
+        selectCardController(link);
+        if (scenario === 'new-control') assert.equal((await requestCardControl(link, { screen: 'Patterns', editor: true })).ok, true);
+        observed = true;
+      }
+      if (init.method !== 'POST') return Response.json(status);
+      writes.push([path, status.bootId]);
+      if (path === '/api/reboot') {
+        status = { ...status, bootId: 'after' };
+        return Response.json({ ok: true });
+      }
+      if (scenario === 'lost-reply' && status.bootId === 'after') throw new TypeError('Failed to fetch');
+      return Response.json({ ...recoverLightsOkBody(), cardId });
+    };
+    globalThis.fetch = fetchImpl;
+    getSharedCardLink().dispatch({ type: 'user-disconnect', expectedCard: { id: cardId } });
+    getSharedCardLink().dispatch({ type: 'user-reconnect' });
+    report();
+    selectCardController(getCardLinkState());
+    const authority = activateCardTransport({ connected: true, card: { id: cardId }, host, readiness: status },
+      { fetchImpl, expectedCardId: cardId, acknowledge: false });
+    assert.equal(authority.connected, true);
+    const backAt = now + 18000;
+    const recovering = recoverCardLights({ patternId: 'warm-white' }, {
+      host, transport: 'direct', restartCard: true, autoDiscover: false, reclaimFrameStreams: async () => {}, fetchImpl,
+      setTimeoutImpl: (callback, ms) => setImmediate(() => {
+        now += ms;
+        if (now >= backAt) {
+          report();
+          if (scenario === 'early') selectCardController(getCardLinkState());
+        }
+        callback();
+      }),
+    });
+    if (scenario === 'new-control') await assert.rejects(recovering, { reason: 'binding-changed' });
+    else if (scenario === 'lost-reply') await assert.rejects(recovering);
+    else assert.equal((await recovering).restarted, true);
+    assert.equal(observed, true);
+    assert.deepEqual(writes, [
+      ['/api/recover-lights', 'before'], ['/api/reboot', 'before'],
+      ...(scenario === 'new-control' ? [] : [['/api/recover-lights', 'after']]),
+    ], scenario);
+  }
+  await t.test('tab already observed the new boot', () => check('early', 'lw-a70000000001'));
+  await t.test('tab observes the new boot during the probe', () => check('during', 'lw-a70000000002'));
+  await t.test('a new editor claim still blocks delivery', () => check('new-control', 'lw-a70000000003'));
+  await t.test('a lost reply is never replayed', () => check('lost-reply', 'lw-a70000000004'));
+});

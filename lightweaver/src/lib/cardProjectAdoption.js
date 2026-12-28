@@ -491,6 +491,7 @@ async function runReconstructStrategy(deps, params = {}) {
   } catch {
     // A recently completed background read is still authoritative. The
     // readiness summary is intentionally last because it may omit geometry.
+    if (params.inspectPickup) return cancelled(null);
     status = status || cardLink?.readiness || null;
   }
   if (!contextIsCurrent(status)) return cancelled(status);
@@ -554,6 +555,14 @@ async function runReconstructStrategy(deps, params = {}) {
   const reconstructionCardId = String(status?.cardId || cardLink?.card?.id || '').trim();
   try {
     if (!contextIsCurrent(status)) return cancelled(status);
+    // A prior browser pickup may match the current card even when its
+    // editable layout is older. Compare the complete fresh read in memory.
+    // The switch itself still saves and revalidates before replacing.
+    if (params.inspectPickup) {
+      if (!firmwareInfo || !Array.isArray(zones?.zones)) return cancelled(status);
+      return { ok: true, status, firmwareInfo, patterns,
+        parts: reconstructInstalledCardState({ skeleton, patterns, zones, cardId: reconstructionCardId, firmwareInfo }) };
+    }
     let savedSnapshot;
     if (params.preserveCurrentProject) {
       let saved;

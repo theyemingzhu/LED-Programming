@@ -1247,9 +1247,19 @@ test('six pieces: numbered tiles in the linked order, one or all, and a look rea
 test('twelve pieces make two rows of six, and All reaches every one', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { cards } = await wallFixture(page, 'customer', { sharedClock: true, made: squares(12) });
+  // The chooser is already interactive while the preview and looks are loading.
+  // Hold back those lazy modules until the first measurement. A fast cache must
+  // not hide a missing style dependency on the first visit.
+  let release!: () => void;
+  const lazy = new Promise<void>(ready => { release = ready; });
+  await page.route(/\/Wall(?:Strip|Looks)(?:-[\w-]+)?\.jsx?(?:\?.*)?$/, async route => {
+    await lazy;
+    await route.fallback();
+  });
   const panel = await openCustomerPanel(page);
   await expect(panel.getByRole('radio')).toHaveText(['All 12', ...NAMES.map((_, index) => `${index + 1}`)]);
-  const boxes = await tileBoxes(panel);
+  const boxes = await tileBoxes(panel).finally(release);
+  for (const box of boxes) { expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44); }
   const rows = [...new Set(boxes.map(box => box.y))];
   expect(rows.map(y => boxes.filter(box => box.y === y).length)).toEqual([6, 6]);
   await panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora' }).click();

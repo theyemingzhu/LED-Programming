@@ -48,6 +48,7 @@ async function studio(page: Page, baseURL: string, {
   linked = false, extra = 0, mandalaOn = true, mandalaSaved = true, mandalaRemembered = true,
   realTiming = false, hash = '#screen=layout', installedTogether = false, cleanWorker = false,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
+  mixedHints = false, sameSuffix = false,
 } = {}) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
@@ -62,12 +63,12 @@ async function studio(page: Page, baseURL: string, {
     }] } : {}),
     overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   }).card;
-  const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, MANDALA_CARD) };
+  const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, sameSuffix ? 'lw-00000000ee68' : MANDALA_CARD) };
   // Two real cards never share a start-up id.
   cards.mandala.state.bootId = 'boot-mandala-1';
   if (installedMandala) cards.mandala.state.projectFingerprint = installedMandala;
   if (spiritJoining) Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 7 });
-  await installHttpsStudio(page, baseURL);
+  await installHttpsStudio(page, baseURL, { reuseModules: true });
   const library = new LibraryFixture(signedOut ? null : cleanWorker ? 'worker' : 'owner');
   await library.install(page);
   for (const [id, document] of [['c-tree', tree], ['c-mandala', mandalaDocument]] as const) {
@@ -85,6 +86,13 @@ async function studio(page: Page, baseURL: string, {
   });
   library.accountCards = [row(TREE_CARD, tree, TREE_HOST, 1), ...(mandalaRemembered ? [row(MANDALA_CARD, mandala, MANDALA_HOST, 2)] : []),
     ...Array.from({ length: extra }, (_, index) => row(`lw-0000000000${10 + index}`, null, `192.168.18.${100 + index}`, 3 + index))];
+  if (mixedHints) {
+    // Sky moved. Its artwork has the good route. Spirit has only its full
+    // card ID. Its four-letter network name is a hint, never an identity.
+    Object.assign(library.accountCards[0], { address: '192.168.18.146', hostname: null });
+    Object.assign(library.accountCards[1], { address: null, hostname: null });
+    cards.mandala.state.stationIp = MANDALA_HOST;
+  }
   if (linked) {
     const home = library.seedPlace('Studio wall');
     const pieces = [library.seedArtwork({ placeId: home.id, name: 'Tree', projectId: 'c-tree', cardId: TREE_CARD } as any),
@@ -93,12 +101,12 @@ async function studio(page: Page, baseURL: string, {
     library.placeLinks.set(home.id, pieces.map(item => item.id));
     if (installedTogether) pieces.forEach((piece, position) => {
       Object.assign(piece, {
-        cardAddress: position ? MANDALA_HOST : TREE_HOST, position, installedRevision: 1, publishedRevision: 1,
+        cardAddress: position ? (mixedHints ? null : MANDALA_HOST) : TREE_HOST, position, installedRevision: 1, publishedRevision: 1,
       });
     });
   }
   await cards.tree.install(page, [TREE_HOST]);
-  if (mandalaOn) await cards.mandala.install(page, [MANDALA_HOST]);
+  if (mandalaOn) await cards.mandala.install(page, [mixedHints ? 'lightweaver-ee68.local' : MANDALA_HOST]);
   if (!cleanWorker) await page.addInitScript(({ id, address, document, exact }) => {
     window.open = () => null;
     if (localStorage.getItem('lw_card_identity_v1')) return;
@@ -183,12 +191,31 @@ test('first visit rechecks a card that dropped off Wi-Fi and still lets a worker
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
 
-test('a clean worker can reach both account cards on the first ordinary visit, play each and then All', async ({ page, baseURL }, info) => {
+test('a different full ID at the default Spirit address cannot be selected as Mandala or receive commands', async ({ page, baseURL }) => {
+  const { cards } = await studio(page, baseURL!, {
+    cleanWorker: true, hash: '', realTiming: true, linked: true, installedTogether: true, mixedHints: true, sameSuffix: true,
+  });
+  await expect.poll(() => cards.mandala.requests.some(r => r.path === '/api/status'), { timeout: 25_000 }).toBe(true);
+  const guide = page.getByTestId('first-run-guide');
+  const choose = guide.getByRole('button', { name: /Sky.*Tree|Tree.*Sky/ });
+  await expect(choose).toBeEnabled();
+  await expect(guide.getByRole('button', { name: /Spirit.*Mandala|Mandala.*Spirit/ })).toHaveCount(0);
+  await expect(tab(page, MANDALA_CARD)).not.toHaveAttribute('data-dot', 'on');
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  await choose.click();
+  await expect.poll(() => openId(page)).toBe(tree.id);
+  expect(cards.mandala.requests.filter(r => !['GET', 'OPTIONS'].includes(r.method))).toEqual([]);
+  expect(configWrites(cards.tree)).toEqual([]);
+});
+
+for (const mixedHints of [false, true]) test(mixedHints
+  ? 'a clean worker can use the artwork address and the card name from the ID, then play All'
+  : 'a clean worker can reach both account cards on the first ordinary visit, play each and then All', async ({ page, baseURL }, info) => {
   test.setTimeout(100_000);
   // Deliberately no cached card, active project, route fragment, or earlier
   // session. The signed-in worker has only the account library and addresses.
   const { cards } = await studio(page, baseURL!, {
-    cleanWorker: true, hash: '', realTiming: true, linked: true, installedTogether: true,
+    cleanWorker: true, hash: '', realTiming: true, linked: true, installedTogether: true, mixedHints,
   });
   const patternIds = (c: typeof cards.tree) => c.requests
     .filter(r => r.method === 'POST' && r.path === '/api/control' && r.body?.patternId)
@@ -200,8 +227,12 @@ test('a clean worker can reach both account cards on the first ordinary visit, p
   await page.screenshot({ path: info.outputPath('fresh-worker-both.png') });
   await expect.soft(page.getByTestId('first-run-guide')).toContainText(/Spirit.*Mandala|Mandala.*Spirit/, { timeout: 1_500 });
   expect(playing()).toEqual([[], []]);
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  expect([cards.tree, cards.mandala].flatMap(c => c.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability'))).toEqual([]);
   for (const [id, project, pattern] of [[MANDALA_CARD, mandala, 'plasma'], [TREE_CARD, tree, 'fire']] as const) {
-    await press(page, id);
+    if (mixedHints && id === MANDALA_CARD) {
+      await page.getByTestId('first-run-guide').getByRole('button', { name: /Spirit.*Mandala|Mandala.*Spirit/ }).click();
+    } else await press(page, id);
     await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 14_000 });
     await expect.poll(() => openId(page)).toBe(project.id);
     await page.getByRole('button', { name: 'Patterns', exact: true }).first().click({ timeout: 5_000 });
@@ -2789,3 +2820,45 @@ for (const enter of [true, false]) {
     expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST')).toEqual([]);
   });
 }
+
+test('Guest Connect in Patterns follows the checked layout from untouched strips with a different project ID', async ({ page, baseURL }, info) => {
+  test.setTimeout(75_000);
+  const { picker, address, check, row, changes, cards } = await emptyGuestPicker(page, baseURL!);
+  installCardCopies(cards);
+  for (const card of [cards.mandala, cards.tree]) Object.assign(card.state, { firmwareVersion: '1.9.1', buildNumber: 3500 });
+  Object.assign(cards.mandala.state, {
+    projectStore: null, projectId: mandala.id, projectName: 'Mandala Test', projectFingerprint: 'c'.repeat(32),
+  });
+  const connect = async (host: string, id: string) => {
+    await address.fill(host);
+    await check.click();
+    await expect(row(id)).toContainText('Reachable');
+    await row(id).getByRole('button', { name: /^Connect / }).click();
+    await expect(row(id)).toContainText('Connected', { timeout: 16000 });
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+  };
+  await connect(MANDALA_HOST, MANDALA_CARD);
+  await expect(page.getByRole('heading', { name: 'Mandala Test is connected' })).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const title = page.getByTestId('project-name-edit');
+  await expect(title).toHaveText('Mandala Test');
+  await page.getByTestId('card-tabs-add').click();
+  await page.getByTestId('card-tabs-find').click();
+  await watchCrossSave(page);
+  await connect(TREE_HOST, TREE_CARD);
+  // No "Open the offline copy" or additional tab selection to finish a switch.
+  for (const phase of ['connected', 'reload']) {
+    if (phase === 'reload') await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('pattern-project-preview')).toBeVisible({ timeout: 16000 });
+    await page.screenshot({ path: info.outputPath('guest-strips-' + phase + '.png') });
+    await expect(title).toHaveText('Tree');
+    await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
+    await expect(tab(page, MANDALA_CARD)).toBeVisible();
+    await expect(page.getByText(/Open (Hardware|Card) and verify that this exact Studio project/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Save to (Spirit|Mandala)/ })).toHaveCount(0);
+    expect(await openId(page)).toBe(tree.id);
+    if (phase === 'connected') expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
+    expect(changes()).toEqual([]);
+  }
+});

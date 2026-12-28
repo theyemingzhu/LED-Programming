@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { loadProductionFirmwareManifest } from '../lib/firmwareRelease.js';
+import { observeReinstallRelease } from '../lib/cardCommissioningFlow.js';
 
 const initialState = () => Object.freeze({ state: 'loading', manifest: null, error: '' });
 
@@ -66,7 +67,10 @@ export function useFirmwareReleaseIdentity(studioIdentityKey, {
   const [state, setState] = useState(initialState);
   const lifecycle = useMemo(() => createFirmwareReleaseIdentityLifecycle({
     loadManifest,
-    onChange: setState,
+    onChange: next => {
+      if (loadManifest === loadBrowserFirmwareManifest) observeReinstallRelease(next.manifest);
+      setState(next);
+    },
   }), [loadManifest]);
 
   useEffect(() => {
@@ -79,7 +83,10 @@ export function useFirmwareReleaseIdentity(studioIdentityKey, {
     return () => window.removeEventListener('online', retryOnline);
   }, [lifecycle]);
 
-  useEffect(() => () => lifecycle.stop(), [lifecycle]);
+  useEffect(() => () => {
+    lifecycle.stop();
+    if (loadManifest === loadBrowserFirmwareManifest) observeReinstallRelease(null);
+  }, [lifecycle, loadManifest]);
   // `retry` is the one manual check: it asks the website again, once, and
   // answers with the settled state. Nothing calls it on a timer.
   return useMemo(() => Object.freeze({ ...state, retry: lifecycle.retry }), [state, lifecycle]);

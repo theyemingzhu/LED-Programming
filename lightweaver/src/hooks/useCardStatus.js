@@ -6,6 +6,7 @@ import {
   connectCardStatus,
   discoverCardStatus,
   readStoredCardHost,
+  redundantSaveRoute,
   reduceCardConnectionState,
   restoredCardStatus,
 } from '../lib/cardConnection.js';
@@ -22,7 +23,9 @@ export const StudioCardStatus = createContext(null);
 
 function supersededByOperation(result, previewHeld = false) {
   const link = getCardLinkState();
-  if (!hasStudioHardwareOperation() && !(previewHeld && link.validatedBootId === result.status?.bootId)) return false;
+  if (!hasStudioHardwareOperation() && !(previewHeld && link.validatedBootId === result.status?.bootId)) {
+    return link.checkHoldUntil > Date.now() && redundantSaveRoute(result, link, readPersistedCardIdentity(), readStoredCardHost());
+  }
   return conflictsWithHeldRoute(result, link, readPersistedCardIdentity(), readStoredCardHost());
 }
 

@@ -332,8 +332,8 @@ async function seedCommissioningFlow(
   }, [progress, postFlashNetwork, ageMs] as any);
 }
 
-async function connectCommissioningCard(page) {
-  const status = readyStatus('lw-aabbccddeeff', { firmwareVersion: '1.2.3' });
+async function connectCommissioningCard(page, identity = {}) {
+  const status = readyStatus('lw-aabbccddeeff', { firmwareVersion: '1.2.3', ...identity });
   await page.route('**/api/status', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(status),
   }));
@@ -1073,7 +1073,12 @@ test('Card overview delegates resumable install and test work to exact Setup tas
 test('installed check-lights progress runs a bounded marker test and restores the working look on rejection', async ({ page }) => {
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   await seedCommissioningFlow(page, 'test-installed');
-  await connectCommissioningCard(page);
+  const { project } = await page.evaluate(async () =>
+    (await import('/src/lib/cardCommissioningFlow.js')).readCardCommissioning());
+  await connectCommissioningCard(page, {
+    projectId: project.snapshot.id, projectRevision: project.revision,
+    projectFingerprint: project.restoredFingerprint,
+  });
   await page.evaluate(() => {
     (window as any).__commissioningMarkerStarts = [];
     (window as any).__commissioningMarkerStops = 0;
@@ -1094,6 +1099,28 @@ test('installed check-lights progress runs a bounded marker test and restores th
   await expect(page.getByText(/working look is restored/i)).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as any).__commissioningMarkerStops)).toBe(1);
   await expect(page.getByRole('button', { name: 'Start bounded marker test', exact: true })).toBeVisible();
+});
+
+test('an old check-lights step never sends markers to a newer installation on the same chip', async ({ page }) => {
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await seedCommissioningFlow(page, 'test-installed');
+  const { project } = await page.evaluate(async () =>
+    (await import('/src/lib/cardCommissioningFlow.js')).readCardCommissioning());
+  await connectCommissioningCard(page, {
+    projectId: project.snapshot.id, projectRevision: project.revision + 1,
+    projectFingerprint: project.restoredFingerprint,
+  });
+  await page.evaluate(() => {
+    (window as any).__markerStarts = 0;
+    (window as any).__LW_START_COMMISSIONING_MARKERS_FOR_TEST__ = async () => {
+      (window as any).__markerStarts++;
+      return { stop: async () => {} };
+    };
+    window.location.hash = '#screen=card&section=install';
+  });
+  await page.getByRole('button', { name: 'Start bounded marker test', exact: true }).click();
+  await expect(page.getByText('Studio could not confirm the restored project on this card. Check the card again before testing.', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__markerStarts)).toBe(0);
 });
 
 test('commissioning requires an independent exact final wiring GET before clearing the flow', async ({ page }) => {

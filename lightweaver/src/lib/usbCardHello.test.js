@@ -117,6 +117,53 @@ test('cancelling a background hello releases the port and never sends another re
   assert.equal(port.closed, 1);
 });
 
+test('an expired CH340 signal cannot drop DTR during the next USB check', async () => {
+  let release;
+  const paused = new Promise(resolve => { release = resolve; });
+  const signals = [];
+  const port = fakePort(request => {
+    if (port.opened === 2) release();
+    return [ok(request)];
+  });
+  port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
+  port.setSignals = async lines => {
+    signals.push([port.opened, lines]);
+    if (port.opened === 1) await paused;
+  };
+  port.close = async () => { port.closed++; port.readable = port.writable = null; };
+  for (const session of [1, 2]) {
+    assert.equal((await helloUsbCard({ port, singleRequest: true }))?.cardId, GOOD.cardId);
+    assert.equal(port.closed, session);
+  }
+  assert.deepEqual(port.writes.map(request => request.command), ['hello', 'hello']);
+  assert.deepEqual(signals, [
+    [1, { requestToSend: false }],
+    [2, { requestToSend: false }], [2, { dataTerminalReady: false }],
+  ]);
+});
+
+test('a cancelled, detached, changed or overdue CH340 open stops before DTR', async t => {
+  let now = performance.now();
+  t.mock.method(performance, 'now', () => now);
+  for (const change of ['cancel', 'detach', 'adapter', 'deadline']) {
+    const controller = new AbortController();
+    const port = fakePort(request => [ok(request)]);
+    port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
+    const signals = [];
+    port.setSignals = async lines => {
+      signals.push(lines);
+      if (change === 'cancel') controller.abort();
+      if (change === 'detach') port.connected = false;
+      if (change === 'adapter') port.getInfo = () => ({});
+      if (change === 'deadline') now += 300; // Elapsed even before the timer runs.
+    };
+    await helloUsbCard({ port, singleRequest: true, signal: controller.signal });
+    assert.deepEqual(signals, [{ requestToSend: false }], change);
+    if (change === 'cancel') assert.equal(port.writes.length, 0);
+    assert.equal(port.closed, 1);
+  }
+});
+
 test('a temporarily unavailable CH340 opens again before the first hello without an extra close', async () => {
   const port = fakePort(r => [ok(r)]);
   port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });

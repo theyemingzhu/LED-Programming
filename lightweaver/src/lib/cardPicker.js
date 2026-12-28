@@ -21,6 +21,7 @@ import { cardControlBinding } from './cardController.js';
 import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
+import { cardNameFromId } from './cardDiscoveryHints.js';
 import { pickCardName, unnamedCardName } from './cardDisplayName.js';
 import { localNetworkAnswer, localNetworkPermission } from './localNetworkPermission.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
@@ -438,6 +439,20 @@ export async function searchPickerCards({
   ];
   const candidates = new Set(typed ? [typed.host].filter(Boolean)
     : (hosts.length && !sweep ? hosts : [...hosts, ...known]).map(normalizePickerAddress).filter(Boolean));
+  // Do not broaden an address check. A remembered full ID with no local
+  // name can still point at its original Wi-Fi name after a router move.
+  const byName = new Map();
+  if (!typed && (!hosts.length || sweep)) {
+    for (const card of mergeAccountCards(records, accountCards)) {
+      const name = cardNameFromId(card.id);
+      if (!name || card.hostname || card.host?.endsWith('.local') || candidates.has(name)) continue;
+      // Two known cards can have the same suffix. Never choose between them.
+      byName.set(name, byName.has(name) ? null : card);
+    }
+    for (const [name, card] of byName) {
+      if (card && !card.address && !card.host) candidates.add(name);
+    }
+  }
   const found = new Map();
   const stationHints = new Map();
   let addressReason = '';
@@ -476,7 +491,12 @@ export async function searchPickerCards({
   };
 
   for (const batch of batches([...candidates], SWEEP_CONCURRENCY)) {
-    await Promise.all(batch.map(host => check(host)));
+    await Promise.all(batch.map(host => check(host, undefined, byName.get(host)?.id)));
+  }
+  // A good saved route needs no extra probe or wait for name resolution.
+  const missing = [...byName].filter(([host, card]) => card && !candidates.has(host) && !found.has(card.id));
+  for (const batch of batches(missing, SWEEP_CONCURRENCY)) {
+    await Promise.all(batch.map(([host, card]) => check(host, undefined, card.id)));
   }
   if (sweep && canContinue() && (found.size || await localNetworkAccessGranted())) {
     for (const batch of batches([...stationHints], SWEEP_CONCURRENCY)) {
@@ -659,7 +679,9 @@ export function matchesPickerProject(status, expected) {
     && (!expected.bootId || status.bootId === expected.bootId)
     && (expected.projectRevision == null || status.projectRevision === expected.projectRevision)
     && (!expected.projectFingerprint || status.projectFingerprint === expected.projectFingerprint)
-    && (!expected.projectHead || status.projectHead === expected.projectHead);
+    // An explicitly empty head proves there was no offline layout. Omitted
+    // metadata and a new copy cannot stand in for that same observation.
+    && (expected.projectHead == null || status.projectHead === expected.projectHead);
 }
 
 // A factory reinstall can leave a live transport pointing at the old boot.

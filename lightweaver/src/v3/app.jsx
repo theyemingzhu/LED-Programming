@@ -528,7 +528,12 @@ export async function prepareInitialScreen() {
   // Card can reconnect without downloading the drawing editor. Entering
   // Layout directly still mounts its canvas and menus with the saved work.
   const entry = hash || window.location.hash;
-  if (studioViewFromHash(entry, { screenKeys: SCREEN_KEYS }) !== 'card') {
+  const screen = studioViewFromHash(entry, { screenKeys: SCREEN_KEYS });
+  if (__LIGHTWEAVER_BUILD_TARGET__ === 'public-https' && screen === 'pattern') {
+    // Start Patterns alongside reconnection. The lazy screen still handles
+    // a slow or failed download when it mounts.
+    void import('./lw-pattern.jsx').catch(() => {});
+  } else if (screen !== 'card') {
     SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
   }
 }
@@ -3992,7 +3997,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
         <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />
       )}
-      <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
+      {/* Picking up a starter layout would cancel a customer's pending read of the published piece. */}
+      <CardPickup cardLink={cardLink} active={!customerHome && !inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
       <DesignCard active={!customerHome && !artworkReadOnly} />
 
       {wrapRoom(

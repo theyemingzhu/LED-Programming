@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createCardFrameStream, createDirectFrameTransport } from './cardFrameStream.js';
+import * as chase from './wiringChase.js';
 
 import {
   CHASE_ACK_TIMEOUT_MS,
@@ -8,12 +10,217 @@ import {
   buildWiringChaseFrame,
   buildWiringChaseSteps,
   createWiringChaseSession,
+  createCommissioningMarkerSession,
+  verifiedMarkerLink,
   createWiringChaseState,
   wiringChaseReducer,
   planAdjacentStripBoundary,
   planOutputPixelCountAdjustment,
   planStripPixelCountAdjustment,
 } from './wiringChase.js';
+
+function markerFixture() {
+  const status = { cardId: 'lw-a1b2c3d4e5f6', bootId: 'boot', projectId: 'ocean',
+    projectRevision: 3, projectFingerprint: 'installed', buildId: 'a'.repeat(40) };
+  const link = { card: { id: status.cardId }, host: 'lightweaver.local', state: 'connected-direct',
+    readiness: status, validatedBootId: status.bootId, operationGeneration: 4 };
+  const events = [];
+  const f = {
+    status, link, events, current: link, granted: false, response: { ok: true },
+    getLink: () => f.current,
+    assertAuthority() {},
+    async beginTest(target) {
+      assert.equal(target, link);
+      events.push('test');
+      f.granted = true;
+      return f.test;
+    },
+    test: { ok: true, current: () => f.granted, end() { events.push('end'); f.granted = false; } },
+    createStream: options => createCardFrameStream({
+      ...options, ownershipCoordinator: null, setIntervalImpl(fn) { f.pump = fn; return 1; }, clearIntervalImpl() {},
+      transport: f.transport || {
+        async sendFrame() {
+          events.push('frame');
+          if (f.failed) throw new Error('socket unavailable');
+          return { ok: true };
+        },
+        async sendCancel() { events.push(f.granted ? 'cancel' : 'unowned'); return f.response; },
+      },
+    }),
+  };
+  return f;
+}
+
+function restoredMarker() {
+  const f = markerFixture();
+  const status = { ...f.status, projectHead: '', firmwareVersion: '1.9.1' };
+  const link = { ...f.link, readiness: { ...status, projectRevision: 2, projectFingerprint: 'previous' } };
+  const flow = { flowId: 'active', project: {
+    snapshot: { id: status.projectId }, revision: 3, fingerprint: status.projectFingerprint,
+    restoredAt: 1234, restoredFingerprint: status.projectFingerprint,
+  } };
+  return { link, flow, status, restore: { flow, link }, getLink: () => link,
+    report: ({ status }) => { f.events.push('report'); return { ...link, readiness: status }; },
+    events: f.events };
+}
+
+test('commissioning markers require the recorded restoration even when link and status agree', () => {
+  const f = restoredMarker();
+  const agree = status => ({ ...f, link: { ...f.link, readiness: status }, status });
+  const ready = agree(f.status);
+  assert.equal(verifiedMarkerLink(ready), ready.link);
+  for (const change of [{ projectId: 'other' }, { projectId: undefined }, { piece: { id: 'other' } }, { projectRevision: 4 },
+    { projectFingerprint: 'another' }, { projectFingerprint: undefined }]) {
+    assert.throws(() => verifiedMarkerLink(agree({ ...f.status, ...change })), /restored project/i);
+  }
+  for (const change of [{ restoredFingerprint: '' }, { restoredAt: null }, { fingerprint: 'old' }]) {
+    const flow = { ...f.flow, project: { ...f.flow.project, ...change } };
+    assert.throws(() => verifiedMarkerLink({ ...ready, flow }), /restored project/i);
+  }
+  assert.deepEqual(f.events, []);
+});
+
+test('a verified same-session marker can refresh only the exact stale pre-restore link', () => {
+  const f = restoredMarker();
+  assert.equal(verifiedMarkerLink(f).readiness, f.status);
+  assert.deepEqual(f.events, ['report']);
+  for (const change of [{ restore: null }, { getLink: () => ({ ...f.link }) },
+    { restore: { ...f.restore, flow: { ...f.flow, flowId: 'other' } } },
+    { restore: { ...f.restore, link: { ...f.link, operationGeneration: 5 } } },
+    { restore: { ...f.restore, link: { ...f.link, host: '192.168.42.73' } } },
+    { report: () => f.link },
+    ...[{ projectHead: undefined }, { projectHead: 'foreign' }, { bootId: 'new' },
+      { cardId: 'lw-001122334455' }, { buildId: 'new' }].map(status => ({ status: { ...f.status, ...status } }))]) {
+    assert.throws(() => verifiedMarkerLink({ ...f, ...change }), /changed/i);
+  }
+  const old = { ...f.link, readiness: { ...f.link.readiness, projectHead: undefined } };
+  const status = { ...f.status, projectHead: undefined };
+  assert.throws(() => verifiedMarkerLink({ ...f, link: old, status, getLink: () => old,
+    restore: { ...f.restore, link: old } }), /changed/i);
+  const converged = { ...old, readiness: status };
+  assert.equal(verifiedMarkerLink({ ...f, link: converged, status }), converged);
+  assert.deepEqual(f.events, ['report']);
+});
+
+test('a failed marker keeps its controller test grant until cancel has drained', async () => {
+  const f = markerFixture();
+  f.failed = true;
+  f.granted = true;
+  const session = createWiringChaseSession(f);
+  const result = session.show(['110000']);
+  await f.pump();
+  await assert.rejects(result, /Frame delivery failed/);
+  await session.stop();
+  assert.deepEqual(f.events, ['frame', 'cancel', 'end']);
+});
+
+test('legacy marker failure waits for one exact stop receipt, including a lost acknowledgement', async t => {
+  const previous = globalThis.window;
+  const { link } = markerFixture();
+  globalThis.window = { localStorage: {
+    getItem: key => key === 'lw_card_identity_v1' ? JSON.stringify({ version: 1, id: link.card.id }) : null,
+  } };
+  t.after(() => { if (previous) globalThis.window = previous; else delete globalThis.window; });
+  for (const outcome of ['ok', 'refused', 'lost', 'malformed', 'wrong receipt', 'different project', 'different boot', 'different card']) {
+    const f = markerFixture();
+    const posts = [];
+    let socketFailed = false;
+    f.transport = createDirectFrameTransport(link.host, {
+      WebSocketImpl: class {
+        constructor() {
+          queueMicrotask(() => { socketFailed = true; this.onerror(); });
+        }
+        close() {}
+      },
+      fetchImpl: async (url, init) => {
+        if (init.method === 'POST') {
+          posts.push([url, JSON.parse(init.body), f.granted]);
+          if (outcome === 'lost') throw new TypeError('response lost');
+          if (outcome === 'malformed') return new Response('partial');
+          if (outcome === 'wrong receipt') return Response.json({ ok: true, cardId: 'lw-001122334455' });
+          return Response.json({ ok: outcome === 'ok', cardId: link.card.id }, { status: outcome === 'refused' ? 409 : 200 });
+        }
+        const body = { ...f.status, capabilities: { physicalFrameOrder: { version: 1 } } };
+        if (socketFailed && outcome === 'different project') body.projectRevision++;
+        if (socketFailed && outcome === 'different boot') body.bootId = 'new';
+        if (socketFailed && outcome === 'different card') body.cardId = 'lw-001122334455';
+        return Response.json(body);
+      },
+    });
+    const session = await createCommissioningMarkerSession(f);
+    const result = session.show(['110000']);
+    await f.pump();
+    await assert.rejects(result, outcome === 'ok' ? /Frame delivery failed/ : /could not confirm/i, outcome);
+    assert.deepEqual(posts, outcome.startsWith('different') ? [] : [
+      ['http://lightweaver.local/api/control', { cancelStream: true }, true],
+    ], outcome);
+    assert.deepEqual(f.events, ['test', 'end']);
+  }
+});
+
+test('a lost marker grant or a missing stop receipt cannot report a restored look', async () => {
+  for (const condition of ['lost', 'refused', 'missing']) {
+    const f = markerFixture();
+    f.granted = true;
+    const session = createWiringChaseSession(f);
+    const result = session.show(['110000']);
+    await f.pump();
+    await result;
+    if (condition === 'lost') f.granted = false;
+    else f.response = condition === 'refused' ? { ok: false } : {};
+    await assert.rejects(session.stop(), /could not confirm/i);
+    assert.deepEqual(f.events, condition === 'lost' ? ['frame', 'end'] : ['frame', 'cancel', 'end']);
+  }
+});
+
+test('only a deliberate current commissioning marker starts a test, and it cannot follow a changed target', async () => {
+  const f = markerFixture();
+  assert.deepEqual(f.events, []);
+  const session = await createCommissioningMarkerSession(f);
+  const shown = session.show(['110000']);
+  await f.pump();
+  await shown;
+  f.current = { ...f.link, readiness: { ...f.status, projectRevision: 4 } };
+  await assert.rejects(session.stop(), /could not confirm/i);
+  assert.deepEqual(f.events, ['test', 'frame', 'end']);
+});
+
+test('a commissioning grant cannot cross a replacement, failed ownership check or cancelled start', async () => {
+  for (const change of [{ cardId: 'lw-001122334455' }, { bootId: 'new' }, { projectRevision: 4 },
+    { projectId: 'other' }, { projectHead: 'new' }, { projectFingerprint: 'other' }]) {
+    const f = markerFixture();
+    f.status = { ...f.status, ...change };
+    await assert.rejects(createCommissioningMarkerSession(f), /changed/i);
+    assert.deepEqual(f.events, []);
+  }
+  const refused = markerFixture();
+  refused.beginTest = async () => ({ ok: false, message: 'Other owner' });
+  await assert.rejects(createCommissioningMarkerSession(refused), /Other owner/);
+  assert.deepEqual(refused.events, []);
+  for (const change of [{ operationGeneration: 6 }, { disconnectGeneration: 2 }, { bridgeLifecycle: 'replaced' }]) {
+    const switched = markerFixture();
+    switched.beginTest = async () => {
+      switched.granted = true;
+      switched.current = { ...switched.link, ...change };
+      return switched.test;
+    };
+    await assert.rejects(createCommissioningMarkerSession(switched), /changed/i);
+    assert.deepEqual(switched.events, ['end']);
+  }
+  const cancelled = markerFixture();
+  cancelled.assertAuthority = () => { if (cancelled.granted) throw new Error('cancelled'); };
+  await assert.rejects(createCommissioningMarkerSession(cancelled), /cancelled/i);
+  assert.deepEqual(cancelled.events, ['test', 'end']);
+});
+
+test('a parked or still-held marker grant requires a deliberate control decision', async () => {
+  for (const reason of ['controller-held', 'controller-required']) {
+    const f = markerFixture();
+    f.beginTest = async () => ({ ok: false, reason, message: 'Another window has control.' });
+    await assert.rejects(createCommissioningMarkerSession(f), /open Control.*Take control/);
+    assert.deepEqual(f.events, []);
+  }
+});
 
 const compiled = {
   totalPixels: 8,

@@ -407,6 +407,27 @@ test('first Find holds a changed same-boot project until a fresh USB choice agre
   await finishHostedCheck(page, card);
 });
 
+test('Card settings shows the first USB answer only on the verified pickup, never on a Wi-Fi-only reload', async ({ page }) => {
+  const card = await installCable(page, false);
+  await allowLocalNetwork(page);
+  await installHttpsStudio(page, testBaseURL);
+  await page.goto(STUDIO_ORIGIN + '/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('first-run-card-door').click();
+  for (const pickup of [true, false]) {
+    if (!pickup) await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 12000 });
+    await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+    await expect(page.getByTestId('find-card-where')).toHaveText(pickup
+      ? 'This card is connected on Wi-Fi. The same card also answered on the USB cable.'
+      : 'This card is connected on Wi-Fi. USB cable not checked yet.');
+    expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual(pickup
+      ? { chooser: 1, opens: 1, closes: 1, commands: ['hello'] }
+      : { chooser: 0, opens: 0, closes: 0, commands: [] });
+  }
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
+});
+
 for (const [entry, verified] of [
   ['Card', 'same boot'], ['Card', 'restarted'], ['Card', 'different card'], ['Welcome', 'same boot'],
 ] as const) {

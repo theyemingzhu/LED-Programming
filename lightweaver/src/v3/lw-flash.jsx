@@ -5,6 +5,7 @@ import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware,
 import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { beginUsbAction } from '../lib/usbActionTrail.js';
+import { factoryInstallIssue } from '../lib/factoryInstallIssue.js';
 import { captureConnectedUsb, connectedUsbIdentity, protectsConnectedCard } from '../lib/connectedUsbCard.js';
 import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
 import { WipedCardNote } from '../components/card/WipedCardNote.jsx';
@@ -43,6 +44,7 @@ import {
   commissioningReconnectHost,
   completeCardInstall,
   leaveVerifiedBlankReinstall,
+  noteCompletedFactoryWrite,
   readCardCommissioning,
   recordCardUsbWifiAttempt,
   selectCardCommissioningStage,
@@ -1989,8 +1991,9 @@ import { withHomePage } from '../lib/homeRoute.js';
       && !recoverySession && !wifiUpdateActive && installState === 'idle'
       && !hasPendingUsbFirmwareRecovery(preservingCard.id);
     const recoveryOptions = Boolean(uncertainUsbRecovery && preservingMode === 'usb' && preservingCard);
+    const pieceShowsIssue = piecePhase === 'working' && piece.setup.problem?.sentence === cardState.error;
     useEffect(() => {
-      if (cardState.state !== 'error' || retryOpenHere || recoveryOptions || newCard) return undefined;
+      if (cardState.state !== 'error' || retryOpenHere || recoveryOptions || newCard || pieceShowsIssue) return undefined;
       publishNotice({
         key: 'automatic-install-card-error',
         tone: 'error',
@@ -1998,7 +2001,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         source: 'automatic-install-card',
       });
       return () => dismissNoticeKey('automatic-install-card-error');
-    }, [cardState.state, cardState.error, retryOpenHere, recoveryOptions, newCard]);
+    }, [cardState.state, cardState.error, retryOpenHere, recoveryOptions, newCard, pieceShowsIssue]);
 
     // A read and a write cannot share the USB line, so every path that takes
     // the card back — installing, or letting the card go — waits for an
@@ -3668,6 +3671,9 @@ import { withHomePage } from '../lib/homeRoute.js';
       let handedToFlashWorkflow = false;
       let pendingFlow = null;
       let writeStarted = false;
+      let writeFinished = false;
+      let writeError = null;
+      let released = false;
       const checkTarget = () => {
         if (!mountedRef.current || !holdsUsbCard(cardState.hardware.cardId)) {
           throw new Error('The USB connection changed. Select the card again. Nothing was erased.');
@@ -3720,9 +3726,24 @@ import { withHomePage } from '../lib/homeRoute.js';
           file,
           address: 0,
           eraseAll: true,
-          flashFirmware: (...args) => flashFirmware(...args, beforeWrite),
-          disconnectESP: (loader, transport) => writeStarted
-            ? disconnectESP(loader, transport) : releaseInspectedConnection(loader, transport),
+          flashFirmware: async (...args) => {
+            // Progress can reach 100% before the final verification. Preserve
+            // its result even if the subsequent USB close also fails.
+            try {
+              await flashFirmware(...args, beforeWrite);
+              writeFinished = true;
+            } catch (error) {
+              writeError = error;
+              throw error;
+            }
+          },
+          disconnectESP: async (loader, transport) => {
+            released = await (writeStarted ? disconnectESP(loader, transport) : releaseInspectedConnection(loader, transport));
+            // A refused close makes the workflow throw. Keep only the proof
+            // needed for a fresh check on Wi-Fi after reloading this tab.
+            noteCompletedFactoryWrite(started, manifest, { resetSource, writeStarted, writeFinished, released });
+            return released;
+          },
           onProgress: setProgress,
         });
         loaderRef.current = null;
@@ -3757,21 +3778,23 @@ import { withHomePage } from '../lib/homeRoute.js';
       } catch (error) {
         trail.finish(writeStarted ? 'failed' : 'blocked', writeStarted ? 'unconfirmed' : 'unverified');
         setPieceAutoJoin(false);
-        if (pieceInstall) stopPieceStep('software', `The card software was not installed: ${error?.message || String(error)}`);
         if (!writeStarted) {
           if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
           inspectionRef.current = null;
           if (pendingFlow) await clearCardCommissioning({ flowId: pendingFlow.flowId }).catch(() => {});
         }
-        if (!handedToFlashWorkflow) await releaseInspectedConnection(loaderRef.current, transportRef.current);
+        if (!handedToFlashWorkflow) released = await releaseInspectedConnection(loaderRef.current, transportRef.current).catch(() => false);
+        const cause = writeError || error;
+        const issue = factoryInstallIssue({ writeStarted, writeFinished, released, error: cause });
+        if (pieceInstall) stopPieceStep('software', issue.message);
         setEraseConfirmed(false);
         clearWifiForm();
         loaderRef.current = null;
         transportRef.current = null;
         installingRef.current = false;
         setInstallState('error');
-        setCardState({ state: 'error', hardware: null, connectedId: error?.connectedId, connectedUsb: error?.connectedUsb,
-          error: `Installation stopped: ${error?.message || String(error)}. USB was released.` });
+        setCardState({ state: 'error', hardware: null, connectedId: cause?.connectedId, connectedUsb: cause?.connectedUsb,
+          error: issue.message, installDetail: issue.detail });
       } finally { trail.finish('cancelled'); }
     };
 
@@ -4009,9 +4032,13 @@ import { withHomePage } from '../lib/homeRoute.js';
         </div>
       </section>
     </>);
+    const installDetails = cardState.state === 'error' && cardState.installDetail && (
+      <details className="usb-wifi-help"><summary>Technical details</summary><p>{cardState.installDetail}</p></details>
+    );
     if (piecePhase === 'working') return pieceShell(
       <PieceProgress piece={piece} title={pieceTitle} percent={installState === 'installing' ? progress : null}
         onRetry={retryPiece} onByHand={piece.setup.problem?.step === 'software' ? null : finishPieceByHand}>
+        {installDetails}
         {installState === 'wifi-setup' && !piece.setup.problem && (checkingWifiUsb || pieceAutoJoin || ['joining', 'joined'].includes(wifiStatus.state)
           ? <p className="piece-note" role="status" data-testid="usb-wifi-status">{wifiStatus.message}</p>
           : usbSetupBlocked ? usbSetupRecovery : wifiForm)}
@@ -4322,6 +4349,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             </>}
           </span>
         </div>}
+        {installDetails}
         {!cardState.fromFind && resetOption}
         {cardState.state === 'ready' && (
           <div className="install-check-ok" data-testid="install-card-identity">

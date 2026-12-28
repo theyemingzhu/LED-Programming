@@ -17,12 +17,15 @@ function quickStep(extras) {
     command: 'node',
     args: [
       'node_modules/@playwright/test/cli.js', 'test', '--config=tests/quick-playwright.config.ts',
-      '--project=chromium', '--reporter=list,../scripts/lightweaver-feedback.mjs', '--retries=0', '--trace=retain-on-failure',
+      '--project=chromium', '--reporter=list,../scripts/lightweaver-feedback.mjs', '--retries=0',
+      // Capturing three traces at once can exhaust the timing budget for
+      // startup. Keep screenshots, then trace an isolated reproduction.
+      together ? '--trace=off' : '--trace=retain-on-failure',
       '--output=test-results/quick-' + name,
       ...(together ? ['--workers=3', '--fully-parallel', '--max-failures=0'] : ['--workers=1', '--max-failures=1']),
       ...files, '--grep', selected.map(([, title]) => title).join('|'),
     ],
-    env: { LW_ALLOW_PHYSICAL_CARD: '0', LW_PRACTICE_TIMING: 'fast', LW_QUICK_MODE: together ? 'parallel' : 'single' },
+    env: { LW_ALLOW_PHYSICAL_CARD: '0', LW_PRACTICE_TIMING: 'fast', LW_QUICK_ACTION: name, LW_QUICK_MODE: together ? 'parallel' : 'single' },
   };
 }
 

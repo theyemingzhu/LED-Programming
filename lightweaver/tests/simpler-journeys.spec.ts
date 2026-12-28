@@ -181,11 +181,34 @@ test('[C2] the self-started light test keeps its protection: "No" restores the w
 test('[C2] the self-started light test keeps its protection: unconfirmed, the card puts its setup back', async ({ page }) => {
   test.setTimeout(180_000);
   const card = await blankCard(page);
+  // The first save starts the trial itself. Detect even a short window in
+  // which the UI invites a second restart or cancellation during activation.
+  await page.addInitScript(() => {
+    const actions = new Set<string>();
+    const selector = '[data-testid="wiring-test-start"],[data-testid="wiring-test-cancel"]';
+    const capture = (button: Element) => {
+      if (!button.matches(':disabled')) actions.add(button.getAttribute('data-testid')!);
+    };
+    const observer = new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches(selector)) capture(node);
+        node.querySelectorAll(selector).forEach(capture);
+      }
+    });
+    observer.observe(document, { childList: true, subtree: true });
+    (window as any).__initialWiringActions = () => { observer.disconnect(); return [...actions]; };
+  });
   const j = recordJourney(page, 'first-setup-expire', 1280);
   await driveFirstSetup(page, j, { stopBeforeConfirm: true });
+  await expect(page.getByTestId('wiring-test-confirm')).toBeEnabled();
+  expect(card.state.wiringTestActive).toBe(true);
+  const actions = await page.evaluate(() => (window as any).__initialWiringActions());
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/wiring/activate')).toHaveLength(1);
   card.expireWiringProbation();
   await expect.poll(() => card.state.pixels, { timeout: 20_000 }).toBe(256);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/wiring/confirm')).toHaveLength(0);
+  expect(actions, 'a fresh save must not invite a second activation or its cancellation').toEqual([]);
 });
 
 test('[C2] Real-timing: the light test starts itself and survives the 14 s restart into it', async ({ page }) => {

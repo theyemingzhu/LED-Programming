@@ -15,7 +15,7 @@ const spirit = { id: 'lw-00112233b012', host: 'lightweaver-b012.local', ip: '10.
 const sky = { id: 'lw-00112233a553', host: 'lightweaver-a553.local', ip: '10.241.7.53',
   name: 'Sky', projectId: 'lwproj-guest-tree', title: 'Tree', pins: [[16, 155], [15, 127], [18, 126], [17, 145]] };
 
-function practiceCard(piece: typeof spirit) {
+function practiceCard(piece: typeof spirit, oldTree = false) {
   const outputs = piece.pins.map(([pin, pixels]) => ({
     id: 'out' + pin, pin, pixels, segments: [{ id: 'run-s' + pin, count: pixels, direction: 'forward' as const }],
   }));
@@ -30,12 +30,19 @@ function practiceCard(piece: typeof spirit) {
     overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   });
   card.state.bootId = 'boot-' + piece.name;
-  // Only Sky can provide a saved layout. Returning to Spirit must rebuild
-  // from its installed strips without carrying Tree's title across.
-  if (piece === sky) {
+  // In the original failure only Sky provided a saved layout. In the
+  // second case both have copies, but Sky last saved playback separately.
+  if (piece === sky || oldTree) {
     const tree = createDefaultProject();
     tree.id = piece.projectId;
     tree.name = piece.title;
+    if (oldTree) {
+      tree.devices.standaloneController.defaultLook.patternId = piece === sky ? 'plasma' : 'fire';
+      Object.assign(card.state, {
+        installedStartupPatternId: 'fire',
+        installedLooks: card.state.patterns.map(p => ({ ...p, preset: p.id, mode: 'procedural' })),
+      });
+    }
     const strips = outputs.map(({ pin, pixels: count }, column) => {
       const pixels = Array.from({ length: count }, (_, i) => ({ x: 100 + column * 110, y: 30 + i * 2 }));
       return { ...tree.layout.strips[0], id: 's' + pin, name: 'Branch ' + pin, pixels, pixelCount: count,
@@ -54,7 +61,7 @@ function practiceCard(piece: typeof spirit) {
   return card;
 }
 
-async function returnToSpirit(page: Page, baseURL: string | undefined) {
+async function guestStart(page: Page, baseURL: string | undefined, first = spirit) {
   test.setTimeout(110_000);
   if (physicalCardAllowed || !baseURL || !isLoopbackHost(new URL(baseURL).hostname)) throw Error('Requires guarded local practice mode');
   // Only the explicit page routes below can answer away from loopback.
@@ -66,7 +73,7 @@ async function returnToSpirit(page: Page, baseURL: string | undefined) {
   await guest.install(page);
   await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
   await allowLocalNetwork(page);
-  const a = practiceCard(spirit), b = practiceCard(sky);
+  const a = practiceCard(spirit, first === sky), b = practiceCard(sky, first === sky);
   await a.install(page, [spirit.host, spirit.ip]);
   await b.install(page, [sky.host, sky.ip]);
   const unchanged = () => {
@@ -86,9 +93,14 @@ async function returnToSpirit(page: Page, baseURL: string | undefined) {
   const known = dialog.getByRole('button', { name: 'Enter a known card IP' });
   if (!await known.isVisible()) await dialog.getByText('Connection details', { exact: true }).click();
   await known.click();
-  await dialog.getByLabel('Card hostname').fill(spirit.host);
+  await dialog.getByLabel('Card hostname').fill(first.host);
   await dialog.getByRole('button', { name: 'Find at this address' }).click();
-  await expect(dialog).toContainText(spirit.id);
+  await expect(dialog).toContainText(first.id);
+  return { dialog, tab, unchanged, home, heading, a, b };
+}
+
+async function returnToSpirit(page: Page, baseURL: string | undefined) {
+  const { dialog, tab, unchanged, home, heading, b } = await guestStart(page, baseURL);
   await dialog.getByRole('button', { name: 'Connect this card', exact: true }).click();
   await dialog.getByRole('button', { name: /^(Continue in Setup|Done)$/ }).click();
   await expect(tab(spirit.id)).toHaveAttribute('data-edited', 'true', { timeout: 20_000 });
@@ -232,5 +244,70 @@ test('Guest returning to Sky from Patterns keeps Spirit when Tree’s saved layo
   await expect(tab(sky.id)).toHaveAttribute('data-edited', 'true');
   expect(skyCard.requests.slice(retry).some(r => r.path === '/api/projects/read')).toBe(true);
   await expect.poll(async () => (await copies()).saves).toMatchObject([tree, tree]);
+  unchanged();
+});
+
+test('Guest returns to the verified Fire installation when the last offline layout still contains Plasma', async ({ page, baseURL }, info) => {
+  const { dialog, tab, unchanged, heading, b } = await guestStart(page, baseURL, sky);
+  const old = b.state.projectStore!;
+  expect(JSON.parse(old.text).project.devices.standaloneController.defaultLook.patternId).toBe('plasma');
+  // Reproduce the two independent saves. The first worker recovered the
+  // installed strips while the old offline copy was unavailable. Its head
+  // remains valid and unchanged even after the second card is opened.
+  let refused = 0;
+  await page.route(url => [sky.host, sky.ip].includes(url.hostname) && url.pathname === '/api/projects/read', route => {
+    if (route.request().method() !== 'GET' || refused) return route.fallback();
+    refused++;
+    return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' }, json: { ok: false } });
+  });
+  await dialog.getByRole('button', { name: 'Connect this card', exact: true }).click();
+  await dialog.getByRole('button', { name: /^(Continue in Setup|Done)$/ }).click();
+  await expect(tab(sky.id)).toHaveAttribute('data-edited', 'true', { timeout: 20_000 });
+  if (new URLSearchParams(new URL(page.url()).hash.slice(1)).has('task')) {
+    await page.getByRole('button', { name: 'Card', exact: true }).first().click();
+  }
+  await expect(heading(sky.title)).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const title = page.getByTestId('project-name-edit');
+  const preview = page.getByTestId('pattern-project-preview');
+  const copy = () => page.evaluate(() => {
+    const doc = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    return { card: doc.origin?.cardId, binding: doc.cardBinding?.cardId, name: doc.name,
+      startup: doc.devices?.standaloneController?.defaultLook?.patternId,
+      strips: doc.layout?.strips?.map((s: any) => [s.name, s.pixelCount, s.pixels[0], s.pixels.at(-1)]) };
+  });
+  await expect(preview).toHaveAttribute('data-preview-led-count', '553');
+  await expect.poll(copy).toMatchObject({ card: sky.id, binding: sky.id, name: 'Tree', startup: 'fire' });
+  const recovered = await copy();
+  expect(refused).toBe(1);
+  expect(b.state.projectStore?.head).toBe(old.head);
+  await page.screenshot({ path: info.outputPath('installed-fire.png') });
+  await page.getByTestId('card-tabs-add').click();
+  await page.getByTestId('card-tabs-find').click();
+  const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+  await picker.getByLabel('Card address').fill(spirit.host);
+  await picker.getByRole('button', { name: 'Check address' }).click();
+  const row = picker.locator('[data-card-id="' + spirit.id + '"]');
+  await expect(row).toContainText('Reachable');
+  await row.getByRole('button', { name: /^Connect / }).click();
+  await expect(row).toContainText('Connected', { timeout: 16_000 });
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(title).toHaveText(spirit.title);
+  await expect(preview).toHaveAttribute('data-preview-led-count', '12');
+  await expect(tab(spirit.id)).toHaveAttribute('data-edited', 'true');
+  unchanged();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(title).toHaveText(spirit.title);
+  await expect(tab(sky.id)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  const before = b.requests.length;
+  await tab(sky.id).locator('.ct-main').click();
+  await expect(title).toHaveText(sky.title);
+  await expect(tab(sky.id)).toHaveAttribute('data-edited', 'true');
+  await expect(preview).toHaveAttribute('data-preview-led-count', '553');
+  await page.screenshot({ path: info.outputPath('returned-fire.png') });
+  expect(b.requests.slice(before).some(r => r.path === '/api/projects/read')).toBe(true);
+  await expect.poll(copy).toEqual(recovered);
+  expect(b.state.projectStore?.head).toBe(old.head);
   unchanged();
 });

@@ -2443,7 +2443,10 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
       closed: false,
       postMessage(message: any, targetOrigin: string) {
         (window as any).__legacyBridgeMessages.push({ message, targetOrigin });
-        queueMicrotask(() => {
+        queueMicrotask(async () => {
+          if (!(window as any).__legacyReplyVersion && message.type === 'firmware-info') {
+            await (window as any).__holdLegacyFirmware;
+          }
           window.dispatchEvent(new MessageEvent('message', {
             origin: targetOrigin,
             data: {
@@ -2481,7 +2484,6 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
   await page.reload({ waitUntil: 'domcontentloaded' });
   await issueRegisteredPatternAuthorization(page);
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
-  await expect(page.getByTestId('card-link-status')).toContainText('Connected');
 
   await page.evaluate(async () => {
     const { acquireCardBridgeFromGesture } = await import('/src/lib/cardBridge.js');
@@ -2498,33 +2500,54 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
       },
     }));
   });
-  await expect.poll(() => page.evaluate(() => (
-    (window as any).__legacyBridgeMessages.map((entry: any) => entry.message.type)
-  ))).toContain('status');
+  const bridgeState = () => page.evaluate(async () => {
+    const { getCardBridgeState } = await import('/src/lib/cardBridge.js');
+    const { getCardLinkState } = await import('/src/lib/cardLink.js');
+    const bridge = getCardBridgeState(), link = getCardLinkState();
+    return {
+      lifecycle: bridge.lifecycle, version: bridge.version, verified: bridge.verified,
+      identity: bridge.identityVerified, ready: bridge.runtimePlaybackReady,
+      transport: link.transport, id: link.card?.id, boot: link.validatedBootId,
+      command: Boolean(link.readiness?.commandReady),
+    };
+  });
+  const ready = { verified: true, identity: true, ready: true, transport: 'bridge',
+    id: 'lw-01ea8a200014', boot: 'lw-01ea8a200014-boot', command: true };
+  await expect.poll(bridgeState).toMatchObject({ ...ready, version: 1 });
+  const { lifecycle } = await bridgeState();
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
 
+  // A legacy handshake revokes readiness. Hold its next identity reply so
+  // a fast, successful recovery cannot remove the warning mid-assertion.
   await page.evaluate(() => {
     (window as any).__legacyBridgeMessages.length = 0;
     (window as any).__legacyReplyVersion = 0;
-  });
-
-  await page.evaluate(() => {
+    (window as any).__holdLegacyFirmware = new Promise<void>(resolve => {
+      (window as any).__releaseLegacyFirmware = resolve;
+    });
     window.dispatchEvent(new MessageEvent('message', {
       origin: 'http://lightweaver.local',
-      data: {
-        app: 'LightweaverCardBridge',
-        type: 'ready',
-        host: 'lightweaver.local',
-      },
+      data: { app: 'LightweaverCardBridge', type: 'ready', host: 'lightweaver.local' },
     }));
   });
-  await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
-
-  await expect(page.getByRole('alert')).toContainText(/not ready for pattern commands|could not be verified/);
-  await page.waitForTimeout(150);
-  expect(controlRequests).toHaveLength(0);
-  expect((await page.evaluate(() => (window as any).__legacyBridgeMessages)).filter((entry: any) => entry.message.type === 'control')).toHaveLength(0);
-  await expect(page.getByRole('button', { name: 'Recover and verify card' })).toBeVisible();
+  const noControl = async () => {
+    expect(controlRequests).toHaveLength(0);
+    expect(await page.evaluate(() => (window as any).__legacyBridgeMessages
+      .filter((entry: any) => entry.message.type === 'control'))).toHaveLength(0);
+  };
+  try {
+    await expect.poll(bridgeState).toMatchObject({
+      lifecycle: lifecycle + 1, version: 0, verified: true, identity: false, ready: false, command: false,
+    });
+    await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
+    await expect(page.getByRole('alert')).toContainText(/not ready for pattern commands|could not be verified/);
+    await expect(page.getByRole('button', { name: 'Recover and verify card' })).toBeVisible();
+    await noControl();
+  } finally {
+    await page.evaluate(() => (window as any).__releaseLegacyFirmware());
+  }
+  await expect.poll(bridgeState).toMatchObject({ ...ready, version: 0, lifecycle: lifecycle + 1 });
+  await noControl();
 });
 
 test('setup JSON copy and download use the same compact card payload', async ({ page }) => {
