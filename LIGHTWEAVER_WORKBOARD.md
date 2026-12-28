@@ -9,6 +9,20 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Empty layout in Patterns · 28 Dec, 02:31 PST
+
+3514. Regular Chrome showed 0 strips in New layout and 44 sample LEDs
+in Patterns twice. Add lights first stayed disabled. Both installed
+projects and revisions stayed intact. The separate Sky draft preview
+also stopped on two visits. Check it again after #890.
+
+Local correction. Explicit new projects begin empty. The practice
+project still has circles. Patterns waits for the first strip. Model
+and browser regressions failed before and passed after, with 67 Node
+checks and six browser cases in isolation. No card commands in the new
+test. Repeat + → New layout → Patterns in regular Chrome after release
+and recheck both installed projects before closing the Bench item.
+
 ### Address checks and stable connections · 28 Dec, 01:33 PST
 
 3514, regular Chrome. After 48 minutes and reopening the website, Art

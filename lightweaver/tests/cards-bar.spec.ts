@@ -2274,3 +2274,37 @@ for (const width of [390, 1333]) test('Adding Spirit does not replace the Sky Co
   expect(under, 'A later result must not move another Connect into the first target').toBe(TREE_CARD);
   expect(changes()).toEqual([]);
 });
+
+test('New layout from Patterns waits for its first real strip without previewing on either card', async ({ page, baseURL }, info) => {
+  test.setTimeout(65_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, hash: '#screen=pattern' });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await expect(page.getByTestId('pattern-tile-fire')).toBeVisible();
+  await page.getByTestId('card-tabs-add').click();
+  await page.getByTestId('card-tabs-new-layout').click();
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Untitled Project');
+  await expect(page.getByTestId('layout-primitive-picker')).toBeVisible();
+  const patterns = page.getByRole('button', { name: 'Patterns', exact: true }).first();
+  await patterns.click();
+  const save = page.getByTestId('pattern-install-on-card');
+  await expect(save).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('new-layout-patterns.png') });
+  const empty = page.getByTestId('patterns-empty');
+  await expect(empty).toBeVisible({ timeout: 3000 });
+  await expect(save).toHaveText('Add lights first');
+  await expect(page.getByTestId('pattern-project-preview')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-tile-fire')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/Outer circle|Inner circle|Playing Fire on the card|Studio preview/);
+  await empty.getByRole('button', { name: 'Open Layout' }).click();
+  await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+  await expect(page.locator('[data-strip-hit]')).toHaveCount(1);
+  await patterns.click();
+  await expect(empty).toHaveCount(0);
+  await expect(page.getByTestId('pattern-project-preview')).toHaveAttribute('data-preview-led-count', /^[1-9]\d*$/);
+  await expect(page.getByTestId('pattern-tile-fire')).toBeVisible();
+  for (const card of [cards.tree, cards.mandala]) {
+    expect(configWrites(card)).toEqual([]);
+    expect(card.requests.filter(request => request.method === 'POST'
+      && ['/api/control', '/api/stream/start', '/api/stream/frame'].includes(request.path))).toEqual([]);
+  }
+});

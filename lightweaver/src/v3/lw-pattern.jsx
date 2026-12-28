@@ -25,6 +25,7 @@ import { PieceCaption, readStageView, writeStageView } from './PieceCaption.jsx'
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
 import { useProject } from '../state/ProjectContext.jsx';
+import { isNewLayoutEmpty } from '../lib/projectModel.js';
 import { hasMod, isTypingTarget } from '../lib/shortcuts.js';
 import ListenToggle, { cardLacksCapability } from './ListenToggle.jsx';
 import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
@@ -560,7 +561,30 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     return { needsBridge: !connected, directProbeReady: connected, localHandoff };
   }
 
-  function PatternScreen({ connected, cardLink, cardLifecycle, restoringCardConnection, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
+  // Mount neither the previous piece's preview nor its card controls while
+  // the new drawing is empty. Its first real strip starts a fresh editor.
+  function PatternScreen(props) {
+    const { currentProject, active, connected, go } = props;
+    if (!isNewLayoutEmpty(currentProject?.layout)) return <PatternEditor {...props} />;
+    return (
+      <div className="screen">
+        <div className="screen-scroll pm-new-layout" data-testid="patterns-empty">
+          <RoomSlot name="status" active={active}>
+            <strong className="pm-artwork-name" data-testid="patterns-artwork-name">{currentProject.name}</strong>
+          </RoomSlot>
+          <RoomSlot name="save" active={active}>
+            <SaveToCardButton connected={connected} disabled data-testid="pattern-install-on-card" />
+          </RoomSlot>
+          <h1 className="sr-only" tabIndex={-1}>Patterns</h1>
+          <h2>This layout has no lights yet</h2>
+          <p>Add a strip in Layout to preview patterns here.</p>
+          <button type="button" className="btn primary" onClick={() => go('layout')}>Open Layout</button>
+        </div>
+      </div>
+    );
+  }
+
+  function PatternEditor({ connected, cardLink, cardLifecycle, restoringCardConnection, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
     const switchingCard = Boolean(useCardTabs()?.switchingCard);
     const { workspaceAssets, session: cloudSession } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
