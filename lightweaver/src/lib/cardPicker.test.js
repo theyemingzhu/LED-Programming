@@ -32,7 +32,7 @@ import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { createDefaultProject } from './projectModel.js';
 import { PROJECT_LIBRARY_STORAGE_KEY } from './projectStorage.js';
 import { captureUsbSelection, otherUsbCardChoice, switchToUsbCard } from './usbCardHelloFollowUp.js';
-import { beginCardCommissioning, readCardCommissioning, writeCardCommissioning } from './cardCommissioningFlow.js';
+import { beginCardCommissioning, interruptedNewCardInspection, readCardCommissioning, writeCardCommissioning } from './cardCommissioningFlow.js';
 import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
 import { saveFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 
@@ -455,6 +455,9 @@ test('a verified factory reset of the selected card replaces only its own old li
 
 async function interruptedNewCard(t, overrides = {}) {
   const storage = storageFixture(t);
+  // Control wall-clock skew independently of the document's time origin.
+  const clock = { now: Date.now() };
+  t.mock.method(Date, 'now', () => clock.now);
   const tab = new Map();
   window.sessionStorage = {
     getItem: key => tab.get(key) ?? null, setItem: (key, value) => tab.set(key, value),
@@ -482,13 +485,16 @@ async function interruptedNewCard(t, overrides = {}) {
   });
   const write = () => writeCardCommissioning(flow, { storage, locks: { request: (_, __, work) => work() } });
   await write();
+  // A reload retains the backing store but gives the new document a fresh
+  // Storage object. A supplied creation time models a local inspection.
+  if (!Object.hasOwn(overrides, 'now')) window.sessionStorage = { ...window.sessionStorage };
   assert.equal(readCardCommissioning()?.flowId, flow.flowId);
   const requests = [];
   const choose = (fields = {}, options = {}) => selectPickerCard({ id: cardB, host: hostB, noProject: true }, {
     connect: true, explicitReconnect: true, keepProject: true, expectedProject: { projectId: '' },
     fetchImpl: routeStatuses({ [hostB]: { ...spirit, ...fields } }, requests), ...options,
   });
-  return { flow, link, choose, requests, write, spirit };
+  return { flow, link, choose, requests, write, spirit, clock };
 }
 
 for (const action of ['Find card Create a new piece', 'tab Put Mandala Test']) {
@@ -565,6 +571,47 @@ for (const overrides of [{ now: Date.now() }, { operation: 'install-current-rele
     assert.equal(requests.length, 0);
   });
 }
+
+for (const [reason, skew] of [['clock rounding', 0], ['an earlier wall clock', 3000]]) {
+  test('a local USB inspection stays locked despite ' + reason, async t => {
+    const { choose, requests, flow } = await interruptedNewCard(t, { now: Math.floor(performance.timeOrigin) - skew });
+    assert.equal((await choose()).reason, 'card-busy');
+    assert.equal(requests.length, 0);
+    assert.equal(interruptedNewCardInspection(cardB), null);
+    assert.equal(readCardCommissioning()?.flowId, flow.flowId);
+  });
+}
+
+test('a clock rollback cannot bypass a live USB inspection when the registry rejects its timestamp', async t => {
+  const { choose, requests, flow, clock } = await interruptedNewCard(t, { now: Date.now() });
+  const savedTime = clock.now;
+  clock.now -= 60_000;
+  assert.equal(readCardCommissioning(), null);
+  assert.equal((await choose()).reason, 'card-busy');
+  assert.equal(requests.length, 0);
+  clock.now = savedTime;
+  assert.equal(readCardCommissioning()?.flowId, flow.flowId);
+});
+
+test('an old tab cannot release a newer USB inspection while checking its blank card', async t => {
+  const { choose, requests, flow, spirit } = await interruptedNewCard(t);
+  const values = new Map();
+  const otherTab = {
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  const outcome = await choose({}, { fetchImpl: async (...args) => {
+    await writeCardCommissioning(flow, { sessionStorage: otherTab, locks: { request: (_, __, work) => work() } });
+    return routeStatuses({ [hostB]: spirit }, requests)(...args);
+  } });
+  assert.equal(outcome.reason, 'card-busy');
+  assert.deepEqual(requests.map(({ init }) => init.method || 'GET'), ['GET']);
+  assert.equal(readPersistedCardIdentity().id, cardA);
+  assert.equal(readCardCommissioning()?.registryGeneration, 2);
+  window.sessionStorage = otherTab;
+  assert.equal(readCardCommissioning()?.registryGeneration, 2);
+  assert.equal(interruptedNewCardInspection(cardB), null);
+});
 
 test('a changed or unsupported route cannot switch the active card', async t => {
   storageFixture(t);

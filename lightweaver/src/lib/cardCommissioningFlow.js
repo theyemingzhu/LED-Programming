@@ -766,10 +766,21 @@ function noRestorationInProgress(flow) {
   return !readCardRestorationLease(flow) && !readCardRestorationAttempt(flow);
 }
 
+// Wall-clock time can move backwards, and the registry deliberately rejects
+// future expiry dates. Keep a separate lock for an inspection this document
+// wrote. A reload retains the saved pointer, but not this local reference.
+const localInspections = new WeakMap();
+export function hasLocalCardInspection() {
+  const tab = defaultSessionStorage();
+  const id = localInspections.get(tab);
+  return Boolean(id && activeFlowId(tab) === id);
+}
+
 // A New Card flash records the target before erasing. USB can disappear on
 // reboot, leaving this tab waiting even after a later, independent Wi-Fi join.
 // Never retire a live installer, a pending USB join or a project restore.
 export function interruptedNewCardInspection(cardId) {
+  if (hasLocalCardInspection()) return null;
   const route = new URLSearchParams(globalThis.window?.location?.hash?.slice(1));
   if ((route.get('screen') === 'card' && route.get('section') === 'install')
     || (route.get('screen') === 'flash' && route.get('mode') === 'install')) return null;
@@ -777,7 +788,7 @@ export function interruptedNewCardInspection(cardId) {
   if (waitingForReinstallChoice(flow) && flow.installTarget.id === cardId && noRestorationInProgress(flow)) return flow;
   return flow?.operation === 'inspect-card' && flow.source === 'web-serial'
     && flow.stage === 'install-safely' && flow.flowType === 'studio-project'
-    && flow.updatedAt < globalThis.performance?.timeOrigin && flow.installTarget?.id === cardId
+    && flow.updatedAt < Math.floor(globalThis.performance?.timeOrigin) && flow.installTarget?.id === cardId
     && flow.installTarget.buildNumber > 0 && !flow.usbWifiAttempt && !flow.project.pendingActivationId
     ? flow : null;
 }
@@ -1191,6 +1202,11 @@ export async function writeCardCommissioning(flow, { storage = defaultStorage(),
     persistRegistry(storage, registry);
     flow.registryGeneration = serializable.registryGeneration;
     sessionStorage?.setItem?.(CARD_COMMISSIONING_ACTIVE_KEY, flow.flowId);
+    if (sessionStorage?.setItem) {
+      if (flow.operation === 'inspect-card' && flow.source === 'web-serial' && flow.stage === 'install-safely') {
+        localInspections.set(sessionStorage, flow.flowId);
+      } else localInspections.delete(sessionStorage);
+    }
     notify(serializable);
     return true;
   });

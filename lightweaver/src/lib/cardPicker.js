@@ -8,7 +8,7 @@ import {
   detachCardBridgeForPicker, getCardBridgeState, openCardBridge, verifyCardBridgeIdentity,
 } from './cardBridge.js';
 import { getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink, writeBridgeWasActive } from './cardLink.js';
-import { interruptedNewCardInspection, leaveVerifiedNewCardInspection, readCardCommissioning, verifiedBlankReinstallStatus } from './cardCommissioningFlow.js';
+import { hasLocalCardInspection, interruptedNewCardInspection, leaveVerifiedNewCardInspection, readCardCommissioning, verifiedBlankReinstallStatus } from './cardCommissioningFlow.js';
 import { hasPendingUsbFirmwareRecovery, readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 import { readCardWriteOwner } from './cardWriteLease.js';
 import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
@@ -445,7 +445,7 @@ function pickerSwitchBusy(link, currentId, targetId, inspection) {
     || ['pending', 'recovering'].includes(state.activity) || hasStudioHardwareOperation()
     || ((inspection || (currentId && currentId !== targetId)) && (activeCardUpdateState(state.readiness?.firmwareUpdate) || readFirmwareUpdateSession()
       || hasPendingUsbFirmwareRecovery(currentId) || hasPendingUsbFirmwareRecovery(targetId)))
-    || (!inspection && readCardCommissioning()) || (currentId && readCardWriteOwner(currentId))
+    || hasLocalCardInspection() || (!inspection && readCardCommissioning()) || (currentId && readCardWriteOwner(currentId))
     || readCardWriteOwner(targetId));
 }
 
