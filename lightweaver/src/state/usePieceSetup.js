@@ -3,6 +3,7 @@ import { seenWhere } from '../lib/artworkSetup.js';
 import { saveProjectToBlankCard } from '../lib/blankCardSave.js';
 import { clearCardCommissioning, writeCardCommissioning } from '../lib/cardCommissioningFlow.js';
 import { lastPieceForCard } from '../lib/cardMemory.js';
+import { groupingsAreEmpty } from '../lib/groupings.js';
 import { layoutInstallController } from '../lib/installController.js';
 import { acknowledgeJoinedCard, readJoinedCardStatus } from '../lib/joinedCard.js';
 import { normalizePatchBoard } from '../lib/patchBoard.js';
@@ -41,6 +42,7 @@ export function usePieceSetup() {
     [project.standaloneController, project.compiledWiring],
   );
   const latest = useRef({});
+  const checkedInstall = useRef(null);
   latest.current = { project, library, board, controller };
 
   const session = library?.session;
@@ -159,6 +161,7 @@ export function usePieceSetup() {
     save: async ({ onLoaded, verifyOnly }) => {
       const { project: open, board: patches, controller: looks } = latest.current;
       const now = getPieceSetup();
+      checkedInstall.current = null;
       if (!isOpen(now.project?.id)) throw new PieceSetupStop(`${now.name} is no longer the open project. Open it again, then try again.`);
       const saved = await saveProjectToBlankCard({
         projectId: open.projectId, projectName: open.projectName, strips: open.strips, wiring: open.wiring,
@@ -166,7 +169,14 @@ export function usePieceSetup() {
         board: patches, controller: looks, studioProject: open.serializeProject(), session: latest.current.library?.session,
         host: now.card.host, transport: 'direct', resume: true, verifyOnly, onLoaded,
       });
-      await waitForLight(now.card, { readStatus: readJoinedCardStatus, project: saved.project });
+      const lit = await waitForLight(now.card, { readStatus: readJoinedCardStatus, project: saved.project });
+      // Registration can outlive this render. Keep the exact card answer and
+      // document we checked, not whatever happens to be open when it returns.
+      checkedInstall.current = {
+        card: now.card, project: now.project, lifecycle: open.projectLifecycle,
+        setup: { ...saved.project, cardId: saved.cardId, bootId: lit.bootId, initialLookId: lit.currentLookId || lit.currentPatternId,
+          hasComposition: !groupingsAreEmpty(open.layoutGroupings) },
+      };
       return saved;
     },
     register: async now => {
@@ -196,18 +206,32 @@ export function usePieceSetup() {
     },
     // A piece that had a card before plays what it played there. The person is
     // about to check the lights, so they stay on.
-    resume: made => resumePiece({
-      library: latest.current.library, keepOn: true,
-      artwork: { id: made.artworkId, name: made.name, cardId: made.cardId, cardAddress: getPieceSetup().card.host },
-      current: () => getPieceSetup().artworkId === made.artworkId,
-    }),
+    resume: made => {
+      const checked = checkedInstall.current;
+      if (!checked) return null;
+      return resumePiece({
+        library: latest.current.library, keepOn: true, setup: checked.setup,
+        artwork: { id: made.artworkId, name: made.name, cardId: made.cardId, cardAddress: checked.card.host },
+        current: () => {
+          const now = getPieceSetup();
+          const live = latest.current.project.readProjectLifecycle();
+          return checkedInstall.current === checked && now.artworkId === made.artworkId
+            && now.card === checked.card && now.project === checked.project && isOpen(checked.project.id)
+            && live.generation === checked.lifecycle.generation && live.editedRevision === checked.lifecycle.editedRevision;
+        },
+      });
+    },
   }), [isOpen, target]);
 
   const startFresh = useCallback(async () => {
     const { resumed } = getPieceSetup();
     if (!resumed?.startFresh) return;
-    patchPieceSetup({ resumed: { sentence: resumed.fresh } });
-    await resumed.startFresh();
+    const checking = { sentence: 'Checking the starting look…' };
+    patchPieceSetup({ resumed: checking });
+    const sent = await resumed.startFresh().catch(() => false);
+    if (getPieceSetup().resumed === checking) {
+      patchPieceSetup({ resumed: { sentence: sent ? resumed.fresh : 'Studio could not confirm the starting look. Check playback on the card.' } });
+    }
   }, []);
 
   // Pieces play together by default. Only a place that already keeps its own
