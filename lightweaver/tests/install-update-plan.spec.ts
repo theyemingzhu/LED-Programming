@@ -666,9 +666,12 @@ function settlingCardStatus() {
 
 test('a remembered card headlines Checking card while the link settles, then the preserving update once it answers', async ({ page }) => {
   await seedRememberedCardWithHost(page);
-  const start = Date.now();
+  // Count the offline interval from the first probe. Bundling and
+  // navigation happen before Studio can ask the card anything.
+  let firstProbe: number | undefined;
   await page.route(/lightweaver\.local|192\.168\.4\.1/, route => {
-    if (Date.now() - start < 3000) return route.abort();
+    firstProbe ??= performance.now();
+    if (performance.now() - firstProbe < 3000) return route.abort();
     if (route.request().url().includes('/api/status')) return route.fulfill({ json: settlingCardStatus() });
     return route.abort();
   });
