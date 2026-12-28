@@ -9,6 +9,28 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### First direct reinstall · 28 Dec, 15:51 PST · active
+
+Shipped — Studio build 3520, firmware build 3500 (#897, 9b756c07).
+Checked the public release record and staged files. In one regular Chrome
+tab, the approved Neon install verified the same ID and release over USB
+in 44 seconds. One Wi-Fi submission restored Mandala Test. No port
+reselection, retry or physical button. R736–772. Two earlier stops stay
+in the journal. Do not carry erase permission to another run.
+
+The artwork resumed Fire and the saved composition showed Ripple.
+All together read Fire on both before a press. Current sections returned
+two acceptances and two verifications. R774–779. Clarify the separate
+roles of the playing look and the saved composition, the USB result
+after setup and the completion labels. The physical lights are unseen.
+
+For #898, the hosted first run caught a 305 px tab and a Close button
+that moved when Release expired. The compiled checks on the repairs
+passed. A first read during recovery could revoke the retiring link.
+The two restart checks now pass, including a fast boot during a slow
+probe. The two trial checks passed without extending the deadline.
+Record the next hosted results and local first attempts separately.
+
 ### Check the return after saving · 28 Dec, 15:08 PST · active
 
 With one shared project, even a completed save or manual Take control
