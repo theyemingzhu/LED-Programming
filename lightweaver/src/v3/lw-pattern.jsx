@@ -4634,6 +4634,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               {/* Save to card sits in the top bar, in the place Layout has it. */}
               <RoomSlot name="save" active={active}>
                 <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook && cardSave.status !== 'failed'} needsSave={!keepsItself && !previewCue}
+                  separateCompDraft={Boolean(comp && !pieceIsOurs && !pieceHasLook && !holdPreviewSave && cardSave.status !== 'failed'
+                    && projectId && cardLink?.readiness?.projectId === projectId)}
                   allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
                   saving={storing} following={following} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
                 <SaveToCardButton

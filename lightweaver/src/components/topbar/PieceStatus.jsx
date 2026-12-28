@@ -61,7 +61,7 @@ function blankSetupId(link, cards) {
 // button, beside the words only when Studio may not store by itself: the card
 // holds another design, the wiring changed, or storing failed.
 // A press on the words stores the design now; nobody has to.
-export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, allowViewerSave = onPiece, following = null, compact = false, note = '', onKeepNow = null, installerSetup = false, children, testId }) {
+export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, separateCompDraft = false, allowViewerSave = onPiece, following = null, compact = false, note = '', onKeepNow = null, installerSetup = false, children, testId }) {
   const follow = useFollow();
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const id = link.card?.id || link.expectedCard?.id;
@@ -125,10 +125,16 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
     : !connected ? returning ? 'The card is coming back. The piece follows again by itself.' : 'The piece is off or on another Wi-Fi. It catches up when it is back.'
       : `${words}${follow.detail && state === 'reconnecting' ? `: ${follow.detail}` : ''}. ${onPiece ? 'The piece also holds this design, so it plays with Studio closed.' : 'Studio stores this design on the piece after two quiet minutes. Click to store it now.'}${note ? ` ${note}` : ''}`;
   if (asks) {
+    // Accepted frames prove playback, even when the draft has no automatic save.
+    const previewOnly = separateCompDraft && state === 'follows';
+    const detail = previewOnly ? 'This draft stays separate from the copy on the card. It won’t save automatically.' : follow.detail;
     return (
       <>
         <span className={`lw-piece${compact ? ' is-compact' : ''}`} data-follow={state} data-testid="piece-status">
-          <span className={`lw-piece-words is-${tone}`} title={follow.detail || undefined}><i aria-hidden="true"/><b>{words}</b></span>
+          <span className={`lw-piece-words is-${tone}`} title={detail || undefined}>
+            <i aria-hidden="true"/><b>{previewOnly ? 'Live preview only' : words}</b>
+            {previewOnly && <em>Draft won’t save automatically</em>}
+          </span>
           {state === 'window' && <TakeBackButton testId="piece-take-back"/>}
         </span>
         {children}
