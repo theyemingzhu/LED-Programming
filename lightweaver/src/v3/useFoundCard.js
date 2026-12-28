@@ -246,7 +246,7 @@ export function useFoundCard() {
     return (await cardActions?.saveBeforeSwitch?.())?.ok === true;
   }, [cardActions, starter]);
 
-  const openPiece = useCallback(async card => {
+  const openPiece = useCallback(async (card, { preferInstalled = false } = {}) => {
     const tab = cards?.tabs.find(item => item.id === card.id);
     const piece = tab?.piece || card.projectTitle || 'the piece';
     return openOnCard(card, async (selected, switchCheck) => {
@@ -255,7 +255,7 @@ export function useFoundCard() {
       const starterCurrent = starter ? guardStarterPickup(selected, lifecycle, () => true) : undefined;
       let message = '';
       const report = value => { if (value?.message) message = value.message; };
-      const result = await openCardProject({ report, starterCurrent, switchCheck });
+      const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled });
       return result?.ok ? { ok: true } : { ...result, ok: false, message: message || OPEN_PROBLEM };
     }, { label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
   // eslint-disable-next-line react-hooks/exhaustive-deps

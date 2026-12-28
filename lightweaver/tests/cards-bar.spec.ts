@@ -4,6 +4,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { createDefaultProject } from '../src/lib/projectModel.js';
+import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { cardState } from './harness/cardStates';
 import { LibraryFixture } from './harness/libraryFixture';
@@ -44,7 +45,7 @@ const mandala = piece('Mandala', 402, 'ring');
 async function studio(page: Page, baseURL: string, {
   linked = false, extra = 0, mandalaOn = true, mandalaSaved = true, mandalaRemembered = true,
   realTiming = false, hash = '#screen=layout', installedTogether = false, cleanWorker = false,
-  spiritJoining = false, trackWiring = false, signedOut = false,
+  spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
 } = {}) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
@@ -62,11 +63,12 @@ async function studio(page: Page, baseURL: string, {
   const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, MANDALA_CARD) };
   // Two real cards never share a start-up id.
   cards.mandala.state.bootId = 'boot-mandala-1';
+  if (installedMandala) cards.mandala.state.projectFingerprint = installedMandala;
   if (spiritJoining) Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 7 });
   await installHttpsStudio(page, baseURL);
   const library = new LibraryFixture(signedOut ? null : cleanWorker ? 'worker' : 'owner');
   await library.install(page);
-  for (const [id, document] of [['c-tree', tree], ['c-mandala', mandala]] as const) {
+  for (const [id, document] of [['c-tree', tree], ['c-mandala', mandalaDocument]] as const) {
     if (id === 'c-mandala' && !mandalaSaved) continue;
     library.projects.set(id, {
       id, title: document.name, document: structuredClone(document), archived: false, revision: 1,
@@ -249,6 +251,39 @@ test('two cards: each has a tab, the edited one is marked, and Edit switches wit
   await shot(page, '3-switched');
   expect(configWrites(cards.tree)).toEqual([]);
   expect(configWrites(cards.mandala)).toEqual([]);
+});
+
+test('a card tab opens the one installed browser copy over a same-ID online draft', async ({ page, baseURL }) => {
+  const online = createDefaultProject();
+  online.id = mandala.id;
+  online.name = mandala.name;
+  online.layout.starterPending = false;
+  online.devices.standaloneController.defaultLook.patternId = 'aurora';
+  const local = structuredClone(online);
+  local.devices.standaloneController.defaultLook.patternId = 'ocean';
+  const fingerprint = cardProjectFingerprint(local);
+  expect(fingerprint).toMatch(/^[a-f0-9]{16,64}$/);
+  expect(cardProjectFingerprint(online)).toMatch(/^[a-f0-9]{16,64}$/);
+  expect(fingerprint).not.toBe(cardProjectFingerprint(online));
+  await page.addInitScript(project => {
+    if (window.top !== window) return;
+    localStorage.setItem('lw_project_library_v1', JSON.stringify({
+      version: 1, records: [{ id: 'local-installed', name: project.name, createdAt: 1, updatedAt: 1,
+        projectVersion: project.version, project }],
+    }));
+  }, local);
+  const { cards, library } = await studio(page, baseURL!, { installedMandala: fingerprint, mandalaDocument: online });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  const original = structuredClone(library.projects.get('c-mandala'));
+  await press(page, MANDALA_CARD);
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+  await expect.poll(() => openId(page)).toBe(mandala.id);
+  const openLook = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}')
+    .devices?.standaloneController?.defaultLook?.patternId);
+  await expect.poll(openLook).toBe('ocean');
+  expect(library.projects.get('c-mandala')).toEqual(original);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
 
 test('a pending Wi-Fi join cannot take live controls from Sky after a reload', async ({ page, baseURL }) => {

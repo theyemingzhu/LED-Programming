@@ -97,7 +97,7 @@ export function useOpenCardProject() {
   // Read live: an adoption that began before a piece was opened must still see it.
   const originRef = useRef(origin);
   originRef.current = origin;
-  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck } = {}) => {
+  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent, switchCheck, preferInstalled = false } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
       // This window's work shares the card project's id, so the save barrier
@@ -191,8 +191,8 @@ export function useOpenCardProject() {
     // Rebuilding straight strips from the card is the fallback, or the explicit
     // "Rebuild from the card" request.
     if (!rebuild && cardActions.openLibraryProject) {
-      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck });
-      if (fromLibrary.ok) return { ok: true, source: 'library' };
+      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent, switchCheck, preferInstalled });
+      if (fromLibrary.ok) return { ok: true, source: fromLibrary.source || 'library' };
       if (fromLibrary.replacementCommitted || fromLibrary.reason === 'card-read-timeout'
         || fromLibrary.reason === 'card-project-mismatch') return fromLibrary;
       if (fromLibrary.reason !== 'not-in-library') {

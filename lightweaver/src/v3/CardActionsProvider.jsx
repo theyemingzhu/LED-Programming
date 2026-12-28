@@ -28,6 +28,7 @@
 // exists for screens that never received the handlers as props (Setup).
 import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
 import { guardedResolutionRun } from '../lib/cardProjectAdoption.js';
+import { openVerifiedTabCopy } from '../lib/cardTabProject.js';
 import { readCardFirmwareInfoEnvelope, readCardProjectEvidence, readCardStatusEnvelope } from '../lib/cardPushClient.js';
 import { loadProductionJobFromIndexEntry, loadProductionJobIndex } from '../lib/productionJobPackage.js';
 import { readCardPatternsFromCard, readCardZonesFromCard } from '../lib/cardLiveControl.js';
@@ -159,10 +160,9 @@ export function CardActionsProvider({ deps, children }) {
 
   // Open the library project the connected card plays: the signed-in library's
   // record whose embedded project id is the card's installed project id. The
-  // current work is saved first (the project-switch barrier). A record whose
-  // fingerprint differs from the card (edited since it was saved) still opens;
-  // the existing save-to-card state then shows the edits as pending.
-  const openLibraryProject = useCallback(async ({ cloudId = '', starterCurrent, switchCheck } = {}) => {
+  // current work is saved first. A differing online draft still opens unless
+  // the card tab found one verified installed copy in this browser.
+  const openLibraryProject = useCallback(async ({ cloudId = '', starterCurrent, switchCheck, preferInstalled = false } = {}) => {
     const app = depsRef.current;
     const link = getCardLinkState();
     const readiness = link?.readiness || {};
@@ -182,17 +182,26 @@ export function CardActionsProvider({ deps, children }) {
       } catch { /* offline or signed out: the list in hand stands */ }
     }
     if (!meta || !app.openLibraryProject) return { ok: false, reason: 'not-in-library' };
+    let saved;
     if (starterCurrent) {
       if (!starterCurrent()) return { ok: false, reason: 'cancelled' };
     } else {
-      let saved;
       try { saved = await app.saveBeforeCardProjectSwitch?.(); } catch { saved = { ok: false, reason: 'authoritative-save-failed' }; }
       if (!saved?.ok) return { ok: false, reason: saved?.reason || 'save-failed' };
     }
     const canApply = switchCheck ? () => switchCheck.current() && (!starterCurrent || starterCurrent()) : starterCurrent;
-    const result = await app.openLibraryProject(meta.id, { force: true, canApply, verifyBeforeApply: switchCheck?.verify });
+    const openInstalledCopy = preferInstalled && !cloudId && switchCheck
+      ? (remote, beforeReplace, sessionCurrent) => openVerifiedTabCopy({
+        remote, link, readBrowserProjects: app.readBrowserProjects,
+        openPieceItem: app.openPieceItem, onMatchedProjectVerified: app.onMatchedProjectVerified,
+        canApply: () => beforeReplace() && (starterCurrent ? true : Boolean(saved?.snapshot && app.isProjectSwitchSnapshotCurrent(saved.snapshot))),
+        stillCurrent: () => sessionCurrent() && switchCheck.current() && isCardLinkConnected(getCardLinkState()),
+        verifyTarget: switchCheck.verifyTarget,
+      }) : undefined;
+    const result = await app.openLibraryProject(meta.id, { force: true, canApply, verifyBeforeApply: switchCheck?.verify, openInstalledCopy });
     if (result?.replacementCommitted) return result;
     if (!result?.ok) return { ok: false, reason: result?.reason || 'open-failed' };
+    if (result.source === 'browser') return result;
     const document = result.project?.document;
     const cardId = String(link?.card?.id || readiness.cardId || '').trim();
     const cardFingerprint = String(readiness.projectFingerprint || '').trim().toLowerCase();

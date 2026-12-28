@@ -226,7 +226,7 @@ export function CardTabs({
     setSwitchingId(tab.id);
     let failure = '';
     try {
-      const result = await openPiece(tab.record);
+      const result = await openPiece(tab.record, { preferInstalled: true });
       if (!result?.ok) failure = result?.message || `${tab.piece} did not open. Nothing was changed.`;
     } catch (error) {
       failure = error?.message || `${tab.piece} did not open. Nothing was changed.`;
