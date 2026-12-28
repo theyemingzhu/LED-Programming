@@ -157,7 +157,7 @@ import { stripColorPath } from '../lib/stripColorTest.js';
 import { PatternPreview } from './PatternPreview.jsx';
 import { CompCardPreview } from './CompCardPreview.jsx';
 import { lightsHeld, onLightsLetGo, suspendLights } from '../lib/lightsHold.js';
-import { deriveSectionPresentationRows } from '../lib/sectionPresentation.js';
+import { deriveSectionPresentationRows, sectionPatternSource } from '../lib/sectionPresentation.js';
 import { ProjectStackSummary } from '../components/patterns/ProjectStackSummary.jsx';
 import { StackLibraryTabs, stackLibraryPanelId, stackLibraryTabId } from '../components/patterns/StackLibraryTabs.jsx';
 import { activateStackCardControl } from '../components/patterns/activateStackCardControl.js';
@@ -1648,7 +1648,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         ? activeLookId
         : (customPatternById.has(activePatternId) ? activePatternId : look.patternId);
     const sel = REAL_PATTERN_BY_ID.get(selId) || customPatternById.get(selId) || adaptPattern(selId) || ALL[0];
-    const selectedDisplayLabel = selectedTargetHasDraft ? sel.label : editingSavedLook?.label || sel.label;
+    const comboLabel = selectedTargetHasDraft ? sel.label : editingSavedLook?.label || sel.label;
+    const sectionSource = editingSavedLook && !selectedTargetHasDraft && !layersMode && !previewNeedsLab
+      ? sectionPatternSource({ saved: editingSavedLook, target: selectedTarget, targets: effectiveSectionTargets, look }) : null;
+    const displayPattern = sectionSource
+      ? REAL_PATTERN_BY_ID.get(sectionSource.patternId) || customPatternById.get(sectionSource.patternId) || adaptPattern(sectionSource.patternId)
+      : sel;
+    const selectedDisplayLabel = sectionSource ? sectionSource.savedName || displayPattern.label : comboLabel;
     const patternNameFor = useCallback((patternId) => {
       if (!patternId) return '';
       const entry = REAL_PATTERN_BY_ID.get(patternId) || customPatternById.get(patternId) || adaptPattern(patternId) || getCardPatternById(patternId);
@@ -1659,8 +1665,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const previewDiffers = !comp && followCard && previewAction.status === 'idle'
       && visiblePatternPreviewSegments.some(segment => segment.sourcePatternId && segment.sourcePatternId !== cardPlayingId);
     const renderedId = visiblePatternPreviewSegments[0]?.sourcePatternId;
+    const captionPatternId = !previewDiffers ? displayPattern.id
+      : visiblePatternPreviewSegments.every(segment => segment.sourcePatternId === renderedId) ? renderedId : '';
     const previewCaption = !previewDiffers ? selectedDisplayLabel
-      : visiblePatternPreviewSegments.every(segment => segment.sourcePatternId === renderedId) ? patternNameFor(renderedId) : 'Multiple looks';
+      : captionPatternId ? patternNameFor(captionPatternId) : 'Multiple looks';
     const tuningScope = selectedTarget?.kind === 'section' ? targetLabel(selectedTarget) : 'All sections';
     const tuningPattern = selectedTarget?.kind === 'section' ? patternNameFor(look.patternId) : selectedDisplayLabel;
     const presentationRows = useMemo(() => deriveSectionPresentationRows({
@@ -1780,7 +1788,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       if (sections.length) {
         return sections.map(t => `${targetLabel(t)} ${getCardPatternById(t.look?.patternId)?.label || t.look?.patternId}`).join(' + ');
       }
-      return `${selectedDisplayLabel} whole piece`;
+      return `${comboLabel} whole piece`;
     })();
 
     const tileFacets = p => swatchFacets({ patternId: p.mix ? p.base : p.id, palette: p.pal });
@@ -4834,8 +4842,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
                   {!shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 && <PieceCaption
-                    name={layersMode ? patternNameFor(playingId) : selectedDisplayLabel}
-                    text={(REAL_PATTERN_BY_ID.get(playingId) || customPatternById.get(playingId))?.desc}
+                    name={layersMode ? patternNameFor(playingId) : previewCaption}
+                    text={(REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
                     view={stageView} onView={view => setStageView(writeStageView(view))}
                     onStep={filtered.length > 1 ? stepPattern : null}
                   />}
@@ -5251,14 +5259,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="card pm-pane">
                   <div className="sec-h"><span className="t">Color</span><button type="button" className="pm-reset" data-testid="look-reset" onClick={() => updatePreviewLook({ brightness: DEFAULT_CARD_VISUAL_LOOK.brightness, speed: DEFAULT_CARD_VISUAL_LOOK.speed, customHue: DEFAULT_CARD_VISUAL_LOOK.customHue, customSaturation: DEFAULT_CARD_VISUAL_LOOK.customSaturation, hueShift: DEFAULT_CARD_VISUAL_LOOK.hueShift, customBreathe: false, breatheLowerPct: 85, breatheUpperPct: 100, breatheCycleSeconds: 9, customDrift: false })}>Reset</button></div>
                   <div className="pm-palette">
-                    <span className="pm-palrow">{sel.pal.map((c, i) => {
+                    <span className="pm-palrow">{displayPattern.pal.map((c, i) => {
                       const h = c.replace('#', '');
                       const px = [{ r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) }];
                       applyLookColorModifiers(px, 0, look);
                       const cc = px[0];
                       return <span key={i} style={{ background: `rgb(${cc.r},${cc.g},${cc.b})` }} />;
                     })}</span>
-                    <div className="pm-palmeta"><strong>{selectedDisplayLabel}</strong><span>{SPEED_WORDS[sel.sp] || sel.sp} · {sel.cat}</span></div>
+                    <div className="pm-palmeta"><strong>{selectedDisplayLabel}</strong><span>{SPEED_WORDS[displayPattern.sp] || displayPattern.sp} · {displayPattern.cat}</span></div>
                   </div>
 
                   {/* Advanced: Breathe / Drift + Hue-shift, tucked in the mockup idiom */}

@@ -1,6 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveSectionPresentationRows } from './sectionPresentation.js';
+import { promotePatternFirst } from './installController.js';
+import { deriveSectionPresentationRows, sectionPatternSource } from './sectionPresentation.js';
+
+test('keeping Ocean after opening Fire still describes Ocean when the draft clears and the project reloads', () => {
+  const fire = { id: 'card-fire', label: 'Fire', defaultLook: { patternId: 'fire' }, sectionLooks: {} };
+  const ocean = { patternId: 'ocean' };
+  const kept = promotePatternFirst({
+    looks: [fire], activeLookId: fire.id, defaultLook: ocean,
+    playlist: [{ type: 'pattern', patternId: 'fire' }, { type: 'pattern', patternId: 'aurora' }],
+  }, ocean.patternId);
+  for (const controller of [kept, JSON.parse(JSON.stringify(kept))]) {
+    const before = structuredClone(controller);
+    const target = { kind: 'all', id: 'all', look: controller.defaultLook };
+    const sections = Array.from({ length: 5 }, (_, index) => ({
+      kind: 'section', id: 'patch-' + index, look: { ...ocean, speed: index + 1 },
+    }));
+    const saved = controller.looks.find(item => item.id === controller.activeLookId);
+    assert.deepEqual(sectionPatternSource({ saved, target, targets: [target, ...sections], look: target.look }),
+      { patternId: 'ocean', savedName: '' });
+    assert.equal(controller.playlist.length, 3);
+    assert.equal(controller.activeLookId, 'card-fire');
+    assert.deepEqual(controller, before);
+  }
+});
+
+test('a matching named mix keeps its name, and a changed section is described by its own pattern', () => {
+  const fire = { patternId: 'fire' }, ocean = { patternId: 'ocean' };
+  const all = { kind: 'all', id: 'all', look: fire };
+  const one = { kind: 'section', id: 'one', look: fire };
+  const two = { kind: 'section', id: 'two', zoneId: 'ring', look: ocean };
+  const saved = { id: 'fire', label: 'Named section mix', defaultLook: fire, sectionLooks: { ring: ocean } };
+  const targets = [all, one, two];
+  assert.equal(sectionPatternSource({ saved, targets, target: all, look: fire }).savedName, saved.label);
+  assert.deepEqual(sectionPatternSource({ saved, targets, target: two, look: ocean }),
+    { patternId: 'ocean', savedName: saved.label });
+  const changed = { ...one, look: ocean };
+  assert.deepEqual(sectionPatternSource({ saved, targets: [all, changed, two], target: all, look: fire }),
+    { patternId: 'ocean', savedName: '' });
+  assert.deepEqual(sectionPatternSource({ saved, targets: [all, changed, two], target: changed, look: ocean }),
+    { patternId: 'ocean', savedName: '' });
+});
 
 test('section presentation keeps patch identity distinct from zones and GPIOs', () => {
   const targets = [
