@@ -46,6 +46,47 @@ export function playingAfter(before, { who, pieces }) {
 
 const wantedFor = (playing, piece) => playing?.own?.[piece.artworkId] || playing?.all || null;
 
+// A card can report the installed selection even while a stream covers it.
+// Only the display changes here. The selection is still needed for recall.
+export function pieceLookLine(piece) {
+  if (piece.blackout) return 'off';
+  const look = !piece.lookConflict && piece.looks.find(item => item.id === piece.currentLookId)?.name;
+  if (piece.stream) return look ? `${piece.stream} · card look ${look}` : piece.stream;
+  return look || (piece.lookConflict ? 'Look not confirmed' : 'its own look');
+}
+
+export function groupLookReport(heard) {
+  const uncertain = heard.filter(piece => piece.stream || piece.lookConflict);
+  const playing = uncertain.length || heard.some(piece => piece.blackout) ? null : sharedLook(heard);
+  const line = !uncertain.length ? ''
+    : uncertain.length === 1 ? `${uncertain[0].name} · ${pieceLookLine(uncertain[0])}`
+    : uncertain.every(piece => piece.stream) ? `${uncertain.length} pieces report live streams.` : 'Some looks are not confirmed.';
+  return { playing, line };
+}
+
+// The library remembers names, not card-specific IDs. Don't claim a change
+// from brightness alone, a missing piece or an ambiguous match.
+export function rememberedLooks(playing, group) {
+  if (!playing || group.length < 2 || new Set(group.map(piece => piece.cardId)).size !== group.length) return '';
+  const choices = [];
+  let changed = false;
+  for (const piece of group) {
+    if (!piece.cardId || !piece.reachable || piece.blackout || piece.lookConflict || piece.stream) return '';
+    const wanted = key(wantedFor(playing, piece)?.look);
+    const matches = piece.looks.filter(look => key(look.name) === wanted);
+    if (!wanted || matches.length !== 1 || !matches[0].id || !piece.currentLookId
+      || piece.looks.filter(look => look.id === piece.currentLookId).length !== 1) return '';
+    choices.push(matches[0].name);
+    if (matches[0].id !== piece.currentLookId) changed = true;
+  }
+  if (!changed) return '';
+  const now = sharedLook(group);
+  const prefix = now ? `The cards report ${now}. ` : '';
+  if (choices.every(name => key(name) === key(choices[0]))) return `${prefix}Last group choice was ${choices[0]}.`;
+  return choices.length === 2 ? `${prefix}Last choices were ${choices[0]} on ${group[0].name} and ${choices[1]} on ${group[1].name}.`
+    : `${prefix}The group remembers a mix of looks.`;
+}
+
 /** Does any piece that was found play something else than what is remembered? */
 export function playsSomethingElse(playing, pieces) {
   return pieces.some(piece => {

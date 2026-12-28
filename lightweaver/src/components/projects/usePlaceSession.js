@@ -214,9 +214,9 @@ export function usePlaceSession({
   const applied = (piece, action) => {
     if (action.kind === 'look') {
       const wanted = piece.looks.find(look => look.name.trim().toLowerCase() === action.name.trim().toLowerCase());
-      return wanted ? { ...piece, currentLookId: wanted.id, blackout: false, playing: false } : piece;
+      return wanted ? applied(piece, { kind: 'look-id', lookId: wanted.id }) : piece;
     }
-    if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId, blackout: false, playing: false };
+    if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId, blackout: false, playing: false, stream: '', lookConflict: false };
     if (action.kind === 'power') return { ...piece, blackout: !action.on };
     if (action.kind === 'brightness') return { ...piece, brightness: piece.ceiling === null ? action.value : Math.min(action.value, piece.ceiling) };
     if (action.kind === 'playlist') return { ...piece, playing: action.verb === 'play' };

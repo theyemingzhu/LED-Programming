@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beginControllerTest, createCardController, requestCardControl, observeCardController } from './cardController.js';
+import { beginControllerTest, cardControlBinding, controllerMenuScope, createCardController, requestCardControl, observeCardController } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
 
 const sky = 'lw-40402bad4f7c';
@@ -1061,6 +1061,173 @@ test('an accepted reboot stops the old renewal and stale replies cannot touch th
   c.accepted(before, generation, '/api/reboot', {}, { ok: true });
   assert.equal(c.canControl(fresh), true);
   assert.equal(c.sent.at(-1).bootId, 'restarted');
+});
+
+async function renameBeforeNextPoll({ existing = false, capable = false, body = {}, receipt = {}, generationDelta = 0,
+  delay = false, takeover = false, noHead = false, reselected = false } = {}) {
+  const shared = storage();
+  const c = bench({ storage: shared });
+  const before = { ...link(status(sky, {
+    projectName: 'Changed', projectRevision: 2, projectFingerprint: 'd'.repeat(64),
+    projectHead: noHead ? '' : existing ? head : 'd'.repeat(64), ...(capable ? {} : { capabilities: {}, controller: undefined }),
+  })), operationGeneration: 1 };
+  c.select(before);
+  assert.equal((await c.request(before, { screen: 'Patterns' })).ok, true);
+  const generation = c.get(sky).generation;
+  const config = { piece: { id: 'tree', name: 'From Patterns' }, projectRevision: 3, projectFingerprint: '7'.repeat(64) };
+  const next = '8'.repeat(64);
+  c.accepted(before, generation, '/api/config', config);
+  if (delay) for (let i = 0; i < 5; i++) { c.advance(5000); await c.renew(sky); }
+  const after = { ...before, readiness: { ...before.readiness, projectId: config.piece.id, projectName: config.piece.name,
+    projectRevision: 3, projectFingerprint: config.projectFingerprint, projectHead: next,
+    ...(capable ? { controller: { ...free, active: true, generation: 1, expiresInMs: 12000 } } : {}),
+  } };
+  if (takeover) {
+    const other = bench({ storage: shared, tabId: 'different tab' });
+    assert.equal((await other.request(after, { take: true })).ok, true);
+  }
+  // The backup read the fresh config directly. The shared link has not
+  // polled since revision 2, so both changes arrive in a single status.
+  const captured = reselected ? { ...before, operationGeneration: 2 } : before;
+  c.accepted(captured, generation + generationDelta, '/api/projects/commit', {
+    cardId: sky, bootId: before.validatedBootId, operationGeneration: captured.operationGeneration, projectId: 'tree',
+    expectedHead: existing ? head : config.projectFingerprint, contentHash: next, ...body,
+  }, { ok: true, head: next, capabilityHeadAdvanced: true, ...receipt });
+  if (delay) c.advance(5100);
+  assert.equal(c.canControl(after), false);
+  return { c, before, after, generation, shared };
+}
+
+test('a second legacy window must see the saved project before taking a still-live grant', async () => {
+  const { c: writer, before, after, shared } = await renameBeforeNextPoll();
+  writer.select(after);
+  const viewer = bench({ storage: shared, tabId: 'viewer' });
+  viewer.select(before);
+  assert.equal(viewer.get(sky).state, 'other');
+  assert.equal((await viewer.request(before, { take: true })).ok, false, 'an old key would lose the grant at the next status');
+  assert.equal(writer.canControl(after), true);
+  assert.ok(viewer.get(sky).recheck);
+  viewer.select(after);
+  assert.equal(viewer.canControl(after), false, 'reading the card never takes control');
+  assert.equal((await viewer.request(before, { take: true })).ok, false);
+  assert.equal((await viewer.request(after, { take: true })).ok, true);
+  writer.select(after);
+  viewer.select(after);
+  assert.equal(writer.get(sky).state, 'other');
+  assert.equal(writer.canControl(after), false);
+  assert.equal(viewer.get(sky).state, 'owned');
+  assert.equal(viewer.canControl(after), true);
+  assert.equal((await viewer.release(after)).ok, true);
+  writer.select(after);
+  assert.equal((await writer.request(after, { take: true })).ok, true);
+});
+
+test('an explicit release can be followed by a first-press claim in that same legacy viewer', async () => {
+  const shared = storage();
+  const a = bench({ storage: shared });
+  const b = bench({ storage: shared, tabId: 'second' });
+  const target = link(status(sky, { capabilities: {}, controller: undefined }));
+  a.select(target);
+  assert.equal((await a.request(target)).ok, true);
+  b.select(target);
+  assert.equal((await b.request(target, { take: true })).ok, true);
+  assert.equal((await b.release(target)).ok, true);
+  assert.equal(b.get(sky).state, 'view');
+  assert.equal((await b.request(target, { take: true })).ok, true);
+  assert.equal(a.canControl(target), false);
+  assert.equal(b.canControl(target), true);
+  assert.equal((await b.release(target)).ok, true);
+  a.select(target);
+  assert.equal((await a.request(target, { take: true })).ok, true);
+  // The just-released view never displayed A's intervening grant.
+  assert.equal((await b.request(target, { take: true })).reason, 'controller-changed');
+  assert.equal(a.canControl(target), true);
+});
+
+test('a controller recheck can retain an open panel on the same verified project, never its previous actions', () => {
+  const { before, after } = legacyConfig();
+  const saved = link({ ...after.readiness, projectHead: '8'.repeat(64) });
+  assert.equal(controllerMenuScope(before), controllerMenuScope(after));
+  assert.equal(controllerMenuScope(after), controllerMenuScope(saved));
+  assert.notEqual(cardControlBinding(before), cardControlBinding(after));
+  assert.notEqual(cardControlBinding(after), cardControlBinding(saved));
+  for (const next of [
+    { ...saved, host: '192.168.1.52' }, { ...saved, operationGeneration: 2 },
+    link({ ...saved.readiness, cardId: spirit }), link({ ...saved.readiness, projectId: 'other' }),
+    link({ ...saved.readiness, bootId: 'other' }), link({ ...saved.readiness, outputReady: false }),
+    link({ ...saved.readiness, capabilities: { controllerLease: 1 } }),
+  ]) assert.notEqual(controllerMenuScope(after), controllerMenuScope(next));
+});
+
+test('a local take waiting for the browser lock cannot jump a save or a new target', async () => {
+  for (const change of ['save', 'busy', 'project', 'boot', 'card']) {
+    const shared = storage();
+    const writer = bench({ storage: shared });
+    const before = link(status(sky, { capabilities: {}, controller: undefined }));
+    writer.select(before);
+    await writer.request(before);
+    let grantLock, busy = false;
+    const viewer = bench({ storage: shared, tabId: 'viewer', blocked: () => busy, locks: {
+      request: (_, __, fn) => new Promise(resolve => { grantLock = () => resolve(fn({})); }),
+    } });
+    viewer.select(before);
+    const taking = viewer.request(before, { take: true });
+    if (change === 'save') writer.accepted(before, writer.get(sky).generation, '/api/config', {
+      piece: { id: 'tree' }, projectRevision: 2, projectFingerprint: 'b'.repeat(64),
+    });
+    if (change === 'busy') busy = true;
+    if (change === 'project') viewer.select(link({ ...before.readiness, projectId: 'other' }));
+    if (change === 'boot') viewer.select(link({ ...before.readiness, bootId: 'other' }));
+    if (change === 'card') viewer.select(link(status(spirit)));
+    grantLock();
+    assert.equal((await taking).ok, false, change);
+    assert.equal(writer.canControl(before), true, change);
+    assert.equal(viewer.canControl(before), false, change);
+  }
+});
+
+test('an intervening config read is stale once the same writer commits its layout backup', async () => {
+  const { c: writer, before, after, shared } = await renameBeforeNextPoll();
+  const viewer = bench({ storage: shared, tabId: 'viewer' });
+  const intermediate = link({ ...after.readiness, projectHead: after.readiness.projectFingerprint });
+  viewer.select(intermediate);
+  assert.equal((await viewer.request(intermediate, { take: true })).ok, false);
+  assert.equal(writer.canControl(before), true);
+  viewer.select(after);
+  assert.equal((await viewer.request(after, { take: true })).ok, true);
+  writer.select(after);
+  assert.equal(writer.canControl(after), false);
+  assert.equal(viewer.canControl(after), true);
+});
+
+test('one poll can verify a confirmed rename and its exact confirmed offline copy without a second claim', async () => {
+  for (const options of [{}, { existing: true }, { capable: true }]) {
+    const { c, before, after, generation } = await renameBeforeNextPoll(options);
+    c.select(after);
+    assert.equal(c.canControl(after), true);
+    assert.equal(c.canControl(before), false);
+    assert.equal(c.get(sky).generation, generation);
+    assert.equal(c.get(sky).reason, 'tap');
+    assert.deepEqual(c.sent.map(row => row.action), options.capable ? ['claim'] : []);
+  }
+});
+
+test('a combined read cannot excuse a foreign head, stale grant, another project or changed boot', async () => {
+  for (const option of [
+    { body: { expectedHead: 'c'.repeat(64) } }, { body: { projectId: 'different' } },
+    { body: { cardId: spirit } }, { body: { bootId: 'restart' } }, { body: { operationGeneration: 2 } },
+    { receipt: { projectHead: 'b'.repeat(64) } }, { noHead: true, body: { expectedHead: '' } }, { reselected: true },
+    { receipt: { ok: false } }, { receipt: { head: 'a'.repeat(64) } }, { receipt: { capabilityHeadAdvanced: false } },
+    { change: { projectHead: 'b'.repeat(64) } }, { change: { projectRevision: 4 } }, { change: { projectId: 'other' } },
+    { change: { projectFingerprint: '4'.repeat(64) } }, { change: { bootId: 'other' } },
+    { delay: true }, { generationDelta: 1 }, { takeover: true },
+  ]) {
+    const { c, after } = await renameBeforeNextPoll(option);
+    const current = link({ ...after.readiness, ...option.change });
+    c.select(current);
+    assert.equal(c.canControl(current), false, JSON.stringify(option));
+    assert.deepEqual(c.sent, []);
+  }
 });
 
 test('only an accepted config or exact backup head advances the same controller, and old commands are fenced', async () => {

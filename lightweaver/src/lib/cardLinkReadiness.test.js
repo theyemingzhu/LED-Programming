@@ -49,6 +49,28 @@ function recoveringCard(t, options = {}) {
   return { link, status, initial, capture };
 }
 
+test('a pending legacy takeover brings forward one normal status read on the current link only', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reads = [];
+  const { link, status } = recoveringCard(t, { fetchImpl: async (url, init) => {
+    reads.push([url, init.method || 'GET']);
+    return { ok: true, json: async () => ({ ...status, projectRevision: 4 }) };
+  } });
+  const before = link.getState();
+  link.dispatch({ type: 'direct-ping-ok', host: before.host, card: before.card, readiness: status, expectedCard: before.expectedCard });
+  const current = link.getState();
+  assert.equal(link.checkForController(before), false);
+  assert.equal(link.checkForController(current), true);
+  assert.equal(link.checkForController(current), true);
+  t.mock.timers.tick(1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(reads, [['http://192.168.18.70/api/status', 'GET']]);
+  assert.equal(link.getState().readiness.projectRevision, 4);
+  assert.equal(link.checkForController(current), false);
+  t.mock.timers.tick(1000);
+  assert.equal(reads.length, 1);
+});
+
 function slowCountingSave(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const host = 'lightweaver.local';

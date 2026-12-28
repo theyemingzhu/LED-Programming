@@ -101,6 +101,39 @@ test('a tab says what its card plays, from the card first and memory second', ()
   assert.deepEqual(tabs.map(tab => [tab.id, tab.piece, tab.dot, tab.empty]), [[A, 'Tree', 'on', false], [B, 'Mandala', 'on', false], [C, '', 'off', true]]);
 });
 
+test('an installed rename changes only the reporting tab, even when two cards hold the same project', () => {
+  const records = [A, B].map(id => ({ id, projectId: 'p-tree', projectTitle: 'Earlier' }));
+  const live = { id: A, dot: 'on', projectId: 'p-tree', projectName: 'From Patterns', verified: true };
+  const options = { records, memory, nameFor: row => row.id === A ? 'Bonsai' : 'Spirit' };
+  const tab = (tabs, id) => tabs.find(item => item.id === id);
+  const tabs = deriveCardTabs({ ...options, live });
+  assert.equal(tab(tabs, A).piece, 'From Patterns');
+  assert.equal(tab(tabs, A).displayName, 'Bonsai');
+  assert.equal(tab(tabs, A).saved.name, 'Tree');
+  assert.equal(tab(tabs, B).piece, 'Tree');
+  const switched = deriveCardTabs({ ...options,
+    live: { ...live, id: B, projectName: 'Second copy' },
+    answers: { [A]: { reachable: true, piece: { cardId: A, bootId: 'a', projectId: 'p-tree', projectName: 'From Patterns' } } },
+  });
+  assert.equal(tab(switched, A).piece, 'From Patterns');
+  assert.equal(tab(switched, B).piece, 'Second copy');
+  assert.equal(cloudProjects[0].title, 'Tree');
+});
+
+test('a stale, pending, anonymous or wrong-card title cannot replace a saved project name', () => {
+  const live = { id: A, projectId: 'p-tree', projectName: 'Other name', verified: true };
+  for (const change of [{ verified: false }, { wifiPending: true }, { projectName: 'Untitled project' }]) {
+    assert.equal(deriveCardTabs({ live: { ...live, ...change }, memory })[0].piece, 'Tree');
+  }
+  const record = { id: A, projectId: 'p-tree', projectTitle: 'Pinned title' };
+  const other = { cardId: B, bootId: 'b', projectId: 'p-tree', projectName: 'Other name' };
+  for (const reply of [{ reachable: true, piece: other }, { reachable: false, piece: { ...other, cardId: A } }]) {
+    assert.equal(deriveCardTabs({ records: [record], memory, answers: { [A]: reply } })[0].piece, 'Tree');
+    assert.equal(deriveCardTabs({ records: [record], answers: { [A]: reply } })[0].piece, 'Pinned title');
+  }
+  assert.equal(deriveCardTabs({ records: [record], live: { ...live, verified: false } })[0].piece, 'Pinned title');
+});
+
 test('the edited card is the one that holds the open layout, never one that plays something else', () => {
   const tab = (id, projectId) => ({ id, projectId });
   const project = { id: 'p-tree', cardBinding: { cardId: B } };

@@ -137,6 +137,9 @@ test('a group: what All played is offered again on one press, and opening sends 
   await open();
   const back = page.getByTestId('place-put-back');
   await expect(back).toHaveText('Put the wall back as it was');
+  await expect(page.getByTestId('place-playing')).toHaveText('The cards report Ember. Last group choice was Ocean.');
+  await expect(page.getByTestId('wall-looks').getByRole('button', { name: 'Ember' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' })).toHaveAttribute('aria-pressed', 'false');
   expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   for (const card of cards) expect(controls(card)).toEqual([]);
   await shot(page, 'built-resume-group');
@@ -147,6 +150,7 @@ test('a group: what All played is offered again on one press, and opening sends 
   // Last of all the shared time, so they play in step.
   await expect.poll(() => cards.map(card => controls(card).at(-1).clockMs !== undefined)).toEqual([true, true]);
   await expect(back).toHaveCount(0);
+  await expect(page.getByTestId('place-playing')).toHaveText('Playing Ocean on every piece');
 });
 
 test('the wall view offers the same, for the pieces as they were', async ({ page }) => {
@@ -165,10 +169,12 @@ test('the wall view offers the same, for the pieces as they were', async ({ page
   await page.goto(`/#screen=layout&home=artworks&wall=${place.id}`, { waitUntil: 'domcontentloaded' });
   const back = page.getByTestId('wall-put-back');
   await expect(back).toBeVisible({ timeout: 60000 });
+  await expect(page.getByTestId('wall-last-choice')).toHaveText('The cards report Ember. Last choices were Ocean on Tree and Aurora on Mandala.');
   for (const card of cards) expect(controls(card)).toEqual([]);
   await shot(page, 'built-resume-group-wall');
   await back.click();
   await expect.poll(() => cards.map(card => card.state.currentId)).toEqual(['ocean', 'aurora']);
   await expect.poll(() => cards.map(card => brightness(card).at(-1))).toEqual([0.4, 0.3]);
   await expect(back).toHaveCount(0);
+  await expect(page.getByTestId('wall-last-choice')).toHaveCount(0);
 });

@@ -163,6 +163,8 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     : PROBLEM_STATES.has(state) || lifecycle?.label === 'Needs attention' || blackout ? 'problem' : 'on';
   const heldId = readiness ? String(readiness.projectId || '') : undefined;
   const heldName = String(readiness?.projectName || readiness?.piece?.name || '');
+  const verified = Boolean(connected && link.card?.id === liveId && readiness?.bootId
+    && readiness.bootId === link.validatedBootId && (!readiness.piece?.id || readiness.piece.id === heldId));
 
   const tabs = useMemo(() => {
     const ids = records.map(record => record.id);
@@ -174,11 +176,11 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     return deriveCardTabs({
       records, answers, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
-      live: liveId ? { id: liveId, dot, wifiPending, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
+      live: liveId ? { id: liveId, dot, wifiPending, verified, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
       nameFor: record => cardDisplayName(record.id, undefined, { accountName: accountCards.find(row => row.cardId === record.id)?.name || '' }),
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, accountCards, artworks, memory, liveId, connected, wifiPending, dot, heldId, heldName, linkKey, names]);
+  }, [records, answers, accountCards, artworks, memory, liveId, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({

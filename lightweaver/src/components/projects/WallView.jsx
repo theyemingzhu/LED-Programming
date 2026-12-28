@@ -9,7 +9,8 @@ import { PlaceControllers } from '../card/ControllerRows.jsx';
 import { moveCard } from '../../lib/linkPieces.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { controlFailureSentence, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
-import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, sharedLook, spotLabel } from '../../lib/placeSet.js';
+import { groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
+import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, spotLabel } from '../../lib/placeSet.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
 import { PieceChooser, PlayToggle, choosesByTile, groupTarget } from './WallControls.jsx';
@@ -45,7 +46,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, choices, finding, sending, searching, sentence, controlSummary, runAvailable,
-    find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack,
+    find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack, lastChoice,
   } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, ...session }),
     { memory, artworks, linkedIds: artworks.map(artwork => artwork.id), target: set.target, options: session });
   const { wall, draw, countOf, savedPreview } = useWallPicture({ artworks, pieces, readProject, play: set.play });
@@ -57,7 +58,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   // Who the controls are for: every piece that was found, or the chosen one.
   const heard = all ? reachable : reachable.filter(piece => piece.artworkId === set.target);
   const forWhom = all ? groupTarget(heard, artworks.length) : artworks.find(artwork => artwork.id === set.target)?.name;
-  const playing = heard.some(piece => piece.blackout) ? null : sharedLook(heard);
+  const { playing } = groupLookReport(heard);
   const movable = Boolean(onMove) && artworks.length > 1 && !order;
 
   // Save a new order. If one piece is refused, the ones already moved go back.
@@ -150,7 +151,8 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
           <ul className="wall-cards">
             {artworks.map((artwork, index) => {
               const piece = pieceOf(artwork);
-              const found = !pieces ? 'looking' : piece?.reachable ? 'found' : pieceCheckHint(piece?.reason) || 'not found';
+              const found = !pieces ? 'looking' : !piece?.reachable ? pieceCheckHint(piece?.reason) || 'not found'
+                : piece.stream || piece.lookConflict ? pieceLookLine(piece) : 'found';
               return (
                 <li key={artwork.id} className="wall-card" data-testid="wall-card" data-found={piece?.reachable ? 'yes' : 'no'}>
                   <span className="wall-card-words">
@@ -164,6 +166,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
               );
             })}
           </ul>
+          {lastChoice && <p className="place-panel-line" data-testid="wall-last-choice">{lastChoice}</p>}
           {putBack && <button type="button" className="btn primary" data-testid="wall-put-back" disabled={sending || searching} onClick={() => void putBack()}>Put the wall back as it was</button>}
           {canSearch && <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>}
           {artworks.length >= 2 && <h3>How they play together</h3>}

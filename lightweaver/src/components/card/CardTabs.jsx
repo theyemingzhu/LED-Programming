@@ -10,7 +10,7 @@ import { cardIdAtHand } from '../../lib/cardLink.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
 import { fitCardTabs, visibleEditedCardId } from '../../lib/cardTabs.js';
 import { ControllerMenu } from './ControllerMenu.jsx';
-import { hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
+import { controllerMenuScope, hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
 import { useLiveStreamFollowing, useLiveStreamOwner } from '../layout/hooks/useLiveFrameStream.js';
 import { useCardTabs } from '../../v3/CardTabsContext.jsx';
@@ -276,7 +276,7 @@ export function CardTabs({
       {hidden.length > 0 && <MoreCards tabs={hidden} edited={pencil} onPick={id => press(tabs.find(tab => tab.id === id))} />}
       {!live && firmwareBadge}
       {!status.quiet && !inlineCard && control}
-      {showController && <ControllerMenu key={controlTarget ? JSON.stringify([live.id, link.readiness.bootId, link.readiness.projectId, link.readiness.projectHead]) : 'list'}
+      {showController && <ControllerMenu key={controlTarget ? controllerMenuScope(link) : 'list'}
         link={controlTarget ? link : null} name={live?.displayName} compact={width < 540} saving={savePending} tabs={tabs} />}
       {onFindCard && <AddMenu onFindCard={onFindCard} onNewLayout={newLayout} />}
       {/* A state that asks for a press announces itself (CardStatusControl). */}

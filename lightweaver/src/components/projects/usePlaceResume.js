@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { playingAfter, playingAsMood, playsSomethingElse } from '../../lib/placePlaying.js';
+import { playingAfter, playingAsMood, playsSomethingElse, rememberedLooks } from '../../lib/placePlaying.js';
 import { resumeOf, saveResume } from '../../lib/pieceResume.js';
 import { findPiece } from '../../lib/placeSession.js';
 import { ALL_PIECES } from '../../lib/placeSet.js';
@@ -96,6 +96,7 @@ export function usePlaceResume(session, { memory, artworks, linkedIds, target, o
   const offered = !touched && linkedIds.length >= 2 && Boolean(playing) && playsSomethingElse(playing, group);
   return {
     ...session, find,
+    lastChoice: offered ? rememberedLooks(playing, group) : '',
     // Null when there is nothing to put back.
     putBack: offered ? () => { setTouched(true); return session.recall(playingAsMood(playing, group)); } : null,
   };

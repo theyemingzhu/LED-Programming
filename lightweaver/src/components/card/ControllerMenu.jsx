@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  getCardController, getControllerLabel, releaseCardControl, requestCardControl, setControllerLabel,
+  cardControlBinding, getCardController, getControllerLabel, releaseCardControl, requestCardControl, setControllerLabel,
   subscribeCardControllers, viewCardDraft,
 } from '../../lib/cardController.js';
 import { getFrameEvidence } from '../../lib/lightsDirector.js';
+import { getSharedCardLink } from '../../lib/cardLink.js';
 import { useDismiss, usePlaceAbove } from './useBarPopover.js';
 import { ControllerRow, useControllerRows } from './ControllerRows.jsx';
 
@@ -28,11 +29,16 @@ function FrameTimes({ id, status, grantedAt }) {
   return <div>Last frame accepted {age(frame.ackAt)}{frame.changedAt ? ` · Picture changed ${age(frame.changedAt)}` : ''}</div>;
 }
 
-export function ControllerMenu({ link, name, compact, saving, tabs }) {
+export function ControllerMenu(props) {
+  const [reviewing, setReviewing] = useState(false);
+  return <ControllerPanel key={cardControlBinding(props.link)} {...props} reopen={reviewing} onReview={setReviewing} />;
+}
+
+function ControllerPanel({ link, name, compact, saving, tabs, reopen, onReview }) {
   const id = link?.card?.id || '';
   const get = () => getCardController(id);
   const control = useSyncExternalStore(subscribeCardControllers, get, get);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(reopen);
   const rows = useControllerRows(open);
   const selected = rows.find(row => row.id === id);
   const [message, setMessage] = useState('');
@@ -52,7 +58,21 @@ export function ControllerMenu({ link, name, compact, saving, tabs }) {
   const owned = control.state === 'owned';
   const held = Boolean(control.label) && !owned;
   const busy = control.busy || saving || selected?.busy;
-  const disabled = busy || pending || control.state === 'checking';
+  const recheck = held && control.localOnly && control.recheck;
+  const disabled = busy || pending || recheck || control.state === 'checking';
+  // Config and its layout backup can arrive as separate status responses.
+  // Keep only the open state for this review. Recreate every form and action.
+  useLayoutEffect(() => {
+    if (!open || pending || !held || !control.localOnly) onReview(false);
+    else if (recheck) onReview(true);
+  }, [open, pending, held, control.localOnly, recheck, onReview]);
+  const checked = useRef('');
+  useEffect(() => {
+    if (!open || !recheck) { checked.current = ''; return; }
+    // One read per stale handoff, even when the card keeps returning the
+    // same old revision. Subsequent updates use the usual polling interval.
+    if (!busy && checked.current !== id && getCardController(id).recheck && getSharedCardLink().checkForController(link)) checked.current = id;
+  }, [open, recheck, busy, link, id]);
   const title = id ? 'Control of ' + name : 'Who has control?';
   const who = owned ? 'This window · ' + control.label : held ? control.label : busy ? 'Card busy'
     : control.state === 'checking' ? 'Checking control…' : control.state === 'view' ? 'Editing a draft' : 'No one has control';
@@ -96,7 +116,7 @@ export function ControllerMenu({ link, name, compact, saving, tabs }) {
                 if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
               }} />
           </label>
-          {id && !owned && <div>{held ? 'Taking control stops the other window from changing these lights.'
+          {id && !owned && <div>{held ? 'Taking control stops the other window. The lights can then show the draft open here.'
             : control.state === 'view' ? 'Your edits stay off this card until you take control.'
               : 'Your first play or edit takes control if the card is free.'}</div>}
           {id && <div className="cs-actions">
@@ -108,7 +128,8 @@ export function ControllerMenu({ link, name, compact, saving, tabs }) {
                   data-testid="controller-view" onClick={() => { viewCardDraft(link); setMessage('Your edits stay off this card.'); }}>Edit a draft</button>
               </>}
           </div>}
-          {id && <div data-testid="controller-message" role="status">{message || control.message || (busy ? 'Wait for the save or test to finish.' : '')}</div>}
+          {id && <div data-testid="controller-message" role="status">{message || control.message || (busy ? 'Wait for the save or test to finish.'
+            : recheck ? 'Checking what the other window saved on this card…' : '')}</div>}
           {rows.filter(row => row.id !== id).map(row => (
             <ControllerRow key={row.id} row={row} name={tabs.find(tab => tab.id === row.id)?.displayName} disabled={pending} />
           ))}
