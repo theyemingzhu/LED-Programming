@@ -9,6 +9,24 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Returning to a two-card group · 28 Dec, 00:22 PST
+
+Public Studio 3514 opened both real Wi-Fi cards on the first try.
+Both still run 1.9.1 build 3500. Ten ordinary group choices across
+3513 and 3514 worked. A second editor releasing a member left no
+way to reclaim it. A longer idle period also left zero available
+with no owner. Reloading once recovered both. First presses in 3514
+are four of six including these faults. Neither LED output nor a
+second computer is verified.
+
+Both failures reproduced in isolated browsers. A fresh claim can now
+rejoin a released idle member after another tab gives it back. A late
+timer reproduced both unavailable rows. Only an exact unchanged local
+expiry can return to free for the next deliberate play. Observing a
+room and rejoining alone send no pattern. The 188 focused units and
+eight browser checks passed locally. Repeat the second-tab handoff and
+long idle with the public build before counting either as passed.
+
 ### Rejoin a released piece · 23:23 PST
 
 First tries in Studio 3513 now total seven of eight group commands.

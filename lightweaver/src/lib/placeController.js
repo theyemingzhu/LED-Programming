@@ -104,8 +104,8 @@ export async function reservePlaceControls(pieces, {
         return failed(piece, owner.state === 'other' ? 'controller-held' : 'controller-changed',
           { label: owner.label, screen: owner.screen });
       }
-      const released = rejoin && owner.reason === 'release' && owner.state === 'view' && !owner.label;
-      if (!canControlCard(link) && owner.state !== 'free' && !released) {
+      const canRejoin = rejoin && owner.rejoinable && owner.state === 'view' && !owner.label;
+      if (!canControlCard(link) && owner.state !== 'free' && !canRejoin) {
         return failed(piece, owner.label ? 'controller-held' : 'controller-required', { label: owner.label, screen: owner.screen });
       }
       checked.set(piece.cardId, link);

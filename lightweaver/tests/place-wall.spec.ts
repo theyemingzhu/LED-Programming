@@ -232,6 +232,84 @@ for (const lease of [false, true]) test('Rejoin a released group member without 
   expect(sent()).toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
 });
 
+test('Rejoin a group member after a second tab takes and releases it', async ({ page }, info) => {
+  const { fixture, cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const panel = await openPanel(page);
+  const list = panel.getByTestId('place-controllers');
+  const summary = panel.getByTestId('place-control-summary');
+  const row = (i: number) => list.locator('[data-card-id="' + cardIdAt(i) + '"]');
+  const play = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+  const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  const other = await page.context().newPage();
+  await fixture.install(other);
+  const id = cardIdAt(1), address = '192.168.1.31';
+  const { firmwareVersion, buildId } = cards[1].state;
+  await cards[1].install(other, [id + '.local', address]);
+  await other.addInitScript(identity => {
+    if (window.top !== window) return;
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
+    localStorage.setItem('lw_card_host', identity.address);
+    localStorage.setItem('lw_chip_card_host', identity.address);
+    localStorage.setItem('lw_layout_lights_down_v1', 'off');
+  }, { version: 1, id, address, firmwareVersion, buildId, exactWritesRequired: true });
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await play('Ocean');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  await list.getByText('Who has control?', { exact: true }).click();
+  await other.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const menu = other.getByTestId('controller-menu');
+  await expect(menu).toHaveAttribute('data-card-id', id, { timeout: 22000 });
+  await expect(menu).toHaveAttribute('data-state', 'other');
+  await menu.click();
+  await other.getByTestId('controller-take').click({ timeout: 8000 });
+  await expect(menu).toHaveAttribute('data-state', 'owned');
+  await expect(row(1)).toHaveAttribute('data-owned', 'false');
+  const take = row(1).getByRole('button', { name: /Take control/ });
+  await expect(take).toHaveCount(0);
+  await other.getByTestId('controller-release').click({ timeout: 8000 });
+  await expect(menu).not.toHaveAttribute('data-state', 'owned');
+  await page.bringToFront();
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await play('Aurora');
+  await expect(panel.getByTestId('place-sentence')).toContainText('Take control of Mandala first.');
+  await expect(summary).toContainText('1 available · 0 accepted · 0 verified');
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+  await page.screenshot({ path: info.outputPath('peer-handoff.png') });
+  await expect(take).toBeEnabled({ timeout: 3000 });
+  await take.click();
+  await expect(row(1)).toHaveAttribute('data-owned', 'true');
+  await expect(summary).toContainText('2 available · 0 accepted · 0 verified');
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+  await play('Aurora');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  expect(sent()).toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
+  await page.screenshot({ path: info.outputPath('peer-rejoined.png') });
+});
+
+test('An idle group with an unchanged expired local lease can play again on the next press', async ({ page }, info) => {
+  await page.clock.install();
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const panel = await openPanel(page);
+  const summary = panel.getByTestId('place-control-summary');
+  const play = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+  const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await play('Ocean');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  await panel.getByText('Who has control?', { exact: true }).click();
+  // A late timer may run once after the browser wakes. Recheck both
+  // members without refreshing the page or sending any queued command.
+  await page.clock.fastForward(310_000);
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  expect(sent()).toEqual([['ocean'], ['ocean']]);
+  await play('Aurora');
+  await expect(summary).toContainText('2 accepted · 2 verified', { timeout: 6000 });
+  expect(sent()).toEqual([['ocean', 'aurora'], ['ocean', 'aurora']]);
+  await page.screenshot({ path: info.outputPath('wake-and-play.png') });
+});
+
 test('Wall control follows the artwork order when the maker swaps the two sides', async ({ page }, info) => {
   const { place, cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
   const wall = await openWall(page, place.id, 2);

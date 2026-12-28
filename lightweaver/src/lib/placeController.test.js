@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pieceFromReads, reservePlace, sendSentence, sendToAll } from './placeSession.js';
-import { controllerLink, controllerRows, getCardController, observeCardController, releaseCardControl } from './cardController.js';
+import { controllerLink, controllerRows, createCardController, getCardController, observeCardController, releaseCardControl } from './cardController.js';
 
 const action = { kind: 'look', name: 'Fire' };
 function room(n, { held = false, rejectSecond = false, dropped = '', busy = false } = {}) {
@@ -80,9 +80,40 @@ test('rejoining checks only the released card and claims without playing or taki
   assert.deepEqual(r.calls.filter(item => item.event !== 'read').map(item => item.event), ['claim', 'write', 'write']);
 });
 
+test('a room that lost its card lease can explicitly claim the newly free generation without replaying', async () => {
+  const r = room(271);
+  const panel = new AbortController();
+  const options = { assignment: panel.signal, fetchImpl: r.fetchImpl, guardControllers: true };
+  assert.equal((await r.send(options)).summary.accepted, 2);
+  const { piece, status, host } = r.records[1];
+  const row = () => controllerRows().find(item => item.id === piece.cardId);
+  const editor = createCardController({ schedule: false });
+  const link = { host, transport: 'direct', card: { id: piece.cardId }, validatedBootId: status.bootId, readiness: structuredClone(status) };
+  editor.select(link);
+  assert.ok((await editor.request(link, { take: true, screen: 'Patterns', fetchImpl: r.fetchImpl })).ok);
+  assert.equal((await r.send(options)).results[1].reason, 'controller-held');
+  assert.equal(row().rejoin, undefined);
+  assert.ok((await editor.release(link)).ok);
+  r.calls.length = 0;
+  assert.equal((await r.send(options)).results[1].reason, 'controller-required');
+  assert.deepEqual(r.calls.map(call => call.event), ['read', 'read']);
+  const { rejoin } = row();
+  assert.equal(rejoin?.wireGeneration, status.controller.generation);
+  const result = await reservePlace([piece], { ...options, rejoin });
+  assert.equal(result.stopped, false);
+  assert.deepEqual(r.calls.slice(2).map(call => [call.piece.name, call.event]), [['Mandala', 'read'], ['Mandala', 'claim']]);
+  assert.equal(r.calls.at(-1).body.expectedGeneration, rejoin.wireGeneration);
+  assert.equal(row().owned, true);
+  assert.equal(row().source, '');
+  assert.equal(editor.canControl(link), false);
+  panel.abort();
+  editor.close();
+});
+
 test('a stale room rejoin never claims a different boot, generation, project, busy or held card', async () => {
   for (const [i, patch] of [{ bootId: 'other' }, { cardId: 'lw-111111111111' }, { projectHead: 'e'.repeat(64) },
     { projectId: 'other' }, { projectRevision: 4 }, { controller: { busy: true } },
+    { wifi: { transitionPending: true } }, { capabilities: { exactWrites: { version: 1 } } },
     { controller: { active: true, label: 'Other PC' } }, { controller: { generation: 42 } }].entries()) {
     const r = await releasedRoom(251 + i);
     if (patch.controller) Object.assign(r.status.controller, patch.controller);

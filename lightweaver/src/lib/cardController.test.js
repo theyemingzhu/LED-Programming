@@ -62,6 +62,132 @@ test('a browser-only group rejoin claims only the free generation shown at relea
   assert.equal(a.get(spirit).reason, 'group');
 });
 
+test('a room can explicitly rejoin a 3500 member after another window takes it for 140 seconds and releases it', async () => {
+  const memory = storage();
+  const room = bench({ storage: memory });
+  const editor = bench({ storage: memory, tabId: 'b', controllerId: 'other-private-1234567' });
+  const member = id => link(status(id, { capabilities: {}, controller: undefined }));
+  const target = member(spirit);
+  const panel = new AbortController();
+  for (const selected of [member(sky), target]) {
+    room.observe(selected);
+    assert.ok((await room.request(selected, { group: true })).ok);
+    room.note(selected, 'All together', { groupSignal: panel.signal, source: 'Ocean' });
+  }
+  editor.select(target);
+  assert.ok((await editor.request(target, { take: true, screen: 'Patterns' })).ok);
+  room.observe(member(spirit));
+  const row = () => room.rows().find(item => item.id === spirit);
+  assert.equal(room.get(spirit).reason, 'lost');
+  assert.equal(row().rejoin, undefined, 'the editor is still playing');
+  for (let elapsed = 0; elapsed < 140000; elapsed += 5000) {
+    room.advance(5000);
+    editor.advance(5000);
+    assert.ok((await room.renew(sky)).ok);
+    assert.ok((await editor.renew(spirit)).ok);
+  }
+  assert.ok((await editor.release(target)).ok);
+  room.observe(member(spirit));
+  assert.equal(row().owned, false);
+  assert.equal(row().label, '');
+  assert.equal((await room.request(target, { group: true })).reason, 'controller-required', 'All cannot reclaim automatically');
+  const { rejoin } = row();
+  assert.ok(rejoin, 'offer Take control after the other window released this card');
+  assert.ok((await room.request(target, { group: true, rejoin })).ok);
+  assert.equal(room.get(spirit).reason, 'group');
+  assert.equal(room.get(spirit).source, '');
+  assert.ok(room.canControl(member(sky)));
+  assert.equal(editor.canControl(target), false);
+  assert.equal(room.sent.length + editor.sent.length, 0, 'legacy grants stay in this browser');
+});
+
+test('after 310 seconds a foreground room can play again on the next press if only its own heartbeat expired', async () => {
+  for (const wake of ['on time', 'late timer', 'fresh read']) {
+    const events = { document: { hidden: false } };
+    const room = bench({ events });
+    const panel = new AbortController();
+    const members = [sky, spirit].map(id => link(status(id, { capabilities: {}, controller: undefined })));
+    for (const member of members) {
+      assert.ok((await room.request(member, { group: true })).ok);
+      room.note(member, 'All together', { groupSignal: panel.signal, source: 'Ocean' });
+    }
+    for (let elapsed = 0; elapsed < 310000; elapsed += 5000) {
+      room.advance(5000);
+      if (wake !== 'on time' && elapsed >= 290000) continue; // One 20-second gap before returning.
+      for (const id of [sky, spirit]) assert.ok((await room.renew(id)).ok);
+    }
+    for (const member of members) {
+      const id = member.card.id;
+      if (wake === 'late timer') await room.renew(id);
+      room.observe({ ...member, readiness: structuredClone(member.readiness) });
+      assert.equal(room.canControl(member), wake === 'on time', 'observation itself never renews an expired grant');
+      assert.equal(room.get(id).state, wake === 'on time' ? 'owned' : 'free', wake);
+      assert.ok((await room.request(member, { group: true, screen: 'All together' })).ok, wake);
+      assert.equal(room.get(id).reason, 'group');
+    }
+  }
+});
+
+test('a sleeping room must not treat a newer or missing local record as its own idle expiry', async () => {
+  for (const change of ['released by peer', 'different expiry', 'missing']) {
+    const memory = storage();
+    const room = bench({ storage: memory, events: { document: { hidden: true } } });
+    const target = link(status(spirit, { capabilities: {}, controller: undefined }));
+    await room.request(target, { group: true });
+    room.note(target, 'All together', { groupSignal: new AbortController().signal, source: 'Ocean' });
+    const key = 'lw_card_controller_v1:' + spirit;
+    if (change === 'released by peer') {
+      const peer = bench({ storage: memory, tabId: 'b' });
+      assert.ok((await peer.request(target, { take: true })).ok);
+      assert.ok((await peer.release(target)).ok);
+    } else if (change === 'different expiry') {
+      const lease = JSON.parse(memory.getItem(key));
+      memory.setItem(key, JSON.stringify({ ...lease, expiresAt: lease.expiresAt + 1 }));
+    } else memory.removeItem(key);
+    room.advance(310000);
+    await room.renew(spirit);
+    room.observe(target);
+    assert.equal((await room.request(target, { group: true })).ok, false, change);
+    assert.equal(room.canControl(target), false, change);
+    if (change === 'released by peer') assert.ok(room.rows()[0].rejoin);
+  }
+});
+
+test('a lost group cannot override a draft, unfinished save, test or later local write', async () => {
+  for (const mode of ['draft', 'writing', 'interrupted', 'testing', 'pending save', 'later write', 'ordinary editor']) {
+    let writing = false;
+    const memory = storage();
+    const room = bench({ storage: memory, blocked: (_id, own) => own && writing });
+    const target = link(status(spirit, { capabilities: {}, controller: undefined }));
+    const group = mode !== 'ordinary editor';
+    assert.ok((await room.request(target, { group })).ok);
+    if (group) room.note(target, 'All together', { groupSignal: new AbortController().signal });
+    const generation = room.get(spirit).generation;
+    if (mode === 'writing') room.holdCommand(target, generation);
+    if (mode === 'interrupted') room.holdCommand(target, generation)(true);
+    if (mode === 'testing') await room.setTest(target, true);
+    if (mode === 'pending save') room.accepted(target, generation, '/api/config',
+      { piece: { id: 'mandala' }, projectFingerprint: 'b'.repeat(16), projectRevision: 2 });
+    const handedOff = ['interrupted', 'later write'].includes(mode);
+    if (handedOff) {
+      const peer = bench({ storage: memory, tabId: 'b' });
+      assert.ok((await peer.request(target, { take: true })).ok);
+      assert.ok((await peer.release(target)).ok);
+    } else room.advance(15001);
+    room.observe(target);
+    if (mode === 'draft') room.view(target);
+    const row = room.rows()[0];
+    if (mode === 'later write') {
+      assert.ok(row.rejoin);
+      writing = true;
+      assert.equal(room.rows()[0].busy, true);
+    } else assert.equal(row.rejoin, undefined, mode);
+    const rejoin = { id: spirit, generation: room.get(spirit).generation, wireGeneration: handedOff ? 3 : 1 };
+    assert.equal((await room.request(target, { group: true, rejoin })).ok, false, mode);
+    assert.equal(room.canControl(target), false, mode);
+  }
+});
+
 test('Return to Card waits for the one busy-off reply and never touches a restarted test', async () => {
   const id = 'lw-0000000001be';
   const first = link(status(id));
