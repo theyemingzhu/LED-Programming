@@ -12,7 +12,7 @@ import { useCardTabs } from './CardTabsContext.jsx';
 import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { passivePatternAccessLoss, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
-import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave } from '../lib/restartPatternPreview.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from '../lib/restartPatternPreview.js';
 import { cardPickupKey } from '../lib/cardPickup.js';
 import { firstRunLookKey, playStarterPattern, starterPatternKey } from '../lib/firstRunLook.js';
 import { checkingFirstLights } from '../lib/firstInstallState.js';
@@ -3755,8 +3755,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           invalidatePendingPreview();
           setPatternCardGate('');
           setRestartPick({
-            restoring: true, trustedTile: trustedTile && !p.mix && target.id === ALL_SECTIONS_TARGET_ID
-              && !editingSavedLook && !layersMode && !saveRestarting && (!prior || prior.projectId === projectId), plan: {
+            restoring: true,
+            trustedTile: trustedRestoreTile({ trusted: trustedTile && !p.mix, whole: target.id === ALL_SECTIONS_TARGET_ID,
+              savedLook: editingSavedLook, origin: currentProject?.origin, layersMode, saveRestarting, prior, projectId }),
+            plan: {
               cardId: paired.id, picker: paired.pickerSelectionId || '', disconnect: cardLink.disconnectGeneration,
               priorBoot: prior?.bootId || (cardLink.state === 'reconnecting' ? cardLink.validatedBootId : ''),
               projectRevision: prior?.projectRevision, projectFingerprint: prior?.projectFingerprint,

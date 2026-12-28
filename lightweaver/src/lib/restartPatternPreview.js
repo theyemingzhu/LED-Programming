@@ -31,6 +31,18 @@ export function previewAfterInterruption(pick, state) {
   return evaluatePendingPreview(pick, state, true);
 }
 
+export function trustedRestoreTile({ trusted, whole, savedLook, origin, layersMode, saveRestarting, prior, projectId }) {
+  if (!trusted || !whole || layersMode || saveRestarting || (prior && prior.projectId !== projectId)) return false;
+  if (!savedLook) return true;
+  // Card reconstruction also creates a saved-look row for a built-in
+  // pattern. Only the plain look that this very card was playing qualifies.
+  const id = prior?.currentPatternId;
+  return Boolean(id && origin?.kind === 'card-partial' && prior.cardId && prior.cardId === origin.cardId
+    && savedLook.id === `card-${id}` && savedLook.defaultLook?.patternId === id
+    && !savedLook.projectOnly && !savedLook.patternLabRecipe && !savedLook.nativeRecipe
+    && Object.values(savedLook.sectionLooks || {}).every(look => look?.patternId === id));
+}
+
 // This pick has never been sent. While Studio verifies the stored pairing,
 // the old host can be stale. Only the same selection on a verified, live
 // direct link can play it. Never open a second route to settle a pending tap.

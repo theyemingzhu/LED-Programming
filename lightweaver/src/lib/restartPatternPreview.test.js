@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave } from './restartPatternPreview.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from './restartPatternPreview.js';
+import { reconstructInstalledCardState } from './cardProjectAdoption.js';
 import { CARD_TRANSPORTS } from './cardTransport.js';
 
 const plan = {
@@ -145,6 +146,27 @@ test('only an unsent deliberate choice for the same open project may request con
     ...[{ projectId: 'different' }, { projectRevision: 43 }, { projectFingerprint: 'other' }]
       .map(patch => ({ link: { ...restored.link, readiness: { ...restored.link.readiness, ...patch } } })),
   ]) assert.equal(previewAfterRestore(moved, { ...restored, ...change }), 'cancel');
+});
+
+test('a plain Fire look reconstructed from the card keeps a trusted Plasma tap when the address moves', () => {
+  const prior = { ...reading, currentPatternId: 'fire' };
+  const zones = [{ id: 'all', patternId: 'fire' }];
+  const parts = reconstructInstalledCardState({ cardId: reading.cardId,
+    patterns: { currentId: 'fire', patterns: [{ id: 'fire', mode: 'procedural', runtimePatternId: 'fire', zones }] },
+    zones: { zones },
+  });
+  const { activeLookId, looks } = parts.devices.standaloneController;
+  const savedLook = looks.find(item => item.id === activeLookId);
+  assert.equal(savedLook.defaultLook.patternId, 'fire');
+  const context = { trusted: true, whole: true, origin: parts.origin, projectId: reading.projectId, prior, savedLook };
+  const moved = { ...tile, plan: { ...plan, priorBoot: prior.bootId }, trustedTile: trustedRestoreTile(context) };
+  assert.equal(previewAfterRestore(moved, restored), 'claim');
+  assert.equal(previewAfterRestore(moved, { ...restored, control: { state: 'other' } }), 'cancel');
+  for (const patch of [{ trusted: false }, { whole: false }, { layersMode: true }, { saveRestarting: true },
+    { prior: null }, { origin: null }, { origin: { ...parts.origin, cardId: 'another' } }, { projectId: 'different' },
+    ...[{ projectOnly: true }, { patternLabRecipe: {} }, { nativeRecipe: {} },
+      { sectionLooks: { left: { patternId: 'ocean' } } }].map(item => ({ savedLook: { ...savedLook, ...item } })),
+  ]) assert.equal(trustedRestoreTile({ ...context, ...patch }), false);
 });
 
 test('a silent preview waits for a fresh reading, even if Wi-Fi returns on the same boot', () => {
