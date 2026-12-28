@@ -28,6 +28,20 @@ of preview-only drafts and keeping the chosen address while counting.
 Repeat fresh Find, switching, automatic storage and opening a new project
 after publication. No firmware changes. No observed physical light output.
 
+### Initial setup and group playback · 28 Dec, 04:37 PST
+
+Regular Chrome 3515 found both physical cards on first launch. All → Fire
+verified both. After five minutes Look again still read Fire from both.
+Spirit's settings hid its project name despite Control reporting it.
+Actual LED output, USB recovery and five clean saves remain unverified.
+
+Isolated checks for this batch. The guarded restart and readback passed
+252 tests. Two forced 409 card-restarted replies each led to one config,
+one attempted reboot and new-boot frames. The earlier build sent zero
+frames. The count retained its selected address through Wi-Fi refresh in
+three browser checks with 15 unit cases for safe recovery. No real card
+was programmed in these engineering checks.
+
 Next sprint. App owns typed card ID recovery in the picker. Primary owns
 integration, checks and public Chrome observations. Keep live device reads,
 first failures, recoveries and software-only evidence separate.
