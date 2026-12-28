@@ -3838,6 +3838,20 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         }
         return;
       }
+      // Keeping a whole pattern changes the installed default and sections,
+      // but preserves the named stack. Replaying that exact saved look must
+      // not draft it against the older stack and schedule another restart.
+      if (trustedTile && preview && active && !document.hidden && !switchingCard && !cardSwitchPending()
+        && !comp && !layersMode && !previewNeedsLab && REAL_PATTERN_BY_ID.has(p.id)
+        && target?.id === ALL_SECTIONS_TARGET_ID && pieceHasLook && pieceIsOurs
+        && !storing && !savingLayoutCopy && !saveRestarting && !holdPreviewSave && !appliedInPlace
+        && !hasUnsavedLookChanges && !Object.keys(draftLooks).length
+        && cardPlayingId === p.id && cardLink?.readiness?.currentPatternId === p.id
+        && standaloneController?.defaultLook?.patternId === p.id && look.patternId === p.id
+        && JSON.stringify(uniformSectionLook) === savedGlobalLookKey) {
+        scheduleBrowseLivePreview(look, target);
+        return;
+      }
       // A pattern choice edits the open stack's working copy. Keep its stable
       // identity until Update stack or Save as new is explicitly chosen.
       if (!editingSavedLook) setStandaloneController(previous => ({ ...(previous || {}), activeLookId: '' }));
