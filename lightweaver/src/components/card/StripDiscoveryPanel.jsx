@@ -20,6 +20,7 @@ import { beginControllerTest, canControlCard, cardControlGeneration, controllerL
 import { useEditorController } from '../../lib/editorControl.js';
 import { getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../../lib/cardLink.js';
 import { currentCardSwitch } from '../../lib/cardSwitch.js';
+import { beginStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
 import { getCardWiringStatus, rollbackCardWiringCandidate } from '../../lib/cardWiringSafety.js';
 import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, INSTALLED_PROJECT, mayStartCounting, sameCountingRoute, WIRING_BUSY } from '../../lib/stripDiscoveryRecovery.js';
@@ -1248,6 +1249,9 @@ export function StripDiscoveryPanel({
     } catch (error) {
       let message = error?.message || 'Studio could not set this card up for discovery.';
       if (error?.reason === 'staged-existing-project' && !clearedTarget) {
+        // Keep a background poll from switching the verified local name to
+        // its IP between the blank boot check and the next install preflight.
+        const finish = link.transport === 'direct' ? beginStudioHardwareOperation('discovery-setup') : null;
         try {
           await clearCountingSetup(link, selectedBench.config, error.activationId);
           const blank = discoveryTarget(getCardLinkState());
@@ -1257,6 +1261,8 @@ export function StripDiscoveryPanel({
           return;
         } catch (clearError) {
           message = clearError?.message || 'Studio could not confirm the clear. Check the card.';
+        } finally {
+          finish?.();
         }
       } else if (/wiring transaction is active/i.test(message)) {
         message = WIRING_BUSY;

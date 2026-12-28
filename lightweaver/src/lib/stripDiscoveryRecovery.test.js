@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { conflictsWithHeldRoute } from './cardConnection.js';
+import { beginStudioHardwareOperation, hasStudioHardwareOperation } from './studioHardwareOperation.js';
+import { discoveryTarget } from './stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, mayStartCounting, sameCountingRoute } from './stripDiscoveryRecovery.js';
 
 const cardId = 'lw-d15c0ae00001';
@@ -68,6 +72,53 @@ test('a saved design and a permanent setup cannot be replaced by counting', () =
   assert.equal(mayStartCounting({ ...original, projectId: 'artwork' }), false);
   assert.equal(mayStartCounting({ ...original, provisionalSetup: false }), false);
   assert.equal(mayStartCounting({ ...blank, runtimePhase: 'safe-mode', safeMode: true }), false);
+});
+
+test('a pending address poll cannot replace the verified route between clearing and installing the second strip', async t => {
+  const previous = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  const panel = readFileSync(new URL('../components/card/StripDiscoveryPanel.jsx', import.meta.url), 'utf8');
+  const start = panel.slice(panel.indexOf('const startDiscovery = async'), panel.indexOf('const extendBench = async'));
+  const roles = [{ pin: 18, role: 'strip', pixelCount: 26 }, { pin: 21, role: 'strip' }];
+  const paired = { id: cardId };
+  const host = 'lightweaver.local';
+  const linkFor = readiness => ({ host, state: 'connected-direct', transport: 'direct', card: paired, expectedCard: paired,
+    validatedBootId: readiness.bootId, readiness, operationGeneration: 2 });
+  const poll = { connected: true, host: '192.168.18.70', status: blank };
+  for (const switchCard of [false, true]) {
+    let link = linkFor(original);
+    const writes = [];
+    const noop = () => {};
+    const deps = {
+      cardId, measuredCardId: cardId, mountedRef: { current: true }, flowIdRef: {}, beginStudioHardwareOperation,
+      portRoles: roles, selectablePortRoles: roles, PORT_ROLE_STRIP: 'strip', cardMaxOutputs: 4,
+      DISCOVERY_BENCH_HEADROOM: 100, benchOutputOptions: {}, normalizePortRoles: list => list,
+      newPinNeedsReplacement: () => false, countBridgeBlocker: noop, getCardBridgeState: () => ({}),
+      buildBenchConfig: () => ({ config: {} }), createStripDiscoverySession: noop, advance: noop,
+      setPortRoles: noop, setBusy: noop, setFailure: noop, setFailureDetail: noop, setBenchNotice: noop,
+      setStreamHealth: noop, setSession: noop, clearDiscoveryRun: noop, setInterruptedRun: noop,
+      getCardLinkState: () => link, testTarget: discoveryTarget(link), discoveryTarget, currentCardSwitch: noop,
+      mayStartCounting, readPersistedCardIdentity: () => paired,
+      readCardStatusEnvelope: async () => {
+        const fresh = link.readiness;
+        if (fresh === blank) {
+          if (switchCard) link = { ...link, operationGeneration: 3 };
+          else if (!hasStudioHardwareOperation() || !conflictsWithHeldRoute(poll, link, paired, host)) link = { ...link, host: poll.host };
+        }
+        return fresh;
+      },
+      installBenchConfig: async ({ host, beforeInstall }) => {
+        writes.push([host, beforeInstall.bootId]);
+        if (beforeInstall === original) throw Object.assign(new Error('staged'), { reason: 'staged-existing-project' });
+      },
+      clearCountingSetup: async () => { writes.push('clear'); link = linkFor(blank); },
+    };
+    const run = new Function(...Object.keys(deps), start + '\nreturn startDiscovery;')(...Object.values(deps));
+    await run({ focusPin: 21 });
+    assert.deepEqual(writes, [[host, 'first'], 'clear', ...(switchCard ? [] : [[host, 'third']])]);
+    assert.equal(hasStudioHardwareOperation(), false);
+  }
 });
 
 test('controller firmware retires only its own stage, then verifies both new boots', async () => {
