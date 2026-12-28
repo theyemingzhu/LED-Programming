@@ -9,6 +9,29 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Reliable return to playback · 28 Dec, 03:36 PST
+
+Shipped — Studio build 3515, firmware build 3500 (#890, e2e51ce0).
+In regular Chrome all five presses reached their intended target. Zero
+of five ran cleanly through storage. Sky saved twice despite preview
+errors. Spirit's separate draft stayed live without a confirmed save.
+Replaying an installed pattern also triggered a second storage cycle.
+On fresh Windows Guest, the USB restart check failed twice. Wi-Fi search
+missed both cards twice. Checking by local name restored both installed
+projects on first try. Neither card copy contains the original drawing.
+
+Local batch after group return. First Find releases the two native USB
+signals in order after a verified reply and names the failed verification
+step. Focused checks passed 171 cases and two runs of three browser cases.
+Other fixes cover an empty layout, delayed frames, repeat play, visibility
+of preview-only drafts and keeping the chosen address while counting.
+Repeat fresh Find, switching, automatic storage and opening a new project
+after publication. No firmware changes. No observed physical light output.
+
+Next sprint. App owns typed card ID recovery in the picker. Primary owns
+integration, checks and public Chrome observations. Keep live device reads,
+first failures, recoveries and software-only evidence separate.
+
 ### Empty layout in Patterns · 28 Dec, 02:31 PST
 
 3514. Regular Chrome showed 0 strips in New layout and 44 sample LEDs
