@@ -205,7 +205,9 @@ export function CardTabs({
     width: room, compact: width < 480, tabWidth,
     keep: [edited?.id, liveId], connectedId: connected ? liveId : '',
   });
-  const tightPair = width < 480 && shown.length === 2 && (hidden.length > 0 || room < 232);
+  // Every phone width: a narrower limit let a wider build number beside the bar
+  // decide whether a card's name was cut.
+  const tightPair = width < 480 && shown.length === 2;
   // A card opened from "N more" has no tab of its own to hang the menu on.
   const open = tabs.find(tab => tab.id === openId);
   const release = firmwareRelease;
