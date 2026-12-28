@@ -9,6 +9,30 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### First-use recovery and switching · 23:06 PST
+
+Studio 3513 found both on a second normal open. One window took and
+released control twice. A late practice report shifted All together
+under the pointer. Once open, the group reported different choices
+after the earlier cable and Guest checks. One All command restored
+the common choice. Both answered again after two and five minutes.
+Seven first presses in the group have confirmed receipts. Reopening
+a tab does not establish a cold boot or prove the physical LEDs.
+
+The following browser batch protects the project during a second
+connection, remembers a first tab press, checks both transports after
+one native USB restart and keeps the verified Wi-Fi address through
+a wiring restart. It also handles a stalled built-in preview and a
+fresh replay after reload. In isolation the delayed report moved a
+button 267 pixels. The repair held both group controls still on a
+wide and a narrow screen. These fixes still require public checks.
+
+Next, test initial discovery without history and the recovery path
+separately. Recheck the installed identity, five first choices and
+quiet saves before grouping. Keep a real failure even after recovery.
+Keep the protected card on its current software. A second computer
+and an attended power cycle remain separate checks.
+
 ### Switching and saving · 22:36 PST
 
 On public Studio 3513, Windows Chrome reopened both cards. Five first
