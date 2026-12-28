@@ -378,6 +378,9 @@ test('five switches from Patterns send each look only to the chosen card, with n
 });
 
 test('a delayed Patterns connection check cannot displace a newer All selection', async ({ page, baseURL }, info) => {
+  // The hosted fixture loads more scripts than Chrome keeps in its initial
+  // resource timing buffer. Keep the real module URL, including any Vite key.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(4096));
   const { cards } = await studio(page, baseURL!, { linked: true, installedTogether: true, hash: '#screen=pattern' });
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   await expect(page.getByTestId('pattern-tile-plasma')).toBeVisible();
