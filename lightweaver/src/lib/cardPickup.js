@@ -1,10 +1,39 @@
 // The card is where browsers meet. A browser holding only the untouched
 // starter picks up the card's project by itself, on any screen.
 import { adoptedProjectName } from './cardProjectAdoption.js';
-import { lifecycleLabel } from './projectLifecycle.js';
+import { currentInstallation, hasUnsavedChanges, lifecycleLabel } from './projectLifecycle.js';
 import { createDefaultProject } from './projectModel.js';
 
 const FINGERPRINT = /^[a-f0-9]{16,64}$/;
+
+// Layout-only copies omit artwork and cannot be marked as full installs.
+// Keep their exact adoption proof only in this editor and only for that load.
+const openedLayouts = new WeakMap();
+const copyKey = (status, generation, revision) => JSON.stringify([generation, revision,
+  status.cardId, status.bootId, status.projectId, status.projectHead, status.projectRevision, status.projectFingerprint]);
+
+export function noteOpenedPickerCopy(read, status, backup, marker) {
+  if (!read || !marker || !status?.projectHead || status.projectHead !== backup?.head
+    || !status.projectId || status.projectId !== backup.projectId || backup.project?.id !== status.projectId) return;
+  openedLayouts.set(read, copyKey(status, marker.generation, marker.revision));
+}
+
+// Only the explicit Connect action may switch from an untouched, installed
+// design. A restored draft, a remembered name or a matching id is insufficient.
+export function canFollowPickerCopy({ project, read, status, next, pending = false }) {
+  const state = read?.();
+  if (!state || pending || hasUnsavedChanges(state) || state.restored || state.editedRevision !== 0
+    || !status?.cardId || !status.bootId || status.commandReady !== true || status.knownGoodProject !== true
+    || status.provisionalSetup || status.safeMode || status.productionJobId || !status.projectHead
+    || !Number.isSafeInteger(status.projectRevision) || !FINGERPRINT.test(status.projectFingerprint || '')
+    || !project?.id || project.id !== status.projectId || project.layout?.starterPending
+    || !next?.id || next.id === status.cardId || !next.projectId || next.projectId === project.id || next.noProject) return false;
+  if (project.origin) return project.origin.kind === 'card-partial' && project.origin.cardId === status.cardId
+    && openedLayouts.get(read) === copyKey(status, state.generation, state.editedRevision);
+  const installed = currentInstallation(state);
+  return installed?.verified === true && installed.cardId === status.cardId
+    && installed.projectRevision === status.projectRevision && installed.projectFingerprint === status.projectFingerprint;
+}
 
 /**
  * Whether this browser may open the connected card's project by itself.

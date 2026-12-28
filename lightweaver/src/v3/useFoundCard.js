@@ -7,10 +7,12 @@ import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { useCardTabs } from './CardTabsContext.jsx';
-import { readInstalledBackup, guardStarterPickup, useOpenCardProject } from './CardPickup.jsx';
+import { EMPTY_CARD_BACKUP, readInstalledBackup, guardStarterPickup, useOpenCardProject } from './CardPickup.jsx';
 import { LOAD_VERSION_ROUTE } from '../lib/artworkSend.js';
 import { cardIdAtHand, disconnectCardLink, getCardLinkState, isCardLinkConnected, projectAfterLayoutBackup } from '../lib/cardLink.js';
 import { pendingLayoutBackup } from '../lib/installedLayoutBackup.js';
+import { canFollowPickerCopy } from '../lib/cardPickup.js';
+import { readKeepOwed } from '../lib/keepOnPiece.js';
 import { beginCardSwitch } from '../lib/cardSwitch.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
@@ -48,7 +50,7 @@ export async function linkToCard(card, { signal, expectedProject } = {}) {
   if (result.reason === 'card-project-mismatch') return CHANGED_TARGET;
   if (!result.connected) return { ok: false, reason: result.reason, message: CONNECT_PROBLEMS[result.reason] || 'The card stopped answering. Check that it has power, then look again.' };
   if (result.card) rememberPickerCard(result.card);
-  return { ok: true };
+  return { ok: true, selection: result };
 }
 
 // A library response can arrive after a reboot, an address reassignment, or
@@ -145,7 +147,7 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
     let result = linked.ok ? cancelled : linked;
     if (linked.ok && !signal?.aborted) {
       const check = switchCheckFor(selected, stillSelected, signal, expectedProject);
-      try { result = await open(selected, check); }
+      try { result = await open(selected, check, linked.selection); }
       catch { result = { ok: false, reason: 'open-failed' }; }
       if (check.wifiPending && !result?.ok) result = { ...result, reason: 'wifi-pending' };
       if (result?.ok && !signal?.aborted) return result;
@@ -190,6 +192,45 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
   } finally {
     finish();
   }
+}
+
+// A Guest who explicitly connects a second installed card can follow its
+// offline layout. Use the same switch lock and rollback as a card tab. This
+// never runs as a result of a poll, a reload or a Verify-only address check.
+export function usePickerConnection() {
+  const { serializeProject, readProjectLifecycle } = useProject();
+  const cloud = useOptionalCloudLibrary();
+  const guest = useRef(false);
+  guest.current = cloud?.session?.status === 'unauthenticated' && !cloud.activeRemoteProject;
+  const openCardProject = useOpenCardProject();
+  return (card, options) => {
+    const before = getCardLinkState();
+    if (!guest.current || !options.connect || !card.exactWrites || !returnTarget(before)
+      || before.expectedCard?.id !== before.card.id || before.missedPings || pendingLayoutBackup(before)) {
+      return selectPickerCard(card, options);
+    }
+    const project = serializeProject();
+    const generation = readProjectLifecycle().generation;
+    const unchanged = () => guest.current && generation === readProjectLifecycle().generation && canFollowPickerCopy({
+      project, read: readProjectLifecycle, status: before.readiness, next: card, pending: readKeepOwed().includes(project.id),
+    });
+    if (!unchanged()) return selectPickerCard(card, options);
+    return openOnCard(card, async (selected, check, selection) => {
+      if (!selection?.connected || !unchanged() || !check.current()) return CHANGED_TARGET;
+      const status = selected.readiness;
+      // A card without an offline layout still offers its ordinary controls.
+      if (!status.projectHead || !status.knownGoodProject || !status.commandReady
+        || status.provisionalSetup || status.safeMode || status.productionJobId) return selection;
+      const backup = await readInstalledBackup(selected, EMPTY_CARD_BACKUP);
+      if (!unchanged() || !await check.verifyTarget() || !unchanged()) return CHANGED_TARGET;
+      if (backup === EMPTY_CARD_BACKUP) return selection;
+      if (!backup?.project) return CHANGED_TARGET;
+      // No owner work exists here. Do not write the previous partial copy
+      // into the library over a full original, even as a switch backup.
+      const opened = await openCardProject({ useBackup: true, backup, starterCurrent: unchanged, switchCheck: check });
+      return opened.ok ? selection : opened;
+    }, { signal: options.signal, expectedProject: card, label: 'Opening the installed piece…' });
+  };
 }
 
 export function useFoundCard() {
