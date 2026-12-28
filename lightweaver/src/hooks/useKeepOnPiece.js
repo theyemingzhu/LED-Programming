@@ -13,6 +13,9 @@ const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET
 // Shared by Layout and Patterns in this window, never by another window or
 // a later controller. Storage remembers the draft, not permission to send.
 const editedUnder = new Map();
+// Saving clears the edit, but the same editor can still have the lights.
+// A repeated tile can also preview without creating an edit at all.
+const previewedUnder = new Map();
 
 // Stores the open design on the piece it belongs to once the owner has been
 // still for two minutes (lib/keepOnPiece.js). `editKey` changes with every edit
@@ -31,6 +34,11 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const saveRef = useRef(null);
   const savingEdit = useRef(null);
   const marker = editedUnder.get(key);
+  useEffect(() => {
+    if (active && !paused && editorLeads(control) && editorMaySend(cardId, projectId, screen, control.generation)) {
+      previewedUnder.set(cardId, { cardId, projectId, documentGeneration, generation: control.generation });
+    }
+  }, [active, paused, cardId, projectId, documentGeneration, screen, control.generation, control.state, control.reason, control.busy, follow.state]);
   // Navigation can occur while another window is still updating the list.
   // Refresh the new editor when this edit reaches storage, without waiting
   // for the lock before requesting control on the original gesture.
@@ -57,7 +65,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     if (!projectId || !cardId) return;
     const change = { cardId, projectId, documentGeneration, screen, generation: rename,
       token: globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random() };
-    supersedeOtherEdits(editedUnder.values(), change, getCardController);
+    supersedeOtherEdits(editedUnder.values(), change, getCardController, previewedUnder);
     editedUnder.set(key, change);
     change.writing = setKeepOwed(projectId, true, undefined, change);
     void change.writing.then(() => {

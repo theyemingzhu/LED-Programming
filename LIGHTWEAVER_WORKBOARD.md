@@ -9,6 +9,16 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Check the return after saving · 28 Dec, 15:08 PST · active
+
+With one shared project, even a completed save or manual Take control
+could leave a preview active on a return to the first card. The practice
+case sent five extra frames, then 22 on the repeat. The manual case sent
+19. Keep the display permission for this document separate from a pending
+save. Three browser tests now pass for a pending save, a completed save and
+control without an edit. Returning to the first card sent no extra
+frames or writes. The physical test still needs the public revision.
+
 ### Element names and deliberate changes · 28 Dec, 15:00 PST · active
 
 Hardware is Oxygen (Tree) and Neon (Mandala Test). The last public

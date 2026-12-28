@@ -37,17 +37,25 @@ export function resumeEditor(cardId, projectId) {
 // An edit to the same open composition on B replaces the picture A was
 // following. A's lease can still be valid on a quick return. Keep its
 // unsaved marker, but don't use that old press for B's picture or save.
-export function supersedeOtherEdits(edits, change, controlFor) {
-  for (const edit of edits) {
-    const { cardId, projectId, generation } = edit;
-    if (cardId === change.cardId || projectId !== change.projectId
-      || edit.documentGeneration !== change.documentGeneration) continue;
-    edit.superseded = true;
+export function supersedeOtherEdits(edits, change, controlFor, previews = []) {
+  const shared = entry => entry.cardId !== change.cardId && entry.projectId === change.projectId
+    && entry.documentGeneration === change.documentGeneration;
+  function park({ cardId, projectId, generation }) {
     const current = () => {
       const control = controlFor(cardId);
       return control.generation === generation && editorLeads(control);
     };
-    if (current() && !editorPaused(cardId, projectId)) changePause(cardId, { projectId, generation, current });
+    if (!current()) return false;
+    if (!editorPaused(cardId, projectId)) changePause(cardId, { projectId, generation, current });
+    return true;
+  }
+  for (const edit of edits) {
+    if (!shared(edit)) continue;
+    edit.superseded = true;
+    park(edit);
+  }
+  for (const [id, preview] of previews) {
+    if (preview.documentGeneration !== change.documentGeneration || (shared(preview) && !park(preview))) previews.delete(id);
   }
 }
 

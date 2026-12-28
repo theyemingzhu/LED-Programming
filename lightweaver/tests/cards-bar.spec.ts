@@ -3058,7 +3058,9 @@ test('switching cards keeps the active online project and its newer composition 
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
 
-test('quick return to the shared composition keeps the other card’s edit off this card until a new press', async ({ page, baseURL }) => {
+for (const start of ['unsaved', 'saved', 'control only'] as const) test(
+  'quick return to the shared composition keeps the other card’s edit off this card until a new press' +
+    (start === 'unsaved' ? '' : ' (' + start + ')'), async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   const shared = createDefaultProject();
   shared.id = tree.id;
@@ -3080,10 +3082,10 @@ test('quick return to the shared composition keeps the other card’s edit off t
   const installedMandala = cardProjectFingerprint(older);
   expect(installedMandala).toMatch(/^[a-f0-9]{16,64}$/);
   expect(installedMandala).not.toBe(cardProjectFingerprint(shared));
-  await page.addInitScript(() => {
+  await page.addInitScript(ms => {
     localStorage.setItem('lw_layout_owner_mode', '1');
-    (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 600_000;
-  });
+    (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms;
+  }, start === 'saved' ? 2500 : 600_000);
   const { cards, library } = await studio(page, baseURL!, {
     cleanWorker: true, hash: '', sharedProject: shared, mandalaSaved: false, sharedRingRevision: 4, installedMandala,
   });
@@ -3091,6 +3093,7 @@ test('quick return to the shared composition keeps the other card’s edit off t
   const status = page.getByTestId('piece-status');
   const grant = () => page.evaluate(id => JSON.parse(localStorage.getItem('lw_card_controller_v1:' + id) || '{}'), TREE_CARD);
   const markers = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_keep_on_piece_edits_v1') || '[]'));
+  const configs = () => configWrites(cards.tree).filter((request: any) => request.path === '/api/config');
   const select = async (id: string) => {
     await press(page, id);
     await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 15_000 });
@@ -3111,17 +3114,38 @@ test('quick return to the shared composition keeps the other card’s edit off t
   await page.getByTestId('mode-arrange').click();
   await expect(whole).toHaveAttribute('data-pattern', 'fire');
   await expect(page.getByTestId('layout-check-and-install')).toHaveAttribute('data-save-state', 'on-card');
-  await edit('ocean');
+  if (start === 'control only') {
+    const controls = page.getByTestId('controller-menu');
+    await controls.click();
+    await page.getByTestId('controller-claim').click();
+    await expect(controls).toHaveAttribute('data-state', 'owned');
+    await page.getByTestId('controller-panel').getByRole('button', { name: 'Close' }).click();
+    await expect(status).toHaveAttribute('data-follow', 'follows');
+  } else {
+    await edit('ocean');
+    await expect.poll(markers).toHaveLength(1);
+  }
   await expect.poll(() => cards.tree.frames.length).toBeGreaterThan(1);
+  if (start === 'saved') {
+    await expect.poll(() => configs().length, { timeout: 32_000 }).toBe(1);
+    expect(JSON.stringify(configs()[0].body)).toContain('ocean');
+    await expect.poll(markers, { timeout: 32_000 }).toEqual([]);
+    await expect(page.getByTestId('layout-check-and-install')).toHaveAttribute('data-save-state', 'on-card');
+    await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 600_000; });
+  }
+  if (start !== 'unsaved') expect(await markers()).toEqual([]);
+  const firstWrites = configWrites(cards.tree);
+  if (start !== 'saved') expect(firstWrites).toEqual([]);
   const generation = (await grant()).generation;
   expect(generation).toBeGreaterThan(0);
   await select(MANDALA_CARD);
-  await expect(whole).toHaveAttribute('data-pattern', 'ocean');
+  await expect(whole).toHaveAttribute('data-pattern', start === 'control only' ? 'fire' : 'ocean');
   await edit('ripple');
   await expect.poll(() => cards.mandala.frames.length).toBeGreaterThan(1);
-  await expect.poll(markers).toHaveLength(2);
+  const expectedMarkers = start === 'unsaved' ? [TREE_CARD, MANDALA_CARD] : [MANDALA_CARD];
+  await expect.poll(markers).toHaveLength(expectedMarkers.length);
   const unsaved = await markers();
-  expect(unsaved.map((item: any) => item.cardId).sort()).toEqual([TREE_CARD, MANDALA_CARD].sort());
+  expect(unsaved.map((item: any) => item.cardId).sort()).toEqual(expectedMarkers.sort());
 
   // A still has its original grant. A passive return must neither stream B's
   // latest edit nor spend A's outstanding save on that shared picture.
@@ -3130,14 +3154,16 @@ test('quick return to the shared composition keeps the other card’s edit off t
   await page.evaluate(ms => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms; }, quietMs);
   await select(TREE_CARD);
   await expect(whole).toHaveAttribute('data-pattern', 'ripple');
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-state', 'owned');
   expect((await grant()).generation).toBe(generation);
   expect((await grant()).expiresAt).toBeGreaterThan(Date.now());
   expect([...library.projects.keys()]).toEqual(['c-tree']);
   await expect.poll(() => library.projects.get('c-tree')!.document.layout.groupings.groupings[0].whole.look.swatchId).toBe('ripple');
   await page.waitForTimeout(quietMs + 1600);
   expect(cards.tree.frames).toHaveLength(before);
-  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual(firstWrites);
   expect(await markers()).toEqual(unsaved);
+  if (start !== 'unsaved') return;
   await expect(status).toHaveAttribute('data-follow', 'paused');
 
   // A deliberate repeat auditions this picture on A without authorizing
@@ -3154,7 +3180,6 @@ test('quick return to the shared composition keeps the other card’s edit off t
   expect(await markers()).toEqual(unsaved);
   await page.getByTestId('pattern-tile-plasma').click();
   await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'plasma');
-  const configs = () => configWrites(cards.tree).filter((request: any) => request.path === '/api/config');
   await expect.poll(() => configs().length, { timeout: 25_000 }).toBe(1);
   expect(JSON.stringify(configs()[0].body)).toContain('plasma');
   expect(configWrites(cards.mandala)).toEqual([]);

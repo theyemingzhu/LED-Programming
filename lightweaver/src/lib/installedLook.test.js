@@ -13,6 +13,39 @@ const paused = () => editorPaused('c1', 'tree');
 const edit = () => resumeEditor('c1', 'tree');
 test.afterEach(edit);
 
+test('a second card edit parks a still-owned preview after its save marker was cleared', () => {
+  const first = { cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 };
+  const previews = new Map([['c1', first]]);
+  const other = { ...first, cardId: 'c2' };
+  const control = { state: 'owned', generation: 7, reason: 'tap' };
+  const edits = [];
+  supersedeOtherEdits(edits, other, () => control, previews);
+  assert.ok(paused(), 'the completed save must not authorize the other card’s picture');
+  assert.deepEqual(edits, [], 'a preview alone never creates a pending save');
+  assert.equal(resumeSharedPreview('c1', 'tree', 7), true);
+  assert.equal(paused(), false);
+  supersedeOtherEdits(edits, other, () => control, previews);
+  assert.ok(paused(), 'a repeat on the same grant is still separate from saving');
+  assert.deepEqual(edits, []);
+});
+
+test('a preview record never parks a different project, replacement, new grant or one-off test', () => {
+  const first = { cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 };
+  const other = { ...first, cardId: 'c2' };
+  const owned = { state: 'owned', generation: 7, reason: 'tap' };
+  for (const [change, control] of [
+    [{ ...other, projectId: 'another' }, owned], [first, owned],
+    [{ ...other, documentGeneration: 5 }, owned], [other, { ...owned, generation: 8 }],
+    [other, { ...owned, reason: 'test' }], [other, { ...owned, reason: 'group' }],
+    [other, { ...owned, state: 'other' }],
+  ]) {
+    const previews = new Map([['c1', first]]);
+    supersedeOtherEdits([], change, () => control, previews);
+    assert.equal(paused(), false);
+    if (change.documentGeneration !== 4 || control !== owned) assert.equal(previews.size, 0);
+  }
+});
+
 test('a shared composition edit retires only the other card’s permission for this open document', () => {
   const other = { cardId: 'c2', projectId: 'tree', documentGeneration: 4 };
   const previous = { ...other, cardId: 'c1', generation: 7, token: 'unsaved' };
