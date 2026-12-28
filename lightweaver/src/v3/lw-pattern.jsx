@@ -215,6 +215,7 @@ import { claimEditor, editorLeads, editorMaySend, prepareEditorSave, useChecking
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
 import { patternStorageTarget } from '../lib/viewerSave.js';
+import { stillHoldsDesign } from '../lib/keepOnPiece.js';
 
 const SAVE_RESTART_NOTICE = 'Restarting the card…';
 
@@ -3223,6 +3224,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           getCardWiringStatus({ host: safety.host || cardHost, transport: cardLink?.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }),
         ]), { onRetry: keepChecking });
         assertCardDeploymentPreflightIdentity(before, cardStatus);
+        if (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, before, cardStatus)) return;
         if ((wiringStatus.cardId && wiringStatus.cardId !== before.cardId)
           || (wiringStatus.buildId && wiringStatus.buildId !== before.buildId)) {
           throw new Error('The card changed during the wiring check. Nothing was sent.');

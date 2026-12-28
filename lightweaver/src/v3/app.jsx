@@ -33,7 +33,7 @@ import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
 import { noteEditorRename, prepareEditorSave, registerEditorInput } from '../lib/editorControl.js';
-import { cardHoldsDesign } from '../lib/keepOnPiece.js';
+import { cardHoldsDesign, stillHoldsDesign } from '../lib/keepOnPiece.js';
 import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
@@ -2255,6 +2255,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         const result = await applyTypedLedCountToCard({
           host,
           transport: cardLink.transport,
+          canApply: byItself ? status => stillOurs()
+            && stillHoldsDesign(cardLink, projectLifecycle.installation, snapshot.id, status) : undefined,
           project: {
             projectId: snapshot.id,
             projectName: snapshot.name,
@@ -2330,6 +2332,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     markProjectInstalled,
     projectLifecycle.editedRevision,
     projectLifecycle.generation,
+    projectLifecycle.installation,
     serializeProject,
   ]);
   const saveProjectToCard = useCallback(async ({ byItself = false } = {}) => {
@@ -2378,12 +2381,12 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         noteCardCheckHold();
         const before = await withCardReadRetry(() => readCardProjectEvidence({ host, transport: cardLink.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }))
           .finally(() => noteCardCheckRelease());
-        if (!stillOurs()) return;
+        if (!stillOurs() || (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, snapshot.id, before))) return;
         await syncRuntimePackageToCard({
           host,
           transport: cardLink.transport,
           runtimePackage: packageForCard,
-          allowProjectChange: true,
+          allowProjectChange: !byItself,
           mediaInstall: packageForCard.mediaAssets?.length ? {
             project: {
               strips: snapshot.layout?.strips || [],
@@ -2444,6 +2447,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     markProjectInstalled,
     projectLifecycle.editedRevision,
     projectLifecycle.generation,
+    projectLifecycle.installation,
     serializeProject,
     sectionTargets,
     setStandaloneController,

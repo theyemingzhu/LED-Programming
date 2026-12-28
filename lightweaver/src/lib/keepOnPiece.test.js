@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as keep from './keepOnPiece.js';
 import { KEEP_TRIES, cardHoldsDesign, keepIsDue, readKeepOwed, setKeepOwed } from './keepOnPiece.js';
 import { followOf, followRetryDelay } from './followState.js';
 
@@ -44,12 +46,66 @@ test('a fault reads as reconnecting, and retries slow down without ending', () =
   assert.deepEqual([1, 2, 3, 4, 40].map(followRetryDelay), [3000, 6000, 12000, 30000, 30000]);
 });
 
+const id = 'lw-aaaabbbb1111';
+const record = { verified: true, cardId: id, projectRevision: 2, projectFingerprint: 'aa'.repeat(16) };
+const live = { ...record, bootId: 'boot', projectId: 'tree' };
+
 test('only the card this design was saved to, and that still says so, is written without a press', () => {
-  const tree = { installation: { cardId: 'c1' }, readiness: { projectId: 'tree' }, cardId: 'c1', projectId: 'tree' };
+  const tree = { installation: record, readiness: live, cardId: id, projectId: 'tree' };
   assert.equal(cardHoldsDesign(tree), true);
   assert.equal(cardHoldsDesign({ ...tree, cardId: 'c2' }), false, 'another card');
-  assert.equal(cardHoldsDesign({ ...tree, readiness: { projectId: '' } }), false, 'an erased card');
+  assert.equal(cardHoldsDesign({ ...tree, readiness: { ...live, projectId: '' } }), false, 'an erased card');
   assert.equal(cardHoldsDesign({ ...tree, readiness: null }), false);
-  assert.equal(cardHoldsDesign({ ...tree, readiness: { projectId: 'mandala' } }), false, 'another piece was put on it');
+  assert.equal(cardHoldsDesign({ ...tree, readiness: { ...live, projectId: 'mandala' } }), false, 'another piece was put on it');
   assert.equal(cardHoldsDesign({ ...tree, installation: null }), false, 'never saved from here');
+});
+
+test('Layout cannot schedule an unverified, stale or incomplete installation even for a same-name length edit', () => {
+  const app = readFileSync(new URL('../v3/app.jsx', import.meta.url), 'utf8');
+  const code = app.slice(app.indexOf('const holdsDesign ='), app.indexOf('const openCardControl = useCallback'));
+  const pending = (installation, readiness) => {
+    const deps = { ...keep, cardLink: { card: { id }, readiness, validatedBootId: 'boot' }, projectLifecycle: { installation },
+      currentProjectId: 'tree', view: 'layout', customerHome: false, projectName: 'Tree', saveSurface: 'length-save',
+      isCardTransportConnected: () => true, projectLifecycleLabel: 'Previously installed', cardBlackedOut: false,
+      wiringNeedsTest: false, wireTestOn: false, installActive: false, hardwareOperationActive: false,
+      commissioningActive: false, routeHash: '', cardSavePending: false, useKeepOnPiece: options => options };
+    return new Function(...Object.keys(deps), code + 'return keeping.pending;')(...Object.values(deps));
+  };
+  assert.equal(pending(record, live), true);
+  assert.equal(pending({ ...record, verified: false }, live), false);
+  for (const change of [{ projectRevision: 3 }, { projectFingerprint: '' }, { projectRevision: undefined }, { cardId: 'other' }]) {
+    assert.equal(pending(record, { ...live, ...change }), false);
+  }
+  const old = { ...record, projectRevision: 0, projectFingerprint: '', studioFingerprint: record.projectFingerprint };
+  assert.equal(pending(old, { ...live, projectRevision: 0, projectFingerprint: '' }), true);
+  assert.equal(pending({ ...old, studioFingerprint: '' }, { ...live, projectRevision: 0, projectFingerprint: '' }), false);
+});
+
+test('Layout compares the last quiet firmware read with the verified binding before syncing a project', async () => {
+  const app = readFileSync(new URL('../v3/app.jsx', import.meta.url), 'utf8');
+  const code = app.slice(app.indexOf('const saveProjectToCard = useCallback'), app.indexOf('// The card holds what this browser last saved'));
+  const attempt = async (installation, before, byItself = true) => {
+    const noop = () => {};
+    const writes = [];
+    const deps = { ...keep, cardLink: { card: { id }, readiness: live, host: 'lightweaver.local', validatedBootId: 'boot' },
+      projectLifecycle: { installation }, currentProjectId: 'tree', cardStatus: {}, cardSaveRef: {}, setCardSavePending: noop,
+      dismissNoticeKey: noop, beginEditorSave: noop, noteCardAction: noop, finishCardAction: noop, useCallback: fn => fn,
+      prepareEditorSave: async () => () => true, withStudioHardwareOperation: (_kind, work) => work(),
+      serializeProject: () => ({ id: 'tree' }), studioFingerprintForCard: noop, prepareCompOverlaysForSave: noop,
+      compiledWiring: {}, sectionTargets: [], resolveShapeMapForProject: noop, connectedCardEvidence: noop,
+      prepareCardDeployment: () => ({ config: {}, runtimePackage: {} }), cardSaveProjectFromSnapshot: noop,
+      prepareCardStoragePayload: noop, connectedCardConfigLimitBytes: noop, runtimePackageForCardOperation: () => ({}),
+      noteCardCheckHold: noop, noteCardCheckRelease: noop, withCardReadRetry: read => read(), CARD_READ_RETRY: {},
+      readCardProjectEvidence: async () => before, syncRuntimePackageToCard: options => writes.push(options.allowProjectChange),
+      waitForCardDeploymentVerification: () => ({ cardId: id }), storedByCard: noop, markProjectInstalled: noop,
+      flushProjectAutosave: noop, setStandaloneController: noop, commitProjectStateWithoutEdit: noop };
+    const save = new Function(...Object.keys(deps), code + 'return saveProjectToCard;')(...Object.values(deps));
+    await save({ byItself });
+    return writes;
+  };
+  assert.deepEqual(await attempt(record, { ...live, projectRevision: 3 }), []);
+  assert.deepEqual(await attempt(record, { ...live, bootId: 'restart' }), []);
+  assert.deepEqual(await attempt(record, { ...live, projectFingerprint: undefined }), []);
+  assert.deepEqual(await attempt(record, live), [false]);
+  assert.deepEqual(await attempt({ ...record, verified: false }, live, false), [true]);
 });

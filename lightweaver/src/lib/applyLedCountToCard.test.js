@@ -68,6 +68,19 @@ test('applies a typed LED count when the GPIO is unchanged', async () => {
   assert.equal(result.runtimePackage.config.led.outputs[0].pixels, 41);
 });
 
+test('a quiet Layout count must still match the installation after its own last read', async () => {
+  const status = { ...countedProjectCard, projectRevision: 3 };
+  let writes = 0;
+  const result = await applyTypedLedCountToCard({
+    host: 'lightweaver.local', project,
+    readEvidence: async () => status,
+    canApply: evidence => evidence.projectRevision === 2,
+    pushConfig: async () => { writes++; return { ok: true, saved: true }; },
+  });
+  assert.equal(writes, 0);
+  assert.deepEqual(result, { applied: false, reason: 'status-changed' });
+});
+
 test('does not write when the card already has that length', async () => {
   const result = await applyTypedLedCountToCard({
     host: '192.168.18.70',
