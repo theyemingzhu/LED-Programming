@@ -3,7 +3,8 @@
 .ct-bar { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--space-1); }
 .ct-opening { margin: auto; padding: var(--space-6); max-width: min(90vw, 34rem); background: var(--bg-elev); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; overflow-wrap: anywhere; }
 .ct-opening::backdrop { background: color-mix(in oklch, var(--bg-canvas) 70%, transparent); backdrop-filter: blur(5px); }
-.ct-slot { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); }
+.ct-slot { flex: 0 1 var(--ct-slot-width); min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); }
+.ct-slot .ct-tab, .ct-slot .ct-main { flex: 1 1 auto; }
 .ct-slot[data-linked] { margin-inline: calc(-1 * var(--space-1) / 2); padding-inline: var(--comp-cell-pad); height: var(--card-linked-h); border-block: 1px solid var(--border-soft); }
 .ct-slot[data-start] { margin-inline-start: 0; border-inline-start: 1px solid var(--border-soft); border-start-start-radius: var(--r-sm); border-end-start-radius: var(--r-sm); }
 .ct-slot[data-end] { margin-inline-end: 0; border-inline-end: 1px solid var(--border-soft); border-start-end-radius: var(--r-sm); border-end-end-radius: var(--r-sm); }
@@ -31,20 +32,20 @@
 @media (prefers-reduced-motion: reduce) { [data-dot="busy"] > .ct-main .ct-dot { animation: none; } }
 .ct-name { flex: 0 1 auto; min-width: 0; max-width: calc(var(--space-12) * 3); overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-hi); }
 .is-edited .ct-name { color: inherit; }
-.ct-piece { flex: 0 2 auto; min-width: 0; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
+.ct-piece { flex: 0 2 auto; min-width: 0; max-width: calc(var(--space-12) * 3); overflow: hidden; text-overflow: ellipsis; }
 .ct-live { flex: none; padding: 0 var(--space-1); border-radius: 100px; background: var(--live); color: var(--live-solid-ink); font-weight: 600; font-size: var(--text-micro); line-height: var(--badge-h); }
 .ct-update, .status-bar .ct-tab button.sb-card-firmware { flex: none; display: grid; place-items: center; width: var(--badge-h); height: var(--badge-h); min-width: 0; min-height: 0; margin-inline-end: 5px; padding: 0; border: 1px solid var(--accent-line); border-radius: 50%; background: var(--bg-sel); color: var(--accent-hi); cursor: pointer; }
 .ct-update:hover, .status-bar .ct-tab button.sb-card-firmware:hover { border-color: var(--accent-hi); }
 .ct-add, .ct-more { flex: none; display: grid; place-items: center; height: var(--card-tab-h); border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-mid); font: inherit; font-size: var(--text-caption); cursor: pointer; }
 .ct-add { width: 24px; }
 .ct-more { padding: 0 var(--space-2); border-color: var(--border-soft); white-space: nowrap; }
+.ct-more.ct-controller { width: 80px; }
 .ct-add:hover, .ct-more:hover { background: var(--bg-elev-2); color: var(--text-hi); }
 
 /* Share the available space, including when the two names differ in length.
    Following can use the second line without displacing a name or button. */
 .ct-bar[data-tight-pair] .ct-slot { flex: 1 1 0; }
-.ct-bar[data-tight-pair] .ct-tab { flex: 1 1 auto; }
-.ct-bar[data-tight-pair] .ct-main { flex: 1 1 auto; gap: var(--space-1); padding-inline: var(--space-1); }
+.ct-bar[data-tight-pair] .ct-main { gap: var(--space-1); padding-inline: var(--space-1); }
 .ct-bar[data-tight-pair] .ct-piece { display: none; }
 .ct-bar[data-tight-pair] .ct-main[data-following] { position: relative; padding-block-end: var(--space-3); }
 .ct-bar[data-tight-pair] .ct-live { position: absolute; inset: auto 0 0; line-height: var(--space-3); text-align: center; overflow: hidden; text-overflow: ellipsis; }

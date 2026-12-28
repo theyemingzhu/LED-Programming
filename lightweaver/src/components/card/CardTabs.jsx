@@ -27,8 +27,10 @@ const PLUS = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.500v9M3.5
 const ARROW = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 10L8 6.500 11.500 10"/></svg>;
 // The card's own update, as a mark; its words are the mouse-over and the menu.
 export const UPDATE_MARK = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11.500V4.500M5 7.500l3-3 3 3"/></svg>;
-// About what a tab takes: its words, and room for the mark, the pencil or arrow, the gaps, and "Following".
-const tabWidth = tab => 84 + Math.min(150, tab.displayName.length * 7) + Math.min(84, (tab.piece || '').length * 6.5) - (tab.piece ? 0 : 36) + (tab.isLive ? 60 : 0);
+// Size by identity, never by which card has the pencil or a fresh frame.
+// The dot, menu, gaps and Following fit inside the same tab on each press.
+const tabWidth = tab => 112 + Math.min(150, tab.displayName.length * 7)
+  + Math.min(144, (tab.piece || '').length * 6.5) + (tab.groupStart ? 22 : 0);
 export const OPEN_CARD_MENU = 'lw-open-card-menu';
 
 /** What the connected card says in one word, and whether it asks for a press of its own. */
@@ -193,7 +195,7 @@ export function CardTabs({
     && link.readiness?.cardId === live.id && link.readiness.bootId && !link.requiresStableRevalidation;
   const showController = controlTarget || (seen && !switchingCard);
   const pencil = visibleEditedCardId(edited?.id, connected ? liveId : '', globalThis.location?.hash);
-  const controllerWidth = !showController ? 0 : width < 540 ? 28 : 84;
+  const controllerWidth = !showController && !seen ? 0 : width < 540 ? 28 : 84;
   const room = width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130);
   const { shown, hidden } = fitCardTabs(tabs, {
     width: room, compact: width < 480, tabWidth,
@@ -262,7 +264,8 @@ export function CardTabs({
         </span>
       )}
       {shown.map(tab => (
-        <span key={tab.id} className="ct-slot" data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
+        <span key={tab.id} className="ct-slot" style={{ '--ct-slot-width': `${tabWidth(tab) + (inlineCard && tab.isLive ? 130 : 0)}px` }}
+          data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
           {tab.groupStart && <span className="ct-linked" title="These cards play together" role="img" aria-label="Linked cards">{LINKED}</span>}
           <CardTab tab={tab} edited={pencil === tab.id} open={openId === tab.id} streaming={tab.isLive && following}
             action={inlineCard && tab.isLive ? control : null}
@@ -278,6 +281,7 @@ export function CardTabs({
       {!status.quiet && !inlineCard && control}
       {showController && <ControllerMenu key={controlTarget ? controllerMenuScope(link) : 'list'}
         link={controlTarget ? link : null} name={live?.displayName} compact={width < 540} saving={savePending} tabs={tabs} />}
+      {!showController && seen && <span aria-hidden="true" style={{ flex: `0 0 ${controllerWidth - 4}px` }} />}
       {onFindCard && <AddMenu onFindCard={onFindCard} onNewLayout={newLayout} />}
       {/* A state that asks for a press announces itself (CardStatusControl). */}
       {status.quiet && <span className="card-status-announcement" role="status" aria-live="polite">{status.word}</span>}

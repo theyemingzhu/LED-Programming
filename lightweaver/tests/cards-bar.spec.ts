@@ -1061,6 +1061,33 @@ async function keeping(page: any, baseURL: string) {
   return { cards, quiet, edited, firstSave, checkCopy, change };
 }
 
+test('Following never moves the other card, Control or Add under a pointer', async ({ page, baseURL }, info) => {
+  test.setTimeout(100_000);
+  await page.setViewportSize({ width: 1331, height: 940 });
+  const { cards, firstSave, change } = await keeping(page, baseURL!);
+  await firstSave(cards.tree);
+  const targets = [tab(page, TREE_CARD), tab(page, MANDALA_CARD),
+    page.getByTestId('controller-menu'), page.getByTestId('card-tabs-add')];
+  const bounds = () => Promise.all(targets.map(el => el.evaluate(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x, y, width, height };
+  })));
+  await expect(tab(page, TREE_CARD).locator('.ct-live')).toHaveCount(0);
+  const idle = await bounds();
+  await page.screenshot({ path: info.outputPath('controls-before.png') });
+  await change('ocean');
+  await expect(tab(page, TREE_CARD).locator('.ct-live')).toBeVisible();
+  const active = await bounds();
+  await page.screenshot({ path: info.outputPath('controls-following.png') });
+  for (const [i, target] of targets.entries()) {
+    const before = idle[i];
+    expect.soft(await target.evaluate((el, box) => el.contains(document.elementFromPoint(
+      box.x + box.width / 2, box.y + box.height / 2)), before), 'same target at ' + i).toBe(true);
+    expect.soft(Math.abs(active[i].x - before.x), 'horizontal movement at ' + i).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(active[i].width - before.width), 'width change at ' + i).toBeLessThanOrEqual(1);
+  }
+});
+
 test('Following keeps both card names and controls reachable on a narrow phone', async ({ page, baseURL }, info) => {
   test.setTimeout(100_000);
   const { cards, firstSave, change } = await keeping(page, baseURL!);
