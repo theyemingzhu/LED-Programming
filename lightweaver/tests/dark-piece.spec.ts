@@ -157,7 +157,56 @@ test('the plate opens the path with no account and asks for an email', async ({ 
   expect(sent).toEqual([{ plate: PLATE, saw: 'dark', answered: null, restarted: true, email: 'visitor@example.test' }]);
 });
 
-test('Artworks: the report is at the top, the email link marks it seen, and the plug is saved', async ({ page }) => {
+for (const width of [1340, 390]) test(`Artworks: a late report leaves both All together buttons in place at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  const fixture = new LibraryFixture('owner');
+  for (const [index, name] of ['Art Studio', 'Gallery'].entries()) {
+    const place = fixture.seedPlace(name);
+    for (const [position, piece] of ['Lotus', 'Fern'].entries()) {
+      const project = fixture.seed(name + ' ' + piece);
+      const cardId = 'lw-0123456789' + index + position;
+      const artwork = fixture.seedArtwork({ name: piece, placeId: place.id, projectId: project.id, cardId, position });
+      if (!index && !position) fixture.addDarkReport({ artworkId: artwork.id, name: piece, placeName: name, answered: false, note: 'It flickered first' });
+    }
+  }
+  await fixture.install(page);
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const writes: string[] = [];
+  await page.route('**/api/library/reports**', async route => {
+    if (route.request().method() === 'GET') await waiting;
+    else writes.push(route.request().method());
+    await route.fallback();
+  });
+  await page.goto('/#screen=layout&home=artworks', { waitUntil: 'domcontentloaded' });
+  const list = page.getByTestId('artworks-list');
+  const actions = list.getByRole('button', { name: 'All together', exact: true });
+  const positions = () => actions.evaluateAll(buttons => buttons.map(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+  }));
+  await expect(actions).toHaveCount(2, { timeout: 45_000 });
+  await actions.first().scrollIntoViewIfNeeded();
+  const before = await positions();
+  await expect(list.getByTestId('dark-report')).toHaveCount(0);
+  release();
+  await expect(list.getByTestId('dark-report')).toContainText('It flickered first');
+  const after = await positions();
+  await info.attach('place controls', { body: JSON.stringify({ before, after }), contentType: 'application/json' });
+  await shot(page, `late-${width}`);
+  expect(after).toEqual(before);
+  await page.mouse.click(before[0].x, before[0].y);
+  const panel = page.getByTestId('place-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('Art Studio');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await list.getByTestId('dark-reports-open').click();
+  await expect(list.getByTestId('dark-report')).toBeInViewport();
+  await expect(list.getByTestId('dark-report')).toHaveAttribute('data-seen', 'no');
+  expect(writes).toEqual([]);
+});
+
+test('Artworks: the email link marks the report seen, and the plug is saved', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const project = fixture.seed('Austin piece');
   const place = fixture.seedPlace('Austin');
