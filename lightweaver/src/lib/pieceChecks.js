@@ -33,10 +33,12 @@ function looksRow(artwork) {
   const card = artwork.installedRevision ?? null;
   const done = card !== null && online !== null && card >= online;
   return {
-    id: 'looks', title: 'Your looks are on the card', done, action: 'card',
-    detail: done ? `Version ${card}, the same as online`
-      : card === null ? 'Nothing from Studio is on this card yet.'
-        : `The card has version ${card}. Version ${online} is online.`,
+    id: 'looks', title: 'Version on the card', done, action: 'card',
+    next: card === null || online === null ? 'check the version on the card' : '',
+    detail: card === null ? 'No installation has been reported for this piece.'
+      : online === null ? `Version ${card} reported installed.`
+        : card === online ? `Version ${card} reported installed. It matches the online project.`
+          : `Version ${card} reported installed. The online project is at version ${online}.`,
   };
 }
 

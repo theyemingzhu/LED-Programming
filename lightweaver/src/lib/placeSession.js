@@ -30,7 +30,9 @@ import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnect
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { withControllerHeaders } from './cardController.js';
-import { reservePlaceControls, roomReadback } from './placeController.js';
+import { currentPlaceSummary, reservePlaceControls, roomReadback } from './placeController.js';
+import { noteCardAction } from './cardActionTrail.js';
+import { actionTarget } from './editorTrail.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
 export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
@@ -204,10 +206,13 @@ export function currentPlacePieces(artworks, read) {
 // The same choice made a second time does not authorize an old subset offer.
 export function placeFeedback(choice, feedback, outcome) {
   const message = feedback?.choice === choice ? feedback : null;
+  const report = outcome?.choice === choice ? outcome : null;
+  const summary = currentPlaceSummary(report?.summary, report?.controls);
+  const changed = summary?.historical && message?.controls === report.controls;
   return {
-    report: outcome?.choice === choice ? outcome : null,
-    sentence: message?.text || '',
-    spread: message?.spread ?? null,
+    report: summary?.historical ? { ...report, summary, retry: null } : report,
+    sentence: changed ? 'Control changed. Check who has control before playing again.' : message?.text || '',
+    spread: changed ? null : message?.spread ?? null,
   };
 }
 
@@ -436,7 +441,7 @@ export async function sendToAll(pieces, action, {
   fetchImpl = globalThis.fetch,
   timeoutMs = PLACE_TIMEOUT_MS,
   now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
-  prepareLook = null,
+  prepareLook = null, actionId = null,
   withLook = null,
   allowPartial = false, guardControllers = false, signal, assignment, current, reservation: held, excluded, onLateReceipt,
 } = {}) {
@@ -454,6 +459,9 @@ export async function sendToAll(pieces, action, {
     reservation.verify(piece);
     const body = controlBody(piece, action);
     if (!body) return { status: 'skipped' };
+    const mark = (step, code) => {
+      if (actionId) noteCardAction(actionId, step, { ...actionTarget(piece), transport: 'direct', patternId: body.patternId, code });
+    };
     // Only exact writes bind the boot and require the card to report the
     // applied pattern. Notify the open editor as each card confirms its own
     // command, even if another piece is still waiting or failed.
@@ -466,7 +474,7 @@ export async function sendToAll(pieces, action, {
     const write = async () => {
       try {
         await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt,
-          sent: () => { sent = true; sentAt.push(now()); } });
+          sent: () => { sent = true; sentAt.push(now()); mark('sent'); } });
       } catch (error) {
         if (!sent || !reservation.live() || !['unconfirmed', 'timeout', undefined].includes(error.reason)) throw error;
         let readback = 'unknown';
@@ -475,6 +483,8 @@ export async function sendToAll(pieces, action, {
           readback = roomReadback(piece, body, fresh, reservation.verify(piece));
         } catch { /* No reliable report. */ }
         uncertain = { status: 'failed', reason: error.reason || 'failed', readback };
+        mark(readback === 'matches' ? 'verified' : 'checking',
+          readback === 'matches' ? 'readback-match' : readback === 'different' ? 'readback-conflict' : 'unconfirmed');
         if (readback !== 'matches') throw error;
         if (body.patternId) uncertain.reportedLookId = body.patternId;
       }
@@ -494,6 +504,7 @@ export async function sendToAll(pieces, action, {
       return uncertain;
     }
     accepted.add(piece.cardId);
+    mark('reply', 'command-accepted');
     reservation.accepted?.(piece, action);
     if (piece.exact && body.patternId) verified.add(piece.cardId);
     try { confirm?.(); } catch { /* The card already confirmed the change. */ }
@@ -501,6 +512,9 @@ export async function sendToAll(pieces, action, {
   }));
   const results = settled.map((entry, index) => {
     const base = { artworkId: pieces[index].artworkId, name: pieces[index].name };
+    if (actionId && (entry.status === 'rejected' || (entry.value.status !== 'changed' && !entry.value.readback))) {
+      noteCardAction(actionId, 'checking', { ...actionTarget(pieces[index]), code: entry.status === 'rejected' ? 'unconfirmed' : 'not-ready' });
+    }
     if (entry.status === 'fulfilled') return { ...base, ...entry.value };
     return { ...base, status: 'failed', reason: entry.reason?.reason || 'failed' };
   });

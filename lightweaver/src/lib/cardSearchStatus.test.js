@@ -8,6 +8,16 @@ const found = { id, cardName: 'Spirit' };
 const cable = { ...found, usb: { onWifi: true } };
 const search = { liveId, targetId: liveId, targetPiece: { name: 'Tree' }, listing: true, cableIds: [id] };
 
+test('Card settings describes the active Wi-Fi link without claiming it scanned the network', () => {
+  const idle = { ...search, listing: false, connected: true, busy: false, ended: false, cableIds: [] };
+  assert.equal(status.whereItLooked(idle, [], true), 'This card is connected on Wi-Fi. USB cable not checked yet.');
+  assert.equal(status.whereItLooked(idle, [], false), 'This card is connected on Wi-Fi.');
+  assert.equal(status.whereItLooked({ ...idle, cableIds: [liveId] }, [], true),
+    'This card is connected on Wi-Fi. The same card also answered on the USB cable.');
+  assert.equal(status.whereItLooked({ ...idle, ended: true, listing: true }, [found], true),
+    '2 cards on Wi-Fi. USB cable not checked yet.');
+});
+
 test('after Stop and Look for another card, a fresh answer from Spirit still counts as an answer', () => {
   const noCable = { ...search, cableIds: [] };
   assert.equal(status.cardSearchMessage(status.NO_OTHER, [found], noCable), '');

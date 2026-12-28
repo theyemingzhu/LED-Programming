@@ -4,11 +4,14 @@
 // when a person presses. It talks to the cards directly over the local network
 // (lib/placeSession.js); nothing here runs on a timer, and the website is not
 // involved. Contract: docs/artwork-refresh.md, section 2, and docs/place-set.md.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
-import { controllerLink, getCardController, noteSeenCard, releaseCardControl } from '../../lib/cardController.js';
+import { controllerLink, controllerListVersion, controllerRows, noteSeenCard, releaseCardControl, subscribeCardControllers } from '../../lib/cardController.js';
+import { placeMemberAvailable } from '../../lib/placeController.js';
 import { preparePlaceLook } from '../../lib/placeLook.js';
+import { finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
+import { actionTarget, beginGroupLook, finishGroupLook } from '../../lib/editorTrail.js';
 import { withInstalledLook } from '../../lib/installedLook.js';
 import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
 import { RIPPLE_STEP_MS, glowSentence, middlePiece, recallRipple, sendGlow, sendRipple } from '../../lib/placeRipple.js';
@@ -62,7 +65,9 @@ export function usePlaceSession({
   const choice = useMemo(() => ({ target, linkedKey, members }), [target, linkedKey, members]);
   const [outcome, setOutcome] = useState(null);
   const [feedback, setFeedback] = useState(null);
-  const setSentence = (text, spread = null, required = false) => setFeedback({ choice, text, spread, required });
+  const setSentence = (text, spread = null, required = false, controls) => setFeedback({ choice, text, spread, required, controls });
+  // Stay in sync with the controller rows even when their disclosure is closed.
+  useSyncExternalStore(subscribeCardControllers, controllerListVersion, controllerListVersion);
   const { report, sentence, spread } = placeFeedback(choice, feedback, outcome);
   const [searching, setSearching] = useState(false);
   // Where a search found each piece while this panel has been open: cardId to hosts.
@@ -326,27 +331,34 @@ export function usePlaceSession({
       if (live.current) setSending(false);
     }
   };
-  const prepare = async (list, ready, retry, subset) => {
+  const prepare = async (list, ready, retry, subset, actionId) => {
     const permissions = round();
     const reservation = await reservePlace(list, {
       ...permissions, ready, excluded: subset,
     });
     if (!permissions.current()) {
+      if (actionId) finishCardAction(actionId, 'cancelled', { code: 'superseded' });
       if (live.current) setSending(false);
       return null;
     }
     if (reservation.stopped) {
+      if (actionId) {
+        for (const piece of list) {
+          if (reservation.failures.has(piece.artworkId)) noteCardAction(actionId, 'checking', { ...actionTarget(piece), code: 'not-ready' });
+        }
+        finishCardAction(actionId, 'blocked', { code: 'not-ready' });
+      }
       const results = list.map(({ name, artworkId }) => ({ name, artworkId,
         ...(reservation.failures.get(artworkId) || { status: 'ready' }) }));
       checkFailures(results);
-      setOutcome({ choice, blocked: results, summary: { discovered: reservation.discovered,
+      setOutcome({ choice, controls: reservation.controls, blocked: results, summary: { discovered: reservation.discovered,
         available: reservation.available, accepted: 0, verified: 0 },
         retry: reservation.available && retry ? () => permissions.current() && retry(reservation.failures) : null });
-      setSentence(sendSentence(results), null, results.some(result => result.reason === 'controller-required'));
+      setSentence(sendSentence(results), null, results.some(result => result.reason === 'controller-required'), reservation.controls);
       setSending(false);
       return null;
     }
-    return { ...permissions, reservation };
+    return { ...permissions, reservation, actionId };
   };
   const sendAll = async (action, { wall = false, subset } = {}) => {
     if (sending || searching || !piecesRef.current) return;
@@ -354,22 +366,24 @@ export function usePlaceSession({
     setSentence('');
     setOutcome(null);
     const list = together(piecesRef.current);
+    const actionId = beginGroupLook(action);
     const permissions = await prepare(list, piece => Boolean(controlBody(piece, action)),
-      available => sendAll(action, { wall, subset: available }), subset);
+      available => sendAll(action, { wall, subset: available }), subset, actionId);
     if (!permissions) return;
     // Brightness is dragged, and Off should not travel, so both go out at once.
     const { results, spreadMs, summary } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
       ? await sendRipple(list, () => action, { startArtworkId: startRef.current, ...permissions })
       : await sendToAll(list, action, permissions);
+    if (actionId) finishGroupLook(actionId, results, list, permissions.current());
     if (!permissions.current()) { if (live.current) setSending(false); return; }
     const changed = results.filter(item => item.status === 'changed');
-    setOutcome({ choice, summary: summary || { discovered: list.filter(p => p.reachable).length,
+    setOutcome({ choice, controls: permissions.reservation.controls, summary: summary || { discovered: list.filter(p => p.reachable).length,
       available: permissions.reservation.available, accepted: changed.length,
       verified: changed.filter(item => action.kind === 'look' && list.find(p => p.artworkId === item.artworkId)?.exact).length } });
     apply(results, action);
     const step = action.kind === 'look' && changed.length > 1 ? await inStep({ wall, changed: results, permissions }) : '';
     if (!permissions.current()) { if (live.current) setSending(false); return; }
-    setSentence([sendSentence(results), step].filter(Boolean).join(' '), Math.round(spreadMs));
+    setSentence([sendSentence(results), step].filter(Boolean).join(' '), Math.round(spreadMs), false, permissions.reservation.controls);
     setSending(false);
     acceptedRef.current?.(ALL_PIECES, action, results);
     return results;
@@ -390,7 +404,9 @@ export function usePlaceSession({
       show(piecesRef.current.map(item => item === piece ? applied(item, action) : item));
       return true;
     };
-    const result = await sendToOne(piece, action, { ...permissions, onLateReceipt });
+    const actionId = beginGroupLook(action);
+    const result = await sendToOne(piece, action, { ...permissions, onLateReceipt, actionId });
+    if (actionId) finishGroupLook(actionId, [result], [piece], permissions.current());
     if (!permissions.current()) { if (live.current) setSending(false); return; }
     apply([result], action);
     setSentence(result.status === 'changed' ? `Changed on ${piece.name}.` : controlFailureSentence(result),
@@ -423,11 +439,11 @@ export function usePlaceSession({
     const step = await inStep({ wall: timed, changed: results, permissions });
     if (!permissions.current()) { if (live.current) setSending(false); return; }
     const changed = results.filter(item => item.status === 'changed');
-    setOutcome({ choice, summary: { discovered: permissions.reservation.discovered,
+    setOutcome({ choice, controls: permissions.reservation.controls, summary: { discovered: permissions.reservation.discovered,
       available: permissions.reservation.available, accepted: changed.length,
       verified: changed.filter(item => item.actions?.length && item.actions.every(action => action.kind === 'look-id')
         && list.find(piece => piece.artworkId === item.artworkId)?.exact).length } });
-    setSentence([sceneSentence(results, scene.name), step].filter(Boolean).join(' '));
+    setSentence([sceneSentence(results, scene.name), step].filter(Boolean).join(' '), null, false, permissions.reservation.controls);
     setSending(false);
     acceptedRef.current?.(ALL_PIECES, { kind: 'mood' }, results);
     return results;
@@ -467,7 +483,9 @@ export function usePlaceSession({
     if (!permissions) return;
     const step = await inStep({ wall: true, permissions });
     if (!permissions.current()) { if (live.current) setSending(false); return; }
-    setSentence(step);
+    const { controls, discovered, available } = permissions.reservation;
+    setOutcome({ choice, controls, summary: { discovered, available, accepted: 0, verified: 0 } });
+    setSentence(step, null, false, controls);
     setSending(false);
   };
 
@@ -559,6 +577,7 @@ export function usePlaceSession({
   const nobody = pieces && !pieces.some(piece => piece.reachable);
   const missing = pieces?.filter(piece => !piece.reachable) || [];
   const canSearch = missing.length > 0 && !finding && !sending && !searching && !blocked;
+  const rows = !report?.summary && reachable.length ? controllerRows() : [];
 
   // Nothing more to say about the last press. That no piece was found stays said.
   const hush = () => { if (pieces?.some(piece => piece.reachable)) setSentence(''); };
@@ -568,11 +587,7 @@ export function usePlaceSession({
     controllerActions: { onControl, required: feedback?.choice === choice && feedback.required ? feedback : null },
     runAvailable: report?.retry,
     controlSummary: report?.summary || { discovered: reachable.length, accepted: 0, verified: 0,
-      available: reachable.filter(piece => {
-        const control = getCardController(piece.cardId);
-        return !control.busy && !piece.controller?.busy && (control.state === 'owned'
-          || (control.state === 'free' && !piece.controller?.active));
-      }).length },
+      available: reachable.filter(piece => placeMemberAvailable(piece, rows)).length },
     pieces, reachable, nobody, missing, choices, allOff, blocked,
     finding, sending: sending || finding || searching, searching, sentence, spread,
     find, searchWifi, canSearch,

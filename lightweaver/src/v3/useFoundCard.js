@@ -164,6 +164,7 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
     // A later independent choice must not be undone by this attempt either.
     const readProblem = result?.reason === 'wifi-pending' ? CONNECT_PROBLEMS['wifi-pending']
       : result?.reason === 'card-read-timeout' ? 'Opening the saved project timed out.'
+      : result?.reason === 'layout-read-failed' ? 'Studio could not read the saved layout. Try opening the card again.'
       : result?.reason === 'card-project-mismatch' ? 'The card or project changed while Studio was opening the piece.' : '';
     const problem = readProblem || (preserveFailureMessage && result?.message ? result.message : 'The piece did not open.');
     if (stillSelected() && previous) {
@@ -198,7 +199,7 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
 // offline layout. Use the same switch lock and rollback as a card tab. This
 // never runs as a result of a poll, a reload or a Verify-only address check.
 export function usePickerConnection() {
-  const { serializeProject, readProjectLifecycle } = useProject();
+  const { serializeProject, readProjectLifecycle, hasSavedCardPickup } = useProject();
   const cloud = useOptionalCloudLibrary();
   const guest = useRef(false);
   guest.current = cloud?.session?.status === 'unauthenticated' && !cloud.activeRemoteProject;
@@ -211,25 +212,29 @@ export function usePickerConnection() {
     }
     const project = serializeProject();
     const generation = readProjectLifecycle().generation;
+    const sharedId = project.id === card.projectId;
     const unchanged = () => guest.current && generation === readProjectLifecycle().generation && canFollowPickerCopy({
       project, read: readProjectLifecycle, status: before.readiness, next: card, pending: readKeepOwed().includes(project.id),
+      freshRecovery: () => options.explicitReconnect && hasSavedCardPickup?.({ project, marker: { generation, revision: 0 } }, { fresh: true }),
     });
     if (!unchanged()) return selectPickerCard(card, options);
     return openOnCard(card, async (selected, check, selection) => {
       if (!selection?.connected || !unchanged() || !check.current()) return CHANGED_TARGET;
       const status = selected.readiness;
-      // A card without an offline layout still offers its ordinary controls.
+      // A shared ID would make the previous layout look like this card's.
+      // Keep the old editor and card together if there is no proven copy.
+      const withoutCopy = sharedId ? { ok: false, message: 'Studio could not verify this card’s offline layout.' } : selection;
       if (!status.projectHead || !status.knownGoodProject || !status.commandReady
-        || status.provisionalSetup || status.safeMode || status.productionJobId) return selection;
+        || status.provisionalSetup || status.safeMode || status.productionJobId) return withoutCopy;
       const backup = await readInstalledBackup(selected, EMPTY_CARD_BACKUP);
       if (!unchanged() || !await check.verifyTarget() || !unchanged()) return CHANGED_TARGET;
-      if (backup === EMPTY_CARD_BACKUP) return selection;
-      if (!backup?.project) return CHANGED_TARGET;
+      if (backup === EMPTY_CARD_BACKUP) return withoutCopy;
+      if (!backup?.project) return sharedId ? withoutCopy : CHANGED_TARGET;
       // No owner work exists here. Do not write the previous partial copy
       // into the library over a full original, even as a switch backup.
       const opened = await openCardProject({ useBackup: true, backup, starterCurrent: unchanged, switchCheck: check });
       return opened.ok ? selection : opened;
-    }, { signal: options.signal, expectedProject: card, label: 'Opening the installed piece…' });
+    }, { signal: options.signal, expectedProject: card, preserveFailureMessage: sharedId, label: 'Opening the installed piece…' });
   };
 }
 

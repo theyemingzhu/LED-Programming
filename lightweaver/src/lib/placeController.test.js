@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pieceFromReads, reservePlace, sendSentence, sendToAll } from './placeSession.js';
-import { controllerLink, controllerRows, createCardController, getCardController, observeCardController, releaseCardControl } from './cardController.js';
+import { pieceFromReads, placeFeedback, reservePlace, sendSentence, sendToAll } from './placeSession.js';
+import { placeMemberAvailable } from './placeController.js';
+import { controllerLink, controllerRows, createCardController, getCardController, noteSeenCard, observeCardController, releaseCardControl } from './cardController.js';
 
 const action = { kind: 'look', name: 'Fire' };
 function room(n, { held = false, rejectSecond = false, dropped = '', busy = false } = {}) {
@@ -108,6 +109,96 @@ test('a room that lost its card lease can explicitly claim the newly free genera
   assert.equal(editor.canControl(link), false);
   panel.abort();
   editor.close();
+});
+
+test('a takeover retires the in-step claim, keeps the last receipt and never replays it after release', async () => {
+  const r = room(281);
+  const panel = new AbortController();
+  const sent = await r.send({ assignment: panel.signal });
+  const choice = { target: 'all' };
+  const report = { choice, controls: sent.reservation.controls, summary: sent.summary };
+  const message = { choice, text: 'Changed on 2 of 2. 2 pieces are in step.', spread: 7, controls: report.controls };
+  const show = () => placeFeedback(choice, message, report);
+  assert.equal(show().sentence, message.text);
+  assert.equal(show().report.summary.available, 2);
+  r.calls.length = 0;
+  const update = (index, active) => {
+    const { host, piece, status } = r.records[index];
+    status.controller = { ...status.controller, generation: status.controller.generation + 1,
+      label: active ? 'Second window' : '', screen: active ? 'Layout' : '', active };
+    observeCardController({ card: { id: piece.cardId }, host, transport: 'direct', readiness: structuredClone(status) });
+  };
+  update(1, true);
+  assert.equal(show().report.summary.available, 1);
+  assert.equal(show().report.summary.historical, true);
+  assert.match(show().sentence, /Control changed/);
+  assert.doesNotMatch(show().sentence, /in step/);
+  assert.equal(show().spread, null);
+  update(1, false);
+  assert.equal(show().report.summary.available, 1, 'a released member remains parked until rejoined');
+  update(0, false);
+  assert.equal(show().report.summary.available, 0);
+  assert.equal(show().report.summary.accepted, 2);
+  assert.equal(show().report.summary.verified, 2);
+  assert.doesNotMatch(show().sentence, /in step/);
+  assert.equal(placeFeedback({ ...choice }, message, report).report, null);
+  assert.equal(sent.summary.available, 2, 'the original result is immutable');
+  assert.deepEqual(r.calls, []);
+  panel.abort();
+});
+
+test('a peer release updates only eligible members and retires the old partial offer', async () => {
+  const r = room(282, { held: true });
+  const choice = { target: 'all' };
+  const sent = await r.send();
+  const report = { choice, controls: sent.reservation.controls, summary: sent.summary, retry: assert.fail };
+  const message = { choice, text: sendSentence(sent.results), controls: report.controls };
+  const { piece, status, host } = r.records[0];
+  assert.equal(placeMemberAvailable(piece), false);
+  assert.equal(placeFeedback(choice, message, report).report.retry, assert.fail);
+  r.calls.length = 0;
+  observeCardController({ card: { id: piece.cardId }, host, transport: 'direct', readiness: {
+    ...status, controller: { generation: 2, active: false, busy: false },
+  } });
+  const after = placeFeedback(choice, message, report);
+  assert.equal(placeMemberAvailable(piece), true, 'a new release supersedes the active discovery snapshot');
+  assert.equal(after.report.summary.available, 2);
+  assert.equal(after.report.summary.accepted, 0);
+  assert.equal(after.report.retry, null);
+  assert.doesNotMatch(after.sentence, /Stage PC/);
+  assert.deepEqual(r.calls, []);
+});
+
+test('a fresh discovery showing a new owner takes precedence over an old free entry', () => {
+  const r = room(284);
+  const { piece, host, status } = r.records[0];
+  observeCardController({ card: { id: piece.cardId }, host, transport: 'direct', readiness: status });
+  assert.equal(placeMemberAvailable(piece), true);
+  const fresh = { ...piece, controller: { ...status.controller, generation: 2, active: true, label: 'Stage PC' } };
+  noteSeenCard(fresh);
+  assert.equal(placeMemberAvailable(fresh), false);
+  assert.deepEqual(r.calls, []);
+});
+
+test('a routine renewal keeps the clock result, while a new boot preserves distinct acceptance and verification counts', async () => {
+  const r = room(283, { dropped: 'Mandala' });
+  const choice = { target: 'all' };
+  const sent = await r.send();
+  const report = { choice, controls: sent.reservation.controls, summary: sent.summary };
+  const message = { choice, text: sendSentence(sent.results), controls: report.controls };
+  const { piece, status, host } = r.records[1];
+  const observe = values => observeCardController({ card: { id: piece.cardId }, host, transport: 'direct',
+    readiness: { ...structuredClone(status), ...values } });
+  r.calls.length = 0;
+  observe({});
+  assert.equal(placeFeedback(choice, message, report).report, report);
+  observe({ bootId: 'changed' });
+  const stale = placeFeedback(choice, message, report);
+  assert.equal(stale.report.summary.available, 1);
+  assert.equal(stale.report.summary.accepted, 1);
+  assert.equal(stale.report.summary.verified, 2);
+  assert.equal(placeFeedback(choice, { choice, text: 'A mood is saved.' }, report).sentence, 'A mood is saved.');
+  assert.deepEqual(r.calls, []);
 });
 
 test('a stale room rejoin never claims a different boot, generation, project, busy or held card', async () => {

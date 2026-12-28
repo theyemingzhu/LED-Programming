@@ -73,6 +73,7 @@ import { studioFingerprintForCard, studioFingerprintsForCard, cardWiringCapabili
 import { useCardTableLimits } from '../lib/useCardTableLimits.js';
 import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import { ensureLibraryRecordFor, rememberCardProject } from '../lib/cardProjectMemory.js';
+import { matchingPickupRecords } from '../lib/cardPickup.js';
 import { confirmCardStudioDraft, writeCardStudioDraft } from '../lib/cardStudioDraft.js';
 import { stagePatternEditHandoff } from '../lib/patternEditSession.js';
 import { saveAutosaveProjectSnapshot } from '../lib/projectAutosaveRepository.js';
@@ -1219,6 +1220,15 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     // Never place a verified receipt beside the preceding project's recovery
     // copies if storage was full or a different tab replaced them.
     if (pickupRecoveryRef.current?.pending && pickupRecoveryRef.current.generation === projectLifecycle.generation) return;
+    // Hydration adds editor defaults to a card read. Remember exactly that
+    // first view so a later switch can prove it still has the original copy.
+    const pickup = pickupRecoveryRef.current;
+    if (pickup?.source && !pickup.firstView && pickup.generation === projectLifecycle.generation
+      && pickup.revision === projectLifecycle.editedRevision) {
+      const initial = serializeProject();
+      if (initial.id === pickup.source.id && initial.origin?.cardId === pickup.source.origin.cardId
+        && initial.name === pickup.source.name) pickup.firstView = JSON.stringify(initial);
+    }
     // The current structural fingerprint is supplied lazily: it is what lets a
     // verified installation record survive look edits into the persisted
     // record (structurallyInstalledRecord's condition), and it is only
@@ -1458,7 +1468,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
           if (autosaveEnabled && !onlineHandoffRef.current && !cardDraft?.cardId) {
             clearTimeout(saveTimerRef.current);
             saveTimerRef.current = null;
-            pickupRecoveryRef.current = { generation: result.generation, revision: result.editedRevision, id: project.id, pending: true };
+            pickupRecoveryRef.current = { generation: result.generation, revision: result.editedRevision, id: project.id, pending: true,
+              source: project.origin?.kind === 'card-partial' ? project : null };
             saveBrowserRecovery(recoveryBaselineRef.current, project);
           }
         }
@@ -1467,7 +1478,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
           name: project.name,
           fingerprint: installation.studioFingerprint || studioFingerprintForCard(project),
           libraryRecordId: ensureLibraryRecordFor(project, {
-            listRecords: listProjectLibraryRecords,
+            listRecords: adopted && project.origin?.kind === 'card-partial'
+              ? () => matchingPickupRecords(project, listProjectLibraryRecords()) : listProjectLibraryRecords,
             createRecord: createProjectLibraryRecord,
             saveRecord: saveProjectLibraryRecord,
           }),
@@ -1476,6 +1488,14 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     } catch { /* the notes are a convenience; the install already succeeded */ }
     return result;
   }, [serializeProject, cardBinding, autosaveEnabled, cardDraft, saveBrowserRecovery]);
+  const hasSavedCardPickup = useCallback(({ project, marker }, { fresh = false } = {}) => {
+    if (project?.origin?.kind !== 'card-partial' || marker.revision !== 0 || !isProjectLifecycleMarkerCurrent(marker)) return false;
+    const pickup = pickupRecoveryRef.current;
+    const original = pickup?.source && !pickup.pending && pickup.generation === marker.generation
+      && pickup.revision === marker.revision && pickup.firstView === JSON.stringify(project);
+    if (fresh && (!original || pickup.firstView !== projectFingerprintRef.current)) return false;
+    return matchingPickupRecords(original ? pickup.source : project, listProjectLibraryRecords()).length === 1;
+  }, [isProjectLifecycleMarkerCurrent]);
   // Reads the live lifecycle (not the render snapshot), so a caller that has
   // just replaced the project can record the installation against the
   // generation/revision that replacement actually produced.
@@ -1601,6 +1621,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       markProjectEdited,
       isProjectLifecycleMarkerCurrent,
       markProjectInstalled,
+      hasSavedCardPickup,
       readProjectLifecycle,
       reverifyProjectInstallation,
       commitProjectStateWithoutEdit,

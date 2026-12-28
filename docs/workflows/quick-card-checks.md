@@ -1,0 +1,116 @@
+# Checking a card repair
+
+Start with the action that went wrong. Record the first result, make the
+smallest change that addresses its cause, and repeat the same action. Keep
+a failed first attempt on the record even after the repair succeeds.
+
+From the repository root, run `node scripts/lightweaver-dev.mjs quick next`.
+Use one test preview, the normal network guard and the installed Playwright
+browser. These checks run with practice cards and no automatic retries.
+They cannot verify which LEDs lit up, the real USB port, or the live release.
+
+## Pick the smallest useful check
+
+Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
+
+| Name | Fault to reproduce | What must hold |
+| --- | --- | --- |
+| `pair` | A page reload interrupts its control renewal | A change saves once on the intended card. After reloading, the two installations still match. A solo choice leaves the other piece alone. All reaches both exactly once. |
+| `usb` | A slow Wi-Fi reply arrives after the cable closes | The selected card and its new boot are verified without writing again. |
+| `revision` | Another writer changes the installed revision while the design still looks identical | Returning to the draft must not cause an automatic save or restart. The release suite also checks a verified return and a missing fingerprint. |
+| `native` | A native USB port closes after one delayed status check | Studio releases RTS before DTR and acknowledges only the same boot. The release suite also checks a real restart in the simulator. |
+| `install` | The reply to the initial Wi-Fi setup is lost | A reload resumes the same card attempt without sending the network details again. |
+| `switch` | Five successive changes in Patterns | Each choice reaches just the selected card without a manual save or reconnect. |
+| `swap` | Preparing a different project fails | Studio shows the reason, returns to the previous card and writes neither project. |
+| `save` | The editor opens and later makes a change | Opening sends nothing. The changed design receives one storage confirmation after the quiet period. |
+| `handoff` | A second tab takes and releases one group member | The owner is respected. A new choice is needed to play again. |
+| `popup` | A separate card window asks Studio to edit | The tracked window opens the correct project. The same suite checks unrelated windows and mismatched copies. |
+| `guest` | A Guest opens the other piece’s offline copy and switches back | Patterns, both autosaves and both local library entries keep their own names, light counts and card identity after reload. |
+| `lookup` | The default name is slow to answer | Entering an ID works immediately. A late reply cannot select another card. |
+| `preview` | A paused project takes time to draw | Opening it and reloading it keep the picture visible without starting playback. |
+| `restore` | The offline copy fails to open on the way back | Keep both copies intact. A second deliberate press must restore the original branch positions without writing to a card. |
+| `viewer` | Another window opens Layout while a change is pending | Changing screens in the editor still saves exactly once. The viewing window writes nothing. |
+| `parallel` | Several of these paths changed | Run all fifteen checks in up to three workers. The normal guard blocks local card traffic. |
+| `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
+| `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
+
+In Studio, **Card → Support → Connection log** shows **Recent check** for
+the current tab. Follow the action number from the press to the last
+verified step. The last failure keeps up to 30 seconds from the most
+recent 80 events. **Copy recent check** copies that record. **Clear recent
+check** only clears that tab’s record. Recent check uses aliases for projects and cards. The record excludes passwords,
+network addresses and raw replies. Opening a
+project, finding a card and confirming storage have different meanings.
+
+## Keep each distinct release check
+
+The desktop release commands in `test:release-ui` have the same project and
+worker count. Keep each unfiltered file in one of them. Filtered cases and
+the separate device matrix still run. The first comparison found 2,427
+desktop entries with 1,519 distinct tests. The two lists after removing
+repeats contained those same 1,519 tests once. These counts describe the
+comparison on 28 December 2026. They change as tests are added.
+
+Use `node --test scripts/development-workflow.test.mjs` after changing the
+lists. For changes in coverage, compare Playwright `--list` results for
+each configuration, project, file and test name before and after. Count
+the time saved only after equivalent runs finish on the same system.
+
+## Work from a failure
+
+1. Save the first screenshot and exact words before reloading. Keep the
+   intended and actual recipient, action, last successful step and observed
+   storage receipt together. Write down whether the card was real or simulated.
+2. For a practice failure inspect the first failed assertion and its local
+   trace under `lightweaver/test-results/quick-<name>/`. Preserve relevant
+   evidence before another run reuses the directory. Never publish raw traces
+   or real network details.
+3. Reproduce the missing event deliberately. Hold one renewal, delay one read,
+   or change one simulated boot. Keep the other variables fixed. A failure
+   that disappears under normal timing still needs this check. Split failures
+   in the test setup from failures in Studio.
+4. Check that the old code fails for the original reason. Verify the repair
+   against the same case, a wrong-card or stale-reply case, and ordinary use.
+   Count writes at the recipient. Never skip identity checks, lengthen a
+   timeout to mask a bug, or repeat an erase to make a result look clean.
+5. If it fails again, change what the test observes or controls. A transient
+   Start button during an automatic restart is insufficient. Wait for an
+   enabled confirmation and evidence of the new boot. A card marked connected
+   still has to prove which project it is running.
+6. Keep the smallest useful reproduction in the repository. Add a shortcut
+   in `scripts/lightweaver-feedback.mjs` when the path recurs, check the
+   exact selection, and update this table. Run
+   `node --test scripts/development-workflow.test.mjs scripts/lightweaver-feedback.test.mjs`.
+   Use the existing checkpoint and release gates for the batch.
+
+## How to judge progress
+
+The first line of results counts only paths with a recorded problem.
+Two consecutive clean attempts in the same mode and environment move
+a path into the confirmed count. A later miss removes it immediately.
+The reopened count is a subset of the checks that still need attention.
+An untested path and a path that never failed earn no repair credit.
+
+The local file `~/.lightweaver/LED-Programming/quick-checks.jsonl` records
+an allowlisted check name, run type, time, duration, result and retry
+or duplicate flags. A skipped, retried or duplicate action fails the
+quick command even if the browser runner reports an overall success.
+It contains no trace text, project content or credentials. Each failure
+stays in the count. **Open** means the most recent attempt failed, was
+skipped, was interrupted or needed a retry. **Recovered** means one clean
+repeat. The report measures time from the first miss to two consecutive
+clean runs, including time away from the computer. This is a debugging
+aid. The original first-try result stays separate.
+
+Compare the same scenario in the same mode and test environment. Single
+and parallel runs have separate histories. A 90% reduction in check time
+requires the median of three new clean checks to be at most one tenth
+of the first three. Failed attempts cannot improve that result. The
+timing is Playwright test time and excludes packaging. If the action or
+proof changes substantially, give it a fresh key before comparing speed.
+
+The delivery goal is a correct first attempt on the original public route.
+Keep local reproduction, release verification, real card acknowledgments
+and visible light output separate on the workboard. Confirm the public
+revision and files before checking the real cards through the normal
+Studio interface. Do not infer a hardware pass from this command.

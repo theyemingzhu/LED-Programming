@@ -22,11 +22,11 @@ test.afterEach(async ({ page }) => {
 // Exercise the production HTTPS app and real newline USB transport. Only the
 // physical ESP loader/port is replaced; signed firmware verification and
 // commissioning/project persistence stay real.
-async function openFreshInstaller(page: Page, request: any, outcome: Outcome = 'connected', { currentInstalled = false, preservingSameBuild = false, skipFind = false, inspectionReadError = false, lanReplyMs = 0 } = {}) {
+async function openFreshInstaller(page: Page, request: any, outcome: Outcome = 'connected', { currentInstalled = false, preservingSameBuild = false, skipFind = false, inspectionReadError = false, lanReplyMs = 0, nativeHandoff = '' } = {}) {
   const manifest = await (await request.get('/firmware/release-manifest.json')).json();
   await installHttpsStudio(page, testBaseURL);
   await page.route(/http:\/\/(?:lightweaver\.local|192\.168\.)/, route => route.abort());
-  await page.addInitScript(({ cardId, release, selectedOutcome, currentInstalled, preservingSameBuild, inspectionReadError, lanReplyMs }) => {
+  await page.addInitScript(({ cardId, release, selectedOutcome, currentInstalled, preservingSameBuild, inspectionReadError, lanReplyMs, nativeHandoff }) => {
     if (!sessionStorage.getItem('__LW_USB_WIFI_FIXTURE_READY__')) {
       localStorage.clear();
       sessionStorage.clear();
@@ -74,18 +74,26 @@ async function openFreshInstaller(page: Page, request: any, outcome: Outcome = '
             const response = {
               protocol: 'lightweaver-usb-wifi', version: 1, id: message.id, command: message.command, ok: true,
               cardId: (state.outcome === 'wrong-card' || (state.outcome === 'wrong-status-card' && message.command === 'status')) ? 'lw-112233445566' : cardId,
-              bootId: 'usb-wifi-boot-1', firmwareVersion: release.firmwareVersion, buildId: release.buildId, buildNumber: release.buildNumber,
+              bootId: nativeHandoff && !state.flashWrites.length ? 'before-install' : 'usb-wifi-boot-1',
+              ...(nativeHandoff ? { hasProject: !state.flashWrites.length } : {}),
+              firmwareVersion: release.firmwareVersion, buildId: release.buildId, buildNumber: release.buildNumber,
               usbWifiProvisioning: true, freshInstallEligible: !connected || state.outcome === 'already-handoff-ready', attemptId,
               wifi: { transition: state.outcome === 'already-configured' ? 'station' : connected ? 'handoff-ready' : failure ? 'failed' : 'setup-ap', transitionPending: state.outcome !== 'already-configured', stationIp: connected && state.outcome !== 'already-configured-early' ? '192.168.18.70' : '', handoffGeneration: attemptId || state.outcome === 'already-handoff-ready' ? Math.max(state.generation, 1) : 0,
                 joinFailed: Boolean(failure), lastError: failure, failureReason: failure === 'unknown' ? 'connection_failed' : failure.replaceAll('-', '_'), driverReason: failure === 'ssid-not-found' ? 201 : failure === 'authentication-failed' ? 202 : 0, apActive: true },
               ...(message.command === 'scan' ? { scanning: false, networks: [{ ssid: 'Gallery scanned network', rssi: -42, secure: true }] } : {}),
             };
+            if (nativeHandoff && connected) response.wifi.stationIp = '192.168.250.70';
+            if (nativeHandoff === 'missed read' && connected
+              && state.commands.filter(item => item.command === 'status').length === 1) continue;
             if (message.command === 'provision' && state.outcome === 'lost-response') continue;
             controller.enqueue(new TextEncoder().encode(`${JSON.stringify(response)}\n`));
           }
         } });
       },
-      close: async () => { state.closes += 1; },
+      close: async () => {
+        state.closes += 1;
+        if (nativeHandoff) port.readable = port.writable = null;
+      },
       getInfo: () => selectedOutcome.startsWith('uart-')
         ? { usbVendorId: 0x1a86, usbProductId: 0x7523 }
         : { usbVendorId: 0x303a, usbProductId: 0x1001 },
@@ -160,13 +168,15 @@ async function openFreshInstaller(page: Page, request: any, outcome: Outcome = '
       },
       hardware: { cardId, chipName: 'ESP32-S3', chipDescription: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024 },
     });
-  }, { cardId: CARD_ID, release: manifest, selectedOutcome: outcome, currentInstalled, preservingSameBuild, inspectionReadError, lanReplyMs });
-  await page.goto(`${STUDIO_ORIGIN}/#screen=flash&mode=install`, { waitUntil: 'domcontentloaded' });
+  }, { cardId: CARD_ID, release: manifest, selectedOutcome: outcome, currentInstalled, preservingSameBuild, inspectionReadError, lanReplyMs, nativeHandoff });
+  const route = nativeHandoff ? 'screen=card&section=install&intent=new-card' : 'screen=flash&mode=install';
+  await page.goto(`${STUDIO_ORIGIN}/#${route}`, { waitUntil: 'domcontentloaded' });
   if (skipFind) return;
-  await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
+  await page.getByRole('button', { name: nativeHandoff ? 'Find the card on USB' : 'Find connected card', exact: true }).click();
   if (currentInstalled) {
     await expect(page.getByRole('heading', { name: /Connect to Wi-Fi|Set up/i })).toBeVisible();
   } else await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
+  return manifest;
 }
 async function fillWifi(page: Page) {
   await page.getByTestId('usb-wifi-ssid').fill(SSID);
@@ -177,6 +187,91 @@ async function install(page: Page) {
   await page.getByRole('button', { name: 'Erase card and install Lightweaver', exact: true }).click();
 }
 async function serialCommands(page: Page) { return page.evaluate(() => (window as any).__usbWifiFixture.commands); }
+
+for (const scenario of ['same boot', 'missed read', 'real restart'] as const) test('native post-flash USB close: ' + scenario, async ({ page, request }) => {
+  const release = await openFreshInstaller(page, request, 'connected', { nativeHandoff: scenario });
+  const closes: { steps: string[], reset: boolean }[] = [];
+  await page.exposeFunction('__nativeClosed', (report: typeof closes[number]) => { closes.push(report); });
+  // Only the application port after the firmware write has this Windows
+  // behaviour. The pre-install hello and the loader have already been checked.
+  await page.evaluate(async () => {
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (descriptor: any) => String(descriptor?.name).startsWith('local-network')
+      ? Promise.resolve(Object.assign(new EventTarget(), { state: 'granted' }) as any) : query(descriptor);
+    const [port] = await (navigator as any).serial.getPorts();
+    const close = port.close;
+    const steps: string[] = [];
+    let rts = true, dtr = true, reset = false;
+    port.setSignals = async (signals: Record<string, boolean>) => {
+      // Windows applies DTR first on a combined call. Awaiting RTS matters.
+      if (signals.dataTerminalReady === false) {
+        if (rts) reset = true;
+        steps.push('DTR');
+        dtr = false;
+      }
+      if (signals.requestToSend === false) {
+        await new Promise(resolve => setTimeout(resolve, 15));
+        steps.push('RTS');
+        rts = false;
+      }
+    };
+    port.close = async () => {
+      await close();
+      steps.push('close');
+      await (window as any).__nativeClosed({ steps, reset: reset || rts || dtr });
+    };
+  });
+  const acks: unknown[] = [];
+  const reports: string[] = [];
+  const host = '192.168.250.70';
+  // Answer only this practice host. All other private requests stay blocked.
+  await page.route('http://' + host + '/**', async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const headers = { 'access-control-allow-origin': STUDIO_ORIGIN, 'access-control-allow-private-network': 'true',
+      'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (req.method() === 'POST' && path === '/api/wifi/handoff-ack') {
+      acks.push(req.postDataJSON());
+      return route.fulfill({ headers, json: { ok: true, handoffGeneration: 1 } });
+    }
+    if (req.method() !== 'GET' || path !== '/api/status' || !closes.length) return route.abort();
+    const bootId = closes[0].reset ? 'reset-on-close' : scenario === 'real restart' ? 'later-boot' : 'usb-wifi-boot-1';
+    const station = acks.length > 0;
+    reports.push(bootId + (station ? ' settled' : ' pending'));
+    return route.fulfill({ headers, json: {
+      app: 'Lightweaver', provisioningContractVersion: 1, cardId: CARD_ID, bootId,
+      firmwareVersion: release.firmwareVersion, buildId: release.buildId, buildNumber: release.buildNumber,
+      runtimePhase: 'factory', mode: 'factory-flash', source: 'defaults', knownGoodProject: false, configValid: false,
+      projectId: '', projectRevision: 0, projectFingerprint: '', commandReady: false, outputReady: false, outputs: [],
+      wifi: { transport: 'station', stationIp: host, ip: host, transition: station ? 'station' : 'handoff-ready',
+        transitionPending: !station, apActive: !station, handoffGeneration: station ? 0 : 1 },
+    } });
+  });
+  await fillWifi(page);
+  await install(page);
+  const ready = page.getByTestId('new-card-ready');
+  await expect(ready).toBeVisible({ timeout: 30_000 });
+  await expect(ready.getByRole('alert').or(ready.getByTestId('found-card'))).toBeVisible({ timeout: 12_000 });
+  expect(closes).toEqual([{ steps: ['RTS', 'DTR', 'close'], reset: false }]);
+  const sent = await page.evaluate(() => {
+    const fixture = (window as any).__usbWifiFixture;
+    return { flashes: fixture.flashWrites.length, commands: fixture.commands.map((item: any) => item.command) };
+  });
+  expect(sent).toEqual({ flashes: 1, commands: ['hello', 'hello', 'provision', 'status',
+    ...(scenario === 'missed read' ? ['status'] : [])] });
+  if (scenario === 'real restart') {
+    await expect(ready.getByRole('alert')).toContainText('The card may have restarted since it joined Wi-Fi.');
+    await expect(ready.getByTestId('found-card')).toHaveCount(0);
+    expect(reports).toContain('later-boot pending');
+    expect(acks).toEqual([]);
+  } else {
+    await expect(ready.getByTestId('found-card')).toBeVisible();
+    expect(reports).toContain('usb-wifi-boot-1 pending');
+    expect(reports).toContain('usb-wifi-boot-1 settled');
+    expect(acks).toEqual([{ bootId: 'usb-wifi-boot-1', handoffGeneration: 1 }]);
+  }
+});
 
 test('CH340 waits for the rebooted parser and asks once without another chooser', async ({ page, request }) => {
   await openFreshInstaller(page, request, 'uart-ready');
@@ -914,6 +1009,10 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   await expect.poll(async () => (await serialCommands(page)).filter((value: any) => value.command === 'provision').length).toBe(1);
   const before = await serialCommands(page);
   expect(before.filter((value: any) => value.command === 'provision')).toHaveLength(1);
+  const original = before.find((value: any) => value.command === 'provision').id;
+  expect(original).toBeTruthy();
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites))
+    .toEqual([{ eraseAll: true, addresses: [0] }]);
   await page.reload({ waitUntil: 'domcontentloaded' });
   // The local HTTPS bridge still has to load Studio's module graph after
   // DOMContentLoaded. Fail separately at the startup warning threshold.
@@ -934,6 +1033,11 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   await recovery.getByRole('button', { name: 'Resume with USB' }).click();
   await expect(page.locator('[data-post-flash="station"]')).toContainText('192.168.18.70');
   expect((await serialCommands(page)).filter((value: any) => value.command === 'provision')).toHaveLength(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('__LW_USB_WIFI_FIXTURE_ATTEMPT__'))).toBe(original);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
+  const check = await page.evaluate(() => sessionStorage.getItem('lw_card_action_trail_v1'));
+  expect(check).toBeTruthy();
+  for (const value of [CARD_ID, SSID, PASSWORD, original, '192.168.18.70']) expect(check).not.toContain(value);
   const persisted = await page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(persisted).not.toContain(SSID);
   expect(persisted).not.toContain(PASSWORD);

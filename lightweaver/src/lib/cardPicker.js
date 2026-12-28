@@ -76,6 +76,15 @@ export function normalizePickerAddress(value) {
   } catch { return ''; }
 }
 
+// Only an explicit entry can be shorthand. Stored hostnames, sweep results
+// and names such as abcd.local must keep their original meaning.
+export function typedPickerTarget(value) {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const id = HARDWARE_ID.test(text) ? text : '';
+  const suffix = id ? id.slice(-4) : /^[a-f\d]{4}$/.test(text) ? text : '';
+  return { host: suffix ? `lightweaver-${suffix}.local` : normalizePickerAddress(value), id, suffix };
+}
+
 function stationAddress(value) {
   const host = normalizePickerAddress(value);
   return STATION_IP.test(host) ? host : '';
@@ -256,7 +265,7 @@ async function probePickerCard(host, { expectedCardId = '', fetchImpl, signal, t
 
 // Only an address the worker entered gets a browser decision window.
 // The transport starts its normal device deadline when Allow arrives.
-async function probeTypedAddress(host, { fetchImpl, signal, current, permission, onPermission }) {
+async function probeTypedAddress({ host, id }, { fetchImpl, signal, current, permission, onPermission }) {
   let timer;
   let access;
   try {
@@ -268,7 +277,7 @@ async function probeTypedAddress(host, { fetchImpl, signal, current, permission,
   let received = false;
   let request;
   const read = () => probeCardTransport({
-    host, expectedCardId: '', signal, pinLocalHandoff: true, permission: access,
+    host, expectedCardId: id, signal, pinLocalHandoff: true, permission: access,
     fetchImpl: async (url, init) => {
       request = init.signal;
       const response = await fetchImpl(url, init);
@@ -409,7 +418,7 @@ export async function searchPickerCards({
   accountCards = [],
   fetchImpl = globalThis.fetch,
 } = {}) {
-  const typed = typedAddress && !sweep && hosts.length === 1;
+  const typed = typedAddress && !sweep && hosts.length === 1 ? typedPickerTarget(hosts[0]) : null;
   const canContinue = () => !signal?.aborted && !getActiveUsbInspection() && !(typed && globalThis.document?.hidden);
   if (!canContinue()) return { cards: [], unavailable: true };
 
@@ -427,19 +436,26 @@ export async function searchPickerCards({
     ...readStoredCardHostHistory(),
     DEFAULT_CARD_HOST,
   ];
-  const candidates = new Set((hosts.length && !sweep ? hosts : [...hosts, ...known]).map(normalizePickerAddress).filter(Boolean));
+  const candidates = new Set(typed ? [typed.host].filter(Boolean)
+    : (hosts.length && !sweep ? hosts : [...hosts, ...known]).map(normalizePickerAddress).filter(Boolean));
   const found = new Map();
   const stationHints = new Map();
   let addressReason = '';
   const check = async (host, timeoutMs, expectedCardId = '') => {
     if (!canContinue()) return;
     const probe = typed
-      ? await probeTypedAddress(host, { fetchImpl, signal, current: canContinue, permission, onPermission })
+      ? await probeTypedAddress(typed, { fetchImpl, signal, current: canContinue, permission, onPermission })
       : await probePickerCard(host, { fetchImpl, signal, timeoutMs, expectedCardId });
     if (!probe || !canContinue()) return;
     if (typed && ['network-denied', 'network-prompt-timeout'].includes(probe.reason)) addressReason = probe.reason;
     const card = discoveryRecord(probe, browserProjects);
     if (!card || (expectedCardId && card.id !== expectedCardId)) return;
+    // Discovery can also display incompatible replies. A name is only an
+    // address hint. Check the requested identity before publishing any row.
+    if (typed?.suffix && (typed.id ? card.id !== typed.id : !card.id.endsWith(typed.suffix))) {
+      addressReason = 'wrong-card';
+      return;
+    }
     const wifi = probe.readiness.wifi;
     if (sweep && !card.address && wifi?.transport === 'station'
       && wifi.transition === 'station' && wifi.transitionPending === false) {
@@ -608,23 +624,29 @@ function selectionId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 }
 
-// The running project can change without a reboot. The final status read
-// must still describe what the owner saw on USB before changing the pairing.
-function usbControlsProblem(hello, status) {
-  if (activeCardUpdateState(status.firmwareUpdate)) return 'card-busy';
-  const live = classifyCardReadiness(status, { expectedCardId: hello.cardId });
-  if (live.state !== 'connected' && live.state !== 'blank') return 'controls-not-ready';
-  if (live.firmwareVersion !== hello.firmwareVersion || live.buildNumber !== hello.buildNumber
+// Firmware emits at most 48 UTF-8 bytes, cutting before a split character.
+// The USB reader trims that bounded value.
+function usbProjectName(name) {
+  const { read } = new TextEncoder().encodeInto(name, new Uint8Array(48));
+  return name.slice(0, read).trim();
+}
+
+function usbSummaryChanged(hello, live) {
+  return live.firmwareVersion !== hello.firmwareVersion || live.buildNumber !== hello.buildNumber
     || (hello.buildId && live.buildId !== hello.buildId)
     || (typeof hello.hasProject === 'boolean' && live.knownGoodProject !== hello.hasProject)
     || (hello.projectId && live.projectId !== hello.projectId)
     || (hello.projectFingerprint && live.projectFingerprint !== hello.projectFingerprint.toLowerCase())
     || (hello.projectRevision != null && live.projectRevision !== hello.projectRevision)
     // The compact status reply can omit the human-readable name.
-    || (hello.projectName && live.projectName && live.projectName.slice(0, 48) !== hello.projectName)) {
-    return 'controls-changed';
-  }
-  return '';
+    || (hello.projectName && live.projectName && usbProjectName(live.projectName) !== hello.projectName);
+}
+
+function usbControlsProblem(hello, status) {
+  if (activeCardUpdateState(status.firmwareUpdate)) return 'card-busy';
+  const live = classifyCardReadiness(status, { expectedCardId: hello.cardId });
+  if (live.state !== 'connected' && live.state !== 'blank') return 'controls-not-ready';
+  return usbSummaryChanged(hello, live) ? 'controls-changed' : '';
 }
 
 // A delayed Save is permission for the copy last seen on this card. A fresh
@@ -753,6 +775,12 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   }
   if (wifiJoinPending(probe.readiness?.wifi)) {
     return { ok: false, reason: 'wifi-pending', card: discoveryRecord(probe, listProjectLibraryRecords()) };
+  }
+  // A different copy can be installed without a reboot. Check the first
+  // cable reading before pairing, even when no restart proof was needed.
+  if (firstUse?.installed && probe.readiness.bootId === expectedBootId
+    && usbSummaryChanged(firstUse.installed, classifyCardReadiness(probe.readiness, { expectedCardId: id }))) {
+    return { ok: false, reason: 'controls-changed' };
   }
   if (choice && choice.binding !== cardControlBinding({ host, cardId: id, readiness: probe.readiness })) {
     return { ok: false, reason: 'card-project-mismatch' };

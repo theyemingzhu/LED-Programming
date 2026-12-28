@@ -6,6 +6,7 @@ export const KEEP_QUIET_MS = 120000;
 export const KEEP_TRIES = 2;
 
 const KEY = 'lw_keep_on_piece_v1';
+const EDITS = 'lw_keep_on_piece_edits_v1';
 
 // The projects this browser changed and has not stored on their pieces yet. Kept
 // over a reload, and over working on another piece in between. Opening a design
@@ -16,12 +17,38 @@ export function readKeepOwed(storage = globalThis.localStorage) {
     return Array.isArray(list) ? list.filter(id => typeof id === 'string' && id) : [];
   } catch { return []; }
 }
-// Reads before it writes: another window may have changed another piece.
-export function setKeepOwed(projectId, owed, storage = globalThis.localStorage) {
-  const others = readKeepOwed(storage).filter(id => id !== projectId);
+// Leave the existing project list readable by older Studio versions. An edit
+// token identifies who may retire a marker, never who may write to the card.
+function readEdits(storage) {
+  try {
+    const edits = JSON.parse(storage.getItem(EDITS) || '[]');
+    return edits.filter(e => e?.projectId && e.cardId && e.token).slice(-20);
+  } catch { return []; }
+}
+export function setKeepOwed(projectId, owed, storage = globalThis.localStorage, edit) {
+  const current = readKeepOwed(storage);
+  const edits = readEdits(storage);
+  const same = e => e.projectId === projectId && e.cardId === edit?.cardId;
+  if (!owed) {
+    const scoped = edit !== undefined || edits.some(e => e.projectId === projectId);
+    if (scoped && !edits.some(e => same(e) && e.token === edit?.token)) return current;
+  }
+  const remaining = edits.filter(e => !same(e));
+  if (owed && edit?.cardId && edit.token) remaining.push({ projectId, cardId: edit.cardId, token: edit.token });
+  const otherCardOwes = !owed && remaining.some(e => e.projectId === projectId);
+  const others = current.filter(id => id !== projectId || otherCardOwes);
   const next = owed && projectId ? [...others, projectId].slice(-20) : others;
+  const markers = remaining.filter(e => next.includes(e.projectId)).slice(-20);
+  try { if (markers.length) storage.setItem(EDITS, JSON.stringify(markers)); else storage.removeItem(EDITS); } catch { /* kept for this visit */ }
   try { if (next.length) storage.setItem(KEY, JSON.stringify(next)); else storage.removeItem(KEY); } catch { /* kept for this visit */ }
   return next;
+}
+
+// Returning to the original in-editor state (e.g. Undo) can settle that
+// editor's change. A verified save may also span an editor switch and reboot.
+export function canSettleKeep(edit, { screen, generation, savingEdit }) {
+  return Boolean(edit && (edit === savingEdit || (edit.screen === screen
+    && Number.isSafeInteger(generation) && edit.generation === generation)));
 }
 
 // Whether a store may be waiting to happen. `held`: something else has the card

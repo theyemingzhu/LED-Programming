@@ -229,15 +229,16 @@ export function CardActionsProvider({ deps, children }) {
   const startCardUpdate = useCallback(() => depsRef.current.startCardUpdate?.(), []);
 
   const openPieceItem = useCallback((item, checks) => depsRef.current.openPieceItem?.(item, checks), []);
+  const onMatchedProjectLoaded = useCallback(options => depsRef.current.onMatchedProjectLoaded(options), []);
   const startNewPiece = useCallback(checks => depsRef.current.startNewPiece?.(checks), []);
 
   const value = useMemo(
     () => ({
-      openPieceItem, startNewPiece,
+      openPieceItem, startNewPiece, onMatchedProjectLoaded,
       adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject,
       saveBeforeSwitch, checkFirmwareRelease, startCardUpdate,
     }),
-    [adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject, saveBeforeSwitch, checkFirmwareRelease, startCardUpdate, openPieceItem, startNewPiece],
+    [adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject, saveBeforeSwitch, checkFirmwareRelease, startCardUpdate, openPieceItem, startNewPiece, onMatchedProjectLoaded],
   );
   return <CardActionsContext.Provider value={value}>{children}</CardActionsContext.Provider>;
 }

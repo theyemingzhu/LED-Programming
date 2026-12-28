@@ -4,6 +4,7 @@ import { currentPlatformCapabilities } from '../../lib/platformCapabilities.js';
 import { describeFoundCard } from '../../lib/cardMemory.js';
 import { captureReinstalledSelection, pickerCardFromStatus } from '../../lib/cardPicker.js';
 import { meetJoinedCard } from '../../lib/usbCards.js';
+import { beginUsbAction } from '../../lib/usbActionTrail.js';
 import { useFoundCard } from '../../v3/useFoundCard.js';
 import { useCardTabs } from '../../v3/CardTabsContext.jsx';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
@@ -94,9 +95,17 @@ export function NewCardReady({ joined }) {
     return () => controller.abort();
   }, [joined, attempt, reportJoined]);
   const act = useCallback(async (target, action, ...args) => {
+    const trail = action === 'putPiece' ? beginUsbAction('restore', 'install', {
+      cardId: target.id, bootId: target.bootId,
+      projectId: args[0]?.source === 'open' ? args[0].id : args[0]?.raw?.embeddedProjectId || args[0]?.raw?.project?.id,
+    }, 'wifi') : null;
     setChosen({ card: target, busy: true, message: '', action });
+    trail?.note('project');
     const result = await actions[action](target, ...args)
       .catch(() => ({ ok: false, message: 'That did not finish. Nothing was changed on the card. Try again.' }));
+    // This action only opens the project for review. Save has its own receipt.
+    if (result.ok) trail?.finish('ok', 'opened');
+    else trail?.problem(result.reason);
     if (!mounted.current) return;
     setChosen(result.ok ? null : { card: target, busy: false, action, args, reason: result.reason || '', message: result.message || '' });
   }, [actions]);

@@ -1612,9 +1612,7 @@ export function SetupScreen({
         // The card title may arrive after the controls below become usable.
         // Keep its line in place. Equal titles alone do not prove a match.
         const separateTitle = installedHome && !cardOnly;
-        const reportedTitle = displaySession.installation.name;
-        const cardTitle = reportedTitle && (!separateTitle || reportedTitle !== openProjectName)
-          ? reportedTitle : 'Installed project';
+        const cardTitle = displaySession.installation.name;
         const studioCount = studioTypedLedCount(currentProject);
         const cardCount = cardReportedLedCount(cardLink?.readiness);
         const body = (

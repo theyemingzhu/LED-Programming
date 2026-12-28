@@ -16,6 +16,22 @@ test('the open project on the card matches, with no action', () => {
   assert.equal(link.editsPending, false);
 });
 
+test('a shared id never attributes the local title to the card or removes a pending rename', () => {
+  const card = { projectId: 'mandala', projectName: 'Mandala Test', projectFingerprint: FP_A };
+  const openProject = { id: card.projectId, name: 'Tree', fingerprint: FP_B };
+  const guest = deriveCardProjectLink({ card, openProject, libraryReady: true });
+  assert.equal(guest.line, 'Mandala Test is on this card');
+  assert.equal(guest.primary.id, 'sign-in-to-save');
+  assert.equal(guest.editsPending, true);
+  const ordinary = deriveCardProjectLink({ card, openProject });
+  assert.equal(ordinary.line, guest.line);
+  assert.equal(ordinary.primary, null);
+  const renamed = deriveCardProjectLink({ card, openProject: { ...openProject, draftMoved: true } });
+  assert.equal(renamed.line, 'Mandala Test is on this card, but your latest changes are not');
+  assert.equal(renamed.changesNotOnCard, true);
+  assert.equal(renamed.primary.id, 'save-changes');
+});
+
 test('same id with a different well-formed fingerprint still matches but has edits pending', () => {
   const link = deriveCardProjectLink({ card: { projectId: 'strip-proj', projectFingerprint: FP_B }, openProject: testStrip });
   assert.equal(link.state, 'matches');

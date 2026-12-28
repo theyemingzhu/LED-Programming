@@ -67,7 +67,7 @@ export function sendActionFor(artwork, { role, connectedCardId = '', projectTitl
   const version = sendableVersion(artwork);
   const title = text(projectTitle) || text(artwork?.projectTitle);
   const project = title && title !== text(artwork?.name) ? ` ${title}` : '';
-  return version === null ? null : { version, label: `Send${project} version ${version}` };
+  return version === null ? null : { version, label: `Send${project} version ${version} online` };
 }
 
 // What to do after a card save has been confirmed and read back.

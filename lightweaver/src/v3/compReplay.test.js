@@ -9,6 +9,7 @@ import { captureCompPress, compReplayKey } from './compReplay.js';
 import { selectedTestTarget } from '../lib/lightTestSession.js';
 import { beginToolPlayback } from '../components/layout/hooks/layoutToolPress.js';
 import { editorLeads } from '../lib/editorControl.js';
+import { beginCompAction } from '../lib/editorTrail.js';
 
 // Run the tile handler with the same saved whole-piece swatch as after a reload.
 function pick(id, event) {
@@ -23,6 +24,7 @@ function pick(id, event) {
   assert.equal(targetCell.swatchId, 'plasma');
   const actions = [];
   const deps = {
+    beginCompAction, compAction: {}, cardLink: link, projectId, pieceIsOurs: true, pieceHasLook: true,
     arrangements, strips, openArrangement: arrangements.groupings[0], compId: 'g1', openColumnId: 'c1',
     layersMode: true, active: true, switchingCard: false, document: { hidden: false }, cardSwitchPending: () => false,
     canRetryPreviewTile: () => false, compPreviewError: null, visiblePatternPreviewSegments: [],
