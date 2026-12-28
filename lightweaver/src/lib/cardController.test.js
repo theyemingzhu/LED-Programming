@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beginControllerTest, cardControlBinding, controllerMenuScope, createCardController, requestCardControl, observeCardController } from './cardController.js';
+import { beginControllerTest, cardControlBinding, controllerForCommand, controllerMenuScope, createCardController,
+  holdConfigCommand, requestCardControl, observeCardController, setCardControllerTest } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
 
 const sky = 'lw-40402bad4f7c';
@@ -1178,6 +1179,182 @@ test('a delayed frame cannot exchange a stale header for a fresh permission', as
     { reason: 'controller-changed' });
   assert.equal(seen.length, 1);
   observeCardController({ ...target, readiness: { ...target.readiness, controller: { ...free, generation: 2 } } });
+});
+
+const countSetup = { piece: { id: 'count' }, provisional: true, projectRevision: 2, projectFingerprint: 'c'.repeat(16) };
+
+test('only first setup pauses a due heartbeat during the config POST and a refusal restores it', async () => {
+  for (const result of ['installed', 'refused', 'staged', 'no reboot', 'lost', 'restarting']) {
+    const c = bench();
+    const before = link(status(sky, { knownGoodProject: result === 'installed' }));
+    c.select(before);
+    await c.request(before);
+    const generation = c.get(sky).generation;
+    const finish = holdConfigCommand({ holdCommand: options => c.holdCommand(before, generation, options) });
+    c.advance(5000);
+    await c.renew(sky);
+    if (result === 'installed') {
+      assert.equal(c.sent.at(-1).action, 'renew');
+      finish({ ok: true });
+      continue;
+    }
+    assert.deepEqual(c.sent.map(r => r.action), ['claim'], result);
+    const receipt = { refused: { status: 409 }, staged: { ok: true, state: 'staged' },
+      'no reboot': { ok: true, requiresReboot: false }, restarting: { ok: true, requiresReboot: true } }[result];
+    if (receipt?.ok) c.accepted(before, generation, '/api/config', countSetup, receipt);
+    finish(receipt);
+    if (result === 'lost' || result === 'restarting') {
+      assert.deepEqual(c.sent.map(r => r.action), ['claim']);
+      c.observe(link({ ...before.readiness, controller: { ...free, active: true, generation: 1, expiresInMs: 9000 } }));
+    }
+    assert.deepEqual(c.sent.map(r => r.action), result === 'restarting' ? ['claim'] : ['claim', 'renew'], result);
+  }
+});
+
+test('when a required restart never happens, expiry leaves the same boot available for a deliberate retry', async () => {
+  const c = bench();
+  const before = link();
+  c.select(before);
+  await c.request(before);
+  c.accepted(before, c.get(sky).generation, '/api/config', countSetup, { ok: true, requiresReboot: true });
+  c.advance(15001);
+  await c.renew(sky);
+  const sameBoot = link(status(sky, { controller: { ...free, generation: 2 } }));
+  c.observe(sameBoot);
+  assert.equal(c.canControl(sameBoot), false);
+  assert.deepEqual(c.sent.map(r => r.action), ['claim']);
+  assert.ok((await c.request(sameBoot, { take: true })).ok);
+  assert.deepEqual(c.sent.map(r => r.action), ['claim', 'claim']);
+});
+
+test('an accepted count save cannot renew the departing boot while its reboot reply is missing', async () => {
+  const c = bench();
+  const before = link(status(sky, { projectId: '', projectFingerprint: '', projectHead: '', knownGoodProject: false }));
+  const other = link(status(spirit));
+  c.select(before);
+  await c.request(before);
+  await c.request(other, { group: true });
+  c.note(other, 'All together', { groupSignal: new AbortController().signal });
+  const generation = c.get(sky).generation;
+  c.accepted(before, generation, '/api/config', countSetup, { ok: true, requiresReboot: true });
+  assert.throws(() => c.headers(before), { reason: 'controller-busy' });
+  // The board has restarted by itself. No status from its new boot yet.
+  c.advance(5000);
+  await c.renew(sky);
+  assert.deepEqual(c.sent.map(r => r.action), ['claim', 'claim']);
+  assert.equal((await c.renew(spirit)).ok, true, 'the other card renews normally');
+  const setup = { projectId: 'count', projectRevision: 2, projectFingerprint: countSetup.projectFingerprint,
+    projectHead: countSetup.projectFingerprint, provisionalSetup: true };
+  const delayed = link(status(sky, { ...setup, controller: { ...free, active: true, generation: 1, expiresInMs: 9000 } }));
+  c.observe(delayed);
+  c.advance(5000);
+  await c.renew(sky);
+  assert.equal((await c.release(delayed)).ok, false);
+  assert.equal((await c.setTest(delayed, false)).ok, false);
+  assert.equal((await c.request(delayed, { take: true })).ok, false);
+  const fresh = link(status(sky, { ...setup, bootId: 'next' }));
+  c.select(fresh);
+  assert.equal(c.get(sky).state, 'free');
+  assert.deepEqual(c.sent.filter(r => r.cardId === sky).map(r => r.action), ['claim']);
+  assert.ok((await c.request(fresh, { screen: 'Count lights' })).ok);
+  c.accepted(before, generation, '/api/reboot', {}, { ok: true });
+  c.accepted(before, generation, '/api/config', countSetup, { ok: true, requiresReboot: true });
+  assert.ok((await c.renew(sky)).ok);
+  assert.equal(c.sent.at(-1).bootId, 'next');
+});
+
+test('only a successful current config requiring a restart can defer control', async () => {
+  for (const receipt of [
+    { ok: false, requiresReboot: true }, { ok: true, requiresReboot: false }, { ok: true },
+    { ok: true, requiresReboot: true, requiresConfirmation: true },
+    { ok: true, state: 'staged', requiresReboot: true }, { ok: true, requiresReboot: true, bootId: 'previous' },
+    { ok: true, requiresReboot: true, cardId: spirit },
+  ]) {
+    const c = bench();
+    const original = link();
+    c.select(original);
+    await c.request(original);
+    c.accepted(original, c.get(sky).generation, '/api/config', countSetup, receipt);
+    c.advance(5000);
+    assert.ok((await c.renew(sky)).ok, JSON.stringify(receipt));
+    assert.deepEqual(c.sent.map(r => r.action), ['claim', 'renew']);
+  }
+  const older = bench();
+  const local = link(status(sky, { capabilities: {}, knownGoodProject: false }));
+  older.select(local);
+  await older.request(local);
+  older.accepted(local, older.get(sky).generation, '/api/config', countSetup, { ok: true, requiresReboot: true });
+  older.advance(5000);
+  assert.ok((await older.renew(sky)).ok);
+  assert.ok(older.canControl(local));
+  assert.deepEqual(older.sent, []);
+});
+
+test('the pending setup only permits its exact reboot and never borrows a fresh grant', async () => {
+  const id = 'lw-010203040566';
+  const target = link(status(id, { knownGoodProject: false, projectId: '', projectHead: '', projectFingerprint: '' }));
+  const sent = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body.action);
+    return Response.json({ ok: true, cardId: id, bootId: body.bootId,
+      controller: { ...free, active: true, generation: 1, expiresInMs: 15000 } });
+  };
+  observeCardController(target);
+  const config = await controllerForCommand(target, '/api/config', { fetchImpl });
+  const finish = holdConfigCommand(config);
+  const receipt = { ok: true, requiresReboot: true };
+  config.accepted(countSetup, receipt);
+  finish(receipt);
+  const reboot = await controllerForCommand(target, '/api/reboot', { fetchImpl });
+  assert.equal(reboot.generation, config.generation);
+  assert.deepEqual(reboot.headers, config.headers);
+  reboot.verify(target);
+  assert.throws(() => reboot.verify({ ...target, host: '192.168.1.133' }), { reason: 'controller-changed' });
+  assert.throws(() => reboot.verify({ ...target, transport: 'bridge' }), { reason: 'controller-changed' });
+  await assert.rejects(controllerForCommand(target, '/api/config', { fetchImpl }), { reason: 'controller-busy' });
+  const owned = { ...target, readiness: { ...target.readiness,
+    controller: { ...free, active: true, generation: 1, expiresInMs: 10000 } } };
+  observeCardController({ ...owned, host: '192.168.1.133' });
+  assert.throws(() => reboot.verify(target), { reason: 'controller-changed' });
+  observeCardController(owned);
+  reboot.accepted({}, { ok: true, cardId: id, bootId: target.validatedBootId });
+  assert.throws(() => reboot.verify(target), { reason: 'controller-changed' });
+  assert.deepEqual(sent, ['claim']);
+});
+
+test('a first count waits for an outstanding controller renewal before it can write', async () => {
+  for (const allowed of [true, false]) {
+    const id = allowed ? 'lw-010203040567' : 'lw-010203040568';
+    const target = link(status(id, { knownGoodProject: false, projectId: '', projectHead: '', projectFingerprint: '' }));
+    const sent = [];
+    let finish;
+    const fetchImpl = async (_url, init) => {
+      const body = JSON.parse(init.body);
+      sent.push(body.action);
+      if (body.action === 'renew') await new Promise(resolve => { finish = resolve; });
+      const ok = allowed || body.action === 'claim';
+      return Response.json({ ok, cardId: id, bootId: body.bootId,
+        controller: { ...free, active: true, generation: ok ? 1 : 2, expiresInMs: 15000 } }, { status: ok ? 200 : 409 });
+    };
+    observeCardController(target);
+    await requestCardControl(target, { fetchImpl });
+    const renewing = setCardControllerTest(target, false);
+    await new Promise(resolve => setImmediate(resolve));
+    let ready = false;
+    const preparing = controllerForCommand(target, '/api/config', { fetchImpl }).then(proof => { ready = true; return proof; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ready, false);
+    finish();
+    await renewing;
+    if (allowed) {
+      const proof = await preparing;
+      proof.verify(target);
+      proof.accepted(countSetup, { ok: true, rebooting: true });
+      await assert.rejects(controllerForCommand(target, '/api/reboot', { fetchImpl }), { reason: 'controller-busy' });
+    } else await assert.rejects(preparing, error => error.requestSent === false);
+    assert.deepEqual(sent, ['claim', 'renew']);
+  }
 });
 
 test('an accepted reboot stops the old renewal and stale replies cannot touch the next count', async () => {
