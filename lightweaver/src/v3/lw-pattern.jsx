@@ -207,7 +207,7 @@ import { SaveToCardButton } from '../components/topbar/SaveToCardButton.jsx';
 import { PieceStatus } from '../components/topbar/PieceStatus.jsx';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
-import { canControlCard, getCardController, knownController, noteControllerScreen } from '../lib/cardController.js';
+import { canControlCard, controllerLink, getCardController, knownController, noteControllerScreen } from '../lib/cardController.js';
 import { claimEditor, editorLeads, editorMaySend, prepareEditorSave, useCheckingLights, useEditorController } from '../lib/editorControl.js';
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
@@ -2824,7 +2824,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // interrupted pick waits for a read before considering another send.
     // Neither can queue a save or follow the owner out of this editor.
     const previewEditor = useRef(null);
-    previewEditor.current = { active, projectId, generation: projectLifecycle.generation, selectedTarget, look, cardBlackedOut, comp };
+    const untouchedStarter = currentProject?.id === projectId && currentProject.layout?.starterPending === true
+      && lifecycleLabel(projectLifecycle) === 'New project' && !hasUnsavedLookChanges && !selectedTargetHasDraft;
+    previewEditor.current = { active, projectId, generation: projectLifecycle.generation, selectedTarget, look, cardBlackedOut, comp, untouchedStarter };
     useEffect(() => {
       const hide = () => { if (document.hidden) cancelRestartPick(); };
       const unsubscribe = onLightsLetGo(cancelRestartPick);
@@ -2859,16 +2861,19 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         return evaluate(restartPick, {
           restoring: restoringCardConnection,
           link: getCardLinkState(), paired: readPersistedCardIdentity(),
+          epoch: restartPickEpoch.current, control: getCardController(restartPick.plan.cardId),
+          untouched: editor.untouchedStarter,
           projectId: editor.projectId, generation: editor.generation,
           active: editor.active && !document.hidden && !editor.cardBlackedOut && !editor.comp && !lightsHeld()
             && restartPick.epoch === restartPickEpoch.current
             && editor.selectedTarget?.id === restartPick.targetId
             && JSON.stringify(editor.selectedTarget?.ranges) === JSON.stringify(restartPick.ranges)
-            && JSON.stringify(editor.look) === JSON.stringify(restartPick.look),
+            && JSON.stringify(editor.look) === JSON.stringify(restartPick.beforeLook || restartPick.look),
           ready: currentPatternPreviewAccess() === 'ready',
         });
       };
       const action = decision();
+      if (action === 'ignore') return;
       if (action === 'wait') {
         // The HTTPS site has no local status poll. After losing a direct
         // reply, request the fresh reading the same-card check needs.
@@ -2900,20 +2905,32 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }
       // The link can move to the card's other address just before this screen
       // redraws with it. Send only once both name the same address.
-      if (action === 'check' && getCardLinkState().host !== cardHost) return;
+      const link = getCardLinkState();
+      if (['check', 'pickup', 'claim'].includes(action) && link.host !== cardHost) return;
+      if (action === 'pickup') {
+        const live = link.readiness;
+        setRestartPick({ ...restartPick, pickup: true, plan: { ...restartPick.plan,
+          starterId: restartPick.plan.projectId, host: link.host, priorBoot: live.bootId,
+          projectId: live.projectId, projectRevision: live.projectRevision, projectFingerprint: live.projectFingerprint,
+        } });
+        return;
+      }
       setRestartPick(null);
       if (action === 'unavailable') {
         setStatusKind('err');
         setStatus('Studio could not verify playback. Check the card and select the pattern again.');
         return;
       }
-      const checkedBoot = getCardLinkState().validatedBootId;
-      if (action === 'preview' || action === 'check') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
+      const checkedBoot = link.validatedBootId;
+      if (action === 'preview' || action === 'check' || action === 'claim') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
         browseClick: true, verifyBeforeResend: action === 'check', previousHost: restartPick.plan.host,
+        // An unsent trusted tap can ask for the same editor's permission.
+        // A save restart or a lost command can only reuse an existing grant.
+        grant: action === 'claim' ? claimEditor(placeCardId, projectId, 'pattern') : null,
         afterRestart: () => decision() === action && getCardLinkState().validatedBootId === checkedBoot,
       });
     }, [restartPick, restoringCardConnection, cardLink, cardHost, active, projectId, projectLifecycle.generation, selectedTarget, look,
-      cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview, cancelRestartPick]);
+      cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview, cancelRestartPick, placeCardId, untouchedStarter]);
     // A save can finish after the next pattern is already on screen.
     // Limit its confirmation to the exact draft that was sent.
     const [savedDraft, setSavedDraft] = useState(null);
@@ -3645,6 +3662,21 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         const link = getCardLinkState();
         const live = link.readiness;
         const paired = pairedAt(link);
+        if (trustedTile && untouchedStarter && !cardBlackedOut && !layersMode && !lightsHeld() && !cardSwitchPending()
+          && restoringCardConnection && !isCardTransportConnected(link) && paired?.id && paired.address) {
+          // This workspace must stay pristine until the project pickup can
+          // run. Keep only the latest choice, never the starter's settings.
+          invalidatePendingPreview();
+          setPatternCardGate('');
+          setRestartPick({
+            restoring: true, starter: true, trustedTile, look: { patternId: p.id }, beforeLook: look,
+            targetId: target.id, ranges: target.ranges, epoch: restartPickEpoch.current, time: Date.now(),
+            plan: { cardId: paired.id, picker: paired.pickerSelectionId || '', disconnect: link.disconnectGeneration,
+              priorBoot: link.state === 'reconnecting' ? link.validatedBootId : '',
+              projectId, generation: projectLifecycle.generation },
+          });
+          return;
+        }
         const darkAtPress = trustedTile && cardLink?.readiness?.currentPatternId === 'blackout'
           && live?.currentPatternId === 'blackout' && Boolean(firstRunLookKey(link))
           && firstRunLookKey(cardLink) === firstRunLookKey(link);
@@ -3719,12 +3751,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         && REAL_PATTERN_BY_ID.has(p.id) && active && !document.hidden && !cardBlackedOut && !comp && target?.id) {
         const paired = readPersistedCardIdentity();
         if (paired?.id && paired.address) {
+          const prior = controllerLink(paired.id)?.readiness;
           invalidatePendingPreview();
           setPatternCardGate('');
           setRestartPick({
-            restoring: true, plan: {
+            restoring: true, trustedTile: trustedTile && !p.mix && target.id === ALL_SECTIONS_TARGET_ID
+              && !editingSavedLook && !layersMode && !saveRestarting && (!prior || prior.projectId === projectId), plan: {
               cardId: paired.id, picker: paired.pickerSelectionId || '', disconnect: cardLink.disconnectGeneration,
-              priorBoot: cardLink.state === 'reconnecting' ? cardLink.validatedBootId : '',
+              priorBoot: prior?.bootId || (cardLink.state === 'reconnecting' ? cardLink.validatedBootId : ''),
+              projectRevision: prior?.projectRevision, projectFingerprint: prior?.projectFingerprint,
+              host: paired.address,
               projectId, generation: projectLifecycle.generation,
             },
             look: nextLook, targetId: target.id, ranges: target.ranges,
@@ -3741,9 +3777,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       const decision = previewAfterPickup(restartPick, {
         epoch: restartPickEpoch.current,
         link, paired: pairedAt(link), projectId, generation: projectLifecycle.generation,
+        control: getCardController(restartPick.plan.cardId), installation: currentInstallation(projectLifecycle),
+        edited: projectLifecycle.editedRevision !== 0,
         untouched: Boolean(openingStarter(link)), ready: currentPatternPreviewAccess() === 'ready',
         active: active && !document.hidden && (!cardBlackedOut || restartPick.plan.darkAtPress) && !comp && !lightsHeld()
-          && !handoffInvalid && selectedTarget?.id === restartPick.targetId,
+          && !handoffInvalid && !cardSwitchPending() && selectedTarget?.id === restartPick.targetId,
       });
       // Apply the tile through the normal editor only after its real project
       // and targets exist. This also leaves the starter's draft untouched.

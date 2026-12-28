@@ -101,6 +101,52 @@ test('a first tap waits only for this paired card and visible editor', () => {
   ]) assert.equal(decide({ link: { ...moved, readiness: { ...reading, ...change } } }), 'unavailable');
 });
 
+const restored = { ...state, epoch: 3, control: { state: 'free' },
+  paired: { ...state.paired, address: '192.168.18.70' },
+  link: { ...link, host: '192.168.18.70', readiness: { ...reading, knownGoodProject: true, provisionalSetup: false } } };
+const tile = { ...pick, epoch: 3, trustedTile: true, restoring: true, look: { patternId: 'plasma' } };
+const starter = { ...tile, starter: true, plan: { ...plan, projectId: 'empty' } };
+
+test('a trusted tile while finding the paired card waits for pickup without playing the empty starter', () => {
+  const opening = { ...restored, projectId: 'empty', untouched: true };
+  assert.equal(previewAfterRestore(starter, { ...opening, restoring: true, ready: false, link: { ...link, readiness: null } }), 'wait');
+  assert.equal(previewAfterRestore(starter, opening), 'pickup');
+  assert.equal(previewAfterRestore(starter, { ...opening, epoch: 4 }), 'ignore');
+  for (const change of [{ untouched: false }, { active: false }, { generation: 6 },
+    { paired: { ...opening.paired, pickerSelectionId: 'second' } },
+    ...['other', 'view', 'busy'].map(value => ({ control: { state: value } })),
+    ...[{ projectFingerprint: '' }, { provisionalSetup: true }, { productionJobId: 'saving' },
+      { knownGoodProject: false }, { projectId: '' }, { controller: { busy: true } }]
+      .map(patch => ({ link: { ...opening.link, readiness: { ...opening.link.readiness, ...patch } } })),
+  ]) assert.equal(previewAfterRestore(starter, { ...opening, ...change }), 'cancel');
+});
+
+test('a pending moved-card tile follows only the exact adoption, never another newly opened project', () => {
+  const pickup = { ...starter, pickup: true, plan: { ...plan, starterId: 'empty', priorBoot: reading.bootId, host: restored.link.host } };
+  const installation = { verified: true, cardId: reading.cardId, projectFingerprint: reading.projectFingerprint, projectRevision: reading.projectRevision };
+  const opened = { ...restored, generation: plan.generation + 1, installation };
+  assert.equal(previewAfterPickup(pickup, { ...restored, projectId: 'empty', untouched: true }), 'wait');
+  assert.equal(previewAfterPickup(pickup, { ...opened, installation: null }), 'wait');
+  assert.equal(previewAfterPickup(pickup, opened), 'preview');
+  for (const change of [{ active: false }, { control: { state: 'other' } }, { control: { state: 'owned', busy: true } },
+    { projectId: 'elsewhere' }, { generation: plan.generation + 2 }, { edited: true },
+    ...[{ cardId: 'other' }, { verified: false }, { projectRevision: 41 }, { projectFingerprint: 'different' }]
+      .map(patch => ({ installation: { ...installation, ...patch } })),
+  ]) assert.equal(previewAfterPickup(pickup, { ...opened, ...change }), 'cancel');
+});
+
+test('only an unsent deliberate choice for the same open project may request control after a move', () => {
+  const moved = { ...tile, plan: { ...plan, priorBoot: reading.bootId } };
+  assert.equal(previewAfterRestore(moved, restored), 'claim');
+  assert.equal(previewAfterRestore({ ...moved, trustedTile: false }, restored), 'preview');
+  assert.equal(previewAfterRestore(moved, { ...restored, epoch: 5 }), 'ignore');
+  for (const change of [{ active: false }, { generation: 6 }, { projectId: 'other' },
+    { control: { state: 'view' } }, { control: { state: 'owned', busy: true } },
+    ...[{ projectId: 'different' }, { projectRevision: 43 }, { projectFingerprint: 'other' }]
+      .map(patch => ({ link: { ...restored.link, readiness: { ...restored.link.readiness, ...patch } } })),
+  ]) assert.equal(previewAfterRestore(moved, { ...restored, ...change }), 'cancel');
+});
+
 test('a silent preview waits for a fresh reading, even if Wi-Fi returns on the same boot', () => {
   const check = capturePreviewCheck(link, state.paired, plan.host, state);
   assert.equal(check.previousReading, reading);

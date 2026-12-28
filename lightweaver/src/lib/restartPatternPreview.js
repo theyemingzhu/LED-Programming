@@ -35,7 +35,29 @@ export function previewAfterInterruption(pick, state) {
 // the old host can be stale. Only the same selection on a verified, live
 // direct link can play it. Never open a second route to settle a pending tap.
 export function previewAfterRestore(pick, state) {
-  return evaluateRestore(pick, state, false);
+  const deliberate = pick.restoring && pick.trustedTile;
+  if (deliberate && pick.epoch !== state.epoch) return 'ignore';
+  const action = evaluateRestore(pick, state, false);
+  if (!deliberate || action !== 'preview') return action;
+  const live = state.link.readiness;
+  if (!availableForTile(state) || live.knownGoodProject !== true || live.provisionalSetup
+    || live.productionJobId || !live.projectId || live.wiringProbation?.active) return 'cancel';
+  // Never put the tap into a starter draft. First let the existing automatic
+  // pickup open the project that this exact card and boot have reported.
+  if (pick.starter) {
+    return state.untouched && live.projectId !== state.projectId && /^[a-f0-9]{16,64}$/i.test(live.projectFingerprint)
+      ? 'pickup' : 'cancel';
+  }
+  // This was a user choice made while disconnected, not a failed delivery.
+  const { plan } = pick;
+  return live.projectId === plan.projectId
+    && (plan.projectRevision == null || live.projectRevision === plan.projectRevision)
+    && (!plan.projectFingerprint || live.projectFingerprint === plan.projectFingerprint) ? 'claim' : 'cancel';
+}
+
+function availableForTile({ control, link }) {
+  return !control?.busy && ['free', 'owned'].includes(control?.state)
+    && !link.readiness?.controller?.busy && !link.requiresStableRevalidation;
 }
 
 function evaluateRestore(pick, { link, paired, projectId, generation, active, ready, restoring, now = Date.now() }, darkAtPress) {
@@ -76,6 +98,18 @@ export function previewAfterPickup(pick, state) {
   if (!live || live.projectId !== plan.projectId || live.projectFingerprint !== plan.projectFingerprint
     || live.projectRevision !== plan.projectRevision || !plan.priorBoot || plan.host !== state.link.host
     || evaluateRestore({ ...pick, plan: expected }, { ...state, restoring: false }, plan.darkAtPress === true) !== 'preview') return 'cancel';
+  if (pick.starter) {
+    if (!availableForTile(state) || state.edited || live.provisionalSetup || live.productionJobId
+      || live.knownGoodProject !== true || live.wiringProbation?.active) return 'cancel';
+    if (!waiting) {
+      // The editor may render the replacement just before its installation
+      // receipt. Never treat the new project id alone as proof of pickup.
+      const receipt = state.installation;
+      if (!receipt) return 'wait';
+      if (!receipt.verified || receipt.cardId !== plan.cardId || receipt.projectRevision !== plan.projectRevision
+        || receipt.projectFingerprint !== plan.projectFingerprint) return 'cancel';
+    }
+  }
   return waiting ? (state.untouched ? 'wait' : 'cancel') : 'preview';
 }
 
