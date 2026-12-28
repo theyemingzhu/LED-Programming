@@ -2,13 +2,15 @@
 // already made stays, and the answer names the piece that failed so the screen
 // can say so in one sentence. The caller reads the list again afterward.
 //
-// pieces: [{ name, position, cardId?, cardHostname?, cardAddress? }]
+// pieces: [{ name, projectId, position, cardId?, cardHostname?, cardAddress? }]
 export async function createPiecesInOrder(library, { placeId, projectId, pieces }) {
+  const missing = pieces.find(piece => !(piece.projectId ?? projectId));
+  if (missing) return { ok: false, failed: missing.name, result: { reason: 'missing-project', error: { message: 'Choose a project for each piece.' } } };
   for (const piece of pieces) {
     const result = await library.createArtwork({
       name: piece.name,
       placeId,
-      projectId,
+      projectId: piece.projectId ?? projectId,
       cardId: piece.cardId ?? null,
       position: piece.position,
       ...(piece.cardId && piece.cardHostname ? { cardHostname: piece.cardHostname } : {}),

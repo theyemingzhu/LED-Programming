@@ -26,6 +26,7 @@
 .cg-chip-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-fit="tiny"] .cg-chip-box:not(.is-playing) .cg-chip-name { display: none; }
 .cg-live-dot { flex: none; width: var(--rec-dot); height: var(--rec-dot); border-radius: 50%; background: var(--live); }
+.cg-live-dot[data-live="false"] { background: transparent; box-shadow: inset 0 0 0 1px var(--text-mid); }
 .cg-chip-box .lyr-name-field { flex: 1; width: 100%; min-width: 0; }
 .cg-add { position: sticky; top: 0; right: 0; z-index: 3; height: var(--comp-chip-h); display: grid; place-items: center; border: 0; border-radius: var(--r-md); background: var(--bg-panel); color: var(--text-mid); padding: 0; cursor: pointer; }
 .cg-add svg { stroke-width: 1.5; }

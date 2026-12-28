@@ -79,7 +79,9 @@ for (const viewport of [
       await press('Start a layout');
       await expect(page).toHaveURL(/#screen=layout/);
       const layoutStart = page.getByTestId('layout-primitive-picker');
-      const importButton = page.getByRole('button', { name: 'Import SVG', exact: true });
+      // The toolbar also has an import icon. The labelled starter action
+      // itself must be unique, visible and open the file picker.
+      const importButton = layoutStart.getByRole('button', { name: 'Import SVG', exact: true });
       if (phone) {
         await expect(importButton).toHaveCount(1);
         await expect(importButton).toBeInViewport();
@@ -108,7 +110,7 @@ for (const viewport of [
   });
 }
 
-test('a worker can import artwork, count and split it, choose a pattern, save, and reopen after reload', async ({ page }) => {
+test('a worker can import artwork, count and split it, choose a pattern, save, and reopen after reload', async ({ page }, info) => {
   await openFreshStudio(page);
   await page.getByRole('button', { name: 'Start a layout' }).click();
 
@@ -137,13 +139,19 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
   await page.getByLabel('Project name').press('Enter');
 
   await openStudioPlace(page, 'Patterns');
-  await page.getByRole('button', { name: '+ New look' }).click();
-  await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
-  await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
-  await page.getByTestId('stack-return-save').click();
-  await page.getByRole('textbox', { name: 'Look name' }).fill('Ocean sample');
-  await page.getByRole('button', { name: 'Save look in project', exact: true }).click();
-  await expect(page.getByTestId('look-save-status')).toContainText('Saved');
+  // New designs use the same named comp on Layout and Patterns.
+  await page.getByRole('button', { name: 'New comp', exact: true }).click({ timeout: 7000 });
+  const edit = page.getByTestId('comps-grid').getByRole('textbox');
+  await expect(edit).toBeFocused();
+  await edit.fill('Ocean sample');
+  await edit.press('Enter');
+  await page.getByPlaceholder('Search patterns').fill('Ocean');
+  await page.getByTestId('pattern-tile-ocean').click({ timeout: 7000 });
+  const comp = page.getByTestId('comp-head-c2');
+  const whole = page.getByTestId('comp-cell-c2-whole');
+  await expect(comp).toContainText('Ocean sample');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'ocean');
+  await page.screenshot({ path: info.outputPath('worker-ocean.png') });
 
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save in browser' }).click();
@@ -155,9 +163,10 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
       name: records[0]?.project?.name,
       strips: records[0]?.project?.layout?.strips?.map((strip: any) => strip.pixelCount),
       families: records[0]?.project?.layout?.sectionFamilies?.length,
-      looks: records[0]?.project?.devices?.standaloneController?.looks?.length,
+      comp: records[0]?.project?.layout?.groupings?.groupings?.[0]?.columns?.[1]?.name,
+      pattern: records[0]?.project?.layout?.groupings?.groupings?.[0]?.columns?.[1]?.whole?.look?.swatchId,
     };
-  })).toEqual({ count: 1, name: 'Worker sample', strips: [30, 30], families: 1, looks: 1 });
+  })).toEqual({ count: 1, name: 'Worker sample', strips: [30, 30], families: 1, comp: 'Ocean sample', pattern: 'ocean' });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Saved in browser');
@@ -168,4 +177,8 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
   await expect(page.getByTestId('project-name-edit')).toContainText('Worker sample');
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
   await expect(sections).toHaveCount(2);
+  await openStudioPlace(page, 'Patterns');
+  await expect(comp).toContainText('Ocean sample');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'ocean');
+  await page.screenshot({ path: info.outputPath('worker-reopened.png') });
 });

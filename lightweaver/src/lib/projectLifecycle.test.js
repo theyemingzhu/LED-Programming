@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deriveCardLifecycle } from './cardLifecycle.js';
 import {
   createProjectLifecycle,
   currentInstallation,
@@ -16,6 +17,7 @@ import {
   replaceProjectSafely,
   repositoryPersistenceMarker,
   reverifyInstallation,
+  sameLiveProject,
   structurallyInstalledRecord,
 } from './projectLifecycle.js';
 
@@ -47,6 +49,59 @@ function exactInstallation(revision) {
     projectFingerprint: 'a1b2c3d4e5f60708',
   };
 }
+
+test('a historical installation is not the open drawing on a different live project, even at the same revision and fingerprint', () => {
+  const receipt = exactInstallation(0);
+  const state = markInstalled(createProjectLifecycle(), receipt);
+  const card = { id: receipt.cardId };
+  const readiness = {
+    cardId: card.id, bootId: 'boot', projectId: 'tree', projectRevision: receipt.projectRevision,
+    projectFingerprint: receipt.projectFingerprint, runtimePhase: 'ready', knownGoodProject: true,
+    commandReady: true, outputReady: true, playbackReady: true,
+  };
+  const link = { state: 'connected-direct', card, expectedCard: card, validatedBootId: 'boot', readiness };
+  const display = (projectId, cardLink, lifecycle = state) => {
+    const cardLifecycle = deriveCardLifecycle({ link: cardLink, project: {
+      id: projectId, revision: receipt.projectRevision, fingerprint: receipt.projectFingerprint,
+    } });
+    return lifecycleLabel(lifecycle, { projectId, cardLink, cardLifecycle });
+  };
+  assert.equal(display('Tree', link), 'Installed on card');
+  for (const wrong of [
+    { projectId: 'mandala' }, { projectId: '' }, { projectRevision: undefined },
+    { projectFingerprint: undefined }, { cardId: 'lw-112233445566' }, { bootId: '' },
+    { bootId: 'new-boot' }, { commandReady: false },
+  ]) assert.equal(display('Tree', { ...link, readiness: { ...readiness, ...wrong } }), 'Previously installed', JSON.stringify(wrong));
+  assert.equal(display('Tree', { ...link, state: 'reconnecting' }), 'Previously installed');
+  assert.equal(display('Tree', { ...link, validatedBootId: '' }), 'Previously installed');
+  const other = { id: 'lw-112233445566' };
+  assert.equal(display('Tree', { ...link, card: other, expectedCard: other,
+    readiness: { ...readiness, cardId: other.id } }), 'Previously installed');
+  assert.equal(display('Tree', link), 'Installed on card');
+  const draft = markEdited(state);
+  assert.equal(display('Tree', link, draft), 'Unsaved changes');
+  assert.equal(lifecycleLabel(state), 'Installed on card');
+  const replacement = markInstalled(replaceProjectLifecycle(state), { ...receipt, generation: 1 });
+  assert.equal(display('Mandala', { ...link, readiness: { ...readiness, projectId: 'mandala' } }, replacement), 'Installed on card');
+});
+
+test('the playing project must be verified on this boot to show Timeline controls, even in an open menu', () => {
+  const id = 'lw-aabbccddeeff';
+  const status = { projectId: 'lotus-gate', cardId: id, bootId: 'A', projectRevision: 7,
+    runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true, playbackReady: true };
+  const current = change => {
+    const cardLink = { state: 'connected-direct', card: { id }, validatedBootId: 'A', readiness: { ...status, ...change } };
+    const cardLifecycle = deriveCardLifecycle({ link: cardLink, project: { id: 'Lotus Gate', revision: 8 } });
+    return sameLiveProject({ projectId: 'Lotus Gate', cardLink, cardLifecycle });
+  };
+  assert.equal(current(), true);
+  assert.equal(current({ projectId: 'tree' }), false);
+  assert.equal(current({ projectId: '' }), false);
+  assert.equal(current({ bootId: 'B' }), false);
+  assert.equal(current({ cardId: 'lw-112233445566' }), false);
+  assert.equal(current({ knownGoodProject: false }), false);
+  assert.equal(current(), true);
+});
 
 test('edits are distinct from browser, file, card, and recovery persistence', () => {
   let state = createProjectLifecycle();

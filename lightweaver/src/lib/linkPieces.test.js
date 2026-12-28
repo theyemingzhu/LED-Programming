@@ -56,7 +56,7 @@ test('foundRow numbers new pieces after the ones already in the place and starts
 const CARD = { id: 'lw-0123456789a2', host: 'lw-0123456789a2.local', address: '192.168.1.22' };
 
 // A card that answers its three reads and records every control write.
-function fakeCard({ brightness = 0.8, up = true, zones = true, failWrites = false } = {}) {
+function fakeCard({ brightness = 0.8, up = true, zones = true, failWrites = false, confirm = true } = {}) {
   const writes = [];
   let level = brightness;
   const fetchImpl = async (url, init = {}) => {
@@ -71,7 +71,7 @@ function fakeCard({ brightness = 0.8, up = true, zones = true, failWrites = fals
       const body = JSON.parse(init.body);
       writes.push(body.brightness);
       level = body.brightness;
-      return json({});
+      return json(confirm ? { ok: true, cardId: CARD.id, brightness: level } : {});
     }
     throw new Error(`unexpected ${path}`);
   };
@@ -88,6 +88,14 @@ test('glow dips to 35 percent and puts back exactly what it read', async () => {
   assert.ok(Math.abs(card.writes[0] - 0.28) < 1e-9);
   assert.equal(card.writes[1], 0.8);
   assert.ok(card.writes.every(value => value <= 0.8));
+});
+
+test('an unconfirmed dip still restores the prior brightness without claiming it glowed', async () => {
+  const card = fakeCard({ confirm: false });
+  const result = await glowFoundCard(CARD, { fetchImpl: card.fetchImpl, wait: instant });
+  assert.equal(result.status, 'no-answer');
+  assert.equal(card.writes.length, 2);
+  assert.equal(card.writes[1], 0.8);
 });
 
 test('glow on an unreachable card says it did not answer and writes nothing', async () => {

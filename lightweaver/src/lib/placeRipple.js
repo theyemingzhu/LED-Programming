@@ -125,8 +125,12 @@ export async function sendRipple(pieces, actionFor, { startArtworkId, stepMs, si
 // per piece the mood names, in the mood's order.
 export async function recallRipple(scene, pieces, { startArtworkId, stepMs, signal, wait, now, ...options } = {}) {
   const entries = Array.isArray(scene?.pieces) ? scene.pieces : [];
-  const named = (Array.isArray(pieces) ? pieces : []).filter(piece => entries.some(entry => entry.artworkId === piece.artworkId));
+  const named = (Array.isArray(pieces) ? pieces : [])
+    .filter(piece => entries.some(entry => entry.artworkId === piece.artworkId))
+    .map(piece => options.reservation?.failures.has(piece.artworkId) ? { ...piece, reachable: false } : piece);
   const { results, spreadMs } = await rippleRun(named, async piece => {
+    const refusal = options.reservation?.failures.get(piece.artworkId);
+    if (refusal) return { artworkId: piece.artworkId, name: piece.name, actions: [], ...refusal };
     const mine = entries.filter(entry => entry.artworkId === piece.artworkId);
     const [result] = await recallScene({ ...scene, pieces: mine }, [piece], options);
     return result || { artworkId: piece.artworkId, name: piece.name, status: 'skipped', actions: [] };

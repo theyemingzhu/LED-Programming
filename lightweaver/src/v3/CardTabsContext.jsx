@@ -5,7 +5,9 @@
 // plain look at each, every half minute, while this page is in front and the
 // browser already lets it reach the home network. Nothing here connects,
 // pairs or writes, and it never raises the browser's permission question.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { currentCardSwitch, subscribeCardSwitch } from '../lib/cardSwitch.js';
+import { noteSeenCard, selectCardController } from '../lib/cardController.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { usePlaceLinks } from '../components/projects/usePlaceLinks.js';
@@ -15,11 +17,12 @@ import { canPushDirectlyToCard } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
 import { mergeAccountCards, readCardPickerRecords } from '../lib/cardPicker.js';
+import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
 import { giveCardWords } from '../lib/cardWords.js';
-import { deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
+import { applyCardTabPoll, cardTabRecords, deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
-import { findPiece } from '../lib/placeSession.js';
+import { findPiece, pieceFromReads } from '../lib/placeSession.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
 
 export const CARD_LOOK_MS = 30000;
@@ -30,21 +33,61 @@ const EMPTY = Object.freeze([]);
 const CardTabsContext = createContext(null);
 export const useCardTabs = () => useContext(CardTabsContext);
 
+// A native modal makes the underlying screen and its open popovers inert for
+// keyboard and pointer input while the link and the open design are changing.
+function OpeningCard({ label }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog className="ct-opening" ref={ref} aria-label={label} onCancel={event => event.preventDefault()}>
+      <span role="status" data-testid="card-opening">{label}</span>
+    </dialog>
+  );
+}
+
 const hostsOf = card => [card.address, card.host, card.hostname].filter(Boolean);
+const tabAnswer = piece => ({ reachable: piece?.reachable === true, reason: piece?.reason, piece: piece?.reachable ? piece : null });
 
 function useOtherCards(cards, liveId) {
   const [answers, setAnswers] = useState({});
+  const latestAnswers = useRef({});
+  useEffect(() => {
+    // Only display committed poll results. A setup at a new address can
+    // supersede an outstanding poll, even when the physical ID is the same.
+    for (const [cardId, answer] of Object.entries(answers)) {
+      if (!answer.cached && answer !== latestAnswers.current[cardId]) noteSeenCard(answer.piece || { cardId, reachable: false });
+    }
+    latestAnswers.current = answers;
+  }, [answers]);
   const cardsRef = useRef(cards);
-  cardsRef.current = cards;
+  cardsRef.current = cards.map(card => answers[card.id]?.joined || card);
   const liveRef = useRef(liveId);
   liveRef.current = liveId;
+  const round = useRef(0);
+  // The setup page already met this exact empty card on Wi-Fi. Keep
+  // that observation here, separate from the pairing and saved designs.
+  const reportJoined = useCallback((row, status) => {
+    if (!row?.noProject || !row.exactWrites || !row.host || row.id !== status?.cardId
+      || !status.bootId || row.id === liveRef.current || wifiJoinPending(status.wifi)) return;
+    const piece = pieceFromReads({ id: row.id, cardId: row.id }, row.host, status);
+    if (!piece.reachable || piece.projectId) return;
+    const joined = { ...row, hostname: '', label: cardsRef.current.find(card => card.id === row.id)?.label || row.label };
+    setAnswers(now => ({ ...now, [row.id]: { ...tabAnswer(piece), joined } }));
+  }, []);
   const look = useCallback(async () => {
+    const mine = ++round.current;
     const others = cardsRef.current.filter(card => card.id !== liveRef.current && hostsOf(card).length);
     if (!others.length || document.visibilityState === 'hidden') return;
     if (!canPushDirectlyToCard() && await localNetworkAnswer() !== 'granted') return;
+    if (mine !== round.current) return;
     await Promise.all(others.map(async card => {
       const piece = await findPiece({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hostsOf(card) } });
-      setAnswers(now => ({ ...now, [card.id]: { reachable: piece.reachable, piece: piece.reachable ? piece : null } }));
+      if (mine !== round.current || card.id === liveRef.current) return;
+      setAnswers(now => applyCardTabPoll(now, card, tabAnswer(piece)));
     }));
   }, []);
   // Asked again when the list or the linked card changes: the card just left is
@@ -55,20 +98,25 @@ function useOtherCards(cards, liveId) {
     const timer = setInterval(look, CARD_LOOK_MS);
     const onFront = () => { if (document.visibilityState === 'visible') void look(); };
     document.addEventListener('visibilitychange', onFront);
-    return () => { clearTimeout(first); clearInterval(timer); document.removeEventListener('visibilitychange', onFront); };
+    return () => { round.current += 1; clearTimeout(first); clearInterval(timer); document.removeEventListener('visibilitychange', onFront); };
   }, [key, look]);
   // The card Studio was linked to a moment ago has not gone anywhere.
   const before = useRef({ id: '', connected: false });
-  const left = useCallback((id, connected) => {
+  const left = useCallback((id, connected, readiness, host) => {
     const was = before.current;
-    if (was.id && was.connected && was.id !== id) setAnswers(now => ({ ...now, [was.id]: { reachable: true, piece: null } }));
-    before.current = { id, connected };
+    if (was.id && was.connected && was.id !== id) {
+      // Keep the actual project and boot through the first background poll.
+      const piece = was.readiness ? pieceFromReads({ id: was.id, cardId: was.id }, was.host, was.readiness) : null;
+      setAnswers(now => ({ ...now, [was.id]: piece ? { ...tabAnswer(piece), cached: true } : { reachable: true, piece, cached: true } }));
+    }
+    before.current = { id, connected, readiness, host };
   }, []);
-  return { answers, look, left };
+  return { answers, look, left, reportJoined };
 }
 
 export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = true, children }) {
-  const { projectId, projectName, cardBinding } = useProject();
+  const opening = useSyncExternalStore(subscribeCardSwitch, currentCardSwitch, currentCardSwitch);
+  const { projectId, projectName, cardBinding, projectReplacementPending } = useProject();
   const cloud = useOptionalCloudLibrary();
   const names = useSyncExternalStore(subscribeCardHomeName, cardHomeNameVersion, cardHomeNameVersion);
   const [version, setVersion] = useState(0);
@@ -80,15 +128,20 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   const linkedId = String(link?.card?.id || link?.readiness?.cardId || '').trim();
   // Before anything answers, Studio's own card is the one this browser is paired with.
   const liveId = linkedId || String(link?.expectedCard?.id || readPersistedCardIdentity()?.id || '').trim();
-  const connected = isCardTransportConnected(link);
   const readiness = link?.readiness?.cardId === liveId ? link.readiness : null;
+  const wifiPending = wifiJoinPending(readiness?.wifi);
+  const connected = isCardTransportConnected(link) && !wifiPending;
+  useLayoutEffect(() => {
+    selectCardController(connected && enabled && !opening ? link : null);
+  }, [connected, enabled, opening, link]);
+  useLayoutEffect(() => () => selectCardController(null), []);
 
-  const records = useMemo(() => (enabled ? mergeAccountCards(readCardPickerRecords(), accountCards) : EMPTY),
+  const records = useMemo(() => (enabled ? cardTabRecords(mergeAccountCards(readCardPickerRecords(), accountCards), artworks) : EMPTY),
     // `names`, `version` and the link's id stand for changes in this browser's own storage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [enabled, accountCards, liveId, connected, names, version]);
-  const { answers, look, left } = useOtherCards(records, connected ? liveId : '');
-  useEffect(() => { left(liveId, connected); }, [left, liveId, connected]);
+    [enabled, accountCards, artworks, liveId, connected, names, version]);
+  const { answers, look, left, reportJoined } = useOtherCards(records, connected ? liveId : '');
+  useEffect(() => { left(liveId, connected, readiness, link?.host); }, [left, liveId, connected, readiness, link?.host]);
 
   const memory = useMemo(() => ({ cloudProjects, artworks, accountCards, browserRecords: listProjectLibraryRecords() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,15 +170,15 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     const met = [...accountCards].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).map(row => row.cardId);
     const all = [...met, ...ids, liveId].filter(Boolean);
     const numbers = numberCards(all);
-    giveCardWords(all, { taken: [...records.map(record => record.label || record.cardName), ...accountCards.map(row => row.name)] });
+    const words = giveCardWords(all, { taken: [...records.map(record => record.label || record.cardName), ...accountCards.map(row => row.name)] });
     return deriveCardTabs({
-      records, answers, numbers, memory,
+      records, answers, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
-      live: liveId ? { id: liveId, dot, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
+      live: liveId ? { id: liveId, dot, wifiPending, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
       nameFor: record => cardDisplayName(record.id, undefined, { accountName: accountCards.find(row => row.cardId === record.id)?.name || '' }),
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, accountCards, artworks, memory, liveId, connected, dot, heldId, heldName, linkKey, names]);
+  }, [records, answers, accountCards, artworks, memory, liveId, connected, wifiPending, dot, heldId, heldName, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({
@@ -134,8 +187,13 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
 
   const value = useMemo(() => {
     const edited = tabs.find(tab => tab.id === editedId) || null;
-    return { tabs, edited, liveId, connected, look, refresh, artworks, linkOf: placeLinks.linkOf, saveLink: placeLinks.save };
+    return { tabs, edited, liveId, connected, switchingCard: Boolean(opening), look, refresh, reportJoined, artworks, linkOf: placeLinks.linkOf, saveLink: placeLinks.save };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs, editedId, liveId, connected, look, refresh, artworks, linkKey, placeLinks.save]);
-  return <CardTabsContext.Provider value={value}>{children}</CardTabsContext.Provider>;
+  }, [tabs, editedId, liveId, connected, opening, look, refresh, reportJoined, artworks, linkKey, placeLinks.save]);
+  return (
+    <CardTabsContext.Provider value={value}>
+      {children}
+      {opening && !projectReplacementPending && <OpeningCard label={opening.label} />}
+    </CardTabsContext.Provider>
+  );
 }

@@ -3,7 +3,7 @@ import { cardZoneRangesMatch, readCardZonesFromCard } from './cardLiveControl.js
 import { prepareCardDeployment, verifyCardPostSaveState, waitForCardRestart } from './cardDeployment.js';
 import { connectedCardCapabilities } from './cardCapabilityEvidence.js';
 import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled } from './cardLink.js';
-import { installRecordedMediaForRuntimePackage } from './cardRecordedMedia.js';
+import { installRecordedMediaForRuntimePackage, mediaReceiptMatches } from './cardRecordedMedia.js';
 
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -107,8 +107,7 @@ export async function syncRuntimePackageToCard({
     });
     if (mediaInstall.signal?.aborted) throw new CardPushError('cancelled', 'Recording install was canceled before configuration changed.');
     const fresh = await readMediaStatus({ host, transport });
-    if (mediaReceipt && (fresh.cardId !== mediaReceipt.cardId || fresh.bootId !== mediaReceipt.bootId
-      || String(fresh.projectHead || '') !== mediaReceipt.projectHead)) {
+    if (mediaReceipt && !mediaReceiptMatches(mediaReceipt, fresh)) {
       throw new CardPushError('card-changed', 'The card or installed project changed after media upload. Timeline configuration was not sent.');
     }
   }
@@ -248,10 +247,16 @@ export function cardSectionDifference(sectionTargets = [], zonesPayload = null) 
   const cardZones = zonesPayload.zones
     .map(zone => ({ zoneId: String(zone?.id || ''), label: String(zone?.label || zone?.id || ''), ranges: zone?.ranges, mirrorOf: String(zone?.mirrorOf || '') }))
     .filter(zone => zone.zoneId);
-  const cardById = new Map(cardZones.map(zone => [zone.zoneId, zone]));
+  const cardById = new Map();
+  for (const zone of cardZones) {
+    // An id that occurs twice cannot verify a single section.
+    cardById.set(zone.zoneId, cardById.has(zone.zoneId) ? null : zone);
+  }
   const projectIds = new Set(sections.map(section => section.zoneId));
-  const matches = section => cardById.has(section.zoneId)
-    && (!section.ranges || cardZoneRangesMatch(section.ranges, cardById.get(section.zoneId).ranges));
+  const matches = section => {
+    const zone = cardById.get(section.zoneId);
+    return zone && (!section.ranges || cardZoneRangesMatch(section.ranges, zone.ranges));
+  };
   return {
     known: true,
     held: sections.filter(matches),

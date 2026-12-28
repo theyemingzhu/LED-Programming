@@ -26,7 +26,8 @@ export function setKeepOwed(projectId, owed, storage = globalThis.localStorage) 
 
 // Whether a store may be waiting to happen. `held`: something else has the card
 // or the lights (an install, a light test, Stage), and a restart would break it.
-export function keepIsDue({ pending, owed, projectId, held, saving, tries }) {
+export function keepIsDue({ pending, owed, projectId, held, saving, tries, generation, editGeneration, follow }) {
+  if (generation !== editGeneration || ['preview-stopped', 'preview-waiting', 'viewing', 'window', 'paused', 'light-test'].includes(follow)) return false;
   return Boolean(pending && projectId && owed.includes(projectId) && !held && !saving && tries < KEEP_TRIES);
 }
 

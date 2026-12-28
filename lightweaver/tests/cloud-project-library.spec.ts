@@ -2214,6 +2214,93 @@ test('fresh Patterns resolves a project selection that exists only in cloud cust
   await expect(page.locator('.pm-cards .pmcard[data-pattern-id="custom-cloud-only"]')).toHaveClass(/\bon\b/);
 });
 
+test('losing the session at the replacement prompt keeps the current draft', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  fixture.seed('Tree');
+  fixture.seed('Mandala');
+  await fixture.install(page);
+  await openLibrary(page);
+  const row = (name: string) => page.getByTestId('cloud-project-row').filter({ hasText: name });
+  await row('Tree').getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByLabel('Project name')).toHaveValue('Tree');
+  fixture.holdNextUpdate();
+  try {
+    await page.getByLabel('Project name').fill('Tree draft');
+    await openTopBarOnlineLibrary(page);
+    await row('Mandala').getByRole('button', { name: 'Open' }).click();
+    const prompt = page.getByRole('dialog', { name: 'Replace current project?' });
+    await expect(prompt).toBeVisible();
+    fixture.username = null;
+    fixture.role = null;
+    const response = page.waitForResponse('**/api/account/session', { timeout: 6000 });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await (await response).finished();
+    await prompt.getByRole('button', { name: 'Replace project' }).click({ timeout: 5000 });
+    await expect(prompt).toBeHidden();
+    await expect(page.getByLabel('Project name')).toHaveValue('Tree draft', { timeout: 2000 });
+  } finally {
+    fixture.releaseUpdate();
+  }
+});
+
+async function reloadBeforeSave(page: Page, change: 'none' | 'new-head' | 'changed-content' | 'legacy' | 'partial') {
+  const fixture = new LibraryFixture('worker');
+  const project = fixture.seed('Tree');
+  await fixture.install(page);
+  await openLibrary(page);
+  await page.getByTestId('cloud-project-row').getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  await expect(page.getByLabel('Project name')).toHaveValue('Tree');
+  if (change === 'new-head') project.revision += 1;
+  if (change === 'changed-content' || change === 'new-head') {
+    project.title = 'Other worker';
+    project.document.name = project.title;
+  }
+  if (change === 'legacy') await page.evaluate(({ id, revision }) => {
+    localStorage.setItem('lw_cloud_active_project_v1', JSON.stringify({ id, revision }));
+  }, { id: project.id, revision: project.revision });
+  if (change === 'partial') await page.addInitScript(() => {
+    const local = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    if (local.name !== 'Just changed here') return;
+    local.origin = { kind: 'card-partial', cardId: 'lw-40402bad4f7c' };
+    local.layout.svgText = '';
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(local));
+  });
+  // The browser captures the current project at pagehide, before the 900 ms
+  // online save. Pause the next read so the pre-save state can be asserted.
+  fixture.holdRead(project.id);
+  await page.getByLabel('Project name').fill('Just changed here');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await fixture.delayedReadStarted;
+  try {
+    expect(fixture.updateCount).toBe(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name)).toBe('Just changed here');
+  } finally {
+    fixture.releaseRead();
+  }
+  return { fixture, project };
+}
+
+test('an immediate reload resumes an unsent local edit against the verified unchanged online head', async ({ page }) => {
+  const { fixture, project } = await reloadBeforeSave(page, 'none');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online', { timeout: 6500 });
+  await expect(page.getByLabel('Project name')).toHaveValue('Just changed here');
+  expect(fixture.updateCount).toBe(1);
+  expect(project.revision).toBe(2);
+  expect(project.document.name).toBe('Just changed here');
+});
+
+for (const change of ['new-head', 'changed-content', 'legacy', 'partial'] as const) test(`an immediate reload preserves real conflict on two starts with ${change}`, async ({ page }) => {
+  const { fixture, project } = await reloadBeforeSave(page, change);
+  for (let round = 0; round < 2; round += 1) {
+    if (round) await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('body')).toContainText('Online conflict', { timeout: 6000 });
+    await expect(page.getByLabel('Project name')).toHaveValue('Just changed here');
+    expect(project.document.name).toBe(['legacy', 'partial'].includes(change) ? 'Tree' : 'Other worker');
+    expect(fixture.updateCount).toBe(0);
+  }
+});
+
 test('turns a remembered remote revision divergence into an explicit conflict without overwriting either side', async ({ page }) => {
   const fixture = new LibraryFixture('worker');
   const original = portable('Original recovery', 'lwproj-divergence');

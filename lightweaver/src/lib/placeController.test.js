@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pieceFromReads, sendSentence, sendToAll } from './placeSession.js';
+import { getCardController } from './cardController.js';
+
+const action = { kind: 'look', name: 'Fire' };
+function room(n, { held = false, rejectSecond = false, dropped = '', busy = false } = {}) {
+  const id = 'lw-' + String(n).padStart(10, '0');
+  const records = ['Tree', 'Mandala'].map((name, index) => {
+    const cardId = id + (index === 0 ? '02' : '01');
+    const host = '192.168.1.' + (70 + index);
+    const controller = { active: held && index === 0, busy: busy && index === 0,
+      generation: 1, expiresInMs: 11000, label: 'Stage PC', screen: 'Layout' };
+    const status = { cardId, bootId: 'b1', projectId: 'project-' + name, projectHead: 'a'.repeat(64), controller,
+      capabilities: { controllerLease: 1, exactWrites: { version: 1 } }, currentLookId: 'other' };
+    const piece = pieceFromReads({ cardId, id: 'a-' + index, name }, host, status,
+      { patterns: [{ id: 'fire-' + index, label: 'Fire' }] });
+    return { host, piece, status };
+  });
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const { host, pathname } = new URL(url);
+    const { piece, status } = records.find(row => row.host === host);
+    const { cardId, bootId } = status;
+    const body = JSON.parse(init.body || '{}');
+    const json = (payload, ok = true) => ({ ok, status: ok ? 200 : 409, json: async () => structuredClone(payload) });
+    const event = pathname.endsWith('status') ? 'read' : body.action || 'write';
+    calls.push({ event, piece, headers: new Headers(init.headers), body });
+    if (event === 'read') return json(status);
+    if (pathname === '/api/controller') {
+      if (rejectSecond && piece.name === 'Tree' && event === 'claim') return json({ ok: false, reason: 'controller-busy' }, false);
+      status.controller = { active: event !== 'release', busy: false, generation: status.controller.generation + 1,
+        expiresInMs: 15000, label: body.label, screen: body.screen };
+      return json({ ok: true, cardId, bootId, controller: status.controller });
+    }
+    assert.equal(pathname, '/api/exact/v1/control');
+    status.currentLookId = body.patternId;
+    if (piece.name === dropped) throw new TypeError('Reply lost');
+    return json({ ok: true, cardId, bootId, appliedPatternId: body.patternId });
+  };
+  const pieces = records.map(row => row.piece);
+  const send = opts => sendToAll(pieces, action, { fetchImpl, ...opts });
+  return { records, pieces, calls, send, fetchImpl };
+}
+
+test('All refuses another owner and allows only the explicit available subset', async () => {
+  const r = room(61, { held: true });
+  const blocked = await r.send();
+  assert.equal(blocked.stopped, true);
+  assert.equal(blocked.summary.available, 1);
+  assert.equal(blocked.results[0].reason, 'controller-held');
+  assert.equal(blocked.results[0].label, 'Stage PC');
+  assert.equal(r.calls.some(item => item.event !== 'read'), false);
+  const partial = await r.send({ allowPartial: true });
+  assert.deepEqual(partial.summary, { discovered: 2, available: 1, accepted: 1, verified: 1 });
+  assert.deepEqual(r.calls.filter(item => item.event === 'write').map(item => item.piece.name), ['Mandala']);
+});
+test('a reassigned group stops an outstanding claim and releases the original provisional grant', async () => {
+  const r = room(231);
+  const assignment = new AbortController();
+  const fetchImpl = async (url, init) => {
+    const reply = await r.fetchImpl(url, init);
+    if (r.calls.at(-1).event === 'claim') assignment.abort();
+    return reply;
+  };
+  const result = await r.send({ fetchImpl, assignment: assignment.signal });
+  assert.equal(result.stopped, true);
+  assert.deepEqual(r.calls.filter(call => call.event !== 'read').map(call => call.event), ['claim', 'release']);
+  assert.equal(getCardController(r.pieces[1].cardId).state, 'free');
+});
+
+test('a reassigned group cannot use a dispatched receipt as fresh feedback or controller source', async () => {
+  const r = room(232);
+  const assignment = new AbortController();
+  const receipts = [];
+  const fetchImpl = async (url, init) => {
+    const reply = await r.fetchImpl(url, init);
+    if (url.endsWith('/control')) assignment.abort();
+    return reply;
+  };
+  const result = await r.send({ fetchImpl, assignment: assignment.signal, onLateReceipt: piece => receipts.push(piece) });
+  assert.equal(result.summary.accepted, 0);
+  assert.deepEqual(receipts, []);
+  for (const piece of r.pieces) assert.notEqual(getCardController(piece.cardId).source, 'Fire');
+});
+test('All reserves by full ID in order before sending distinct fenced requests', async () => {
+  const r = room(62);
+  const all = await r.send();
+  assert.deepEqual(all.summary, { discovered: 2, available: 2, accepted: 2, verified: 2 });
+  const active = r.calls.filter(item => item.event !== 'read');
+  assert.deepEqual(active.map(item => item.event), ['claim', 'claim', 'write', 'write']);
+  assert.deepEqual(active.slice(0, 2).map(item => item.piece.name), ['Mandala', 'Tree']);
+  for (const event of active.slice(2)) {
+    assert.equal(event.headers.get('X-Lightweaver-Controller-Generation'), '2');
+    assert.equal(event.headers.get('X-Lightweaver-Controller'), active[0].body.controllerId);
+    assert.equal(event.headers.get('X-Lightweaver-Card-Id'), event.piece.cardId);
+    assert.equal(event.headers.get('X-Lightweaver-Boot-Id'), 'b1');
+  }
+});
+test('All releases only its reservations if the second card goes busy before dispatch', async () => {
+  const r = room(63, { rejectSecond: true });
+  const all = await r.send();
+  assert.equal(all.stopped, true);
+  assert.deepEqual(r.calls.filter(item => item.event !== 'read').map(item => item.event), ['claim', 'claim', 'release']);
+  assert.equal(getCardController(r.pieces[1].cardId).state, 'free');
+  const subset = await r.send({ excluded: all.reservation.failures });
+  assert.equal(subset.summary.accepted, 1);
+  assert.deepEqual(r.calls.filter(item => item.event === 'write').map(item => item.piece.name), ['Mandala']);
+});
+test('All checks just the uncertain member after a lost reply without repeating its write', async () => {
+  const r = room(64, { dropped: 'Mandala' });
+  const all = await r.send();
+  assert.equal(all.results[0].status, 'changed');
+  assert.equal(all.results[1].status, 'failed');
+  assert.equal(all.results[1].readback, 'matches');
+  assert.equal(all.results[1].reportedLookId, 'fire-1');
+  assert.equal(all.summary.verified, 2);
+  assert.equal(all.summary.accepted, 1);
+  assert.equal(r.calls.filter(item => item.event === 'write').length, 2);
+  assert.deepEqual(r.calls.filter(item => item.event === 'read').map(item => item.piece.name), ['Tree', 'Mandala', 'Mandala']);
+});
+
+test('a readback must not confirm a competing source or a changed controller after an incomplete reply', async () => {
+  for (const [i, changed] of [{ streaming: true }, { blackout: true }, { safeMode: true },
+    { currentPatternId: 'another' }, { lwOutput: { sourceClass: 'external' } },
+    { controller: { active: true, busy: false, generation: 77, expiresInMs: 15000 } }].entries()) {
+    const r = room(200 + i, { dropped: 'Mandala' });
+    const fetchImpl = async (url, init) => {
+      try { return await r.fetchImpl(url, init); }
+      catch (error) { Object.assign(r.records[1].status, changed); throw error; }
+    };
+    const result = await r.send({ fetchImpl });
+    assert.equal(result.summary.verified, 1);
+    assert.equal(result.results[1].reportedLookId, undefined);
+    assert.equal(r.calls.filter(call => call.event === 'write').length, 2);
+  }
+});
+
+test('a late receipt can update only the previous member’s exact look or power state', async () => {
+  for (const [index, kind] of ['look', 'power', 'bad echo', 'missing echo', 'closed'].entries()) {
+    const r = room(210 + index);
+    const original = r.pieces[0];
+    const receipts = [];
+    let current = true;
+    const controller = new AbortController();
+    const fetchImpl = async (url, init) => {
+      const reply = await r.fetchImpl(url, init);
+      if (!url.endsWith('/control')) return reply;
+      current = false;
+      if (kind === 'closed') controller.abort();
+      const ack = await reply.json();
+      if (kind !== 'missing echo') ack.blackout = kind === 'bad echo';
+      return Response.json(ack);
+    };
+    const pressed = kind === 'look' ? action : { kind: 'power', on: true };
+    const result = await sendToAll([original], pressed, { fetchImpl, signal: controller.signal,
+      current: () => current, onLateReceipt: piece => { receipts.push(piece); return true; } });
+    assert.deepEqual(receipts, ['look', 'power'].includes(kind) ? [original] : []);
+    assert.equal(result.summary.accepted, 0);
+    assert.equal(r.calls.filter(call => call.event === 'write').length, 1);
+  }
+});
+test('no commands after a selection round-trip, a boot change, foreign backup or duplicate target', async () => {
+  for (let n = 65; n <= 68; n++) {
+    const r = room(n);
+    if (n === 65) r.records[0].status.projectHead = 'e'.repeat(64);
+    if (n === 66) r.records[1].status.bootId = 'b2';
+    if (n === 67) r.pieces[1] = { ...r.pieces[0], artworkId: 'other' };
+    const all = await r.send({ current: () => n !== 68 });
+    assert.equal(all.stopped, true);
+    assert.equal(r.calls.some(item => item.event !== 'read'), false);
+  }
+});
+
+test('a failed recheck retires the old discovery and an explicit subset retains its original refusal', async () => {
+  for (const [n, change, reason] of [[69, { bootId: 'b2' }, 'card-restarted'],
+    [70, { cardId: 'lw-121212121212' }, 'wrong-card'], [71, { wifi: { transitionPending: true } }, 'wifi-pending']]) {
+    const r = room(n);
+    Object.assign(r.records[0].status, change);
+    const blocked = await r.send();
+    assert.equal(blocked.summary.discovered, 1);
+    assert.equal(blocked.stopped, true);
+    assert.equal(blocked.results[0].reason, reason);
+    const subset = await r.send({ excluded: blocked.reservation.failures });
+    assert.equal(subset.summary.accepted, 1);
+    assert.equal(subset.results[0].reason, reason);
+    assert.equal(r.calls.filter(c => c.piece.name === 'Tree').length, 1);
+    assert.doesNotMatch(sendSentence(subset.results), /does not have that look/);
+  }
+});
+test('a held member stays excluded and named even if it becomes free before explicit partial play', async () => {
+  const r = room(72, { held: true });
+  const blocked = await r.send();
+  r.records[0].status.controller = { active: false, generation: 2, busy: false, expiresInMs: 0 };
+  const subset = await r.send({ excluded: blocked.reservation.failures });
+  assert.equal(subset.summary.accepted, 1);
+  assert.match(sendSentence(subset.results), /Stage PC controls Tree/);
+  assert.equal(r.calls.filter(c => c.piece.name === 'Tree').length, 1);
+});

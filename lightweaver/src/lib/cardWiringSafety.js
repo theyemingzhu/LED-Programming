@@ -135,8 +135,9 @@ function selectedTransport(options = {}) {
 
 function normalizeTransportError(error, transport) {
   if (error instanceof CardWiringSafetyError) return error;
-  if (['identity-missing', 'wrong-card', 'firmware-too-old', 'stale-host'].includes(error?.reason)) {
-    return wiringError(error.reason, error.message, { cause: error });
+  if (error?.requestSent === false || error?.delivery === 'not-sent'
+    || ['identity-missing', 'wrong-card', 'firmware-too-old', 'stale-host'].includes(error?.reason)) {
+    return Object.assign(wiringError(error.reason || 'not-sent', error.message, { cause: error }), { requestSent: false });
   }
   if (error?.name === 'AbortError') {
     return wiringError('timeout', 'Timed out waiting for the card wiring API.', { cause: error });
@@ -152,10 +153,16 @@ async function directRequest(endpoint, payload, {
   timeoutMs,
   fetchImpl,
   requestOptions,
+  checkWiringTarget,
 }) {
   const binding = endpoint.method === 'GET' ? null : captureCardMutation(host);
   if (binding) {
-    await guardDirectCardMutation(host, { fetchImpl, timeoutMs });
+    try {
+      await guardDirectCardMutation(host, { fetchImpl, timeoutMs,
+        ...(checkWiringTarget && { endpoints: ['status'], onVerified: checkWiringTarget }) });
+    } catch (error) {
+      throw Object.assign(normalizeTransportError(error, 'direct'), { requestSent: false });
+    }
   }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -199,6 +206,14 @@ async function requestCardWiring(type, payload = {}, options = {}) {
   try {
     if (transport === 'bridge') {
       const bridgeRequestImpl = options.bridgeRequestImpl || sendCardBridgeRequest;
+      if (endpoint.method === 'POST' && options.checkWiringTarget) {
+        try {
+          const status = await bridgeRequestImpl('status', {}, { host, timeoutMs, retryOnTimeout: false });
+          options.checkWiringTarget(status);
+        } catch (error) {
+          throw Object.assign(normalizeTransportError(error, 'bridge'), { requestSent: false });
+        }
+      }
       const response = await bridgeRequestImpl(type, payload, {
         host,
         timeoutMs,
@@ -218,6 +233,7 @@ async function requestCardWiring(type, payload = {}, options = {}) {
       timeoutMs,
       fetchImpl: options.fetchImpl || globalThis.fetch,
       requestOptions: statusTransport?.request,
+      checkWiringTarget: options.checkWiringTarget,
     });
   } catch (error) {
     throw normalizeTransportError(error, transport);
@@ -415,10 +431,14 @@ export async function activateAndWaitForCardWiring(activationId, options = {}) {
   try {
     await activateImpl(id, options);
   } catch (error) {
+    if (error?.requestSent === false || error?.delivery === 'not-sent') throw error;
     activationError = error;
   }
   try {
     const activationRefused = ['http', 'card-rejected'].includes(activationError?.reason);
+    // Until the mutation has passed its boot and controller fences, clearing
+    // the live link for a planned restart would revoke the activation itself.
+    if (!activationRefused) options.onRestart?.();
     return await waitForReconnectImpl({ ...options, activationId: id, activationRefused });
   } catch (error) {
     if (activationError instanceof Error && error instanceof Error && !error.cause) {

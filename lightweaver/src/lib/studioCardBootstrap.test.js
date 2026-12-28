@@ -144,6 +144,21 @@ test('a reset connection to the saved station takes one more read before USB, in
   }
 });
 
+test('a dropped first reply and a delayed Wi-Fi recheck do not open the authorized USB cable', async () => {
+  const { options, paired, calls, reply } = changedAddress();
+  reply.wifi.stationIp = paired.address;
+  options.probeTransport = async ({ host, expectedCardId }) => {
+    calls.push(host);
+    assert.equal(expectedCardId, paired.id);
+    if (calls.length === 1) return { connected: false, reason: 'direct-unavailable', cause: new TypeError('reset') };
+    // The one recheck takes longer than the ordinary silent-address lead.
+    await new Promise(resolve => setTimeout(resolve, 420));
+    return { connected: true, host, card: paired, readiness: { bootId: reply.bootId } };
+  };
+  assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
+  assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+});
+
 test('an interrupted station read cannot retry after a switch or override an explicit refusal', async () => {
   for (const scenario of ['lost twice', 'refused', 'malformed', 'wrong-card', 'switch', 'busy', 'update', 'exact writes missing']) {
     const { options, paired, calls } = changedAddress({

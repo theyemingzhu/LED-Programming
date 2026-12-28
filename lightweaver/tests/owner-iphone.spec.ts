@@ -10,6 +10,7 @@ import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 import { cardPage } from './harness/cardPage.mjs';
+import { ControllerGuard } from './harness/controllerGuard';
 import { STUDIO_ORIGIN, installHttpsStudio, installPracticeCardPopup } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
 
@@ -25,7 +26,36 @@ const ADDRESS = '192.168.1.20';
 const PROJECT = JSON.parse(readFileSync(new URL('./fixtures/real-card-project-2026-11-24.json', import.meta.url), 'utf8'));
 const MAKER = PROJECT.devices.standaloneController.playlist.filter((item: any) => item.enabled !== false).map((item: any) => ({ id: item.id, label: item.label }));
 
-async function iphone(page: Page, { card: extra = {}, restart = 600, serve = () => true, cardId = CARD_ID, realPage = false }: { realPage?: boolean; card?: Record<string, unknown>; restart?: number; serve?: (at: { host: string }) => boolean; cardId?: string } = {}) {
+// Model the controller-capable relay separately from the shipping card page.
+// It forwards only what the opener actually supplied. The simulator's HTTP
+// ControllerGuard independently checks the card, boot, grant and generation.
+const controllerPage = `<!doctype html><meta charset="utf-8"><script>
+  const studio = ${JSON.stringify(STUDIO_ORIGIN)};
+  const send = data => window.opener?.postMessage({ app: 'LightweaverCardBridge', version: 9, ...data }, studio);
+  window.addEventListener('message', async event => {
+    const message = event.data;
+    if (event.source !== window.opener || event.origin !== studio || message?.app !== 'LightweaverStudioBridge') return;
+    const { id, type, payload, controller } = message;
+    if (type === 'release-bridge') { window.close(); return; }
+    const write = type === 'control' || type === 'controller';
+    if (!write && !['status', 'patterns', 'zones', 'client-playlist'].includes(type)) {
+      send({ id, type, ok: false, reason: 'forbidden' });
+      return;
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    if (controller) Object.assign(headers, {
+      'X-Lightweaver-Card-Id': controller.cardId, 'X-Lightweaver-Boot-Id': controller.bootId,
+      'X-Lightweaver-Controller': controller.controllerId,
+      'X-Lightweaver-Controller-Generation': String(controller.generation),
+    });
+    const response = await fetch('/api/' + type, write ? { method: 'POST', headers, body: JSON.stringify(payload) } : {});
+    const answer = await response.json();
+    send({ id, type, ok: response.ok, reason: answer.reason, response: answer });
+  });
+  send({ type: 'ready' });
+</script>`;
+
+async function iphone(page: Page, { card: extra = {}, restart = 600, serve = () => true, cardId = CARD_ID, realPage = false, guarded = false }: { realPage?: boolean; guarded?: boolean; card?: Record<string, unknown>; restart?: number; serve?: (at: { host: string }) => boolean; cardId?: string } = {}) {
   const fixture = new LibraryFixture('customer', 'client@example.test');
   fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
   const project = fixture.seed('Lotus', { revisions: [PROJECT] });
@@ -51,10 +81,12 @@ async function iphone(page: Page, { card: extra = {}, restart = 600, serve = () 
   await installHttpsStudio(page, testBaseURL);
   await fixture.install(page);
   const popup = { navigations: [] as { host: string }[] };
-  if (realPage) {
-    // The page the card itself serves, read out of the firmware source.
+  if (realPage || guarded) {
+    if (guarded) card.state.controllerGuard = new ControllerGuard();
     await card.install(page.context() as any, [HOST]);
-    await page.context().route(url => url.host === HOST && url.pathname === '/', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: cardPage() }));
+    await page.context().route(url => url.host === HOST && url.pathname === '/', route => route.fulfill({
+      contentType: 'text/html; charset=utf-8', body: guarded ? controllerPage : cardPage(),
+    }));
   } else {
     popup.navigations = (await installPracticeCardPopup(page, card, { hosts: [HOST, ADDRESS, 'lightweaver.local'], shouldServe: serve })).navigations;
   }
@@ -119,6 +151,39 @@ test('a playlist made on an iPhone plays on the piece', async ({ page }) => {
   expect(card.state.playlistEntries.map((entry: any) => entry.patternId)).toEqual(MAKER.slice(0, 5).map((look: any) => look.id));
   expect(card.state.playlistPlaying).toBe(true);
   expect(posts(card, '/api/config')).toHaveLength(0);
+});
+
+test('an iPhone claims only for Play and sends one look with the current card grant', async ({ page }) => {
+  const { card, direct } = await iphone(page, { guarded: true });
+  const guard = card.state.controllerGuard!;
+  await page.getByTestId(`piece-look-${MAKER[1].id}`).click();
+  expect(guard.visits).toEqual([]);
+  await page.getByTestId('owner-away-send').click();
+  await expect(foot(page)).toContainText(`${MAKER[1].label} is playing on Lotus.`, { timeout: 30000 });
+  expect(card.state.currentId).toBe(MAKER[1].id);
+  expect(posts(card, '/api/control')).toHaveLength(1);
+  expect(guard.visits.map(visit => [visit.action || visit.path, visit.status])).toEqual([
+    ['claim', 200], ['/api/control', 200], ['release', 200],
+  ]);
+  expect(guard.status(card.state).active).toBe(false);
+  expect(direct).toEqual([]);
+});
+
+test('an iPhone cannot take an installed look from another window', async ({ page }) => {
+  const { card, direct } = await iphone(page, { guarded: true });
+  const guard = card.state.controllerGuard!;
+  const board = card.state;
+  const held = guard.handle(board, '/api/controller', { action: 'claim', cardId: board.cardId, bootId: board.bootId,
+    expectedProjectHead: board.projectStore?.head || board.projectFingerprint || '', expectedGeneration: guard.status(board).generation,
+    controllerId: 'other-practice-controller', label: 'Stage PC', screen: 'Patterns' }, {},
+  () => { throw new Error('A controller message must not play a look'); }, () => {});
+  expect(held.status).toBe(200);
+  await page.getByTestId('owner-away-send').click();
+  await expect(foot(page)).toContainText('Another window has control', { timeout: 10000 });
+  expect(guard.visits.map(visit => visit.action)).toEqual(['claim']);
+  expect(posts(card, '/api/control')).toHaveLength(0);
+  expect(posts(card, '/api/config')).toHaveLength(0);
+  expect(direct).toEqual([]);
 });
 
 test('a name that does not open is followed by the address, in the same tab', async ({ page }) => {

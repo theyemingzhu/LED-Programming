@@ -1,3 +1,11 @@
+// For a change observed by the link watcher only. A deliberate disconnect
+// (including a failed card switch) cancels pending work without reporting a
+// tap the owner never made. Real command refusals bypass this watcher.
+export function passivePatternAccessLoss({ previousAccess, access, transitionalBridgeCheck, explicitReadinessLoss, switchingCard, userDisconnected }) {
+  if (previousAccess !== 'ready' || access === 'ready' || (transitionalBridgeCheck && !explicitReadinessLoss)) return '';
+  return switchingCard || userDisconnected ? 'invalidate' : 'warn';
+}
+
 // Whether a Patterns "not sent" refusal may step down by itself.
 //
 // Only a 'recovery' refusal raised while the card was NOT ready clears, and

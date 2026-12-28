@@ -24,7 +24,9 @@ async function verifyCard(page: Page, projectFingerprint: string, bootId = 'draw
   }, { projectFingerprint, bootId, projectRevision });
 }
 
-test('same-card readiness changes discard delayed drawer reads and reload the current card state', async ({ page }) => {
+for (const olderLayout of [false, true]) test(olderLayout
+  ? 'an older card without physical frame support can still play an installed pattern without a storm of connection checks'
+  : 'same-card readiness changes discard delayed drawer reads and reload the current card state', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let projectFingerprint = '';
   let bootId = 'drawer-boot';
@@ -32,11 +34,15 @@ test('same-card readiness changes discard delayed drawer reads and reload the cu
   let readVersion: 'old' | 'boot-current' | 'project-current' = 'old';
   let releaseOldReads: (() => void) | null = null;
   let releaseReadback: (() => void) | null = null;
-  let announceReadback: (() => void) | null = null;
-  const readbackStarted = new Promise<void>(resolve => { announceReadback = resolve; });
+  let readbackStarted = false;
   const readbackGate = new Promise<void>(resolve => { releaseReadback = resolve; });
   let holdReadback = false;
   let controlRequestCount = 0;
+  let cancels = 0;
+  let reads = 0;
+  page.on('request', request => {
+    if (/^http:\/\/lightweaver\.local\/api\/(status|firmware-info)$/.test(request.url())) reads++;
+  });
   const readCounts = { old: 0, 'boot-current': 0, 'project-current': 0 };
   const oldReadGate = new Promise<void>(resolve => { releaseOldReads = resolve; });
   await page.route('http://lightweaver.local/api/zones', async route => {
@@ -47,7 +53,7 @@ test('same-card readiness changes discard delayed drawer reads and reload the cu
     }
     if (holdReadback) {
       holdReadback = false;
-      announceReadback?.();
+      readbackStarted = true;
       await readbackGate;
     }
     readCounts[readVersion] += 1;
@@ -85,11 +91,19 @@ test('same-card readiness changes discard delayed drawer reads and reload the cu
     projectId: PROJECT_ID, projectFingerprint, projectRevision, piece: { id: PROJECT_ID, name: 'Gallery Lightweaver' },
   } }));
   await page.route('http://lightweaver.local/api/control', async route => {
+    const requested = route.request().postDataJSON();
+    if (requested.cancelStream === true && Object.keys(requested).length === 1) {
+      cancels++;
+      return route.fulfill({ json: { ok: true, cardId: CARD_ID, cancelStream: true } });
+    }
     controlRequestCount += 1;
+    if (olderLayout) return route.fulfill({ json: {
+      ok: true, cardId: CARD_ID, bootId, ...requested, appliedPatternId: requested.patternId,
+    } });
     holdReadback = true;
     await route.fulfill({ status: 503, json: { ok: false, error: 'busy' } });
   });
-  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.goto(olderLayout ? '/#screen=layout' : '/#screen=pattern', { waitUntil: 'domcontentloaded' });
   projectFingerprint = await page.evaluate(async (projectId) => {
     const { createDefaultProject, migrateProject } = await import('/src/lib/projectModel.js');
     const { cardProjectFingerprint } = await import('/src/lib/cardProjectResolver.js');
@@ -126,11 +140,29 @@ test('same-card readiness changes discard delayed drawer reads and reload the cu
   await expect(drawer.locator('select[aria-label="Pattern"]')).toHaveValue('new-pattern');
   await expect(drawer.getByText('Old pattern')).toHaveCount(0);
 
+  if (olderLayout) {
+    // Layout is open at the reported boot. The older board has never
+    // accepted a stream. It should not be probed on every animation frame.
+    const start = reads;
+    await page.waitForTimeout(8_000);
+    const checked = reads - start;
+    await page.screenshot({ path: info.outputPath('older-layout-idle.png') });
+    await info.attach('idle checks', { body: JSON.stringify({ durationMs: 8000, reads: checked, cancels }), contentType: 'application/json' });
+    expect.soft(checked, 'total status and firmware reads in 8 seconds').toBeLessThan(54);
+    expect.soft(cancels).toBe(0);
+    await drawer.locator('select[aria-label="Pattern"]').selectOption('other-pattern');
+    await expect.soft(drawer.getByRole('combobox', { name: 'Pattern' })).toBeEnabled({ timeout: 4_000 });
+    await page.screenshot({ path: info.outputPath('older-layout-pattern.png') });
+    expect.soft(controlRequestCount).toBe(1);
+    await expect(drawer.locator('select[aria-label="Pattern"]')).toHaveValue('other-pattern', { timeout: 1_500 });
+    return;
+  }
+
   // A transient write refusal starts a readback before it may retry. If the
   // card session changes during that read, no retry may target the new session.
   await drawer.locator('select[aria-label="Pattern"]').selectOption('other-pattern');
   await expect.poll(() => controlRequestCount).toBe(1);
-  await readbackStarted;
+  await expect.poll(() => readbackStarted, { timeout: 5_000 }).toBe(true);
 
   // Repeated readiness for the exact same context is ordinary polling and
   // must not start another read.
@@ -150,8 +182,8 @@ test('same-card readiness changes discard delayed drawer reads and reload the cu
   await expect(drawer.getByRole('slider', { name: 'Brightness' })).toHaveValue('80');
   releaseReadback?.();
   await page.waitForTimeout(500);
-  expect(controlRequestCount).toBe(1, 'the old-session retry must not send a second control');
-  await page.screenshot({ path: '/tmp/lightweaver-extra-hour/card-controls-refresh.png' });
+  expect(controlRequestCount, 'the old-session retry must not send a second control').toBe(1);
+  await page.screenshot({ path: info.outputPath('card-controls-refresh.png') });
 });
 
 test('a connected footer opens customer card controls without a popup', async ({ page }) => {
@@ -179,17 +211,23 @@ test('a connected footer opens customer card controls without a popup', async ({
   await page.route('http://lightweaver.local/api/firmware-info', route => route.fulfill({ json: cardRuntime() }));
   await page.route('http://lightweaver.local/api/status', route => route.fulfill({ json: cardRuntime() }));
   await page.route('http://lightweaver.local/api/control', async route => {
+    // Layout can release its live preview while the speed request is held.
+    // A reply must echo its own request, even if another one arrived later.
+    const requested = JSON.parse(route.request().postData() || '{}');
+    if (requested.cancelStream === true && Object.keys(requested).length === 1) {
+      return route.fulfill({ json: { ok: true, cardId: CARD_ID, cancelStream: true } });
+    }
     controlRequestCount += 1;
-    controlBody = JSON.parse(route.request().postData() || '{}');
-    if (controlBody.brightness === 0.4 && rejectBrightnessOnce) {
+    controlBody = requested;
+    if (requested.brightness === 0.4 && rejectBrightnessOnce) {
       rejectBrightnessOnce = false;
       await route.fulfill({ status: 503, json: { ok: false, error: 'busy' } });
       return;
     }
-    if (controlBody.speed === 1.5 && !releasePendingControl) {
+    if (requested.speed === 1.5 && !releasePendingControl) {
       await new Promise<void>(resolve => { releasePendingControl = resolve; });
     }
-    await route.fulfill({ json: { ok: true, cardId: CARD_ID, ...controlBody, appliedPatternId: controlBody.patternId } });
+    await route.fulfill({ json: { ok: true, cardId: CARD_ID, ...requested, appliedPatternId: requested.patternId } });
   });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   projectFingerprint = await page.evaluate(async (projectId) => {
@@ -275,13 +313,18 @@ test('a connected footer opens customer card controls without a popup', async ({
   await expect(drawer.getByRole('button', { name: 'Close card controls' })).toBeFocused();
   releasePendingControl?.();
   await expect(speed).toBeEnabled();
+  await expect(speed).toHaveValue('1.5');
 
   await page.evaluate(async () => {
     const { getSharedCardLink } = await import('/src/lib/cardLink.js');
     getSharedCardLink().dispatch({ type: 'operation-failed' });
   });
-  await expect(footer).toContainText('Review card recovery');
-  await expect(footer).toHaveAccessibleName(/Review card recovery/);
+  // The footer beside a named card uses the short action. Keep the full
+  // explanation and its exact target available to keyboard and phone users.
+  await expect(footer).toHaveText('Recovery');
+  await expect(footer).toHaveAccessibleName(/^Review card recovery for .+ · Needs attention$/);
+  await expect(footer).toHaveAttribute('title', await footer.getAttribute('aria-label') || '');
+  await expect(drawer.getByText('Reconnect to verify this card and its installed project before playing patterns.')).toBeVisible();
   await expect(footer).not.toHaveAttribute('aria-haspopup', 'dialog');
   await expect(drawer.getByRole('slider', { name: 'Brightness' })).toBeDisabled();
   await drawer.getByRole('button', { name: 'Reconnect' }).click();

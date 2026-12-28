@@ -144,11 +144,17 @@ test('keyboard focus follows Find and Pair and Escape returns to the current set
   await expect(pair).toBeFocused();
   await page.keyboard.press('Enter');
   const next = dialog.getByRole('button', { name: /^(Done|Continue in Setup)$/ });
+  await expect(dialog).toContainText(/Card connected|Card verified/);
+  await expect(dialog.getByTestId('connect-board-setup')).toHaveCount(0);
   await expect(next).toBeFocused();
   expect(await originalOpener.evaluate(element => element.isConnected)).toBe(false);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByTestId('installed-control-open')).toBeFocused();
+  const play = page.getByTestId('play-patterns');
+  await expect(play).toBeVisible();
+  await expect(play).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('play-after-pairing.png') });
+  expect(card.requests.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
 });
 
 async function saveEvidence(page: Page, info: TestInfo, observed: object, searchAction = 0, label = 'end') {
@@ -833,11 +839,10 @@ test('Find my card searches the remembered subnet before falling back to connect
 });
 
 test('public Find my card keeps USB recovery if the browser blocks the card page', async ({ page, baseURL }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const url = new URL(route.request().url());
-    const response = await route.fetch({ url: `${baseURL}${url.pathname}${url.search}` });
-    await route.fulfill({ response });
-  });
+  // Use the same guarded page as the other public setup cases. Reusing
+  // the local server for module reads must never replay a card command.
+  await blockUnmodelledLan(page);
+  await installHttpsStudio(page, baseURL!);
   await allowLocalNetwork(page, 'denied');
   await page.addInitScript(() => {
     localStorage.clear();

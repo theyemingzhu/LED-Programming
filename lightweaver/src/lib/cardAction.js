@@ -188,16 +188,34 @@ export function cardActionStatusLabel(state = {}) {
   return 'Previewing in Studio';
 }
 
-// The line under the pattern list on the Looks screen. With nothing sent yet
-// from this window (a fresh open, a reload, a second window) it used to read
-// "Previewing in Studio" even while the card was playing that same pattern —
-// seen on a real card 2026-11-19. When the card's own status names the pattern
-// this screen shows, say where it is playing.
-export function physicalPreviewStatusLabel(state = {}, { cardPatternId = '', screenPatternId = '', connected = false, lightsOff = false } = {}) {
-  const label = cardActionStatusLabel(state);
-  if (label === 'Applied by Lightweaver runtime') return 'Preview sent to card';
-  if (label !== 'Previewing in Studio') return label;
+// An idle screen can report the card's own look. After an attempted preview,
+// the name alone cannot prove the revision or the settings of its sections.
+export function physicalPreviewState(state = {}, {
+  cardPatternId = '', screenPatternId = '', connected = false, lightsOff = false,
+  unverified = false, checking = false, autoStores = false, failure = '',
+} = {}) {
+  const waiting = checking || state.status === 'pending';
+  const held = unverified || waiting || state.status === 'failed';
   const onCard = String(cardPatternId || '').trim();
-  if (connected && !lightsOff && onCard && onCard === String(screenPatternId || '').trim()) return 'Playing on the card';
-  return label;
+  const confirmed = !held && state.status === 'confirmed';
+  const following = Boolean(connected && !lightsOff && !held
+    && (confirmed || (onCard && onCard === String(screenPatternId || '').trim())));
+  const label = confirmed ? 'Preview sent to card' : following ? 'Playing on the card'
+    : state.status === 'pending' ? cardActionStatusLabel(state) : 'Previewing in Studio';
+  // Missing proof of playback is not a reason to overwrite an installed
+  // project. A real installation or recovery request keeps its own action.
+  const saveCue = !connected || !autoStores || !held || (failure && failure !== 'preview-read-unavailable')
+    ? '' : waiting ? 'checking-preview' : 'retry-preview';
+  return { label, following, held, saveCue };
+}
+
+export function physicalPreviewStatusLabel(state, options) {
+  return physicalPreviewState(state, options).label;
+}
+
+// These markers travel only with the browser's working copy. A different
+// card or a change to the draft must never inherit an earlier tap's result.
+export function unverifiedDraftTargets(checks, drafts, cardId) {
+  return Object.keys(drafts).filter(id => cardId && checks[id]?.cardId === cardId
+    && checks[id].look === JSON.stringify(drafts[id]));
 }

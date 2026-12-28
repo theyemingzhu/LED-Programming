@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldClearRecoveryGate } from './patternGate.js';
+import { passivePatternAccessLoss, shouldClearRecoveryGate } from './patternGate.js';
+
+test('switching cards or disconnecting invalidates previews without inventing a refused tap', () => {
+  const loss = { previousAccess: 'ready', access: 'recovery' };
+  assert.equal(passivePatternAccessLoss({ ...loss, switchingCard: true }), 'invalidate');
+  assert.equal(passivePatternAccessLoss({ ...loss, userDisconnected: true }), 'invalidate');
+  assert.equal(passivePatternAccessLoss({ ...loss, switchingCard: true, transitionalBridgeCheck: true, explicitReadinessLoss: true }), 'invalidate');
+});
+
+test('an unexpected loss still warns and an ordinary bridge recheck does not cancel a pending tap', () => {
+  const loss = { previousAccess: 'ready', access: 'recovery' };
+  assert.equal(passivePatternAccessLoss(loss), 'warn');
+  assert.equal(passivePatternAccessLoss({ ...loss, access: 'blank' }), 'warn');
+  assert.equal(passivePatternAccessLoss({ ...loss, transitionalBridgeCheck: true }), '');
+  assert.equal(passivePatternAccessLoss({ ...loss, transitionalBridgeCheck: true, explicitReadinessLoss: true }), 'warn');
+  assert.equal(passivePatternAccessLoss({ ...loss, previousAccess: 'recovery' }), '');
+  assert.equal(passivePatternAccessLoss({ ...loss, access: 'ready' }), '');
+});
 
 test('a refusal from a dropped card clears once the card is ready again', () => {
   assert.equal(shouldClearRecoveryGate({ access: 'ready', gate: 'recovery', raisedWhileUnready: true }), true);

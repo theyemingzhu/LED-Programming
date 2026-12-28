@@ -10,14 +10,13 @@ import {
 } from '../shared/InspectorPrimitives.jsx';
 import { otherSideOf } from '../../../lib/otherSide.js';
 import { isTwin, physicalStrips } from '../../../lib/stripTwins.js';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { deriveCardAccess } from '../../../lib/cardAccess.js';
 import { getCardLinkState } from '../../../lib/cardLink.js';
 import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
 import { cardRoomNotice } from '../../../lib/cardCapabilityEvidence.js';
-import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
-import { decideLiveControlProjectAuthority, pushLivePreviewToCard } from '../../../lib/cardLiveControl.js';
+import { playLayoutSectionPattern } from '../../../lib/layoutSectionPattern.js';
 import { applyStripSplitCount, planSectionsAtRunBoundaries, planStripSplitCounts, planStripSplitFromCounts } from '../../../lib/stripSplit.js';
 import {
   DENSITY_OPTIONS,
@@ -373,10 +372,12 @@ export function DrawModePanel({
   const [patternPicker, setPatternPicker] = useState(null);
   const [patternCardStatus, setPatternCardStatus] = useState('');
   const patternIntent = useRef(0);
-  useEffect(() => {
-    patternIntent.current += 1;
+  const galleryTarget = patternPicker && sectionTargets.find(item => item.id === patternPicker.targetId);
+  const gallerySection = galleryTarget && JSON.stringify([galleryTarget.id, galleryTarget.zoneId, galleryTarget.ranges]);
+  useLayoutEffect(() => {
     setPatternCardStatus('');
-  }, [projectId, projectLifecycle?.generation]);
+    return () => { patternIntent.current += 1; };
+  }, [projectId, projectLifecycle?.generation, gallerySection]);
   const patternPreviewSegments = useMemo(() => patternPicker
     ? buildPatternPreviewSegments({
       previewPlaybackDirection: true,
@@ -394,8 +395,8 @@ export function DrawModePanel({
     setPatternPicker(null);
     if (restoreFocus) window.requestAnimationFrame(() => patternTriggerRefs.current.get(targetId)?.focus());
   };
-  const choosePattern = patternId => {
-    const target = sectionTargets.find(item => item.id === patternPicker?.targetId);
+  const choosePattern = (patternId, trusted) => {
+    const target = galleryTarget;
     if (target && target.look?.patternId !== patternId) {
       pushLayoutHistory();
       setPatchBoard(applyLookToPatchBoard({ patchBoard, strips, targetId: target.id,
@@ -404,35 +405,21 @@ export function DrawModePanel({
     if (!target) return;
     enableLightPreview();
     const intent = ++patternIntent.current;
+    if (!trusted) {
+      setPatternCardStatus('');
+      return;
+    }
     const link = getCardLinkState();
     if (deriveCardAccess(link).playback !== 'ready') {
       setPatternCardStatus('Saved in Studio. Connect a ready card to play this pattern live.');
       return;
     }
-    const projectAuthority = decideLiveControlProjectAuthority({
-      connected: true,
-      studioProject: { projectId },
-      cardStatus: link.readiness,
-    });
-    if (!projectAuthority.ok) {
-      setPatternCardStatus(projectAuthority.message);
-      return;
-    }
-    // The card verifies the exact paired identity and the installed zone's
-    // ranges before this section-only command can reach an LED output.
-    const look = { ...target.look, patternId, zone: target.zoneId || target.id, syncZones: false };
-    const options = {
-      ...cardConnectionOptionsFor(link, cardHost),
-      expectedCardId: link.expectedCard?.id || link.card?.id || '',
-      expectedZoneRanges: target.ranges || [],
-      revision: intent,
-      timeoutMs: 2200,
-    };
-    setPatternCardStatus('Playing on card…');
-    void pushLivePreviewToCard(look, options).then(() => {
-      if (patternIntent.current === intent) setPatternCardStatus('Playing on card');
+    const current = () => patternIntent.current === intent;
+    setPatternCardStatus('Checking the card…');
+    void playLayoutSectionPattern({ link, projectId, target, patternId, revision: intent, current }).then(() => {
+      if (current()) setPatternCardStatus('Playing on card');
     }).catch(error => {
-      if (patternIntent.current === intent && error?.reason !== 'superseded') {
+      if (current()) {
         setPatternCardStatus(error?.message || 'The card could not play this pattern.');
       }
     });
@@ -2275,14 +2262,11 @@ export function DrawModePanel({
                         {hidden[s.id] ? <EyeOffIcon/> : <EyeIcon/>}
                       </button>}
                     </div>
-                    {patternPicker?.stripId === s.id && (() => {
-                      const target = sectionTargets.find(item => item.id === patternPicker.targetId);
-                      return <LayoutPatternGallery stripName={partName}
-                        currentPatternId={target?.look?.patternId || 'aurora'}
+                    {patternPicker?.stripId === s.id && <LayoutPatternGallery stripName={partName}
+                        currentPatternId={galleryTarget?.look?.patternId || 'aurora'}
                         previewSegment={patternPreviewSegments[0]}
                         onChoose={choosePattern} onClose={closePatternPicker}
-                        cardStatus={patternCardStatus}/>;
-                    })()}
+                        cardStatus={patternCardStatus}/>}
                     {isOpen && (
                       <div className={`la-strip-detail la-strip-inspector${connectedFamily ? ' lw-connected-editor-shell' : ''}`}
                            data-testid={connectedFamily ? 'connected-section-editor' : undefined}

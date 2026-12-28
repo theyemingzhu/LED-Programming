@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { cardState } from './harness/cardStates';
-import { bootConnected } from './harness/interruptions';
+import { bootConnected, configWrites } from './harness/interruptions';
 import { createPracticeCard } from './harness/practiceTiming';
 
 // The top bar, one row (Adrian, 2026-12-23): pages on the left, then the project;
@@ -15,7 +15,7 @@ async function open(page: Page, { hash = '#screen=layout', width = 1440, signedI
   if (signedIn) await page.route('**/api/account/methods*', route => route.fulfill({ json: { enabled: true, google: true, email: true } }));
   if (signedIn) await page.route('**/api/library/projects*', route => route.fulfill({ json: { projects: [] } }));
   if (signedIn) await page.route('**/api/account/session*', route => route.fulfill({ json: { session: SESSION } }));
-  await bootConnected(page, createPracticeCard(cardState('playing'), { timing: 'fast' }), { hash });
+  return bootConnected(page, createPracticeCard(cardState('playing'), { timing: 'fast' }), { hash });
 }
 const left = async (page: Page, id: string) => Math.round((await page.getByTestId(id).first().boundingBox())!.x);
 
@@ -41,6 +41,13 @@ test('What the piece is doing holds one place on Layout and Patterns, with no Sa
   const layoutSave = page.getByTestId('layout-check-and-install');
   const follows = () => expect(page.getByTestId('piece-status')).toContainText('The piece follows your screen', { timeout: 30_000 });
   await expect(layoutSave).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+  // Opening the right drawing is not a request to take the lights from
+  // another screen. A deliberate pattern choice starts live editing.
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  await expect(layoutSave).toContainText('On the card');
+  await page.getByTestId('mode-arrange').click();
+  await page.getByTestId('layers-panel').locator('.lyr-scroll .lyr-row').first().click();
+  await page.getByTestId('pattern-swatch-ocean').click();
   await follows();
   const before = (await layoutSave.boundingBox())!;
   await shot(page, 'layout-on-the-card');
@@ -66,7 +73,7 @@ test('What the piece is doing holds one place on Layout and Patterns, with no Sa
 });
 
 test('the chip at the bottom says only the connection where the bar says what the piece is doing, and pressing the words saves without leaving Layout', async ({ page }) => {
-  await open(page);
+  const card = await open(page);
   const chip = page.getByTestId('card-link-status');
   const save = page.getByTestId('layout-check-and-install');
   await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
@@ -75,7 +82,11 @@ test('the chip at the bottom says only the connection where the bar says what th
   await page.getByTestId('project-name-input').press('Enter');
   await expect(save).toHaveAttribute('data-save-state', 'differs');
   await expect(chip).toHaveText('Connected');
-  await expect(page.getByText('Save to card', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  await expect(save).toBeEnabled();
+  await expect(save).toContainText('Save to card');
+  await expect(page.getByText('Save to card', { exact: true })).toHaveCount(1);
+  expect(configWrites(card)).toHaveLength(0);
   await shot(page, 'one-save');
   await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
   await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled();
@@ -84,9 +95,11 @@ test('the chip at the bottom says only the connection where the bar says what th
   await page.getByTestId('room-switch').getByRole('button', { name: 'Card' }).click();
   await expect(chip).toHaveText('Save to card');
   await page.getByTestId('room-switch').getByRole('button', { name: 'Layout' }).click();
+  expect(configWrites(card)).toHaveLength(0);
   await save.click();
   await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
   await expect(page).toHaveURL(/screen=layout/);
+  expect(configWrites(card)).toHaveLength(1);
 });
 
 test('Wiring, Arrange and Build stay where they are whichever is open', async ({ page }) => {
@@ -168,4 +181,68 @@ test('on a phone, signed out, Preferences is in Home under More', async ({ page 
   await page.getByLabel('More project pages').selectOption('preferences');
   await expect(page.getByRole('heading', { name: 'Preferences', level: 1 })).toBeVisible();
   await expect(page.getByTestId('projects-panel')).toHaveCount(0);
+});
+
+test('Layout adding its first layers by itself is not an edit: nothing is stored until something is changed', async ({ page }) => {
+  // Three independent saves and a cancellation across the two editors.
+  test.setTimeout(150_000);
+  await page.addInitScript(() => {
+    localStorage.setItem('lw_layout_owner_mode', '1');
+    (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 2000;
+  });
+  const practice = createPracticeCard({ ...cardState('playing'), ownerNoTouch: true } as any, { timing: 'fast' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const card = await bootConnected(page, practice, { hash: '#screen=layout' });
+  const stores = () => configWrites(card).length;
+  const savedLayers = () => page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3')!);
+    return project.layout.groupings?.groupings?.[0]?.layers ?? [];
+  });
+  const save = page.getByTestId('layout-check-and-install');
+  await expect(save).toHaveAttribute('data-save-state', 'on-card');
+  // A suggested first layer is visible. It must not replace the original
+  // section zones in the local recovery file or the card just by opening.
+  await page.getByTestId('mode-arrange').click();
+  const panel = page.getByTestId('layers-panel');
+  await expect(panel.getByTestId('layers-whole-piece')).toBeVisible();
+  const layer = panel.getByRole('treeitem', { level: 1, name: /GPIO 18/ });
+  await expect(layer).toContainText('GPIO 18');
+  await layer.getByText('GPIO 18', { exact: true }).click();
+  await page.waitForTimeout(6000);
+  expect(await savedLayers()).toEqual([]);
+  expect(stores()).toBe(0);
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  // A deliberate pattern change materializes the layer and takes control.
+  await page.getByTestId('pattern-swatch-ocean').click();
+  await expect.poll(async () => (await savedLayers())[0]?.look?.swatchId).toBe('ocean');
+  await expect.poll(stores, { timeout: 30_000 }).toBe(1);
+  await expect(save).toHaveAttribute('data-save-state', 'on-card');
+  // Renaming while following still commits once, without a manual save.
+  await page.getByTestId('project-name-edit').click();
+  await page.getByTestId('project-name-input').fill('Changed');
+  await page.getByTestId('project-name-input').press('Enter');
+  await expect.poll(stores, { timeout: 30_000 }).toBe(2);
+  await expect(save).toHaveAttribute('data-save-state', 'on-card');
+  expect(stores()).toBe(2);
+  expect(card.state.projectName).toBe('Changed');
+  expect(configWrites(card).map(write => (write.body as any).piece.name)).toEqual(['Matrix piece', 'Changed']);
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 30_000 });
+  const nameInput = page.getByTestId('project-name-input');
+  const edit = page.getByTestId('project-name-edit');
+  await edit.click();
+  await nameInput.fill('Cancelled');
+  await nameInput.press('Escape');
+  await expect(edit).toHaveText('Changed');
+  await page.waitForTimeout(2500);
+  expect(stores()).toBe(2);
+  await edit.click();
+  await nameInput.fill('From Patterns');
+  await nameInput.press('Tab');
+  await expect(edit).toHaveText('From Patterns');
+  await expect.poll(() => card.state.projectName, { timeout: 30_000 }).toBe('From Patterns');
+  expect(stores()).toBe(3);
+  expect(configWrites(card).every(write => (write.body as any).piece.id === card.state.projectId)).toBe(true);
+  await expect(page.getByTestId('pattern-install-on-card')).toHaveAttribute('data-save-state', 'on-card');
+  await shot(page, 'renamed-after-playing');
 });

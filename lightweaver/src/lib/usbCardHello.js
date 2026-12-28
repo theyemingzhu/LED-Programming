@@ -9,6 +9,18 @@ import { holdQuietly } from './usbPortHold.js';
 const CARD_ID = /^lw-[a-f\d]{12}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:[-+][\w.+-]*)?$/;
 const RESEND_MS = 900;
+export const USB_OPEN_TIMEOUT = 'The USB port did not open in time. Wait for it to finish opening, then check the cable again.';
+const UNVERIFIED = 'usb-hello-unverified';
+const INTERRUPTED = 'usb-read-interrupted';
+
+// The same safe wording at each entry point. Neither native driver errors
+// nor data read from an unverified device belong in these messages.
+export function usbHelloProblem(code) {
+  if (code === UNVERIFIED) return 'The card replied over USB, but Studio could not verify it. Check the cable and try again.';
+  if (code === INTERRUPTED) return 'The USB check was interrupted. Check the cable connection and try again.';
+  return '';
+}
+
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function newId() { return globalThis.crypto.randomUUID(); }
@@ -32,9 +44,8 @@ function readCardSummary(reply) {
   };
 }
 
-function readIdentity(reply, ids) {
-  if (!reply || typeof reply !== 'object' || reply.protocol !== USB_WIFI_PROTOCOL || reply.version !== 1
-    || reply.command !== 'hello' || !ids.has(reply.id) || reply.ok !== true) return null;
+function readIdentity(reply) {
+  if (reply.version !== 1 || reply.ok !== true) return null;
   if (typeof reply.cardId !== 'string' || !CARD_ID.test(reply.cardId)) return null;
   if (typeof reply.bootId !== 'string' || !reply.bootId || reply.bootId.length > 96) return null;
   if (typeof reply.firmwareVersion !== 'string' || !SEMVER.test(reply.firmwareVersion)) return null;
@@ -52,6 +63,7 @@ function readIdentity(reply, ids) {
     wifi: Object.freeze({
       stationIp: typeof wifi.stationIp === 'string' ? wifi.stationIp.slice(0, 45) : '',
       transition: typeof wifi.transition === 'string' ? wifi.transition.slice(0, 32) : '',
+      ...(typeof wifi.transitionPending === 'boolean' ? { transitionPending: wifi.transitionPending } : {}),
       apActive: wifi.apActive === true,
     }),
   });
@@ -62,18 +74,29 @@ function readIdentity(reply, ids) {
  * identity. Sends only the `hello` command (never credentials). Resolves a
  * frozen identity, or null when nothing valid answers in time: a blank board
  * or one in the bootloader stays silent, and the caller falls back to the
- * slower flash-read inspection. An explicit inspection can require a real
- * open before taking that fallback. Only an opened port is closed.
+ * slower flash-read inspection. With requireOpen, distinguish genuine silence
+ * from a failed open, an interrupted check or an unverifiable reply.
  */
 export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false } = {}) {
-  if (signal?.aborted || !port?.open || serialPortCleanupState(port)) return null;
-  const openDeadline = Date.now() + timeoutMs;
+  if (signal?.aborted) return null;
+  if (!port?.open || serialPortCleanupState(port)) {
+    if (requireOpen) throw usbOpenFailure(port || {});
+    return null;
+  }
+  // The native open, CH340 retry and hello share one elapsed-time budget.
+  const openDeadline = performance.now() + timeoutMs;
   let reader, writer, closed = false, done = false;
   const ids = new Set();
+  let problem = '', answer = null, sent = false;
   let settle;
   const result = new Promise(resolve => { settle = resolve; });
   const finish = value => { if (!done) { done = true; settle(value); } };
-  const cancel = () => finish(null);
+  const cancel = () => { problem = ''; finish(null); };
+  const interrupted = () => {
+    if (closed || done) return;
+    problem = INTERRUPTED;
+    finish(null);
+  };
   signal?.addEventListener('abort', cancel, { once: true });
   const letGo = holdQuietly(port, cancel);
 
@@ -103,13 +126,16 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
       // Before a reader exists only cancellation can settle the result.
       // A native open cannot be aborted, so its late handle must stay reserved.
       result.then(() => 'cancelled'),
-      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, openDeadline - Date.now())); }),
+      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, openDeadline - performance.now())); }),
     ]);
     clearTimeout(timer);
     if (outcome === 'timed-out' || outcome === 'cancelled') {
       quarantineSerialPort(port, opening.then(() => port.close?.(), () => undefined),
         'USB serial port is still finishing an earlier open. Retry after it clears.');
       closed = true;
+      if (requireOpen && outcome === 'timed-out' && !signal?.aborted) {
+        throw Object.assign(new Error(USB_OPEN_TIMEOUT), { code: 'usb-open-failed', timedOut: true });
+      }
       return null;
     }
     if (outcome !== 'opened') {
@@ -119,11 +145,11 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     }
     opened = true;
     await releaseUartLines(port);
-    if (signal?.aborted) return null;
+    if (signal?.aborted || done) return null;
     // A Windows driver can need two seconds to open the port. Keep the
     // overall cap and start the short silence check only once it is open.
-    const deadline = Math.min(openDeadline, Date.now() + replyTimeoutMs);
-    if (Date.now() >= deadline) return null;
+    const deadline = Math.min(openDeadline, performance.now() + replyTimeoutMs);
+    if (performance.now() >= deadline) throw new Error('USB check timed out before the first hello');
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     const decoder = new TextDecoder();
@@ -140,12 +166,16 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
             const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
             let reply;
             try { reply = JSON.parse(line); } catch { continue; }
-            const identity = readIdentity(reply, ids);
+            if (reply?.protocol !== USB_WIFI_PROTOCOL || reply.command !== 'hello' || !ids.has(reply.id)) continue;
+            const identity = readIdentity(reply);
             if (identity) { finish(identity); return; }
+            // A matching reply arrived. Give any later valid hello the rest
+            // of the normal response window, without reopening the port.
+            if (!done) problem = UNVERIFIED;
           }
         }
       } catch { /* arbitrary serial data is never surfaced */ }
-      finish(null);
+      interrupted();
     })();
 
     const send = async () => {
@@ -156,32 +186,38 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
       }) + '\n');
       try {
         for (let offset = 0; offset < frame.length; offset += SERIAL_WRITE_CHUNK_BYTES) {
-          if (closed || done || Date.now() >= deadline) return;
+          if (closed || done || performance.now() >= deadline) return;
           await writer.write(frame.subarray(offset, offset + SERIAL_WRITE_CHUNK_BYTES));
           if (offset + SERIAL_WRITE_CHUNK_BYTES < frame.length) await delay(SERIAL_WRITE_PACE_MS);
         }
-      } catch { finish(null); }
+        sent = true;
+      } catch { interrupted(); }
     };
     // The paired address check has less than a second. Leave room for
     // a second, read-only hello if its first reply was lost. Never reopen
     // the port, reset the card, or extend the deadline to send a retry.
-    const retryDelay = Math.min(RESEND_MS, Math.max(350, (deadline - Date.now()) / 2));
+    const retryDelay = Math.min(RESEND_MS, Math.max(350, (deadline - performance.now()) / 2));
     void (async () => {
-      while (!done && !closed && Date.now() < deadline) {
+      while (!done && !closed && performance.now() < deadline) {
         await send();
         await delay(retryDelay);
       }
     })();
     let timeoutTimer;
-    const timeout = new Promise(resolve => { timeoutTimer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); });
-    try { return await Promise.race([result, timeout]); } finally { clearTimeout(timeoutTimer); }
+    const timeout = new Promise(resolve => { timeoutTimer = setTimeout(() => resolve(null), Math.max(0, deadline - performance.now())); });
+    try { answer = await Promise.race([result, timeout]); } finally { clearTimeout(timeoutTimer); }
+    if (!answer && !done && !sent && !problem) problem = INTERRUPTED;
   } catch (error) {
-    if (requireOpen && error?.code === 'usb-open-failed') throw error;
-    return null;
+    if (!opened && requireOpen && error?.code === 'usb-open-failed') throw error;
+    if (opened && !done) problem = INTERRUPTED;
   } finally {
     signal?.removeEventListener('abort', cancel);
     done = true;
     if (opened) await close();
     letGo();
   }
+  if (!answer && requireOpen && problem && !signal?.aborted) {
+    throw Object.assign(new Error(usbHelloProblem(problem)), { code: problem });
+  }
+  return answer;
 }

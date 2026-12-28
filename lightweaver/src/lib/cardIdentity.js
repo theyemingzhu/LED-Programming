@@ -6,6 +6,9 @@ import { bornCardWord } from './cardWords.js';
 export const CARD_IDENTITY_STORAGE_KEY = 'lw_card_identity_v1';
 export const CARD_IDENTITY_FORGOT_AT_KEY = 'lw_card_identity_forgot_at_v1';
 const EXACT_WRITES_KEY_PREFIX = 'lw_card_exact_writes_v1:';
+// A full storage quota cannot turn a verified direct connection back into
+// an unguarded one. Scope the in-memory fallback to the same identity store.
+const exactWritesInMemory = new WeakMap();
 let volatileForgotAt = 0;
 
 function cleanText(value, maxLength = 128) {
@@ -383,7 +386,7 @@ export function cardRequiresExactWrites(cardId, { storage = defaultStorage() } =
   if (!storage?.getItem) return typeof window !== 'undefined';
   try {
     const active = readPersistedCardIdentity({ storage });
-    return (active?.id === id && active.exactWritesRequired === true)
+    return exactWritesInMemory.get(storage)?.has(id) || (active?.id === id && active.exactWritesRequired === true)
       || storage.getItem(EXACT_WRITES_KEY_PREFIX + id) != null;
   } catch {
     return true;
@@ -393,6 +396,20 @@ export function cardRequiresExactWrites(cardId, { storage = defaultStorage() } =
 export function activeCardRequiresExactWrites() {
   const paired = readPersistedCardIdentity();
   return paired?.exactWritesRequired === true || cardRequiresExactWrites(paired?.id);
+}
+
+// Called only after the direct link has accepted a complete stable boot.
+// A passive probe, another tab's selection or a bridge reply cannot opt in.
+export function upgradeVerifiedDirectPairing(expected, storage = defaultStorage()) {
+  const selected = readPersistedCardIdentity({ storage });
+  if (!selected || selected.id !== expected?.id
+    || (selected.pickerSelectionId || '') !== (expected.pickerSelectionId || '')) return false;
+  if (selected.exactWritesRequired) return true;
+  if (!persistCardIdentity({ ...selected, exactWritesRequired: true }, { storage, acknowledgedAt: selected.acknowledgedAt })) {
+    if (!exactWritesInMemory.has(storage)) exactWritesInMemory.set(storage, new Set());
+    exactWritesInMemory.get(storage).add(selected.id);
+  }
+  return true;
 }
 
 export function persistCardIdentity(identity = {}, {

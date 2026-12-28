@@ -25,7 +25,7 @@ import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
 import { exploreTargets, keepTile } from '../../../lib/exploreSession.js';
-import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
+import { pinBuckets } from '../../../lib/editorGroupings.js';
 import { placedFitStrips, placedLookFromSwatch, loopTileSwatches, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
 import { MAX_OVERLAYS, addOverlay, normalizeOverlay, overlayDefaultName, overlaysOf, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
@@ -165,8 +165,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // row or count here; only the selected one reaches Advanced.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
   const art = useMemo(() => [...strips, ...shownTwins(allStrips, hidden)], [strips, allStrips, hidden]); // pictures of the piece
-  const [groupings, writeGroupings] = useGroupings(projectId, strips);
-  const update = writeGroupings;
+  const [groupings, update, savedGroupings] = useGroupings(projectId, strips, state);
   const grouping = activeGrouping(groupings);
   // Looks are stored as swatch ids. Everything that reads a look reads this copy, where each one is resolved.
   const resolved = useMemo(() => resolveGrouping(groupings, grouping), [groupings, grouping]);
@@ -244,7 +243,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
 
   // The real strips show the frame the artwork is drawing, by itself. The hook
   // sits before the Wiring return, where the wiring marker has the lights.
-  const { card, wiringGuard, liveWanted } = useFollowArtwork({ state, strips, groupings, liveFrameRef, inFront: mode !== 'wiring' });
+  const { card, wiringGuard, liveWanted, powerHold } = useFollowArtwork({ state, strips, groupings: savedGroupings, liveFrameRef, inFront: mode !== 'wiring' });
   const panelRef = useRef(null);
 
   // Arrangement tabs. Every tab keeps at least TAB_MIN_PX; tabs that cannot fit go
@@ -418,7 +417,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (selectedOverlay?.id === overlayId) selectOverlay(null);
     update(current => removeOverlay(current, grouping.id, overlayId));
   };
-  const seededFor = useRef(new Set());
   const trashRef = useRef(null);
   const overTrash = point => {
     const box = trashRef.current?.getBoundingClientRect();
@@ -436,8 +434,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // source lines included, when the wiring compiles; the layer count otherwise.
   const cardTables = useCardTableLimits();
   const PARTS_AT_ONCE = cardTables.limits.zones;
-  const cardFit = useMemo(() => arrangementCardFit({ groupings, groupingId: grouping.id, compiled: compiledWiring, capabilities: cardWiringCapabilities(cardTables.limits) }), [groupings, grouping.id, compiledWiring, cardTables.limits]);
-  const partsPlaying = compiledWiring?.ok ? cardFit.parts : partsMap.players.length + partsMap.stripPlayers.length
+  const cardFit = useMemo(() => arrangementCardFit({ groupings: savedGroupings, groupingId: grouping.id, compiled: compiledWiring, capabilities: cardWiringCapabilities(cardTables.limits) }), [savedGroupings, grouping.id, compiledWiring, cardTables.limits]);
+  const partsPlaying = grouping.patternsCleared ? 0 : compiledWiring?.ok ? cardFit.parts : partsMap.players.length + partsMap.stripPlayers.length
     + partsMap.kaleidoscopes.reduce((sum, entry) => sum + entry.parts.length, 0)
     + partsMap.unsorted.filter(id => !partsMap.stripPlayers.some(entry => entry.stripId === id)).length;
   const partsProblem = compiledWiring?.ok ? cardFit.problem : null;
@@ -510,35 +508,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const selection = topRefs(selectionRefs());
     return selection.includes(ref) ? selection : [ref];
   };
-
-  // A comp nobody has arranged yet starts as one layer per GPIO pin, once, so
-  // every project opens with the By GPIO comp ready to use. A layer whose strips
-  // are exactly one artwork layer's takes that layer's name. Without pins yet,
-  // imported artwork gives one layer per vector layer instead. An Empty comp is
-  // marked seeded when it is made, so it is never filled.
-  useEffect(() => {
-    if (grouping.layers.length || grouping.seeded || !strips.length || seededFor.current.has(grouping.id)) return;
-    const vectorOf = strip => svgLayerStripId(strip) ?? strip.sourceLayerId ?? null;
-    const vectorName = new Map((vectorLayers || []).map(vector => [vector.layerId, vector.name]));
-    const vectorCount = new Map();
-    for (const strip of strips) { const key = vectorOf(strip); if (key != null) vectorCount.set(key, (vectorCount.get(key) || 0) + 1); }
-    const byStrip = new Map(strips.map(strip => [strip.id, strip]));
-    let buckets = pinBuckets().map(bucket => {
-      const keys = new Set(bucket.stripIds.map(id => vectorOf(byStrip.get(id) || {})));
-      const [only] = keys;
-      const named = keys.size === 1 && only != null && vectorName.get(only) && vectorCount.get(only) === bucket.stripIds.length;
-      return named ? { ...bucket, name: vectorName.get(only) } : bucket;
-    });
-    if (!buckets.length) {
-      buckets = (vectorLayers || [])
-        .map(vector => ({ name: vector.name, stripIds: wireOrder.filter(strip => vectorOf(strip) === vector.layerId).map(strip => strip.id) }))
-        .filter(bucket => bucket.stripIds.length);
-    }
-    if (!buckets.length) return;
-    seededFor.current.add(grouping.id);
-    // Filling a comp nobody has arranged is not the owner's edit: no Undo step.
-    update(current => seedGrouping(current, grouping.id, buckets), { history: false });
-  }, [grouping.id, grouping.layers.length, grouping.seeded, strips, vectorLayers, wireOrder, gpioColors]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Escape or Done in Swatch options hands focus back to the swatch that was edited.
   useEffect(() => {
@@ -783,11 +752,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     });
   };
 
-  const pinBuckets = () => (gpioColors?.groups || [])
-    .map(group => ({ name: `GPIO ${group.output.pin}`, stripIds: group.strips.filter(Boolean).map(strip => strip.id) }))
-    .filter(bucket => bucket.stripIds.length);
   const seedByPin = () => {
-    const buckets = pinBuckets();
+    const buckets = pinBuckets(gpioColors);
     if (buckets.length) update(current => seedGrouping(current, grouping.id, buckets));
   };
 
@@ -2151,7 +2117,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // A new arrangement with one layer per GPIO pin, as one undo step. It is named By GPIO, then By GPIO 2, 3...
   function arrangementFromPins() {
     setMenu(null);
-    const buckets = pinBuckets();
+    const buckets = pinBuckets(gpioColors);
     update(current => {
       const taken = new Set(current.groupings.map(item => item.name));
       let name = 'By GPIO';
@@ -2442,7 +2408,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         <SelectionSection state={state}/>
         <WiringPanel state={state} actionsRef={actionsRef} locked={wiringLocked} reveal={wiringReveal} selectedPin={selectedPin} onSelectPin={setSelectedPin} onGuideStrip={onGuideStrip}
                      onLock={onLockWiring} onUnlock={onUnlockWiring}
-                     continueLive={!wiringGuard.otherPiece && !wiringGuard.emptyCard}
+                     continueLive={!wiringGuard.otherPiece && !wiringGuard.emptyCard} powerHold={powerHold}
                      onOpenOptions={revealStripAdvanced}
                      onCombine={stripIds => {
                        // The combined strip takes the place of the first one in every arrangement.

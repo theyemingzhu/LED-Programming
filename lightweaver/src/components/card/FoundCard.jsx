@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ProjectPreview } from '../projects/ProjectPreview.jsx';
+import { cardDisplayName } from '../../lib/cardDisplayName.js';
 import { projectSummary } from '../../lib/projectSummary.js';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { PiecePicker } from './PiecePicker.jsx';
@@ -15,29 +16,31 @@ function openDesign(project) {
 
 /**
  * One card that answered, or a wiped one that was recognised, with what can be
- * done about it. It names pieces, never ids.
+ * done about it. It names pieces and the card’s word, never ids.
  */
 export function FoundCard({ card, find, onUpdate }) {
   const [step, setStep] = useState('choices');
   const [picked, setPicked] = useState(null);
-  const { empty, piece } = find.describe(card);
-  const name = piece?.name || '';
+  const { empty, piece, saved } = find.describe(card);
+  const name = (empty ? piece?.item?.title : piece?.name) || '';
   const mine = find.chosen?.card.id === card.id ? find.chosen : null;
   const busy = Boolean(mine?.busy);
   const items = [
     ...(find.starter ? [] : [openDesign(find.project)]),
     ...find.pieces.filter(item => (item.raw?.embeddedProjectId || item.raw?.project?.id) !== find.project?.id || find.starter),
   ].filter(item => empty || (item.source === 'open' ? item.id : item.raw?.embeddedProjectId || item.raw?.project?.id) !== piece?.projectId);
-  const title = empty
-    ? (name ? `This was ${name}’s card. It is empty now.` : 'Found an empty card.')
-    : (name ? `Found ${name}` : 'Found a card with a piece Studio has not seen');
+  const title = empty && name && piece?.matchesHistory === false ? `This card held ${name}. It is empty now.`
+    : empty ? (name ? `This was ${name}’s card. It is empty now.` : 'Found an empty card.')
+      : (name ? `Found ${name}` : 'Found a card with a piece Studio has not seen');
   const putLabel = item => {
     const next = item.label || item.title;
     return empty || !name ? `Put ${next} on this card` : `Replace ${name} with ${next} on this card`;
   };
 
   let body;
-  if (card.incompatible) {
+  if (card.wifiPending) {
+    body = <p>This card is still joining Wi-Fi. Wait for it to finish, then look again.</p>;
+  } else if (card.incompatible) {
     body = (
       <>
         <p>This card needs a card update before Studio can use it.</p>
@@ -63,7 +66,9 @@ export function FoundCard({ card, find, onUpdate }) {
       <>
         <div className="found-card-swap">
           <ProjectPreview summary={picked.summary} />
-          <p>{empty ? 'The card is empty, so nothing is lost.' : `${name || 'The piece on this card'} stays saved in Studio. Only the card changes.`}</p>
+          <p>{empty ? 'The card is empty, so nothing is lost.' : saved
+            ? `${name || 'The piece on this card'} stays saved in Studio. Only the card changes.`
+            : `Studio has no confirmed copy of ${name || 'the piece on this card'}. Studio will try to save it before replacing it.`}</p>
         </div>
         <div className="found-card-actions">
           <button type="button" className="btn primary" data-testid="found-card-put" onClick={() => find.act(card, 'putPiece', picked)}>{putLabel(picked)}</button>
@@ -92,7 +97,7 @@ export function FoundCard({ card, find, onUpdate }) {
     <section className="found-card" data-testid="found-card" aria-label={title}>
       <ProjectPreview summary={piece?.summary} />
       <div className="found-card-body">
-        <h3>{title} <span className="found-card-where">On Wi-Fi</span></h3>
+        <h3>{title} <span className="found-card-where">{cardDisplayName(card.id, undefined, { cardName: card.cardName })} · {card.wifiPending ? 'Joining Wi-Fi' : 'On Wi-Fi'}</span></h3>
         {mine?.message && !busy && <p className="card-connection-failure" role="alert">{mine.message}</p>}
         {body}
       </div>

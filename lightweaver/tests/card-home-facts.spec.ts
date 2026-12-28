@@ -179,6 +179,39 @@ for (const lastSeen of [false, true]) {
   });
 }
 
+test('Card settings follow the latest output source while installed controls stay open', async ({ page }) => {
+  test.setTimeout(95_000);
+  const card = await seedCardAndDraft(page, cardState('installed-match'), {});
+  let streaming = true;
+  const answers: boolean[] = [];
+  // Reproduce opening Card while the last Layout frames still own output.
+  // Only the source changes, on the original card and the original boot.
+  await page.route('http://lightweaver.local/api/status*', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const status = card.handleBridge('status', {}).response as { lwOutput: object };
+    answers.push(streaming);
+    return route.fulfill({ json: {
+      ...status, streaming, frameSource: streaming ? 'studio' : 'internal',
+      lwOutput: { ...status.lwOutput, sourceClass: streaming ? 'external' : 'local' },
+    } });
+  });
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await openCardSettings(page);
+  const external = page.getByText('Playing from an external source', { exact: true });
+  await expect(external).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Control installed project', exact: true }).click();
+  const controls = page.getByRole('dialog', { name: / controls$/ });
+  await expect(controls.getByRole('combobox', { name: 'Pattern', exact: true })).toHaveValue(card.playingId());
+  for (const next of [false, true]) {
+    const count = answers.length;
+    streaming = next;
+    await expect.poll(() => answers.slice(count), { timeout: 26_000 }).toContain(next);
+    await expect(external).toHaveCount(next ? 1 : 0, { timeout: 3_000 });
+    await expect(controls).toBeVisible();
+  }
+  expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+});
+
 test('a local look edit keeps the connected same-project card ready for Save', async ({ page }) => {
   const spec = cardState('installed-match');
   const card = await seedCardAndDraft(page, spec, {});

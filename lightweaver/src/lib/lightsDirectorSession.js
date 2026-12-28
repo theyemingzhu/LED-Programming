@@ -43,6 +43,7 @@ export function createLeanLightsSession({
   fps = 18,
   authority = leanAuthority(host),
   validateCurrent = () => true,
+  canRelease,
   onStateChange = null,
   createStream = options => createCardFrameStream(options),
   // Frames go out as the artwork shows them. The card applies its own saved
@@ -92,10 +93,11 @@ export function createLeanLightsSession({
     if (stallTimer === null) stallTimer = setIntervalImpl(checkStall, STALL_CHECK_MS);
   }
 
-  function setState(next) {
+  function setState(next, frameTag) {
     state = next;
     if (state !== 'live') stopStallWatch();
-    try { onStateChange?.({ state, active: state === 'live', error: lastError, restored, delivered, stalledMs, otherWindow, permissionRefused }); } catch { /* a listener must not break the session */ }
+    try { onStateChange?.({ state, active: state === 'live', error: lastError, restored, delivered, stalledMs, otherWindow, permissionRefused,
+      ...(frameTag ? { frameTag } : {}) }); } catch { /* a listener must not break the session */ }
   }
 
   function currentSelection() {
@@ -144,12 +146,12 @@ export function createLeanLightsSession({
       void yieldToNewOwner();
       return;
     }
-    if (health?.delivered === true) {
+    if (health?.delivered === true && !health.truncated) {
       delivered = true;
       lastError = null;
       lastDeliveredAt = now();
       stalledMs = 0;
-      setState('live');
+      setState('live', health.frameTag);
       return;
     }
     if (health?.delivered !== false) return;
@@ -191,18 +193,18 @@ export function createLeanLightsSession({
   }
 
   return {
-    async start(initialFrame) {
+    async start(initialFrame, frameTag) {
       if (state !== 'idle') throw new Error('The lights session has already started');
       setState('starting');
       try {
         stream = createStream({
-          host, authority, fps, onHealth, getColorProfile, canSendFrame: currentSelection,
+          host, authority, fps, onHealth, getColorProfile, canSendFrame: currentSelection, canRelease,
           ...(authority ? {} : { transport: canPushDirectlyToCard() ? 'direct' : 'legacy-bridge' }),
         });
         if (stream.start() === false) throw new Error('The live frame stream could not start');
         setState('live');
         watchStall();
-        if (initialFrame) stream.push(initialFrame);
+        if (initialFrame) stream.push(initialFrame, frameTag);
         return true;
       } catch (error) {
         lastError = error;
@@ -211,8 +213,8 @@ export function createLeanLightsSession({
         throw error;
       }
     },
-    push(frame) {
-      return state === 'live' ? Boolean(stream?.push(frame)) : false;
+    push(frame, frameTag) {
+      return state === 'live' ? Boolean(stream?.push(frame, frameTag)) : false;
     },
     async stop() {
       if (stopPromise) { await stopPromise; return { restored }; }

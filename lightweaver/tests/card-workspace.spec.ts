@@ -1477,7 +1477,7 @@ test('Hardware loads the verified production project that matches the paired car
   const entry = index.jobs.find((job: any) => job.jobId === 'bench-fixture-44');
   expect(entry).toBeTruthy();
   const job = await page.request.get(entry.url).then(response => response.json());
-  const cardStatus = readyStatus('lw-bench-fixture', {
+  const cardStatus = readyStatus('lw-bec440000001', {
     buildId: 'bench-build',
     productionJobId: entry.jobId,
     productionJobDigest: entry.digest,
@@ -1510,7 +1510,7 @@ test('Hardware loads the verified production project that matches the paired car
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
     localStorage.setItem('lw_autosave_v3_backup', JSON.stringify(project));
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-      version: 1, id: 'lw-bench-fixture', firmwareVersion: '1.0.0', buildId: 'bench-build',
+      version: 1, id: 'lw-bec440000001', firmwareVersion: '1.0.0', buildId: 'bench-build',
     }));
   }, createDefaultProject());
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
@@ -1538,7 +1538,7 @@ test('Hardware loads the verified production project that matches the paired car
   })).toBe(true);
   const binding = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || 'null')?.installation);
   expect(binding).toMatchObject({
-    cardId: 'lw-bench-fixture', projectRevision: job.project.revision,
+    cardId: 'lw-bec440000001', projectRevision: job.project.revision,
     projectFingerprint: job.project.fingerprint,
   });
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
@@ -1698,7 +1698,7 @@ test('Hardware refuses a published job when the card digest does not match its v
   const index = await page.request.get('/production/jobs/index.json').then(response => response.json());
   const entry = index.jobs.find((job: any) => job.jobId === 'bench-fixture-44');
   const job = await page.request.get(entry.url).then(response => response.json());
-  const cardStatus = readyStatus('lw-bench-fixture-mismatch', {
+  const cardStatus = readyStatus('lw-bec440000002', {
     productionJobId: entry.jobId,
     productionJobDigest: 'f'.repeat(64),
     projectRevision: job.project.revision,
@@ -1710,7 +1710,7 @@ test('Hardware refuses a published job when the card digest does not match its v
     piece: { id: job.project.id, name: job.project.restoreSnapshot.name },
   } }));
   await page.addInitScript(() => localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-    version: 1, id: 'lw-bench-fixture-mismatch', firmwareVersion: '1.0.0', buildId: 'a'.repeat(40),
+    version: 1, id: 'lw-bec440000002', firmwareVersion: '1.0.0', buildId: 'a'.repeat(40),
   })));
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: 'Open matching project' })).toBeVisible();

@@ -6,6 +6,7 @@ import { cardIdentityForgotAfter, readPersistedCardIdentity } from './cardIdenti
 import { getCardLinkState, isCardLinkUserDisconnected } from './cardLink.js';
 
 export const HELLO_WRONG_CARD_MESSAGE = 'A different card answered at that address.';
+export const HELLO_WIFI_PENDING_MESSAGE = 'This card is still joining Wi-Fi. Wait a moment, then check again.';
 
 // Remember the choice at the user's click, before a native chooser or USB
 // handshake. A later Disconnect or selection supersedes even the same ID.
@@ -156,7 +157,7 @@ export async function connectHelloCardOverWifi(hello, { select = selectPickerCar
     connect: true, expectedBootId: hello.bootId, explicitReconnect, controlsChoice, signal, firstUse,
   });
   if (result?.ok && result.connected) return { ok: true, host, card: result.card, authority: result.authority };
-  if (result?.reason === 'wrong-card' || result?.reason === 'identity-missing') {
+  if (result?.reason === 'wrong-card') {
     return { ok: false, reason: 'wrong-card', host, message: HELLO_WRONG_CARD_MESSAGE };
   }
   if (result?.reason === 'cancelled') return { ok: false, reason: 'cancelled', host, message: '' };
@@ -165,7 +166,12 @@ export async function connectHelloCardOverWifi(hello, { select = selectPickerCar
   }
   // These failures happen after reaching a device or before a probe is safe.
   // Retrying the IP directly would sidestep the reason selection was refused.
+  const invalidReply = 'A device answered, but Studio could not verify its card details. Check the cable again.';
   const problems = {
+    'identity-missing': invalidReply,
+    'invalid-status': invalidReply,
+    'status-http': 'A device answered with an HTTP error. Studio could not check the card. Try again later.',
+    'wifi-pending': HELLO_WIFI_PENDING_MESSAGE,
     'storage-unavailable': 'Studio could not save the card in this browser. Check site storage and try again.',
     'card-busy': 'Finish the current card operation or setup before connecting.',
     'usb-inspection': 'Finish checking the card over USB before connecting.',

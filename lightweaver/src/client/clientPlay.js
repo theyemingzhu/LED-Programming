@@ -200,8 +200,13 @@ export function sameFrame(a, b) {
 export function createPlaySender({ authority, host, createTransport, proof = 'owner-confirmed-physical-control' }) {
   let transport = null;
   let stopped = false;
+  let first = true;
   const ensurePermission = async () => {
-    if (!authority.ownerCapability) await authority.issueOwnerCapability({ commissioningProof: proof });
+    const controllerIntent = first ? 'Play' : undefined;
+    first = false;
+    if (!authority.ownerCapability || authority.readOnlyPermission) {
+      await authority.issueOwnerCapability({ commissioningProof: proof, controllerIntent });
+    }
   };
   return {
     // One frame; the owner permission (60 s) is asked for again whenever it has lapsed.

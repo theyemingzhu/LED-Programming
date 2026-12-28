@@ -1,7 +1,7 @@
 // Test a strip on a new GPIO pin without keeping anything.
 //
 // The sequence is: stage a wiring candidate that moves ONE output to the chosen
-// pin, activate it (the card restarts), light that strip, ask the owner whether
+// pin, activate it (the card restarts and shows its safety check), ask whether
 // it is lit, then ALWAYS roll the candidate back (the card restarts again).
 //
 // What this module never does, on purpose:
@@ -19,16 +19,12 @@ import {
   readCardStatusEnvelope,
   withCardReadRetry,
 } from './cardPushClient.js';
-import {
-  activateAndWaitForCardWiring,
-  getCardWiringStatus,
-  rollbackCardWiringCandidate,
-} from './cardWiringSafety.js';
-import { assertCardDeploymentPreflightIdentity, verifyCardWiringTestOutputs } from './cardDeployment.js';
-import { createCardFrameStream, reclaimCardFrameStreams } from './cardFrameStream.js';
+import { getCardWiringStatus } from './cardWiringSafety.js';
+import { assertCardDeploymentPreflightIdentity } from './cardDeployment.js';
+import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import { acquireCardWriteLease } from './cardWriteLease.js';
-import { clearDanglingWiringTransaction, waitForCardToAnswer } from './cardSetupDeploy.js';
-import { stopCardPlayback } from './cardPlayback.js';
+import { makeWiringTrial, restoreWiringTrial, startWiringTrial } from './wiringTrial.js';
+import { showPinTest } from './pinTestStatus.js';
 import { buildExpandingProbeFrame } from './stripDiscovery.js';
 import {
   prepareStripReplacement, replacementCapabilities, replacementOutputs, sameReplacementOutputs,
@@ -100,39 +96,19 @@ export async function stageCardPinTestCandidate({
   if (wiringState.state !== 'known-good' || wiringState.hasCandidate || before.commandReady !== true) {
     throw new Error('The card is not ready to test a pin. Finish or restore the existing test first.');
   }
+  if (!sameReplacementOutputs(before.outputs, wiringState.outputs)) throw new Error('Check the installed outputs before testing this pin.');
   const outputs = replacementOutputs(before.outputs, outputId, Number(targetPin), replacementCapabilities(info, profile));
   const prepared = prepareStripReplacement({ project, status: before, outputs });
   if (prepared.runtimePackage.mediaAssets?.length) {
     throw new Error('This setup includes recordings, so a quick pin test is not available. Use Save to card instead.');
   }
   await assignIdentity(prepared.config, before);
+  const trial = makeWiringTrial({ before, options, outputs, prepared });
   const staged = await push(prepared.runtimePackage, { ...options, allowLayoutChange: true, allowProjectChange: false });
   if (staged?.state !== 'staged' || !staged.activationId) {
     throw new Error('The card did not acknowledge the staged test.');
   }
-  return { activationId: staged.activationId, outputs, prepared, before, options };
-}
-
-// Put the card back on its saved setup. Safe to call when the card already did
-// it itself (the 90 second probation): it only rolls back a candidate that exists.
-export async function rollbackCardPinTest({ host, transport, activationId }, {
-  waitForCard = waitForCardToAnswer, readWiring = getCardWiringStatus, rollbackCandidate = rollbackCardWiringCandidate,
-} = {}) {
-  const options = { host, transport };
-  await waitForCard(host, { transport });
-  const wiring = await readWiring(options);
-  const holding = wiring?.hasCandidate || ['staged', 'testing'].includes(wiring?.state);
-  if (holding && (!wiring.activationId || !activationId || wiring.activationId === activationId)) {
-    await rollbackCandidate(wiring.activationId || activationId, options);
-    await waitForCard(host, { transport });
-  }
-}
-
-function startPinTestProbe({ host, transport, outputs, targetPin, createStream = createCardFrameStream }) {
-  const stream = createStream({ host, transport });
-  stream.start();
-  stream.push(buildPinTestFrame(outputs, targetPin));
-  return stream;
+  return { ...trial, activationId: staged.activationId };
 }
 
 /**
@@ -147,35 +123,28 @@ export async function runCardPinTest(args, {
   askLit,
   onPhase = () => {},
   acquireLease = acquireCardWriteLease,
-  clearDangling = clearDanglingWiringTransaction,
   stage = stageCardPinTestCandidate,
-  activate = activateAndWaitForCardWiring,
-  stopPlayback = stopCardPlayback,
-  startProbe = startPinTestProbe,
-  rollback = rollbackCardPinTest,
+  activate = startWiringTrial,
+  rollback = restoreWiringTrial,
   answerTimeoutMs = PIN_TEST_ANSWER_MS,
   setTimer = setTimeout, clearTimer = clearTimeout,
 } = {}) {
-  const { host, transport, cardId, targetPin } = args;
+  const { cardId } = args;
   const claim = acquireLease({ cardId, operation: 'activate-wiring' });
   if (!claim.ok) throw new Error(claim.message || 'Another Studio window is writing to this card.');
-  let activationId = '';
-  let stageAttempted = false;
-  let stream = null;
+  let trial;
+  let hideTest;
   let failure = null;
   let answer = 'error';
   try {
     onPhase('preparing');
-    await clearDangling(host, { transport }).catch(() => false);
-    stageAttempted = true;
-    const staged = await stage(args);
-    activationId = staged.activationId;
+    trial = await stage(args);
+    if (!trial?.activationId) throw new Error('The card did not identify the wiring candidate.');
     onPhase('restarting');
-    await activate(activationId, { host, transport, timeoutMs: 45_000 });
-    onPhase('lighting');
-    // The saved pattern would repaint over the probe. The rollback restart brings it back.
-    await stopPlayback(host);
-    stream = await startProbe({ host, transport, outputs: staged.outputs, targetPin });
+    // During probation the firmware draws its own check on all outputs.
+    // Playback commands or a browser stream cannot override the safety check.
+    const verified = await activate(trial);
+    hideTest = showPinTest(args, verified?.checkWiringTarget);
     onPhase('asking');
     let timer;
     const timeout = new Promise(resolve => { timer = setTimer(() => resolve('timeout'), answerTimeoutMs); });
@@ -184,18 +153,17 @@ export async function runCardPinTest(args, {
     failure = error;
   }
   // Always leave the card as it was found. Nothing here is skipped on error.
-  try { await stream?.stop?.(); } catch { /* the rollback restarts the card anyway */ }
   let rollbackError = null;
   try {
     onPhase('restoring');
-    if (activationId) await rollback({ host, transport, activationId });
-    else if (stageAttempted) await clearDangling(host, { transport });
+    if (trial?.activationId) await rollback(trial, { requireTest: answer === 'yes' || answer === 'no' });
   } catch (error) {
     rollbackError = error;
   } finally {
-    claim.release?.();
+    try { hideTest?.(); } finally { claim.release?.(); }
   }
   if (rollbackError) {
+    if (rollbackError.restored) throw rollbackError;
     const error = new Error(`Studio could not confirm the card went back to its saved setup. Keep it powered and reconnect, then check the card. ${rollbackError.message || ''}`.trim());
     error.rollbackFailed = true;
     error.cause = failure || rollbackError;

@@ -87,7 +87,9 @@ test('the actual generated Pages router receives the guarded binding and deferre
   const root = await mkdtemp(join(tmpdir(), 'real-pages-allowance-test-')); const projectRoot = fileURLToPath(new URL('..', import.meta.url));
   try {
     await writeFile(join(root, 'package.json'), '{"type":"module"}');
-    await symlink(join(projectRoot, 'node_modules'), join(root, 'node_modules'));
+    // A directory junction works on Windows without elevating the test process.
+    await symlink(join(projectRoot, 'node_modules'), join(root, 'node_modules'),
+      process.platform === 'win32' ? 'junction' : 'dir');
     await mkdir(join(root, 'functions/_shared'), { recursive: true });
     await copyFile(join(projectRoot, 'functions/_shared/allowanceGuard.mjs'), join(root, 'functions/_shared/allowanceGuard.mjs'));
     await writeFile(join(root, 'functions/_middleware.js'), 'export const onRequest = context => context.next();');

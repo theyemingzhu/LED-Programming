@@ -54,7 +54,8 @@ export function layoutFrameInputs({
   return {
     options: {
       strips: frameStrips,
-      patternId: activePatternId,
+      // A cleared comp also opts out of the engine's project-wide fallback.
+      patternId: renderSegments[0]?.patternsCleared ? null : activePatternId,
       params: patternParams?.[activePatternId] || {},
       patternParamsById: patternParams,
       paletteNorm, bpm, masterSpeed, masterBrightness, masterSaturation,

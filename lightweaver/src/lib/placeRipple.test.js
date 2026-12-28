@@ -84,13 +84,17 @@ test('sendRipple gives a piece that was not found no request, and one failing ca
 
 test('recallRipple sends each piece its own writes from sceneActions, ring by ring', async () => {
   const writes = [];
+  const list = ['a', 'b', 'c'].map(id => piece(id));
   const fetchImpl = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null;
-    writes.push({ host: new URL(url).hostname, body });
-    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    const host = new URL(url).hostname;
+    writes.push({ host, body });
+    const card = list.find(entry => entry.host === host);
+    return { ok: true, status: 200, json: async () => body?.patternId
+      ? { ok: true, cardId: card.cardId, patternId: body.patternId, appliedPatternId: body.patternId }
+      : { ok: true } };
   };
   const c = clock();
-  const list = ['a', 'b', 'c'].map(id => piece(id));
   const scene = { version: 1, playing: true, pieces: ['a', 'b', 'c'].map(id => ({ artworkId: id, lookId: `${id}-ember`, lookName: 'Ember', brightness: 0.3 })) };
   const { results } = await recallRipple(scene, list, { fetchImpl, wait: c.wait, now: c.now, stepMs: 200 });
   assert.deepEqual(results.map(r => [r.artworkId, r.status]), [['a', 'changed'], ['b', 'changed'], ['c', 'changed']]);

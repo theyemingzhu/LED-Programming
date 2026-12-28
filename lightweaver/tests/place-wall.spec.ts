@@ -9,6 +9,7 @@ import { LibraryFixture, portable } from './harness/libraryFixture';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 import { mandalaProject, treeProject } from './harness/wallShapes.js';
+import { ControllerGuard } from './harness/controllerGuard';
 
 test.describe.configure({ timeout: 150000 });
 
@@ -76,6 +77,467 @@ async function openWall(page: Page, placeId: string, count = 3) {
   await expect(page.getByTestId('wall-found')).toHaveText(`${count} of ${count} found`, { timeout: 30000 });
   return page.getByTestId('wall-view');
 }
+
+for (const role of ['owner', 'worker'] as const) test('unpublished assigned artwork has a wall preview for the ' + role, async ({ page }, info) => {
+  const { cards, place, fixture } = await wallFixture(page, role, { made: TREE_AND_MANDALA });
+  for (const artwork of fixture.artworks.values()) {
+    artwork.installedRevision = artwork.publishedRevision = null;
+  }
+  const wall = await openWall(page, place.id, 2);
+  await expect(wall.getByTestId('wall-card').nth(0)).toContainText('554 lights · found');
+  await expect(wall.getByTestId('wall-card').nth(1)).toContainText('300 lights · found');
+  await expect.soft(wall.locator('.wall-piece:not([data-placeholder])')).toHaveCount(2, { timeout: 4_000 });
+  await page.screenshot({ path: info.outputPath('assigned-wall-' + role + '.png') });
+  expect(Array.from(fixture.artworks.values(), a => [a.installedRevision, a.publishedRevision])).toEqual([[null, null], [null, null]]);
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+});
+
+test('All respects a second computer and never silently sends to an incomplete group', async ({ page }, info) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const guards = cards.map(card => card.state.controllerGuard = new ControllerGuard());
+  const [left, right] = cards;
+  const external = (action: 'claim' | 'release') => {
+    const s = right.state;
+    const before = guards[1].status(s);
+    const answer = guards[1].handle(s, '/api/controller', { action, cardId: s.cardId, bootId: s.bootId,
+      expectedProjectHead: s.projectStore?.head || s.projectFingerprint || '', expectedGeneration: before.generation,
+      controllerId: 'practice-other-stage-0001', label: 'Stage PC', screen: 'Patterns' }, {}, () => {
+        throw Error('A controller message must not reach playback');
+      }, () => {});
+    expect(answer.status).toBe(200);
+  };
+  const panel = await openPanel(page);
+  const title = panel.getByTestId('place-sentence');
+  const summary = panel.getByTestId('place-control-summary');
+  const play = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  expect(guards.map((guard, i) => guard.status(cards[i].state).active)).toEqual([false, false]);
+  // This acquisition happens after discovery, not before opening the dialog.
+  external('claim');
+  await play('Ocean');
+  await expect(title).toContainText('No change sent.');
+  await expect(title).toContainText('Stage PC controls Mandala');
+  await expect(summary).toHaveText('2 discovered · 1 available · 0 accepted · 0 verified');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+  expect(guards[0].status(left.state).active).toBe(false);
+  await page.screenshot({ path: info.outputPath('group-viewer.png') });
+  await panel.getByRole('button', { name: 'Play on available pieces' }).click();
+  await expect(title).toContainText('Changed on 1 of 2.');
+  await expect(title).toContainText('Stage PC controls Mandala');
+  await expect(summary).toHaveText('2 discovered · 1 available · 1 accepted · 1 verified');
+  expect(cards.map(card => controls(card).map(r => r.body.patternId))).toEqual([['ocean'], []]);
+  expect(guards[1].status(right.state).label).toBe('Stage PC');
+  await choice(panel, '2, Right, Mandala').click();
+  await play('Plasma');
+  await expect(title).toContainText('Stage PC controls Mandala');
+  expect(controls(right)).toHaveLength(0);
+  expect(guards[1].visits.filter(v => v.action === 'take')).toEqual([]);
+  external('release');
+  await choice(panel, 'All').click();
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  expect(controls(right)).toHaveLength(0);
+  await play('Aurora');
+  await expect(title).toContainText('Changed on 2 of 2.');
+  await expect(summary).toHaveText('2 discovered · 2 available · 2 accepted · 2 verified');
+  expect(cards.map(card => card.state.currentId)).toEqual(['aurora', 'aurora']);
+  expect(cards.map(card => controls(card).filter(req => req.body.patternId).map(r => r.body.patternId)))
+    .toEqual([['ocean', 'aurora'], ['aurora']]);
+  await page.screenshot({ path: info.outputPath('group-recovered.png') });
+});
+
+test('Who has control lists both IDs, releases just one and retires a closed group', async ({ page }, info) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const guards = cards.map(card => card.state.controllerGuard = new ControllerGuard());
+  const state = () => guards.map((guard, i) => guard.status(cards[i].state).active);
+  const panel = await openPanel(page);
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  const list = panel.getByTestId('place-controllers');
+  await list.getByText('Who has control?', { exact: true }).click();
+  const rows = list.getByTestId('controller-row');
+  await expect(rows).toHaveCount(2);
+  const row = (i: number) => list.locator('[data-card-id="' + cardIdAt(i) + '"]');
+  for (let i = 0; i < 2; i++) {
+    await expect(row(i)).toContainText(TREE_AND_MANDALA[i].name);
+    await expect(row(i)).toContainText(cardIdAt(i));
+    await expect(row(i)).toContainText('No one has control');
+    await expect(row(i)).toHaveAttribute('data-stale', 'false');
+    await expect(row(i)).toHaveAttribute('data-owned', 'false');
+  }
+  expect(state()).toEqual([false, false]);
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean', exact: true }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+  for (let i = 0; i < 2; i++) {
+    await expect(row(i)).toHaveAttribute('data-owned', 'true');
+    await expect(row(i)).toContainText('This window');
+    await expect(row(i)).toContainText(/All together|Wall/i);
+    await expect(row(i)).toContainText('Ocean');
+    await expect(row(i).getByTestId('controller-row-release')).toBeEnabled();
+  }
+  await page.screenshot({ path: info.outputPath('both-owners.png') });
+  // With two members on desktop, the first release control must never
+  // appear to be the only one. Show both together without a nested scroll.
+  for (let i = 0; i < 2; i++) {
+    await expect.soft(row(i).getByTestId('controller-row-release')).toBeInViewport({ ratio: 1, timeout: 1600 });
+  }
+  expect(state()).toEqual([true, true]);
+  await row(1).getByTestId('controller-row-release').click();
+  await expect(row(1)).toHaveAttribute('data-owned', 'false');
+  await expect(row(1)).toContainText('No one has control');
+  await expect(row(0)).toHaveAttribute('data-owned', 'true');
+  expect(state()).toEqual([true, false]);
+  // The open group may renew only the member that is still held.
+  await expect.poll(() => guards[0].visits.filter(v => v.action === 'renew' && v.status === 200).length,
+    { timeout: 11_000 }).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row(0).getByTestId('controller-row-release').scrollIntoViewIfNeeded();
+  await expect(row(0).getByTestId('controller-row-release')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: info.outputPath('both-owners-narrow.png') });
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect.poll(state, { timeout: 23_000, intervals: [800, 2000] }).toEqual([false, false]);
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean']);
+  expect(cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId)))
+    .toEqual([['ocean'], ['ocean']]);
+  expect(guards[1].visits.filter(v => v.action === 'release' && v.status === 200)).toHaveLength(1);
+});
+
+test('All names only the responding piece until the other card is found again', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  cards[1].goOffline();
+  const panel = await openPanel(page);
+  const look = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name });
+  await look('Ocean').click();
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Tree ready. No change sent. Mandala was not found on this network.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+  await panel.getByRole('button', { name: 'Play on available pieces' }).click();
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Changed on 1 of 2. Mandala was not found on this network.');
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Ocean on Tree');
+  await expect(panel.getByTestId('place-finding')).toHaveText('1 of 2 found');
+  await choice(panel, '2, Right, Mandala').click();
+  await expect(panel.getByTestId('place-controls')).toHaveCount(0);
+  await choice(panel, 'All').click();
+  expect(cards.map(card => controls(card).length)).toEqual([1, 0]);
+  cards[1].goOnline();
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await expect(panel.getByTestId('place-playing')).toContainText('different looks');
+  await look('Aurora').click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Aurora on every piece');
+  expect(cards.map(card => card.state.currentId)).toEqual(['aurora', 'aurora']);
+});
+
+test('a returning worker can alternate All, Tree and Mandala across a Mandala restart without replaying an old press', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'worker', { made: TREE_AND_MANDALA });
+  const expected = [[], []] as string[][];
+  const looks = () => cards.map(card => controls(card).map(request => request.body?.patternId));
+  const names = ['All', '1, Left, Tree', '2, Right, Mandala'];
+  const panel = await openPanel(page);
+  for (const round of [1, 2]) {
+    if (round === 2) {
+      // A same-hash navigation leaves the previous dialog open. Reopen
+      // Studio from a new document and let it rediscover the restarted card.
+      cards[1].reboot();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'All together' }).click({ timeout: 20_000 });
+      await found(page);
+    }
+    await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+    await expect(choice(panel, names[round === 1 ? 0 : 2])).toHaveAttribute('aria-checked', 'true');
+    expect(looks()).toEqual(expected);
+    for (const [target, look] of [[0, 'Ocean'], [1, 'Aurora'], [2, 'Plasma'], [0, 'Ember'], [2, 'Aurora']] as const) {
+      await choice(panel, names[target]).click();
+      await expect(choice(panel, names[target])).toHaveAttribute('aria-checked', 'true');
+      expect(looks()).toEqual(expected);
+      await panel.getByTestId('wall-looks').getByRole('button', { name: look }).click();
+      await expect(panel.getByTestId('place-sentence')).toContainText(['Changed on 2 of 2.', 'Changed on Tree.', 'Changed on Mandala.'][target]);
+      for (const i of [0, 1]) if (!target || target === i + 1) expected[i].push(look.toLowerCase());
+      expect(looks()).toEqual(expected);
+      expect(cards.map(card => card.state.currentId)).toEqual(expected.map(log => log.at(-1)));
+    }
+  }
+  for (const card of cards) {
+    expect(card.requests.filter(r => r.method === 'POST' && /\/(config|projects|wiring|update)(\/|$)/.test(r.path))).toEqual([]);
+  }
+});
+
+test('All explains two unfinished Wi-Fi joins and waits for a fresh press', async ({ page }, testInfo) => {
+  const { cards } = await wallFixture(page, 'worker', { made: TREE_AND_MANDALA });
+  cards.forEach((card, i) => Object.assign(card.state, { stationIp: '192.168.1.' + (30 + i), wifiHandoffGeneration: 5 + i }));
+  await page.goto('/#screen=layout&home=artworks', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'All together' }).click();
+  const panel = page.getByTestId('place-panel');
+  await expect(panel.getByTestId('place-finding')).toHaveText('0 of 2 found', { timeout: 20_000 });
+  await page.screenshot({ path: testInfo.outputPath('pending-group-both.png') });
+  await expect(panel.getByTestId('place-sentence')).toContainText(/joining Wi-Fi|finishing.*Wi-Fi/i);
+  await expect(panel.getByTestId('place-controls')).toHaveCount(0);
+  await expect(panel.getByText(/No pieces were found/)).toHaveCount(0);
+  for (const card of cards) {
+    expect(card.requests.some(r => r.path === '/api/wifi/handoff-ack')).toBe(false);
+    card.state.wifiHandoffGeneration = 0;
+  }
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  // An empty notice disappears entirely after a successful check.
+  await expect(panel).not.toContainText(/joining Wi-Fi/i);
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+  expect(cards.map(card => controls(card).map(r => r.body.patternId))).toEqual([['ocean'], ['ocean']]);
+});
+
+test('All keeps a pending Wi-Fi join separate until the worker checks again', async ({ page }, testInfo) => {
+  const { cards } = await wallFixture(page, 'worker', { made: TREE_AND_MANDALA });
+  Object.assign(cards[1].state, { stationIp: '192.168.1.31', wifiHandoffGeneration: 7 });
+  const panel = await openPanel(page);
+  const look = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name });
+  await page.screenshot({ path: testInfo.outputPath('pending-group.png') });
+  await expect.soft(panel.getByTestId('place-finding')).toHaveText('1 of 2 found', { timeout: 1400 });
+  await look('Ocean').click();
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Tree ready. No change sent. Mandala is still joining Wi-Fi.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
+  await panel.getByTestId('place-run-available').click();
+  await expect.soft(panel.getByTestId('place-sentence')).toContainText('Changed on 1 of 2.', { timeout: 3500 });
+  await expect.soft(panel.getByTestId('place-sentence')).toContainText(/Mandala.*(joining|finishing|confirm|Wi-Fi)/i, { timeout: 1500 });
+  await expect.soft(panel.getByTestId('place-playing')).toHaveText('Playing Ocean on Tree', { timeout: 1400 });
+  await page.screenshot({ path: testInfo.outputPath('pending-group-press.png') });
+  expect(controls(cards[0]).map(r => r.body.patternId)).toEqual(['ocean']);
+  expect.soft(controls(cards[1]).map(r => r.body.patternId)).toEqual([]);
+  expect(cards[1].requests.some(r => r.path === '/api/wifi/handoff-ack')).toBe(false);
+  cards[1].state.wifiHandoffGeneration = 0;
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  expect(controls(cards[1]).map(r => r.body.patternId)).toEqual([]);
+  await look('Plasma').click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+  expect(controls(cards[1]).map(r => r.body.patternId)).toEqual(['plasma']);
+});
+
+for (const failure of ['reboot', 'new card at address'] as const) test('All detects a change after 2 of 2 found and never replays during recovery: ' + failure, async ({ page }) => {
+  const { cards } = await wallFixture(page, 'worker', { made: TREE_AND_MANDALA });
+  const panel = await openPanel(page);
+  const look = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name });
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  const [left, right] = cards;
+  const previousId = right.state.cardId;
+  const previousBoot = right.state.bootId;
+  if (failure === 'reboot') right.reboot();
+  else right.state.cardId = 'lw-0123456789ff';
+  const rightRequests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'POST' && [cardIdAt(1) + '.local', '192.168.1.31'].includes(url.hostname)) rightRequests.push(url.pathname);
+  });
+  await look('Ocean').click();
+  const problem = failure === 'reboot' ? 'Mandala restarted.' : 'A different card answered for Mandala.';
+  await expect(panel.getByTestId('place-sentence')).toContainText('Tree ready. No change sent. ' + problem);
+  await expect(panel.getByTestId('place-finding')).toHaveText('1 of 2 found');
+  expect(controls(left)).toHaveLength(0);
+  expect(rightRequests).toEqual([]);
+  await panel.getByTestId('place-run-available').click();
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Ocean on Tree');
+  expect(controls(left).map(req => req.body.patternId)).toEqual(['ocean']);
+  expect(controls(right)).toHaveLength(0);
+  expect(rightRequests).toEqual([]);
+  // Bring the intended card back. Only a new press may contact it for a write.
+  right.state.cardId = previousId;
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  expect(rightRequests).toEqual([]);
+  expect(controls(right)).toHaveLength(0);
+  await look('Plasma').click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+  expect(controls(left).map(req => req.body.patternId)).toEqual(['ocean', 'plasma']);
+  expect(controls(right).map(req => req.body.patternId)).toEqual(['plasma']);
+  expect(controls(right)[0].exact).toEqual({ cardId: previousId, bootId: right.state.bootId });
+  if (failure === 'reboot') expect(right.state.bootId).not.toBe(previousBoot);
+  expect(cards.map(card => card.state.currentId)).toEqual(['plasma', 'plasma']);
+});
+
+for (const timing of ['before choosing', 'after a partial offer', 'while claiming', 'after dispatch'] as const) {
+  test('a reassignment with All together open cannot replay or relabel the old card: ' + timing, async ({ page }, info) => {
+    const { cards, fixture, place } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
+    const replacementId = cardIdAt(2);
+    const replacement = createPracticeCard({
+      ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true, patterns: LOOKS, currentIndex: 0, currentId: LOOKS[0].id,
+    } as any, { cardId: replacementId }).card;
+    await replacement.install(page, [replacementId + '.local', '192.168.1.32']);
+    const boards = [...cards, replacement];
+    const guards = boards.map(card => card.state.controllerGuard = new ControllerGuard());
+    const sent = () => boards.map(card => controls(card).map(request => request.body.patternId));
+
+    await page.goto('/#screen=layout&home=artworks', { waitUntil: 'domcontentloaded' });
+    const projects = page.getByTestId('artworks-list');
+    const refresh = projects.getByRole('button', { name: 'Check for new versions' });
+    await expect(refresh).toBeEnabled({ timeout: 30_000 });
+    let finishRefresh!: () => void;
+    const holdRefresh = new Promise<void>(done => { finishRefresh = done; });
+    let held = false;
+    await page.route('**/api/library/artworks', async route => {
+      if (route.request().method() === 'GET' && !held) {
+        held = true;
+        await holdRefresh;
+      }
+      return route.fallback();
+    });
+    const panel = page.getByTestId('place-panel');
+    const look = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true });
+    let unblock = () => {};
+    try {
+      // Let an account update arrive while the group panel stays mounted.
+      await refresh.click();
+      await expect.poll(() => held).toBe(true);
+      await projects.getByRole('button', { name: 'All together' }).click();
+      await found(page);
+      await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+      if (timing === 'after a partial offer') {
+        guards[1].critical = true;
+        await look('Ocean').click();
+        await expect(panel.getByRole('button', { name: 'Play on available pieces' })).toBeVisible();
+        guards[1].critical = false;
+      } else if (timing === 'while claiming') {
+        unblock = cards[0].holdNextReply('/api/controller');
+        await look('Ocean').click();
+        await expect.poll(() => guards[0].visits.some(v => v.action === 'claim' && v.status === 200)).toBe(true);
+      } else if (timing === 'after dispatch') {
+        unblock = cards[1].holdNextReply('/api/control');
+        await look('Ocean').click();
+        await expect.poll(sent).toEqual([['ocean'], ['ocean'], []]);
+      }
+      const right = Array.from(fixture.artworks.values()).find(row => row.name === 'Mandala')!;
+      Object.assign(right, { cardId: replacementId, cardHostname: replacementId + '.local', cardAddress: '192.168.1.32' });
+      place.name = 'Austin wall updated';
+      finishRefresh();
+      await expect(panel.getByRole('heading', { name: place.name })).toBeVisible({ timeout: 5000 });
+    } finally {
+      finishRefresh();
+      unblock();
+    }
+    const again = panel.getByRole('button', { name: 'Look again' });
+    await expect(again).toBeEnabled();
+    await expect.soft(panel.getByTestId('place-finding')).toHaveText('1 of 2 found', { timeout: 1700 });
+    await expect(panel.getByTestId('place-sentence').filter({ hasText: 'Changed on 2 of 2.' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Play on available pieces' })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('assignment-changed.png') });
+    const original = timing === 'after dispatch' ? [['ocean'], ['ocean'], []] : [[], [], []];
+    expect(sent()).toEqual(original);
+    if (timing === 'before choosing' && await look('Plasma').isVisible() && await look('Plasma').isEnabled()) {
+      await look('Plasma').click();
+      await expect(again).toBeEnabled();
+      expect(sent()).toEqual(original);
+    }
+    if (timing === 'while claiming') await expect.poll(() => guards.map((guard, i) => guard.status(boards[i].state).active),
+      { timeout: 3000 }).toEqual([false, false, false]);
+    await expect(panel).toContainText('The card for Mandala changed. Look again.', { timeout: 2000 });
+    await again.click();
+    await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+    await look('Aurora').click();
+    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+    expect(sent()).toEqual([[...original[0], 'aurora'], original[1], ['aurora']]);
+    await page.screenshot({ path: info.outputPath('assignment-verified.png') });
+  });
+}
+
+test('a late reply about Tree cannot confirm a change on the Mandala screen', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
+  const panel = await openPanel(page);
+  await choice(panel, '1, Left, Tree').click();
+  const release = cards[0].holdNextReply('/api/control');
+  try {
+    await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+    await expect.poll(() => controls(cards[0]).length).toBe(1);
+    await choice(panel, '2, Right, Mandala').click();
+  } finally {
+    release();
+  }
+  const aurora = panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora' });
+  await expect(aurora).toBeEnabled();
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Ember on Mandala');
+  await expect(panel.getByTestId('place-sentence')).toHaveCount(0);
+  await aurora.click();
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Changed on Mandala.');
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'aurora']);
+  expect(cards.map(card => controls(card).length)).toEqual([1, 1]);
+  await choice(panel, '1, Left, Tree').click();
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Ocean on Tree', { timeout: 3000 });
+  expect(cards.map(card => controls(card).length)).toEqual([1, 1]);
+});
+
+for (const reply of ['bare ok', 'echo only']) test('All requires a matching applied look from a current exact-write card: ' + reply, async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const panel = await openPanel(page);
+  const posts: string[] = [];
+  await page.route('**/api/exact/v1/control*', async route => {
+    const request = route.request();
+    const host = new URL(request.url()).hostname;
+    if (request.method() !== 'POST' || ![cardIdAt(1) + '.local', '192.168.1.31'].includes(host)) return route.fallback();
+    const { patternId } = request.postDataJSON();
+    posts.push(patternId || 'other');
+    const json = reply === 'bare ok' ? { ok: true } : { ok: true, cardId: cardIdAt(1), patternId };
+    return route.fulfill({ json, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect.poll(() => posts.length).toBeGreaterThan(0);
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Changed on 1 of 2. Mandala did not confirm the change.', { timeout: 4_000 });
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Ocean on Tree');
+  await expect(panel.getByTestId('place-finding')).toHaveText('1 of 2 found');
+  expect(posts).toEqual(['ocean']);
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ember']);
+});
+
+test('an incomplete reply never counts as a change or triggers a clock write or automatic retry', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const panel = await openPanel(page);
+  cards[1].truncateNext('/api/control');
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  // Readback can establish what plays. Preserve the missing first reply in
+  // the outcome and do not issue a clock command or a second look press.
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Changed on 1 of 2. Mandala now reports the requested change, but its reply was lost.');
+  await expect(panel.getByTestId('place-control-summary')).toHaveText('2 discovered · 2 available · 1 accepted · 2 verified');
+  await expect(panel.getByTestId('place-playing')).toHaveText('Playing Ocean on every piece', { timeout: 3500 });
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean']);
+  expect(cards.map(card => controls(card).length)).toEqual([1, 1]);
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  expect(cards.map(card => controls(card).length)).toEqual([1, 1]);
+});
+
+test('the wall names its only live target after a card drops during a press', async ({ page }) => {
+  const { cards, place } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const wall = await openWall(page, place.id, 2);
+  cards[1].goOffline();
+  await wall.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(wall.getByTestId('wall-sentence')).toHaveText('Tree ready. No change sent. Mandala did not answer. Look again.');
+  expect(controls(cards[0])).toHaveLength(0);
+  await wall.getByRole('button', { name: 'Play on available pieces' }).click();
+  await expect.poll(() => controls(cards[0]).map(r => r.body.patternId)).toEqual(['ocean']);
+  await expect(wall.getByTestId('wall-found')).toHaveText('1 of 2 found');
+  await choice(wall, '2, Right, Mandala').click();
+  await expect(wall.getByTestId('wall-looks')).toHaveCount(0);
+  await choice(wall, 'All').click();
+  await expect(wall.getByTestId('wall-sentence')).toHaveText('Looks and brightness go to Tree only.');
+  expect(controls(cards[0])).toHaveLength(1);
+});
+
+test('an individual card restarting after discovery requires a fresh check before the next press', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA });
+  const panel = await openPanel(page);
+  await choice(panel, '2, Right, Mandala').click();
+  cards[1].reboot();
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Mandala restarted. Look again before sending another change.');
+  await expect(panel.getByTestId('place-playing')).toHaveCount(0);
+  await expect(panel.getByTestId('place-controls')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+  await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(panel.getByTestId('place-sentence')).toHaveText('Changed on Mandala.');
+  expect(cards.map(card => card.state.currentId)).toEqual(['ember', 'ocean']);
+  expect(controls(cards[0])).toHaveLength(0);
+});
 
 test('from a phone: All plays every piece, a number plays that piece alone, and the choice is remembered', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -185,6 +647,9 @@ test('a chosen piece that is not there says so, and the others are not touched',
   await expect.poll(() => controls(cards[0]).slice(1).map((request: any) => request.body)).toEqual([{ brightness: 0.3 }]);
   await choice(panel, 'All').click();
   await panel.getByTestId('wall-looks').getByRole('button', { name: 'Aurora' }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('No change sent.');
+  expect(cards.map(card => controls(card).length)).toEqual([2, 0, 0]);
+  await panel.getByTestId('place-run-available').click();
   await expect(page.getByTestId('place-sentence')).toContainText('Changed on 2 of 3. Tree was not found on this network.');
   expect(controls(cards[1])).toHaveLength(0);
 });
@@ -587,7 +1052,7 @@ test('six pieces: numbered tiles in the linked order, one or all, and a look rea
   await expect(choice(panel, 'Piece 2, Lotus')).toBeVisible();
   await expect(choice(panel, 'Piece 6, Moon, not found on this network')).toHaveAttribute('data-found', 'no');
   await expect(choice(panel, 'All 6')).toHaveAttribute('aria-checked', 'true');
-  await expect(who).toHaveText('Playing on all 6');
+  await expect(who).toHaveText('5 of 6 found');
   // One row, inside a small screen, each big enough for a thumb.
   const boxes = await tileBoxes(panel);
   expect(new Set(boxes.map(box => box.y)).size).toBe(1);
@@ -613,12 +1078,16 @@ test('six pieces: numbered tiles in the linked order, one or all, and a look rea
   await expect(who).toHaveText('Playing on 4 · Rings');
   await page.keyboard.press('End');
   await expect(choice(panel, 'Piece 6, Moon, not found on this network')).toBeFocused();
+  await expect(who).toHaveText('6 · Moon was not found');
   await expect(panel.getByTestId('place-row')).toHaveText(/Open Moon.*not found on this network/);
   await page.keyboard.press('ArrowRight');
   await expect(choice(panel, 'All 6')).toBeFocused();
-  await expect(who).toHaveText('Playing on all 6');
+  await expect(who).toHaveText('5 of 6 found');
 
   await panel.getByTestId('wall-looks').getByRole('button', { name: 'Ocean' }).click();
+  await expect(page.getByTestId('place-sentence')).toContainText('No change sent. Moon was not found on this network.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 1, 0, 0, 0]);
+  await panel.getByRole('button', { name: 'Play on available pieces' }).click();
   await expect(page.getByTestId('place-sentence')).toContainText('Changed on 5 of 6.');
   expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'ocean', 'ocean', 'ocean', 'ocean', 'ember']);
 });

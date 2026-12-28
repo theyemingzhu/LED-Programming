@@ -36,14 +36,16 @@ Where the sun does not set that day, the time set is used.
 
 ## How a card knows the time
 
-The card asks nobody, and never the internet. The phone or computer that opens the
-piece hands over the time and the clock changes of the next three years. Nothing is
-sent when the card is already right within 20 seconds.
+The phone or computer in control supplies the time and the clock changes for the
+next three years. The card can do this offline. A clock within 20 seconds of the
+device needs no adjustment.
 
 - A restart, a crash or a card update keeps the time.
-- A power cut loses it. The piece then plays the look last chosen at its usual brightness,
-  and the page says so. The next time someone opens the page, it follows the day
-  again.
+- After a power cut the piece can lose the time. It plays the look last
+  chosen at its usual brightness. An existing controller can restore the clock automatically.
+  A visitor who sees **Lost the time** can press **Set time from this device**.
+  Studio checks the piece and asks for control if the card is free. Opening the
+  page alone leaves control with the current operator.
 - With the optional clock part it comes back by itself: a DS3231 board with a coin
   cell, on four wires: 3V3, G, GPIO 1 (SDA), GPIO 14 (SCL). The card looks for it at
   start, and leaves those pins alone when an LED output or a control uses them.

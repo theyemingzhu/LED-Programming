@@ -24,7 +24,6 @@ import {
   activateAndWaitForCardWiring,
   confirmCardWiringCandidate,
   getCardWiringStatus,
-  rollbackCardWiringCandidate,
 } from './cardWiringSafety.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import { CARD_HARDWARE_CONTRACT } from './cardHardwareContract.js';
@@ -120,21 +119,6 @@ export async function waitForCardOutputs(host, config, {
     await sleepImpl(POLL_MS);
   }
   return null;
-}
-
-export async function clearDanglingWiringTransaction(host, { transport } = {}) {
-  try {
-    const status = await getCardWiringStatus({ host, transport });
-    const activationId = status?.activationId;
-    if (!activationId) return false;
-    if (status.state !== 'staged' && status.state !== 'testing') return false;
-    await rollbackCardWiringCandidate(activationId, { host, transport });
-    await waitForCardToAnswer(host, { transport });
-    return true;
-  } catch {
-    // Nothing dangling, or the card cannot say. The write itself will tell us.
-    return false;
-  }
 }
 
 export function totalPixelsInPackage(runtimePackage) {

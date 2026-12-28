@@ -87,6 +87,39 @@ test('a no-touch card is written once and the result reports the bytes', async (
   assert.equal(seen.envelope.project.layout.svgText, null);
 });
 
+test('only the matching readback supplies a new layout head for a later card switch', async () => {
+  for (const mode of ['verified', 'missing', 'different', 'failed']) {
+    let sent;
+    const result = await writeCardLayoutBackup({
+      authority: fakeAuthority(), project: artworkProject(), card: { capabilities: { ownerNoTouch: 1 } },
+      expectedHead: 'previous', saveSource: async ({ envelope }) => {
+        sent = envelope;
+        const copy = mode === 'different' ? { ...envelope, contentHash: 'a'.repeat(64) } : envelope;
+        return { ok: mode !== 'failed', envelope: mode === 'missing' ? undefined : copy };
+      },
+    });
+    assert.equal(result.verifiedHead, mode === 'verified' ? sent.contentHash : undefined, mode);
+  }
+});
+
+test('the first layout read uses the installed head even on a transport created when blank', async () => {
+  const head = 'a'.repeat(64);
+  for (const ownerCapability of ['', 'blank-permission', 'current']) {
+    const asked = [];
+    const authority = {
+      cardId: 'c', bootId: 'boot', ownerCapability,
+      ownerCapabilityExpectedHead: ownerCapability === 'current' ? head : '',
+      issueOwnerCapability: async request => { asked.push(request.expectedProjectHead); },
+    };
+    const empty = Symbol();
+    assert.equal(await readCardLayoutBackup({
+      authority, emptyResult: empty, card: { cardId: 'c', bootId: 'boot', projectHead: head, ownerNoTouch: 1 },
+      repositoryFactory: () => ({ list: async () => [] }),
+    }), empty);
+    assert.deepEqual(asked, ownerCapability === 'current' ? [] : [head]);
+  }
+});
+
 test('a backup over the card limit says too-big and sends nothing; failures never throw', async () => {
   const big = artworkProject();
   big.name = 'x'.repeat(CARD_PROJECT_MAX_BYTES);

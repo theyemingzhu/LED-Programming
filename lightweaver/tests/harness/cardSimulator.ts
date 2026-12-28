@@ -22,6 +22,7 @@ import { cleanDay, dayLightAt, eveningAt, offsetAt } from '../../src/lib/dayLigh
 import { createHash } from 'node:crypto';
 import { expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import type { ControllerGuard } from './controllerGuard';
 import { CUSTOMER_CONTROL_WIRE_FIELDS } from '../../src/lib/cardCustomerControlContract.js';
 import { CARD_HARDWARE_CONTRACT } from '../../src/lib/cardHardwareContract.js';
 import { DEFAULT_CARD_CONTROLS } from '../../src/lib/cardRuntimeContract.js';
@@ -210,6 +211,8 @@ export type CardSimulator = {
   /** Live, mutable. Assertions read this to ask the CARD what it is doing. */
   state: CardStateSpec & {
     cardId: string; bootId: string; stateRevision: number;
+    /** Optional cross-computer control on the practice card. Never implied by exactWrites. */
+    controllerGuard?: ControllerGuard;
     syncZones?: boolean;
     /** Opt-in complete output topology; legacy fixtures keep the one-output model. */
     explicitOutputs: SimulatedOutput[] | null;
@@ -270,7 +273,7 @@ export type CardSimulator = {
    * says no, which is most of what goes wrong in a room.
    */
   refuse(path: string, refusal: { status: number; body?: unknown; times?: number }): void;
-  /** Power-cycle. A demo card reloads its configured startup look. */
+  /** Power-cycle. A card with an installed startup look reloads it. */
   reboot(): void;
   /** Stop answering entirely — a Wi-Fi drop, a pulled plug, a sleeping router. */
   goOffline(): void;
@@ -413,6 +416,16 @@ function outputReadyOf(state: CardStateSpec) {
 
 function derivedReadiness(state: CardStateSpec & { wiringTestActive?: boolean; bootingUntil?: number }) {
   const outputReady = outputReadyOf(state);
+  // LightweaverProvisioningPolicy.h. A verified factory install answers
+  // before it has a config or a runnable output. An active candidate is
+  // separate and must continue to report its provisional setup below.
+  if (!hasProject(state) && !state.wiringTestActive && state.id === 'factory-blank') {
+    return {
+      runtimePhase: 'factory', knownGoodProject: false, commandReady: false,
+      outputReady: false, projectOutputReady: false, outputDriverReady: false,
+      playbackReady: false, configValid: false, safeMode: false,
+    };
+  }
   // The first seconds after a planned restart: the card answers, its phase is
   // already 'ready' (firmware provisioningPhaseLabel), but a transition is
   // still pending, so provisioningCommandReady is false.
@@ -579,9 +592,11 @@ function statusBody(state: CardSimulator['state']) {
     projectRevision: state.projectRevision,
     projectFingerprint: state.projectFingerprint,
     projectHead: state.projectStore?.head || state.projectFingerprint || '',
+    ...(state.controllerGuard && { controller: state.controllerGuard.status(state) }),
     productionJobId: '',
     productionJobDigest: '',
     capabilities: {
+      ...(state.controllerGuard && { controllerLease: 1 }),
       kaleidoscopeReflectionPoints: 1,
       // Opt-in (state.symmetrySides), like firmwareUpdateReady below: the real
       // card reports it (fixtures/real-card-bench-2026-11-21/status.json), and
@@ -915,6 +930,9 @@ export function createCardSimulator(
     restartAfterActivateMs?: number;
     outputTopology?: SimulatedOutputTopology;
     initialWiring?: { revision: number; digest: string };
+    /** Compiled presets this fixture accepts in addition to installed looks.
+     * When supplied, unknown whole-piece selections fail before any edit. */
+    compiledPatternIds?: readonly string[];
     /** Installed look identity can differ from its zones' renderer IDs. */
     previewPlayback?: {
       syncZones: boolean;
@@ -1234,9 +1252,9 @@ export function createCardSimulator(
       return;
     }
     const index = state.patterns.findIndex(pattern => pattern.id === requested);
-    // A card asked for a pattern it does not hold keeps playing what it had.
-    // It does not invent a list entry.
-    if (index < 0) return;
+    // Firmware accepts a supported compiled preset even when it is not a
+    // saved look. This changes currentId without inventing a list entry.
+    if (index < 0 && !options.compiledPatternIds?.includes(requested)) return;
     state.currentIndex = index;
     state.currentId = requested;
     // Any manual look change pauses the playlist on the card (F2/F26
@@ -1348,8 +1366,11 @@ export function createCardSimulator(
     }
     if (state.explicitOutputs) {
       state.installedLooks = looks.map(look => ({ ...look }));
-      state.installedStartupPatternId = String(payload.startupPatternId || '');
     }
+    // The firmware reads startupPatternId for a single straight strip too.
+    // It is independent of whether the card needs an explicit output map.
+    state.installedStartupPatternId = looks.length && payload.provisional !== true
+      ? String(payload.startupPatternId || '') : null;
     // A save that isn't a wiring change still carries the pushed project's
     // own zone topology — possibly more than one zone (a default project's
     // separate "outer circle" / "inner circle" board, for instance). Adopt
@@ -1784,6 +1805,13 @@ export function createCardSimulator(
           if (JSON.stringify(kept) !== JSON.stringify((state as { wall?: unknown }).wall ?? null)) state.stateRevision += 1;
           (state as { wall?: unknown }).wall = kept;
           return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, wall: kept });
+        }
+        // Match handleControl's preparation step. A positive response must
+        // not just echo an unavailable pattern while another one keeps playing.
+        if (options.compiledPatternIds && !payload.zone && typeof payload.patternId === 'string'
+          && payload.patternId !== 'blackout' && !options.compiledPatternIds.includes(payload.patternId)
+          && !state.patterns.some(pattern => pattern.id === payload.patternId)) {
+          return { status: 422, body: { ok: false, cardId: state.cardId, error: 'pattern unavailable', stateRevision: state.stateRevision } };
         }
         if (typeof payload.colorOrder === 'string' && /^[RGBW]{3,4}$/.test(payload.colorOrder)) {
           (state as { liveColorOrder?: string }).liveColorOrder = payload.colorOrder;
@@ -2255,7 +2283,13 @@ export function createCardSimulator(
       frame.writeUInt16LE(state.stateRevision & 0xffff, 18);
       return route.fulfill({ status: 200, contentType: 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' }, body: frame });
     }
-    const answer = respond(method, path, body);
+    const answer = state.controllerGuard && method === 'POST' && path !== '/api/media/read'
+      ? state.controllerGuard.handle(state, path, body, request.headers(), () => respond(method, path, body), () => {
+        httpLease = null;
+        httpStreaming = false;
+        if (previewPlayback) previewPlayback.streaming = false;
+      })
+      : respond(method, path, body);
 
     // The write already landed above — respond() mutated state — but the
     // reply the owner would use to know that is withheld, modelling exactly
@@ -2328,7 +2362,7 @@ export function createCardSimulator(
       state.stateRevision = 1;
       state.currentIndex = -1;
       state.currentId = 'blackout';
-      if (state.outputTopology && state.installedStartupPatternId) {
+      if (state.installedStartupPatternId) {
         applyPlaylistPatternById(state.installedStartupPatternId);
       }
     },

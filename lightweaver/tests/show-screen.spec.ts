@@ -23,7 +23,7 @@ async function installShowStubs(page: any, { seedProject = null as any, realJson
     // instead of relying on a socket stub alone.
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
       version: 1,
-      id: 'lw-show-test',
+      id: 'lw-510000000001',
       name: 'Show test card',
       hostname: '',
       address: '',
@@ -39,7 +39,7 @@ async function installShowStubs(page: any, { seedProject = null as any, realJson
         return Promise.resolve(new Response(JSON.stringify({
           app: 'Lightweaver',
           provisioningContractVersion: 1,
-          cardId: 'lw-show-test',
+          cardId: 'lw-510000000001',
           cardName: 'Show test card',
           firmwareVersion: '1.0.0',
           buildId: 'show-test',
@@ -232,7 +232,7 @@ async function connectMatchingShowCard(page: any) {
     const readiness = {
       app: 'Lightweaver',
       provisioningContractVersion: 1,
-      cardId: 'lw-show-test',
+      cardId: 'lw-510000000001',
       firmwareVersion: '1.0.0',
       buildId: 'show-test',
       bootId: 'show-test-boot',

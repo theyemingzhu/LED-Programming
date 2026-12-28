@@ -1,0 +1,85 @@
+import { useSyncExternalStore } from 'react';
+import { normalizeCardHost } from './cardConnection.js';
+import { isCardTransportConnected } from './cardConnectionFlow.js';
+import { getCardLinkState } from './cardLink.js';
+import { cardRequiresExactWrites, readPersistedCardIdentity } from './cardIdentity.js';
+import { readCardStatusEnvelope } from './cardPushClient.js';
+import { cardSwitchPending } from './cardSwitch.js';
+import { getLightsDirector } from './lightsDirector.js';
+
+// Layout and Patterns share this decision, even when one of them unmounts.
+// Leave the draft and its outstanding save alone until the next real edit.
+const pauses = new Map();
+const listeners = new Set();
+function subscribeEditorPause(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+function changePause(id, next) {
+  if (next) pauses.set(id, next);
+  else pauses.delete(id);
+  for (const listener of listeners) {
+    try { listener(); } catch { /* A display cannot change a command's outcome. */ }
+  }
+}
+export function editorPaused(cardId, projectId) {
+  return Boolean(cardId && projectId && pauses.get(cardId)?.projectId === projectId);
+}
+export function useEditorPaused(cardId, projectId) {
+  return useSyncExternalStore(subscribeEditorPause, () => editorPaused(cardId, projectId), () => false);
+}
+export function resumeEditor(cardId, projectId) {
+  if (editorPaused(cardId, projectId)) changePause(cardId, null);
+}
+
+const matches = (status, piece) => status?.cardId === piece.cardId && status.bootId === piece.bootId
+  && (status.projectId || status.piece?.id) === piece.projectId;
+
+export function confirmsInstalledLook(piece, patternId, status) {
+  return Boolean(patternId && piece.exact && piece.cardId && piece.bootId && piece.projectId
+    && matches(status, piece) && status.currentPatternId === patternId
+    && (!status.currentLookId || status.currentLookId === patternId)
+    && !status.streaming && !status.blackout && !status.safeMode
+    && !['artnet', 'e131', 'external'].includes(status.lwOutput?.sourceClass || status.outputSourceClass));
+}
+
+const selected = (link, piece) => isCardTransportConnected(link) && !cardSwitchPending()
+  && link.card?.id === piece.cardId && (link.validatedBootId || link.readiness?.bootId) === piece.bootId
+  && normalizeCardHost(link.host) === normalizeCardHost(piece.host) && matches(link.readiness, piece);
+
+// Older direct drawers can play installed looks even on a card without
+// physical frame support. Never downgrade a pairing that requires exact writes.
+const canYield = (link, piece) => selected(link, piece) && (piece.exact || (
+  piece.exact === false && link.state === 'connected-direct' && link.expectedCard?.id === piece.cardId
+  && readPersistedCardIdentity()?.id === piece.cardId && !cardRequiresExactWrites(piece.cardId)
+));
+
+// Only the editor of the exact piece may yield its preview. Other pieces in
+// All continue independently. Do not turn a rejected stop into a pattern POST.
+export async function withInstalledLook(piece, write, {
+  getLink = getCardLinkState, director = getLightsDirector(), readStatus = readCardStatusEnvelope,
+} = {}) {
+  const link = getLink();
+  const ours = piece.cardId && piece.bootId && piece.projectId && canYield(link, piece);
+  const release = director.releaseEditorForLook(ours ? piece : { ...piece, projectId: '' });
+  if (!ours) return write();
+  const previous = pauses.get(piece.cardId);
+  const pause = { projectId: piece.projectId };
+  changePause(piece.cardId, pause);
+  try {
+    if (release) {
+      const stillFree = await release;
+      // The stop itself could have straddled a restart, before the next poll.
+      const status = await readStatus({ host: piece.host, transport: link.transport, timeoutMs: 1800 });
+      const now = getLink();
+      if (!stillFree() || pauses.get(piece.cardId) !== pause || !matches(status, piece)
+        || !canYield(now, piece) || now.operationGeneration !== link.operationGeneration) {
+        throw Object.assign(new Error('The card or its project changed. Check the connection and try again.'), { reason: 'preview-changed' });
+      }
+    }
+    return await write();
+  } catch (error) {
+    if (error?.reason !== 'installed-look-uncertain' && pauses.get(piece.cardId) === pause) changePause(piece.cardId, previous);
+    throw error;
+  }
+}

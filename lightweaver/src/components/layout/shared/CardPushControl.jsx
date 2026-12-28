@@ -45,6 +45,9 @@ import {
 import { openLocalCardPage } from '../../../lib/cardBridge.js';
 import { isUncertainCardWriteFailure } from '../../../lib/cardTransientFailure.js';
 import { captureCardMutation } from '../../../lib/cardTransport.js';
+import { prepareEditorSave } from '../../../lib/editorControl.js';
+import { cardControlBinding, controllerCapable, knownController } from '../../../lib/cardController.js';
+import { authorizeSaveTrial, waitForSaveTrial } from '../../../lib/wiringTrial.js';
 import { readPersistedCardIdentity } from '../../../lib/cardIdentity.js';
 import { installedByThisBrowser } from '../../../lib/projectLifecycle.js';
 import { connectedCardConfigLimitBytes, preflightCardStorage } from '../../../lib/cardCapabilityEvidence.js';
@@ -54,14 +57,14 @@ import { clearCardProject } from '../../../lib/cardClearProject.js';
 import { BENCH_PROJECT_ID } from '../../../lib/benchConfig.js';
 import { getLightTestActivity, setLightTestActivity } from '../../../lib/lightTestActivity.js';
 import { mergeCardLooksIntoController, readCardLooksController } from '../../../lib/lookLossGuard.js';
-import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
+import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, isCardTransportConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { groupingsUseBankColours } from '../../../lib/groupings.js';
 import { LOOK_PALETTE_WAITS, cardPlaysLookPalettes } from '../../../lib/lookPalette.js';
-import { installRecordedMediaForRuntimePackage } from '../../../lib/cardRecordedMedia.js';
+import { installRecordedMediaForRuntimePackage, mediaReceiptMatches } from '../../../lib/cardRecordedMedia.js';
 import { prepareCardDeploymentForComps } from '../../../lib/compOverlayCardSave.js';
 import { prepareCompOverlaysForSave, showCompSaveNotice } from '../../../v3/compOverlaySave.js';
 import { resolveShapeMapForProject } from '../../../lib/shapePatternNative.js';
-import { cardSaveProject } from '../../../lib/cardSaveProject.js';
+import { cardInstallIdentity, cardSaveProject } from '../../../lib/cardSaveProject.js';
 import { formatGpio } from '../../../lib/cardPinout.js';
 import { recordInstallerWiringConfirmation } from '../../../lib/installerWiringSheet.js';
 import { displayStripName } from '../../../lib/stripLabels.js';
@@ -324,13 +327,14 @@ export function CardPushControl({
   // matching reads that it asks for after any restart.
   const settleLinkAfterTestRestart = async attempt => {
     const { host } = attempt;
-    if (!captureCardMutation(host).exactWritesRequired) return;
+    if (!captureCardMutation(host).exactWritesRequired && !knownController(attempt.prepared.cardId)) return;
     for (let read = 0; read < 2; read += 1) {
       const transport = getCardLinkState().transport;
       const status = await readCardStatusEnvelope({ host, transport, timeoutMs: CARD_SLOW_READ_MS });
       const link = getCardLinkState();
-      if (!isCardLinkConnected(link) && link.state !== 'revalidating') return;
-      if (isCardLinkConnected(link) && link.validatedBootId === status.bootId) return;
+      // A running wiring trial is reachable but refuses ordinary commands.
+      if (!isCardTransportConnected(link) && link.state !== 'revalidating') return;
+      if (isCardTransportConnected(link) && link.validatedBootId === status.bootId) return;
       reportCardStatusEnvelope({ host, status, transport });
     }
   };
@@ -347,13 +351,28 @@ export function CardPushControl({
           ? `The card reports: ${status.outputInitialization.message}. Restore the working setup or check again.`
           : 'Studio could not verify the test outputs and their pixel allocation. Restore the working setup or check again.');
     }
+    return status;
   };
 
-  const showActiveWiringTest = async attempt => {
+  const checkSaveTrial = async (restore, status) => {
+    const { attempt } = wiringCandidate;
+    const link = getCardLinkState();
+    if (!attempt.testedBinding || !knownController(attempt.prepared.cardId) || controllerCapable(link)) return;
+    const options = { host: attempt.host, transport: link.transport, timeoutMs: CARD_SLOW_READ_MS };
+    const [fresh, wiring] = await Promise.all([status || readCardStatusEnvelope(options), getCardWiringStatus(options)]);
+    assertCurrentAttempt(attempt);
+    return authorizeSaveTrial(wiringCandidate, fresh, wiring, restore);
+  };
+
+  const showActiveWiringTest = async (attempt, activationId = wiringCandidate?.activationId) => {
     setWiringTestState('checking-outputs');
     try {
-      await verifyWiringTestOutput(attempt);
       await settleLinkAfterTestRestart(attempt);
+      attempt.testedBinding = cardControlBinding(getCardLinkState());
+      attempt.testSelection = readPersistedCardIdentity()?.pickerSelectionId;
+      const status = await verifyWiringTestOutput(attempt) || getCardLinkState().readiness;
+      await waitForSaveTrial({ attempt, activationId }, status);
+      assertCurrentAttempt(attempt);
       setWiringTestState('testing');
       setLightTestActivity('testing');
       setPushStatus('Testing the new wiring. Check that the lights are steady. The card will restore the working setup automatically if you do not confirm it.');
@@ -407,7 +426,21 @@ export function CardPushControl({
     // While the install checks a slow card, the footer does not call it gone.
     noteCardCheckHold();
     try {
-      return await withCardWriteOwnership('install-project', cleanHost, () => withStudioHardwareOperation('install-project', async () => {
+      // Name a competing tab's operation before the general controller
+      // guard can turn that same conflict into a generic busy message.
+      return await withCardWriteOwnership('install-project', cleanHost, async () => {
+        const selected = getCardLinkState();
+        let stillOurs;
+        if (!readOnlyCandidate && !retryAttempt?.readOnlyCandidate && cardControlBinding(selected) && selected.host === cleanHost) {
+          try {
+            stillOurs = await prepareEditorSave(selected);
+            if (!stillOurs) { setPushStatus('Wait for the light check to finish, then save again.'); return; }
+          } catch (error) {
+            setPushStatus(error.message);
+            return;
+          }
+        }
+        return withStudioHardwareOperation('install-project', async () => {
     setCardHostname(cleanHost);
     setPushHost(getCardHostname());
     let attempt = retryAttempt;
@@ -422,6 +455,15 @@ export function CardPushControl({
       return readiness.provisionalSetup === true || String(readiness.projectId || readiness.piece?.id || '') === BENCH_PROJECT_ID;
     })();
     const readMs = slowCard ? CARD_SLOW_READ_MS : CARD_READ_RETRY.timeoutMs;
+    if (slowCard && stillOurs) noteCardCheckHold({ readTimeoutMs: readMs, isCurrent: stillOurs });
+    const checkCountingTarget = slowCard && stillOurs ? readiness => {
+      assertCurrentAttempt(attempt);
+      if (!stillOurs() || cardControlBinding({ ...selected, readiness }) !== cardControlBinding(selected)) {
+        const error = new CardPushError('controller-changed', 'The card or its project changed. Check the selected card before saving again.');
+        error.delivery = 'not-sent';
+        throw error;
+      }
+    } : undefined;
     const onSlowRetry = () => setPushStatus(slowCard
       ? 'Checking the card: it is answering slowly. Studio is still waiting for it.'
       : 'Checking card…');
@@ -434,13 +476,14 @@ export function CardPushControl({
     failedAttemptRef.current = null;
     try {
       if (!attempt) {
+        const offlineProject = serializeProject();
         // A shape pattern reads where each light sits: build that table here
         // (async SHA-256) so the synchronous config build can name it. Null
         // when no look uses one; a shape look with no layout is refused by the
         // card client with its own sentence.
         const shapeMap = await resolveShapeMapForProject({ standaloneController, strips, compiledWiring, capabilities: getCardLinkState()?.readiness?.capabilities });
         // A comp with an overlay plays on the card as a recording (v3/compOverlaySave.js).
-        const compSave = await prepareCompOverlaysForSave({ snapshot: serializeProject(), compiledWiring, sectionTargets, cardLink: getCardLinkState(), host: cleanHost });
+        const compSave = await prepareCompOverlaysForSave({ snapshot: offlineProject, compiledWiring, sectionTargets, cardLink: getCardLinkState(), host: cleanHost });
         // The recording is kept for the next save; keeping it is not an edit.
         if (compSave?.recorded.length) commitProjectStateWithoutEdit(() => setStandaloneController(current => ({ ...current, sequenceAssets: compSave.storedController.sequenceAssets })));
         const project = cardSaveProject({
@@ -549,7 +592,8 @@ export function CardPushControl({
           mediaProject,
           prepared,
           previousStatus: status,
-          offlineProject: serializeProject(),
+          offlineProject,
+          installation: cardInstallIdentity(offlineProject, prepared.config, before.capabilities),
           handoffOnly,
           alreadyCurrent,
           replaceProjectIntent,
@@ -560,6 +604,7 @@ export function CardPushControl({
         };
       }
       assertCurrentAttempt(attempt);
+      if (stillOurs && !stillOurs()) throw new CardPushError('controller-changed', 'Control changed. Check the current card before saving again.');
       dispatchAction({ type: 'start', revision: attempt.revision });
       if (attempt.handoffOnly) {
         throw new CardPushError('bridge-missing', 'Open the paired card installer to continue. Nothing was sent.');
@@ -570,8 +615,7 @@ export function CardPushControl({
           revision: attempt.revision,
           generation: attempt.generation,
           cardId: attempt.prepared.cardId,
-          projectRevision: attempt.prepared.config.projectRevision,
-          projectFingerprint: attempt.prepared.config.projectFingerprint,
+          ...attempt.installation,
         });
         failedAttemptRef.current = null;
         setInstallAlreadyCurrent(true);
@@ -611,11 +655,11 @@ export function CardPushControl({
                 });
                 assertCurrentAttempt(attempt);
                 const freshCard = await readCardStatusEnvelope({ host: attempt.host, transport });
-                if (mediaReceipt && (freshCard.cardId !== mediaReceipt.cardId || freshCard.bootId !== mediaReceipt.bootId
-                  || String(freshCard.projectHead || '') !== mediaReceipt.projectHead)) {
+                if (mediaReceipt && !mediaReceiptMatches(mediaReceipt, freshCard)) {
                   throw new CardPushError('target-changed', 'The card changed after recording upload. The project configuration was not sent.');
                 }
               }
+              checkCountingTarget?.(getCardLinkState().readiness);
               configPushAttempted = true;
               bootBeforeSave = getCardLinkState().validatedBootId || getCardLinkState().readiness?.bootId || '';
               // A card settling after its restart answers in up to ~10 s
@@ -625,6 +669,7 @@ export function CardPushControl({
               return pushConfigToCard(attempt.pkg, { host: attempt.host, transport: getCardLinkState().transport,
                 timeoutMs: 15000,
                 readTimeoutMs: readMs,
+                checkWiringTarget: checkCountingTarget,
                 allowLayoutChange: true, allowProjectChange: attempt.replaceProjectIntent === true,
                 allowLookRemoval: allowLookRemovalRef.current === true,
                 mediaVerified: Boolean(attempt.pkg?.mediaAssets?.length) });
@@ -708,7 +753,7 @@ export function CardPushControl({
           setWiringTestState('staged');
           setPushStatus('This exact wiring installation is already staged. Continue with its light test; nothing was sent again.');
         } else if (attempt.resumeAction === 'resume-physical-test' || attempt.resumeAction === 'resume-confirmation') {
-          await showActiveWiringTest(attempt);
+          await showActiveWiringTest(attempt, attempt.wiringStatus.activationId);
         }
         failedAttemptRef.current = null;
         return;
@@ -796,8 +841,7 @@ export function CardPushControl({
           revision: attempt.revision,
           generation: attempt.generation,
           cardId: verification.cardId,
-          projectRevision: attempt.prepared.config.projectRevision,
-          projectFingerprint: attempt.prepared.config.projectFingerprint,
+          ...attempt.installation,
         });
         markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
         failedAttemptRef.current = null;
@@ -853,7 +897,8 @@ export function CardPushControl({
         setPushStatus(`Push failed: ${err.message || err}`);
       }
     }
-    }));
+        });
+      });
     } finally {
       noteCardCheckRelease();
       setPushStatus(current => (current === 'Checking card…' ? '' : current));
@@ -881,7 +926,7 @@ export function CardPushControl({
         }
         setWiringCandidate({ activationId: status.activationId, attempt: pending });
         if (action === 'resume-activation') setWiringTestState('staged');
-        else await showActiveWiringTest(pending);
+        else await showActiveWiringTest(pending, status.activationId);
         failedAttemptRef.current = null;
         if (action === 'resume-activation') setPushStatus('This exact wiring installation is staged. Continue the light test; nothing was sent again.');
       } catch (error) {
@@ -909,8 +954,7 @@ export function CardPushControl({
         revision: pending.revision,
         generation: pending.generation,
         cardId: verification.cardId,
-        projectRevision: pending.prepared.config.projectRevision,
-        projectFingerprint: pending.prepared.config.projectFingerprint,
+        ...pending.installation,
       });
       markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
       failedAttemptRef.current = null;
@@ -1008,8 +1052,10 @@ export function CardPushControl({
     try {
       if (visible) {
         assertCurrentAttempt(wiringCandidate.attempt);
+        let checkWiringTarget;
         try {
-          await verifyWiringTestOutput(wiringCandidate.attempt);
+          const status = await verifyWiringTestOutput(wiringCandidate.attempt);
+          checkWiringTarget = await checkSaveTrial(false, status);
         } catch (error) {
           setWiringTestState('unverified');
           setPushStatus(error.message);
@@ -1019,6 +1065,7 @@ export function CardPushControl({
           host: wiringCandidate.attempt.host,
           transport: getCardLinkState().transport,
           timeoutMs: CARD_SLOW_READ_MS,
+          checkWiringTarget,
         });
         setPushStatus('Verifying the confirmed wiring on the card…');
         const { verification, sample } = await waitForReadyDeploymentVerification(
@@ -1032,8 +1079,7 @@ export function CardPushControl({
           revision: wiringCandidate.attempt.revision,
           generation: wiringCandidate.attempt.generation,
           cardId: verification.cardId,
-          projectRevision: wiringCandidate.attempt.prepared.config.projectRevision,
-          projectFingerprint: wiringCandidate.attempt.prepared.config.projectFingerprint,
+          ...wiringCandidate.attempt.installation,
         });
         markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
         setPushStatus(`Wiring confirmed. Revision ${wiringCandidate.attempt.revision} is now the card’s working setup. Checking card status…`);
@@ -1044,7 +1090,8 @@ export function CardPushControl({
         assertCurrentAttempt(wiringCandidate.attempt);
         // The rollback speaks for itself if the card cannot be read here.
         await settleLinkAfterTestRestart(wiringCandidate.attempt).catch(() => {});
-        await rollbackCardWiringCandidate(wiringCandidate.activationId, { host: wiringCandidate.attempt.host, transport: getCardLinkState().transport });
+        const checkWiringTarget = await checkSaveTrial(true);
+        await rollbackCardWiringCandidate(wiringCandidate.activationId, { host: wiringCandidate.attempt.host, transport: getCardLinkState().transport, checkWiringTarget });
         failedAttemptRef.current = wiringCandidate.attempt;
         dispatchAction({ type: 'fail', error: 'Wiring test rolled back.' });
         setPushStatus(installerSetup

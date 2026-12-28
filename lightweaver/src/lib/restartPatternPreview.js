@@ -31,10 +31,48 @@ export function previewAfterInterruption(pick, state) {
   return evaluatePendingPreview(pick, state, true);
 }
 
+export function trustedRestoreTile({ trusted, whole, savedLook, origin, layersMode, saveRestarting, prior, projectId }) {
+  if (!trusted || !whole || layersMode || saveRestarting || (prior && prior.projectId !== projectId)) return false;
+  if (!savedLook) return true;
+  // Card reconstruction also creates a saved-look row for a built-in
+  // pattern. Only the plain look that this very card was playing qualifies.
+  const id = prior?.currentPatternId;
+  return Boolean(id && origin?.kind === 'card-partial' && prior.cardId && prior.cardId === origin.cardId
+    && savedLook.id === `card-${id}` && savedLook.defaultLook?.patternId === id
+    && !savedLook.projectOnly && !savedLook.patternLabRecipe && !savedLook.nativeRecipe
+    && Object.values(savedLook.sectionLooks || {}).every(look => look?.patternId === id));
+}
+
 // This pick has never been sent. While Studio verifies the stored pairing,
 // the old host can be stale. Only the same selection on a verified, live
 // direct link can play it. Never open a second route to settle a pending tap.
-export function previewAfterRestore(pick, { link, paired, projectId, generation, active, ready, restoring, now = Date.now() }) {
+export function previewAfterRestore(pick, state) {
+  const deliberate = pick.restoring && pick.trustedTile;
+  if (deliberate && pick.epoch !== state.epoch) return 'ignore';
+  const action = evaluateRestore(pick, state, false);
+  if (!deliberate || action !== 'preview') return action;
+  const live = state.link.readiness;
+  if (!availableForTile(state) || live.knownGoodProject !== true || live.provisionalSetup
+    || live.productionJobId || !live.projectId || live.wiringProbation?.active) return 'cancel';
+  // Never put the tap into a starter draft. First let the existing automatic
+  // pickup open the project that this exact card and boot have reported.
+  if (pick.starter) {
+    return state.untouched && live.projectId !== state.projectId && /^[a-f0-9]{16,64}$/i.test(live.projectFingerprint)
+      ? 'pickup' : 'cancel';
+  }
+  // This was a user choice made while disconnected, not a failed delivery.
+  const { plan } = pick;
+  return live.projectId === plan.projectId
+    && (plan.projectRevision == null || live.projectRevision === plan.projectRevision)
+    && (!plan.projectFingerprint || live.projectFingerprint === plan.projectFingerprint) ? 'claim' : 'cancel';
+}
+
+function availableForTile({ control, link }) {
+  return !control?.busy && ['free', 'owned'].includes(control?.state)
+    && !link.readiness?.controller?.busy && !link.requiresStableRevalidation;
+}
+
+function evaluateRestore(pick, { link, paired, projectId, generation, active, ready, restoring, now = Date.now() }, darkAtPress) {
   const { plan, time } = pick;
   if (!active || !(now >= time && now - time < TRANSIENT_RETRY_WINDOW_MS)
     || !plan.cardId || paired?.id !== plan.cardId || (paired.pickerSelectionId || '') !== plan.picker
@@ -51,7 +89,7 @@ export function previewAfterRestore(pick, { link, paired, projectId, generation,
     || (plan.priorBoot && plan.priorBoot !== live?.bootId)
     || !live?.bootId || live.bootId !== link.validatedBootId || live.cardId !== plan.cardId || link.card?.id !== plan.cardId
     || live.playbackReady !== true || live.commandReady !== true
-    || playbackOccupied(live)) return 'unavailable';
+    || playbackOccupied(live, darkAtPress)) return 'unavailable';
   return 'preview';
 }
 
@@ -59,6 +97,10 @@ export function previewAfterRestore(pick, { link, paired, projectId, generation,
 // A whole-piece tap must not edit the starter while that read is in flight.
 // Follow only the one replacement by the project this boot actually reported.
 export function previewAfterPickup(pick, state) {
+  // Claiming control can publish synchronously before the editor commits
+  // removal of this pick. A consumed pick must not cancel its own delivery
+  // or a newer selection when that render runs the pickup effect again.
+  if (pick.epoch !== state.epoch) return 'ignore';
   const { plan } = pick;
   const live = state.link?.readiness;
   const waiting = state.projectId === plan.starterId && state.generation === plan.generation;
@@ -67,14 +109,28 @@ export function previewAfterPickup(pick, state) {
     : { ...plan, generation: plan.generation + 1 };
   if (!live || live.projectId !== plan.projectId || live.projectFingerprint !== plan.projectFingerprint
     || live.projectRevision !== plan.projectRevision || !plan.priorBoot || plan.host !== state.link.host
-    || previewAfterRestore({ ...pick, plan: expected }, { ...state, restoring: false }) !== 'preview') return 'cancel';
+    || evaluateRestore({ ...pick, plan: expected }, { ...state, restoring: false }, plan.darkAtPress === true) !== 'preview') return 'cancel';
+  if (pick.starter) {
+    if (!availableForTile(state) || state.edited || live.provisionalSetup || live.productionJobId
+      || live.knownGoodProject !== true || live.wiringProbation?.active) return 'cancel';
+    if (!waiting) {
+      // The editor may render the replacement just before its installation
+      // receipt. Never treat the new project id alone as proof of pickup.
+      const receipt = state.installation;
+      if (!receipt) return 'wait';
+      if (!receipt.verified || receipt.cardId !== plan.cardId || receipt.projectRevision !== plan.projectRevision
+        || receipt.projectFingerprint !== plan.projectFingerprint) return 'cancel';
+    }
+  }
   return waiting ? (state.untouched ? 'wait' : 'cancel') : 'preview';
 }
 
-function playbackOccupied(live) {
-  return live?.blackout || live?.safeMode || live?.streaming || live?.playlist?.playing
-    || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external'
-    || live?.currentPatternId === 'blackout';
+function playbackOccupied(live, darkAtPress = false) {
+  // Only initial project pickup may carry a tap made on a dark card. A
+  // later blackout (or another window starting playback) cancels that tap.
+  const changed = darkAtPress ? live?.currentPatternId !== 'blackout' : live?.blackout || live?.currentPatternId === 'blackout';
+  return changed || live?.safeMode || live?.streaming || live?.playlist?.playing
+    || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external';
 }
 
 function evaluatePendingPreview(pick, { link, paired, projectId, generation, active, ready, now = Date.now() }, checkFirst) {

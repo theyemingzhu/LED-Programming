@@ -1,11 +1,95 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveCardSessionView } from './cardSessionView.js';
+import { normalizeCardReadiness } from './cardReadiness.js';
 const link = {state:'connected-direct',card:{id:'lw-one'},expectedCard:{id:'lw-one'},readiness:{cardId:'lw-one',bootId:'boot1',runtimePhase:'ready',knownGoodProject:true,commandReady:true,outputReady:true,playbackReady:true,projectId:'art',projectRevision:1,projectFingerprint:'aaa'}};
 test('installed authority is independent from a differing draft',()=>{const v=deriveCardSessionView({link,project:{id:'art',revision:2,fingerprint:'bbb'}}); assert.equal(v.summaryCode,'INSTALLED_READY'); assert.equal(v.draft.relationship,'differs'); assert.deepEqual(v.draft.changedDomains,[]); assert.equal(v.capabilities.installedControl,true); assert.equal(v.capabilities.draftEdit,false); assert.equal(v.playback.state,'unknown');});
 test('stale, wrong card, old boot, provisional and safe mode never grant installed controls',()=>{for(const l of [{...link,state:'reconnecting'},{...link,expectedCard:{id:'lw-other'}},{...link,validatedBootId:'old'},{...link,readiness:{...link.readiness,provisionalSetup:true}},{...link,readiness:{...link.readiness,safeMode:true}}]) assert.equal(deriveCardSessionView({link:l}).capabilities.installedControl,false);});
 test('missing fingerprints are unknown and readiness is not playing',()=>{const v=deriveCardSessionView({link:{...link,readiness:{...link.readiness,projectFingerprint:''}},project:{id:'art'}}); assert.equal(v.draft.relationship,'unknown'); assert.equal(v.playback.state,'unknown');});
 test('explicit playlist evidence reports playing',()=>assert.equal(deriveCardSessionView({link:{...link,readiness:{...link.readiness,playlist:{playing:true,patternId:'sun'}}}}).playback.state,'playing'));
+
+const output = sourceClass => ({ ...link.readiness, currentPatternId: 'fire', lwOutput: { sourceClass } });
+
+test('saving reviews current installed output counts, never stale discovery counts', async () => {
+  const { reviewCardOutputs } = await import('./cardSessionView.js');
+  const outputs = [[16, 155], [15, 127], [18, 126], [17, 145]].map(([pin, pixels]) => ({ pin, pixels }));
+  const project = { id: 'art', portRoles: [{ pin: 15, pixelCount: 127, role: 'strip' }] };
+  const live = { ...link, readiness: { ...link.readiness, outputs } };
+  const session = deriveCardSessionView({ link: live, project });
+  const reviewed = reviewCardOutputs(session, 'install-project');
+  assert.deepEqual(reviewed, outputs);
+  assert.equal(reviewed.reduce((sum, output) => sum + output.pixels, 0), 553);
+  assert.equal(reviewCardOutputs(session, 'discover'), null);
+  for (const change of [{ validatedBootId: 'old' }, { state: 'reconnecting' }, { expectedCard: { id: 'lw-other' } }]) {
+    const stale = deriveCardSessionView({ link: { ...live, ...change }, project });
+    assert.equal(reviewCardOutputs(stale, 'install-project'), null);
+  }
+});
+
+for (const state of ['connected-direct', 'connected-bridge']) {
+  test(`${state} follows same-boot output changes in both directions without a Card page reload`, () => {
+    const view = (latest, cached) => deriveCardSessionView({
+      link: { ...link, state, validatedBootId: 'boot1', readiness: output(latest) },
+      status: output(cached),
+    });
+    const local = view('local', 'external');
+    // A selected local look does not establish that it is playing on the LEDs.
+    assert.deepEqual(local.playback, { source: 'local', state: 'unknown', patternId: 'fire' });
+    const external = view('external', 'local');
+    assert.equal(external.playback.source, 'external');
+    assert.equal(external.playback.state, 'externally-driven');
+    assert.deepEqual(local.capabilities, external.capabilities);
+    assert.equal(local.capabilities.installedControl, true);
+  });
+}
+
+test('normalized readiness and raw readiness report genuine external output before playlist state', () => {
+  for (const source of ['external', 'artnet', 'e131', 'local']) {
+    const raw = { ...output(source), app: 'Lightweaver', firmwareVersion: '1.0', buildId: 'build1',
+      playlist: { configured: true, playing: true, patternId: 'ocean' } };
+    const normalized = normalizeCardReadiness(raw);
+    assert.equal(normalized.identityValid, true);
+    for (const readiness of [raw, normalized]) {
+      const { playback } = deriveCardSessionView({ link: { ...link, readiness } });
+      assert.equal(playback.source, source);
+      assert.equal(playback.state, source === 'local' ? 'playing' : 'externally-driven');
+    }
+  }
+});
+
+test('the Card page status can fill a missing source only for this card and boot', () => {
+  const status = output('external');
+  assert.equal(deriveCardSessionView({ link, status }).playback.state, 'externally-driven');
+  for (const old of [{ ...status, cardId: 'lw-other' }, { ...status, bootId: 'previous' }]) {
+    assert.equal(deriveCardSessionView({ link, status: old }).playback.state, 'unknown');
+  }
+});
+
+test('stale or unverified output cannot claim playback from a ping or a cached status', () => {
+  const status = { ...output('external'), playlist: { playing: true, patternId: 'ocean' } };
+  const live = { ...link, readiness: status };
+  for (const observation of [
+    { ...live, state: 'reconnecting' },
+    { ...live, state: 'revalidating' },
+    { ...live, validatedBootId: 'previous' },
+    { ...live, expectedCard: { id: 'lw-other' } },
+    { ...live, readiness: { ...status, bootId: '' } },
+    { ...live, readiness: { ...status, cardId: 'lw-other' } },
+    { ...live, readiness: { ...status, identityValid: false } },
+  ]) {
+    const view = deriveCardSessionView({ link: observation, status });
+    assert.deepEqual(view.playback, { source: '', state: 'unknown', patternId: '' });
+  }
+});
+
+test('safe mode reports a fault even when the last source was external', () => {
+  const readiness = { ...output('external'), safeMode: true, playlist: { playing: true } };
+  const view = deriveCardSessionView({ link: { ...link, readiness }, status: output('external') });
+  assert.equal(view.playback.state, 'fault');
+  assert.equal(view.capabilities.installedControl, false);
+  assert.equal(view.summaryCode, 'RECOVERY_REQUIRED');
+});
+
 test('missing boot and stale status never grant authority or playback claims',()=>{assert.equal(deriveCardSessionView({link:{...link,readiness:{...link.readiness,bootId:''}}}).capabilities.installedControl,false); assert.equal(deriveCardSessionView({link,status:{cardId:'lw-other',bootId:'old',playlist:{playing:true}}}).playback.state,'unknown');});
 test('an adapter name, a new local title and a stale card never stand in for the installed name', () => {
   const project = { id: 'art', name: 'New studio title', revision: 1, fingerprint: 'aaa' };

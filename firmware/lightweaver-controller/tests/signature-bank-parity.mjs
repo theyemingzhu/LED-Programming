@@ -83,6 +83,8 @@ function compare(pattern, cases, stops) {
 try {
   execFileSync('c++', [
     '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror',
+    // LightweaverPatterns.cpp has a speed setting only the controller's compiler knows.
+    '-Wno-unknown-pragmas',
     '-I', resolve(here, 'host-stubs'),
     '-I', resolve(root, 'src'),
     resolve(root, 'src/LightweaverPatterns.cpp'),

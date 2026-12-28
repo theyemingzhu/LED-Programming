@@ -562,6 +562,14 @@ export function splitMoment(playlist, id, atSeconds) {
   return [...list.slice(0, at), first, second, ...list.slice(at + 1)];
 }
 
+// Both the list shown on the Patterns tiles and the one written by a star
+// click need the recording manifest. Without it every sequence is dropped.
+export function patternPickerPlaylist(items, { savedLooks, groupingIds, sequenceAssets } = {}) {
+  return normalizeCardPlaylist(isImplicitDefaultPatternPlaylist(items) ? [] : items, {
+    savedLooks, groupingIds, sequenceAssets, allowEmpty: true,
+  });
+}
+
 export function playlistContainsPattern(playlist = [], patternId = '') {
   const id = sanitizeId(patternId);
   return (Array.isArray(playlist) ? playlist : [])

@@ -3,6 +3,76 @@ import assert from 'node:assert/strict';
 import { openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from './usbWifiProvisioning.js';
 import { connectEspWithResetSequence, releaseEspTransport } from './flashConnection.js';
 const expected = { cardId: 'lw-123456789abc', firmwareVersion: '1.2.3', buildId: 'a'.repeat(40), buildNumber: 123 };
+
+test('a reload can resume only the interrupted new card inspection with a complete install target', async () => {
+  const { interruptedNewCardTarget } = await import('./usbWifiProvisioning.js');
+  const installTarget = { id: expected.cardId, firmwareVersion: expected.firmwareVersion,
+    buildId: expected.buildId, buildNumber: expected.buildNumber, previousBootId: 'boot-old' };
+  const flow = { flowId: 'new-install', source: 'web-serial', stage: 'install-safely', operation: 'inspect-card',
+    flowType: 'studio-project', strategy: 'clean-recovery', installTarget };
+  assert.deepEqual(interruptedNewCardTarget(flow, flow.flowId), installTarget);
+  assert.equal(interruptedNewCardTarget(flow, ''), null);
+  for (const change of [{ flowId: 'changed' }, { source: 'wifi' }, { operation: 'install-current-release' },
+    { stage: 'check-lights' }, { flowType: 'production-job' }, { strategy: 'preserve-in-place' },
+    { installTarget: { ...installTarget, id: '' } }, { installTarget: { ...installTarget, buildId: '' } },
+    { installTarget: { ...installTarget, buildNumber: 0 } }]) {
+    assert.equal(interruptedNewCardTarget({ ...flow, ...change }, flow.flowId), null);
+  }
+});
+
+test('new card recovery verifies an empty card and a different boot before offering Wi-Fi', async () => {
+  const target = { ...expected, previousBootId: 'boot-old', requireEmpty: true };
+  for (const [hello, code] of [[{ hasProject: true }, 'occupied_card'], [{ hasProject: true, freshInstallEligible: true }, 'occupied_card'],
+    [{ hasProject: false, projectId: 'changed' }, 'occupied_card'], [{}, 'occupied_card'],
+    [{ hasProject: false, bootId: 'boot-old' }, 'stale_boot'], [{ hasProject: false, cardId: 'lw-000000000000' }, 'identity_mismatch']]) {
+    const port = fakePort(r => response(r, hello));
+    await assert.rejects(openUsbWifiSession({ port, expected: target }), { code });
+    assert.deepEqual(port.writes.map(r => r.command), ['hello']);
+  }
+  const ready = fakePort(r => response(r, { hasProject: false, freshInstallEligible: true }));
+  const session = await openUsbWifiSession({ port: ready, expected: target });
+  assert.equal(session.identity.cardId, target.cardId);
+  assert.deepEqual(ready.writes.map(r => r.command), ['hello']);
+  await session.close();
+});
+
+test('one missing USB join status gets one read-only recheck, never another provision', async t => {
+  const requestTimeoutMs = 350;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  // The deadline starts before the first paced write. Let the fake streams
+  // finish each chunk before advancing the 20 ms pace or the 350 ms timeout.
+  async function onSerialClock(pending) {
+    let settled = false;
+    const finish = () => { settled = true; };
+    pending.then(finish, finish);
+    for (let ms = 0; ms <= 4 * requestTimeoutMs; ms += 10) {
+      await new Promise(resolve => setImmediate(resolve));
+      if (settled) return pending;
+      t.mock.timers.tick(10);
+    }
+    assert.fail('USB join did not settle within four request windows');
+  }
+  for (const condition of ['ready', 'another boot', 'silent']) {
+    let attemptId;
+    let reads = 0;
+    const port = fakePort(request => {
+      if (request.command === 'provision') attemptId = request.id;
+      if (request.command === 'status') {
+        if (++reads === 1 || condition === 'silent') return null;
+        return response(request, { attemptId, ...(condition === 'another boot' ? { bootId: 'different' } : {}),
+          wifi: { transition: 'station', handoffGeneration: 2, stationIp: '192.168.18.22' } });
+      }
+      return response(request, { attemptId, wifi: { transition: 'joining', handoffGeneration: 2 } });
+    });
+    const session = await onSerialClock(openUsbWifiSession({ port, expected, requestTimeoutMs }));
+    try {
+      const pending = onSerialClock(session.join({ ssid: 'Gallery', openNetwork: true }, { pollMs: 0 }));
+      if (condition === 'ready') assert.equal((await pending).stationIp, '192.168.18.22');
+      else await assert.rejects(pending, { code: condition === 'silent' ? 'timeout' : 'identity_mismatch' });
+      assert.deepEqual(port.writes.map(r => r.command), ['hello', 'provision', 'status', 'status']);
+    } finally { await session.close(); }
+  }
+});
 test('a permission refusal ends USB Wi-Fi setup immediately without another open', async () => {
   for (const name of ['NotAllowedError', 'SecurityError']) {
     let opens = 0;
@@ -86,6 +156,22 @@ function boundedNativeUsbPort() {
   port.close = async () => {};
   return port;
 }
+test('the joined result identifies the USB session and its exact pending handoff', async () => {
+  let attemptId;
+  const port = fakePort(request => {
+    if (request.command === 'provision') attemptId = request.id;
+    return response(request, { attemptId, wifi: { transition: 'handoff-ready', transitionPending: true,
+      apActive: true, stationIp: '192.168.18.70', handoffGeneration: attemptId ? 3 : 1 } });
+  });
+  const session = await openUsbWifiSession({ port, expected });
+  try {
+    const joined = await session.join({ ssid: 'Gallery', openNetwork: true });
+    assert.equal(joined.identity.bootId, 'boot-new');
+    assert.equal(joined.handoffGeneration, 3);
+    assert.equal(joined.stationIp, '192.168.18.70');
+  } finally { await session.close(); }
+});
+
 test('after UART reset the first hello waits for the fragmented ready line and still pins identity', async () => {
   const port = fakePort(r => response(r));
   const opening = openUsbWifiSession({ port, expected, requestTimeoutMs: 100, helloReadyTimeoutMs: 700, waitForUartBoot: true });
@@ -449,6 +535,96 @@ test('retries only hello while the exact card application is still booting', asy
   assert.equal(session.helloAttempts, 2);
   await session.close();
 });
+
+const espUsb = () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 });
+function disconnectingPort() {
+  let opens = 0;
+  return {
+    getInfo: espUsb, connected: true,
+    async open() {
+      opens++;
+      this.readable = new ReadableStream({ start(controller) { controller.close(); } });
+      this.writable = new WritableStream();
+    },
+    async close() { this.connected = false; this.readable = null; this.writable = null; },
+    get opens() { return opens; },
+  };
+}
+
+test('after installation a dropped USB handle can recover the exact new boot by hello only', async () => {
+  const old = disconnectingPort();
+  const replacement = Object.assign(fakePort(request => response(request)), { getInfo: espUsb, connected: true });
+  const serial = { getPorts: async () => [replacement], requestPort: () => assert.fail('unexpected chooser') };
+  const session = await openUsbWifiSession({
+    port: old, expected: { ...expected, previousBootId: 'boot-old' }, serial, afterInstall: true,
+    openTimeoutMs: 300, requestTimeoutMs: 120, helloReadyTimeoutMs: 300,
+  });
+  assert.equal(session.identity.bootId, 'boot-new');
+  assert.equal(old.opens, 1);
+  assert.deepEqual(replacement.writes.map(request => request.command), ['hello']);
+  await session.close();
+});
+
+test('a stale Windows handle can still claim connected after the new grant replaced it', async () => {
+  const old = disconnectingPort();
+  old.close = async function () { this.readable = null; this.writable = null; };
+  const replacement = Object.assign(fakePort(request => response(request)), { getInfo: espUsb, connected: true });
+  const serial = { getPorts: async () => [replacement], requestPort: () => assert.fail('unexpected chooser') };
+  const session = await openUsbWifiSession({
+    port: old, expected: { ...expected, previousBootId: 'boot-old' }, serial, afterInstall: true,
+    openTimeoutMs: 300, requestTimeoutMs: 150, helloReadyTimeoutMs: 300,
+  });
+  assert.equal(session.reconnectedPort, replacement);
+  assert.equal(old.opens, 1);
+  assert.deepEqual(replacement.writes.map(r => r.command), ['hello']);
+  await session.close();
+});
+
+test('a factory reset can recover a missing provision reply by exact status, never sending credentials again', async () => {
+  for (const variation of ['confirmed', 'different-join', 'wrong-boot', 'unanswered']) {
+    let attemptId;
+    const port = fakePort(request => {
+      if (request.command === 'hello') return response(request, { hasProject: false });
+      if (request.command === 'provision') { attemptId = request.id; return null; }
+      if (variation === 'unanswered') return null;
+      return response(request, {
+        attemptId: variation === 'different-join' ? 'unrelated' : attemptId,
+        bootId: variation === 'wrong-boot' ? 'boot-other' : 'boot-new',
+        wifi: { stationIp: '192.168.42.73', transition: 'handoff-ready', handoffGeneration: 7 },
+      });
+    });
+    const session = await openUsbWifiSession({ port, expected: { ...expected, requireEmpty: true }, requestTimeoutMs: 250 });
+    const result = session.join({ ssid: 'Test', password: 'sample-only' }, { checkLostProvision: true });
+    if (variation === 'confirmed') {
+      assert.equal((await result).handoffGeneration, 7);
+    } else {
+      await assert.rejects(result, { code: { 'different-join': 'attempt_mismatch', 'wrong-boot': 'identity_mismatch', unanswered: 'timeout' }[variation] });
+    }
+    assert.deepEqual(port.writes.map(r => r.command), ['hello', 'provision', 'status']);
+    await session.close();
+  }
+});
+
+test('post-install USB never tries another adapter on ambiguity, identity mismatch, stale boot or cancellation', async () => {
+  for (const scenario of ['two', 'wrong', 'old', 'different-adapter', 'cancelled']) {
+    const controller = new AbortController();
+    const old = disconnectingPort();
+    const replacement = Object.assign(fakePort(request => response(request,
+      scenario === 'wrong' ? { cardId: 'lw-111111111111' } : scenario === 'old' ? { bootId: 'boot-old' } : {})), {
+      getInfo: scenario === 'different-adapter' ? () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }) : espUsb,
+    });
+    const serial = { getPorts: async () => {
+      if (scenario === 'cancelled') controller.abort();
+      return scenario === 'two' ? [old, replacement, disconnectingPort()] : [replacement];
+    } };
+    const expectedCode = scenario === 'old' ? 'stale_boot' : scenario === 'wrong' ? 'identity_mismatch' : 'disconnected';
+    await assert.rejects(openUsbWifiSession({
+      port: old, expected: { ...expected, previousBootId: 'boot-old' }, serial, afterInstall: true,
+      signal: controller.signal, openTimeoutMs: 300, requestTimeoutMs: 120, helloReadyTimeoutMs: 300,
+    }), { code: expectedCode });
+    assert.deepEqual(replacement.writes.map(request => request.command), ['wrong', 'old'].includes(scenario) ? ['hello'] : []);
+  }
+});
 test('a non-answering card stays unverified after bounded hello retries', async () => {
   const port = fakePort(() => null);
   const started = Date.now();
@@ -470,6 +646,41 @@ test('rejects passwords that the card cannot save without truncation', async () 
   await assert.rejects(session.provision({ ssid: 'Home', password: 'a'.repeat(64) }), { code: 'invalid_credentials' });
   assert.equal(port.writes.length, 1);
   await session.close();
+});
+test('an exact USB refusal exposes only a known busy reason and never echoes serial data', async () => {
+  const reasons = new Map([
+    ['controller-held', /Release control/], ['controller-busy', /operation/],
+    ['project-upload', /project save/], ['firmware-update', /card software/],
+    ['wiring-check', /wiring/], ['wiring-candidate', /wiring/], ['media-upload', /media/],
+    ['discovery', /discovery/], ['live-stream', /preview/], ['restarting', /restart/], ['wifi-joining', /Wi-Fi/],
+  ]);
+  let detail;
+  const port = fakePort(request => response(request, request.command === 'hello' ? {} : {
+    ok: false, error: 'busy', busyReason: detail, message: 'private answer', controllerId: 'private owner',
+  }));
+  const session = await openUsbWifiSession({ port, expected });
+  try {
+    for (const reason of [...reasons.keys(), 'private reason', '__proto__', ['project-upload'], { name: 'private' }, null, undefined]) {
+      detail = reason;
+      await assert.rejects(session.scan(), error => {
+        assert.equal(error.code, 'busy');
+        assert.equal(error.busyReason, reasons.has(reason) ? reason : undefined);
+        assert.match(error.message, reasons.get(reason) || /card is busy/i);
+        assert.doesNotMatch(error.message + JSON.stringify(error), /private/);
+        return true;
+      });
+    }
+    for (const reason of ['project-upload', 'private reason']) {
+      detail = reason;
+      await assert.rejects(session.join({ ssid: 'Room', password: 'private pass' }, { checkLostProvision: true }), error => {
+        assert.equal(error.code, 'busy');
+        assert.match(error.message, reasons.get(reason) || /card is busy/i);
+        assert.doesNotMatch(error.message + JSON.stringify(error), /private/);
+        return true;
+      });
+    }
+    assert.deepEqual(port.writes.filter(row => row.command !== 'scan').map(row => row.command), ['hello', 'provision', 'provision']);
+  } finally { await session.close(); }
 });
 test('recovers a lost provision reply after USB reconnect without sending credentials again', async () => {
   let attemptId = '';
@@ -494,7 +705,7 @@ test('recovers a lost provision reply after USB reconnect without sending creden
   await assert.rejects(resumed.resumeAttempt({ ...savedIntent, bootId: 'another-boot' }, { timeoutMs: 0 }), { code: 'attempt_mismatch' });
   assert.equal(port.writes.filter(r => r.command === 'status').length, 0);
   const joined = await resumed.resumeAttempt(savedIntent, { timeoutMs: 0 });
-  assert.deepEqual(joined, { state: 'station', stationIp: '192.168.18.70', identity: resumed.identity });
+  assert.deepEqual(joined, { state: 'station', stationIp: '192.168.18.70', identity: resumed.identity, handoffGeneration: 2 });
   assert.equal(port.writes.filter(r => r.command === 'provision').length, 1);
   await resumed.close();
 });

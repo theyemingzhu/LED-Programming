@@ -144,14 +144,15 @@ test('pieces play together only on one network and in one place, in the order th
 });
 
 const CARD = { cardId: 'lw-1', host: '192.168.1.5', buildId: 'b1', firmwareVersion: '1.5.0' };
-const answer = extra => ({ cardId: 'lw-1', buildId: 'b1', firmwareVersion: '1.5.0', bootId: 'boot-1',
+const pendingCard = { ...CARD, bootId: 'boot-1', buildNumber: 8, handoffGeneration: 3 };
+const answer = extra => ({ cardId: 'lw-1', buildId: 'b1', firmwareVersion: '1.5.0', buildNumber: 8, bootId: 'boot-1',
   wifi: { stationIp: '192.168.1.5', transition: 'station', transitionPending: false }, ...extra });
 const clock = () => { let at = 0; return { now: () => at, wait: async ms => { at += ms; } }; };
 
 test('a just joined card is acknowledged once, after it proved who it is', async () => {
   let held = true;
   const sent = [];
-  const found = await reachJoinedCard(CARD, {
+  const found = await reachJoinedCard(pendingCard, {
     ...clock(),
     readStatus: async () => answer(held ? { wifi: { stationIp: CARD.host, transition: 'handoff-ready', transitionPending: true, handoffGeneration: 3 } } : {}),
     acknowledge: async (host, body) => { sent.push([host, body]); held = false; return true; },
@@ -160,9 +161,21 @@ test('a just joined card is acknowledged once, after it proved who it is', async
   assert.deepEqual(sent, [[CARD.host, { bootId: 'boot-1', handoffGeneration: 3 }]]);
 });
 
+test('a piece cannot load over a different USB join or restart', async () => {
+  for (const changes of [{ bootId: 'other-boot' }, { buildNumber: 9 }, { handoffGeneration: 4 }, { handoffGeneration: undefined }]) {
+    let sent = 0;
+    await assert.rejects(reachJoinedCard({ ...pendingCard, ...changes }, {
+      ...clock(),
+      readStatus: async () => answer(sent ? {} : { wifi: { stationIp: CARD.host, transition: 'handoff-ready', transitionPending: true, handoffGeneration: 3 } }),
+      acknowledge: async () => { sent++; return true; },
+    }), /restart|software|join|connection changed/i);
+    assert.equal(sent, 0);
+  }
+});
+
 test('another card, other card software or silence stops with a plain sentence and sends nothing', async () => {
   const never = async () => { throw new Error('must not be sent'); };
-  await assert.rejects(reachJoinedCard(CARD, { ...clock(), readStatus: async () => answer({ cardId: 'lw-9' }), acknowledge: never }), /different card/);
+  await assert.rejects(reachJoinedCard(CARD, { ...clock(), readStatus: async () => answer({ cardId: 'lw-9' }), acknowledge: never }), /Another card/);
   await assert.rejects(reachJoinedCard(CARD, { ...clock(), readStatus: async () => answer({ buildId: 'b0' }), acknowledge: never }), /different card software/);
   await assert.rejects(reachJoinedCard(CARD, { ...clock(), readStatus: async () => null, acknowledge: never }), /cannot reach it at 192\.168\.1\.5/);
   await assert.rejects(reachJoinedCard(CARD, { ...clock(), acknowledge: never,
@@ -172,6 +185,49 @@ test('another card, other card software or silence stops with a plain sentence a
 function begin() {
   patchPieceSetup({ phase: 'working', name: 'Tree', network: 'N', card: CARD, done: ['software', 'wifi'] });
 }
+
+const settledCard = (overrides = {}) => answer({
+  app: 'Lightweaver', bootId: 'new-boot', provisioningContractVersion: 1, knownGoodProject: false,
+  mode: 'factory-flash', source: 'defaults', commandReady: false, outputReady: false,
+  wifi: { ...answer().wifi, transport: 'station', ip: CARD.host, handoffGeneration: 0, apActive: false, networkBindingsPending: false },
+  ...overrides,
+});
+
+test('the piece setup stops on the setup network with instructions for Try again', async () => {
+  await assert.rejects(reachJoinedCard(pendingCard, {
+    ...clock(), readStatus: async () => settledCard({ bootId: 'boot-1',
+      wifi: { transport: 'ap', transition: 'recovery-ap', phase: 'recovery-ap', transitionPending: false, stationIp: '' } }),
+  }), error => /setup network/i.test(error.message) && /try again/i.test(error.message) && !/look again/i.test(error.message));
+});
+
+test('an explicit retry can load an empty restarted card, but an occupied or uncertain card gets verification only', async () => {
+  for (const held of [{}, { projectId: 'other' }, { projectHead: 'other' }, { projectRevision: 3 }, { safeMode: true },
+    { knownGoodProject: true }, { knownGoodProject: undefined }, { bootId: 'boot-1', projectId: 'other' }]) {
+    begin();
+    patchPieceSetup({ card: pendingCard, problem: { step: 'load', sentence: 'Stopped' } });
+    const decisions = [];
+    const ok = await runPieceSetup({
+      reach: (card, options) => reachJoinedCard(card, { ...clock(), ...options, readStatus: async () => settledCard(held) }),
+      connect: async () => {},
+      save: async ({ verifyOnly }) => { decisions.push(verifyOnly); throw new Error('Stop before writing'); },
+      register: async () => assert.fail('not verified'),
+    });
+    assert.equal(ok, false);
+    assert.deepEqual(decisions, [Object.keys(held).length > 0]);
+  }
+});
+
+test('retrying lights is verification only, even if the card was cleared', async () => {
+  begin();
+  patchPieceSetup({ card: pendingCard, done: ['software', 'wifi', 'load'], problem: { step: 'lights', sentence: 'Dark' } });
+  let decision;
+  await runPieceSetup({
+    reach: async () => ({ bootId: 'new-boot', status: settledCard() }), connect: async () => {},
+    save: async ({ verifyOnly }) => { decision = verifyOnly; throw new Error('Not verified'); },
+  });
+  assert.equal(decision, true);
+  assert.equal(getPieceSetup().problem.step, 'lights');
+});
 
 test('the list stops at the line that failed, and Try again goes on from there', async () => {
   begin();
@@ -219,6 +275,16 @@ test('"Lights on" needs the card to say it is sending light', async () => {
   await assert.rejects(waitForLight(CARD, { ...clock(), readStatus: async () => ({ ...lit, currentPatternId: 'blackout' }) }), /its lights are off/);
   await assert.rejects(waitForLight(CARD, { ...clock(), readStatus: async () => null }), /stopped answering/);
   await assert.rejects(waitForLight(CARD, { ...clock(), readStatus: async () => ({ ...lit, cardId: 'lw-9' }) }), /stopped answering/);
+});
+
+test('light verification is tied to the loaded project on the same card', async () => {
+  const project = { projectId: 'tree', projectRevision: 7, projectFingerprint: 'abc' };
+  const lit = { ...project, cardId: CARD.cardId, currentPatternId: 'ember', lwOutput: { brightnessByte: 90 } };
+  assert.equal(await waitForLight(CARD, { ...clock(), project, readStatus: async () => lit }), lit);
+  for (const change of [{ projectId: 'other' }, { projectId: '' }, { projectRevision: 8 }, { projectFingerprint: 'xyz' },
+    { projectFingerprint: undefined }, { knownGoodProject: false }, { safeMode: true }]) {
+    await assert.rejects(waitForLight(CARD, { ...clock(), project, readStatus: async () => ({ ...lit, ...change }) }), /project|piece/i);
+  }
 });
 
 test('the piece chosen elsewhere is picked first, then the one the card last held, and never when another was asked for', () => {

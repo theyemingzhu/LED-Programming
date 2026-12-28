@@ -38,7 +38,7 @@ export function createFirstFindWiringExercise() {
     patterns: deployment.patterns,
     pixels: counts.reduce((sum, count) => sum + count, 0),
   }, {
-    timing: 'real',
+    timing: 'real', cardId: 'lw-010203040502',
     seed: 11,
     initialOutputs: deployment.led.outputs,
     outputTopology: { maxOutputs: 4, outputPins: [15, 16, 17, 18, 21, 38, 40, 41], sequenceVersion: 1, experimental: false },

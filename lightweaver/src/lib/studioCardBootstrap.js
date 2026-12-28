@@ -10,6 +10,7 @@ import { cardRequiresExactWrites, normalizeCardIdentity, readPersistedCardIdenti
 import { readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 import {
   bootstrapCardLink,
+  cardIdAtHand,
   getCardLinkState,
   isCardLinkConnected,
   isCardLinkUserDisconnected,
@@ -24,8 +25,46 @@ import { helloUsbCard } from './usbCardHello.js';
 import { lanProbesHeld } from './usbInspection.js';
 import { ONLINE_STUDIO_URL } from './runtimeMode.js';
 import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
 
 const SAVED_CARD_RECHECK_MS = 1200;
+
+// A returning owner can choose an artwork before the first status arrives.
+// Join only the existing check. Never start a connection, use an address as
+// identity, or carry the press over to a later choice of card.
+let startup;
+export async function waitForCardStartup(id, { signal, current = () => true } = {}) {
+  const check = startup;
+  if (!id || check?.id !== id || signal?.aborted || !current()) return null;
+  const selected = link => {
+    const paired = check.readIdentity();
+    return paired?.id === id && paired.pickerSelectionId === check.picker
+      && link.operationGeneration === check.operation && link.disconnectGeneration === check.disconnect
+      && !link.handoffCorrelation && !isCardLinkUserDisconnected(link)
+      && (!link.expectedCard || (link.expectedCard.id === id && link.expectedCard.pickerSelectionId === check.picker))
+      && ![link.card?.id, link.readiness?.cardId, link.discoveredCard?.id].some(other => other && other !== id);
+  };
+  const before = check.getLinkState();
+  if (!selected(before) || (before.state !== 'connecting' && before.reason !== 'never-connected')) return null;
+  const verified = await new Promise(resolve => {
+    const stop = () => finish(null);
+    const finish = answer => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+      resolve(answer);
+    };
+    const timer = setTimeout(stop, 8000);
+    signal?.addEventListener('abort', stop, { once: true });
+    check.done.then(finish, stop);
+  });
+  if (!verified?.connected || signal?.aborted || !current() || check.superseded) return null;
+  const link = check.getLinkState();
+  return selected(link) && cardIdAtHand(link) === id && verified.cardId === id
+    && verified.bootId && verified.bootId === link.validatedBootId && verified.bootId === link.readiness?.bootId
+    && verified.host === link.host && !wifiJoinPending(link.readiness.wifi)
+    && ['projectId', 'projectRevision', 'projectFingerprint', 'projectHead'].every(key =>
+      verified.readiness?.[key] === link.readiness[key]) ? link : null;
+}
 
 // A paired website session can already read its card over the local network.
 // The local HTTP discovery switch is separate from permission to reuse a
@@ -68,13 +107,14 @@ async function probeRememberedCard(hosts, options) {
   const [preferred, ...fallbacks] = hosts;
   const controller = new AbortController();
   if (!preferred) return recoverPairedAddress(options, controller.signal);
+  let droppedFirstReply = false;
   const probe = async (host, initial = false) => {
     controller.signal.throwIfAborted();
     const result = await probeTransport({ host, expectedCardId, signal: controller.signal });
     controller.signal.throwIfAborted();
     if (initial && host === options.pairedAddress && interruptedStatusRead(result) && options.canReadAgain()) {
       // One dropped packet should not require a cable or a page reload.
-      // Give the same station one more chance during its normal head start.
+      droppedFirstReply = true;
       await new Promise(resolve => setTimeout(resolve, 90));
       return retryPreferred();
     }
@@ -114,7 +154,14 @@ async function probeRememberedCard(hosts, options) {
   const grace = recent ? SAVED_CARD_RECHECK_MS + quick : quick;
   let usbTimer, refusalTimer;
   const usb = new Promise(resolve => {
-    usbTimer = setTimeout(resolve, grace);
+    usbTimer = setTimeout(() => {
+      if (recent || !droppedFirstReply) return resolve();
+      // A reset leaves little of the short USB lead for the same-address
+      // recheck. Give that read a bounded head start, ending on refusal.
+      // A silent old IP still gets the original fast cable fallback.
+      usbTimer = setTimeout(resolve, VERIFIED_CARD_HEAD_START_MS);
+      preferredProbe.catch(resolve);
+    }, grace);
     if (grace > quick) preferredProbe.catch(() => {
       if (!controller.signal.aborted) refusalTimer = setTimeout(resolve, CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
     });
@@ -161,7 +208,20 @@ export function droppedCardHost(link) {
 // to the LAN. That probe only reports the card as found; the owner's explicit
 // Connect action performs the pairing. Public HTTPS does no unpaired
 // discovery, and we never sweep the subnet.
-export async function bootstrapStudioCardConnection({
+export async function bootstrapStudioCardConnection(options = {}) {
+  if (options.reconnectSignal) return restoreStudioCardConnection(options);
+  if (startup) startup.superseded = true;
+  const check = {};
+  startup = check;
+  try {
+    check.done = restoreStudioCardConnection(options, check);
+    return await check.done;
+  } finally {
+    if (startup === check) startup = null;
+  }
+}
+
+async function restoreStudioCardConnection({
   bootstrapLink = bootstrapCardLink,
   probeTransport = probeCardTransport,
   activateTransport = activateCardTransport,
@@ -182,7 +242,7 @@ export async function bootstrapStudioCardConnection({
   onOtherUsbCard,
   probesHeld = lanProbesHeld,
   reconnectSignal,
-} = {}) {
+}, check) {
   const start = getLinkState();
   const disconnectedSinceStart = current => isCardLinkUserDisconnected(current)
     || current?.disconnectGeneration !== start?.disconnectGeneration;
@@ -225,6 +285,11 @@ export async function bootstrapStudioCardConnection({
 
   if (probesHeld()) return bridgeState;
   const generation = getLinkState()?.operationGeneration;
+  if (check && !installing && !readUpdateSession() && !start.validatedBootId
+    && (start.state === 'connecting' || start.reason === 'never-connected')) {
+    Object.assign(check, { id: expectedCard.id, picker: expectedCard.pickerSelectionId,
+      operation: generation, disconnect: start.disconnectGeneration, getLinkState, readIdentity });
+  }
   const canReadAgain = () => {
     const current = getLinkState();
     const live = readIdentity();

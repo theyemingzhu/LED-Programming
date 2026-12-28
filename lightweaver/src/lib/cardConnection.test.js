@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as cardConnection from './cardConnection.js';
+import { initialCardLinkState, reduceCardLink } from './cardLink.js';
 
 test('preview ordering uses only the request time of this exact reading', () => {
   const slow = Object.freeze({ currentPatternId: 'fire' });
@@ -50,6 +51,72 @@ test('an active card operation keeps checking its verified host until the operat
     assert.equal(fallback.connected, true);
     assert.notEqual(fallback.host, host);
   }
+});
+
+function trialRestart() {
+  const host = 'lightweaver.local';
+  const card = { id: 'lw-aabbccddeeff', address: '192.168.18.70', pickerSelectionId: 'first' };
+  const readiness = {
+    app: 'Lightweaver', provisioningContractVersion: 1, cardId: card.id,
+    firmwareVersion: '1.0.0', buildId: 'a'.repeat(40), bootId: 'before',
+    runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true,
+  };
+  const read = { type: 'direct-status', connected: true, host, card, expectedCard: card, readiness };
+  const live = reduceCardLink(initialCardLinkState(host), read);
+  const restart = reduceCardLink(live, { type: 'card-restart-planned' });
+  const next = { ...read, readiness: { ...readiness, bootId: 'trial' } };
+  const candidate = reduceCardLink(restart, next);
+  const verified = reduceCardLink(candidate, next);
+  assert.equal(candidate.candidateBootId, 'trial');
+  assert.equal(verified.validatedBootId, 'trial');
+  return { host, card, live, restart, candidate, verified, status: next.readiness };
+}
+
+test('planned wiring restart keeps the original route through both new boot reads, without reusing old readiness', async () => {
+  const { host, card, restart, candidate, status } = trialRestart();
+  const calls = [];
+  const poll = (activeLink, reply, pinLiveRoute = true) => cardConnection.discoverCardStatus({
+    preferredHost: host, expectedCard: card, activeLink, pinLiveRoute, persist: false,
+    fetchImpl: async url => {
+      const at = new URL(url).hostname;
+      calls.push(at);
+      if (at === host && !reply) throw new Error('restarting');
+      return { ok: true, json: async () => at === host ? reply : status };
+    },
+  });
+  for (const link of [restart, candidate]) {
+    assert.equal(cardConnection.restoredCardStatus(link, card, host), null);
+    const missed = await poll(link, null);
+    assert.equal(missed.connected, false);
+    assert.equal(missed.host, host);
+    assert.equal((await poll(link, status)).host, host);
+    assert.equal((await poll(link, { ...status, cardId: 'another' })).reason, 'wrong-card');
+    assert.deepEqual(calls.splice(0), [host, host, host]);
+  }
+  assert.equal((await poll(restart, null, false)).host, card.address);
+  for (const override of [
+    { plannedRestartUntil: Date.now() - 1 }, { state: 'reconnecting' }, { transport: 'bridge' },
+    { validatedBootId: '' }, { handoffCorrelation: 'active' }, { card: { id: 'other' } },
+    { expectedCard: { ...card, pickerSelectionId: 'next' } },
+  ]) assert.equal((await poll({ ...restart, ...override }, null)).host, card.address);
+});
+
+test('an alternate address found by a poll started before the trial cannot replace the current route', async () => {
+  const { host, card, live, restart, candidate, verified, status } = trialRestart();
+  let reply;
+  const delayed = cardConnection.discoverCardStatus({
+    preferredHost: host, expectedCard: card, persist: false,
+    fetchImpl: () => new Promise(resolve => { reply = resolve; }),
+  });
+  reply({ ok: true, json: async () => status });
+  const result = await delayed;
+  assert.equal(result.host, card.address);
+  for (const link of [live, restart, candidate, verified]) {
+    assert.equal(cardConnection.conflictsWithHeldRoute(result, link, card, host), true);
+    assert.equal(cardConnection.conflictsWithHeldRoute({ ...result, host }, link, card, host), false);
+  }
+  assert.equal(cardConnection.conflictsWithHeldRoute(result, null, card, host), false);
+  assert.equal(cardConnection.conflictsWithHeldRoute(result, { ...restart, plannedRestartUntil: 0 }, card, host), false);
 });
 
 test('a truncated status body is a missed read, not evidence of a card or identity change', async () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { guardLockedComps } from '../../../lib/compLock.js';
+import { editorGroupings, editGroupingView } from '../../../lib/editorGroupings.js';
 import { groupingsAreEmpty, normalizeGroupings } from '../../../lib/groupings.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 
@@ -20,7 +20,7 @@ function dropLegacy(projectId) {
   try { window.localStorage.removeItem(legacyStorageName(projectId)); } catch { /* Nothing to clean up. */ }
 }
 
-export function useGroupings(projectId, strips) {
+export function useGroupings(projectId, strips, editor = null) {
   const { layoutGroupings, updateLayoutGroupings } = useProject();
   // The newest value we know of. `update` reads it, not the last render, so two
   // changes made in the same event both build on each other. A render always
@@ -32,18 +32,22 @@ export function useGroupings(projectId, strips) {
 
   // Strips that no longer exist fall out of their folders here, on read.
   const stripList = strips.map(strip => strip.id).join('|');
-  const state = useMemo(() => normalizeGroupings(layoutGroupings, strips), [layoutGroupings, stripList]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saved = useMemo(() => normalizeGroupings(layoutGroupings, strips), [layoutGroupings, stripList]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only the editable layer tree and grid ask for suggested rows. Preview,
+  // playback, and saves continue to use the actual layout until an edit.
+  const gpioColors = editor?.gpioColors;
+  const layers = editor?.layers;
+  const shown = useMemo(() => gpioColors || layers ? editorGroupings(saved, strips, gpioColors, layers) : saved,
+    [saved, strips, gpioColors, layers]);
 
-  const update = useCallback((change, { history = true } = {}) => {
+  const update = useCallback((change, { history = true } = {}, view = null) => {
     const current = normalizeGroupings(latest.current, stripsRef.current);
-    const wanted = typeof change === 'function' ? change(current) : change;
-    if (!wanted || wanted === current) return;
-    // A locked comp never changes: the write lands in a new copy (lib/compLock.js).
-    const next = guardLockedComps(current, wanted);
-    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    const next = editGroupingView(current, view ? editorGroupings(current, stripsRef.current, view.gpioColors, view.layers) : current, change);
+    if (next === current) return;
     latest.current = next;
     updateLayoutGroupings(next, { history });
   }, [updateLayoutGroupings]);
+  const edit = useCallback((change, options) => update(change, options, { gpioColors, layers }), [update, gpioColors, layers]);
 
   // One-time adoption of the browser copy. It is not an edit, so no Undo step.
   // The key is removed whether or not anything was adopted, so it cannot repeat.
@@ -60,5 +64,5 @@ export function useGroupings(projectId, strips) {
     dropLegacy(projectId);
   }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return [state, update];
+  return [shown, shown === saved ? update : edit, saved];
 }

@@ -725,7 +725,8 @@ function normalizeConfigPushError(host, err, transport = '') {
     const storageFull = /candidate storage failed|nvs write failed|too large for card storage|has room for|no room|storage (is )?full|exceed storage/i.test(said);
     const refusal = new CardPushError(storageFull ? 'card-storage-full' : err.reason,
       storageFull ? CARD_STORAGE_FULL_MESSAGE : (err.message || 'The card refused this change.'), err, err.status);
-    if (Number(err.status) >= 400 && Number(err.status) < 500) refusal.delivery = 'rejected';
+    if (err.requestSent === false) refusal.delivery = 'not-sent';
+    else if (Number(err.status) >= 400 && Number(err.status) < 500) refusal.delivery = 'rejected';
     else if (storageFull || err.response?.ok === false) refusal.delivery = 'rejected';
     refusal.response = err.response;
     return refusal;
@@ -921,6 +922,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
         host,
         timeoutMs: options.timeoutMs || 6000,
         transport,
+        checkWiringTarget: options.checkWiringTarget,
         fetchImpl: options.fetchImpl,
         bridgeRequestImpl: options.bridgeRequestImpl,
       });
@@ -981,6 +983,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
             await assignCardWiringIdentityForChange(preparedPayload.config, retryRebootPlan.current);
             return await stageCardWiringCandidate(preparedPayload.config, {
               host: found.host, timeoutMs: options.timeoutMs || 6000, transport,
+              checkWiringTarget: options.checkWiringTarget,
               fetchImpl: options.fetchImpl, bridgeRequestImpl: options.bridgeRequestImpl,
             });
           }

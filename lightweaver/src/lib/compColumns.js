@@ -14,7 +14,7 @@
 // a refusal hands back the same state.
 
 import {
-  activeColumnOf, columnsForEdit, hasColumns, materialiseColumn, harvestColumn, plainGrouping, rowsForEdit, showColumn,
+  activeColumnOf, clearedField, columnsForEdit, hasColumns, materialiseColumn, harvestColumn, plainGrouping, rowsForEdit, showColumn,
 } from './compColumnCore.js';
 import { allLayers, findLayer, playLayerLook, setLayerLook, setPatternShown, layerRef, WHOLE_PIECE } from './groupings.js';
 import { MAX_OVERLAYS, addOverlay, normalizeOverlay } from './overlays.js';
@@ -317,7 +317,7 @@ const columnFromTree = (grouping, id, name, remap, rows) => {
     if (targets?.length && !moved.length) return;
     cells[row.id] = { ...bare, ...(moved.length ? { targets: moved } : {}) };
   });
-  return { id, name, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}), stripLooks: { ...(grouping.stripLooks || {}) }, ...(grouping.whole ? { whole: grouping.whole } : {}), cells };
+  return { id, name, looks, ...clearedField(grouping), ...(Object.keys(lookOn).length ? { lookOn } : {}), ...(Object.keys(covers).length ? { covers } : {}), stripLooks: { ...(grouping.stripLooks || {}) }, ...(grouping.whole ? { whole: grouping.whole } : {}), cells };
 };
 
 /**

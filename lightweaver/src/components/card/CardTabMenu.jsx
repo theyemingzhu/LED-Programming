@@ -29,9 +29,20 @@ function lookName(tab) {
   return answer?.looks?.find(look => look.id === answer.currentLookId)?.name || '';
 }
 
+// Keep the identity behind the actual prompt. The picker record can still
+// describe the previous installation, and a fresh poll may arrive mid-prompt.
+function confirmPut(tab, item) {
+  const status = tab.isLive ? getCardLinkState().readiness : tab.answer;
+  const expectedProject = {
+    projectId: tab.projectId, bootId: status?.bootId, projectRevision: status?.projectRevision,
+    projectHead: status?.projectHead, projectFingerprint: status?.projectFingerprint,
+  };
+  return { kind: 'confirm', item, expectedProject, empty: tab.empty, piece: tab.piece, confirmed: tab.saved?.confirmed };
+}
+
 export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, connected, surface, onSurface, autoOpened, updateReady, releaseBuild, actions, firstStep = '', notice = '' }) {
   const popRef = useRef(null);
-  const { projectId, projectName } = useProject();
+  const { projectId, projectName, layoutHasLights } = useProject();
   const cloud = useOptionalCloudLibrary();
   const { edited, tabs, refresh, look, linkOf, saveLink, artworks } = useCardTabs();
   const { pieces, starter, saveOpenWork, openItem: openSaved, openPiece, putPiece } = useFoundCard();
@@ -39,7 +50,7 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
   const openItem = { key: 'open', source: 'open', id: projectId, title: openName };
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(notice);
-  const [step, setStep] = useState(() => (firstStep === 'put' ? { kind: 'confirm', item: openItem } : null));
+  const [step, setStep] = useState(() => (firstStep === 'put' ? confirmPut(tab, openItem) : null));
   const [name, setName] = useState(null);
   const place = usePlaceAbove(anchorRef, true);
   useDismiss({ open: true, popRef, anchorRef, onClose });
@@ -70,14 +81,14 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
   // The card may have a new address since Studio last met it.
   const reach = async () => {
     if (tab.dot === 'on' || connected) return record;
-    setMessage(`Looking for ${tab.name} on your Wi-Fi…`);
+    setMessage(`Looking for ${tab.displayName} on your Wi-Fi…`);
     let match = null;
     const found = new AbortController();
     await searchPickerCards({ sweep: true, accountCards: cloud?.cards || [], signal: found.signal, onCard: card => { if (card.id === tab.id) { match = card; found.abort(); } } });
     setMessage('');
     return match;
   };
-  const noAnswer = { ok: false, message: `${tab.name} did not answer. Check that it has power and is on the same Wi-Fi.` };
+  const noAnswer = { ok: false, message: `${tab.displayName} did not answer. Check that it has power and is on the same Wi-Fi.` };
   // Studio's link moves to this card, and nothing else changes: the open layout
   // stays open and nothing is written.
   const connect = async () => {
@@ -121,8 +132,9 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
   const put = (item, withoutCopy = false) => task('put', async () => {
     const card = await reach();
     if (!card) return noAnswer;
-    const result = await putPiece(card, item, { withoutCopy });
-    if (result.reason === 'no-copy') { setStep({ kind: 'confirm', item, noCopy: true }); return null; }
+    const target = { ...card, projectId: step.expectedProject.projectId, noProject: step.empty };
+    const result = await putPiece(target, item, { withoutCopy, expectedProject: step.expectedProject });
+    if (result.reason === 'no-copy') { setStep({ ...step, noCopy: true }); return null; }
     if (!result.ok) return result;
     void look();
     return { ok: true };
@@ -150,10 +162,11 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
   });
 
   // The open layout is on another card, or on none: it can go on this one.
-  const canPut = canChange && !starter && tab.projectId !== projectId && !isEdited;
+  const canPut = canChange && layoutHasLights && !starter && tab.projectId !== projectId && !isEdited;
   // "Keep … and save to card" is the same act in older words; one button does it.
-  const secondary = link?.secondary && !(canPut && link.secondary.id === 'keep-and-save') ? link.secondary : null;
-  const primary = link?.primary && !(canPut && ['keep-and-save', 'save-open'].includes(link.primary.id)) ? link.primary : null;
+  const hideSave = action => (canPut || !layoutHasLights) && ['keep-and-save', 'save-open'].includes(action?.id);
+  const secondary = !hideSave(link?.secondary) ? link?.secondary : null;
+  const primary = !hideSave(link?.primary) ? link?.primary : null;
   const primaryWords = primary?.id === 'open-library-project' && tab.piece ? `Edit ${tab.piece}` : primary?.label;
 
   const artwork = artworks.find(row => row.cardId === tab.id);
@@ -175,17 +188,30 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
   const playing = lookName(tab);
 
   let body;
-  if (step?.kind === 'pick') {
-    body = <PiecePicker items={pieces} disabled={Boolean(busy)} onCancel={() => setStep(null)} onPick={item => setStep({ kind: 'confirm', item })} />;
+  if (tab.wifiPending) {
+    body = (
+      <div className="ct-confirm">
+        <p>{tab.displayName} is still joining Wi-Fi. Finish setup before using this card.</p>
+        <div className="cs-actions">
+          <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => task('check-wifi', look)}>
+            {busy === 'check-wifi' ? 'Checking…' : 'Check again'}
+          </button>
+        </div>
+      </div>
+    );
+  } else if (step?.kind === 'pick') {
+    body = <PiecePicker items={pieces} disabled={Boolean(busy)} onCancel={() => setStep(null)} onPick={item => setStep(confirmPut(tab, item))} />;
   } else if (step?.kind === 'confirm') {
     const next = step.item.label || step.item.title;
     body = (
       <div className="ct-confirm" data-testid="card-menu-confirm">
         <p>{step.noCopy
-          ? `Studio has no copy of ${tab.piece || 'what is on this card'}. If you go on, it is gone.`
-          : tab.piece ? `${tab.name} will play ${next} instead of ${tab.piece}. ${tab.piece} stays saved, so you can put it back.` : `${tab.name} will play ${next}.`}</p>
+          ? `${tab.displayName} will play ${next}. Studio has no confirmed copy of ${step.piece || 'what is on this card'}. If you go on, it could be lost.`
+          : step.piece && !step.confirmed
+            ? `${tab.displayName} will play ${next} instead of ${step.piece}. Studio has no confirmed copy of ${step.piece}. Studio will try to save it first.`
+            : step.piece ? `${tab.displayName} will play ${next} instead of ${step.piece}. ${step.piece} stays saved, so you can put it back.` : `${tab.displayName} will play ${next}.`}</p>
         <div className="cs-actions">
-          <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => setStep(null)}>{tab.piece ? `Keep ${tab.piece}` : 'Not now'}</button>
+          <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => setStep(null)}>{step.piece ? `Keep ${step.piece}` : 'Not now'}</button>
           <button type="button" className="btn primary" data-testid="card-menu-put-confirm" disabled={Boolean(busy)} onClick={() => put(step.item, step.noCopy)}>{busy ? 'Working…' : `Put ${next} on it`}</button>
         </div>
       </div>
@@ -197,6 +223,7 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
           {tab.saved?.summary && <ProjectPreview summary={tab.saved.summary} />}
           <div>
             {tab.piece && <strong>{tab.piece}</strong>}
+            {tab.linkedOnly && <p>Linked in Studio. Studio has not verified what this card plays.</p>}
             {link ? <p>{link.line}</p> : !tab.piece ? <p>{tab.empty ? 'Nothing is on this card yet.' : 'Studio has not read this card yet.'}</p> : null}
             {isEdited && <p>You are editing it.</p>}
             {playing && <p>Playing {playing} now</p>}
@@ -216,7 +243,7 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
             <button type="button" className="btn" data-testid="card-menu-edit-anyway" disabled={Boolean(busy)} onClick={editAnyway}>Edit {tab.piece} anyway</button>
           )}
           {summary?.showUpdate && <button type="button" className={`btn${primary ? '' : ' primary'}`} data-testid="card-summary-update" onClick={() => { onClose(false); live.onStartUpdate?.(); }}>Update card</button>}
-          {canPut && tab.dot !== 'off' && <button type="button" className="btn" data-testid="card-menu-put" disabled={Boolean(busy)} onClick={() => setStep({ kind: 'confirm', item: openItem })}>Put {openName} on this card</button>}
+          {canPut && tab.dot !== 'off' && <button type="button" className="btn" data-testid="card-menu-put" disabled={Boolean(busy)} onClick={() => setStep(confirmPut(tab, openItem))}>Put {openName} on this card</button>}
           {tab.isLive && connected && surface === 'card-control' && <button type="button" className="btn" data-testid="card-menu-controls" onClick={() => { onClose(true); onSurface(); }}>Looks and brightness</button>}
           {canChange && tab.dot !== 'off' && <button type="button" className="cs-link" data-testid="card-menu-choose" disabled={Boolean(busy)} onClick={() => setStep({ kind: 'pick' })}>Choose another…</button>}
           {secondary && <button type="button" className="cs-link" data-testid="card-summary-project-secondary" disabled={Boolean(busy)} onClick={() => runLink(secondary)}>{secondary.label}</button>}
@@ -244,7 +271,7 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
         {canChange && neighbours.length > 0 && placeLink?.canChange !== false && (
           <details className="ct-more-box"><summary>Link with…</summary>
             {neighbours.map(other => (
-              <label key={other.id} className="ct-check"><input type="checkbox" disabled={Boolean(busy) || !placeLink} checked={linkedIds.includes(artwork.id) && linkedIds.includes(artworkOf(other).id)} onChange={() => toggleLink(other)} />{other.name}{other.piece ? `, ${other.piece}` : ''}</label>
+              <label key={other.id} className="ct-check"><input type="checkbox" disabled={Boolean(busy) || !placeLink} checked={linkedIds.includes(artwork.id) && linkedIds.includes(artworkOf(other).id)} onChange={() => toggleLink(other)} />{other.displayName}{other.piece ? `, ${other.piece}` : ''}</label>
             ))}
             <p className="cs-message">Linked cards play together.</p>
           </details>
@@ -261,12 +288,12 @@ export function CardTabMenu({ id, tab, live, anchorRef, onClose, statusWord, con
   }
 
   return (
-    <div ref={popRef} id={id} className="card-summary ct-menu" role="dialog" aria-modal="false" aria-label={`${tab.name} summary`} tabIndex={-1}
+    <div ref={popRef} id={id} className="card-summary ct-menu" role="dialog" aria-modal="false" aria-label={`${tab.displayName} summary`} tabIndex={-1}
       data-testid="card-summary" data-auto-open={autoOpened || undefined} data-card={tab.id} style={place || undefined}>
       <div className="cs-card">
-        {name === null ? (
-          <div className="ct-head"><i className="ct-dot" data-dot={tab.dot} aria-hidden="true" /><strong data-testid="card-summary-name">{tab.name}</strong>
-            {canChange && <button type="button" className="cs-link" data-testid="card-menu-rename" onClick={() => setName(tab.name)}>Rename</button>}
+        {name === null || tab.wifiPending ? (
+          <div className="ct-head"><i className="ct-dot" data-dot={tab.dot} aria-hidden="true" /><strong data-testid="card-summary-name">{tab.displayName}</strong>
+            {canChange && !tab.wifiPending && <button type="button" className="cs-link" data-testid="card-menu-rename" onClick={() => setName(tab.name)}>Rename</button>}
             <span className="ct-word">{statusWord}</span></div>
         ) : (
           <form className="ct-head" onSubmit={event => { event.preventDefault(); void rename(); }}>

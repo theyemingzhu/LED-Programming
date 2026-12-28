@@ -8,13 +8,13 @@ import {
   detachCardBridgeForPicker, getCardBridgeState, openCardBridge, verifyCardBridgeIdentity,
 } from './cardBridge.js';
 import { getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink, writeBridgeWasActive } from './cardLink.js';
-import { readCardCommissioning } from './cardCommissioningFlow.js';
+import { hasLocalCardInspection, interruptedNewCardInspection, leaveVerifiedNewCardInspection, readCardCommissioning, verifiedBlankReinstallStatus } from './cardCommissioningFlow.js';
 import { hasPendingUsbFirmwareRecovery, readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 import { readCardWriteOwner } from './cardWriteLease.js';
 import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import { resolveCardProject } from './cardProjectResolver.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
-import { classifyCardReadiness } from './cardReadiness.js';
+import { classifyCardReadiness, installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { activeCardUpdateState } from './cardLifecycle.js';
 import { activateCardTransport, probeCardTransport, probeKnownStation, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { listProjectLibraryRecords } from './projectStorage.js';
@@ -22,6 +22,8 @@ import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
 import { pickCardName, unnamedCardName } from './cardDisplayName.js';
 import { localNetworkAnswer } from './localNetworkPermission.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
+export { wifiJoinPending };
 
 const HARDWARE_ID = /^lw-[a-f\d]{12}$/;
 const STATION_IP = /^(?:\d{1,3}\.){3}\d{1,3}$/;
@@ -231,9 +233,16 @@ async function probePickerCard(host, { expectedCardId = '', fetchImpl, signal, t
 /** A picker row for a card another search met, or null when it is not one. */
 export function pickerCardFromStatus(host, status) {
   const readiness = classifyCardReadiness(status || {});
-  return recordFromProbe({
+  return discoveryRecord({
     host, readiness: status, connected: Boolean(readiness.identityValid && readiness.contractSupported && readiness.bootId),
   }, listProjectLibraryRecords());
+}
+
+// An address can answer during a join. Only the owner of that join can
+// confirm it. Discovery may display the card but must not select it.
+function discoveryRecord(probe, browserProjects) {
+  const row = recordFromProbe(probe, browserProjects);
+  return row && wifiJoinPending(probe.readiness.wifi) ? { ...row, wifiPending: true, exactWrites: false } : row;
 }
 
 function recordFromProbe(probe, browserProjects) {
@@ -268,6 +277,7 @@ function recordFromProbe(probe, browserProjects) {
 
 function mergePickerObservation(previous, current) {
   if (!previous) return current;
+  if (previous.wifiPending || current.wifiPending) return previous.wifiPending ? previous : current;
   return {
     ...(previous.address && !current.address ? previous : current),
     hostname: current.hostname || previous.hostname,
@@ -322,7 +332,7 @@ export async function searchPickerCards({
     if (!canContinue()) return;
     const probe = await probePickerCard(host, { fetchImpl, signal, timeoutMs, expectedCardId });
     if (!canContinue()) return;
-    const card = recordFromProbe(probe, browserProjects);
+    const card = discoveryRecord(probe, browserProjects);
     if (!card || (expectedCardId && card.id !== expectedCardId)) return;
     const wifi = probe.readiness.wifi;
     if (sweep && !card.address && wifi?.transport === 'station'
@@ -335,7 +345,7 @@ export async function searchPickerCards({
     found.set(card.id, merged);
     // A hostname reply can arrive first. Provide a new observation if a
     // directly verified station IP becomes available later in the search.
-    if (previous?.host !== merged.host) onCard(merged);
+    if (previous?.host !== merged.host || previous?.wifiPending !== merged.wifiPending) onCard(merged);
   };
 
   for (const batch of batches([...candidates], SWEEP_CONCURRENCY)) {
@@ -429,13 +439,13 @@ function* batches(hosts, size) {
   for (let index = 0; index < hosts.length; index += size) yield hosts.slice(index, index + size);
 }
 
-function pickerSwitchBusy(link, currentId, targetId) {
+function pickerSwitchBusy(link, currentId, targetId, inspection) {
   const state = link.getState();
   return Boolean(getActiveUsbInspection() || state.handoffCorrelation || getCardBridgeState().handoffCorrelation
     || ['pending', 'recovering'].includes(state.activity) || hasStudioHardwareOperation()
-    || (currentId && currentId !== targetId && (activeCardUpdateState(state.readiness?.firmwareUpdate) || readFirmwareUpdateSession()
+    || ((inspection || (currentId && currentId !== targetId)) && (activeCardUpdateState(state.readiness?.firmwareUpdate) || readFirmwareUpdateSession()
       || hasPendingUsbFirmwareRecovery(currentId) || hasPendingUsbFirmwareRecovery(targetId)))
-    || readCardCommissioning() || (currentId && readCardWriteOwner(currentId))
+    || hasLocalCardInspection() || (!inspection && readCardCommissioning()) || (currentId && readCardWriteOwner(currentId))
     || readCardWriteOwner(targetId));
 }
 
@@ -444,10 +454,32 @@ export function canSwitchPickerCard(currentId, targetId) {
     && !pickerSwitchBusy(getSharedCardLink(), currentId, targetId);
 }
 
+// A card read can return even after the owner's choice has finished.
+// Retire that read without affecting other cards or the saved pairing.
+const pickupHolds = new Set();
+const pickupChoices = new Map();
+export function automaticPickupCurrent(link) {
+  const id = link?.card?.id;
+  if (!id || keepProjectForCardControls(link)) return () => false;
+  const choice = pickupChoices.get(id);
+  return () => link.card?.id === id && choice === pickupChoices.get(id) && !keepProjectForCardControls(link);
+}
+export function holdCardPickup(id, signal) {
+  const hold = { id };
+  const finish = () => { pickupHolds.delete(hold); signal?.removeEventListener('abort', finish); };
+  if (id && !signal?.aborted) {
+    pickupChoices.set(id, Symbol());
+    pickupHolds.add(hold);
+    signal?.addEventListener('abort', finish, { once: true });
+  }
+  return finish;
+}
+
 // A deliberate switch to controls is not a request to load a project. Keep
 // this preference scoped to that selection in this running Studio only.
 let controlsOnlySelection = null;
 export function keepProjectForCardControls(link) {
+  for (const hold of pickupHolds) if (hold.id === link?.card?.id) return true;
   if (!controlsOnlySelection || controlsOnlySelection.id !== link?.card?.id) return false;
   const saved = link.expectedCard?.pickerSelectionId ? link.expectedCard : readPersistedCardIdentity();
   return saved?.id === controlsOnlySelection.id && saved.pickerSelectionId === controlsOnlySelection.pickerSelectionId;
@@ -484,8 +516,49 @@ function usbControlsProblem(hello, status) {
   return '';
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, fetchImpl = globalThis.fetch } = {}) {
+// A delayed Save is permission for the copy last seen on this card. A fresh
+// answer for a different boot or revision needs a new decision before pairing.
+export function matchesPickerProject(status, expected) {
+  // A delayed save also checks this immediately before it can start.
+  if (wifiJoinPending(status?.wifi)) return false;
+  if (!expected) return true;
+  return Boolean(status) && installedProjectIdFromCardStatus(status) === expected.projectId
+    && (!expected.bootId || status.bootId === expected.bootId)
+    && (expected.projectRevision == null || status.projectRevision === expected.projectRevision)
+    && (!expected.projectFingerprint || status.projectFingerprint === expected.projectFingerprint)
+    && (!expected.projectHead || status.projectHead === expected.projectHead);
+}
+
+// A factory reinstall can leave a live transport pointing at the old boot.
+// Only refresh that exact selection. A new-card setup beside another card
+// remains observation only, and a newer choice or Disconnect always wins.
+export function captureReinstalledSelection(joined) {
+  if (!joined?.previousBootId || !joined.bootId || joined.previousBootId === joined.bootId) return null;
+  const id = joined.cardId;
+  const prior = readPersistedCardIdentity();
+  if (!id || prior?.id !== id) return null;
+  const link = getSharedCardLink();
+  const before = link.getState();
+  const current = () => {
+    const state = link.getState();
+    const paired = readPersistedCardIdentity();
+    return paired?.id === id && paired.pickerSelectionId === prior.pickerSelectionId
+      && state.operationGeneration === before.operationGeneration && state.disconnectGeneration === before.disconnectGeneration
+      && (state.card?.id || state.expectedCard?.id) === id && !isCardLinkUserDisconnected(state)
+      && (!state.validatedBootId || state.validatedBootId === joined.previousBootId)
+      && (!state.readiness?.bootId || state.readiness.bootId === joined.previousBootId);
+  };
+  if (!current()) return null;
+  const target = { ...joined, id };
+  return ({ signal, fetchImpl } = {}) => selectPickerCard({ id, host: target.host, noProject: true }, {
+    connect: true, keepProject: true, signal, fetchImpl, expectedBootId: target.bootId, expectedProject: { projectId: '' },
+    reinstall: { target, current },
+  });
+}
+
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', expectedProject, explicitReconnect = false, controlsChoice, keepProject = false, signal, firstUse, reinstall, fetchImpl = globalThis.fetch } = {}) {
   if (signal?.aborted || (firstUse && !firstUse.current())) return { ok: false, reason: 'cancelled' };
+  if (reinstall && !reinstall.current()) return { ok: false, reason: 'connection-superseded' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   const id = record?.id;
   const host = normalizePickerAddress(record?.host || record?.address || record?.hostname);
@@ -501,10 +574,14 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   const disconnected = connect && isCardLinkUserDisconnected(previousLink);
   if (disconnected && !explicitReconnect) return { ok: false, reason: 'disconnected-by-user' };
   const startedAt = Date.now();
-  if (connect && pickerSwitchBusy(link, previousPairing?.id, id)) return { ok: false, reason: 'card-busy' };
+  // A deliberate Create/Put on the blank New Card may check the result of
+  // an interrupted inspection. All other operation locks still apply.
+  const inspection = connect && explicitReconnect && keepProject && record.noProject && expectedProject?.projectId === ''
+    && !expectedBootId && !controlsChoice && !firstUse && interruptedNewCardInspection(id);
+  if (connect && pickerSwitchBusy(link, previousPairing?.id, id, inspection)) return { ok: false, reason: 'card-busy' };
 
   const selectionUnchanged = () => {
-    if (firstUse && !firstUse.current()) return false;
+    if ((firstUse && !firstUse.current()) || (reinstall && !reinstall.current())) return false;
     const current = readPersistedCardIdentity();
     return (!controlsChoice || controlsChoice.current()) && current?.id === previousPairing?.id && current?.pickerSelectionId === previousPairing?.pickerSelectionId
       && link.getState().operationGeneration === previousLink.operationGeneration
@@ -518,6 +595,15 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   if (!probe.connected) return { ok: false, reason: probe.reason };
   if (expectedBootId && probe.readiness?.bootId !== expectedBootId) return { ok: false, reason: 'boot-changed' };
+  if (wifiJoinPending(probe.readiness?.wifi)) {
+    return { ok: false, reason: 'wifi-pending', card: discoveryRecord(probe, listProjectLibraryRecords()) };
+  }
+  if (!matchesPickerProject(probe.readiness, expectedProject)) return { ok: false, reason: 'card-project-mismatch' };
+  if (reinstall && (probe.readiness.buildId !== reinstall.target.buildId
+    || probe.readiness.firmwareVersion !== reinstall.target.firmwareVersion
+    || !verifiedBlankReinstallStatus(reinstall.target, probe.readiness, host))) {
+    return { ok: false, reason: 'card-project-mismatch' };
+  }
   if (controlsChoice) {
     const reason = usbControlsProblem(controlsChoice.hello, probe.readiness);
     if (reason) return { ok: false, reason };
@@ -528,6 +614,12 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (!card.exactWrites) return { ok: false, reason: 'exact-writes-unavailable', card };
 
   if (!selectionUnchanged()) return { ok: false, reason: 'connection-superseded' };
+  if (inspection) {
+    if (pickerSwitchBusy(link, previousPairing?.id, id, inspection) || activeCardUpdateState(probe.readiness.firmwareUpdate)
+      || (stationAddress(host) && probe.readiness.wifi?.stationIp !== host)
+      || !leaveVerifiedNewCardInspection(inspection, probe.readiness)) return { ok: false, reason: 'card-busy' };
+    if (signal?.aborted || !selectionUnchanged()) return { ok: false, reason: 'connection-superseded' };
+  }
   if (pickerSwitchBusy(link, previousPairing?.id, id)) return { ok: false, reason: 'card-busy' };
 
   const expectedCard = {

@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
-import { isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled } from '../../../lib/cardLink.js';
+import { isCardLinkConnected } from '../../../lib/cardLink.js';
 import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
-import { activateAndWaitForCardWiring } from '../../../lib/cardWiringSafety.js';
 import { beginStudioHardwareOperation } from '../../../lib/studioHardwareOperation.js';
 import {
-  PIN_TEST_COPY, PIN_TEST_NO_TEXT, pinTestEligibility, pinTestWorksText, runCardPinTest, stageCardPinTestCandidate,
+  PIN_TEST_COPY, PIN_TEST_NO_TEXT, pinTestEligibility, pinTestWorksText, runCardPinTest,
 } from '../../../lib/cardPinTest.js';
 import { useWiringCard } from './useWiringCard.js';
 
 const PHASE_TEXT = {
   preparing: 'Checking the card…',
   restarting: 'Starting the test. The card restarts, about 15 seconds…',
-  lighting: 'Lighting the strip…',
   restoring: 'Putting the card back on its saved setup. It restarts again, about 15 seconds…',
 };
 
@@ -31,16 +29,24 @@ export function PinTestButton({ outputId, chosenPin, cardHost, disabled = false 
   const mountedRef = useRef(true);
   const latestProject = useRef(serializeProject);
   latestProject.current = serializeProject;
+  const question = useRef(null);
+  const target = JSON.stringify([projectId, outputId, chosenPin]);
+  question.current = target;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; answerRef.current?.('left'); };
   }, []);
   // A different pin is a different question; forget the last answer.
-  useEffect(() => { setResult(null); setError(''); }, [chosenPin, outputId]);
+  useEffect(() => {
+    setResult(null);
+    setError('');
+    return () => { answerRef.current?.('left'); };
+  }, [chosenPin, outputId, projectId]);
 
-  if (!eligibility.ok) {
+  if (!eligibility.ok && phase === 'idle') {
     // A blank card is sent to the existing Find my LED wire path instead.
+    if (error) return <p className="la-gpio-error" role="alert">{error}</p>;
     return result ? <p className="la-pin-test-result" role="status">{result.text}</p> : null;
   }
 
@@ -56,16 +62,14 @@ export function PinTestButton({ outputId, chosenPin, cardHost, disabled = false 
       const outcome = await runCardPinTest(
         { host, transport, cardId, targetPin: Number(chosenPin), outputId, profile, project: latestProject.current() },
         {
-          askLit: () => new Promise(resolve => { answerRef.current = resolve; }),
-          onPhase: value => set(value === 'asking' ? 'asking' : value),
-          stage: stageCardPinTestCandidate,
-          activate: async (activationId, options) => {
-            noteCardRestartPlanned();
-            try { await activateAndWaitForCardWiring(activationId, options); } finally { noteCardRestartSettled(); }
-          },
+          askLit: () => new Promise(resolve => {
+            if (!mountedRef.current || question.current !== target) resolve('left');
+            else answerRef.current = resolve;
+          }),
+          onPhase: set,
         },
       );
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || question.current !== target) return;
       if (outcome.answer === 'yes') setResult({ ok: true, text: pinTestWorksText(chosenPin) });
       else if (outcome.answer === 'no') setResult({ ok: false, text: PIN_TEST_NO_TEXT });
       else if (outcome.answer === 'timeout') setResult({ ok: false, text: 'No answer, so the card went back to its saved setup. Press Test this pin to try again.' });
@@ -84,8 +88,9 @@ export function PinTestButton({ outputId, chosenPin, cardHost, disabled = false 
   return (
     <div className="la-pin-test" data-testid="pin-test">
       {phase === 'asking' ? (
-        <div role="group" aria-label="Is the strip lit?">
-          <strong>Is the strip lit?</strong>
+        <div className="la-pin-test-question" role="group" aria-label="Is the strip lit?">
+          <strong>Is the strip lit?</strong>{' '}
+          <span>Check the strip on GPIO {chosenPin}. Other outputs may show the test too.</span>
           <span className="la-pin-test-actions">
             <button type="button" className="btn" onClick={() => answer('yes')}>Yes</button>
             <button type="button" className="btn" onClick={() => answer('no')}>No</button>
@@ -97,7 +102,7 @@ export function PinTestButton({ outputId, chosenPin, cardHost, disabled = false 
           Test this pin
         </button>
       )}
-      <p className="la-pin-test-note">{PIN_TEST_COPY.note} {PIN_TEST_COPY.restarts}</p>
+      <p className="la-pin-test-note">{phase === 'asking' ? 'Either answer restores the saved wiring.' : `${PIN_TEST_COPY.note} ${PIN_TEST_COPY.restarts}`}</p>
       {busy && phase !== 'asking' && <p className="la-pin-test-status" role="status">{PHASE_TEXT[phase] || ''}</p>}
       {result && <p className="la-pin-test-result" role="status" data-ok={result.ok ? 'true' : 'false'}>{result.text}</p>}
       {error && <p className="la-gpio-error" role="alert">{error}</p>}

@@ -5,6 +5,7 @@ import { CanvasRulers } from './CanvasRulers.jsx';
 import { WallView } from './WallView.jsx';
 import './canvas-chrome.css';
 import { isTwin, physicalStrips, shownTwins, withTwinFrames } from '../../../lib/stripTwins.js';
+import { wiringDisplayFrame } from '../../../lib/wiringMarker.js';
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
 import { DOT_REACH, stripDotAt, stripOuterEnd } from '../../../lib/stripDots.js';
 import {
@@ -76,6 +77,9 @@ const LANDED_RUN_MS = 700;
 // The LED 1 badge shares the first LED's blue, so the two read as one mark.
 const FIRST_LED_MARK = 'oklch(74% 0.14 145)';
 const LIGHT_SCREEN_PX = 2.4;
+// Chromium can rasterize the shadow over the entire zoomed sheet, even
+// when the viewport shows only a small patch of its interior.
+const MAX_SHADOW_SIDE_PX = 4096;
 
 // "Left side" -> "the left side"; "Side 1" -> "side 1".
 const sideNoun = label => `${/^side\b/i.test(label) ? '' : 'the '}${label.charAt(0).toLowerCase()}${label.slice(1)}`;
@@ -193,8 +197,8 @@ export function LayoutCanvas({
   const axisLine = useMemo(() => symmetryAxisLine(symmetry, hardware.filter(strip => !hidden[strip.id])), [symmetry, hardware, hidden]);
   const {
     effectiveShowLight: lightShown, effectiveGlowMode, glowStdDev,
-    showLeds: ledsShown, frameStore, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
-    patternDrop = null, patternLanded = null, wiringMarker = null,
+    showLeds: ledsShown, frameStore, layoutPreviewError, retryLayoutPreview, stripSamples: previewSamples, stripArrows,
+    patternDrop = null, patternLanded = null, wiringMarker = null, wiringLightSource = null,
   } = lightPreview;
   const plainFrame = useFrameStore(frameStore);
   const patternFrame = useTimelinePicture() || plainFrame;
@@ -286,9 +290,15 @@ export function LayoutCanvas({
   // Auditioning a comp (hover in the Comps strip) or fading from the one that was playing.
   const compStage = useCompStage({ strips: paintStrips, base: paintFrame || placedFrame || overlayFrame || patternFrame, enabled: draw.mode === 'draw' && !draw.drawMode && !paintOn });
   // (The look designer used to colour these dots too; it lives in Looks › Design now.)
-  const litActive = placedActive || overlayActive || paintOn || Boolean(compStage);
-  const effectiveShowLight = litActive || lightShown;
-  const showLeds = litActive || ledsShown;
+  const wirePicture = useMemo(() => wiringLightSource ? wiringDisplayFrame(wiringMarker, strips, hidden) : null,
+    [wiringLightSource, wiringMarker, strips, hidden]);
+  // A test lights the actual LED positions even if the pattern preview is off.
+  const stripSamples = useMemo(() => wirePicture && effectiveGlowMode !== 'dots'
+    ? Object.fromEntries(strips.map(strip => [strip.id, strip.pixels])) : previewSamples,
+  [wirePicture, effectiveGlowMode, strips, previewSamples]);
+  const litActive = !wirePicture && (placedActive || overlayActive || paintOn || Boolean(compStage));
+  const effectiveShowLight = Boolean(wirePicture) || litActive || lightShown;
+  const showLeds = Boolean(wirePicture) || litActive || ledsShown;
   // Stage's sources (music, voice, room, breath) go on last, so the screen and the
   // strip get one frame. Where each light sits is measured once per drawing.
   const stagePlaceCache = useRef({ strips: null, places: [] });
@@ -303,10 +313,10 @@ export function LayoutCanvas({
     return applyStageLightToFrame(drawnFrame, paintStrips, cache.places, paintNow);
   }, [paintOn, paintNow, drawnFrame, paintStrips]);
   // A twin shows its source's colours, LED for LED in the same order.
-  const baseFrame = stageFrame;
-  const layoutPatternFrame = useMemo(() => withTwinFrames(baseFrame, strips), [baseFrame, strips]);
-  // The Arrange "On the lights" stream reads this very frame, so the strip shows what the artwork shows.
-  if (liveFrameRef) liveFrameRef.current = layoutPatternFrame;
+  const arrangementFrame = useMemo(() => withTwinFrames(stageFrame, strips), [stageFrame, strips]);
+  // Wiring sends its own marker. Never feed it back to Arrange or the recorder.
+  if (liveFrameRef) liveFrameRef.current = arrangementFrame;
+  const layoutPatternFrame = wirePicture || arrangementFrame;
   const {
     wireOverlayMode, visibleWirePathCanvasSegments, wireRouteJumps, wireCutMarkers,
     svgWireGeometry, svgWireSource, svgWireMessage, activateSvgWirePort, cancelSvgWire,
@@ -725,7 +735,7 @@ export function LayoutCanvas({
         <div className="dotgrid"/>
         <div className="stage" ref={stageRef} data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
              onPointerEnter={() => setPointerOverCanvas(true)} onPointerLeave={() => setPointerOverCanvas(false)}>
-        {layoutPreviewError && (
+        {!wirePicture && layoutPreviewError && !layoutPreviewError.waiting && (
           <div role="status" data-testid="layout-preview-error" title={layoutPreviewError.message} style={{
             position: 'absolute', top: 70, left: 10, maxWidth: 'calc(100% - 20px)', zIndex: 12,
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
@@ -765,6 +775,7 @@ export function LayoutCanvas({
                                  frame={effectiveShowLight ? layoutPatternFrame : null} pxPerMm={chrome.pxPerMm} theme={chrome.theme}/>}
           <svg
             ref={svgRef}
+            data-light-source={wirePicture ? wiringLightSource : undefined}
             viewBox={computedViewBox}
             overflow="visible"
             preserveAspectRatio="xMidYMid meet"
@@ -820,12 +831,14 @@ export function LayoutCanvas({
             {chrome && artboardShown && !wallView && (() => {
               const vb = parsedVb(viewBox);
               if (!(vb.w > 0 && vb.h > 0)) return null;
+              const sheetPixels = Math.max(vb.w, vb.h) * (window.devicePixelRatio || 1) / annotationScale;
               const mm = Number(chrome.pxPerMm) > 0 ? Number(chrome.pxPerMm) : 0;
               // A dot every centimetre at the piece's real size; every 5 cm when that would crowd.
               const cm = mm * 10;
               const pitch = cm > 0 ? (cm / vbScale >= 9 ? cm : cm * 5) : 0;
               return (
-                <g className="lw-artboard" data-testid="layout-artboard" pointerEvents="none">
+                <g className="lw-artboard" data-testid="layout-artboard" pointerEvents="none"
+                   data-no-shadow={sheetPixels > MAX_SHADOW_SIDE_PX || undefined}>
                   {pitch > 0 && (
                     <defs>
                       <pattern id="lw-artboard-grid" patternUnits="userSpaceOnUse" x={vb.x} y={vb.y} width={pitch} height={pitch}>
@@ -948,9 +961,9 @@ export function LayoutCanvas({
             })}
 
             {/* ── Placed look: the picture the lights are looking at, faint ── */}
-            {placedActive && <PlacedLookPicture look={placedLook} time={placedTime}/>}
-            {overlayActive && !wallView && <OverlayPictures overlays={overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take')} time={placedTime}/>}
-            {overlayActive && !wallView && !isEditingGesture && [...overlayCanvas.placed].reverse()
+            {!wirePicture && placedActive && <PlacedLookPicture look={placedLook} time={placedTime}/>}
+            {!wirePicture && overlayActive && !wallView && <OverlayPictures overlays={overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take')} time={placedTime}/>}
+            {!wirePicture && overlayActive && !wallView && !isEditingGesture && [...overlayCanvas.placed].reverse()
               .filter(overlay => overlay.picture.mode !== 'take' && !overlay.locked)
               .map(overlay => (
                 <OverlayPickArea key={`pick-${overlay.id}`} overlay={overlay} svgRef={svgRef} spaceRef={spaceRef}
@@ -1429,10 +1442,10 @@ export function LayoutCanvas({
 
             {/* ── Placed look: its frame and corner handles. Under the
                    symmetry centre mark, so the mark still drags. ── */}
-            {placedActive && !isEditingGesture && (
+            {!wirePicture && placedActive && !isEditingGesture && (
               <PlacedLookFrame look={placedLook} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}/>
             )}
-            {overlayActive && overlayCanvas.selected && overlayCanvas.selected.picture.mode !== 'take' && !isEditingGesture && (
+            {!wirePicture && overlayActive && overlayCanvas.selected && overlayCanvas.selected.picture.mode !== 'take' && !isEditingGesture && (
               <PlacedLookFrame look={overlayCanvas.selected.picture} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}
                                onChange={overlayCanvas.onFrameChange} snapTo={overlaySnap}
                                locked={overlayCanvas.selected.locked === true} onLockChange={overlayCanvas.onLockChange}/>
@@ -1781,10 +1794,10 @@ export function LayoutCanvas({
           )}
         </div>
         {addStrip?.open && addStrip.tray}
-        {overlayActive && overlayCanvas.selected && !wallView && !paintOn && !isEditingGesture && compsView !== 'all' && (
+        {!wirePicture && overlayActive && overlayCanvas.selected && !wallView && !paintOn && !isEditingGesture && compsView !== 'all' && (
           <OverlayBar canvas={overlayCanvas} strips={hardware} svgRef={svgRef} stageRef={stageRef}/>
         )}
-        {compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} art={compArt} viewBox={viewBox}/>}
+        {!wirePicture && compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} art={compArt} viewBox={viewBox}/>}
         </div>{/* .stage */}
 
         {showSvgWiring && svgWireMessage && <p className="la-svg-wire-feedback" role="status">{svgWireMessage}</p>}

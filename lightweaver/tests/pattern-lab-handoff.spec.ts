@@ -168,9 +168,17 @@ for (const family of ['Lab', 'Flow'] as const) {
       project.pattern.sidesMirrored = true;
       return { project, asset: JSON.stringify(project.devices.standaloneController.sequenceAssets[0]), label: result.asset.label };
     }, family);
-    // Seed once before Studio boots. The default project's debounced autosave
-    // can overwrite a fixture written into an already-running Studio.
+    // Stage offline fixture edits for the next document. The outgoing
+    // editor can still flush an autosave while the browser reloads, so
+    // apply the staged copy once, before Studio reads the saved project.
     await page.addInitScript(({ key, project }) => {
+      if (window !== window.top) return;
+      const pending = sessionStorage.getItem('lw_test_next_recording');
+      if (pending) {
+        sessionStorage.removeItem('lw_test_next_recording');
+        localStorage.setItem(key, pending);
+        return;
+      }
       const marker = 'lw_test_recording_fixture_loaded';
       if (sessionStorage.getItem(marker)) return;
       localStorage.setItem(key, JSON.stringify(project));
@@ -193,8 +201,9 @@ for (const family of ['Lab', 'Flow'] as const) {
     await expectRecordedChoice(await openLibrary());
     const changeMode = async (mirrored: boolean) => {
       await expect.poll(async () => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').devices?.standaloneController?.sequenceAssets?.length, AUTOSAVE_KEY)).toBe(1);
-      await page.evaluate(({ key, mirrored }) => { const project = JSON.parse(localStorage.getItem(key)!); project.pattern.sidesMirrored = mirrored; localStorage.setItem(key, JSON.stringify(project)); }, { key: AUTOSAVE_KEY, mirrored });
+      await page.evaluate(({ key, mirrored }) => { const project = JSON.parse(localStorage.getItem(key)!); project.pattern.sidesMirrored = mirrored; sessionStorage.setItem('lw_test_next_recording', JSON.stringify(project)); }, { key: AUTOSAVE_KEY, mirrored });
       await page.reload();
+      expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).pattern.sidesMirrored, AUTOSAVE_KEY)).toBe(mirrored);
     };
     await changeMode(false);
     await expectRecordedChoice(await openLibrary(), true);
@@ -210,7 +219,7 @@ for (const family of ['Lab', 'Flow'] as const) {
       const asset = project.devices.standaloneController.sequenceAssets[0];
       project.devices.standaloneController.looks = [{ id: asset.id, label: 'Recording owner', sidesMirrored: true }, { id: 'unrelated', label: 'Unrelated selected look', sidesMirrored: false }];
       project.devices.standaloneController.activeLookId = 'unrelated';
-      localStorage.setItem(key, JSON.stringify(project));
+      sessionStorage.setItem('lw_test_next_recording', JSON.stringify(project));
     }, AUTOSAVE_KEY);
     await page.reload(); await expectRecordedChoice(await openLibrary());
     await changeMode(true); await expectRecordedChoice(await openLibrary());
@@ -224,7 +233,7 @@ for (const family of ['Lab', 'Flow'] as const) {
       project.pattern.sidesMirrored = false;
       project.layout.wiring.locked = true; project.layout.wiring.verified = true;
       for (const run of project.layout.wiring.runs) run.verified = true;
-      localStorage.setItem(key, JSON.stringify(project));
+      sessionStorage.setItem('lw_test_next_recording', JSON.stringify(project));
     }, AUTOSAVE_KEY);
     await page.reload();
     const updateLibrary = await openLibrary();

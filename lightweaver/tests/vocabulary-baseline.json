@@ -6,7 +6,7 @@
     "src/components/card/StripDiscoveryPanel.jsx": 8,
     "src/components/layout/hooks/useLayoutStrips.js": 1,
     "src/components/layout/layers/LayerOptions.jsx": 4,
-    "src/components/layout/layers/LayersPanel.jsx": 5,
+    "src/components/layout/layers/LayersPanel.jsx": 4,
     "src/components/layout/layers/WiringPanel.jsx": 6,
     "src/components/layout/layers/layerChip.js": 1,
     "src/components/layout/modes/DrawModePanel.jsx": 13,

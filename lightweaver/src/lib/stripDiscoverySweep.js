@@ -1,0 +1,150 @@
+import { cardControlBinding } from './cardController.js';
+import { PHYSICAL_FRAME_BRIDGE_VERSION } from './cardFrameStream.js';
+import { sameCountingRoute } from './stripDiscoveryRecovery.js';
+import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
+import { supportsExactCardWrites } from './cardExactWrites.js';
+import { discoveryCardId } from './stripDiscoveryStore.js';
+import { BENCH_PROJECT_ID, isBenchProjectEvidence } from './benchConfig.js';
+
+export const COUNT_ORDER_UNSUPPORTED = 'Update the card software, then reopen the local card page to count lights in wiring order.';
+export function countBridgeBlocker(transport, version) {
+  return transport === 'bridge' && version > 0 && version < PHYSICAL_FRAME_BRIDGE_VERSION
+    ? COUNT_ORDER_UNSUPPORTED : '';
+}
+
+// A route or a reload is never a request to light a strip. Only the setup
+// button in this tab can pass a test across its navigation to discovery.
+let pending = null;
+export function discoveryTarget(link) {
+  const binding = discoveryCardId(link) && cardControlBinding(link);
+  return binding ? JSON.stringify([binding, link.host, link.transport, link.operationGeneration]) : '';
+}
+
+export function requestDiscoverySweep(link, now = Date.now()) {
+  const target = discoveryTarget(link);
+  pending = target ? { target, expires: now + 10_000 } : null;
+}
+
+export function consumeDiscoverySweep(target, now = Date.now()) {
+  const request = pending;
+  pending = null;
+  return !!target && request?.target === target && request.expires > now;
+}
+
+// After an asynchronous controller claim, check both the exact selection
+// and this action. A second gesture may already own a newer grant.
+export async function startDiscoveryTest(target, { readLink, begin, screen, active, stream }) {
+  const link = readLink();
+  const changed = { ok: false, message: 'The card changed. Check the connection and try again.' };
+  if (!target || !active() || target !== discoveryTarget(link)) return changed;
+  const held = await begin(link, screen);
+  if (!held.ok) return held;
+  const current = () => target === discoveryTarget(readLink()) && held.current();
+  if (!active() || !current()) {
+    held.end();
+    return changed;
+  }
+  const test = { ...held, current };
+  if (!stream || link.transport !== 'direct') return test;
+
+  // Counting uses a dedicated stream outside the lights director. While
+  // it owns a route, poll that route rather than racing the same card's
+  // other addresses. A genuine change still retires the test above.
+  const finish = globalThis.window?.dispatchEvent && beginStudioHardwareOperation('discovery-count');
+  const owner = { ...test, end() { finish?.(); held.end(); } };
+  try {
+    return await prepareCountStream(owner, link, active, stream);
+  } catch (error) {
+    owner.end();
+    throw error;
+  }
+}
+
+// The temporary counting layout has just restarted the card. The controller
+// test protects the job, but the direct frame lease also needs a permission
+// from this boot. Never reuse a pre-install grant or renew a replacement.
+async function prepareCountStream(held, link, active, { permission, readAuthority, lost }) {
+  const failure = { ok: false, message: 'Studio could not confirm permission to light this strip. Check the card and try again.' };
+  if (!supportsExactCardWrites(link.readiness)) return held;
+
+  const { host, validatedBootId: expectedBootId, operationGeneration } = link;
+  const expectedCardId = link.card.id;
+  const ask = async () => {
+    try { return await permission(host, { socketOpen: false, expectedCardId, expectedBootId }); }
+    catch { return false; }
+  };
+  const granted = await ask();
+  const authority = readAuthority(host);
+  const current = () => held.current() && authority?.exactWritesRequired === true
+    && authority.cardId === expectedCardId && authority.bootId === expectedBootId
+    && authority.operationGeneration === operationGeneration && readAuthority(host) === authority
+    && !authority.readOnlyPermission && Boolean(authority.ownerCapability);
+  if (!granted || !active() || !current()) { held.end(); return failure; }
+
+  let stopped = false;
+  let timer;
+  const stopRenewing = () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+  const schedule = () => {
+    const remaining = authority.ownerCapabilityRemainingMs ?? 60000;
+    timer = setTimeout(async () => {
+      if (stopped || !active()) return;
+      const renewed = current() && await ask();
+      if (stopped || !active()) return;
+      if (renewed && current()) schedule();
+      else { stopRenewing(); lost(failure.message); }
+    }, Math.max(1000, Math.min(30000, remaining / 2)));
+  };
+  schedule();
+  return { ok: true, authority, current, stopRenewing, end() { stopRenewing(); held.end(); } };
+}
+
+// The light check can survive a boot change, but another project on the
+// same card must never receive a frame made for the previous output order.
+export function countSetupMatches(link, expected, layout) {
+  const status = link?.readiness;
+  if (!expected || !discoveryTarget(link) || !sameCountingRoute(link, expected)
+    || status.cardId !== expected.cardId || !isBenchProjectEvidence(status)
+    || status.projectId !== BENCH_PROJECT_ID || status.playbackReady === false
+    || status.outputReady === false || status.commandReady === false) return false;
+  if (expected.projectRevision != null && status.projectRevision !== expected.projectRevision) return false;
+  if (expected.projectFingerprint && status.projectFingerprint !== expected.projectFingerprint) return false;
+  if (expected.projectHead && status.projectHead !== expected.projectHead) return false;
+  // Earlier software reports only the project fingerprint; if outputs
+  // are present they must also agree, in order, with the frame builder.
+  const outputs = status.outputs;
+  if (!Array.isArray(outputs) || !outputs.length) return Boolean(expected.projectFingerprint);
+  return outputs.length === layout?.length && outputs.every((out, index) =>
+    (out.pin ?? out.gpio) === layout[index].pin && out.pixels === layout[index].count);
+}
+
+// A page can reload while its last light test is still protected. Only a
+// fresh observation of this same card can enable the next deliberate test.
+export function discoveryResumeBlocker(link, run, control, observed) {
+  const setup = run?.session?.countSetup;
+  if (!discoveryTarget(link) || run?.cardId !== link.card.id
+    || cardControlBinding(observed) !== cardControlBinding(link)
+    || observed.host !== link.host || observed.transport !== link.transport
+    || !control || control.state === 'checking') {
+    return 'Waiting for Studio to verify the card and its controls.';
+  }
+  if (!setup?.bootId || !countSetupMatches(link, setup, run.session.benchLayout)) {
+    return 'Reconnect the card with the same counting setup to continue.';
+  }
+  if (control.busy || control.state === 'busy') {
+    if (control.screen === 'Count lights') {
+      const owner = control.label ? ` in ${control.label}` : '';
+      return `Wait for the strip count${owner} to finish.`
+        + (control.localOnly ? ' If you just reloaded, the previous test can stay protected for up to 15 seconds.' : '');
+    }
+    return control.label ? `Wait for the save or test in ${control.label} to finish.`
+      : control.message || 'Wait for the save or test to finish.';
+  }
+  if (!['free', 'owned'].includes(control.state)) {
+    return control.label ? `${control.label} has control. Wait for it to release the card.`
+      : 'Take control of this card before continuing.';
+  }
+  return '';
+}

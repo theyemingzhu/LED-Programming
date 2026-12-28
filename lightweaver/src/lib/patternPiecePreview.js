@@ -110,12 +110,12 @@ export function buildPatternPreviewSegments({
   return (targets || [])
     .filter(target => target?.kind === 'section' && target.id)
     .flatMap(target => {
-      // Compiled wiring keys pixels by ZONE id; the uncompiled patch board keys
-      // them by PATCH id. A target carries both, so try its Studio identity
-      // first and fall back to the card identity rather than assuming one.
-      const pixels = pixelsByTargetId.get(target.id)
-        || (target.zoneId ? pixelsByTargetId.get(target.zoneId) : null)
-        || [];
+      // Compiled geometry keeps the original strip/group id even when the
+      // card stores a normalized spelling. Uncompiled pixels use patch ids.
+      const geometryId = compiled?.ok && target.compiledZoneId
+        ? target.compiledZoneId
+        : pixelsByTargetId.has(target.id) ? target.id : target.zoneId;
+      const pixels = pixelsByTargetId.get(geometryId) || [];
       if (!pixels.length) return [];
       const look = { ...(target.look || {}) };
       const sourcePatternId = String(look.patternId || 'aurora');
@@ -142,12 +142,11 @@ export function buildPatternPreviewSegments({
         // Leaving the frame-engine degree shift at zero prevents double use.
         hueShift: 0,
         visualLook: look,
-        playbackOrder: playbackOrderByTarget.get(id) || (id === target.id ? playbackOrderByTarget.get(target.zoneId) : undefined),
+        playbackOrder: playbackOrderByTarget.get(id === target.id ? geometryId : id),
         palette: paletteForPattern(sourcePatternId) || PALETTE_DEFAULT,
         ...extra,
       });
-      const segments = [segmentFor(target.id, pixels, {},
-        continuousZoneIds.has(target.id) || continuousZoneIds.has(target.zoneId))];
+      const segments = [segmentFor(target.id, pixels, {}, continuousZoneIds.has(geometryId))];
       // "Both sides, mirrored": the target names the sides that copy it. Each
       // becomes a virtual strip of its own (so the whole piece is lit) that the
       // renderer fills from this segment, stretched to its length and reversed

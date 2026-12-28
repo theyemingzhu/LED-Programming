@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findFirstCardOverUsb } from './firstCardUsb.js';
+import * as guide from './firstCardUsb.js';
 
 function bench() {
   const calls = [];
@@ -98,6 +99,25 @@ test('a silent port cannot grant a later inspection after the session changes', 
   assert.deepEqual(calls, []);
 });
 
+test('an unverified or interrupted first USB check cannot offer a restart or a second port open', async () => {
+  for (const [code, expected] of [['usb-hello-unverified', /replied.*verify/i], ['usb-read-interrupted', /interrupted/i]]) {
+    const { setup, calls } = bench();
+    setup.hello = async () => {
+      calls.push('hello');
+      throw Object.assign(new Error('private serial data'), { code });
+    };
+    let problem;
+    const result = await findFirstCardOverUsb({ ...setup, onProblem: issue => { problem = issue; } });
+    assert.equal(result, 'options');
+    assert.deepEqual(calls, ['hello']);
+    assert.match(problem.message, expected);
+    assert.doesNotMatch(problem.message, /private|silent|inspect|restart|erase/i);
+    assert.equal(problem.choosePort, true);
+    assert.equal(problem.showOptions, false);
+    assert.equal(problem.canInspect, undefined);
+  }
+});
+
 test('an unconfigured card hands its exact port to Wi-Fi setup without another inspection', async () => {
   const { setup, card, calls } = bench();
   card.wifi.stationIp = '';
@@ -168,5 +188,105 @@ test('leaving the guide, forgetting a card or another pairing cancels a late USB
     };
     assert.equal(await findFirstCardOverUsb({ ...setup, signal: controller.signal }), 'cancelled');
     assert.deepEqual(calls, []);
+  }
+});
+
+function guestTab(t) {
+  const original = globalThis.window;
+  const entries = new Map();
+  const sessionStorage = {
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  };
+  globalThis.window = { location: { href: 'https://localhost/' }, sessionStorage };
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  return entries;
+}
+
+test('a first USB network timeout can be retried in this tab without another cable open or credentials', async t => {
+  const entries = guestTab(t);
+  const { setup, card, calls } = bench();
+  card.projectName = 'private project';
+  card.wifi.password = 'private password';
+  setup.connect = async () => ({ reason: 'network-prompt-timeout' });
+  assert.equal(await findFirstCardOverUsb(setup), 'options');
+  assert.equal(entries.size, 1);
+  const hint = JSON.parse([...entries.values()][0]);
+  assert.deepEqual(Object.keys(hint).sort(), ['at', 'bootId', 'cardId', 'generation', 'host']);
+  assert.doesNotMatch(JSON.stringify(hint), /private/);
+  globalThis.window = { ...globalThis.window }; // A refresh keeps sessionStorage only.
+  const retryStation = guide.readFirstUsbStation(setup);
+  assert.deepEqual(retryStation, hint);
+  setup.connect = async (reply, { firstUse }) => {
+    calls.push('network');
+    assert.equal(firstUse.current(), true);
+    assert.deepEqual(reply, { cardId: card.cardId, bootId: card.bootId, wifi: { stationIp: card.wifi.stationIp } });
+    return { ok: true };
+  };
+  assert.equal(await findFirstCardOverUsb({ ...setup, serial: null, retryStation }), 'connected');
+  assert.deepEqual(calls, ['hello', 'network']);
+  assert.equal(entries.size, 0);
+});
+
+test('a pending Wi-Fi transition never starts USB setup, pairs or confirms another handoff', async t => {
+  guestTab(t);
+  const { setup, card, calls } = bench();
+  card.wifi.transition = 'handoff-ready';
+  card.usbWifiChange = true;
+  let message;
+  assert.equal(await findFirstCardOverUsb({ ...setup, onProblem: problem => { message = problem.message; } }), 'options');
+  assert.match(message, /still joining Wi-Fi/);
+  assert.deepEqual(calls, ['hello']);
+  assert.equal(guide.readFirstUsbStation(setup).host, card.wifi.stationIp);
+});
+
+test('an expired, replaced or revoked address never becomes a fresh USB choice or a Wi-Fi request', async t => {
+  const entries = guestTab(t);
+  for (const change of ['expired', 'future', 'forgot', 'disconnect', 'new cable', 'address', 'off LAN', 'setup', 'pending update']) {
+    const { setup, calls, link } = bench();
+    setup.connect = async () => ({ reason: 'direct-unavailable', message: 'No reply' });
+    await findFirstCardOverUsb(setup);
+    assert.equal(entries.size, 1);
+    const [[key, saved]] = entries;
+    const retryStation = JSON.parse(saved);
+    if (change === 'forgot') setup.forgot = () => true;
+    if (change === 'disconnect') link.disconnectGeneration++;
+    if (change === 'new cable') entries.clear();
+    if (change === 'pending update') setup.readUpdate = () => ({});
+    if (change === 'address') entries.set(key, JSON.stringify({ ...retryStation, host: '192.168.10.21' }));
+    if (change === 'expired') retryStation.at -= 6 * 60_000;
+    if (change === 'future') retryStation.at += 60_000;
+    if (change === 'off LAN') retryStation.host = '203.0.113.4';
+    if (change === 'setup') retryStation.host = '192.168.4.1';
+    if (['expired', 'future', 'off LAN', 'setup'].includes(change)) entries.set(key, JSON.stringify(retryStation));
+    setup.connect = async () => { calls.push('network'); return { ok: true }; };
+    await findFirstCardOverUsb({ ...setup, retryStation });
+    assert.deepEqual(calls, ['hello'], change);
+    entries.clear();
+  }
+});
+
+test('a retry only retains the original address for a lost response or a join still in progress', async t => {
+  const entries = guestTab(t);
+  for (const reason of ['wrong-card', 'boot-changed', 'identity-missing', 'invalid-status', 'status-http',
+    'wifi-pending', 'direct-unavailable', 'connection-superseded']) {
+    const { setup, calls } = bench();
+    setup.connect = async () => ({ reason: 'direct-unavailable', message: 'No reply' });
+    await findFirstCardOverUsb(setup);
+    assert.equal(entries.size, 1);
+    const retryStation = JSON.parse([...entries.values()][0]);
+    setup.connect = async (_, { firstUse }) => {
+      assert.equal(firstUse.current(), true);
+      if (reason === 'connection-superseded') {
+        entries.clear();
+        assert.equal(firstUse.current(), false);
+      }
+      return { reason, message: 'Check the card.' };
+    };
+    await findFirstCardOverUsb({ ...setup, retryStation });
+    assert.deepEqual(calls, ['hello']);
+    const keep = ['wifi-pending', 'direct-unavailable'].includes(reason);
+    assert.deepEqual([...entries.values()].map(value => JSON.parse(value)), keep ? [retryStation] : [], reason);
   }
 });

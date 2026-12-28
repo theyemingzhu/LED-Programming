@@ -6,16 +6,17 @@
 import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 
 import { IconClose, IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.jsx';
+import { PlaceControllers } from '../card/ControllerRows.jsx';
 import { openCardLinkWhenReady } from '../../lib/cardWaitPage.js';
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
-import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices } from '../../lib/placeSession.js';
-import { ALL_PIECES, pieceSpot, placeMembers, sharedLook, spotLabel } from '../../lib/placeSet.js';
+import { NOT_REACHED_SENTENCE, findingSentence, lookChoiceLabel, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
+import { ALL_PIECES, foundSentence, pieceSpot, placeMembers, sharedLook, spotLabel } from '../../lib/placeSet.js';
 import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { LinkPieces } from './LinkPieces.jsx';
 import { OwnPiece } from './OwnPiece.jsx';
-import { PieceChooser, PlayToggle, choosesByTile } from './WallControls.jsx';
+import { PieceChooser, PlayToggle, choosesByTile, groupTarget } from './WallControls.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
 import { usePlaceResume } from './usePlaceResume.js';
 import { usePlaceSession } from './usePlaceSession.js';
@@ -88,6 +89,7 @@ function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave,
 
 // A piece of the list. One that was not found offers its own page, if an address is known.
 function PieceRow({ piece, spot = '', page, nobody }) {
+  const hint = pieceCheckHint(piece.reason);
   return (
     <li className="place-row" data-testid="place-row" data-found={piece.reachable ? 'yes' : 'no'}>
       {spot && <span className="place-spot">{spot}</span>}
@@ -95,7 +97,7 @@ function PieceRow({ piece, spot = '', page, nobody }) {
         <a className="place-own-page" data-testid="place-own-page" href={page} target="_blank" rel="noopener noreferrer" onClick={event => openCardLinkWhenReady(event, page)}>Open {piece.name}</a>
       ) : <strong>{piece.name}</strong>}
       {piece.reachable ? <span className="place-plays">{playsNow(piece)}</span>
-        : !nobody && <span className="place-missing">not found on this network</span>}
+        : (!nobody || hint) && <span className="place-missing">{hint || 'not found on this network'}</span>}
     </li>
   );
 }
@@ -124,6 +126,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, missing, choices, allOff, blocked, chosen, send, finding, sending, searching, sentence, spread,
+    controlSummary, runAvailable,
     find, searchWifi, canSearch, sendAll, sendOne, glow, allLook, setAllLook, slider, setSlider, sliderRef,
     arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene, blink, hush, putBack,
   } = usePlaceResume(usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, linked: linkedIds, readProject, ...session }),
@@ -131,9 +134,13 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   // Who the controls are for: every piece that was found, or the chosen one.
   const heard = all ? reachable : reachable.filter(piece => piece.artworkId === set.target);
   const everyPiece = own.length ? 'the linked pieces' : 'every piece';
-  const forWhom = all ? everyPiece : chosen?.name;
-  const playing = pieces ? sharedLook(heard) : null;
+  const forWhom = all ? groupTarget(heard, linked.length, everyPiece) : chosen?.name;
+  const partial = all && heard.length < linked.length;
+  const dark = heard.filter(piece => piece.blackout);
+  const playing = dark.length ? null : sharedLook(heard);
   const off = all ? allOff : chosen?.blackout === true;
+  const offLine = all && !partial ? (own.length ? 'The linked pieces are off' : 'Every piece is off')
+    : `${forWhom} ${heard.length === 1 ? 'is' : 'are'} off`;
   // A chosen piece that was found needs no list; one that was not keeps its line and its link.
   const wallPieces = pieces?.filter(piece => linkedIds.includes(piece.artworkId)) || [];
   const ownPieces = pieces?.filter(piece => !linkedIds.includes(piece.artworkId)) || [];
@@ -154,7 +161,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
             <button ref={closeRef} type="button" className="btn ghost-sm" onClick={onClose}>Close</button>
           </div>
           <p className="place-panel-line" role="status" data-testid="place-finding">
-            {finding ? findingSentence(artworks.length) : ''}
+            {finding ? findingSentence(artworks.length) : wallPieces.length && !(partial && choosesByTile(linked.length) && !nobody) ? foundSentence(wallPieces) : ''}
           </p>
           {linking ? (
             <LinkPieces artworks={artworks} linked={artworks.map(artwork => artwork.id).filter(id => (link?.linked || linkedIds).includes(id))} pieces={pieces}
@@ -171,8 +178,10 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
           {pieces && (heard.length > 0 || canLink) && (
             <div className="place-now">
               {heard.length > 0 ? <p className="place-panel-line place-playing" data-testid="place-playing">
-                {off ? (all ? (own.length ? 'The linked pieces are off' : 'Every piece is off') : `${forWhom} is off`) : playing ? (choosesByTile(linked.length) ? <>Look: <strong>{playing}</strong></> : <>Playing <strong>{playing}</strong> on {forWhom}</>)
-                  : all ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
+                {off ? offLine
+                  : dark.length ? (dark.length === 1 ? `${dark[0].name} is off.` : `${dark.length} pieces are off.`)
+                  : playing ? (choosesByTile(linked.length) && !partial ? <>Look: <strong>{playing}</strong></> : <>Playing <strong>{playing}</strong> on {forWhom}</>)
+                  : heard.length > 1 ? 'The pieces play different looks. Pick one for all of them.' : 'Pick a look.'}
               </p> : !linked.length && <p className="place-panel-line place-playing" data-testid="place-not-linked">Link pieces to play them together.</p>}
               {canLink && <button ref={linkRef} type="button" className="btn ghost-sm place-link" data-testid="place-link"
                 title="Choose which pieces play together, and their order" onClick={() => { hush(); setLinking(true); }}>Linked pieces</button>}
@@ -248,11 +257,17 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
               </ul>
             </details>
           )}
+          {all && pieces && !finding && controlSummary && <div className="place-panel-line" data-testid="place-control-summary">
+            {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.accepted} accepted · {controlSummary.verified} verified
+          </div>}
           {sentence && <p className="place-sentence" role="status" data-testid="place-sentence" data-spread-ms={spread ?? undefined}>
             {blocked && nobody && hasSavedPage && sentence === NOT_REACHED_SENTENCE
               ? 'This browser can’t search for pieces. Open a saved page on the same Wi-Fi as your pieces.'
               : sentence}
           </p>}
+          {all && runAvailable && <button type="button" className="btn" disabled={sending || searching}
+            data-testid="place-run-available" onClick={() => void runAvailable()}>Play on available pieces</button>}
+          <PlaceControllers pieces={pieces} cards={session.cards} disabled={sending || searching} />
           {canSearch && (
             <div className="place-search" data-testid="place-search">
               <button type="button" className={nobody ? 'btn primary' : 'btn ghost-sm'} onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>

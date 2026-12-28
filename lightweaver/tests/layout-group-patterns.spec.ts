@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 // One pattern over a group or the whole piece, the square that hides it and brings it back,
 // Mirror, Group and Clear, in the Layers panel. The rules are unit tested in src/lib/groupCover.test.js.
@@ -6,7 +6,8 @@ import { test, expect } from '@playwright/test';
 type Look = Record<string, string>;
 
 // A tree: GPIO 15 on the right and GPIO 18 on the left, two branches each, and a trunk.
-async function openTree(page: any, stripLooks: Look = {}) {
+async function openTree(page: Page, stripLooks: Look = {}) {
+  await page.route(/^https?:\/\/(lightweaver\.local|192\.168\.4\.1)\//, route => route.abort());
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
@@ -127,8 +128,57 @@ test('Mirror finds the other side from the drawing, and a second press unlinks i
   await mirror.click();
   await expect(page.getByTestId('layer-mirror-mark-p18')).toContainText('GPIO 15');
   await expect(mirror).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('layer-mirror-mark-p18')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(page.getByTestId('layer-mirror-mark-p18')).toContainText('GPIO 15');
   await mirror.click();
   await expect(page.getByTestId('layer-mirror-mark-p18')).toHaveCount(0);
+});
+
+test('Shift+Down selects the next GPIO without moving either strip group, including after Group and Undo', async ({ page }) => {
+  await openTree(page, { 'strip-1': 'fire' });
+  const offsets = () => page.locator('[data-strip-path]').evaluateAll(paths =>
+    paths.map(path => path.parentElement!.getAttribute('transform')));
+  await expect(page.locator('[data-strip-path]')).toHaveCount(5);
+  const before = await offsets();
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const history = await undo.getAttribute('title');
+  await page.getByTestId('layer-arrow-p15').click();
+  await pick(page, 'p15');
+  await expect(page.getByTestId('layer-row-p15')).toBeFocused();
+  // Left on a folded top-level row is a no-op even though the tree has
+  // nothing to do and does not call preventDefault for it.
+  await page.keyboard.press('ArrowLeft');
+  expect(await offsets()).toEqual(before);
+  await page.keyboard.press('Shift+ArrowDown');
+  for (const id of ['p15', 'p18']) await expect(page.getByTestId(`layer-row-${id}`)).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('layer-group').click();
+  await expect(page.getByTestId('layer-row-p15')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('layer-row-p15')).toBeVisible();
+  await expect(page.getByTestId('layer-row-p18')).toBeVisible();
+  expect(await offsets()).toEqual(before);
+  expect(await undo.getAttribute('title')).toEqual(history);
+
+  // Shift+Down remains a 10-unit nudge on the canvas.
+  await page.locator('.lw-viewport').focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect.poll(offsets).toEqual(Array(5).fill('translate(0 10)'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(offsets).toEqual(before);
+});
+
+test('Delete on a layer removes the row and leaves its physical strips on the canvas', async ({ page }) => {
+  await openTree(page);
+  await pick(page, 'p15');
+  await expect(page.getByTestId('layer-row-p15')).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('layer-row-p15')).toHaveCount(0);
+  await expect(page.locator('[data-strip-path]')).toHaveCount(5);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('layer-row-p15')).toBeVisible();
 });
 
 test('Group makes two GPIOs one closed row with one pattern, and Ungroup brings both back', async ({ page }) => {
@@ -141,6 +191,11 @@ test('Group makes two GPIOs one closed row with one pattern, and Ungroup brings 
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await expect(group.locator('.lyr-fx')).toHaveAttribute('data-pattern', 'fire');
   await expect(page.getByTestId('layer-row-p15')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('layer-row-p15')).toBeVisible();
+  await expect(page.getByTestId('layer-row-p18')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(group.locator('.lyr-fx')).toHaveAttribute('data-pattern', 'fire');
   await group.locator('.lyr-name').click({ button: 'right' });
   await page.getByRole('menuitem', { name: /^Ungroup/ }).click();
   await expect(group).toHaveCount(0);

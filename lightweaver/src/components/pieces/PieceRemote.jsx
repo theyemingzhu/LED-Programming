@@ -205,15 +205,45 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   }, [artwork?.id, find]);
 
   const reachable = Boolean(piece?.reachable);
-  // A piece that follows the day is handed the time when someone opens it: a power cut loses it.
+  // A power cut can lose the clock. Only an existing controller restores it on open.
   const takeDay = useCallback(day => setPiece(current => (current ? { ...current, day } : current)), []);
-  const dayHour = piece?.day ? `${piece.bootId}/${piece.day.known}/${piece.day.offset}` : '';
+  const dayHour = piece?.day ? `${piece.cardId}/${piece.bootId}/${piece.day.on}/${piece.day.known}/${piece.day.offset}` : '';
   const pieceRef = useRef(piece);
   pieceRef.current = piece;
+  const clockRequest = useRef(null);
+  const [settingTime, setSettingTime] = useState(false);
+  const [timeError, setTimeError] = useState('');
+  const setPieceTime = useCallback(async deliberate => {
+    const target = pieceRef.current;
+    const visit = generation.current;
+    if (!target?.reachable || !target.day?.on || clockRequest.current || puttingRef.current) return;
+    const task = new AbortController();
+    const current = () => live.current && !document.hidden && !task.signal.aborted && visit === generation.current
+      && pieceRef.current === target && artworkRef.current?.id === target.artworkId && artworkRef.current.cardId === target.cardId;
+    if (!current()) return;
+    clockRequest.current = task;
+    setSettingTime(true);
+    setTimeError('');
+    try {
+      const report = await keepTime({ piece: target, deliberate, current, signal: task.signal });
+      if (report && current()) setPiece(shown => shown === target ? { ...shown, day: report } : shown);
+    } catch (error) {
+      if (current()) setTimeError(error.reason === 'controller-held'
+        ? 'Another window has control. Release it there before setting the time.'
+        : 'The time could not be confirmed. Let any save or test finish, then look again.');
+    } finally {
+      if (clockRequest.current === task) {
+        clockRequest.current = null;
+        if (live.current) setSettingTime(false);
+      }
+    }
+  }, []);
   useEffect(() => {
-    if (!reachable || !dayHour) return;
-    keepTime({ piece: pieceRef.current }).then(report => { if (report && live.current) takeDay(report); });
-  }, [reachable, dayHour, takeDay]);
+    setTimeError('');
+    setSettingTime(false);
+    if (reachable && dayHour) void setPieceTime(false);
+    return () => { clockRequest.current?.abort(); clockRequest.current = null; };
+  }, [reachable, dayHour, artwork?.id, artwork?.cardId, setPieceTime]);
   const followsDay = reachable && canFollowDay(piece.capabilities);
   // This browser reaches the piece only through its own page (pieceWindow.js):
   // what the piece held when that page last carried a press.
@@ -539,7 +569,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     if (puttingRef.current) return;
     puttingRef.current = true;
     const page = openPieceWindow([...candidateHosts(artwork, optionsRef.current), FALLBACK_HOST]
-      .filter((host, index, all) => all.indexOf(host) === index));
+      .filter((host, index, all) => all.indexOf(host) === index), { current: () => live.current });
     setPutting('opening'); setPutNote('');
     let note = '';
     try {
@@ -548,28 +578,26 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       onStep('checking');
       const found = await findPiece(artwork, { found: { [artwork.cardId]: host }, fetchImpl, timeoutMs: 7000 });
       if (!found.reachable) throw new Error(found.reason === 'wrong-card' ? 'A different card answered. Your piece has not been changed.' : 'no answer');
-      // The page checks the card before each write itself; it does not carry the exact route.
-      const target = { ...found, exact: false };
-      const onCard = await heldPlaylist({ piece: target, connect });
+      const onCard = await heldPlaylist({ piece: found, connect });
       if (onCard) change(current => adoptCardPlaylist(current, onCard));
       const next = playable(change(edit));
       const { sent, saved } = await sendThroughPage({
-        piece: target, project, set: next, lookId: look?.id || '', playlist: list && next.playlists.find(item => item.id === list.id),
+        piece: found, project, set: next, lookId: look?.id || '', playlist: list && next.playlists.find(item => item.id === list.id),
         newVersion: Number.isInteger(artwork.installedRevision) && Number(readOnly?.revision) > artwork.installedRevision,
-        onStep, connect, fetchImpl,
+        onStep, connect,
       });
       if (sent) change(current => noteSent(current, sent));
       if (saved) void library.reportArtwork(artwork.id, { installedRevision: readOnly.revision });
       // Brightness is set on the piece's own page here, so what was kept of it stays.
       const told = look?.id || next.playlists.find(item => item.id === list?.id)?.entries[0]?.lookId;
-      if (told) keepPlaying({ ...target, looks: [{ id: told }], currentLookId: told, playing: Boolean(list), blackout: false, brightness: next.resume?.brightness ?? target.brightness });
+      if (told) keepPlaying({ ...found, looks: [{ id: told }], currentLookId: told, playing: Boolean(list), blackout: false, brightness: next.resume?.brightness ?? found.brightness });
       markGuideSeen(library.session);
       const now = { looks: ownerLooks(project, next).map(({ id, name }) => ({ id, name })), capabilities: found.capabilities };
       keepLastHeld(artwork.id, now);
       if (live.current) setLastHeld(now);
       note = look || list ? `${(look || list).name} is playing on ${artwork.name}.` : `${artwork.name} has your looks.`;
     } catch (cause) { note = pieceSentence(cause); }
-    page.close();
+    await page.close();
     puttingRef.current = false;
     if (!live.current) return;
     setPutting(''); setPutNote(note);
@@ -593,7 +621,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     setEditing(false);
     void (blocked ? sendAway({ edit }) : put(edit));
   };
-  const busy = sending || Boolean(putting);
+  const busy = sending || settingTime || Boolean(putting);
 
   // This piece started again after the last press here and sits on its first look:
   // its card was swapped, wiped or written where nobody could put things back. Once
@@ -675,6 +703,15 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           </div>
         )}
       </section>}
+
+      {open && !away && followsDay && piece.day?.on && !piece.day.known && (
+        <div className="owner-head owner-actions">
+          <button type="button" className="btn" data-testid="piece-set-time"
+            title="Set this piece’s clock using the time on this device." data-tooltip="Set this piece’s clock using the time on this device."
+            disabled={busy || finding} onClick={() => void setPieceTime(true)}>Set time from this device</button>
+          {timeError && <p className="owner-note" role="alert" data-testid="piece-time-error">{timeError}</p>}
+        </div>
+      )}
 
       {open && (
         <nav className="owner-tabs" aria-label="Your piece">

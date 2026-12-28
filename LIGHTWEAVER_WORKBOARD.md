@@ -7,6 +7,161 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Studio and card control — active, 2026-12-27
+
+Keep releases to two or three related fixes. Use a separate release for a
+wrong destination or a risk of losing a design. Complete the release gate
+and verify the public build before counting a fix as shipped. Record first
+attempts apart from recovery and from simulated checks.
+
+The returning profile found both controllers on Wi-Fi after an unexpected
+Windows interruption. The restored test layout matched its controller.
+The tree reported a different revision. Both reported the installed
+sections after the interruption instead of the previously selected shared
+look. No evidence identifies when playback changed. No controller reset
+or additional installation was requested in that check. A later shared
+Fire choice had no visible acknowledgement on its first press. After
+reload the next press and an independent read both returned Fire on two
+cards. Physical output remains unobserved.
+
+The isolated release tests passed for direct single-window search, explicit
+page fallback, first pattern presses on a dark or older controller, USB
+inspection ownership, and a CH340 handshake during a wall-clock jump.
+
+Of 87 first-cable checks, 82 passed initially. The five failed cases passed
+after fixes for a dropped reply, a starter saved as the recovery copy and
+lost pattern choices at startup or in an open window. Seven focused cases
+passed on both the compiled browser build and development preview at
+4f825cbb. All 42 targeted desktop and mobile checks passed. Keep the 87
+in both the local release and hosted checks.
+
+A separate mid-restart tap reached a practice controller exactly once.
+Twice Studio still said “Previewing in Studio”. A new boot invalidates the
+old controller permission. Use read-only confirmation on the verified
+card, boot, project and zones. Never repeat a write to confirm it.
+
+Report progress per repair. Give the previous count, current count, what
+the worker can do, which build is public and the remaining physical check.
+Show first tries separately from recovery and practice results.
+
+After release, compare the returning and clean first starts, five target
+changes, installed project readback, then both, left, right and both.
+Preserve the first failure and the response from each piece. Treat a live
+choice separately from the project a card plays at startup. Keep controller
+firmware and cross-computer tests on their own release path.
+
+Browser branch codex/studio-3510-card-reliability from 2feb818b.
+Public testing on 3510 and 3511 with two physical controllers running
+1.9.1 build 3500 exposed false USB and Wi-Fi timeouts, a missing project,
+wrong-target offers, stale preview reports and partial group results.
+Both reported the shared look after recovery. Automatic discovery failed
+from a clean profile. No physical light, power cycle or Windows restart
+proof. Keep original designs and the first controller's firmware intact.
+Do not carry erase approval beyond that session.
+
+Primary integrates tests, docs and the release. App owns controller rights,
+project identity and switching. Comps owns the source shown by Patterns and
+Layout, wiring and preview recovery. Player owns USB, groups and the
+separate firmware change. See docs/control-and-play-order.md.
+
+Practice checks covered old pairings, simultaneous claims, lost network,
+reassigned artwork, interrupted storage, offline test lights, scoped color
+checks and exact-card recovery. After a second project appeared under the
+same content fingerprint, the old Timeline could advance it. Recheck before
+dispatch. A two-controller rehearsal covered first install, restore, swap,
+new boot, separate looks and one shared choice. The tests cannot establish
+the condition of a physical artwork.
+
+Release requested at 21:21 PST. Publish the Studio changes first with the
+same-browser fallback. The controller protocol needs separate card-side
+support for cross-computer enforcement. Keep signed releases and proof
+separate from the existing hardware. No additional factory reset.
+
+21:55 PST · Active Studio release, PR #887. Initial checkpoint passed
+6,202 checks and a build. Hosted tests caught additional reconnect, wiring,
+first-click and owner-phone issues. No publication yet. Verify the fixes,
+then check the exact published files and repeat both independent and grouped
+play in regular and fresh Chrome sessions. For the 33-item status and next
+steps see Documents / Lightweaver Bench / 2026-12-26 / Reliability checklist.
+Recovered steps are still first-attempt failures. The second piece is running
+a 12-light test design pending the original wiring.
+
+23:06 PST · PR #888 merged as 212f4628, register only. Control across
+computers is still parked. Card firmware and published site are unchanged.
+PR #887 reached 74ed69ed with 6,250 checks and a production build. The
+release remains blocked. Engineering checks reproduced a stale tab owner
+after Save, a starter illustration offered for install, an immediate click
+on a returning artwork and a lost verdict after a wiring restart. Verify the
+corrected branch under delay, especially replacing one controller with
+another and reopening a saved project without replaying it. Retain public
+build and physical-card results separately from the practice-card runs.
+
+23:22 PST · PR #887 remains open. Hosted run 52070842505 finished
+with 15 passing and eight failing jobs. The local checkpoint at dc1c2808
+passed 6,276 checks and built Studio. A held save blocked a second window,
+then allowed it to claim the free card after one verified install. The
+interrupted wiring rehearsal rolled back the temporary outputs. An opening
+race asked to replace a just-recovered project with itself. Recheck that
+repair and keep the warning for genuine edits. No new physical writes.
+
+23:50 PST · Hosted run 52074660317 at bf36db36 passed 18 jobs and
+failed five. The next batch covers both phone tabs, a late return to an idle
+card, the restart after counting, two windows installing, Live sound Stop
+and representative card IDs in practice. Recheck the intermittent Keep
+saved looks failure. Public 3511 at 23:39 still showed Fire beside both
+pieces after Look again. Both previews were blank. No evidence of continuous
+physical output. The worker still needs the saved browser profile.
+
+00:01 PST, Dec 27 · 0f6878d8 passed 6,295 local checks. Both names
+fit at 320 and 390px. Simultaneous installs led to one write. Five direct
+switches took 1.51–1.81 s each on Windows. Saving both, returning to the
+first and choosing Ocean still left Draft. The protected read made the card
+look busy and local expiry differed by 13 ms. The exact timing now passes
+in native checks at db5e460a. A separate route change paused Live sound.
+Verify the same card, boot, project and owner before continuing on the new
+address. Repeat both browser cases before publishing.
+
+00:28 PST · 32aedf72 passed 6,309 checks. In the hosted browser, an
+edit less than a second before local control expired was refused. A late
+receipt also marked a different project saved. Recheck both cards near
+expiry, wrong and matching receipts across reload, release on leaving
+Pattern Lab and recovery during Live sound. Keep the visible card order
+across discovery. The linked restore and swap test received a 409 on
+renewal. Inspect both owners across the project change. No hardware changes.
+
+00:38 PST · 10a803de built with 6,333 checks. All nine targeted browser
+rechecks, nine Lab recovery cases and the first tap 935 ms before expiry
+passed. A 75 s late save was recognized. Later drafts, revisions and
+projects were not marked saved. Reload took 8.7 s under load, then 2.1 s
+on retry. Both writes verified once. After reopening All, Fire reached
+both cards but the idle timer expired on the first. Retest the two
+controller grants after swap, activation, restart and group re-entry.
+The GitHub run on 32aedf72 failed five browser groups and their summary.
+
+01:07 PST · 28e3df22 passed 6,343 checks. Hosted run 52082902441
+passed 22 jobs including swap, reboot and return to All. One browser
+group and the summary failed. Layout hid the deliberate save after a
+rename on an idle, verified card. Windows also offered board setup after
+pairing an already playing card. Recheck both, including no implicit
+write. Ten previously skipped build-change cases passed across desktop
+and phone. The phone run passed 38 of 44. Reset was hidden after enabling
+strip match. Recheck it with the preview still running. Public Studio
+remains 3511. Neither physical card has been changed by these checks.
+
+01:26 PST · ad766474 passed 6,346 checks and all 44 phone cases.
+The idle Layout save after a rename wrote exactly once. The desktop and
+phone strip controls both passed. A different case, renaming after Ocean
+already saved on GPIO 18, left the new name only in Studio. A save after
+counting with 13 s replies lost its link twice. A background status check
+stopped at six seconds while the foreground reads all succeeded. Recheck
+the identity on a slow save, keyboard focus after pairing, Escape during
+rename and one automatic save per edit in both editors. A first invitation
+load timed out at five seconds and passed in 3.9 s on retry. Two blank-card
+checks passed, including a second card with no inherited install message.
+Only practice controllers were involved. Continue in PR #887.
+
+**Dec 27 17:55 PST · Sprint release continuation.** The 01:38 local session ended before the desktop checks finished. Candidate 30fd73c4 passed 6,357 checks and a build. GitHub run 52088526749 reported a save-progress gap over 600 ms in two Patterns journeys, with one failing all attempts. The 13.1 s practice save separately dropped a correct target after three 12 s background reads. Share the scoped read allowance during the verified save only. Compare the phone pointer and its target in one settled frame. Recheck these on the isolated preview before updating PR #887. No physical test, install or publication is inferred from these engineering results.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls

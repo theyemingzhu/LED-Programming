@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { installReplacementFixture } from './harness/replacementFixture';
 
 // One list of comps on Layout and Patterns: a pattern goes on the whole piece,
 // plus locks in the comp you like and carries on in a copy, a locked comp never
@@ -9,6 +10,7 @@ const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getIte
 const grouping = async (page: Page, index = 0) => (await saved(page))?.layout?.groupings?.groupings?.[index];
 
 async function seed(page: Page) {
+  await page.route(/^https?:\/\/(lightweaver\.local|192\.168\.4\.1)\//, route => route.abort());
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
@@ -41,6 +43,44 @@ const pick = async (page: Page, name: string) => {
   await page.locator('.pmcard').first().click();
 };
 
+test('opening a project without comps keeps the installed sections until a deliberate edit', async ({ page }, info) => {
+  const { card, project } = await installReplacementFixture(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('mode-arrange').click();
+  const row = page.getByTestId('layer-row-l1');
+  await expect(row).toContainText('GPIO 15');
+  const size = async () => (await grouping(page))?.layers?.length || 0;
+  await row.locator('.lyr-name').click();
+  await page.waitForTimeout(1_350);
+  expect((await saved(page)).id).toBe(project.id);
+  expect(await size()).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_keep_on_piece_v1') || '[]'))).not.toContain(project.id);
+  expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+  await page.getByTestId('what-plays').click();
+  await expect(page.getByTestId('what-plays-source')).toContainText('original sections');
+  await expect(page.getByTestId('what-plays-panel')).toContainText('Editing these rows creates a comp');
+  await page.screenshot({ path: info.outputPath('before-first-pattern.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('what-plays-panel')).not.toBeVisible();
+
+  const choose = () => page.getByTestId('pattern-swatch-plasma').click();
+  await choose();
+  await expect.poll(size).toBe(4);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(size).toBe(0);
+  await expect(row).toContainText('GPIO 15');
+  await row.locator('.lyr-name').click();
+  await choose();
+  await expect.poll(size).toBe(4);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  await expect(page.getByTestId('comp-cell-c1-l1')).toHaveAttribute('data-swatch-id', 'plasma');
+  await expect(page.getByTestId('comp-cell-c1-l2')).not.toHaveAttribute('data-swatch-id', 'plasma');
+  await page.screenshot({ path: info.outputPath('after-first-pattern.png') });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('comp-cell-c1-l1')).toHaveAttribute('data-swatch-id', 'plasma');
+  expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+});
+
 test('a pattern goes on the whole piece, and its square brings the own patterns back', async ({ page }) => {
   await seed(page);
   await expect(page.getByTestId('comp-cell-c1-whole')).toContainText('Click a pattern');
@@ -53,16 +93,18 @@ test('a pattern goes on the whole piece, and its square brings the own patterns 
   await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-pattern-state', 'hidden');
 });
 
-test('plus locks in the comp with its name ready to type, and the copy takes the changes, on both pages', async ({ page }) => {
+test('plus keeps the original name and focuses the new comp for naming and editing on both pages', async ({ page }) => {
   await seed(page);
   await page.getByTestId('comp-add').click();
-  await page.keyboard.press('ControlOrMeta+a');
+  const name = page.getByTestId('comps-grid').getByRole('textbox');
+  await expect(name).toBeFocused();
+  expect(await name.getAttribute('aria-label')).toBe('New name for Comp 2');
   await page.keyboard.type('Calm sea');
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('comp-head-c1')).toContainText('Calm sea');
+  await expect(page.getByTestId('comp-head-c1')).toContainText('Comp 1');
   await expect(page.getByTestId('comp-head-c1')).toHaveAttribute('data-locked', 'true');
   await expect(page.getByTestId('comp-head-c2')).toHaveAttribute('data-playing', 'true');
-  await expect(page.getByTestId('comp-head-c2')).toContainText('Comp 2');
+  await expect(page.getByTestId('comp-head-c2')).toContainText('Calm sea');
   await pick(page, 'Fire');
   await expect.poll(async () => (await grouping(page))?.columns?.map((column: any) => column.whole?.look?.swatchId || '')).toEqual(['', 'fire']);
 
@@ -85,7 +127,101 @@ test('plus locks in the comp with its name ready to type, and the copy takes the
   await page.evaluate(() => { window.location.hash = '#screen=layout'; });
   await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
   await expect(page.getByTestId('comp-head-c1')).toHaveAttribute('data-playing', 'true');
+  await expect(page.getByTestId('comp-head-c1')).toContainText('Comp 1');
+  await expect(page.getByTestId('comp-head-c2')).toContainText('Calm sea');
   await expect(page.locator('[data-testid^="comp-head-c"]')).toHaveCount(3);
+});
+
+test('a copy from a named or locked comp opens its own name field, even when the bar scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 840 });
+  await seed(page);
+  await page.getByTestId('comp-other-g2-c1').click();
+  const original = page.getByTestId('comp-head-c1');
+  for (const index of [2, 3]) {
+    await original.click();
+    await page.getByTestId('comp-add').click();
+    const copy = page.getByTestId(`comp-head-c${index}`);
+    await expect(copy).toHaveAttribute('data-playing', 'true');
+    const field = copy.getByRole('textbox');
+    await expect(field).toBeFocused({ timeout: 3000 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    const fieldBox = (await field.boundingBox())!;
+    expect(fieldBox.x + fieldBox.width).toBeLessThanOrEqual((await page.getByTestId('comp-add').boundingBox())!.x);
+    await page.keyboard.type(`TEST ${index}`);
+    await page.keyboard.press('Enter');
+    await expect(copy).toContainText(`TEST ${index}`);
+    await expect(original).toContainText('By GPIO');
+  }
+  expect(await page.getByTestId('comps-grid-body').evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await expect.poll(async () => (await grouping(page, 1))?.columns?.map((column: any) => column.name)).toEqual(['By GPIO', 'TEST 2', 'TEST 3']);
+});
+
+test('Patterns can undo and redo clearing a comp, leaving text editing and other comps alone', async ({ page }) => {
+  await seed(page);
+  await page.getByTestId('comp-add').click();
+  await page.keyboard.press('Escape');
+  const whole = page.getByTestId('comp-cell-c2-whole');
+  const inside = page.getByTestId('comp-cell-c2-l1');
+  await pick(page, 'Forge');
+  await inside.click();
+  await pick(page, 'Plasma');
+  await page.getByTestId('comp-clear-all').click();
+  await expect(whole).not.toHaveAttribute('data-swatch-id', /./);
+  await expect(inside).not.toHaveAttribute('data-swatch-id', /./);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'forge', { timeout: 3000 });
+  await expect(inside).toHaveAttribute('data-swatch-id', 'plasma');
+  await expect(page.getByTestId('comp-cell-c1-l1')).toHaveAttribute('data-swatch-id', 'ocean');
+  for (const redo of ['ControlOrMeta+Shift+z', 'ControlOrMeta+y']) {
+    await page.keyboard.press(redo);
+    await expect(whole).not.toHaveAttribute('data-swatch-id', /./);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(whole).toHaveAttribute('data-swatch-id', 'forge');
+  }
+  const search = page.getByPlaceholder('Search patterns');
+  await search.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.type('x');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(search).toHaveValue('Plasma');
+  await expect(inside).toHaveAttribute('data-swatch-id', 'plasma');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'forge');
+});
+
+test('Layout can undo a Patterns erase, then Patterns can redo it and remove only TEST', async ({ page }) => {
+  await seed(page);
+  await page.getByTestId('comp-other-g2-c1').click();
+  await page.getByTestId('comp-add').click();
+  await page.keyboard.type('TEST');
+  await page.keyboard.press('Enter');
+  await pick(page, 'Forge');
+  const whole = page.getByTestId('comp-cell-c2-whole');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'forge');
+  await page.getByTestId('comp-clear-all').click();
+  await expect(whole).not.toHaveAttribute('data-swatch-id', /./);
+
+  await page.evaluate(() => { window.location.hash = '#screen=layout'; });
+  await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+  await page.getByTestId('comps-grid-toggle').click();
+  await expect(page.getByTestId('comp-head-c2')).toContainText('TEST');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(whole).toHaveAttribute('data-swatch-id', 'forge', { timeout: 3000 });
+
+  await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
+  await expect(page.getByTestId('patterns-comps')).toBeVisible();
+  await expect(whole).toHaveAttribute('data-swatch-id', 'forge');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(whole).not.toHaveAttribute('data-swatch-id', /./);
+  await page.getByTestId('comp-head-c2').click({ button: 'right' });
+  await page.getByTestId('comp-menu-delete').click();
+  await expect(page.getByTestId('comp-head-c2')).toHaveCount(0);
+  await expect(page.getByTestId('comp-head-c1')).toHaveAttribute('data-playing', 'true');
+  // New deliberately leaves the kept comp locked, even as the last comp.
+  await expect(page.getByTestId('comp-head-c1')).toHaveAttribute('data-locked', 'true');
+  await expect(page.getByTestId('comp-head-c1')).toContainText('By GPIO');
+  await expect(page.getByTestId('comp-cell-c1-m1')).toHaveAttribute('data-swatch-id', 'rainbow');
+  await expect(page.getByTestId('comp-cell-c1-whole')).not.toHaveAttribute('data-swatch-id', /./);
 });
 
 test('comps with other layers are in the same list, and an earlier saved look opens as a comp', async ({ page }) => {
@@ -114,6 +250,11 @@ test('two rows become one group on the Patterns page, and come apart again', asy
   const row = page.locator('[data-testid^="comp-label-"]');
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('Inside + Outside');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('comp-label-l1')).toBeVisible({ timeout: 3000 });
+  await expect(page.getByTestId('comp-label-l2')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(row).toHaveCount(1);
   await row.click({ button: 'right' });
   await page.getByTestId('comp-row-ungroup').click();
   await expect(page.getByTestId('comp-label-l1')).toBeVisible();

@@ -1128,14 +1128,22 @@ test('preserving update: a verified blank card continues to light setup', async 
   await expect(page).toHaveURL(/#screen=card&section=setup$/);
 });
 
-test('preserving USB recovery reaches saved project playback on the same card', async ({ page }) => {
+async function countAfterUsbRecovery(page: import('@playwright/test').Page, version: 6 | 8) {
   const pageErrors: string[] = [];
   page.on('console', message => { if (message.type() === 'error') pageErrors.push(message.text()); });
   const card = createCardSimulator({
     ...cardState('factory-blank'), firmwareVersion: '1.2.0', buildId: TARGET_BUILD, buildNumber: 1300,
   }, { cardId: CARD_ID });
   card.state.bootId = 'boot-new';
-  await installFakeCardBridge(page, card, '192.168.18.70');
+  let receivedWiringOrder = false;
+  let frames = 0;
+  await installFakeCardBridge(page, {
+    relayBridge(type, payload) {
+      if (type === 'frame') frames++;
+      if (type === 'frame' && (payload as { lwPhysical?: number })?.lwPhysical === 1) receivedWiringOrder = true;
+      return card.relayBridge(type, payload);
+    },
+  }, '192.168.18.70', version);
   await openPreservingUsbWifiFixture(page, { savedUpdate: false, httpsStudio: true, reconnectTimeoutMs: 8000 });
 
   await page.getByRole('button', { name: 'Find connected card' }).click();
@@ -1172,7 +1180,21 @@ test('preserving USB recovery reaches saved project playback on the same card', 
   await page.getByTestId('discovery-probe-18').click();
   await expect.poll(() => card.state.beaconPinned).toBe(18);
   await page.getByTestId('discovery-start').click();
+  return { card, pageErrors, frameCount: () => frames, receivedWiringOrder: () => receivedWiringOrder };
+}
+
+test('preserving USB recovery stops before counting on a bridge without wiring order', async ({ page }) => {
+  const { card, frameCount } = await countAfterUsbRecovery(page, 6);
+  await expect(page.getByTestId('discovery-failure')).toContainText('Update the card software');
+  await expect(page.getByTestId('discovery-color-proof')).toHaveCount(0);
+  expect(frameCount()).toBe(0);
+  expect(card.requests.filter(r => r.method === 'POST' && /^\/api\/(config|wiring\/candidate|wiring\/activate)$/.test(r.path))).toEqual([]);
+});
+
+test('preserving USB recovery reaches saved project playback on the same card', async ({ page }) => {
+  const { card, pageErrors, receivedWiringOrder } = await countAfterUsbRecovery(page, 8);
   await expect(page.getByTestId('discovery-color-proof')).toBeVisible();
+  await expect.poll(receivedWiringOrder).toBe(true);
   await page.getByTestId('discovery-colour-row-rgb').click();
   await stopRunAt(page, 41);
   await settleEndCheck(page, 41);

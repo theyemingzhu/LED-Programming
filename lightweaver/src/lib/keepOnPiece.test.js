@@ -5,6 +5,16 @@ import { followOf, followRetryDelay } from './followState.js';
 
 const due = { pending: true, owed: ['a'], projectId: 'a', held: false, saving: false, tries: 0 };
 
+test('a failed renderer or a changed controller parks an owed save even when the card answers', () => {
+  const underControl = { ...due, generation: 2, editGeneration: 2 };
+  assert.equal(keepIsDue(underControl), true);
+  for (const follow of ['preview-stopped', 'preview-waiting', 'viewing', 'window', 'paused']) {
+    assert.equal(keepIsDue({ ...underControl, follow }), false, follow);
+  }
+  assert.equal(keepIsDue({ ...underControl, generation: 3 }), false);
+  assert.equal(keepIsDue({ ...underControl, editGeneration: null }), false);
+});
+
 test('a design is stored only after an edit here, on the piece that already holds it', () => {
   assert.equal(keepIsDue(due), true);
   assert.equal(keepIsDue({ ...due, owed: [] }), false, 'opening a design stores nothing');

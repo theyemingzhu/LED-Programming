@@ -468,7 +468,14 @@ test('[J08] a wiring confirm refuses while another tab holds the write lease, an
 
   await two.evaluate(() => { window.__f6TestLease?.release(); });
 
-  await page.getByTestId('wiring-test-confirm').click();
+  // The simulator logs the request before its write latency. Confirm that
+  // the same POST succeeded before inspecting the resulting wiring state.
+  const [confirmation] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/wiring/confirm', { timeout: CONNECT_BUDGET_MS }),
+    page.getByTestId('wiring-test-confirm').click(),
+  ]);
+  expect(confirmation.ok(), 'the card accepted the wiring confirmation').toBe(true);
   // Card facts on `card.state` / `card.requests`, never prose (rule 4) —
   // confirming can navigate the screen on (exactly as
   // tests/layout-send-to-card.spec.ts's own confirm does, on to Patterns),

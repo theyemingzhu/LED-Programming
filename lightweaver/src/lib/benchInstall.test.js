@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createCardController, observeCardController, requestCardControl } from './cardController.js';
+import { getSharedCardLink } from './cardLink.js';
+import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 
 import {
   BENCH_INSTALL_SLOW_CARD_MESSAGE,
@@ -414,6 +417,71 @@ test('there is nothing to install when the builder could not provision a port', 
   );
 });
 
+function installedDuringRebootPreflight(options = {}) {
+  const clock = fakeClock();
+  const cardId = 'lw-aabbccddeeff';
+  const before = { ...blankStatus(), ok: true, cardId, bootId: 'old', buildNumber: 42 };
+  const applied = readyStatus({ ok: true, cardId, buildNumber: 42, provisionalSetup: true, projectRevision: 1 });
+  const config = { ...CONFIG, provisional: true, projectRevision: 1, projectFingerprint: applied.projectFingerprint };
+  const calls = [];
+  const run = () => installBenchConfig({
+    host: HOST, config, initial: true, transport: 'direct', beforeInstall: before,
+    selectionCurrent: () => true, expectedCard: { id: cardId },
+    guardImpl: async () => ({ id: cardId }),
+    fetchImpl: async () => {
+      calls.push('install');
+      return { ok: true, json: async () => ({ ok: true, requiresReboot: true }) };
+    },
+    rebootImpl: async () => {
+      calls.push('blocked before reboot');
+      throw Object.assign(new Error('binding changed'), { reason: 'binding-changed', requestSent: false });
+    },
+    now: clock.now, waitImpl: clock.wait, timeoutMs: 3000,
+    statusImpl: async () => {
+      calls.push('read');
+      return { ...applied, bootId: calls.length === 3 ? 'old' : 'new' };
+    },
+    onPlaybackReady: ready => calls.push('ready ' + ready.bootId),
+    ...options,
+  });
+  return { calls, run, applied };
+}
+
+test('an applied discovery config changing the binding during reboot preflight only waits for its exact new boot', async () => {
+  const { run, calls } = installedDuringRebootPreflight();
+  await run();
+  assert.deepEqual(calls, ['install', 'blocked before reboot', 'read', 'read', 'ready new']);
+});
+
+test('a guarded discovery reboot never accepts a stale boot, changed selection or different project, card or release', async () => {
+  const { applied } = installedDuringRebootPreflight();
+  for (const change of [{ bootId: 'old' }, { bootId: '' }, { cardId: 'lw-112233445566' },
+    { buildNumber: 43 }, { buildId: 'new-build' }, { firmwareVersion: '1.4.1' },
+    { provisionalSetup: false }, { projectId: 'saved-artwork' }, { projectRevision: 2 }, { projectFingerprint: 'different' },
+    { wifi: { transitionPending: true } }, { knownGoodProject: false }, { safeMode: true }, { outputReady: false }]) {
+    const { run, calls } = installedDuringRebootPreflight({ statusImpl: async () => ({ ...applied, ...change }) });
+    await assert.rejects(run());
+    assert.deepEqual(calls, ['install', 'blocked before reboot']);
+  }
+  for (const options of [{ selectionCurrent: () => false }, { beforeInstall: null },
+    { expectedCard: { id: 'lw-112233445566' } }]) {
+    const { run, calls } = installedDuringRebootPreflight(options);
+    await assert.rejects(run());
+    assert.equal(calls.some(c => c.startsWith('ready ')), false);
+  }
+});
+
+test('the selected card cannot change during discovery preflight, even before the guarded reboot', async () => {
+  for (const fails of [true, false]) {
+    let current = true;
+    const { run, calls } = installedDuringRebootPreflight({ selectionCurrent: () => current,
+      guardImpl: async () => { current = false; if (fails) throw new Error('no answer'); },
+      authorizeImpl: () => { calls.push('bridge'); return { ok: false }; } });
+    await assert.rejects(run());
+    assert.deepEqual(calls, []);
+  }
+});
+
 test('a refused config surfaces the card’s own error', async () => {
   await assert.rejects(
     () => installBenchConfig({
@@ -542,6 +610,7 @@ test('a staged answer on a card that showed a project blames the project, not th
     error => {
       assert.ok(error instanceof BenchInstallError);
       assert.equal(error.reason, 'staged-existing-project');
+      assert.equal(error.activationId, 'act-3');
       assert.equal(error.message, BENCH_INSTALL_EXISTING_PROJECT_MESSAGE);
       assert.doesNotMatch(error.message, /firmware/i, 'the wrong diagnosis was the bug: no firmware advice here');
       return true;
@@ -663,4 +732,87 @@ test('an accepted setup whose reboot request times out still waits for the card,
     rebootImpl: async () => { const error = new Error('card returned 403: reboot was rejected'); error.status = 403; throw error; },
     waitForPlaybackImpl: async () => {},
   }), /reboot was rejected/);
+});
+
+test('after clearing a temporary count, install and restart use the same window and the same verified blank boot', async t => {
+  const values = new Map();
+  const localStorage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  const previous = globalThis.window;
+  globalThis.window = { localStorage };
+  const other = createCardController({ storage: localStorage, schedule: false });
+  t.after(() => {
+    other.close();
+    resetCardWriteLeaseRegistryForTests();
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+  let link;
+  t.mock.method(getSharedCardLink(), 'getState', () => link);
+  const cases = [
+    ['free', ['/api/config', '/api/reboot']],
+    ['owned', ['/api/config', '/api/reboot']],
+    ['card lease', ['/api/controller', '/api/exact/v1/config', '/api/exact/v1/reboot']],
+    ['other window', [], 'controller-held'],
+    ['changed before claim', [], 'controller-changed'],
+    ['changed before reboot', ['/api/config'], 'wrong-card'],
+    ['lost during install', ['/api/controller', '/api/exact/v1/config'], 'controller-changed'],
+  ];
+  for (const [i, [scenario, expected, refusal]] of cases.entries()) {
+    await t.test(scenario, async () => {
+      const id = 'lw-d15c0ae0000' + i;
+      const exact = scenario === 'card lease' || scenario === 'lost during install';
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, address: HOST, exactWritesRequired: exact }));
+      const before = { ...blankStatus(), ok: true, cardId: id, bootId: 'cleared-1' };
+      if (exact) {
+        before.capabilities = { exactWrites: { version: 1 }, controllerLease: 1 };
+        before.controller = { active: false, busy: false, generation: 0 };
+      }
+      link = { host: HOST, state: 'connected-direct', transport: 'direct', card: { id },
+        readiness: before, validatedBootId: before.bootId, operationGeneration: 2 };
+      observeCardController(link);
+      if (scenario === 'owned') assert.equal((await requestCardControl(link)).ok, true);
+      if (scenario === 'other window') assert.equal((await other.request(link)).ok, true);
+      const writes = [];
+      const run = () => installBenchConfig({
+        host: HOST, initial: true, direct: true, transport: 'direct', beforeInstall: before,
+        selectionCurrent: () => true, expectedCard: { id },
+        config: { ...CONFIG, provisional: true, projectRevision: 1, projectFingerprint: 'a1b2c3d4e5f60718' },
+        fetchImpl: async (url, init) => {
+          const path = new URL(url).pathname;
+          if (init.method !== 'POST') {
+            if (scenario === 'changed before claim') assert.equal((await requestCardControl(link)).ok, true);
+            if (scenario === 'changed before reboot' && writes.length) {
+              return Response.json({ ...before, cardId: 'lw-abcdef012345' });
+            }
+            return Response.json(before);
+          }
+          writes.push(path);
+          if (path === '/api/controller') {
+            assert.equal(JSON.parse(init.body).action, 'claim');
+            return Response.json({ ok: true, cardId: id, bootId: before.bootId,
+              controller: { active: true, busy: false, generation: 1, expiresInMs: 15000 } });
+          }
+          if (exact) {
+            const headers = new Headers(init.headers);
+            assert.equal(headers.get('X-Lightweaver-Controller-Generation'), '1');
+            assert.equal(headers.get('X-Lightweaver-Card-Id'), id);
+            assert.equal(headers.get('X-Lightweaver-Boot-Id'), before.bootId);
+          }
+          if (scenario === 'lost during install') {
+            observeCardController({ ...link, readiness: { ...before,
+              controller: { active: true, busy: false, generation: 2, expiresInMs: 15000, label: 'Other' } } });
+          }
+          return Response.json({ ok: true, requiresReboot: path.endsWith('/config') });
+        },
+        waitForPlaybackImpl: async () => readyStatus({ cardId: id, bootId: 'discovery-2' }),
+      });
+      if (refusal) await assert.rejects(run, { reason: refusal });
+      else await run();
+      assert.deepEqual(writes, expected);
+    });
+  }
 });

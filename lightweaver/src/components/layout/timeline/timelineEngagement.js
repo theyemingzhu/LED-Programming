@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 // preview frame (which also is what the Live button sends to the wall).
 // One small store, because the bar and the canvas are siblings.
 
-const idle = { engaged: false, frame: null, error: null, retry: null };
+const idle = { engaged: false, frame: null, error: null, retry: null, label: '' };
 let current = idle;
 const listeners = new Set();
 const emit = () => listeners.forEach(listener => listener());
@@ -13,7 +13,7 @@ const emit = () => listeners.forEach(listener => listener());
 export function publishTimelineFrame(view) {
   const next = view.engaged ? view : idle;
   if (next.engaged === current.engaged && next.frame === current.frame &&
-      next.error === current.error && next.retry === current.retry) return;
+      next.error === current.error && next.retry === current.retry && next.label === current.label) return;
   current = next;
   emit();
 }
@@ -28,11 +28,15 @@ export const useTimelinePicture = () => useSyncExternalStore(subscribe, readFram
 const readEngaged = () => current.engaged;
 const readError = () => current.error;
 const readRetry = () => current.retry;
+const readLabel = () => current.label || '';
+const readReady = () => Boolean(current.frame);
 export function useTimelineEngagementState() {
   const engaged = useSyncExternalStore(subscribe, readEngaged, readEngaged);
   const error = useSyncExternalStore(subscribe, readError, readError);
   const retry = useSyncExternalStore(subscribe, readRetry, readRetry);
-  return { engaged, error, retry };
+  const label = useSyncExternalStore(subscribe, readLabel, readLabel);
+  const ready = useSyncExternalStore(subscribe, readReady, readReady);
+  return { engaged, error, retry, label, ready };
 }
 
 // Choosing a comp by hand (a comp chip, an arrangement tab) is the newest

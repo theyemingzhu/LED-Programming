@@ -370,6 +370,7 @@ export function createCloudLibraryClient({
     requestBaseUrl = baseUrl,
     artworkWrite = false,
     startupSession = false,
+    signal,
   } = {}) {
     const headers = { accept: 'application/json' };
     // Cookies follow the browser. An older tab must still be speaking for
@@ -403,7 +404,7 @@ export function createCloudLibraryClient({
       const url = apiUrl(requestBaseUrl, path, searchParams);
       const init = {
         method,
-        ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+        ...(signal ? { signal } : timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',
@@ -446,7 +447,7 @@ export function createCloudLibraryClient({
       const error = await errorFromResponse(response, { artworkWrite });
       // The server may reject a read from just before this tab changed
       // sessions. Reject the request but never cancel the newer transition.
-      if (error.code === 'account_changed' && currentAuthEpoch() === authEpoch) onAccountChanged?.(username);
+      if (!signal?.aborted && error.code === 'account_changed' && currentAuthEpoch() === authEpoch) onAccountChanged?.(username);
       throw error;
     }
     if (!jsonContentType(response)) {
@@ -465,6 +466,26 @@ export function createCloudLibraryClient({
       return new Blob([text], { type: 'application/json' });
     }
     return { payload, status: response.status };
+  }
+
+  // While changing cards the old controls must stay locked until this GET
+  // settles. Bound the request and body, never a save or local media restore.
+  async function readProjectResponse(id, cardSwitch) {
+    const path = `projects/${encodeURIComponent(id)}`;
+    if (!cardSwitch) return send(path);
+    const controller = new AbortController();
+    let timer;
+    try {
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new CloudLibraryError('card_project_read_timeout', 'Opening the saved project timed out.'));
+          controller.abort();
+        }, 20_000);
+      });
+      return await Promise.race([send(path, { signal: controller.signal }), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const client = {
@@ -954,8 +975,8 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'project', isProjectMetadata, result.status);
     },
 
-    async readProject(id) {
-      const result = await send(`projects/${encodeURIComponent(id)}`);
+    async readProject(id, { cardSwitch = false } = {}) {
+      const result = await readProjectResponse(id, cardSwitch);
       const project = resultField(result.payload, 'project', value => (
         isProjectMetadata(value) && isPortableProjectDocument(value.document)
       ), result.status);

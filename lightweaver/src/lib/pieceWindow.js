@@ -12,10 +12,16 @@ import { ClientLoadError } from '../client/clientProjectLoad.js';
 import { connectClient } from '../client/clientTransport.js';
 import { CARD_BRIDGE_APP, STUDIO_BRIDGE_APP, buildCardBridgeLaunchUrl, ignoreCardBridgeWindow } from './cardBridge.js';
 import { cardHostToUrl, isLocalCardHost } from './cardConnection.js';
+import { canControlCard, releaseCardControl } from './cardController.js';
+import { reservePlaceControls, roomMismatch } from './placeController.js';
+import { checkControlReply } from './placeSession.js';
+import { supportsExactCardWrites } from './cardExactWrites.js';
+import { pieceSentence } from './ownerPiece.js';
 
 const TYPES = {
   'GET /api/status': 'status', 'GET /api/patterns': 'patterns', 'GET /api/zones': 'zones',
   'GET /api/firmware-info': 'firmware-info', 'POST /api/control': 'control', 'POST /api/config': 'config',
+  'POST /api/controller': 'controller',
 };
 // Saving a project can take the card a while; everything else is short.
 const ANSWER_MS = 6000;
@@ -32,11 +38,11 @@ export const PAGE_HOME_SCREEN = 'Your piece could not be reached from the Home S
  * Call inside the press itself, or the browser refuses to open the page.
  * Answers { ready, close }. `ready` resolves to the way to talk to the piece:
  *   host      the address that answered
- *   fetch     for placeSession.js (findPiece, sendToOne)
- *   connect   for ownerPiece.js (putLooks, playPlaylist, heldPlaylist)
+ *   fetch     for read-only discovery
+ *   connect   for ownerPiece.js (playPageLook, putLooks, playPlaylist, heldPlaylist)
  * `hosts` are tried one after another in the same tab.
  */
-export function openPieceWindow(hosts, { win = globalThis.window, readyMs = READY_MS } = {}) {
+export function openPieceWindow(hosts, { win = globalThis.window, readyMs = READY_MS, current = () => true } = {}) {
   const places = hosts.filter(isLocalCardHost);
   const tab = places.length ? win.open(buildCardBridgeLaunchUrl(places[0]), '_blank') : null;
   if (!tab) return { ready: Promise.reject(new ClientLoadError('page-stopped', PAGE_STOPPED)), close() {} };
@@ -79,7 +85,7 @@ export function openPieceWindow(hosts, { win = globalThis.window, readyMs = READ
     if (data.ok === false) asked.reject(Object.assign(new Error(data.error || 'The card refused.'), { reason: data.reason }));
     else asked.resolve(data.response);
   };
-  const request = (path, { method = 'GET', body } = {}) => {
+  const request = (path, { method = 'GET', body, controller } = {}) => {
     if (over) return Promise.reject(over);
     const list = path === '/api/client-playlist';
     const type = list ? 'client-playlist' : TYPES[`${method} ${path}`];
@@ -88,16 +94,88 @@ export function openPieceWindow(hosts, { win = globalThis.window, readyMs = READ
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { waiting.delete(id); reject(Object.assign(new Error('timeout'), { reason: 'timeout' })); }, type === 'config' ? SAVE_MS : ANSWER_MS);
       waiting.set(id, { resolve, reject, timer });
-      post({ id, type, payload: list ? { method, ...(body ? { body } : {}) } : body || {} });
+      post({ id, type, ...(controller && { controller }), payload: list ? { method, ...(body ? { body } : {}) } : body || {} });
     });
   };
   const fetchPiece = async (url, init = {}) => {
     const to = new URL(url);
-    if (to.origin !== cardHostToUrl(host)) throw new Error('another address');
-    const answer = await request(to.pathname, { method: init.method, body: init.body ? JSON.parse(init.body) : undefined });
+    if (to.origin !== cardHostToUrl(host) || (init.method || 'GET') !== 'GET') throw new Error('unavailable address');
+    const answer = await request(to.pathname);
     return { ok: true, status: 200, json: async () => answer };
   };
-  const connect = (_host, { expectedCardId }) => connectClient(host, { expectedCardId, authority: { connected: true, request } });
+  // The popup is deliberately separate from Studio's paired bridge. Relay
+  // a grant only through this same window, never a direct network fallback.
+  let target;
+  let grant;
+  const fail = reason => { throw Object.assign(new ClientLoadError(reason, pieceSentence({ reason })), { reason }); };
+  const controllerFetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (url !== cardHostToUrl(host) + '/api/controller' || init.method !== 'POST' || init.signal?.aborted
+      || !['claim', 'renew', 'release'].includes(body.action) || body.cardId !== target?.cardId
+      || body.bootId !== target.bootId || body.expectedProjectHead !== (target.projectHead || '')) fail('binding-changed');
+    const answer = await request('/api/controller', { method: 'POST', body });
+    return { ok: true, json: async () => answer };
+  };
+  const change = async (path, options, status) => {
+    const { body, signal } = options;
+    if (over || tab.closed || !current() || signal?.aborted) throw over || new ClientLoadError('page-closed', PAGE_CLOSED);
+    if (!target || !['/api/control', '/api/client-playlist', '/api/config'].includes(path)
+      || (path !== '/api/config' && options.controllerIntent !== 'Player')) fail('binding-changed');
+    const mismatch = roomMismatch(target, status);
+    if (mismatch) fail(mismatch);
+    const link = { card: { id: target.cardId }, host, transport: 'direct', readiness: status };
+    if (!grant) {
+      // connectClient just checked the live id, boot and installed project.
+      // A hold is temporary and belongs only to this explicit Play or Put.
+      const existing = canControlCard(link);
+      const reservation = await reservePlaceControls([target], {
+        read: async () => status, guardControllers: true, fetchImpl: controllerFetch,
+        current: () => !over && !tab.closed && current(),
+      });
+      const refused = reservation.failures.get(target.artworkId);
+      if (refused || reservation.stopped) fail(refused?.reason || 'controller-changed');
+      grant = { reservation, link, release: !existing, generation: reservation.verify(target).generation };
+    }
+    const proof = grant.reservation.verify(target);
+    if (!proof || signal?.aborted || over || tab.closed) fail('controller-changed');
+    proof.verify(link);
+    const headers = proof.headers;
+    const controller = headers['X-Lightweaver-Controller'] && {
+      controllerId: headers['X-Lightweaver-Controller'],
+      generation: Number(headers['X-Lightweaver-Controller-Generation']),
+      cardId: target.cardId, bootId: target.bootId,
+    };
+    const done = proof.holdCommand();
+    try {
+      const answer = await request(path, { method: 'POST', body, controller });
+      grant.reservation.verify(target);
+      if (path === '/api/control') await checkControlReply({ ok: true, json: async () => answer }, target, body);
+      return answer;
+    } finally { done(); }
+  };
+  const connect = async (address, { expectedCardId, expectedPiece }) => {
+    if (address !== host || !expectedPiece || expectedPiece.cardId !== expectedCardId || expectedPiece.host !== host) fail('binding-changed');
+    target ||= expectedPiece;
+    let status;
+    const checkedRequest = async (path, options = {}) => {
+      if (options.method === 'POST') return change(path, options, status);
+      const result = await request(path, options);
+      if (path === '/api/status') status = result;
+      return result;
+    };
+    const session = await connectClient(host, { expectedCardId, authority: { connected: true, request: checkedRequest } });
+    const mismatch = roomMismatch(target, session.status);
+    if (mismatch) fail(mismatch);
+    // Only loadVersionOntoCard's independently verified restart may move
+    // this press to the new project and boot. The old grant dies with it.
+    const adopt = session.adoptRestart;
+    session.adoptRestart = next => {
+      adopt(next);
+      target = { ...next, artworkId: target.artworkId, name: target.name, host, reachable: true, exact: supportsExactCardWrites(next) };
+      grant = null;
+    };
+    return session;
+  };
 
   const tryNext = () => {
     if (at + 1 >= places.length) {
@@ -115,7 +193,10 @@ export function openPieceWindow(hosts, { win = globalThis.window, readyMs = READ
   return {
     ready,
     // The page closes itself when told; closing it from here as well covers a page that never loaded.
-    close() {
+    async close() {
+      if (grant?.release && !over && !tab.closed) {
+        await releaseCardControl(grant.link, { generation: grant.generation, provisional: true }).catch(() => {});
+      }
       if (host && !tab.closed) { try { post({ id: 'piece-end', type: 'release-bridge', payload: { reason: 'disconnected' } }); } catch { /* It is gone. */ } }
       end(new ClientLoadError('page-closed', PAGE_CLOSED));
       try { tab.close(); } catch { /* The person can close it. */ }

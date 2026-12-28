@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLayoutFrameOwner } from '../components/layout/hooks/layoutFrameOwner.js';
+import { getPatternById } from './patternRegistry.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function harness() {
@@ -37,4 +38,53 @@ test('failure retains the last frame and stops ticking until explicit retry or c
   h.owner.request({ t: 4 }, identity); assert.equal(h.calls.length, 2);
   h.owner.retry(); assert.equal(h.calls.length, 3); assert.equal(h.calls[2].input.t, 4);
   h.calls[2].resolve('recovered'); await flush(); assert.deepEqual(h.frames, ['held', 'recovered']); h.owner.dispose();
+});
+
+const timeout = () => new Error('Pattern execution deadline exceeded.');
+const preview = (t, secondary = 'ocean') => ({
+  t, inputs: { options: { patternId: 'aurora', strips: [{ patternId: 'lw2-forge' }, { patternId: secondary }] } },
+});
+
+test('a running shipped Layout pattern retries the latest queued frame once in a fresh service', async () => {
+  const h = harness(), identity = {};
+  h.owner.request(preview(1), identity);
+  h.calls[0].resolve('first'); await flush();
+  h.owner.request(preview(2), identity);
+  h.owner.request(preview(3), identity);
+  h.calls[1].reject(timeout()); await flush();
+  assert.equal(h.services[0].disposed, true);
+  assert.equal(h.calls.length, 3);
+  assert.equal(h.calls[2].input.t, 3);
+  assert.notEqual(h.calls[2].service, h.calls[1].service);
+  assert.deepEqual(h.errors, [null]);
+  h.calls[2].resolve('fresh'); await flush();
+  h.owner.request(preview(4), identity);
+  h.calls[3].reject(timeout()); await flush();
+  assert.equal(h.calls.length, 4);
+  assert.match(h.errors.at(-1).message, /deadline/);
+  assert.deepEqual(h.frames, ['first', 'fresh']);
+  h.owner.dispose();
+});
+
+test('a first frame, unidentified or edited source and a new generation cannot inherit a retry', async () => {
+  const bundled = getPatternById('aurora');
+  const original = bundled.code;
+  try {
+    for (const mode of ['first', 'unknown', 'edited', 'new']) {
+      const h = harness(), identity = {};
+      const input = preview(1, mode === 'unknown' ? 'lw2-missing' : 'ocean');
+      if (mode === 'edited') bundled.code = 'return [0, 128, 255];';
+      if (mode !== 'first') {
+        h.owner.request(input, identity);
+        h.calls[0].resolve('first'); await flush();
+      }
+      h.owner.request(input, mode === 'new' ? {} : identity);
+      const count = h.calls.length;
+      h.calls.at(-1).reject(timeout()); await flush();
+      assert.equal(h.calls.length, count, mode);
+      assert.match(h.errors.at(-1).message, /deadline/);
+      h.owner.dispose();
+      bundled.code = original;
+    }
+  } finally { bundled.code = original; }
 });

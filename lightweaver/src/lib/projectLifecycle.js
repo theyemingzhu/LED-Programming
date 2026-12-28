@@ -270,9 +270,29 @@ export function markRestored(state) {
   return { ...state, restored: true };
 }
 
-export function lifecycleLabel(state) {
+// The install record is useful history even after a different drawing is
+// loaded on the same card. Its title or fingerprint alone cannot identify it.
+export function sameLiveProject({ projectId, cardLink: link, cardLifecycle: life } = {}) {
+  const status = link?.readiness;
+  const id = sanitizeProjectId(projectId);
+  return Boolean(id && life?.installedControlsReady && life.exactCard && life.projectIdRelationship === 'same'
+    && status?.cardId && status.cardId === link.card?.id && link.validatedBootId && status.bootId === link.validatedBootId
+    && !link.handoffCorrelation && !link.requiresStableRevalidation && !link.missedPings
+    && id === sanitizeProjectId(status.projectId || status.piece?.id));
+}
+
+function installedHere(installation, current) {
+  if (!sameLiveProject(current) || current.cardLifecycle.state !== 'ready' || !current.cardLifecycle.exactProject) return false;
+  const status = current.cardLink.readiness;
+  return installation.cardId === status.cardId && Number.isSafeInteger(status.projectRevision)
+    && status.projectRevision === installation.projectRevision && typeof status.projectFingerprint === 'string'
+    && status.projectFingerprint.trim().toLowerCase() === installation.projectFingerprint;
+}
+
+export function lifecycleLabel(state, current = null) {
   const revision = state.editedRevision;
-  if (state.installedRevision === revision && state.installation?.verified === true) return 'Installed on card';
+  if (state.installedRevision === revision && state.installation?.verified === true
+    && (!current || installedHere(state.installation, current))) return 'Installed on card';
   if (state.installedRevision === revision && state.installation) return 'Previously installed';
   if (state.persistence?.revision === revision) {
     if (state.persistence.destination === 'browser') return 'Saved in browser';

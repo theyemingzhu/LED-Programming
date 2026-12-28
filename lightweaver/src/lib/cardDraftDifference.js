@@ -61,7 +61,7 @@ function pinPixelsText(outputs) {
 // swap of counts between two pins is never called unchanged.
 function lightsLine({ installedOutputs, draftOutputs, draftPixels, draftPins, capabilities }) {
   const comparable = Array.isArray(installedOutputs) && installedOutputs.length > 0
-    && installedOutputs.every(output => Number.isInteger(output?.pin) && Number.isInteger(output?.pixels));
+    && installedOutputs.every(output => Number.isInteger(output?.pin) && Number.isSafeInteger(output?.pixels) && output.pixels > 0);
   if (!comparable) {
     return { comparable: false, text: `Card count unknown. The project in Studio has ${plural(draftPixels, 'light', 'lights')} on ${pinsText(draftPins)}` };
   }
@@ -108,12 +108,22 @@ export function deriveDraftDifference(input) {
   mappedStripCount = null,
   dataWireCountNeedsReview = false,
     } = input || {};
-    const outputs = Array.isArray(compiledWiring?.outputs) ? compiledWiring.outputs : [];
+    // Wiring keeps a pin the owner picked in advance. The runtime package
+    // leaves it out. Drop only an explicitly empty, validated slot here so
+    // malformed counts and the compiler's wiring problems remain visible.
+    const compiledOutputs = Array.isArray(compiledWiring?.outputs) ? compiledWiring.outputs : [];
+    const outputs = compiledOutputs.filter(output => !(compiledWiring.ok && Number.isInteger(output?.pin)
+      && output.count === 0 && output.pixels === 0 && Array.isArray(output.segments) && !output.segments.length));
     const draftPixels = outputs.reduce((sum, output) => sum + Number(output?.count || 0), 0);
     const draftPins = outputs.map(output => output?.pin);
-    const lights = lightsLine({ installedOutputs, draftOutputs: outputs, draftPixels, draftPins, capabilities });
     const stripCount = Array.isArray(strips) ? strips.length : 0;
     const problems = summarizeWiringProblems(compiledWiring?.errors, { stripCount });
+    const invalidCounts = compiledWiring?.ok && (!outputs.length || outputs.some(output =>
+      !Number.isSafeInteger(output?.count) || output.count <= 0 || (output.pixels != null && output.pixels !== output.count)));
+    const countProblem = outputs.length ? 'Check the light count on each output in Layout' : 'Add lights to an output in Layout';
+    if (invalidCounts) problems.push(countProblem);
+    const lights = invalidCounts ? { comparable: false, text: countProblem }
+      : lightsLine({ installedOutputs, draftOutputs: outputs, draftPixels, draftPins, capabilities });
     const unplaced = mappedStripCount != null && stripCount > mappedStripCount ? stripCount - mappedStripCount : 0;
     if (unplaced && !problems.length) problems.push(`${plural(unplaced, 'strip is', 'strips are')} not placed in the wiring order yet`);
     if (dataWireCountNeedsReview && !problems.length) problems.push('Each strip’s data pin needs confirming');

@@ -7,15 +7,20 @@ import { currentLook, lookPicture, pieceDrawing, wallColors } from '../../lib/wa
 // lights, and the colors at a moment. `play` is how a locked wall plays, or null
 // when each piece plays on its own.
 export function useWallPicture({ artworks, pieces, readProject, play }) {
-  const [drawings, setDrawings] = useState(() => new Map());
-  const versions = artworks.map(artwork => `${artwork.id}:${artwork.publishedRevision}`).sort().join('|');
+  const [loaded, setLoaded] = useState(null);
+  const versions = artworks.map(artwork => JSON.stringify([artwork.id, artwork.projectId, artwork.publishedRevision])).sort().join('|');
+  const drawings = useMemo(() => loaded?.versions === versions && loaded.reader === readProject
+    ? loaded.drawings : new Map(), [loaded, versions, readProject]);
   useEffect(() => {
     if (!readProject) return undefined;
     let live = true;
+    const found = new Map();
     for (const artwork of artworks) {
       Promise.resolve(readProject(artwork)).then(project => {
         const drawing = project && pieceDrawing(project);
-        if (live && drawing) setDrawings(now => new Map(now).set(artwork.id, drawing));
+        if (!live || !drawing) return;
+        found.set(artwork.id, drawing);
+        setLoaded({ versions, reader: readProject, drawings: new Map(found) });
       }).catch(() => { /* drawn as an empty square */ });
     }
     return () => { live = false; };
@@ -36,5 +41,6 @@ export function useWallPicture({ artworks, pieces, readProject, play }) {
     ? wallColors(play === 'one' ? { wall, one: shared, t } : { wall, pictures: wall.pieces.map(() => shared), t })
     : wallColors({ wall, pictures, t })), [wall, pictures, shared, play]);
   const countOf = useCallback(id => drawings.get(id)?.count ?? null, [drawings]);
-  return { wall, draw, countOf, drawn: Boolean(shared) || pictures.some(Boolean) };
+  const savedPreview = artwork => !artwork?.publishedRevision && drawings.has(artwork?.id);
+  return { wall, draw, countOf, savedPreview, drawn: Boolean(shared) || pictures.some(Boolean) };
 }

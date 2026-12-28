@@ -1,4 +1,5 @@
 import { captureCardMutation, fetchCardMutation } from './cardTransport.js';
+import { cardControlGeneration } from './cardController.js';
 // Installing the bench config — the ONE card write in the discovery flow, and
 // the wait that proves it actually landed.
 //
@@ -24,6 +25,8 @@ import { captureCardMutation, fetchCardMutation } from './cardTransport.js';
 //     poll until the card itself says playback is admitted -> only then frames.
 
 import { classifyCardReadiness, isDifferentCardMismatch, isStaleFirmwareMismatch } from './cardReadiness.js';
+import { BENCH_PROJECT_ID } from './benchConfig.js';
+import { wifiJoinPending } from './wifiJoinPending.js';
 import {
   authorizeBlankCardDiscoveryConfig,
   sendCardBridgeRequest,
@@ -108,8 +111,8 @@ function benchConfigNeedsReboot(response) {
   return response?.requiresReboot === true;
 }
 
-async function postBenchConfigDirect({ host, config, guardImpl, fetchImpl, preflightComplete = false }) {
-  const binding = captureCardMutation(host);
+async function postBenchConfigDirect({ host, config, guardImpl, fetchImpl, preflightComplete = false,
+  binding = captureCardMutation(host) }) {
   // http/file Studio (local dev, or Studio served from the card): the same
   // identity guard every other direct mutation runs, then the ordinary
   // /api/config POST. No bridge authority is involved because there is no
@@ -188,6 +191,7 @@ export async function waitForBenchPlayback({
   transport,
   fetchImpl,
   expectedCard = readPersistedCardIdentity(),
+  restartProof,
   statusImpl = readCardStatusEnvelope,
   waitImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
   now = () => Date.now(),
@@ -199,8 +203,9 @@ export async function waitForBenchPlayback({
   for (;;) {
     await waitImpl(pollIntervalMs);
     let readiness = null;
+    let status;
     try {
-      const status = await statusImpl({
+      status = await statusImpl({
         host,
         transport,
         timeoutMs: BENCH_READY_STATUS_TIMEOUT_MS,
@@ -209,6 +214,27 @@ export async function waitForBenchPlayback({
       readiness = classifyCardReadiness(status || {}, { expectedCard: expected });
     } catch {
       /* still rebooting — keep waiting until the deadline */
+    }
+    if (restartProof) {
+      const { before, config, selectionCurrent } = restartProof;
+      // A refused reboot command never gets a new binding. The saved
+      // setup can appear on the old boot before the card restarts itself.
+      // Do not relearn a different release or accept that old playback.
+      if (!selectionCurrent() || (status && (status.cardId !== before.cardId || status.buildId !== before.buildId
+        || status.buildNumber !== before.buildNumber || status.firmwareVersion !== before.firmwareVersion
+        || wifiJoinPending(status.wifi) || (status.projectId && status.projectId !== BENCH_PROJECT_ID)))) {
+        throw new BenchInstallError('wrong-card', 'The card or its setup changed. Check the card before counting.');
+      }
+      if (readiness?.state === 'connected' && readiness.playbackAccess === 'ready' && status.bootId !== before.bootId) {
+        if (status.ok !== true || status.knownGoodProject !== true || status.provisionalSetup !== true
+          || status.projectId !== BENCH_PROJECT_ID || status.projectRevision !== config.projectRevision
+          || status.projectFingerprint !== config.projectFingerprint) {
+          throw new BenchInstallError('not-ready', 'The card did not confirm this counting setup. Check it before counting.');
+        }
+        return readiness;
+      }
+      if (now() >= deadline) throw new BenchInstallError('not-ready', BENCH_INSTALL_TIMEOUT_MESSAGE);
+      continue;
     }
     if (readiness?.playbackAccess === 'ready') return readiness;
     // A different card answering is never going to resolve by waiting, and
@@ -306,6 +332,8 @@ export async function installBenchConfig({
   bridgeRequestImpl = sendCardBridgeRequest,
   rebootImpl = requestCardReboot,
   waitForPlaybackImpl = waitForBenchPlayback,
+  beforeInstall,
+  selectionCurrent,
   onPlaybackReady,
   ...waitOptions
 } = {}) {
@@ -318,16 +346,25 @@ export async function installBenchConfig({
     ? requestedTransport
     : (direct ? 'direct' : 'bridge');
   let response;
+  let writeBinding;
+  const requireSelection = () => {
+    if (selectionCurrent && !selectionCurrent()) {
+      throw new BenchInstallError('wrong-card', 'The selected card changed. Check it before counting.');
+    }
+  };
   // The card-link transport can be stale (for example it may still say
   // "bridge" after Chrome has granted local-network access). A blank card's
   // one-shot write must therefore always begin with a read-only exact-card
   // direct preflight. Only a failed preflight may select the bridge.
   if (initial) {
+    requireSelection();
+    const original = beforeInstall && captureCardMutation(host);
     // Keep preflight outside the mutation. Once POST starts, every failure is
     // delivery-ambiguous and must escape without a bridge retry.
     try {
       await guardImpl(host, { fetchImpl, timeoutMs: BENCH_PREFLIGHT_TIMEOUT_MS });
     } catch (preflightError) {
+      requireSelection();
       // On a local (http) Studio there is no card page to fall back to: a slow
       // answer is a slow card, and saying so is the truth.
       if (direct && isTimedOutRead(preflightError)) {
@@ -337,8 +374,19 @@ export async function installBenchConfig({
       response = await postBenchConfigOverBridge({ host, config, flowId, initial, authorizeImpl, bridgeRequestImpl });
     }
     if (!response) {
+      requireSelection();
       transport = 'direct';
-      response = await postBenchConfigDirect({ host, config, guardImpl, fetchImpl, preflightComplete: true });
+      writeBinding = original || captureCardMutation(host);
+      // A freshly cleared card is free. The guarded config POST can claim it,
+      // so pin the reboot to that grant at dispatch, before awaiting a reply
+      // during which control could change again. Preserve every target check.
+      const dispatch = (url, init) => {
+        if (writeBinding.controlGeneration != null && new URL(url).pathname.endsWith('/config')) {
+          writeBinding = { ...writeBinding, controlGeneration: cardControlGeneration(writeBinding.cardId) };
+        }
+        return (fetchImpl || globalThis.fetch)(url, init);
+      };
+      response = await postBenchConfigDirect({ host, config, guardImpl, fetchImpl: dispatch, preflightComplete: true, binding: writeBinding });
     }
   } else if (transport === 'direct') {
     response = await postBenchConfigDirect({ host, config, guardImpl, fetchImpl });
@@ -348,7 +396,13 @@ export async function installBenchConfig({
 
   if (benchConfigWasStaged(response)) {
     if (cardShowsProject === true) {
-      throw new BenchInstallError('staged-existing-project', BENCH_INSTALL_EXISTING_PROJECT_MESSAGE);
+      const error = new BenchInstallError('staged-existing-project', BENCH_INSTALL_EXISTING_PROJECT_MESSAGE);
+      // Only this activation can be a candidate for recovery. Never infer
+      // ownership from a later scan of whatever happens to be on the card.
+      if (response.ok === true && response.state === 'staged' && typeof response.activationId === 'string') {
+        error.activationId = response.activationId;
+      }
+      throw error;
     }
     if (cardShowsProject === false) {
       throw new BenchInstallError('staged', BENCH_INSTALL_STAGED_MESSAGE);
@@ -361,20 +415,30 @@ export async function installBenchConfig({
   // `rebooting: true`. Direct HTTP has no relay, so Studio issues the reboot
   // itself — without this the card kept running the OLD pixel buffers and never
   // reached the new config at all.
+  let restartProof;
   if (response?.rebooting !== true && benchConfigNeedsReboot(response)) {
+    requireSelection();
     try {
-      await rebootImpl(host, { fetchImpl });
+      await rebootImpl(host, { fetchImpl, writeBinding });
     } catch (rebootError) {
       // The card already accepted the setup. A reboot request that got no
       // answer is a slow card, and firmware restarts on its own within 5 s
       // of an accepted save anyway — the ready-wait below is what decides.
       // Saying "could not be set up" here was a failure about a write that
       // landed (interruption test D7). A card that answered and refused still fails.
-      if (!isTimedOutRead(rebootError)) throw rebootError;
+      if (rebootError?.reason === 'binding-changed' && rebootError.requestSent === false
+        && writeBinding && response.ok === true && beforeInstall?.cardId && beforeInstall.bootId
+        && beforeInstall.firmwareVersion && beforeInstall.buildId && selectionCurrent?.()
+        && waitOptions.expectedCard?.id === beforeInstall.cardId
+        && config.piece?.id === BENCH_PROJECT_ID && config.provisional === true
+        && config.projectFingerprint && Number.isInteger(config.projectRevision)) {
+        restartProof = { before: beforeInstall, config, selectionCurrent };
+      } else if (!isTimedOutRead(rebootError)) throw rebootError;
     }
   }
 
-  const readiness = await waitForPlaybackImpl({ host, transport, fetchImpl, ...waitOptions });
+  const readiness = await waitForPlaybackImpl({ host, transport, fetchImpl, ...waitOptions, restartProof });
+  if (restartProof) requireSelection();
   // The shared link can still be verifying this boot when the first
   // question opens. Pass on the exact playback proof, not the POST reply.
   onPlaybackReady?.(readiness);

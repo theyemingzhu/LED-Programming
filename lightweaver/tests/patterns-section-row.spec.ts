@@ -15,6 +15,7 @@ function sectionProject(id: string) {
   const project = createDefaultProject();
   project.id = id;
   project.name = 'Section row fixture';
+  project.layout.starterPending = false;
   project.layout.patchBoard.patches[0].playback.patternId = 'fire';
   project.layout.patchBoard.patches[1].playback.patternId = 'ocean';
   return project;
@@ -30,7 +31,7 @@ function compiledZones(project) {
 
 const controlPosts: Record<string, unknown>[] = [];
 
-async function mockReadyCard(page, project, cardZones, cardId = 'lw-section-row') {
+async function mockReadyCard(page, project, cardZones, cardId = 'lw-5ec710000001') {
   controlPosts.length = 0;
   const projectFingerprint = cardProjectFingerprint(project);
   const installedConfig = buildCardRuntimePackageFromProject({

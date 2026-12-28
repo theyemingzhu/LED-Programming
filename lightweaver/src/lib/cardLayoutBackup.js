@@ -84,7 +84,13 @@ export async function writeCardLayoutBackup({
     const result = await saveSource({
       authority, envelope, expectedHead: head || null, commissioningProof, signal, reuseLayoutPermission: true,
     });
-    if (result?.ok) return { ok: true, bytes };
+    if (result?.ok) {
+      // The repository returns this envelope only after verifying the
+      // commit and reading the exact uploaded content back from the card.
+      const copy = result.envelope;
+      const verified = copy?.projectId === envelope.projectId && copy?.contentHash === envelope.contentHash;
+      return { ok: true, bytes, ...(verified ? { verifiedHead: copy.contentHash } : {}) };
+    }
     return { ok: false, reason: failureReasonOf(result), bytes };
   } catch {
     return { ok: false, reason: 'failed', bytes };
@@ -103,9 +109,15 @@ export async function readCardLayoutBackup({
 } = {}) {
   try {
     if (!authority) return null;
-    if (!String(authority.ownerCapability || '').trim()) {
+    // A first save can keep the same boot and transport. Its permission
+    // must name the layout head just reported by the installed project.
+    if ((card?.cardId && card.cardId !== authority.cardId) || (card?.bootId && card.bootId !== authority.bootId)) return null;
+    const head = card?.projectHead;
+    if (!String(authority.ownerCapability || '').trim()
+      || (typeof head === 'string' && (authority.ownerCapabilityExpectedHead || '') !== head)) {
       if (cardNeedsTouch(card || authority) || !authority.issueOwnerCapability) return null;
-      await authority.issueOwnerCapability({ commissioningProof, signal: AbortSignal.timeout(3000) });
+      await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: head, signal: AbortSignal.timeout(3000),
+        ...(card ? { controllerIntent: 'Save to card' } : { layoutRead: true }) });
     }
     const repository = repositoryFactory({ authority });
     // A lost layout GET used to look like an empty store to the first screen.

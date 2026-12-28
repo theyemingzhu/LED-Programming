@@ -12,6 +12,21 @@ function okResponse(body = { ok: true, accepted: true, wifiPreserved: true, requ
   return { ok: true, status: 202, json: async () => body };
 }
 
+test('a discovery recovery clear checks its target after preflight and never resends after a lost reply', async () => {
+  for (const changed of [false, true]) {
+    let selected = true;
+    let sent = 0;
+    await assert.rejects(clearCardProject({
+      host: 'lightweaver.local', direct: true,
+      verifyDiscovery: () => { if (!selected) throw new Error('selection changed'); },
+      guardImpl: async () => { selected = !changed; },
+      fetchImpl: async () => { sent++; throw new TypeError('Failed to fetch'); },
+      readStatusImpl: async () => ({ knownGoodProject: true }), waitImpl: async () => {},
+    }));
+    assert.equal(sent, changed ? 0 : 1);
+  }
+});
+
 test('direct clear guards identity first, then posts the exact confirmation token', async () => {
   const calls = [];
   const response = await clearCardProject({

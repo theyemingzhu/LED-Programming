@@ -38,7 +38,8 @@ export async function renderIsolatedPixelFrame(options, service) {
     return blank;
   } });
   if (!samples.length) return emptyFrame;
-  const bytes = await service.render({ sources, samples });
+  const descriptors = [...descriptorById].map(([id, descriptor]) => [id, descriptor?.source]);
+  const bytes = await service.render({ sources, samples, descriptors });
   let cursor = 0;
   return renderPixelFrame({ ...context, evaluatePixel: () => {
     const color = { r: bytes[cursor], g: bytes[cursor + 1], b: bytes[cursor + 2] };
