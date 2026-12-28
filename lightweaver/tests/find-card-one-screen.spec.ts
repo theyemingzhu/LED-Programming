@@ -1731,11 +1731,29 @@ test('the connected card on the cable is refused before anything restarts or is 
   expect(changes(card)).toEqual([]);
 });
 
+test('a stale USB boot is still protected but never claims a fresh cable match', async ({ page, baseURL, request }) => {
+  await erasableCable(page, request, { cardId: TREE_CARD });
+  const { card } = await studio(page, baseURL!, connectedTree);
+  expect(card.state.bootId).not.toBe('boot-old');
+  await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Find the card on USB' }).click({ timeout: 30_000 });
+  const alert = page.getByRole('alert').filter({ hasText: 'Nothing was erased.' });
+  await expect(alert).toContainText('Check the USB port again.', { timeout: 15_000 });
+  await expect(page.getByTestId('connected-usb-identity')).toHaveCount(0);
+  await expect(alert.getByRole('button', { name: 'Card settings' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__cable)).toMatchObject({ inspections: 0, writes: [] });
+  expect(changes(card)).toEqual([]);
+});
+
 test('one press of Open installer after the same USB card warning reaches the installer without a reset', async ({ page, baseURL, request }, info) => {
   const id = 'lw-012345670099';
   await erasableCable(page, request, { cardId: id });
   const { firmwareVersion, buildId, buildNumber } = await (await request.get('/firmware/release-manifest.json')).json();
-  const { card } = await studio(page, baseURL!, { ...connectedTree, paired: id, cardId: id, release: { firmwareVersion, buildId, buildNumber } });
+  const { card } = await studio(page, baseURL!, {
+    ...connectedTree, paired: id, cardId: id, release: { firmwareVersion, buildId, buildNumber },
+    beforeOpen: async current => { current.state.bootId = 'boot-old'; },
+  });
   await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Find the card on USB' }).click({ timeout: 30_000 });
   await expect(page.getByRole('alert').filter({ hasText: 'the one you are connected to. Nothing was erased.' })).toBeVisible({ timeout: 15_000 });

@@ -1370,7 +1370,9 @@ for (const changedAgain of [false, true]) test('the first native cable check ' +
     await route.fallback();
   });
   await allowLocalNetwork(page);
-  await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
   await page.getByTestId('first-run-card-door').click();
   if (changedAgain) {
     await expect(page.getByText(/restarted again after the USB check/)).toBeVisible({ timeout: 12_000 });
