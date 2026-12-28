@@ -1,4 +1,4 @@
-import { captureCardMutation, fetchCardMutation } from './cardTransport.js';
+import { CARD_RESTARTED_REASON, captureCardMutation, fetchCardMutation } from './cardTransport.js';
 // Client for pushing a runtime config from the designer to a live Lightweaver
 // card. Mirrors the firmware's /api/config POST endpoint.
 //
@@ -703,7 +703,19 @@ export async function requestCardReboot(host, options = {}) {
     }, fetchImpl, binding);
     if (!response.ok) {
       const text = await response.text().catch(() => '');
-      throw new CardPushError('http', `card returned ${response.status}: ${text || 'reboot was rejected'}`, null, response.status);
+      const error = new CardPushError('http', `card returned ${response.status}: ${text || 'reboot was rejected'}`, null, response.status);
+      // The exact endpoint can reject an old boot before handling the
+      // reboot. Preserve that distinction without treating it as success.
+      if (binding.exactWritesRequired && response.status === 409 && !response.redirected) {
+        try {
+          const reply = JSON.parse(text);
+          const reasons = [reply?.reason, reply?.error].filter(value => value !== undefined);
+          if (reply?.ok === false && reasons.length && reasons.every(value => value === CARD_RESTARTED_REASON)
+            && (reply.code === undefined || reply.code === CARD_RESTARTED_REASON)
+            && (reply.cardId === undefined || reply.cardId === binding.cardId)) error.code = CARD_RESTARTED_REASON;
+        } catch { /* Keep unknown refusals as ordinary HTTP failures. */ }
+      }
+      throw error;
     }
   } finally {
     clearTimeout(timer);

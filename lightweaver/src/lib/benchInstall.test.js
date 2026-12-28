@@ -752,21 +752,36 @@ test('after clearing a temporary count, install and restart use the same window 
   });
   let link;
   t.mock.method(getSharedCardLink(), 'getState', () => link);
+  const exactRestart = ['/api/controller', '/api/exact/v1/config', '/api/exact/v1/reboot'];
+  const restarted = { ok: false, reason: 'card-restarted' };
   const cases = [
     ['free', ['/api/config', '/api/reboot']],
     ['owned', ['/api/config', '/api/reboot']],
-    ['card lease', ['/api/controller', '/api/exact/v1/config', '/api/exact/v1/reboot']],
+    ['card lease', exactRestart],
     ['other window', [], 'controller-held'],
     ['changed before claim', [], 'controller-changed'],
     ['changed before reboot', ['/api/config'], 'wrong-card'],
     ['lost during install', ['/api/controller', '/api/exact/v1/config'], 'controller-changed'],
+    ['transport changed during install', ['/api/controller', '/api/exact/v1/config'], 'transport-revoked'],
+    ['firmware restarted before the exact reboot arrived', exactRestart, null, restarted],
+    ['practice card restarted before the exact reboot arrived', exactRestart, null, { ok: false, error: 'card-restarted' }],
+    ['wrong project after restart', exactRestart, 'not-ready', restarted],
+    ['wrong card on reboot', exactRestart, 'http', { ok: false, reason: 'wrong-card' }],
+    ['unexplained reboot refusal', exactRestart, 'http', { ok: false }],
+    ['reboot refusal text is not evidence', exactRestart, 'http', { ok: false, error: 'card-restarted, timed out' }],
+    ['reboot refusal lacks negative acknowledgement', exactRestart, 'http', { reason: 'card-restarted' }],
+    ['contradictory reboot refusal', exactRestart, 'http', { ...restarted, error: 'wrong-card' }],
+    ['conflicting identity on reboot', exactRestart, 'http', { ...restarted, cardId: 'lw-abcdef012345' }],
+    ['different preflight boot', exactRestart, 'http', restarted],
+    ['ordinary refusal mentions restart', exactRestart, 'http', restarted, 403],
+    ['unverified reboot route', ['/api/config', '/api/reboot'], 'http', restarted],
   ];
-  for (const [i, [scenario, expected, refusal]] of cases.entries()) {
+  for (const [i, [scenario, expected, refusal, rejectedReboot, status = 409]] of cases.entries()) {
     await t.test(scenario, async () => {
-      const id = 'lw-d15c0ae0000' + i;
-      const exact = scenario === 'card lease' || scenario === 'lost during install';
+      const id = 'lw-d15c0ae000' + i.toString(16).padStart(2, '0');
+      const exact = expected.includes('/api/exact/v1/config');
       localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, address: HOST, exactWritesRequired: exact }));
-      const before = { ...blankStatus(), ok: true, cardId: id, bootId: 'cleared-1' };
+      const before = { ...blankStatus(), ok: true, cardId: id, bootId: 'cleared-1', buildNumber: 42 };
       if (exact) {
         before.capabilities = { exactWrites: { version: 1 }, controllerLease: 1 };
         before.controller = { active: false, busy: false, generation: 0 };
@@ -777,8 +792,11 @@ test('after clearing a temporary count, install and restart use the same window 
       if (scenario === 'owned') assert.equal((await requestCardControl(link)).ok, true);
       if (scenario === 'other window') assert.equal((await other.request(link)).ok, true);
       const writes = [];
+      const clock = fakeClock();
+      const reads = [];
       const run = () => installBenchConfig({
-        host: HOST, initial: true, direct: true, transport: 'direct', beforeInstall: before,
+        host: HOST, initial: true, direct: true, transport: 'direct',
+        beforeInstall: scenario === 'different preflight boot' ? { ...before, bootId: 'earlier' } : before,
         selectionCurrent: () => true, expectedCard: { id },
         config: { ...CONFIG, provisional: true, projectRevision: 1, projectFingerprint: 'a1b2c3d4e5f60718' },
         fetchImpl: async (url, init) => {
@@ -806,13 +824,25 @@ test('after clearing a temporary count, install and restart use the same window 
             observeCardController({ ...link, readiness: { ...before,
               controller: { active: true, busy: false, generation: 2, expiresInMs: 15000, label: 'Other' } } });
           }
+          if (scenario === 'transport changed during install') link = { ...link, operationGeneration: 3 };
+          if (rejectedReboot && path.endsWith('/reboot')) return Response.json(rejectedReboot, { status });
           return Response.json({ ok: true, requiresReboot: path.endsWith('/config') });
         },
-        waitForPlaybackImpl: async () => readyStatus({ cardId: id, bootId: 'discovery-2' }),
+        waitForPlaybackImpl: rejectedReboot ? undefined : async () => readyStatus({ cardId: id, bootId: 'discovery-2' }),
+        now: clock.now, waitImpl: clock.wait, timeoutMs: 3000,
+        statusImpl: async () => {
+          const bootId = reads.length ? 'discovery-2' : before.bootId;
+          reads.push(bootId);
+          return readyStatus({ ok: true, cardId: id, bootId, buildNumber: 42, provisionalSetup: true,
+            projectRevision: scenario === 'wrong project after restart' ? 2 : 1 });
+        },
+        onPlaybackReady: ready => reads.push('ready ' + ready.bootId),
       });
       if (refusal) await assert.rejects(run, { reason: refusal });
       else await run();
       assert.deepEqual(writes, expected);
+      if (rejectedReboot) assert.deepEqual(reads, refusal === 'http' ? []
+        : ['cleared-1', 'discovery-2', ...(!refusal ? ['ready discovery-2'] : [])]);
     });
   }
 });
