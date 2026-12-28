@@ -16,6 +16,70 @@ test('public reconnect prefers a verified paired or remembered IP over unresolve
   } finally { globalThis.window = previous; }
 });
 
+test('one settled Guest lookup offers ID entry only for silence at the default names with permission', async t => {
+  const previousWindow = globalThis.window;
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const access = new EventTarget();
+  const storage = new Map();
+  globalThis.window = { location: { protocol: 'https:' }, localStorage: { getItem: key => storage.get(key) ?? null } };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { permissions: { query: async () => access } } });
+  t.after(() => {
+    globalThis.window = previousWindow;
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
+    else delete globalThis.navigator;
+  });
+  const hosts = [];
+  let malformed = false;
+  let waiting;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    hosts.push(new URL(url).host);
+    assert.equal(init.method, 'GET');
+    if (waiting) await waiting;
+    if (malformed) return new Response('{}');
+    throw new TypeError('No reply');
+  });
+  const check = async (options = {}) => {
+    const stop = new AbortController();
+    const pending = findAndConnectCard({ offerCardId: true, signal: stop.signal, ...options });
+    await new Promise(resolve => setImmediate(resolve));
+    stop.abort();
+    return pending;
+  };
+  access.state = 'granted';
+  const result = await check();
+  assert.deepEqual(hosts.sort(), ['192.168.4.1', 'lightweaver.local']);
+  assert.equal(result.suggestCardId, true);
+  assert.equal(result.ok, false);
+  assert.doesNotMatch(result.message || '', /power/i);
+  for (const options of [{ offerCardId: false }, { exactHost: true }, { bridgeFirst: true }, { link: { reason: 'card-restarting' } },
+    { link: { handoffCorrelation: 'active' } }, { link: { expectedCard: { id: 'lw-123456789abc' } } },
+    { preferredHost: '192.168.4.1' }, { knownHosts: ['lightweaver-9abc.local'] }]) {
+    assert.equal((await check(options)).reason, 'cancelled');
+  }
+  malformed = true;
+  assert.equal((await check()).reason, 'cancelled');
+  malformed = false;
+  access.state = 'prompt';
+  assert.equal((await check()).reason, 'cancelled');
+  access.state = 'denied';
+  assert.equal((await check()).reason, 'network-denied');
+  assert.equal(storage.size, 0);
+
+  // Both pending GETs may fail as Chrome delivers Allow. The next normal
+  // round must still check both addresses with the new permission.
+  access.state = 'prompt';
+  hosts.length = 0;
+  let release;
+  waiting = new Promise(resolve => { release = resolve; });
+  const delayed = findAndConnectCard({ offerCardId: true, retryDelayMs: 1, timeoutMs: 1000 });
+  await new Promise(resolve => setImmediate(resolve));
+  access.state = 'granted';
+  access.dispatchEvent(new Event('change'));
+  release();
+  assert.equal((await delayed).suggestCardId, true);
+  assert.deepEqual(hosts, ['lightweaver.local', '192.168.4.1', 'lightweaver.local', '192.168.4.1']);
+});
+
 test('one explicit find retries an initially unavailable card without pairing the first answer', async () => {
   const priorWindow = globalThis.window;
   const priorFetch = globalThis.fetch;

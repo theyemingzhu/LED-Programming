@@ -1,6 +1,6 @@
 import { normalizeWifiHandoffHost } from './cardWifiHandoff.js';
-import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
-import { USB_PERMISSION_MESSAGE, releaseUartLines, singleGrantedEspPort, usbPermissionDenied } from './serialPortSelection.js';
+import { quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
+import { USB_PERMISSION_MESSAGE, closeEspSerial, releaseUartLines, singleGrantedEspPort, usbPermissionDenied } from './serialPortSelection.js';
 
 export const USB_WIFI_PROTOCOL = 'lightweaver-usb-wifi';
 
@@ -170,7 +170,7 @@ async function reconnectInstalledUsb(options, serial) {
   try { adapter = port.getInfo?.(); } catch { /* The device may have detached. */ }
   try {
     if (port.connected === false) throw failure('disconnected');
-    return await openUsbWifiSession(options);
+    return await openWifiPort(options);
   } catch (error) {
     if (error?.code !== 'disconnected' || signal?.aborted || serialPortCleanupState(port)) throw error;
     await delay(500);
@@ -186,7 +186,7 @@ async function reconnectInstalledUsb(options, serial) {
       if (info.usbVendorId !== adapter.usbVendorId || info.usbProductId !== adapter.usbProductId) throw error;
     }
     if (signal?.aborted || next.connected === false || next.readable || next.writable || serialPortCleanupState(next)) throw error;
-    const session = await openUsbWifiSession({ ...options, port: next, waitForUartBoot: false,
+    const session = await openWifiPort({ ...options, port: next, waitForUartBoot: false,
       openTimeoutMs: Math.min(6_000, options.openTimeoutMs) });
     return { ...session, reconnectedPort: next };
   }
@@ -196,15 +196,22 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   helloReadyTimeoutMs = 0, waitForUartBoot = false, signal, afterInstall = false, serial = globalThis.navigator?.serial } = {}) {
   if (!port?.open || !expected?.cardId || !expected?.buildId || !expected?.firmwareVersion
     || !Number.isSafeInteger(expected?.buildNumber)) throw failure('identity_mismatch');
-  if (afterInstall) return reconnectInstalledUsb({ port, expected, openTimeoutMs, requestTimeoutMs, helloReadyTimeoutMs, waitForUartBoot, signal }, serial);
-  const startedAt = Date.now();
+  const options = { port, expected, openTimeoutMs, requestTimeoutMs, helloReadyTimeoutMs, waitForUartBoot, signal, afterInstall };
+  return afterInstall ? reconnectInstalledUsb(options, serial) : openWifiPort(options);
+}
+
+async function openWifiPort({ port, expected, openTimeoutMs, requestTimeoutMs, helloReadyTimeoutMs, waitForUartBoot, signal, afterInstall }) {
+  if (!port?.open) throw failure('identity_mismatch');
+  // These are elapsed budgets for this session. A system clock adjustment
+  // cannot consume a fresh USB restart or extend its retries.
+  const startedAt = performance.now();
   const deadline = startedAt + openTimeoutMs;
   // Recovery may open the USB port before the restarted application's serial
   // handler reaches its main loop. Share the existing open budget with hello.
   const helloDeadline = helloReadyTimeoutMs > 0 ? startedAt + Math.min(openTimeoutMs, helloReadyTimeoutMs) : 0;
   while (true) {
     if (signal?.aborted) throw failure('disconnected');
-    const remainingMs = deadline - Date.now();
+    const remainingMs = deadline - performance.now();
     if (remainingMs <= 0) throw failure('disconnected');
     const held = serialPortCleanupState(port);
     if (held) throw failure(held === 'failed' ? 'port_unreleased' : 'port_releasing');
@@ -232,9 +239,10 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     }
     if (outcome === 'opened') { await releaseUartLines(port); break; }
     if (outcome === 'denied') throw failure('port_denied');
-    await delay(Math.min(400, Math.max(0, deadline - Date.now())));
+    await delay(Math.min(400, Math.max(0, deadline - performance.now())));
   }
   let reader, writer, closed = false, pending = null, buffer = '', identity = null, attempt = null;
+  let stationReported = false;
   let helloAttempts = 0;
   // A USB-UART bridge can be opened while its ESP is still resetting. Only
   // after a known reset, listen for the one-shot parser-ready line first.
@@ -252,13 +260,13 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     try { void writer?.abort().catch(() => {}); } catch { /* detached */ }
     try { reader?.releaseLock(); } catch { /* detached */ }
     try { writer?.releaseLock(); } catch { /* detached */ }
-    const closing = Promise.resolve().then(() => port.close());
-    const closeOutcome = await Promise.race([
-      closing.then(() => 'closed', () => 'failed'), delay(300).then(() => 'pending'),
-    ]);
-    if (closeOutcome === 'pending') quarantineSerialPort(port, closing,
-      'USB serial port is still closing a previous Wi-Fi session. Retry after it clears.');
-    else if (closeOutcome === 'failed') blockSerialPort(port);
+    // Keep the verified post-install boot alive for the independent LAN
+    // check. Opening a cable or sending credentials alone is not a join.
+    await closeEspSerial(port, {
+      signal, pendingMessage: 'USB serial port is still closing a previous Wi-Fi session. Retry after it clears.',
+      nativeReleaseCurrent: afterInstall && stationReported && identity
+        ? () => identity.cardId === expected.cardId && identity.bootId !== expected.previousBootId : undefined,
+    });
   };
   const validate = reply => {
     if (reply.cardId !== expected.cardId || reply.firmwareVersion !== expected.firmwareVersion
@@ -305,6 +313,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   const request = async (command, payload = {}, { beforeSend, timeoutMs = requestTimeoutMs, keepOpenOnTimeout = false } = {}) => {
     if (closed) throw failure('disconnected');
     if (pending) throw failure('busy');
+    stationReported = false;
     const id = requestId();
     if (beforeSend) await beforeSend({ id, bootId: identity?.bootId || '' });
     if (closed) throw failure('disconnected');
@@ -366,7 +375,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     if (signal?.aborted) throw failure('disconnected');
     let reply;
     if (bootReady) {
-      const waitMs = Math.max(0, Math.min(5_000, helloDeadline - Date.now() - requestTimeoutMs));
+      const waitMs = Math.max(0, Math.min(5_000, helloDeadline - performance.now() - requestTimeoutMs));
       let timer;
       const ready = await Promise.race([bootReady,
         new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); }),
@@ -374,7 +383,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       if (ready === false) throw failure('disconnected');
     }
     while (true) {
-      const remainingMs = helloDeadline - Date.now();
+      const remainingMs = helloDeadline - performance.now();
       if (helloDeadline && remainingMs <= 0) throw failure('timeout');
       try {
         helloAttempts++;
@@ -384,7 +393,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
         }));
         break;
       } catch (error) {
-        if (error?.code !== 'timeout' || !helloDeadline || Date.now() >= helloDeadline) throw error;
+        if (error?.code !== 'timeout' || !helloDeadline || performance.now() >= helloDeadline) throw error;
       }
     }
     if (signal?.aborted) throw failure('disconnected');
@@ -405,6 +414,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       // network if the new one does not join.
       usbWifiChange: reply.usbWifiChange === true,
       stationIp, handoffStationIp, ...(handoffStationIp ? { handoffGeneration: wifi.handoffGeneration } : {}) });
+    stationReported = Boolean(stationIp || handoffStationIp);
   } catch (error) { await (cancelling || close()); throw error; }
   finally { signal?.removeEventListener('abort', cancelHello); }
   const correlate = reply => {
@@ -428,7 +438,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   };
   const status = async (keepOpenOnTimeout = false) => correlate((await request('status', {}, { keepOpenOnTimeout })).reply);
   const awaitAttempt = async ({ timeoutMs = 40_000, pollMs = 600, onProgress } = {}, initialReply = null) => {
-    const end = Date.now() + timeoutMs;
+    const end = performance.now() + timeoutMs;
     let rechecked = false;
     const readProgress = async () => {
       // The station switch can cost one complete serial reply. Re-read only
@@ -436,7 +446,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       try { return await status(!rechecked); }
       catch (error) {
         if (!error?.recheckStatus || closed) throw error;
-        if (Date.now() >= end) { await close(); throw error; }
+        if (performance.now() >= end) { await close(); throw error; }
         rechecked = true;
         return status();
       }
@@ -445,6 +455,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     while (!closed) {
       const ip = normalizeWifiHandoffHost(reply.wifi?.stationIp);
       if (ip && ['handoff-ready', 'station'].includes(reply.wifi?.transition) && !reply.wifi?.joinFailed) {
+        stationReported = true;
         return { state: 'station', stationIp: ip, identity, handoffGeneration: reply.wifi.handoffGeneration };
       }
       if (reply.wifi?.joinFailed === true) {
@@ -462,7 +473,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
           diagnostics: safeJoinDiagnostics(reply.wifi),
         };
       }
-      if (Date.now() >= end) return { state: 'pending', message: 'The card has not finished joining. USB remains available; check the current attempt again, or use the card setup page.' };
+      if (performance.now() >= end) return { state: 'pending', message: 'The card has not finished joining. USB remains available; check the current attempt again, or use the card setup page.' };
       onProgress?.();
       await delay(pollMs);
       reply = await readProgress();

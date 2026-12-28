@@ -278,6 +278,8 @@ for (const width of [1331, 390]) test('a matching card title never moves the USB
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1280 });
     await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 12_000 });
     await expect(page.getByTestId('card-draft-difference')).toContainText('Studio can’t confirm that these copies match.');
+    await expect(page.getByTestId('setup-card-project-title')).toContainText(name || 'Installed project');
+    await expect(page.getByTestId('find-card-where')).toContainText('This card is connected on Wi-Fi. USB cable not checked yet.');
     const cable = page.getByTestId('find-usb-card');
     await expect(cable).toBeVisible();
     await cable.scrollIntoViewIfNeeded();
@@ -293,7 +295,7 @@ for (const width of [1331, 390]) test('a matching card title never moves the USB
   await page.unrouteAll({ behavior: 'wait' });
   const matched = await position('Mandala Test');
   expect(matched).toEqual(pending);
-  await expect(page.getByTestId('setup-card-project-title')).toContainText('Installed project');
+  await expect(page.getByTestId('setup-card-project-title')).toContainText('Mandala Test');
   expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toEqual([]);
 });
 

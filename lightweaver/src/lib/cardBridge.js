@@ -17,6 +17,8 @@ import {
   requireExpectedCardIdentity,
 } from './cardIdentity.js';
 import { isDifferentCardMismatch } from './cardReadiness.js';
+import { searchWithoutCardEditIntent } from './cardEditIntent.js';
+import { createStudioRouteStore } from './studioRoute.js';
 import { CARD_WAIT_PAGE, canAskCardFirst, isWaitingForCard, sendCardWindow, stopWaitingForCard } from './cardWaitPage.js';
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { isCardLedType } from './cardHardwareContract.js';
@@ -202,6 +204,10 @@ let bridgeRuntimePlaybackReady = false;
 let bridgeInitialConfigAvailable = false;
 let bridgeInitialConfigAttempted = false;
 let bridgeAuthorityLifecycle = -1;
+let bridgeEditEvidence = '';
+let popupEdit = null;
+let popupEditSequence = 0;
+let stopWatchingPopupRoute = null;
 // STRIP-DISCOVERY DELTA (2026-08) — a second, narrower route to the same
 // one-shot initial-config authority.
 //
@@ -781,6 +787,7 @@ function scheduleBridgeHandoffNavigationRetry({ target, url, correlation, flowId
 }
 
 function applyAuthoritativeBridgeStatus(status, host = bridgeHost, { verifiedCurrentBridge = false } = {}) {
+  bridgeEditEvidence = '';
   bridgeRuntimeCommandReady = false;
   bridgeRuntimePlaybackReady = false;
   bridgeInitialConfigAvailable = false;
@@ -886,6 +893,9 @@ function applyAuthoritativeBridgeStatus(status, host = bridgeHost, { verifiedCur
     bridgeAuthorityLifecycle = bridgeLifecycle;
     bridgeRuntimeCommandReady = readiness.connected === true;
     bridgeRuntimePlaybackReady = readiness.playbackAccess === 'ready';
+    if (verifiedCurrentBridge && readiness.patternAccess === 'ready') {
+      bridgeEditEvidence = popupEditEvidence(status);
+    }
     // See the STRIP-DISCOVERY DELTA note above. classifyCardReadiness only
     // returns 'blank' when the card reports knownGoodProject false, no
     // projectId, no projectFingerprint, and factory-flash mode or a defaults
@@ -1030,18 +1040,50 @@ export function cardBridgeAutoPreviewEnabled() {
   return Boolean(params.enabled && params.autoPreview);
 }
 
-// F24 — the card's own "Edit in Studio" button used to reload the opener tab
-// (`opener.location.href = <studio url>`), which lost every bit of Studio's
-// in-memory state (bench defect F18; the Studio side of that reload landed in
-// #237). Firmware from bridgeVersion 7 on instead posts this message to
-// `window.opener` and expects Studio to apply the intent IN THIS TAB, without
-// a reload: move the hash (the URL hash is the only store of the current
-// screen -- studioRoute.js) and record the edit request the same way the
-// URL-boot path already does (cardEditIntent.js reads it straight off
-// `window.location.search`), all without ever assigning `location.href`.
-// A bench card on older firmware (bridgeVersion 6) never sends this message,
-// so this handler is purely additive and inert until a firmware release
-// ships it.
+// The card and Patterns live in different rooms. A popup request must wait
+// for Card's existing exact project check before Patterns can claim it. This
+// ticket carries no grant of its own and never goes into browser history.
+function popupEditEvidence(status) {
+  if (!status?.cardId || !status.bootId || !status.projectId || !status.projectFingerprint) return '';
+  return JSON.stringify([status.cardId, status.bootId, status.firmwareVersion, status.buildId,
+    status.projectId, status.projectRevision, status.projectFingerprint]);
+}
+
+function popupEditCurrent(link) {
+  return popupEdit && popupEdit.expires > Date.now() && popupEdit.lifecycle === bridgeLifecycle
+    && bridgeStationIdentityVerified && bridgeRuntimeCommandReady && bridgeAuthorityLifecycle === bridgeLifecycle
+    && !bridgeTargetClosed() && link?.state === 'connected-bridge' && link.transport === 'bridge'
+    && link.bridgeLifecycle === bridgeLifecycle
+    && link.host === bridgeHost && link.card?.id === bridgeCard?.id && link.validatedBootId === link.readiness?.bootId
+    && popupEdit.evidence === bridgeEditEvidence && bridgeEditEvidence === popupEditEvidence(link.readiness);
+}
+
+function discardPopupEdit() {
+  popupEdit = null;
+  stopWatchingPopupRoute?.();
+  stopWatchingPopupRoute = null;
+}
+
+export function pendingPopupEdit(link) {
+  if (popupEdit?.stage !== 'checking') return null;
+  if (!popupEditCurrent(link) || !browserWindow()?.location?.hash?.startsWith('#screen=card')) discardPopupEdit();
+  return popupEdit;
+}
+
+export function completePopupEdit(request, link, accepted) {
+  if (!request || request !== pendingPopupEdit(link)) return;
+  popupEdit = { ...request, stage: accepted ? 'checked' : 'refused' };
+  browserWindow().location.hash = '#screen=pattern';
+}
+
+export function takePopupEdit(link) {
+  if (!popupEdit || popupEdit.stage === 'checking') return null;
+  const { editPattern, editLook, stage } = popupEdit;
+  const refused = stage !== 'checked' || !popupEditCurrent(link);
+  discardPopupEdit();
+  return { editPattern, editLook, refused };
+}
+
 function applyOpenStudioBridgeMessage(event, data) {
   // Same two checks the 'ready' handshake and every relay reply already
   // enforce: this must be the exact tracked bridge window, from the exact
@@ -1077,36 +1119,31 @@ function applyOpenStudioBridgeMessage(event, data) {
     }
   }
 
-  if (editLook || editPattern) {
-    // The same storage the URL-boot path reads -- cardEditIntent.js's
-    // readCardEditIntent parses window.location.search directly at every
-    // call site, so writing the params here is the whole "setter". A
-    // replaceState on this document is the only way to move it; a navigation
-    // (location.href, location.search assignment) would reload the tab,
-    // which is the exact defect this handler exists to fix.
-    const params = new URLSearchParams(win.location.search || '');
-    params.delete('editPattern');
-    params.delete('editLook');
-    if (editPattern) params.set('editPattern', editPattern);
-    else params.set('editLook', editLook);
-    const search = params.toString();
+  discardPopupEdit();
+  const search = searchWithoutCardEditIntent(win.location.search);
+  if (search !== null) {
     try {
-      win.history?.replaceState?.(
-        null,
-        '',
-        `${win.location.pathname || ''}${search ? `?${search}` : ''}${win.location.hash || ''}`,
-      );
+      win.history.replaceState(null, '', `${win.location.pathname || ''}${search}${win.location.hash || ''}`);
     } catch {
-      /* a sandboxed embed may refuse history writes; the hash move below still lands */
+      return; // Do not accidentally consume an older request.
     }
   }
-
-  // The hash is the only store of the current screen (studioRoute.js) --
-  // moving it, and never assigning location.href, is what keeps this tab's
-  // in-memory state alive across the hand-over. Patterns' own existing
-  // intent-consumption effect (cardEditIntent.js / lw-pattern.jsx) takes it
-  // from here, exactly as it already does after the F18 routing.
-  win.location.hash = '#screen=pattern';
+  if (editPattern || editLook) {
+    if (!bridgeStationIdentityVerified || !bridgeRuntimeCommandReady || bridgeAuthorityLifecycle !== bridgeLifecycle
+      || !bridgeEditEvidence || bridgeTargetClosed()) return;
+    popupEdit = Object.freeze({
+      stage: 'checking', sequence: ++popupEditSequence, lifecycle: bridgeLifecycle,
+      evidence: bridgeEditEvidence, expires: Date.now() + 30000,
+      intent: editPattern ? `pattern:${editPattern}` : `look:${editLook}`,
+      editPattern, editLook: editPattern ? '' : editLook,
+    });
+    const route = createStudioRouteStore(win);
+    stopWatchingPopupRoute = route.subscribe(() => {
+      const destination = popupEdit?.stage === 'checking' ? '#screen=card&section=overview' : '#screen=pattern';
+      if (route.read() !== destination) discardPopupEdit();
+    });
+  }
+  win.location.hash = popupEdit ? '#screen=card&section=overview' : '#screen=pattern';
   try {
     win.focus?.();
   } catch {

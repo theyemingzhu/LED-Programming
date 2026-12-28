@@ -4,6 +4,7 @@ import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
 import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
+import { beginUsbAction } from '../lib/usbActionTrail.js';
 import { captureConnectedUsb, connectedUsbIdentity, protectsConnectedCard } from '../lib/connectedUsbCard.js';
 import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
 import { WipedCardNote } from '../components/card/WipedCardNote.jsx';
@@ -2435,6 +2436,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         if (isCardLinkConnected(getCardLinkState())) setCardState({ state: 'idle', hardware: null, error: '' });
         else stopChangedSetup();
       };
+      const trail = beginUsbAction('usb', 'install');
       try {
         await stopFirmwareRead();
         if (inspectionReleaseRef.current) await inspectionReleaseRef.current;
@@ -2457,6 +2459,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         // flash-read inspection below runs exactly as before.
         let helloPort = suppliedPort;
         let inspectedHello = null;
+        trail.note('port');
         setUsbHelloNote('');
         setUsbHelloCard(null);
         const pairedId = selection.paired?.id;
@@ -2483,6 +2486,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           if (!selection.current()) {
             throw new Error('The selected card changed while checking USB. Check the connection again.');
           }
+          if (hello) trail.note('identity', hello);
           // Setting up a piece is a deliberate choice of this card, whatever
           // card this browser used last. A card that says it holds nothing goes
           // straight on; one that holds something is inspected below and waits
@@ -2495,11 +2499,13 @@ import { withHomePage } from '../lib/homeRoute.js';
             if (stationIp && hello.wifi?.transition === 'station') {
               startPieceRun({ cardId: hello.cardId, firmwareVersion: hello.firmwareVersion, buildId: hello.buildId,
                 buildNumber: hello.buildNumber, bootId: hello.bootId, host: stationIp });
+              trail.finish('ok', 'opened');
               return;
             }
             if (!await beginUsbWifiSetupFromHello(hello, helloPort, [])) {
               throw new Error('Studio could not talk to this card over the cable. Keep it connected and try again.');
             }
+            trail.finish('ok', 'opened');
             return;
           }
           if (hello && forPiece) setUsbHelloNote(describeUsbHello(hello));
@@ -2508,6 +2514,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             const otherCard = (observed && startupUsbCardChoice(observed))
               || otherUsbCardChoice({ selection, port: helloPort, hello });
             setCardState({ state: 'other-card', hardware: null, error: '', choosePort: true, otherCard, observed });
+            trail.problem('wrong-card');
             return;
           }
           if (hello && !forPiece) {
@@ -2517,8 +2524,13 @@ import { withHomePage } from '../lib/homeRoute.js';
             const note = [describeUsbHello(hello, releaseBuild)];
             const next = usbHelloNextStep(hello);
             if (next === 'connect-wifi') {
+              trail.note('wifi', hello, 'wifi');
               const joined = await connectHelloCardOverWifi(hello, { explicitReconnect: selection.disconnected, signal });
               if (!mountedRef.current || signal?.aborted) return;
+              if (joined.ok) {
+                trail.note('project', joined.authority?.readiness);
+                trail.finish('ok');
+              } else trail.problem(joined.reason);
               if (!joined.ok && joined.message) note.push(joined.message);
               setUsbHelloNote(note.join(' '));
               setUsbHelloCard(canChangeWifiOverUsb(hello) && canReuseUsbHello(joined) ? { hello, port: helloPort } : null);
@@ -2526,7 +2538,10 @@ import { withHomePage } from '../lib/homeRoute.js';
               return;
             }
             if (next === 'usb-wifi-setup') {
-              if (await beginUsbWifiSetupFromHello(hello, helloPort, note)) return;
+              if (await beginUsbWifiSetupFromHello(hello, helloPort, note)) {
+                trail.finish('ok', 'opened');
+                return;
+              }
               if (!mountedRef.current || signal?.aborted) return;
               note.push('USB Wi-Fi setup could not start. Keep the cable connected and try again.');
             }
@@ -2536,6 +2551,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             setUsbHelloNote(note.join(' '));
             setUsbHelloCard(canChangeWifiOverUsb(hello) ? { hello, port: helloPort } : null);
             setCardState({ state: 'idle', hardware: null, error: '' });
+            trail.problem('not-reached');
             return;
           }
         }
@@ -2550,6 +2566,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           helloPort = await selectEspSerialPort({ suppliedPort, signal });
           inspectedHello = await helloUsbCard({ port: helloPort, signal });
           if (!mountedRef.current) return;
+          if (inspectedHello) trail.note('identity', inspectedHello);
           if (inspectedHello) refuseConnectedCard(inspectedHello.cardId, { port: helloPort, hello: inspectedHello }, protectedAtStart);
         }
         const inspectPort = (port, previous = null) => replaceInstallConnection({
@@ -2572,6 +2589,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           return;
         }
         try {
+          trail.note(inspectedHello ? 'verify' : 'identity', hardware);
           if (inspectedHello && inspectedHello.cardId !== hardware.cardId) {
             const mismatch = new Error('A different card answered during USB inspection. Choose the USB port again. Nothing was erased.');
             mismatch.code = 'wrong-usb-card';
@@ -2612,6 +2630,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           if (!canCheckOtherHardware(otherHardware)) { stopChangedSetup(); return; }
           clearWifiForm();
           setCardState({ state: 'other-card', hardware: null, error: '', choosePort: true, otherHardware });
+          trail.problem('wrong-card');
           return;
         }
         recordUsbHardwareEvidence(hardware);
@@ -2626,6 +2645,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           setCardState({ state: 'ready', hardware, error: '' });
           setUsbFirmwareRead({ state: 'identity-only', progress: 1, bytesRead: 0, totalBytes: 0 });
           setSelectedStage(previous => previous === 'connect-card' ? 'install-safely' : previous);
+          trail.finish('ok', 'opened');
           return;
         }
         // ROM proves the card's MAC, but a long app0 flash scan cannot prove
@@ -2714,6 +2734,7 @@ import { withHomePage } from '../lib/homeRoute.js';
                 return;
               }
               const running = { ...hardware, ...runtimeSession.identity, source: 'usb-runtime' };
+              trail.note('return', runtimeSession.identity);
               setCardState({ state: 'ready', hardware: running, error: '' });
               setUsbFirmwareRead({ state: 'done', progress: 1, bytesRead: 0, totalBytes: 0 });
               setUsbInspectionReleasedForSetup(true);
@@ -2743,6 +2764,7 @@ import { withHomePage } from '../lib/homeRoute.js';
                 setInstallState('complete');
                 if (stationIp) void onConnectCard?.(stationIp);
               }
+              trail.finish('ok', 'opened');
               return;
             } catch (error) {
               await runtimeSession.close();
@@ -2772,6 +2794,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         setSelectedStage(previous => previous === 'connect-card' ? 'install-safely' : previous);
         if (erased) setUsbFirmwareRead({ state: 'unavailable', progress: 0, bytesRead: 0, totalBytes: 0 });
         else startFirmwareRead(connection.loader, hardware);
+        trail.finish('ok', 'opened');
       } catch (error) {
         if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
         inspectionRef.current = null;
@@ -2788,6 +2811,8 @@ import { withHomePage } from '../lib/homeRoute.js';
           setCardState({ state: 'idle', hardware: null, error: '' });
           return;
         }
+        if (error?.connectedId) trail.finish('blocked', 'unavailable');
+        else trail.problem(error?.code === 'wrong-usb-card' ? 'wrong-card' : error?.code);
         setCardState({ state: 'error', hardware: null, error: error?.message || String(error),
           connectedId: error?.connectedId, connectedUsb: error?.connectedUsb,
           openRejected: error?.code === 'usb-open-failed',
@@ -2797,6 +2822,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           choosePort: inspectingNewCard || Boolean(suppliedPort && !preservingTarget) || error?.code === 'wrong-usb-card' });
       } finally {
         findingRef.current = false;
+        trail.finish('cancelled');
       }
     };
 
@@ -3011,7 +3037,7 @@ import { withHomePage } from '../lib/homeRoute.js';
       finally { savingSetupRef.current = false; }
     };
 
-    const connectWifiUsb = async ({ choosePort = false } = {}) => {
+    const connectWifiUsb = async ({ choosePort = false, trail } = {}) => {
       const context = wifiInstallRef.current;
       const current = () => mountedRef.current && wifiInstallRef.current === context;
       if (!context || !current()) return null;
@@ -3020,8 +3046,10 @@ import { withHomePage } from '../lib/homeRoute.js';
       await wifiSessionRef.current?.close();
       if (!current()) return null;
       wifiSessionRef.current = null;
+      const check = trail || beginUsbAction('usb', 'install', context.expected);
       try {
         if (choosePort) {
+          check.note('port');
           const port = await navigator.serial.requestPort();
           if (!current()) return null;
           context.port = port;
@@ -3035,6 +3063,8 @@ import { withHomePage } from '../lib/homeRoute.js';
         if (!current()) { await session.close(); return null; }
         if (session.reconnectedPort) context.port = session.reconnectedPort;
         reportInstallFirmwareEvidence({ ...session.identity, id: session.identity.cardId, source: 'usb-runtime' });
+        check.note('return', session.identity);
+        check.finish('ok');
         // The running card itself just named the exact software that was written.
         if (getPieceSetup().phase === 'working') { finishPieceStep('software'); startPieceStep('wifi'); }
         if (context.kind === 'preserving-update') {
@@ -3101,6 +3131,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         return session;
       } catch (error) {
         if (!current()) return null;
+        if (error?.name !== 'NotFoundError') check.problem(error?.code);
         if (['timeout', 'disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)) {
           await wifiSessionRef.current?.close();
           wifiSessionRef.current = null;
@@ -3125,7 +3156,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           throw new Error(`${usbWifiErrorMessage(error?.code)} The update result remains unknown.`);
         }
         return null;
-      }
+      } finally { check.finish('cancelled'); }
     };
 
     const checkCurrentWifiUsbAttempt = async () => {
@@ -3247,6 +3278,8 @@ import { withHomePage } from '../lib/homeRoute.js';
       setWifiPassword('');
       setWifiPasswordVisible(false);
       setWifiStatus({ state: 'joining', message: 'Sending Wi-Fi details to this card over USB and waiting for it to join…' });
+      const trail = beginUsbAction('usb', 'install', session.identity);
+      trail.note('wifi');
       try {
         const result = await session.join(credentials, { checkLostProvision: newCard || context.expected?.requireEmpty,
           onAttempt: async ({ id, bootId }) => {
@@ -3283,8 +3316,13 @@ import { withHomePage } from '../lib/homeRoute.js';
         if (!mountedRef.current) return;
         if (result.state === 'station') {
           setWifiStatus({ state: 'joined', message: `This exact card joined at ${result.stationIp}. Verifying its local connection next.` });
-          await completeWifiSetup(result);
-        } else setWifiStatus({ state: result.state, message: result.message, diagnostics: result.diagnostics });
+          trail.note('reply', result.identity);
+          const saved = await completeWifiSetup(result);
+          if (saved !== false) trail.finish('ok');
+        } else {
+          trail.finish('failed', 'not-reached');
+          setWifiStatus({ state: result.state, message: result.message, diagnostics: result.diagnostics });
+        }
       } catch (error) {
         credentials.password = '';
         if (!mountedRef.current || context !== wifiInstallRef.current || session !== wifiSessionRef.current) return;
@@ -3297,6 +3335,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         if ((newCard || context?.expected?.requireEmpty) && attempted && ['timeout', 'disconnected'].includes(error?.code)
           && context?.flow?.usbWifiAttempt?.bootId === session.identity?.bootId) {
           setWifiStatus({ state: 'connecting', message: 'The USB reply stopped. Checking for this card on Wi-Fi…' });
+          trail.note('checking', session.identity, 'wifi');
           const known = readPersistedCardIdentity();
           const result = await recoverUsbJoin(session.identity, credentials.ssid, {
             signal: usbSelectionRef.current, acceptedGeneration: error.handoffGeneration,
@@ -3304,13 +3343,21 @@ import { withHomePage } from '../lib/homeRoute.js';
           });
           if (!mountedRef.current || context !== wifiInstallRef.current || result.cancelled) return;
           if (result.ok) {
-            await completeWifiSetup({ state: 'station', stationIp: result.host,
+            trail.note('verified', result.status);
+            const saved = await completeWifiSetup({ state: 'station', stationIp: result.host,
               identity: { ...session.identity, bootId: result.status.bootId }, handoffGeneration: error.handoffGeneration });
+            if (saved !== false) trail.finish('ok');
           } else setWifiStatus({ state: 'error', message: result.message });
           return;
         }
+        trail.problem(error?.code);
         if (mountedRef.current) setWifiStatus({ state: 'error', message: usbWifiErrorMessage(error?.code, error?.busyReason) });
-      } finally { credentials.password = ''; wifiBusyRef.current = false; }
+      } finally {
+        credentials.password = '';
+        wifiBusyRef.current = false;
+        if (attempted) trail.finish('failed', 'unconfirmed');
+        else trail.finish('cancelled');
+      }
     };
 
     const scanWifiUsb = async event => {
@@ -3596,12 +3643,15 @@ import { withHomePage } from '../lib/homeRoute.js';
         || protectsConnectedCard(getCardLinkState(), cardState.hardware.cardId))) return;
       installingRef.current = true;
       setWifiPasswordVisible(false);
+      const trail = beginUsbAction('install', 'install', { cardId: cardState.hardware.cardId, bootId: cardState.previousBootId });
+      trail.note('verify');
       setInstallState('installing');
       setProgress(0);
       // Stop at the boundary of the current version read. Cancelling
       // mid-packet would require a second USB inspection even on success.
       await firmwareReadRef.current.done;
       if (!mountedRef.current || !holdsUsbCard(cardState.hardware.cardId)) {
+        trail.finish('blocked', 'unverified');
         installingRef.current = false;
         await releaseHeldInspection({ clearRegistry: true, preserveState: true, invalidate: true });
         if (!mountedRef.current) return;
@@ -3657,6 +3707,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           inspectionRef.current = null;
           setCommissioning(started);
           writeStarted = true;
+          trail.note('erase');
         };
         // Keep the granted Web Serial port: flashFirmwareAndRelease closes the
         // esptool transport, but the permission survives, so the same port can
@@ -3678,6 +3729,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         transportRef.current = null;
         installingRef.current = false;
         setProgress(1);
+        trail.note('startup', { cardId: cardState.hardware.cardId });
         beginInstallFirmwareVerification({
           cardId: cardState.hardware.cardId,
           buildNumber: releaseState.release.manifest.buildNumber,
@@ -3697,12 +3749,13 @@ import { withHomePage } from '../lib/homeRoute.js';
         setInstallState('wifi-setup');
         const kept = pieceInstall ? pageWifi() : null;
         setPieceAutoJoin(Boolean(kept));
-        const session = await connectWifiUsb();
+        const session = await connectWifiUsb({ trail });
         if (session && kept) await joinWifiUsb(session, kept);
         else if (session && wifiSsid && (wifiOpenNetwork || wifiPassword)) await joinWifiUsb(session);
         else if (session && pieceInstall) void scanWifiUsb({ currentTarget: undefined });
         setPieceAutoJoin(false);
       } catch (error) {
+        trail.finish(writeStarted ? 'failed' : 'blocked', writeStarted ? 'unconfirmed' : 'unverified');
         setPieceAutoJoin(false);
         if (pieceInstall) stopPieceStep('software', `The card software was not installed: ${error?.message || String(error)}`);
         if (!writeStarted) {
@@ -3719,7 +3772,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         setInstallState('error');
         setCardState({ state: 'error', hardware: null, connectedId: error?.connectedId, connectedUsb: error?.connectedUsb,
           error: `Installation stopped: ${error?.message || String(error)}. USB was released.` });
-      }
+      } finally { trail.finish('cancelled'); }
     };
 
     const openStage = async (stage) => {

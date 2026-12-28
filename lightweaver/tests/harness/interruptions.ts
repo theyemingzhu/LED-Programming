@@ -67,7 +67,7 @@ export async function linkState(page: Page) {
 }
 
 /** Seed the card's identity, open Studio, wait until it is connected and holds the card's project. */
-export async function bootConnected(page: Page, practice: InterruptionCard, options: { hash?: string; projectId?: string; context?: BrowserContext } = {}) {
+export async function bootConnected(page: Page, practice: InterruptionCard, options: { hash?: string; projectId?: string; context?: BrowserContext; visibleTab?: boolean } = {}) {
   const { card } = practice;
   // On the browser context the card outlives a closed tab (spec 2's "reopen").
   const target = (options.context || page) as Page;
@@ -84,14 +84,31 @@ export async function bootConnected(page: Page, practice: InterruptionCard, opti
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect.poll(() => linkState(page), { timeout: 30_000 }).toMatch(/^connected-/);
+  if (options.visibleTab) {
+    // A staged site has no development modules to import. Wait for the
+    // intended card's own connected tab before opening its project.
+    const tab = page.locator('.ct-tab[data-card="' + card.state.cardId + '"]');
+    await expect(tab).toHaveAttribute('data-dot', 'on', { timeout: 30_000 });
+    await expect(tab.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+  } else {
+    await expect.poll(() => linkState(page), { timeout: 30_000 }).toMatch(/^connected-/);
+  }
   const projectId = options.projectId ?? card.state.projectId;
   if (projectId) {
     const open = page.getByTestId('installed-project-open');
-    await open.waitFor({ timeout: 8_000 }).then(() => open.click()).catch(() => {});
-    await expect.poll(() => page.evaluate(() => {
+    const opened = () => page.evaluate(() => {
       try { return JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.id || ''; } catch { return ''; }
-    }), { timeout: 30_000 }).toBe(projectId);
+    });
+    if (options.visibleTab) {
+      // A returning viewer can already have the right project. Don't spend
+      // eight seconds waiting for an Open button that only appears otherwise.
+      await expect.poll(async () => (await opened()) === projectId || await open.isVisible(),
+        { timeout: 30_000 }).toBe(true);
+      if ((await opened()) !== projectId) await open.click();
+    } else {
+      await open.waitFor({ timeout: 8_000 }).then(() => open.click()).catch(() => {});
+    }
+    await expect.poll(opened, { timeout: 30_000 }).toBe(projectId);
   }
   if (options.hash) await page.evaluate(h => { window.location.hash = h; }, options.hash);
   return card;

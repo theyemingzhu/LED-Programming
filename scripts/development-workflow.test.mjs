@@ -7,6 +7,61 @@ const developmentCli = await import('./lightweaver-dev.mjs').catch(() => ({}));
 const { resolveDevelopmentSteps } = developmentCli;
 const workflow = await readFile(new URL('docs/development-workflow.md', repoRoot), 'utf8').catch(() => '');
 
+test('quick runs isolate one failure or run the independent practice checks together', async () => {
+  const [pair] = resolveDevelopmentSteps('quick');
+  assert.equal(pair.command, 'node');
+  assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
+  assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
+  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer'];
+  for (const name of [...actions, 'parallel']) {
+    const [job] = resolveDevelopmentSteps('quick', [name]);
+    assert.equal(job.env.LW_ALLOW_PHYSICAL_CARD, '0');
+    assert.equal(job.env.LW_PRACTICE_TIMING, 'fast');
+    assert.ok(job.args.includes('--retries=0'));
+    assert.ok(job.args.includes('--trace=retain-on-failure'));
+    assert.ok(job.args.includes(name === 'parallel' ? '--workers=3' : '--workers=1'));
+    assert.ok(job.args.includes('--config=tests/quick-playwright.config.ts'));
+    assert.ok(job.args.some(arg => arg.startsWith('--output=test-results/quick-')));
+    assert.ok(!job.args.includes('--pass-with-no-tests'));
+  }
+  const [parallel] = resolveDevelopmentSteps('quick', ['parallel']);
+  for (const name of actions) {
+    const [job] = resolveDevelopmentSteps('quick', [name]);
+    assert.ok(parallel.args[parallel.args.indexOf('--grep') + 1].includes(job.args[job.args.indexOf('--grep') + 1]));
+  }
+  assert.throws(() => resolveDevelopmentSteps('quick', ['--headed']));
+  assert.throws(() => resolveDevelopmentSteps('quick', ['usb', '--retries=1']));
+  assert.throws(() => resolveDevelopmentSteps('quick', ['constructor']));
+});
+
+test('the local release runs each unfiltered desktop spec once', async () => {
+  const release = JSON.parse(await readFile(new URL('lightweaver/package.json', repoRoot), 'utf8')).scripts['test:release-ui'];
+  const seen = new Set();
+  const duplicates = [];
+  for (const command of release.split(' && ')) {
+    if (!command.includes('--project=chromium') || command.includes('--grep') || command.includes('--config')) continue;
+    for (const file of command.split(/\s+/).filter(a => a.endsWith('.spec.ts'))) {
+      if (seen.has(file)) duplicates.push(file);
+      seen.add(file);
+    }
+  }
+  assert.ok(seen.has('tests/first-card-usb.spec.ts') && seen.has('tests/slow-card-lights-strip-count.spec.ts'));
+  assert.equal(duplicates.length, 0, 'Repeated desktop specs: ' + duplicates.length + ' including ' + duplicates.slice(0, 3).join(', '));
+});
+
+test('the checkpoint runs the repair history regressions', async () => {
+  const command = JSON.parse(await readFile(new URL('lightweaver/package.json', repoRoot), 'utf8')).scripts['test:unit'];
+  assert.ok(command.split(/\s+/).includes('../scripts/lightweaver-feedback.test.mjs'));
+});
+
+test('every quick spec also runs exactly once in the UI release suite', async () => {
+  const release = JSON.parse(await readFile(new URL('lightweaver/package.json', repoRoot), 'utf8')).scripts['test:release-ui'];
+  const [job] = resolveDevelopmentSteps('quick', ['parallel']);
+  const files = job.args.filter(value => value.endsWith('.spec.ts'));
+  assert.ok(files.length);
+  assert.deepEqual(files.filter(file => release.split(/\s+/).filter(value => value === file).length !== 1), []);
+});
+
 test('repository CLI exposes stable preview and focused browser commands', () => {
   assert.equal(typeof resolveDevelopmentSteps, 'function', 'development CLI resolver must exist');
   assert.deepEqual(resolveDevelopmentSteps('preview'), [{

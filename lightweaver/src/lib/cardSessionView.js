@@ -60,7 +60,16 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
   const installationState = r.safeMode ? 'recovery' : r.provisionalSetup ? 'provisional'
     : link.cardBlank === true ? 'empty' : r.knownGoodProject === true ? 'installed' : 'unknown';
   const freshStatus = status?.cardId === (r.cardId || link.card?.id) && status?.bootId === r.bootId ? status : null;
-  const reportedTitle = r.projectName || freshStatus?.projectName || freshStatus?.piece?.name;
+  // The project can change without a reboot. A separate status read may
+  // supply the missing title only for the installation in the live reply.
+  const sameInstallation = current && freshStatus && r.projectId
+    && (freshStatus.projectId ?? freshStatus.piece?.id) === r.projectId
+    && (!freshStatus.piece?.id || freshStatus.piece.id === r.projectId)
+    && (r.projectRevision == null || freshStatus.projectRevision === r.projectRevision)
+    && (!cardFp || String(freshStatus.projectFingerprint || '').toLowerCase() === cardFp)
+    && (!r.projectHead || freshStatus.projectHead === r.projectHead);
+  const title = r.projectName || (sameInstallation && (freshStatus.projectName || freshStatus.piece?.name));
+  const reportedTitle = typeof title === 'string' ? title.trim() : '';
   const namesDiffer = reportedTitle && project?.name && reportedTitle !== project.name;
   const verifiedPlayback = current && r.identityValid !== false
     && (!r.cardId || !link.card?.id || r.cardId === link.card.id);

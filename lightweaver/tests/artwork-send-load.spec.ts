@@ -128,7 +128,7 @@ test('an owner saves to the artwork card and the row reads the version that is n
   expect(fixture.reports.some(report => report.installedRevision === stored.installedRevision)).toBe(true);
 
   dialog = await openProjects(page);
-  await expect(dialog.getByTestId('artwork-status').first()).toHaveText(new RegExp(`^version ${stored.publishedRevision}(,|$)`));
+  await expect(dialog.getByTestId('artwork-status').first()).toHaveText(new RegExp(`^Online version ${stored.publishedRevision} reported installed( · Last online report |$)`));
 });
 
 test('a card reconnect during a slow artwork selection leaves the explicit project in control', async ({ page }, info) => {
@@ -314,9 +314,11 @@ test('an owner away from the card sends the latest version and the row reads tha
 
   const dialog = await openProjects(page);
   const row = dialog.getByTestId('artwork-row');
-  await expect(row.getByTestId('artwork-status')).toHaveText('not sent yet');
+  await expect(row.getByTestId('artwork-status')).toHaveText('No version sent online');
+  await expect(row.getByTestId('artwork-send')).toHaveText('Send Matrix piece version 2 online');
+  await expect(row.getByTestId('artwork-send')).toHaveAccessibleDescription('Make this version available online. This leaves the card unchanged.');
   await row.getByTestId('artwork-send').click();
-  await expect(row.getByTestId('artwork-status')).toHaveText('version 2 ready');
+  await expect(row.getByTestId('artwork-status')).toHaveText('Online version 2 ready');
   expect(fixture.artworks.get(artwork.id)!.publishedRevision).toBe(2);
   expect(fixture.artworks.get(artwork.id)!.installedRevision).toBeNull();
   // Nothing new to send now.
@@ -359,7 +361,7 @@ test('a confirmed send no longer offers the same version if the next list fails'
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const dialog = await openProjects(page);
   const row = dialog.getByTestId('artwork-row');
-  await expect(row.getByTestId('artwork-status')).toHaveText('not sent yet');
+  await expect(row.getByTestId('artwork-status')).toHaveText('No version sent online');
   const failed = await failListsAfter(page, () => artwork.publishedRevision === 2);
   let sends = 0;
   page.on('request', request => {
@@ -368,7 +370,7 @@ test('a confirmed send no longer offers the same version if the next list fails'
   await row.getByTestId('artwork-send').click();
   await expect.poll(failed).toBeGreaterThan(0);
   await page.screenshot({ path: info.outputPath('sent-without-list.png') });
-  await expect(row.getByTestId('artwork-status')).toHaveText('version 2 ready');
+  await expect(row.getByTestId('artwork-status')).toHaveText('Online version 2 ready');
   await expect(row.getByTestId('artwork-send')).toHaveCount(0);
   expect(artwork.installedRevision).toBeNull();
   expect(sends).toBe(1);

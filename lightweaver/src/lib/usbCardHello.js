@@ -1,5 +1,5 @@
-import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
-import { openEspSerial, releaseUartLines, usbOpenFailure } from './serialPortSelection.js';
+import { quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
+import { closeEspSerial, openEspSerial, releaseUartLines, usbOpenFailure } from './serialPortSelection.js';
 import {
   SERIAL_WRITE_CHUNK_BYTES, SERIAL_WRITE_PACE_MS, USB_WIFI_PROTOCOL,
 } from './usbWifiProvisioning.js';
@@ -22,12 +22,7 @@ export function usbHelloProblem(code) {
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export function isNativeEspPort(port) {
-  try {
-    const info = port.getInfo();
-    return info.usbVendorId === 0x303a && info.usbProductId === 0x1001;
-  } catch { return false; }
-}
+export { isNativeEspPort } from './serialPortSelection.js';
 
 function newId() { return globalThis.crypto.randomUUID(); }
 
@@ -114,36 +109,12 @@ export async function helloUsbCard({
     try { void writer?.abort().catch(() => {}); } catch { /* detached */ }
     try { reader?.releaseLock(); } catch { /* detached */ }
     try { writer?.releaseLock(); } catch { /* detached */ }
-    const native = answer && typeof nativeReleaseCurrent === 'function' && isNativeEspPort(port);
-    const deadline = performance.now() + 300;
-    let expired = false;
-    const current = () => !expired && !cancelled && !signal?.aborted && port.connected !== false
-      && performance.now() < deadline && isNativeEspPort(port) && nativeReleaseCurrent(answer);
-    const closing = Promise.resolve().then(async () => {
-      // Windows can drop DTR first on close or a combined request, resetting
-      // USB Serial/JTAG. Only a verified first Find may release these lines.
-      if (native && typeof port.setSignals === 'function') {
-        try {
-          if (current()) {
-            await port.setSignals({ requestToSend: false });
-            if (current()) await port.setSignals({ dataTerminalReady: false });
-          }
-        } catch { /* Do not touch DTR after an RTS failure. Still close. */ }
-      }
-      return port.close();
+    const { native, outcome } = await closeEspSerial(port, {
+      signal, pendingMessage: 'USB serial port is still closing after a card check. Retry after it clears.',
+      nativeReleaseCurrent: answer && typeof nativeReleaseCurrent === 'function'
+        ? () => !cancelled && nativeReleaseCurrent(answer) : undefined,
     });
-    // A native line request cannot be cancelled. Keep exclusive ownership
-    // through the actual close, even if the caller's 300 ms budget expires.
-    const pendingMessage = 'USB serial port is still closing after a card check. Retry after it clears.';
-    if (native) quarantineSerialPort(port, closing, pendingMessage);
-    const outcome = await Promise.race([
-      closing.then(() => 'closed', () => 'failed'), delay(300).then(() => 'pending'),
-    ]);
-    if (native) {
-      expired = outcome === 'pending';
-      if (outcome !== 'closed' || cancelled || signal?.aborted || port.connected === false) answer = null;
-    } else if (outcome === 'pending') quarantineSerialPort(port, closing, pendingMessage);
-    else if (outcome === 'failed') blockSerialPort(port);
+    if (native && (outcome !== 'closed' || cancelled || signal?.aborted || port.connected === false)) answer = null;
   };
 
   let opened = false;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from './usbWifiProvisioning.js';
-import { connectEspWithResetSequence, releaseEspTransport } from './flashConnection.js';
+import { inspectUsbStation, openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from './usbWifiProvisioning.js';
+import { connectEspWithResetSequence, releaseEspTransport, serialPortCleanupState } from './flashConnection.js';
 const expected = { cardId: 'lw-123456789abc', firmwareVersion: '1.2.3', buildId: 'a'.repeat(40), buildNumber: 123 };
 
 test('a reload can resume only the interrupted new card inspection with a complete install target', async () => {
@@ -38,6 +38,7 @@ test('new card recovery verifies an empty card and a different boot before offer
 
 function serialClock(t, requestTimeoutMs) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.mock.method(performance, 'now', () => Date.now());
   // The deadline starts before the first paced write. Let the fake streams
   // finish each chunk before advancing the 20 ms pace or the request timeout.
   return async function onSerialClock(pending) {
@@ -189,6 +190,52 @@ test('after UART reset the first hello waits for the fragmented ready line and s
   assert.deepEqual(port.writes.map(r => r.command), ['hello']);
   await session.close();
 });
+
+test('a wall clock jump at USB reopen does not consume the recovery hello or excuse a stale boot', async t => {
+  let wall = Date.now();
+  t.mock.method(Date, 'now', () => wall);
+  for (const bootId of ['boot-new', 'boot-old']) {
+    const port = fakePort(request => response(request, { bootId }));
+    const open = port.open.bind(port);
+    let closes = 0;
+    port.open = async () => { await open(); wall += 60_000; };
+    port.close = async () => { closes++; };
+    const opening = openUsbWifiSession({ port, expected: { ...expected, previousBootId: 'boot-old' },
+      helloReadyTimeoutMs: 12_000 });
+    if (bootId === 'boot-old') await assert.rejects(opening, { code: 'stale_boot' });
+    else {
+      const session = await opening;
+      try { assert.equal(session.identity.bootId, 'boot-new'); }
+      finally { await session.close(); }
+    }
+    assert.equal(closes, 1);
+    assert.deepEqual(port.writes.map(r => r.command), ['hello']);
+  }
+});
+
+test('a backward wall clock step cannot extend the USB join deadline or authorize another read', async t => {
+  let elapsed = 0, wall = Date.now(), attemptId, reads = 0;
+  t.mock.method(Date, 'now', () => wall);
+  t.mock.method(performance, 'now', () => elapsed);
+  const port = fakePort(request => {
+    if (request.command === 'provision') attemptId = request.id;
+    if (request.command === 'status') {
+      elapsed += 40_000;
+      wall -= 60_000;
+      if (++reads > 1) return response(request, { attemptId, wifi: {
+        transition: 'station', handoffGeneration: 1, stationIp: '192.168.42.73',
+      } });
+    }
+    return response(request, { attemptId, wifi: { transition: 'joining', handoffGeneration: 1 } });
+  });
+  const session = await openUsbWifiSession({ port, expected });
+  try {
+    const result = await session.join({ ssid: 'Test', openNetwork: true }, { pollMs: 0 });
+    assert.equal(result.state, 'pending');
+    assert.deepEqual(port.writes.map(r => r.command), ['hello', 'provision', 'status']);
+  } finally { await session.close(); }
+});
+
 test('a ready line never authorizes a different card', async () => {
   const port = fakePort(r => response(r, { cardId: 'lw-111111111111' }));
   const opening = openUsbWifiSession({ port, expected, requestTimeoutMs: 100, helloReadyTimeoutMs: 500, waitForUartBoot: true });
@@ -323,9 +370,9 @@ test('stalled USB writer is bounded and never sends credentials', async () => {
     this.readable = new ReadableStream({ cancel() { canceled = true; } });
     this.writable = new WritableStream({ write() { return new Promise(() => {}); } });
   }, async close() {} };
-  const started = Date.now();
+  const started = performance.now();
   await assert.rejects(openUsbWifiSession({ port, expected, requestTimeoutMs: 15 }), { code: 'timeout' });
-  assert.ok(Date.now() - started < 1000);
+  assert.ok(performance.now() - started < 1000);
   assert.equal(canceled, true);
 });
 test('cancelling setup before or during a native open prevents a late hello and releases only that open', async () => {
@@ -541,6 +588,100 @@ test('retries only hello while the exact card application is still booting', asy
 });
 
 const espUsb = () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 });
+const installTarget = { ...expected, requireEmpty: true, previousBootId: 'boot-old' };
+const joinedWifi = { stationIp: '192.168.18.22', transport: 'station', transition: 'handoff-ready',
+  transitionPending: true, apActive: true, handoffGeneration: 3 };
+
+test('post-install native close preserves the joined boot through Wi-Fi verification without another write', async () => {
+  const port = fakePort(request => response(request, request.command === 'hello'
+    ? { hasProject: false } : { attemptId: request.id, wifi: joinedWifi }));
+  port.getInfo = espUsb;
+  const events = [];
+  let rts = true, dtr = true, bootId = 'boot-new';
+  // Windows can apply DTR first on a combined call, or on an unprepared close.
+  port.setSignals = async signals => {
+    events.push(signals);
+    if (signals.dataTerminalReady === false) {
+      if (rts) bootId = 'reset-on-close';
+      dtr = false;
+    }
+    if (signals.requestToSend === false) {
+      await new Promise(resolve => setImmediate(resolve));
+      rts = false;
+    }
+  };
+  port.close = async () => {
+    events.push('close');
+    if (rts || dtr) bootId = 'reset-on-close';
+  };
+  const session = await openUsbWifiSession({ port, expected: installTarget, afterInstall: true });
+  const joined = await session.join({ ssid: 'Gallery', openNetwork: true });
+  await session.close();
+  const proof = { ...joined.identity, handoffGeneration: joined.handoffGeneration };
+  const status = { ...expected, bootId, wifi: joinedWifi };
+  assert.deepEqual(inspectUsbStation(proof, joined.stationIp, status, false),
+    { ack: { bootId: 'boot-new', handoffGeneration: 3 } });
+  assert.deepEqual(events, [{ requestToSend: false }, { dataTerminalReady: false }, 'close']);
+  assert.deepEqual(port.writes.map(r => r.command), ['hello', 'provision']);
+  assert.match(inspectUsbStation(proof, joined.stationIp, { ...status, bootId: 'real-restart' }, false).problem, /restarted/);
+});
+
+test('post-install native release is limited to a verified station and the same current cable', async () => {
+  for (const scenario of ['station', 'ordinary', 'unknown', 'other pid', 'CH340', 'unconfigured', 'stale boot', 'wrong card']) {
+    const events = [];
+    const port = fakePort(request => response(request, {
+      hasProject: false, wifi: scenario === 'unconfigured' ? {} : { ...joinedWifi, transition: 'station', transitionPending: false },
+      ...(scenario === 'stale boot' ? { bootId: 'boot-old' } : {}),
+      ...(scenario === 'wrong card' ? { cardId: 'lw-000000000000' } : {}),
+    }));
+    if (scenario !== 'unknown') port.getInfo = espUsb;
+    if (scenario === 'other pid') port.getInfo = () => ({ usbVendorId: 0x303a, usbProductId: 1 });
+    if (scenario === 'CH340') port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
+    port.setSignals = async value => events.push(value);
+    port.close = async () => events.push('close');
+    const opening = openUsbWifiSession({ port, expected: installTarget, afterInstall: scenario !== 'ordinary' });
+    if (scenario === 'stale boot' || scenario === 'wrong card') {
+      await assert.rejects(opening, { code: scenario === 'stale boot' ? 'stale_boot' : 'identity_mismatch' });
+    } else {
+      const session = await opening;
+      const uartOpen = scenario === 'CH340' ? [{ requestToSend: false }, { dataTerminalReady: false }] : [];
+      assert.deepEqual(events.splice(0), uartOpen, scenario);
+      await session.close();
+    }
+    assert.deepEqual(events, scenario === 'station'
+      ? [{ requestToSend: false }, { dataTerminalReady: false }, 'close'] : ['close'], scenario);
+    assert.deepEqual(port.writes.map(r => r.command), ['hello'], scenario);
+  }
+});
+
+test('post-install native line errors close once and failed closes keep the port blocked', async () => {
+  for (const scenario of ['RTS', 'DTR', 'abort', 'detached', 'close']) {
+    const events = [];
+    const controller = new AbortController();
+    const port = fakePort(request => response(request, { hasProject: false, wifi: joinedWifi }));
+    port.getInfo = espUsb;
+    port.setSignals = async value => {
+      const line = value.requestToSend === false ? 'RTS' : 'DTR';
+      events.push(line);
+      if (line === scenario) throw new Error('line rejected');
+      if (scenario === 'abort') controller.abort();
+      if (scenario === 'detached') port.connected = false;
+    };
+    port.close = async () => {
+      events.push('close');
+      if (scenario === 'close') throw new Error('close failed');
+    };
+    const session = await openUsbWifiSession({ port, expected: installTarget, afterInstall: true, signal: controller.signal });
+    await session.close();
+    await session.close();
+    assert.deepEqual(events, ['DTR', 'close'].includes(scenario) ? ['RTS', 'DTR', 'close'] : ['RTS', 'close'], scenario);
+    assert.equal(serialPortCleanupState(port), scenario === 'close' ? 'failed' : '', scenario);
+    if (scenario === 'close') await assert.rejects(openUsbWifiSession({ port, expected: installTarget, afterInstall: true }),
+      { code: 'port_unreleased' });
+    assert.deepEqual(port.writes.map(r => r.command), ['hello'], scenario);
+  }
+});
+
 function disconnectingPort() {
   let opens = 0;
   return {
@@ -634,10 +775,10 @@ test('post-install USB never tries another adapter on ambiguity, identity mismat
 });
 test('a non-answering card stays unverified after bounded hello retries', async () => {
   const port = fakePort(() => null);
-  const started = Date.now();
+  const started = performance.now();
   await assert.rejects(openUsbWifiSession({ port, expected, openTimeoutMs: 180, requestTimeoutMs: 50,
     helloReadyTimeoutMs: 180 }), { code: 'timeout' });
-  assert.ok(Date.now() - started < 600);
+  assert.ok(performance.now() - started < 600);
   assert.ok(port.writes.length >= 2 && port.writes.length <= 5);
   assert.ok(port.writes.every(request => request.command === 'hello'));
 });

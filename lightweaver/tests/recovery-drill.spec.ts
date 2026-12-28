@@ -143,12 +143,12 @@ for (const returnEarly of [false, true]) test('a lost card: the piece moves to a
     await expect(page.getByRole('button', { name: 'Load an existing project' })).toBeVisible({ timeout: 40000 });
     let dialog = await openHome(page);
     await dialog.getByRole('button', { name: 'Artworks and places', exact: true }).click();
-    await expect(dialog.getByTestId('artwork-status')).toContainText('version 1');
+    await expect(dialog.getByTestId('artwork-status')).toContainText('Online version 1 reported installed');
     const offer = dialog.getByTestId('attach-card');
     await offer.getByLabel('Artwork for the connected card').selectOption({ label: 'Austin: Moon (replace its card)' });
     await offer.getByRole('button', { name: 'Replace card' }).click();
-    // Nothing is on the new card yet, and the row says so.
-    await expect(dialog.getByTestId('artwork-status')).toContainText('version 1 ready');
+    // The online version remains ready. The old card's installation report must not carry over.
+    await expect(dialog.getByTestId('artwork-status')).toContainText('Online version 1 ready');
     await dialog.getByTestId('artwork-row').getByRole('button', { name: /^Moon/ }).click();
     await expect(dialog).toBeHidden({ timeout: 15000 });
 
@@ -212,7 +212,7 @@ for (const returnEarly of [false, true]) test('a lost card: the piece moves to a
       if (opening === 'reopened') await page.reload({ waitUntil: 'domcontentloaded' });
       dialog = await openHome(page);
       await dialog.getByRole('button', { name: 'Artworks and places', exact: true }).click();
-      await expect(dialog.getByTestId('artwork-status')).toHaveText(new RegExp('^version ' + after.installedRevision + '(,|$)'), { timeout: 15_000 });
+      await expect(dialog.getByTestId('artwork-status')).toHaveText(new RegExp('^Online version ' + after.installedRevision + ' reported installed( · Last online report |$)'), { timeout: 15_000 });
       await expect(dialog.getByTestId('attach-card')).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath('replacement-' + opening + '.png') });
     }

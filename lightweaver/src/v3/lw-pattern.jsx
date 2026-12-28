@@ -1,4 +1,6 @@
 import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
+import { beginCardAction, finishCardAction, noteCardAction } from '../lib/cardActionTrail.js';
+import { actionTarget, beginCompAction, beginEditorSave, storedByCard } from '../lib/editorTrail.js';
 /* Light Weaver v3 — Patterns & Mixes (faithful to v3, cleaned + recolored) */
 /* Exact mockup file, converted from window-global script to ES module.
    The visual body (helpers + JSX structure + class names) is the mockup's own.
@@ -149,6 +151,7 @@ import {
   acquireCardBridgeFromGesture,
   cardBridgeFeatureGap,
   getCardBridgeState,
+  takePopupEdit,
   hasCardBridge,
   sendCardBridgeRequest,
   openLocalCardPage } from '../lib/cardBridge.js';
@@ -673,6 +676,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const compId = layersMode ? openArrangement.id : null;
     const source = useMemo(() => compId ? compSource(arrangements, strips, swatchLabel) : '', [compId, arrangements, strips]);
     const compFrame = useRef(null);
+    const compAction = useRef(null);
     const replayComp = useRef(null);
     const [previewRetry, setPreviewRetry] = useState(0);
     const compHoldingLights = useRef(false);
@@ -1108,6 +1112,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     const recoverySeq = useRef(0);
     const invalidatePendingPreview = useCallback(() => {
+      finishCardAction(latestPreviewDelivery.current?.actionId, 'cancelled', { code: 'superseded' });
       browsePreviewSeq.current += 1;
       livePreviewSeq.current += 1;
       if (livePreviewTimer.current) {
@@ -1145,6 +1150,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     }, [control.state, control.busy, lightCheck, invalidatePendingPreview, cancelRestartPick]);
     const pausedByLook = useEditorPaused(placeCardId, projectId);
     const placeBootId = cardLink?.validatedBootId;
+    useEffect(() => () => {
+      compAction.current?.finish('cancelled', 'superseded');
+      compAction.current = null;
+    }, [active, projectId, projectLifecycle.generation, placeCardId, placeBootId, compId, switchingCard]);
     const placeGeneration = cardLink?.operationGeneration;
     const placeScope = active && connected && previewRestoreReady && !compId && !switchingCard
       && placeCardId && placeBootId && placeBootId === cardLink?.readiness?.bootId
@@ -1919,10 +1928,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     };
 
     const scheduleLivePreview = useCallback((nextLook, target = selectedTarget, delayMs = 0, {
-      bridgeAuthority = null, expectedControlPatch = null, browseClick = false,
+      bridgeAuthority = null, expectedControlPatch = null, browseClick = false, actionId,
       afterRestart = null, previousHost = '', verifyBeforeResend = false, automaticRetry = false, grant = null,
     } = {}) => {
       let generation;
+      const cancelled = () => finishCardAction(actionId, 'cancelled', { code: 'superseded' });
+      const blocked = () => finishCardAction(actionId, 'blocked', { code: 'not-ready' });
       const owned = () => editorMaySend(placeCardId, projectId, 'pattern', generation);
       const hasCurrentAuthority = () => {
         if (generation !== undefined && !owned()) return false;
@@ -1942,11 +1953,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         );
       };
       if (!hasCurrentAuthority()) {
+        blocked();
         blockPatternCardEffect(currentPatternPreviewAccess());
         return;
       }
       const currentControl = getCardController(placeCardId);
-      if (currentControl.busy || ['other', 'view', 'busy'].includes(currentControl.state)) return;
+      if (currentControl.busy || ['other', 'view', 'busy'].includes(currentControl.state)) return blocked();
       setPatternCardGate('');
       setHandoffUrl('');
       const zone = target?.kind === 'section' ? target.zoneId || target.id : '';
@@ -1957,17 +1969,21 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // can't turn a second tap at confirmation into another command.
       if (previous?.sequence === livePreviewSeq.current && previous.signature === signature
         && (previous.confirmedAt === null
-          || (browseClick && previous.browseClick && performance.now() - previous.confirmedAt < BROWSE_REPEAT_CLICK_MS))) return;
+          || (browseClick && previous.browseClick && performance.now() - previous.confirmedAt < BROWSE_REPEAT_CLICK_MS))) {
+        finishCardAction(actionId, 'cancelled', { code: 'same-choice' });
+        return;
+      }
+      if (previous?.actionId !== actionId) finishCardAction(previous?.actionId, 'cancelled', { code: 'superseded' });
       if (livePreviewTimer.current) clearTimeout(livePreviewTimer.current);
       const permission = grant ?? (automaticRetry || afterRestart
         ? Promise.resolve(currentControl.generation) : claimEditor(placeCardId, projectId, 'pattern'));
       if (automaticRetry || afterRestart) {
-        if (editorPaused(placeCardId, projectId)) return;
+        if (editorPaused(placeCardId, projectId)) return cancelled();
       } else resumeEditor(placeCardId, projectId);
       const sequence = ++livePreviewSeq.current;
       setPlaceLook(null);
       setCardMovedTo('');
-      const delivery = { signature, sequence, browseClick, confirmedAt: null };
+      const delivery = { signature, sequence, browseClick, actionId, confirmedAt: null };
       latestPreviewDelivery.current = delivery;
       const epoch = restartPickEpoch.current;
       const issuedAt = Date.now();
@@ -1986,8 +2002,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setPreviewFailure(null);
       livePreviewTimer.current = setTimeout(async () => {
         generation = await permission;
-        if (sequence !== livePreviewSeq.current) return;
+        if (sequence !== livePreviewSeq.current) return cancelled();
         if (!owned()) {
+          blocked();
           latestPreviewDelivery.current = null;
           dispatchPreviewAction({ type: 'reset' });
           return;
@@ -1996,6 +2013,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         let check = null;
         const waitForReading = error => check && ['timeout', 'card-restarted'].includes(classifyCardActionFailure(error).code);
         if (!hasCurrentAuthority()) {
+          blocked();
           if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
           blockPatternCardEffect(currentPatternPreviewAccess());
           return;
@@ -2047,10 +2065,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           };
           const restore = previewRestoreRef.current;
           if (!restore.dirty) await restore.capturing;
-          if (sequence !== livePreviewSeq.current || !hasCurrentAuthority() || editorPaused(placeCardId, projectId)) return;
+          if (sequence !== livePreviewSeq.current || !hasCurrentAuthority() || editorPaused(placeCardId, projectId)) return cancelled();
           if (afterRestart) {
             const authority = afterRestart() && bindRestartPreview(getCardLinkState(), cardHost, { previousHost });
             if (!authority) {
+              cancelled();
               if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
               dispatchPreviewAction({ type: 'reset' });
               return;
@@ -2061,6 +2080,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           } else if ((transportAtRequest || getActiveCardTransportAuthority(cardHost))?.retireSupersededRoute()) {
             // No request has started. A changed connection needs a fresh tap,
             // never a retry or a restore of a look we did not send.
+            cancelled();
             latestPreviewDelivery.current = null;
             blockPatternCardEffect(currentPatternPreviewAccess());
             return;
@@ -2071,6 +2091,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           restore.host = cardHost;
           restore.transport = preferBridge ? 'bridge' : undefined;
           restore.disconnectGeneration = getCardLinkState().disconnectGeneration;
+          if (actionId) noteCardAction(actionId, 'checking', { cardId: placeCardId, patternId: nextLook.patternId });
           restore.pending = retryWhileTransient(
             () => {
               if (sequence !== livePreviewSeq.current || !hasCurrentAuthority() || editorPaused(placeCardId, projectId)) {
@@ -2089,9 +2110,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 : null),
             },
           );
-          await restore.pending;
+          const receipt = await restore.pending;
           delivery.confirmedAt = performance.now();
           if (sequence === livePreviewSeq.current && hasCurrentAuthority()) {
+            if (actionId) finishCardAction(actionId, 'ok', {
+              ...actionTarget(getCardLinkState()), code: receipt?.readBack ? 'readback-match' : 'command-accepted',
+            });
             noteControllerScreen(getCardLinkState(), 'Patterns', { source: REAL_PATTERN_BY_ID.get(nextLook.patternId)?.label || nextLook.patternId });
             // A second remote can switch straight back to the old pattern
             // before our first poll. Compare against what we just sent.
@@ -2109,25 +2133,29 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               setStatusKind('');
               setStatus('');
             }
-          }
+          } else cancelled();
         } catch (error) {
           if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
           if (error?.reason === 'superseded' || !owned()) {
+            cancelled();
             if (sequence === livePreviewSeq.current) dispatchPreviewAction({ type: 'reset' });
             return;
           }
+          if (sequence !== livePreviewSeq.current) cancelled();
           if (sequence === livePreviewSeq.current) {
             if (waitForReading(error)) {
               dispatchPreviewAction({ type: 'reset' });
               if (epoch === restartPickEpoch.current && !document.hidden) {
+                noteCardAction(actionId, 'waiting', { cardId: placeCardId, code: 'no-reply' });
                 setRestartPick({
-                  plan: check, look: nextLook, targetId: target.id, ranges: target.ranges,
+                  plan: check, look: nextLook, targetId: target.id, ranges: target.ranges, actionId,
                   epoch, time: issuedAt, checkFirst: true, previewCheck, zone,
                 });
-              }
+              } else cancelled();
               return;
             }
             const failure = classifyCardActionFailure(error);
+            finishCardAction(actionId, 'failed', { code: 'unconfirmed' });
             if (previewCheck) setPreviewChecks(current => current[targetId] !== previewCheck ? current
               : { ...current, [targetId]: { ...previewCheck, failure: failure.code } });
             dispatchPreviewAction({ type: 'fail', revision: sequence, error: failure.message });
@@ -2267,16 +2295,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // The card handoff (?editPattern / ?editLook) is claimed by the Patterns
       // the owner is looking at, never by one kept loaded behind another tab.
       if (!active || cardReturnConsumed.current || typeof window === 'undefined') return;
+      const popup = takePopupEdit(getCardLinkState());
       const params = new URLSearchParams(window.location.search);
-      const requestedPatternValue = String(params.get('editPattern') || '').trim();
-      const requestedLookValue = String(params.get('editLook') || '').trim();
+      const requestedPatternValue = popup?.editPattern ?? String(params.get('editPattern') || '').trim();
+      const requestedLookValue = popup?.editLook ?? String(params.get('editLook') || '').trim();
       const requestedPatternId = requestedPatternValue.toLowerCase();
       const requestedLookId = requestedLookValue.toLowerCase();
       if (!requestedPatternId && !requestedLookId) return;
       const requestedIntent = requestedPatternValue
         ? `pattern:${requestedPatternValue}`
         : `look:${requestedLookValue}`;
-      if (!consumeCardEditAuthorization({
+      if (popup?.refused || !consumeCardEditAuthorization({
         ...patternAuthorizationRef.current,
         intent: requestedIntent,
       })) {
@@ -2289,7 +2318,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // once-only guard either of them owns. The intent itself stays in the
         // URL: it is still what the owner asked for, and loading the matching
         // project by hand can still honour it.
-        markCardEditIntentAbandoned(requestedIntent);
+        if (!popup) markCardEditIntentAbandoned(requestedIntent);
         // An expired handoff may remain in the URL when the owner later
         // chooses Patterns in the sidebar, including while the card is
         // unreachable. Refusing that edit must not undo their navigation.
@@ -2300,7 +2329,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }
       cardReturnConsumed.current = true;
 
-      const returnedHost = params.get('cardHost') || '';
+      const returnedHost = popup ? '' : params.get('cardHost') || '';
       if (isLocalCardHost(returnedHost)) {
         const normalizedHost = normalizeCardHost(returnedHost);
         writeStoredCardHost(normalizedHost);
@@ -2340,6 +2369,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setStatus('That card pattern is not supported by this Studio build. Update Studio or choose another card pattern.');
       }
 
+      if (popup) return; // The one-shot popup request never entered the URL.
       params.delete('editPattern');
       params.delete('editLook');
       const search = params.toString();
@@ -2374,13 +2404,18 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     const scheduleBrowseLivePreview = useCallback((nextLook, target) => {
       if (!nextLook) return;
+      const actionId = beginCardAction('pattern', { ...actionTarget(cardLink), screen: 'pattern', projectId, patternId: nextLook.patternId });
+      const refused = () => finishCardAction(actionId, 'blocked', { code: 'not-ready' });
       setSameTabPreviewCard(null);
       // A connection check can finish after another tap or a confirmed
       // installed look. The old choice must not start a new preview then.
       const epoch = restartPickEpoch.current;
       const grant = currentPatternPreviewAccess() === 'ready' ? claimEditor(placeCardId, projectId, 'pattern') : null;
       void resolveCardBridgePreference({ cardLink, cardHost }).then(async ({ needsBridge, directProbeReady, localHandoff }) => {
-        if (epoch !== restartPickEpoch.current || cardSwitchPending()) return;
+        if (epoch !== restartPickEpoch.current || cardSwitchPending()) {
+          finishCardAction(actionId, 'cancelled', { code: 'superseded' });
+          return;
+        }
         // On https the card link cannot become ready until the card page is
         // open, and the card page only opens further down THIS function. Gating
         // the whole path on readiness therefore closed a loop: every tap was
@@ -2403,12 +2438,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // probe, not a snapshot, so it is sufficient for THIS tap on its own,
         // the same way `openingTheBridge` already is for the bridge path.
         if (currentPatternPreviewAccess() !== 'ready' && !openingTheBridge && !directProbeReady) {
+          refused();
           blockPatternCardEffect(currentPatternPreviewAccess());
           return;
         }
         setPatternCardGate('');
         if (!needsBridge) {
-          scheduleLivePreview(nextLook, target, 0, { browseClick: true, grant });
+          scheduleLivePreview(nextLook, target, 0, { browseClick: true, grant, actionId });
           return;
         }
 
@@ -2417,6 +2453,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           const denied = await localNetworkAnswer() === 'denied';
           if (sequence !== browsePreviewSeq.current) return;
           if (denied && !(hasCardBridge() && getCardBridgeState()?.verified)) {
+            refused();
             setSameTabPreviewCard({ ...localHandoff, projectId });
             setStatusKind('err');
             setStatus('Local network access was denied. You can open the selected card in this tab.');
@@ -2426,6 +2463,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         const scheduleVerifiedBridgePreview = async () => {
           const firmwareGap = cardBridgeFeatureGap('frame');
           if (firmwareGap) {
+            refused();
             setHandoffUrl('');
             setStatusKind('err');
             setStatus(firmwareGap.message);
@@ -2451,13 +2489,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             && normalizeCardHost(bridgeState.host) === normalizeCardHost(cardHost);
           if (sequence !== browsePreviewSeq.current || epoch !== restartPickEpoch.current) return;
           if (!exactFreshAuthority) {
+            refused();
             blockPatternCardEffect(currentPatternPreviewAccess());
             return;
           }
           setStatusKind('');
           setStatus('');
           scheduleLivePreview(nextLook, target, 0, {
-            browseClick: true, grant,
+            browseClick: true, grant, actionId,
             bridgeAuthority: {
               lifecycle: bridgeState.lifecycle,
               host: normalizeCardHost(bridgeState.host),
@@ -2475,6 +2514,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           normalizeCardHost(bridgeState.host) === normalizeCardHost(cardHost)
         ) {
           void scheduleVerifiedBridgePreview().catch(error => {
+            refused();
             if (sequence !== browsePreviewSeq.current) return;
             setStatusKind('err');
             setStatus(error?.message || 'The local card did not reverify as Ready. Recover it before sending lights.');
@@ -2503,6 +2543,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             && state.card?.firmwareVersion === expectedCard?.firmwareVersion
             && state.card?.buildId === expectedCard?.buildId;
           if (sequence !== browsePreviewSeq.current && !sameVerifiedCard) return;
+          refused();
           browsePreviewSeq.current += 1;
           window.removeEventListener(CARD_BRIDGE_CHANGED_EVENT, onBridgeChanged);
           setPatternCardGate('');
@@ -2514,12 +2555,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           window.removeEventListener(CARD_BRIDGE_CHANGED_EVENT, onBridgeChanged);
           if (sequence !== browsePreviewSeq.current) return;
           void scheduleVerifiedBridgePreview().catch(error => {
+            refused();
             if (sequence !== browsePreviewSeq.current) return;
             setStatusKind('err');
             setStatus(error?.message || 'The local card did not reverify as Ready. Recover it before sending lights.');
           });
         }).catch(error => {
           window.removeEventListener(CARD_BRIDGE_CHANGED_EVENT, onBridgeChanged);
+          refused();
           if (sequence !== browsePreviewSeq.current) return;
           setStatusKind('err');
           if (error?.reason === 'popup-blocked') {
@@ -2997,7 +3040,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           if (restartStatusRead.current !== controller) return;
           restartStatusRead.current = null;
           setRestartPick(pick => pick === restartPick ? null : pick);
-          if (!receipt?.readBack || !stillCurrent()) return;
+          if (!receipt?.readBack || !stillCurrent()) {
+            finishCardAction(restartPick.actionId, 'failed', { code: 'unconfirmed' });
+            return;
+          }
+          finishCardAction(restartPick.actionId, 'ok', { ...actionTarget(link), code: 'readback-match' });
           if (!zone) lastCardPlayingRef.current = previewLook.patternId;
           latestPreviewDelivery.current = { sequence, browseClick: true, confirmedAt: performance.now() };
           setCardMovedTo('');
@@ -3015,12 +3062,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }
       setRestartPick(null);
       if (action === 'unavailable') {
+        finishCardAction(restartPick.actionId, 'failed', { code: 'unconfirmed' });
         setStatusKind('err');
         setStatus('Studio could not verify playback. Check the card and select the pattern again.');
         return;
       }
       if (action === 'preview' || action === 'check' || action === 'claim') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
-        browseClick: true, verifyBeforeResend: action === 'check', previousHost: restartPick.plan.host,
+        browseClick: true, actionId: restartPick.actionId, verifyBeforeResend: action === 'check', previousHost: restartPick.plan.host,
         // An unsent trusted tap can ask for the same editor's permission.
         // A save restart or a lost command can only reuse an existing grant.
         grant: action === 'claim' ? claimEditor(placeCardId, projectId, 'pattern') : null,
@@ -3125,6 +3173,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     };
     const savePreviewToCard = async ({ byItself = false } = {}) => {
       if (!layoutHasLights || installPreparing || cardSwitchPending()) return;
+      const saveAction = beginEditorSave(cardLink, 'pattern', byItself);
       if (staleCardConflict) setStaleCardConflict(false);
       if (lookLoss) setLookLoss(null);
       if (lookKeepOutcome) setLookKeepOutcome(null);
@@ -3137,12 +3186,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         const stillOurs = await prepareEditorSave(cardLink, byItself);
         if (!stillOurs) return reportStoppedSave(byItself);
         if (compHoldingLights.current) await suspendLights('save');
-        await savePreviewToCardRun(byItself === true, stillOurs);
+        await savePreviewToCardRun(byItself === true, stillOurs, saveAction);
       } catch (error) {
+        finishCardAction(saveAction, 'blocked', { code: 'denied' });
         if (!byItself) return reportStoppedSave(false, error.message);
         setStatusKind('err');
         setStatus(error.message);
-      } finally { noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false; }
+      } finally {
+        // An early preflight return has no receipt. Finished attempts are ignored.
+        finishCardAction(saveAction, 'blocked', { code: 'not-ready' });
+        noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false;
+      }
     };
     // A cancelled press must not settle on the previous install's badge.
     // Never transfer that message to a different card or editor.
@@ -3155,7 +3209,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       setStatusKind('err');
       setStatus(message);
     };
-    const savePreviewToCardRun = async (byItself, stillOurs) => {
+    const savePreviewToCardRun = async (byItself, stillOurs, saveAction) => {
       if (editingProjectOnly) {
         setStatusKind('info');
         setStatus('This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.');
@@ -3273,6 +3327,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         pendingSaveRef.current = { ...receipt, reading: cardReadingRef.current };
         if (writePendingCardSave(receipt)) pending = receipt;
         dispatchCardSave({ type: 'start', revision: requestedRevision });
+        noteCardAction(saveAction, 'storing', { cardId: before.cardId, projectId, revision: receipt.projectRevision });
         if (checkingShown) { setStatusKind(''); setStatus(''); }
         let response;
         try {
@@ -3304,6 +3359,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           return;
         }
         if (response?.rebooting) {
+          noteCardAction(saveAction, 'waiting', { cardId: before.cardId, bootId: before.bootId,
+            ...(response.replyLost ? { code: 'no-reply' } : {}) });
           // Every accepted save restarts the card; it is quiet for about 14 s.
           noteCardRestartPlanned({ waitMs: CARD_RESTART_WAIT_MS });
           restartPlanned = true;
@@ -3352,9 +3409,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // The restart is verified. Leave any newer warning in place.
         setStatus(message => message === SAVE_RESTART_NOTICE ? '' : message);
         if (pending && !clearPendingCardSave({ pending })) {
+          finishCardAction(saveAction, 'cancelled', { code: 'superseded' });
           dispatchCardSave({ type: 'reset' });
           return;
         }
+        storedByCard(saveAction, verification.cardId, exactPrepared.config, evidence?.bootId);
         dispatchCardSave({ type: 'confirm' });
         setSavingLayoutCopy(true);
         const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
@@ -3425,6 +3484,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           }
         }
       } catch (error) {
+        finishCardAction(saveAction, 'failed', { code: 'unconfirmed' });
         dispatchCardSave({ type: 'fail', error: error?.message });
         // The card answered and said no, or nothing was sent: the save did not
         // land, so there is nothing to recognise later.
@@ -3968,6 +4028,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         return;
       }
       if (layersMode && targetRow && tileFitsCell(p)) {
+        const observe = previous => {
+          compAction.current?.finish('cancelled', 'superseded');
+          compAction.current = trusted ? beginCompAction(cardLink, projectId, p.id, previous, !pieceIsOurs && !pieceHasLook) : null;
+        };
         const apply = current => setCellLook(current, compId, openColumnId,
           patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true });
         // Only a true no-op may audition the open comp. Bringing a covered
@@ -3975,9 +4039,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         if (trusted && targetCell?.kind === 'look' && targetCell.swatchId === p.id && targetPatternId === p.id
           && !columnLocked(openArrangement, openColumnId)
           && JSON.stringify(groupingsForProject(apply(arrangements), strips)) === JSON.stringify(groupingsForProject(arrangements, strips))) {
+          observe(null);
           replayComp.current?.(event);
           return;
         }
+        observe(visiblePatternPreviewSegments);
         updateArrangements(apply);
         return;
       }
@@ -4888,7 +4954,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <CompCardPreview
                           key={JSON.stringify([projectId, cardLink.card?.id, cardLink.readiness?.bootId])}
                           frame={compFrame} design={comp} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
-                          replayRef={replayComp}
+                          replayRef={replayComp} compAction={compAction}
                           replayScope={installGate.allowed && !editingProjectOnly && !handoffInvalid && !staleCardConflict && !lookLoss
                             && !wiringUntested && !holdPreviewSave && !storing && !saveRestarting && !savingLayoutCopy && !colorOrderOpen
                             && currentProject?.id === projectId && !currentProject.origin

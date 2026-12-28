@@ -2,7 +2,7 @@
 // Studio's single-card selection, pairing, or project. It only asks an idle
 // member for control after every candidate has answered the read-only check.
 import {
-  canControlCard, cardControlBinding, controllerForCommand, controllerLink, getCardController,
+  canControlCard, cardControlBinding, controllerForCommand, controllerLink, controllerRows, getCardController,
   knownController, noteControllerScreen, observeCardController, releaseCardControl, requestCardControl,
 } from './cardController.js';
 import { currentCardSwitch } from './cardSwitch.js';
@@ -35,6 +35,38 @@ export function roomMismatch(piece, status) {
     || Boolean(piece.capabilities?.controllerLease) !== Boolean(status.capabilities?.controllerLease)
     || cardControlBinding(linkFor(piece, piece)) !== cardControlBinding(linkFor(piece, status))) return 'preview-changed';
   return '';
+}
+
+// A discovery may predate a takeover or a release. Prefer the current
+// controller for this exact installation without asking for control.
+export function placeMemberAvailable(piece, rows = controllerRows()) {
+  const owner = getCardController(piece.cardId);
+  const row = rows.find(item => item.id === piece.cardId);
+  if (!piece.reachable || owner.busy || row?.busy || (row?.label && !row.owned)) return false;
+  const link = linkFor(piece, piece);
+  if (owner.state === 'owned') return canControlCard(link);
+  if (owner.state !== 'free') return false;
+  const known = controllerLink(piece.cardId);
+  return known ? cardControlBinding(known) === cardControlBinding(link)
+    : !piece.controller?.busy && !piece.controller?.active;
+}
+
+// Only revise availability for members whose control changed. An earlier
+// refusal for a missing look, wrong identity or unreachable card still stands.
+export function currentPlaceSummary(summary, controls) {
+  if (!controls || !summary) return summary;
+  const rows = controllerRows();
+  let available = summary.available;
+  let historical = false;
+  for (const { piece, owner, included } of controls) {
+    const now = getCardController(piece.cardId);
+    const ready = placeMemberAvailable(piece, rows);
+    if (now.state === owner.state && now.generation === owner.generation && now.busy === owner.busy
+      && (!included || ready)) continue;
+    historical = true;
+    available += Number(ready) - Number(included);
+  }
+  return historical ? { ...summary, available, historical } : summary;
 }
 
 export async function reservePlaceControls(pieces, {
@@ -176,14 +208,20 @@ export async function reservePlaceControls(pieces, {
     noteControllerScreen(checked.get(piece.cardId), pieces.length > 1 ? 'All together' : piece.name,
       { groupSignal: assignment || signal, source });
   };
+  const controllerRefusals = ['controller-held', 'controller-busy', 'controller-required', 'controller-changed'];
   const discovered = pieces.filter(piece => {
     const failure = failures.get(piece.artworkId);
     if (!failure) return piece.reachable;
     failure.cardId = piece.cardId;
     return piece.reachable && (failure.status === 'skipped'
-      || ['controller-held', 'controller-busy', 'controller-required', 'controller-changed', 'selection-changed'].includes(failure.reason));
+      || controllerRefusals.includes(failure.reason) || failure.reason === 'selection-changed');
   }).length;
-  return { failures, stopped, verify, accepted, live, lateReceipt, discovered, available: pieces.length - failures.size };
+  const controls = pieces.flatMap(piece => {
+    const failure = failures.get(piece.artworkId);
+    if (failure && !controllerRefusals.includes(failure.reason)) return [];
+    return [{ piece, owner: getCardController(piece.cardId), included: !failure }];
+  });
+  return { failures, stopped, verify, accepted, live, lateReceipt, discovered, available: pieces.length - failures.size, controls };
 }
 
 export function roomReadback(piece, body, status, proof) {
