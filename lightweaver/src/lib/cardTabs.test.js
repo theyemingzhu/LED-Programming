@@ -309,6 +309,19 @@ test('tabs and More use the picker elements before duplicate names without renam
   assert.equal(single[0].compactName, 'Gallery artwork');
 });
 
+test('a desktop card with an update stays below 300px when a project title arrives', () => {
+  for (const displayName of [cardElement(C, store()), 'Oxygen', 'Neon', 'Gallery · Long installation name']) {
+    const tab = { id: C, displayName, piece: '' };
+    const before = bar.cardTabWidth(tab, 144);
+    assert.ok(before < 300, `${displayName} measured ${before}px`);
+    assert.equal(bar.cardTabWidth({ ...tab, piece: 'Test Strip' }, 144), before);
+    assert.equal(bar.cardTabWidth({ ...tab, groupStart: true }, 144), before + 22);
+    const base = 112 + Math.min(150, displayName.length * 7);
+    assert.equal(bar.cardTabWidth(tab), base);
+    assert.ok(before > base, 'retain space for the title beside the controls and name');
+  }
+});
+
 test('both cards remain one tap away on a phone with Control, Add and the Studio build visible', () => {
   const tabs = [{ id: A, name: 'Sky', piece: 'Tree' }, { id: B, name: 'Spirit', piece: 'Mandala' }];
   for (const viewport of [390, 320]) {

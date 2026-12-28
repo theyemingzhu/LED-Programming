@@ -183,6 +183,14 @@ export function deriveCardTabs({ records = [], answers = {}, checking = false, l
   return ordered;
 }
 
+// Size by identity, never by which card has the pencil or a fresh frame.
+// The dot, menu, gaps and Following fit inside the same tab on each press.
+export function cardTabWidth(tab, titleSpace = 0) {
+  const base = 112 + Math.min(150, tab.displayName.length * 7);
+  // Limit spare title space only. The group mark sits outside the card.
+  return Math.min(296, base + titleSpace) + (tab.groupStart ? 22 : 0);
+}
+
 /**
  * Keep the editor and the connected card in sight, in their original order.
  * When only one fits, the connected card must still open its own controls.
