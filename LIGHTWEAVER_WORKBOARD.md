@@ -9,6 +9,28 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Return after a save · 28 Dec, 05:58 PST · active
+
+#891 merged at a0abca69. Publication proof pending when recorded.
+GitHub saw frames in 9.9 seconds after strip counting restarted. The
+hotspot check also passed. One setup entry and one slow activation needed
+a retry. The first attempts remain failures.
+
+The next batch covers a local ownership renewal during reload. The
+previous window blocked All for ten seconds. Suspending its next renewal
+reproduced it. The repair passed two forced runs, both ordinary and
+interrupted reloads on this batch, and 155 focused checks. Different
+owners and work in progress stay protected.
+
+The practice wiring restart lost confirmation on two attempts. A brief
+Start button could fool the test. On older firmware the first repair
+never ran. The final version reached a usable confirmation twice each
+with a lost read and with 3.5-second replies. Each recorded one candidate,
+one activation and no automatic confirmation. Another nine checks covered
+recovery and refused outputs. Repeat the original journeys in Chrome after
+publication. Keep the original projects, card identities and physical
+observations separate from these engineering results.
+
 ### Reliable return to playback · 28 Dec, 03:36 PST
 
 Shipped — Studio build 3515, firmware build 3500 (#890, e2e51ce0).
