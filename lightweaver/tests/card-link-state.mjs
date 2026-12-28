@@ -65,8 +65,9 @@ for (const reason of ['identity-missing', 'firmware-too-old', 'wrong-card', 'bri
 }
 assert.equal(cardLinkBootstrapFailureReason({ reason: 'bridge-timeout' }), 'no-answer');
 async function waitFor(predicate, timeoutMs = 2000, label = 'condition') {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  // The timer measures elapsed time. A wall-clock correction must not end the check early.
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
     if (predicate()) return;
     await sleep(5);
   }
