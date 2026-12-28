@@ -58,7 +58,7 @@ export function visibleEditedCardId(editedId, liveId, hash) {
 /**
  * @param {object[]} records   picker records, the account's cards included
  * @param {object} answers     { [cardId]: { reachable, piece } } from the last look around
- * @param {object} live        the one card Studio is linked to: { id, dot, status, projectId, projectName, blank }
+ * @param {object} live        the one card Studio is linked to: { id, dot, status, projectId, projectName, verified }
  * @param {object} numbers     { [cardId]: number } from cardNumbers.js
  * @param {string[][]} groups  linked cards, each in wall order
  */
@@ -74,7 +74,13 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
     const projectId = (said ? said.projectId : record.projectId) || '';
     const saved = savedPiece(projectId, memory);
     const last = !said && !projectId ? lastPieceForCard(record.id, memory) : null;
-    const empty = said ? !projectId && !named(said.projectName) : record.noProject === true;
+    const reported = named(said?.projectName);
+    const empty = said ? !projectId && !reported : record.noProject === true;
+    // A saved copy can have a different title from the one installed on
+    // this card. Its name and the card's nickname remain independent.
+    const verified = isLive ? live.verified : said?.cardId === record.id && said?.bootId;
+    const installed = projectId && !wifiPending && verified ? reported : '';
+    const legacy = !wifiPending && (isLive ? live.verified !== false : !said?.cardId || said.cardId === record.id);
     return {
       id: record.id,
       record,
@@ -85,7 +91,7 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
       status: wifiPending ? 'Still joining Wi-Fi' : isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
       projectId,
       linkedOnly: Boolean(!empty && !named(record.projectTitle) && last?.linkedOnly),
-      piece: empty ? '' : saved?.name || named(said?.projectName) || named(record.projectTitle) || last?.name || '',
+      piece: empty ? '' : installed || saved?.name || named(record.projectTitle) || last?.name || (legacy ? reported : ''),
       saved: empty ? null : saved || (last?.item ? last : null),
       empty,
       answer: answer?.reachable ? answer.piece : null,

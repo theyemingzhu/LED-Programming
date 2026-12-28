@@ -4,7 +4,7 @@ import test from 'node:test';
 import { normalizeOwnerSet, normalizeResume } from './ownerSetShape.js';
 import { resetLooks } from './ownerSet.js';
 import { keepBrightness, resumeAfterWrite, resumeOf, resumePlan, resumeSentence, saveResume, sendResume, sendStart, startedFresh } from './pieceResume.js';
-import { playingAfter, playingAsMood, playsSomethingElse } from './placePlaying.js';
+import { groupLookReport, pieceLookLine, playingAfter, playingAsMood, playsSomethingElse, rememberedLooks } from './placePlaying.js';
 
 const AT = '2026-12-26T10:00:00.000Z';
 const RECORD = { look: 'moss', brightness: 0.4, on: true, mode: 'look', updatedAt: AT };
@@ -114,6 +114,37 @@ test('keeping it touches nothing else in the set, tries once more after another 
   assert.equal(await saveResume(api, 'a', null), true);
   assert.deepEqual([stored.set.removed, 'resume' in stored.set], [['fire', 'ice'], false]);
   assert.equal(await saveResume({ readOwnerSet: async () => { throw new Error('offline'); } }, 'a', RECORD), false);
+});
+
+test('returning to a group separates the two card reports from the last shared or individual choices', () => {
+  const tree = piece({ cardId: 'sky' });
+  const mandala = piece({ cardId: 'spirit', artworkId: 'b', name: 'Mandala', currentLookId: 'second',
+    looks: [{ id: 'second', name: 'Ember' }, { id: 'different', name: 'Moss' }, { id: 'third', name: 'Tide' }] });
+  const memory = { all: { look: 'Moss', brightness: 0.4 }, own: {} };
+  const group = [tree, mandala];
+  assert.equal(rememberedLooks(memory, group), 'The cards report Ember. Last group choice was Moss.');
+  const own = { ...memory, own: { b: { look: 'Tide', brightness: 0.4 } } };
+  assert.equal(rememberedLooks(own, group), 'The cards report Ember. Last choices were Moss on Tree and Tide on Mandala.');
+  // Another brightness can offer Put back without a different look.
+  assert.equal(rememberedLooks({ all: { look: 'Ember', brightness: 0.2 }, own: {} }, group), '');
+  for (const changed of [{ reachable: false }, { currentLookId: 'absent' }, { lookConflict: true }, { blackout: true },
+    { cardId: 'sky' }, { cardId: '' }, { looks: [...mandala.looks, { id: 'extra', name: 'Moss' }] },
+    { stream: 'Live stream' }, { looks: [mandala.looks[0]] }, { looks: [...mandala.looks, mandala.looks[0]] }]) {
+    assert.equal(rememberedLooks(memory, [tree, { ...mandala, ...changed }]), '');
+  }
+  assert.equal(rememberedLooks(null, group), '');
+});
+
+test('a live stream cannot light up the installed look button or claim the whole group plays it', () => {
+  const tree = piece({ stream: 'Studio stream' });
+  const mandala = piece({ artworkId: 'b', name: 'Mandala' });
+  assert.equal(pieceLookLine(tree), 'Studio stream · card look Ember');
+  assert.equal(pieceLookLine({ ...tree, lookConflict: true }), 'Studio stream');
+  assert.equal(pieceLookLine({ ...tree, blackout: true }), 'off');
+  assert.deepEqual(groupLookReport([tree, mandala]), { playing: null, line: 'Tree · Studio stream · card look Ember' });
+  assert.deepEqual(groupLookReport([mandala]), { playing: 'Ember', line: '' });
+  assert.equal(groupLookReport([{ ...mandala, lookConflict: true }]).playing, null);
+  assert.equal(groupLookReport([{ ...mandala, blackout: true }]).playing, null);
 });
 
 test('a group: a look for all, one piece with its own, and back again', () => {

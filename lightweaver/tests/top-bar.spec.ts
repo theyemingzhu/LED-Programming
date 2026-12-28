@@ -245,4 +245,10 @@ test('Layout adding its first layers by itself is not an edit: nothing is stored
   expect(configWrites(card).every(write => (write.body as any).piece.id === card.state.projectId)).toBe(true);
   await expect(page.getByTestId('pattern-install-on-card')).toHaveAttribute('data-save-state', 'on-card');
   await shot(page, 'renamed-after-playing');
+  const activeTitle = page.getByTestId('card-tabs').locator('[data-edited] .ct-piece');
+  await expect(activeTitle).toHaveText('From Patterns');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(activeTitle).toHaveText('From Patterns', { timeout: 30_000 });
+  await expect(edit).toHaveText('From Patterns');
+  expect(stores()).toBe(3);
 });

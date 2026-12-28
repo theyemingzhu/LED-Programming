@@ -71,6 +71,25 @@ const CARDS = [
   { cardId: 'lw-000000000003', hostname: 'lw-000000000003.local', address: null },
 ];
 
+test('a room read distinguishes current streams from the installed look and stale source labels', () => {
+  const art = ART('a', 'Tree', CARDS[0].cardId);
+  const read = (status, currentId = 'l-ember') => pieceFromReads(art, CARDS[0].hostname,
+    { cardId: art.cardId, currentLookId: 'l-ember', ...status }, { currentId, patterns: LOOKS.a }, null);
+  for (const details of [{ studioStream: true }, { frameSource: 'studio' }]) {
+    const live = read({ streaming: true, ...details });
+    assert.equal(live.stream, 'Studio stream');
+    assert.equal(live.currentLookId, 'l-ember');
+    assert.ok(!read({ streaming: false, ...details }).stream);
+    assert.ok(!read(details).stream);
+  }
+  for (const details of [{}, { frameSource: 'artnet' }, { frameSource: 'unknown' }, { studioStream: false, frameSource: 'studio' }]) {
+    assert.equal(read({ streaming: true, ...details }).stream, 'Live stream');
+  }
+  assert.ok(read({ currentPatternId: 'l-drift' }).lookConflict);
+  assert.ok(read({}, 'l-drift').lookConflict);
+  assert.ok(!read({ currentPatternId: 'l-ember' }).lookConflict);
+});
+
 test('an assignment refresh keeps only identical piece and card pairs, including after removal or return', async () => {
   const [sky, spirit, spare] = CARDS;
   const tree = ART('a', 'Tree', sky.cardId);

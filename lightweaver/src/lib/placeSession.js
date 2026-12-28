@@ -133,6 +133,10 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
   const mixedBrightness = levels.some(value => Math.abs(value - levels[0]) > 0.001);
   const ceiling = unit(status?.led?.brightnessLimit);
   const build = Number(status?.buildNumber);
+  // A stream covers the selected look. Its label can outlive the frames.
+  const studio = status?.frameSource === 'studio' ? status.studioStream !== false
+    : !status?.frameSource && status?.studioStream === true;
+  const lookIds = [status?.currentLookId, status?.currentPatternId, patterns?.currentId].map(text).filter(Boolean);
   return {
     artworkId: artwork.id,
     name: text(artwork.name),
@@ -158,7 +162,9 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     projectHead: text(status?.projectHead),
     projectName: text(status?.projectName) || text(status?.piece?.name),
     looks,
-    currentLookId: text(status?.currentLookId) || text(status?.currentPatternId) || text(patterns?.currentId),
+    currentLookId: lookIds[0] || '',
+    ...(new Set(lookIds).size > 1 && { lookConflict: true }),
+    ...(status?.streaming === true && { stream: studio ? 'Studio stream' : 'Live stream' }),
     brightness: zone ? unit(zone.brightness) : null,
     mixedBrightness,
     ceiling,
