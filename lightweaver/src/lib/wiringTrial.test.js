@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ownsWiringCandidate, saveTrialWiringPoll, verifyTrialBoot } from './wiringTrial.js';
-import { activateAndWaitForCardWiring, CardWiringSafetyError } from './cardWiringSafety.js';
+import { activateAndWaitForCardWiring, CardWiringSafetyError, normalizeCardWiringStatus } from './cardWiringSafety.js';
 
 const board = { app: 'Lightweaver', cardId: 'lw-aabbccddeeff', buildId: 'b'.repeat(40), firmwareVersion: '1.5.0' };
 const outputs = [{ id: 'out1', pin: 17, pixels: 20 }];
@@ -40,6 +40,147 @@ function saveRestart() {
   } };
   return { candidate, link, pairing, options, reports };
 }
+
+// The automatic direct test waited for an 11.129 s transaction and then a
+// 10.439 s status. The independent link saw the new boot 1.301 s after the
+// transaction finished. All times below are relative to the second poll.
+async function firstSlowPoll(t, {
+  change, noLink, manual, resumed, lost, refused, incomplete, short, statusPatch, wirePatch, interruptFresh,
+} = {}) {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  const { candidate, link, pairing, options, reports } = saveRestart();
+  const { attempt, activationId } = candidate;
+  candidate.automatic = !manual;
+  attempt.resumeAction = resumed ? 'resume-activation' : 'stage-new';
+  link.plannedRestartUntil = Date.now() + 45000;
+  const writes = [], reads = [], listeners = new Set(), responses = [];
+  const begin = Date.now();
+  const timeout = short ? 6000 : 15000;
+  const second = begin + timeout + 500;
+  const after = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const deps = { ...options, now: () => Date.now(),
+    subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    readWiring: async ({ timeoutMs }) => {
+      reads.push(['wiring', Date.now() - second]);
+      if (reads.length === 1) {
+        await after(timeoutMs);
+        throw new CardWiringSafetyError('timeout', 'Restart');
+      }
+      await after(11129);
+      return { ...wiring, remainingMs: 90000, ...wirePatch };
+    },
+    readStatus: async ({ host, transport, timeoutMs }) => {
+      assert.equal(host, attempt.host);
+      assert.equal(transport, 'direct');
+      assert.ok(timeoutMs <= 15000);
+      reads.push(['outputs', Date.now() - second]);
+      await after(10439);
+      if (responses.length && interruptFresh) throw new DOMException('Lost reply', 'AbortError');
+      const status = { ...testing, wiringProbation: { active: true, remainingMs: 90000 },
+        ...(!responses.length && statusPatch) };
+      responses.push(status);
+      return status;
+    },
+  };
+  const run = async () => {
+    candidate.wiring = await activateAndWaitForCardWiring(activationId, {
+      host: attempt.host, transport: 'direct', timeoutMs: 45000, requestTimeoutMs: timeout,
+      activateImpl: async id => {
+        writes.push(id);
+        if (lost || refused) throw new CardWiringSafetyError(refused ? 'card-rejected' : 'timeout', 'No acknowledgement');
+        return normalizeCardWiringStatus({ state: 'testing', ok: true, activationId: id, rebooting: !incomplete });
+      },
+      statusImpl: saveTrialWiringPoll(candidate, deps),
+    });
+    return settleSaveTrialBoot(candidate, deps);
+  };
+  const answer = run().then(status => ({ status }), error => ({ error }));
+  const advance = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  await advance(0);
+  await advance(timeout);
+  await advance(500);
+  await advance(10439);
+  await advance(690);
+  assert.equal(reports.length, 0, 'a provisional sample cannot verify its own boot');
+  await advance(1301);
+  if (!noLink) {
+    link.candidateBootId = testing.bootId;
+    change?.({ link, pairing, candidate });
+    for (const notify of listeners) notify();
+  }
+  await advance(0);
+  const atIndependentAnswer = { elapsed: Date.now() - second, reports: reports.length };
+  await advance(2570);
+  await advance(10500);
+  await advance(10500);
+  const result = await answer;
+  assert.deepEqual(writes, [activationId]);
+  assert.equal(listeners.size, 0);
+  return { ...result, atIndependentAnswer, reads, reports, responses };
+}
+
+test('a newly staged direct trial overlaps the second slow poll and uses only a separately observed boot', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const { status, error, atIndependentAnswer, reads } = await firstSlowPoll(t);
+  assert.ifError(error);
+  assert.deepEqual(reads, [['wiring', -15500], ['wiring', 0], ['outputs', 0]]);
+  assert.deepEqual(atIndependentAnswer, { elapsed: 12430, reports: 1 });
+  assert.equal(status.bootId, testing.bootId);
+});
+
+test('a late link cannot approve the wrong trial, changed route, expired sample or superseded selection', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  for (const change of [
+    ({ link }) => { link.candidateBootId = 'another'; },
+    ({ link }) => { link.rivalBootId = 'another'; },
+    ({ link }) => { link.operationGeneration++; },
+    ({ link }) => { link.transport = 'bridge'; },
+    ({ link }) => { link.host = 'other.local'; },
+    ({ pairing }) => { pairing.pickerSelectionId = 'another'; },
+    ({ candidate }) => { candidate.assertCurrent = () => { throw new Error('attempt changed'); }; },
+  ]) {
+    const { error, reports } = await firstSlowPoll(t, { change });
+    assert.match(error?.message, /changed/);
+    assert.equal(reports.length, 0);
+  }
+  for (const negative of [
+    { statusPatch: { cardId: 'lw-111111111111' } }, { wirePatch: { raw: { bootId: 'another' } } },
+    { statusPatch: { wiringProbation: { active: true, remainingMs: 12000 } } },
+  ]) {
+    const { error, reports } = await firstSlowPoll(t, negative);
+    assert.match(error?.message, /changed|did not answer/);
+    assert.equal(reports.length, 0);
+  }
+});
+
+test('no independent boot by the poll deadline discards the sample and still requires two fresh matching replies', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const result = await firstSlowPoll(t, { noLink: true });
+  assert.ifError(result.error);
+  assert.deepEqual(result.reads.slice(2), [['outputs', 0], ['outputs', 15000], ['outputs', 25500]]);
+  assert.equal(result.reports.length, 2);
+  assert.equal(result.reports[0], result.responses[1]);
+  assert.equal(result.status, result.responses[2]);
+  const lost = await firstSlowPoll(t, { noLink: true, interruptFresh: true });
+  assert.match(lost.error?.message, /did not answer/);
+  assert.equal(lost.reports.length, 0);
+});
+
+test('an earlier sample needs a fresh read after the wiring transaction, even on a matching new boot', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const result = await firstSlowPoll(t, { statusPatch: { wiringProbation: { active: true, remainingMs: 92000 } } });
+  assert.ifError(result.error);
+  assert.deepEqual(result.reads.slice(2), [['outputs', 0], ['outputs', 12430]]);
+  assert.equal(result.status, result.responses[1]);
+});
+
+test('short, manual, resumed, unacknowledged and refused activations do not start a speculative output read', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  for (const mode of ['manual', 'resumed', 'lost', 'refused', 'short', 'incomplete']) {
+    const { reads } = await firstSlowPoll(t, { [mode]: true });
+    assert.deepEqual(reads.slice(1), [['wiring', 0], ['outputs', 11129]], mode);
+  }
+});
 
 // Bench build 2464. After the 3.5 s candidate, read-back and activation
 // checks, the restart and a Wi-Fi gap consume two full 15 s polls. The

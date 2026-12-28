@@ -987,7 +987,8 @@ export function CardPushControl({
     setWiringTestState('starting');
     setPushStatus('Restarting the card with the test wiring…');
     setLightTestActivity('starting');
-    const restart = { attempt: wiringCandidate.attempt, activationId: wiringCandidate.activationId, assertCurrent: assertCurrentAttempt };
+    const restart = { attempt: wiringCandidate.attempt, activationId: wiringCandidate.activationId,
+      assertCurrent: assertCurrentAttempt, automatic: wiringTestState === 'auto-starting' };
     try {
       assertCurrentAttempt(wiringCandidate.attempt);
       const { attempt } = wiringCandidate;
