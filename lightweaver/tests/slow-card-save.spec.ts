@@ -96,6 +96,65 @@ test('Patterns: a pre-save read that times out is retried, and the save succeeds
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
 });
 
+// The card's name goes quiet just as Save is pressed, while its setup address
+// still answers. Neither the save's own checks nor the background check may move
+// Studio to that address, or the save stops at a changed address and sends nothing.
+test('Patterns: a card that also answers at its other address during a save is still the same card', async ({ page }) => {
+  const card = createCardSimulator(realCardState());
+  card.setRestartSilence(3000);
+  await card.install(page);
+  await seedKnownCard(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await waitForCardProject(page);
+  await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
+  const button = page.getByTestId('pattern-install-on-card');
+  await expect(button).toBeEnabled({ timeout: 20000 });
+  await page.waitForTimeout(1500);
+
+  let nameAnswers = () => {};
+  const quietName = new Promise<void>(resolve => { nameAnswers = resolve; });
+  await page.route('http://lightweaver.local/**', async route => { await quietName; await route.fallback(); });
+  const savedAt: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'POST' && url.pathname.endsWith('/config')) savedAt.push(url.hostname);
+  });
+  await startFalseFailureWatch(page);
+  await button.click();
+  await expect(button).toHaveAttribute('data-save-state', 'saving', { timeout: 1000 });
+  // The next background check, now rather than up to 5 s from now.
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(4000);
+  nameAnswers();
+  await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 50000 });
+  expect(await falseFailures(page)).toEqual([]);
+  expect(savedAt).toEqual(['lightweaver.local']);
+});
+
+test('Patterns: a save stops when a different card answers at the address', async ({ page }) => {
+  const card = createCardSimulator(realCardState());
+  const other = createCardSimulator(realCardState(), { cardId: 'lw-0123456789a9' });
+  await card.install(page);
+  await seedKnownCard(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await waitForCardProject(page);
+  await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
+  const button = page.getByTestId('pattern-install-on-card');
+  await expect(button).toBeEnabled({ timeout: 20000 });
+  await page.waitForTimeout(1500);
+
+  await other.install(page);
+  other.silenceFor(2000);
+  await button.click();
+  await expect(button).toHaveAttribute('data-save-state', 'saving', { timeout: 1000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(button).not.toHaveAttribute('data-save-state', 'saving', { timeout: 50000 });
+  await page.waitForTimeout(3000);
+  const saves = [...card.requests, ...other.requests].filter(r => r.method === 'POST' && r.path === '/api/config');
+  expect(saves).toEqual([]);
+  expect(other.requests.length).toBeGreaterThan(0);
+});
+
 test('Patterns: working watch measures a gap during Save but excludes time after success', async ({ page }) => {
   await page.clock.install({ time: 1000 });
   await page.clock.pauseAt(60000);

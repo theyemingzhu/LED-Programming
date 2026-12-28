@@ -2890,7 +2890,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     const checkCardLayoutWriteSafety = async (runtimePackageForCard, actionLabel = 'saving') => {
       const localPixels = Number(runtimePackageForCard?.config?.led?.pixels) || 0;
-      const discovered = await discoverCardStatus({ preferredHost: cardHost, timeoutMs: 650, persist: true });
+      // Ask the address this save already checked. Searching the others would
+      // move Studio to the same card's second address, and the save would then
+      // stop at a changed address.
+      const discovered = await discoverCardStatus({
+        preferredHost: cardHost, activeLink: getCardLinkState(), pinLiveRoute: true, timeoutMs: 650, persist: true,
+      });
       if (!discovered.connected) return { ok: true, host: cardHost };
       if (discovered.host) { setCardHost(discovered.host); writeStoredCardHost(discovered.host); }
       const cardPixels = Number(discovered.status?.led?.pixels);

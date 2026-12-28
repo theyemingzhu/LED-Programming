@@ -20,9 +20,16 @@ import { lightsHeld } from '../lib/lightsHold.js';
 // poller and one set of network/visibility listeners for that window.
 export const StudioCardStatus = createContext(null);
 
+// A save holds the card from its first check, before it writes anything. The
+// same card found at its other address (name or number) in that time must not
+// move the link: the save would rightly refuse the changed address.
+function routeHeldByOperation() {
+  return hasStudioHardwareOperation() || getCardLinkState().checkHoldUntil > Date.now();
+}
+
 function supersededByOperation(result, previewHeld = false) {
   const link = getCardLinkState();
-  if (!hasStudioHardwareOperation() && !(previewHeld && link.validatedBootId === result.status?.bootId)) return false;
+  if (!routeHeldByOperation() && !(previewHeld && link.validatedBootId === result.status?.bootId)) return false;
   return conflictsWithHeldRoute(result, link, readPersistedCardIdentity(), readStoredCardHost());
 }
 
@@ -69,7 +76,7 @@ export function useCardStatus({
       preferredHost: readStoredCardHost(),
       expectedCard: readPersistedCardIdentity(),
       activeLink: getCardLinkState(),
-      pinLiveRoute: hasStudioHardwareOperation(),
+      pinLiveRoute: routeHeldByOperation(),
       timeoutMs,
       persist: false,
     });
@@ -144,7 +151,7 @@ export function useCardStatus({
         const link = getSharedCardLink();
         const activeLink = link.getState();
         const preferredHost = readStoredCardHost();
-        const holdingRoute = hasStudioHardwareOperation();
+        const holdingRoute = routeHeldByOperation();
         const result = await discoverCardStatus({
           preferredHost,
           expectedCard: readPersistedCardIdentity(),
