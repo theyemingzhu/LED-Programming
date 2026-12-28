@@ -16,12 +16,15 @@ import {
   typedPickerTarget,
 } from '../../lib/cardPicker.js';
 import { usePickerConnection } from '../../v3/useFoundCard.js';
+import { useCardTabs } from '../../v3/CardTabsContext.jsx';
 import { checkedPickerRoutes, startPickerRequest, wifiChoiceFor } from '../../lib/cardPickerRoutes.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import {
   cardKnownToTakeName, cardNameWriteRoute, cardRenameNotice, writeCardName, writeCardNameViaBridge,
 } from '../../lib/cardName.js';
 import { cardElement, giveCardElements } from '../../lib/cardElements.js';
+import { deriveCardHomeName } from '../../lib/cardHomeName.js';
+import { reportsEmptyCardName, supportsCardName } from '../../lib/cardNameRules.js';
 import { useOptionalCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './card-picker.css';
 
@@ -68,6 +71,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   const renameTrigger = useRef(null);
   const cloud = useOptionalCloudLibrary();
   const selectCard = usePickerConnection();
+  const tabs = useCardTabs()?.tabs;
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const accountCards = cloud?.cards || NO_ACCOUNT_CARDS;
 
@@ -115,9 +119,16 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   // remembered the last time it was probed.
   const liveReadiness = activeCardId && link?.card?.id === activeCardId && link.readiness?.cardId === activeCardId
     ? link.readiness : null;
-  const currentCards = liveReadiness?.cardNameSupported === true
-    ? mergedCards.map(card => (card.id === activeCardId ? { ...card, cardName: liveReadiness.cardName || '' } : card))
-    : mergedCards;
+  const liveName = supportsCardName(liveReadiness) ? deriveCardHomeName({ link }) : null;
+  const currentCards = mergedCards.map(card => {
+    if (card.id === activeCardId) {
+      return liveName?.ownName || liveName?.cardNameCleared ? { ...card, cardName: liveName.ownName } : card;
+    }
+    // A new picker check wins over an earlier observation from the tab bar.
+    if (!card.cardName || reachable.has(card.id)) return card;
+    const answer = tabs?.find(tab => tab.id === card.id)?.answer;
+    return reportsEmptyCardName(answer, card.id, answer?.bootId) ? { ...card, cardName: '' } : card;
+  });
   giveCardElements(currentCards);
   const ordered = orderedPickerCards(currentCards, activeCardId, previousOrder.current);
   useLayoutEffect(() => { previousOrder.current = ordered.map(card => card.id); });

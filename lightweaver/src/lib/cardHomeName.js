@@ -6,11 +6,12 @@ import { explicitCardName, unnamedCardName } from './cardDisplayName.js';
 import {
   cardKnownToTakeName, cardNameWriteRoute, cardRenameNotice, writeCardName, writeCardNameViaBridge,
 } from './cardName.js';
-import { supportsCardName } from './cardNameRules.js';
+import { cardNameFromStatus, reportsEmptyCardName, supportsCardName } from './cardNameRules.js';
+import { isCardTransportConnected } from './cardConnectionFlow.js';
 import { renamePickerCard } from './cardPicker.js';
 
 // What was just saved this session, so the title updates before the next
-// status read brings the name back. Keyed by card id.
+// status read brings the name back. It cannot override a fresh unnamed boot.
 const saved = new Map();
 const listeners = new Set();
 let version = 0;
@@ -23,6 +24,11 @@ export function cardHomeNameVersion() { return version; }
 function bump() { version += 1; listeners.forEach(listener => listener()); }
 export function resetCardHomeNameForTests() { saved.clear(); bump(); }
 
+function savedName(link, cardId) {
+  const last = saved.get(cardId);
+  return last && last.bootId === link?.validatedBootId ? last.name : '';
+}
+
 /**
  * `named` is true when something other than the short fallback names the card.
  * `project` is the project the card plays, or '' when there is none to show.
@@ -31,14 +37,15 @@ export function deriveCardHomeName({ link, accountName = '', storage } = {}) {
   const cardId = String(link?.card?.id || link?.readiness?.cardId || '').trim();
   const readiness = link?.readiness?.cardId === cardId ? link.readiness : null;
   const takesName = Boolean(readiness) && supportsCardName(readiness);
-  const reported = takesName && typeof readiness.cardName === 'string' ? readiness.cardName.trim() : '';
-  const ownName = reported || saved.get(cardId) || '';
-  const explicit = explicitCardName(cardId, storage, { cardName: ownName, accountName });
+  const ownName = cardNameFromStatus(readiness) || savedName(link, cardId);
+  const cardNameCleared = !ownName && isCardTransportConnected(link)
+    && reportsEmptyCardName(readiness, link.card?.id, link.validatedBootId);
+  const explicit = explicitCardName(cardId, storage, { cardName: ownName, cardNameCleared, accountName });
   const title = explicit || unnamedCardName(cardId, storage);
   const projectRaw = typeof link?.card?.name === 'string' ? link.card.name.trim() : '';
   // The identity falls back to the product name when the card holds no project.
   const project = projectRaw && projectRaw !== 'Lightweaver' && projectRaw !== title ? projectRaw : '';
-  return { cardId, title, ownName, named: Boolean(explicit), takesName, project };
+  return { cardId, title, ownName, cardNameCleared, named: Boolean(explicit), takesName, project };
 }
 
 /**
@@ -58,7 +65,7 @@ export async function saveCardHomeName({
   }
   const card = { id: cardId };
   const route = cardNameWriteRoute({ link, card, activeCardId: cardId });
-  let ownName = saved.get(cardId) || '';
+  let ownName = savedName(link, cardId);
   let failure = '';
   if (route) {
     try {
@@ -72,7 +79,7 @@ export async function saveCardHomeName({
         : 'The name is saved here, but the card itself could not take it. Try again while it is connected.';
     }
   }
-  if (route && !failure) saved.set(cardId, ownName);
+  if (route && !failure) saved.set(cardId, { name: ownName, bootId: link.validatedBootId });
   const accountRow = await cloud?.renameCard?.({ id: cardId, label, cardName: ownName }, ownName || label);
   bump();
   return {

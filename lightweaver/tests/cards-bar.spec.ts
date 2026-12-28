@@ -47,13 +47,14 @@ const mandala = piece('Mandala', 402, 'ring');
 async function studio(page: Page, baseURL: string, {
   linked = false, extra = 0, mandalaOn = true, mandalaSaved = true, mandalaRemembered = true,
   realTiming = false, hash = '#screen=layout', installedTogether = false, cleanWorker = false,
-  sharedProject = null as typeof tree | null,
+  sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
   mixedHints = false, sameSuffix = false, sameElement = false,
 } = {}) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
     ...cardState('installed-different'), projectId: (sharedProject ?? project).id, projectName: (sharedProject ?? project).name, exactWrites: true, ownerNoTouch: true,
+    ...(sharedRingRevision ? { pin: 16, pixels: 44 } : {}),
     ...(signedOut ? { pixels: cardId === TREE_CARD ? 553 : 12, cardNameSupported: true, cardName: cardId === TREE_CARD ? 'Sky' : 'Spirit' } : {}),
   } as any, {
     timing: realTiming ? 'real' : 'fast', cardId, previewPlayback: { syncZones: false, zones: [] },
@@ -62,12 +63,21 @@ async function studio(page: Page, baseURL: string, {
     ...(trackWiring && cardId === MANDALA_CARD ? { initialOutputs: [{
       id: 'out1', pin: 18, pixels: 41, segments: [{ id: 'run-strip-1', count: 41, direction: 'forward' }],
     }] } : {}),
+    ...(sharedRingRevision && sharedProject ? { initialOutputs: [{
+      id: 'out1', pin: 16, pixels: 44, segments: sharedProject.layout.strips.map(strip => ({
+        id: 'run-' + strip.id, count: strip.pixelCount, direction: 'forward' as const,
+      })),
+    }] } : {}),
     overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   }).card;
   const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, sameSuffix ? 'lw-00000000ee68' : MANDALA_CARD) };
   // Two real cards never share a start-up id.
   cards.mandala.state.bootId = 'boot-mandala-1';
   if (sharedProject) Object.assign(cards.tree.state, { projectFingerprint: cardProjectFingerprint(sharedProject), projectRevision: 5 });
+  if (sharedRingRevision && sharedProject) {
+    cards.mandala.state.projectRevision = sharedRingRevision;
+    for (const card of Object.values(cards)) Object.assign(card.state, { ledType: sharedProject.devices.standaloneController.led.type });
+  }
   if (installedMandala) cards.mandala.state.projectFingerprint = installedMandala;
   if (spiritJoining) Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 7 });
   await installHttpsStudio(page, baseURL, { reuseModules: true });
@@ -977,6 +987,33 @@ test('a manually linked offline Spirit stays on the bar without taking control f
   await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
   await expect.poll(() => openId(page)).toBe(tree.id);
   await shot(page, '11-linked-offline');
+  expect(configWrites(cards.tree)).toEqual([]);
+  expect(configWrites(cards.mandala)).toEqual([]);
+});
+
+test('a second card with a verified blank name keeps its browser label in the tab and picker after a blank restart', async ({ page, baseURL }) => {
+  test.setTimeout(80_000);
+  const { cards } = await studio(page, baseURL!, { extra: 1 });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await page.evaluate(({ id, host }) => {
+    localStorage.setItem('lw_card_picker_card_v1:' + id, JSON.stringify({
+      id, address: host, host, exactWrites: true, cardName: 'Spirit'
+    }));
+    localStorage.setItem('lw_card_picker_label_v1:' + id, 'Sodium');
+  }, { id: MANDALA_CARD, host: MANDALA_HOST });
+  Object.assign(cards.mandala.state, { bootId: 'boot-mandala-2', cardNameSupported: true, cardName: '' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
+  await expect.soft(tab(page, MANDALA_CARD).locator('.ct-name')).toHaveText('Sodium', { timeout: 3_000 });
+  await expect(tab(page, TREE_CARD).locator('.ct-name')).toHaveText('Oxygen');
+  const offline = 'lw-000000000010';
+  await expect(tab(page, offline)).toHaveAttribute('data-dot', 'off', { timeout: 20_000 });
+  await press(page, offline);
+  await page.getByTestId('card-menu-connect').click({ timeout: 6500 });
+  const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+  const row = picker.locator('[data-card-id="' + MANDALA_CARD + '"]');
+  await expect(row.locator('.card-picker__facts strong')).toHaveText('Sodium', { timeout: 7500 });
   expect(configWrites(cards.tree)).toEqual([]);
   expect(configWrites(cards.mandala)).toEqual([]);
 });
@@ -3019,4 +3056,106 @@ test('switching cards keeps the active online project and its newer composition 
   expect(installed()).toEqual(before);
   expect(cards.mandala.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+});
+
+test('quick return to the shared composition keeps the other card’s edit off this card until a new press', async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
+  const shared = createDefaultProject();
+  shared.id = tree.id;
+  shared.name = tree.name;
+  shared.layout.starterPending = false;
+  shared.layout.symmetryOfferDismissed = true;
+  shared.layout.wiring.locked = true;
+  shared.layout.wiring.verified = true;
+  shared.devices.standaloneController.defaultLook.patternId = 'fire';
+  shared.layout.groupings = {
+    version: 3, activeId: 'g1', swatches: {},
+    groupings: [{ id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {}, whole: { look: { swatchId: 'fire' } }, layers: [{
+      id: 'p16', name: 'GPIO 16', mirrorOf: null, look: null, children: shared.layout.strips.map(strip => ({ stripId: strip.id })),
+    }] }],
+  };
+  const older = structuredClone(shared);
+  older.devices.standaloneController.defaultLook.patternId = 'aurora';
+  older.layout.groupings.groupings[0].whole.look.swatchId = 'aurora';
+  const installedMandala = cardProjectFingerprint(older);
+  expect(installedMandala).toMatch(/^[a-f0-9]{16,64}$/);
+  expect(installedMandala).not.toBe(cardProjectFingerprint(shared));
+  await page.addInitScript(() => {
+    localStorage.setItem('lw_layout_owner_mode', '1');
+    (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 600_000;
+  });
+  const { cards, library } = await studio(page, baseURL!, {
+    cleanWorker: true, hash: '', sharedProject: shared, mandalaSaved: false, sharedRingRevision: 4, installedMandala,
+  });
+  const whole = page.getByTestId('layer-effect-whole');
+  const status = page.getByTestId('piece-status');
+  const grant = () => page.evaluate(id => JSON.parse(localStorage.getItem('lw_card_controller_v1:' + id) || '{}'), TREE_CARD);
+  const markers = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_keep_on_piece_edits_v1') || '[]'));
+  const select = async (id: string) => {
+    await press(page, id);
+    await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 15_000 });
+    await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id);
+    await expect(page.getByTestId('card-opening')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_cloud_active_project_v1') || 'null')))
+      .toMatchObject({ id: 'c-tree', projectId: shared.id, principal: 'worker:worker:ready' });
+  };
+  const edit = async (id: string) => {
+    await page.getByTestId('layers-whole-piece').click();
+    await page.getByTestId('pattern-swatch-' + id).click();
+    await expect(whole).toHaveAttribute('data-pattern', id);
+    await expect(status).toHaveAttribute('data-follow', 'follows', { timeout: 15_000 });
+  };
+  for (const id of [TREE_CARD, MANDALA_CARD]) await expect(tab(page, id)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await select(TREE_CARD);
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Layout', exact: true }).click();
+  await page.getByTestId('mode-arrange').click();
+  await expect(whole).toHaveAttribute('data-pattern', 'fire');
+  await expect(page.getByTestId('layout-check-and-install')).toHaveAttribute('data-save-state', 'on-card');
+  await edit('ocean');
+  await expect.poll(() => cards.tree.frames.length).toBeGreaterThan(1);
+  const generation = (await grant()).generation;
+  expect(generation).toBeGreaterThan(0);
+  await select(MANDALA_CARD);
+  await expect(whole).toHaveAttribute('data-pattern', 'ocean');
+  await edit('ripple');
+  await expect.poll(() => cards.mandala.frames.length).toBeGreaterThan(1);
+  await expect.poll(markers).toHaveLength(2);
+  const unsaved = await markers();
+  expect(unsaved.map((item: any) => item.cardId).sort()).toEqual([TREE_CARD, MANDALA_CARD].sort());
+
+  // A still has its original grant. A passive return must neither stream B's
+  // latest edit nor spend A's outstanding save on that shared picture.
+  const before = cards.tree.frames.length;
+  const quietMs = 2500;
+  await page.evaluate(ms => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms; }, quietMs);
+  await select(TREE_CARD);
+  await expect(whole).toHaveAttribute('data-pattern', 'ripple');
+  expect((await grant()).generation).toBe(generation);
+  expect((await grant()).expiresAt).toBeGreaterThan(Date.now());
+  expect([...library.projects.keys()]).toEqual(['c-tree']);
+  await expect.poll(() => library.projects.get('c-tree')!.document.layout.groupings.groupings[0].whole.look.swatchId).toBe('ripple');
+  await page.waitForTimeout(quietMs + 1600);
+  expect(cards.tree.frames).toHaveLength(before);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+  expect(await markers()).toEqual(unsaved);
+  await expect(status).toHaveAttribute('data-follow', 'paused');
+
+  // A deliberate repeat auditions this picture on A without authorizing
+  // storage. A genuine subsequent change must still save on A alone.
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'ripple');
+  await expect(status).toHaveAttribute('data-follow', 'paused');
+  expect(cards.tree.frames).toHaveLength(before);
+  await page.getByTestId('pattern-tile-ripple').click();
+  await expect.poll(() => cards.tree.frames.length, { timeout: 10_000 }).toBeGreaterThan(before + 2);
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  await page.waitForTimeout(quietMs + 1200);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+  expect(await markers()).toEqual(unsaved);
+  await page.getByTestId('pattern-tile-plasma').click();
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'plasma');
+  const configs = () => configWrites(cards.tree).filter((request: any) => request.path === '/api/config');
+  await expect.poll(() => configs().length, { timeout: 25_000 }).toBe(1);
+  expect(JSON.stringify(configs()[0].body)).toContain('plasma');
+  expect(configWrites(cards.mandala)).toEqual([]);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { confirmsInstalledLook, editorPaused, resumeEditor, withInstalledLook } from './installedLook.js';
+import { confirmsInstalledLook, editorPaused, resumeEditor, resumeSharedPreview, supersedeOtherEdits, withInstalledLook } from './installedLook.js';
 
 const piece = { cardId: 'c1', bootId: 'first', projectId: 'tree', host: 'tree.local', exact: true };
 const link = { state: 'connected-direct', host: piece.host, card: { id: piece.cardId }, validatedBootId: piece.bootId, readiness: piece };
@@ -12,6 +12,36 @@ const options = {
 const paused = () => editorPaused('c1', 'tree');
 const edit = () => resumeEditor('c1', 'tree');
 test.afterEach(edit);
+
+test('a shared composition edit retires only the other card’s permission for this open document', () => {
+  const other = { cardId: 'c2', projectId: 'tree', documentGeneration: 4 };
+  const previous = { ...other, cardId: 'c1', generation: 7, token: 'unsaved' };
+  const unrelated = [{ ...previous, projectId: 'mandala' }, { ...previous, documentGeneration: 3 }, { ...other }];
+  let control = { state: 'owned', generation: 7, reason: 'tap' };
+  supersedeOtherEdits([previous, ...unrelated], other, () => control);
+  assert.equal(previous.superseded, true);
+  assert.equal(previous.token, 'unsaved');
+  assert.ok(unrelated.every(item => !item.superseded));
+  assert.ok(paused());
+  assert.equal(editorPaused('c2', 'tree'), false);
+  assert.equal(editorPaused('c1', 'mandala'), false);
+  assert.equal(resumeSharedPreview('c1', 'tree', 6), false);
+  assert.ok(paused());
+  assert.equal(resumeSharedPreview('c1', 'tree', 7), true);
+  assert.equal(paused(), false);
+  assert.equal(previous.superseded, true, 'an audition alone cannot authorize storing');
+  supersedeOtherEdits([previous], other, () => control);
+  control = { ...control, generation: 8 };
+  assert.equal(paused(), false, 'a later deliberate grant does not inherit the pause');
+});
+
+test('a shared composition does not replace a deliberate installed-look pause', async () => {
+  await withInstalledLook(piece, () => true, options);
+  supersedeOtherEdits([{ cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 }],
+    { cardId: 'c2', projectId: 'tree', documentGeneration: 4 }, () => ({ state: 'owned', generation: 7, reason: 'tap' }));
+  assert.equal(resumeSharedPreview('c1', 'tree', 7), false);
+  assert.ok(paused());
+});
 
 test('refresh settles a lost reply only for the intended look on the same project and boot', () => {
   const status = { ...piece, currentPatternId: 'fire', currentLookId: 'fire' };

@@ -11,7 +11,7 @@
 // browser keys.
 
 import { cardElement, giveCardElements } from './cardElements.js';
-import { cardNameFromStatus } from './cardNameRules.js';
+import { cardNameFromStatus, reportsEmptyCardName } from './cardNameRules.js';
 
 const LABEL_PREFIX = 'lw_card_picker_label_v1:';
 const CARD_PREFIX = 'lw_card_picker_card_v1:';
@@ -52,14 +52,14 @@ function storedCardName(id, storage) {
   } catch { return ''; }
 }
 
-export function explicitCardName(cardId, storage = defaultStorage(), { cardName = '', label = '', accountName = '' } = {}) {
+export function explicitCardName(cardId, storage = defaultStorage(), { cardName = '', cardNameCleared = false, label = '', accountName = '' } = {}) {
   const id = String(cardId || '').trim();
   if (!id) return '';
   let local = '';
   let own = clean(cardName, 32);
   try { local = clean(storage?.getItem(`${LABEL_PREFIX}${id}`), 80); }
   catch { /* Storage can be blocked; the short form still names the card. */ }
-  if (!own) own = storedCardName(id, storage);
+  if (!own && !cardNameCleared) own = storedCardName(id, storage);
   return pickCardName({ cardName: own, label: local || label, accountName });
 }
 
@@ -69,7 +69,7 @@ export function cardDisplayName(cardId, storage = defaultStorage(), options = {}
 
 // Allocate and render from the same owner names, including a live card that
 // has not yet been remembered. A project title is never a card label.
-export function cardTabNames({ records, accountCards, liveId, liveName, answers = {}, storage = defaultStorage() }) {
+export function cardTabNames({ records, accountCards, liveId, liveName, liveNameCleared = false, answers = {}, storage = defaultStorage() }) {
   const byId = new Map(records.map(card => [card.id, card]));
   const account = new Map(accountCards.map(row => [row.cardId, row.name]));
   const ids = new Set([...byId.keys(), ...account.keys()]);
@@ -82,8 +82,10 @@ export function cardTabNames({ records, accountCards, liveId, liveName, answers 
     const answer = id === liveId ? null : answers[id];
     const piece = answer?.reachable && answer.piece;
     const reported = piece?.bootId && piece.cardId === id ? cardNameFromStatus(piece) : '';
+    const cleared = id === liveId ? liveNameCleared : reportsEmptyCardName(piece, id, piece?.bootId);
     labels.set(id, explicitCardName(id, storage, {
-      cardName: (id === liveId ? liveName : reported) || record?.cardName,
+      cardName: (id === liveId ? liveName : reported) || (cleared ? '' : record?.cardName),
+      cardNameCleared: cleared,
       label: record?.label, accountName: account.get(id),
     }));
   }

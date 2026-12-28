@@ -172,7 +172,7 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   const verifiedCard = Boolean(connected && link.card?.id === liveId && readiness?.bootId
     && readiness.bootId === link.validatedBootId);
   const verified = verifiedCard && (!readiness.piece?.id || readiness.piece.id === heldId);
-  const liveName = verifiedCard ? deriveCardHomeName({ link }).ownName : '';
+  const { ownName: liveName = '', cardNameCleared: liveNameCleared = false } = verifiedCard ? deriveCardHomeName({ link }) : {};
 
   const tabs = useMemo(() => {
     const ids = records.map(record => record.id);
@@ -180,7 +180,7 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     const met = [...accountCards].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).map(row => row.cardId);
     const all = [...met, ...ids, liveId].filter(Boolean);
     const numbers = numberCards(all);
-    const { words, nameFor } = cardTabNames({ records, accountCards, liveId, liveName, answers });
+    const { words, nameFor } = cardTabNames({ records, accountCards, liveId, liveName, liveNameCleared, answers });
     return deriveCardTabs({
       records, answers, checking, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
@@ -188,7 +188,7 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
       nameFor,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
+  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, liveNameCleared, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({

@@ -407,6 +407,36 @@ test('first Find holds a changed same-boot project until a fresh USB choice agre
   await finishHostedCheck(page, card);
 });
 
+test('a new boot with a verified empty card name retires the old hardware name but keeps the local label', async ({ page }) => {
+  const card = await installCable(page, false);
+  Object.assign(card.state, { cardNameSupported: true, cardName: 'Spirit' });
+  await allowLocalNetwork(page);
+  await installHttpsStudio(page, testBaseURL);
+  await page.goto(STUDIO_ORIGIN + '/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('first-run-card-door').click();
+  const tab = page.locator('.ct-tab[data-card="' + cardId + '"] .ct-name');
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 12000 });
+  await expect(tab).toHaveText('Spirit');
+  // Simulate a browser with a local rename and a prior on-device reading.
+  // The same physical card then restarts with an explicitly blank name.
+  await page.evaluate(({ cardId, host }) => {
+    const key = 'lw_card_picker_card_v1:' + cardId;
+    const earlier = JSON.parse(localStorage.getItem(key) || '{}');
+    localStorage.setItem(key, JSON.stringify({ ...earlier, id: cardId, address: host, host, exactWrites: true, cardName: 'Spirit' }));
+    localStorage.setItem('lw_card_picker_label_v1:' + cardId, 'Neon');
+  }, { cardId, host });
+  Object.assign(card.state, { bootId: 'restarted-card-2', cardName: '' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 12000 });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+  await expect.soft(page.getByTestId('fact-card-name-value')).toHaveText('Neon');
+  await expect.soft(tab).toHaveText('Neon');
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('aria-label', /^Control of Neon/);
+  expect(await page.evaluate(id => localStorage.getItem('lw_card_picker_label_v1:' + id), cardId)).toBe('Neon');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
+});
+
 test('Card settings shows the first USB answer only on the verified pickup, never on a Wi-Fi-only reload', async ({ page }) => {
   const card = await installCable(page, false);
   // A stale account or discovery label must not override an explicit on-card name.

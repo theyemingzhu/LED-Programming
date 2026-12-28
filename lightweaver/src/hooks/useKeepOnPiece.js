@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KEEP_QUIET_MS, KEEP_TRIES, canSettleKeep, keepIsDue, readKeepOwed, setKeepOwed } from '../lib/keepOnPiece.js';
-import { editorPaused, resumeEditor, useEditorPaused } from '../lib/installedLook.js';
+import { editorPaused, resumeEditor, supersedeOtherEdits, useEditorPaused } from '../lib/installedLook.js';
+import { useProject } from '../state/ProjectContext.jsx';
 import { claimEditor, editorLeads, editorMaySend, hasEditorInput, takeEditorRename, useEditorController } from '../lib/editorControl.js';
 import { getFollow, useFollow } from '../lib/followState.js';
 import { getCardController } from '../lib/cardController.js';
@@ -20,6 +21,7 @@ const editedUnder = new Map();
 // `stored` only while it holds this one: a card that drops out is neither.
 export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '', projectId = '', projectName, editKey, loadKey, pending, stored = false, held = false, rendererWaiting = false, saving = false, save }) {
   const paused = useEditorPaused(cardId, projectId);
+  const { projectLifecycle: { generation: documentGeneration } } = useProject();
   const control = useEditorController(cardId);
   const follow = useFollow();
   const key = JSON.stringify([cardId, projectId]);
@@ -53,8 +55,9 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     }
     setTries(0);
     if (!projectId || !cardId) return;
-    const change = { cardId, screen, generation: rename,
+    const change = { cardId, projectId, documentGeneration, screen, generation: rename,
       token: globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random() };
+    supersedeOtherEdits(editedUnder.values(), change, getCardController);
     editedUnder.set(key, change);
     change.writing = setKeepOwed(projectId, true, undefined, change);
     void change.writing.then(() => {
@@ -64,13 +67,14 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     if (rename !== null) return;
     const edit = seen.current;
     void claimEditor(cardId, projectId, screen).then(generation => {
-      if (generation === null || edit !== seen.current || editedUnder.get(key) !== change
+      if (generation === null || change.superseded || edit !== seen.current || editedUnder.get(key) !== change
         || !editorMaySend(cardId, projectId, screen, generation)) return;
       change.generation = generation;
       refresh();
     });
-  }, [active, cardId, key, projectId, projectName, screen, loadKey, editKey]);
-  const eligible = (controller, status) => marker && marker === editedUnder.get(key) && !controller.busy && editorLeads(controller)
+  }, [active, cardId, key, projectId, projectName, documentGeneration, screen, loadKey, editKey]);
+  const eligible = (controller, status) => marker && !marker.superseded && marker.documentGeneration === documentGeneration
+    && marker === editedUnder.get(key) && !controller.busy && editorLeads(controller)
     && keepIsDue({ pending, owed, projectId, held, saving, tries, follow: status.state,
       generation: controller.generation, editGeneration: marker.generation });
   const due = active && !paused && !rendererWaiting && eligible(control, follow);
@@ -127,6 +131,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     if (!active || savingEdit.current?.key !== key) savingEdit.current = null;
     if (active && saving && !savingEdit.current) savingEdit.current = { key, marker };
     if (active && !saving && stored && !pending && marker === editedUnder.get(key) && (marker?.writing || owed.includes(projectId))
+      && (!marker?.superseded || marker === savingEdit.current?.marker)
       && canSettleKeep(marker, { screen, generation: control.generation, savingEdit: savingEdit.current?.marker })) {
       editedUnder.delete(key);
       void setKeepOwed(projectId, false, undefined, marker).then(refresh);

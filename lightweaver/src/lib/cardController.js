@@ -197,6 +197,7 @@ export function createCardController({
     entry.deferredExpiry = 0;
     entry.testing = false;
     entry.groupSignal = null;
+    entry.groupDispatches = null;
     entry.parked = true;
     publish(entry, { state: 'view', reason, rejoinable, generation: entry.snapshot.generation + 1,
       label: '', screen: '', source: '', busy: false, message });
@@ -754,6 +755,16 @@ export function createCardController({
     };
     return locks?.request ? locks.request(key, { ifAvailable: true }, lock => lock ? change() : denied('controller-busy')) : change();
   }
+  // A ripple may have started on another member before this card sends
+  // anything. Defer automatic yield only, never extend or renew the grant.
+  function deferPatternHandoff(id, generation) {
+    const entry = entries.get(id);
+    if (!entry?.target.localOnly || entry.snapshot.generation !== generation || !valid(entry.target, entry)) return;
+    const pending = entry.groupDispatches ||= new Set();
+    const done = () => pending.delete(done);
+    pending.add(done);
+    return done;
+  }
   // Only another window sharing this browser's exact local grant can
   // consent. Public labels and the card's stream metadata prove no such thing.
   function idlePattern(entry, target, until) {
@@ -764,7 +775,7 @@ export function createCardController({
       && !entry.draft && !entry.restarting && !entry.testing && !entry.snapshot.busy && !entry.snapshot.recheck
       && !entry.activation && !entry.commands && !entry.layoutCommit && !entry.expected
       && !(entry.interruptedUntil > now()) && !blocked(target.id, true) && !entry.snapshot.rejoinable
-      && entry.groupSignal?.aborted !== false && supportsExactCardWrites(entry.target.status)
+      && !entry.groupDispatches?.size && entry.groupSignal?.aborted !== false && supportsExactCardWrites(entry.target.status)
       && !entry.target.status.controller && !entry.target.status.wifi?.networkBindingsPending
       && entry.target.status.playbackReady !== false && confirmedConfig(entry.target);
   }
@@ -1109,7 +1120,7 @@ export function createCardController({
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
   return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
-    sight, rows, version: () => revision, hasRows: () => seen.size > 0,
+    sight, rows, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
 }
@@ -1128,6 +1139,7 @@ export const requestCardControl = (link, options) => registry().request(link, op
 export const canControlCard = link => registry().canControl(link);
 export const cardControllerHeaders = link => registry().headers(link);
 export const noteControllerScreen = (link, screen, options) => registry().note(link, screen, options);
+export const deferPatternHandoff = (id, generation) => registry().deferPatternHandoff(id, generation);
 export const setCardControllerTest = (link, active, screen) => registry().setTest(link, active, screen);
 export function releaseCardControl(link, options) {
   // A room can roll back its provisional grants. Only the explicit Release

@@ -76,6 +76,18 @@ test('a refused write says so in a sentence and keeps the browser label', async 
   assert.equal(deriveCardHomeName({ link: link(), storage: store() }).title, 'Rhodium');
 });
 
+test('a just-saved name covers a delayed status on this boot only, not a verified empty name after reinstall', async () => {
+  resetCardHomeNameForTests();
+  const storage = store({ [`lw_card_picker_label_v1:${ID}`]: 'Studio label' });
+  await saveCardHomeName({ link: link(), name: 'Hallway', renameLocal: () => true,
+    writeDirect: async () => ({ ok: true, cardName: 'Hallway' }) });
+  assert.equal(deriveCardHomeName({ link: link({ cardName: '' }), storage }).title, 'Hallway');
+  const fresh = link({ cardName: '', bootId: 'new' }, { validatedBootId: 'new' });
+  assert.equal(deriveCardHomeName({ link: fresh, storage }).title, 'Studio label');
+  assert.equal(deriveCardHomeName({ link: fresh, storage }).ownName, '');
+  resetCardHomeNameForTests();
+});
+
 test('a card without the capability saves to this browser and the account only', async () => {
   resetCardHomeNameForTests();
   const old = link({ capabilities: {} });

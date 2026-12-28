@@ -9,6 +9,28 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Element names and deliberate changes · 28 Dec, 15:00 PST · active
+
+Hardware is Oxygen (Tree) and Neon (Mandala Test). The last public
+observation was Studio 3519 and firmware 1.9.1 build 3500 on both.
+An exported Mandala Test reopened signed out. USB recovery is in #897.
+Only the confirmed Neon ID is in scope for the current install test.
+Read the live software and joined network again after the restart.
+Earlier destructive permission never applies to a later run.
+
+The next Studio change gives 118 different automatic names before
+Oxygen 2 and Neon 2. A deliberate pattern press can move the same
+installation between idle windows of one browser. Group actions block
+automatic transfer. Independent computers still need card support.
+
+Practice checks reproduced a cached name after a blank restart, two
+group interruptions and a silent save on a quick round trip between
+cards sharing one project. The repaired browser kept Ripple in the
+shared composition, sent nothing on return, previewed on a deliberate
+repeat and saved Plasma only on a new choice. One project stayed open.
+Run the integrated checks and verify on the public build. Physical
+light output remains unobserved.
+
 ### Restoring Neon · 28 Dec, 14:16 PST · active
 
 Studio 3519 opened Tree on Oxygen and Mandala Test on Neon. Both reported

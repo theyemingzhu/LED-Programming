@@ -3,11 +3,66 @@ import { describe, it } from 'node:test';
 import { cardChoiceNames, cardDisplayName, cardTabNames, shortCardName } from './cardDisplayName.js';
 import { deriveCardTabs } from './cardTabs.js';
 import { deriveCardHomeName } from './cardHomeName.js';
+import { normalizeCardReadiness } from './cardReadiness.js';
 import { pieceFromReads } from './placeSession.js';
 
 const store = entries => ({ getItem: key => (key in entries ? entries[key] : null) });
 
 describe('cardDisplayName', () => {
+  it('uses the owner label or element after an exact blank reinstall, restore and switch to Oxygen', () => {
+    const id = 'lw-283e4e8fee68', other = 'lw-40402bad4f7c';
+    const records = [{ id, cardName: 'Spirit' }, { id: other }];
+    const blank = { cardId: id, bootId: 'after-erase', capabilities: { cardName: 1 }, cardName: '',
+      runtimePhase: 'factory', configValid: false };
+    const restored = { ...blank, bootId: 'after-restore', runtimePhase: 'ready', configValid: true,
+      projectId: 'mandala', projectName: 'Mandala Test' };
+    for (const [label, accountName, expected] of [['Studio label', 'Gallery', 'Studio label'], ['', 'Gallery', 'Gallery'], ['', '', 'Neon']]) {
+      const storage = store({ [`lw_card_picker_card_v1:${id}`]: JSON.stringify(records[0]), [`lw_card_picker_label_v1:${id}`]: label });
+      const accountCards = [{ cardId: id, name: accountName }];
+      const names = args => cardTabNames({ records, accountCards, storage, ...args }).nameFor;
+      for (const status of [blank, restored]) {
+        const readiness = normalizeCardReadiness(status);
+        const link = { card: { id }, readiness, state: 'connected-direct', validatedBootId: status.bootId };
+        const home = deriveCardHomeName({ link, accountName, storage });
+        assert.equal(home.title, expected);
+        assert.equal(home.named, Boolean(label || accountName));
+        assert.equal(names({ liveId: id, liveName: home.ownName, liveNameCleared: home.cardNameCleared })({ id }), expected);
+        for (const answer of [readiness, status]) {
+          const piece = pieceFromReads({ cardId: id }, 'lightweaver-ee68.local', answer);
+          const nameFor = names({ liveId: other, answers: { [id]: { reachable: true, piece } } });
+          assert.equal(nameFor({ id }), expected);
+          assert.equal(nameFor({ id: other }), 'Oxygen');
+        }
+      }
+      assert.equal(cardDisplayName(id, storage), 'Spirit', 'the remembered record was not deleted');
+    }
+  });
+  it('preserves the last name on absent, invalid, unsupported or unmatched blank reports', () => {
+    const id = 'lw-283e4e8fee68', other = 'lw-40402bad4f7c';
+    const records = [{ id, cardName: 'Spirit' }];
+    const storage = store({ [`lw_card_picker_card_v1:${id}`]: JSON.stringify(records[0]) });
+    const status = { cardId: id, bootId: 'after-erase', capabilities: { cardName: 1 } };
+    for (const change of [{}, { cardName: null }, { cardName: ' ' }, { cardName: 0 },
+      { cardName: '', capabilities: {} }, { cardName: '', bootId: '' }, { cardName: '', cardId: other }]) {
+      const raw = { ...status, ...change };
+      const readiness = normalizeCardReadiness(raw);
+      const link = { card: { id }, readiness, state: 'connected-direct', validatedBootId: status.bootId };
+      assert.equal(deriveCardHomeName({ link, storage }).title, 'Spirit');
+      const piece = pieceFromReads({ cardId: id }, 'lightweaver-ee68.local', raw);
+      const answers = { [id]: { reachable: true, piece } };
+      assert.equal(cardTabNames({ records, accountCards: [], liveId: other, answers, storage }).nameFor({ id }), 'Spirit');
+    }
+    const readiness = normalizeCardReadiness({ ...status, cardName: '' });
+    const link = { card: { id }, readiness, state: 'connected-direct', validatedBootId: status.bootId };
+    for (const change of [{ validatedBootId: 'earlier' }, { state: 'revalidating' }, { card: null },
+      { readiness: { ...status, cardName: '', bootId: 7 }, validatedBootId: 7 }]) {
+      assert.equal(deriveCardHomeName({ link: { ...link, ...change }, storage }).title, 'Spirit');
+    }
+    const piece = pieceFromReads({ cardId: id }, 'lightweaver-ee68.local', readiness);
+    const answers = { [id]: { reachable: false, piece } };
+    assert.equal(cardTabNames({ records, accountCards: [], liveId: other, answers, storage }).nameFor({ id }), 'Spirit');
+    assert.equal(cardTabNames({ records, accountCards: [], liveId: id, answers: { [id]: { reachable: true, piece } }, storage }).nameFor({ id }), 'Spirit');
+  });
   it('keeps a verified USB card name in the tab and controls after switching away and checking it over Wi-Fi', () => {
     const id = 'lw-283e4e8fee68';
     const other = 'lw-40402bad4f7c';
