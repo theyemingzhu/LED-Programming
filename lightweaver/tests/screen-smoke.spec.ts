@@ -1075,7 +1075,7 @@ test('flash screen is reachable for public chip setup', async ({ page }) => {
 
   await expect(page.getByText('Technician diagnostics', { exact: true })).toBeVisible();
   await expect(page.getByText('USB connection', { exact: true })).toBeVisible();
-  await expect(page.getByText('Select the card’s serial port in Studio.')).toBeVisible();
+  await expect(page.getByText("Select the card's USB port when you click Connect. Studio enters the serial loader automatically.", { exact: true })).toBeVisible();
   await expect(page.locator('.technician-disclosure')).not.toContainText(/hold BOOT|press RESET|bootloader mode/i);
   await expect(page.getByText('Lightweaver firmware', { exact: true })).toBeVisible();
   await expect(page.getByText('Fetch latest WLED')).toHaveCount(0);

@@ -151,7 +151,8 @@ async function openInstallCardHandoffWithPopupsBlocked(page: Page, { paired = fa
   await openCardFromBar(page);
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(dialog.getByRole('heading', { name: 'Finish card setup' })).toBeVisible();
-  await expect(dialog.getByText(/Power the card, join the card’s own Wi-Fi network/)).toBeVisible();
+  const setupNetwork = paired ? 'Lightweaver-' + MATRIX_CARD_ID.slice(-4).toUpperCase() : 'the card’s own Wi-Fi network';
+  await expect(dialog.getByText(`Power the card, join ${setupNetwork}, finish Wi-Fi setup on the card page, then return to Studio.`, { exact: true })).toBeVisible();
   expect(await blockedCardPopupAttempts(page)).toBe(0);
   return { dialog, continueSetup: dialog.getByRole('button', { name: 'Continue after setup', exact: true }) };
 }

@@ -7,7 +7,25 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
-## Studio and card control — active, 2026-12-26
+## Studio and card control — active, 2026-12-27
+
+Keep releases to two or three related fixes. Use a separate release for a
+wrong destination or a risk of losing a design. Complete the release gate
+and verify the public build before counting a fix as shipped. Record first
+attempts apart from recovery and from simulated checks.
+
+The returning profile found both controllers on Wi-Fi after an unexpected
+Windows interruption. The restored test layout matched its controller.
+The tree reported a different revision. Both reported the installed
+sections after the interruption instead of the previously selected shared
+look. No evidence identifies when playback changed. No controller reset
+or additional installation was requested in that check.
+
+After release, compare the returning and clean first starts, five target
+changes, installed project readback, then both, left, right and both.
+Preserve the first failure and the response from each piece. Treat a live
+choice separately from the project a card plays at startup. Keep controller
+firmware and cross-computer tests on their own release path.
 
 Browser branch codex/studio-3510-card-reliability from 2feb818b.
 Public testing on 3510 and 3511 with two physical controllers running

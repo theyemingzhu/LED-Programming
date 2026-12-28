@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useId, useSyncExternalStore } from 'react';
 import { cardIdAtHand, getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import { openCardFlow } from '../../lib/cardFlowEntry.js';
 import { readPersistedCardIdentity } from '../../lib/cardIdentity.js';
@@ -71,9 +71,15 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
   const { projectId, layoutHasLights, projectLifecycle, readProjectLifecycle } = useProject();
   const pinTest = useSyncExternalStore(subscribePinTest, () => visiblePinTest(projectId), () => null);
   const test = lightCheckState({ pinTest, checking, control, follow, link, projectId });
+  // A replacement button still needs the save action's warnings. Once
+  // aria-describedby is set, its title alone no longer describes the status.
+  const hintId = useId();
+  const warnings = children?.props?.['aria-describedby'];
+  const describedBy = warnings ? `${hintId} ${warnings}` : undefined;
   const setupId = !connected && !saving && blankSetupId(link, cards);
   if (setupId) {
     const name = cards?.tabs.find(tab => tab.id === setupId)?.compactName || 'card';
+    const title = layoutHasLights ? 'Open Card setup to review this project before saving.' : 'Add lights in Layout first.';
     const setup = () => {
       const live = getCardLinkState();
       const current = readProjectLifecycle();
@@ -85,10 +91,11 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
     return (
       <span className={`lw-piece${compact ? ' is-compact' : ''}`} data-follow="blank" data-testid="piece-status">
         <button type="button" className="lw-piece-words is-wait" data-testid={testId} data-save-state={layoutHasLights ? 'differs' : 'idle'}
-                title={layoutHasLights ? 'Open Card setup to review this project before saving.' : 'Add lights in Layout first.'}
+                title={title} aria-describedby={describedBy}
                 disabled={!layoutHasLights} onClick={setup}>
           <i aria-hidden="true"/><b>{layoutHasLights ? `Set up ${name}` : 'Add lights in Layout first'}</b>
         </button>
+        {warnings && <span hidden id={hintId}>{title}</span>}
       </span>
     );
   }
@@ -131,10 +138,11 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
   return (
     <span className={`lw-piece${compact ? ' is-compact' : ''}`} data-follow={state} data-testid="piece-status">
       <button type="button" className={`lw-piece-words is-${tone}`} data-testid={testId} data-save-state={previewCue ? 'idle' : saving ? 'saving' : onPiece ? 'on-card' : 'differs'}
-              title={title} aria-busy={saving || state === 'checking-preview' || undefined}
+              title={title} aria-describedby={describedBy} aria-busy={saving || state === 'checking-preview' || undefined}
               disabled={saving || powerHold || previewCue || state === 'preview-stopped' || (!connected && link.cardBlank === true)} onClick={() => onKeepNow?.()}>
         <i aria-hidden="true"/><b>{words}</b>{more && !compact && <em>{more}</em>}
       </button>
+      {warnings && <span hidden id={hintId}>{title}</span>}
       {state === 'window' && <TakeBackButton testId="piece-take-back"/>}
     </span>
   );

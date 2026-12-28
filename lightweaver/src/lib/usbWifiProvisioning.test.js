@@ -36,7 +36,22 @@ test('new card recovery verifies an empty card and a different boot before offer
   await session.close();
 });
 
-test('one missing USB join status gets one read-only recheck, never another provision', async () => {
+test('one missing USB join status gets one read-only recheck, never another provision', async t => {
+  const requestTimeoutMs = 350;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  // The deadline starts before the first paced write. Let the fake streams
+  // finish each chunk before advancing the 20 ms pace or the 350 ms timeout.
+  async function onSerialClock(pending) {
+    let settled = false;
+    const finish = () => { settled = true; };
+    pending.then(finish, finish);
+    for (let ms = 0; ms <= 4 * requestTimeoutMs; ms += 10) {
+      await new Promise(resolve => setImmediate(resolve));
+      if (settled) return pending;
+      t.mock.timers.tick(10);
+    }
+    assert.fail('USB join did not settle within four request windows');
+  }
   for (const condition of ['ready', 'another boot', 'silent']) {
     let attemptId;
     let reads = 0;
@@ -49,9 +64,9 @@ test('one missing USB join status gets one read-only recheck, never another prov
       }
       return response(request, { attemptId, wifi: { transition: 'joining', handoffGeneration: 2 } });
     });
-    const session = await openUsbWifiSession({ port, expected, requestTimeoutMs: 350 });
+    const session = await onSerialClock(openUsbWifiSession({ port, expected, requestTimeoutMs }));
     try {
-      const pending = session.join({ ssid: 'Gallery', openNetwork: true }, { pollMs: 0 });
+      const pending = onSerialClock(session.join({ ssid: 'Gallery', openNetwork: true }, { pollMs: 0 }));
       if (condition === 'ready') assert.equal((await pending).stationIp, '192.168.18.22');
       else await assert.rejects(pending, { code: condition === 'silent' ? 'timeout' : 'identity_mismatch' });
       assert.deepEqual(port.writes.map(r => r.command), ['hello', 'provision', 'status', 'status']);

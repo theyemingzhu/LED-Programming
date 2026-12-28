@@ -284,7 +284,10 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1280, height
     await expect(warning).toContainText('Estimated maximum of 27.4 fps');
     await expect(warning).toContainText('Split the longest run across outputs');
     await expect(save).toBeEnabled();
+    // In this disconnected fixture the replacement control must explain both
+    // the link state and the speed limit. Neither hint should hide the other.
     await expect(save).toHaveAccessibleDescription(/Estimated maximum of 27\.4 fps/);
+    await expect(save).toHaveAccessibleDescription(/The piece is off or on another Wi-Fi\./);
     const saveBox = (await save.boundingBox())!;
     const warningBox = (await warning.boundingBox())!;
     if (device === 'desktop') {
