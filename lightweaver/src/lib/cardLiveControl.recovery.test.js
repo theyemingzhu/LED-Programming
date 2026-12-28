@@ -6,6 +6,10 @@ import { activateCardTransport, revokeActiveCardTransportAuthority } from './car
 import { recoverCardLights } from './cardLiveControl.js';
 
 async function recover(t, cardId, { change, rebootReply, afterReboot, retain, probe, onProbe } = {}) {
+  // The fake card answers on each 1 ms tick. A slow test worker must not
+  // consume the 110 ms restart window before the second answer arrives.
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const host = '192.168.1.70';
   let status = { app: 'Lightweaver', provisioningContractVersion: 1, firmwareVersion: '1.9.1',
     buildId: 'b'.repeat(40), runtimePhase: 'ready', cardId, bootId: 'boot-1', knownGoodProject: true,
@@ -63,7 +67,7 @@ async function recover(t, cardId, { change, rebootReply, afterReboot, retain, pr
   }
   const send = () => recoverCardLights({ patternId: 'warm-white' }, {
     host, transport: 'direct', restartCard: true, autoDiscover: false, reclaimFrameStreams: async () => {},
-    setTimeoutImpl: callback => setTimeout(() => { connect(); callback(); }, 1), restartTimeoutMs: 110, fetchImpl,
+    setTimeoutImpl: callback => setImmediate(() => { now += 1; connect(); callback(); }), restartTimeoutMs: 110, fetchImpl,
   });
   return { writes, send };
 }
@@ -77,6 +81,16 @@ test('Recover lights sends a verified restart before retiring the old link and w
   ]);
   assert.equal(getCardLinkState().state, 'connected-direct');
   assert.equal(getCardLinkState().validatedBootId, 'boot-2');
+});
+
+test('an acknowledged reboot with only the original boot answering cannot replay recovery', async t => {
+  const { writes, send } = await recover(t, 'lw-10aa20231151', {
+    rebootReply: () => Response.json({ ok: true }),
+  });
+  await assert.rejects(send(), { reason: 'recovery-timeout' });
+  assert.deepEqual(writes, [
+    ['/api/exact/v1/recover-lights', 'boot-1'], ['/api/exact/v1/reboot', 'boot-1'],
+  ]);
 });
 
 test('a refused reboot cannot strand a connected card in Restarting or replay its recovery', async t => {

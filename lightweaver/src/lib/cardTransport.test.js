@@ -308,6 +308,57 @@ test('authority is revoked immediately when its cardLink generation changes', as
   await assert.rejects(() => authority.request('/api/control', { method: 'POST', body: {} }), /revoked/i);
 });
 
+for (const route of ['bridge', 'direct']) {
+  test('a queued preview cannot use the prior direct connection after switching to ' + route, async () => {
+    const status = readyStatus({ cardId: 'lw-01ea8a200024' });
+    const link = linkFor(status);
+    const writes = [];
+    const options = {
+      host: link.getState().host, expectedCardId: status.cardId, link,
+      fetchImpl: async (url, init) => {
+        if (init.method !== 'POST') return response(status);
+        writes.push(JSON.parse(init.body).patternId);
+        return response({ ok: true });
+      },
+    };
+    const queued = await connectCardTransport(options);
+    link.replace({ ...link.getState(), state: 'connected-' + route, transport: route, operationGeneration: 5 });
+    assert.equal(queued.retireSupersededRoute(), true);
+    assert.equal(getActiveCardTransportAuthority(options.host), null);
+    await assert.rejects(queued.request('/api/control', { method: 'POST', body: { patternId: 'ocean' } }),
+      { reason: 'transport-revoked', requestSent: false });
+    assert.deepEqual(writes, []);
+
+    // Selecting the now-verified card again is a new action. A late callback
+    // about the previous route must never retire this replacement.
+    const next = await connectCardTransport(options);
+    assert.equal(queued.retireSupersededRoute(), true);
+    assert.equal(getActiveCardTransportAuthority(options.host), next);
+    assert.equal(next.retireSupersededRoute(), false);
+    await next.request('/api/control', { method: 'POST', body: { patternId: 'plasma' } });
+    assert.deepEqual(writes, ['plasma']);
+  });
+}
+
+test('a route change after dispatch keeps the preview outcome uncertain', async () => {
+  const status = readyStatus({ cardId: 'lw-01ea8a200025' });
+  const link = linkFor(status);
+  let writes = 0;
+  const authority = await connectCardTransport({
+    host: link.getState().host, expectedCardId: status.cardId, link,
+    fetchImpl: async (_url, init) => {
+      if (init.method !== 'POST') return response(status);
+      writes++;
+      link.replace({ ...link.getState(), operationGeneration: 5 });
+      return response({ ok: true });
+    },
+  });
+  assert.equal(authority.retireSupersededRoute(), false);
+  await assert.rejects(authority.request('/api/control', { method: 'POST', body: { patternId: 'ocean' } }),
+    { reason: 'transport-revoked', requestSent: true });
+  assert.equal(writes, 1);
+});
+
 test('first card authority has a positive generation and a later generation still revokes it', async () => {
   const status = readyStatus();
   const link = linkFor(status);
@@ -437,6 +488,7 @@ test('a rebooted card refuses its old authority by name, before anything is sent
   });
   const sentBefore = calls.length;
 
+  assert.equal(authority.retireSupersededRoute(), false, 'a reboot has its own recovery path');
   await assert.rejects(
     () => authority.request('/api/control', { method: 'POST', body: {} }),
     error => {

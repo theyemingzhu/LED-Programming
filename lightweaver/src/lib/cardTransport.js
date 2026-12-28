@@ -490,6 +490,12 @@ export function createTransportAuthority({
       capabilityExpectedHead = String(nextHead || '') || null;
       return capabilityExpectedHead;
     },
+    // A verified bridge can replace a direct route to the same live boot.
+    // Retire only this handle. A reboot has a separate, named recovery path.
+    retireSupersededRoute() {
+      if (revoked) return true;
+      return snapshotDivergence(immutableSnapshot, currentSnapshot()) === 'transport-revoked' && authority.revoke();
+    },
     revoke() { revoked = true; revocationReason ||= 'transport-revoked'; capability = ''; capabilityExpiresAt = 0; return true; },
     watch(listener) {
       if (!link?.subscribe) return () => {};

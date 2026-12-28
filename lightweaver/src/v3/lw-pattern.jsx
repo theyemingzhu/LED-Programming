@@ -1924,6 +1924,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // changes before it lands, the response describes a world that no longer
       // exists and must not speak for the present — see the status write below.
       const authorizationAtRequest = projectAuthorizationRef.current;
+      const transportAtRequest = getActiveCardTransportAuthority(cardHost);
       latestPreviewIntent.current = { look: nextLook, target, expectedControlPatch, sequence, cardId: placeCardId, browseClick };
       // A working copy survives a round trip through Layout. Keep the
       // outstanding check with its target until this exact tap is verified.
@@ -2006,6 +2007,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             Object.assign(previewOptions, {
               authority, pinTransport: true, autoDiscover: false, expectedCardId: authority.cardId, verifyBeforeResend,
             });
+          } else if ((transportAtRequest || getActiveCardTransportAuthority(cardHost))?.retireSupersededRoute()) {
+            // No request has started. A changed connection needs a fresh tap,
+            // never a retry or a restore of a look we did not send.
+            latestPreviewDelivery.current = null;
+            blockPatternCardEffect(currentPatternPreviewAccess());
+            return;
           }
           restore.dirty = true;
           restore.controllerGeneration = generation;

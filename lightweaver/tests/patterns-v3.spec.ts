@@ -139,13 +139,13 @@ async function pairReadyPatternCard(page, cardId: string, firmwareVersion = '1.0
   }, { id: cardId, version: firmwareVersion, build: buildId, savedProject: project });
   await page.route('**/api/status', route => route.fulfill({ json: {
     app: 'Lightweaver', provisioningContractVersion: 1,
-    cardId, firmwareVersion, buildId, bootId: `${cardId}-boot`,
+    cardId, firmwareVersion, buildId, bootId: fixture.bootId,
     runtimePhase: 'ready', knownGoodProject: true,
     commandReady: true, outputReady: true, playbackReady: true,
     projectId: project.id, piece: { id: project.id }, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
   } }));
   await page.route('**/api/firmware-info', route => route.fulfill({ json: {
-    app: 'Lightweaver', cardId, firmwareVersion, buildId, bootId: `${cardId}-boot`,
+    app: 'Lightweaver', cardId, firmwareVersion, buildId, bootId: fixture.bootId,
     projectId: project.id, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
   } }));
   return buildId;
@@ -206,7 +206,7 @@ async function gotoPairedReadinessPatterns(page, {
   await page.route('**/api/firmware-info', route => route.fulfill({ json: {
     app: 'Lightweaver', cardId, firmwareVersion: '1.0.0', buildId,
     ...(fixture ? {
-      projectId: project.id, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
+      bootId: fixture.bootId, projectId: project.id, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
     } : {}),
   } }));
   await page.route('**/api/status', route => route.fulfill({ json: {
@@ -1638,7 +1638,7 @@ test('card-to-Studio return hydrates the selected pattern and preserves bridge c
   const project = createDefaultProject();
   project.id = 'authorized-card-return-project';
   const projectFingerprint = cardProjectFingerprint(project);
-  const cardId = 'lw-authorized-card-return';
+  const cardId = 'lw-01ea8a200001';
   const firmwareVersion = '1.0.0';
   const buildId = 'authorized-card-return-build';
   const bootId = 'authorized-card-return-boot';
@@ -1661,16 +1661,16 @@ test('card-to-Studio return hydrates the selected pattern and preserves bridge c
     app: 'Lightweaver', provisioningContractVersion: 1,
     cardId, firmwareVersion, buildId, bootId,
     runtimePhase: 'ready', knownGoodProject: true,
-    commandReady: true, outputReady: true,
-    piece: { id: project.id }, projectFingerprint,
+    commandReady: true, outputReady: true, playbackReady: true,
+    projectId: project.id, projectRevision: 0, piece: { id: project.id }, projectFingerprint,
   } }));
   await page.route('**/api/firmware-info', route => route.fulfill({ json: {
     app: 'Lightweaver', cardId, firmwareVersion, buildId, bootId,
     projectId: project.id, projectRevision: 0, projectFingerprint,
   } }));
   await page.route('**/api/control', async route => {
-    controlRequests.push(JSON.parse(route.request().postData() || '{}'));
-    await route.fulfill({ json: { ok: true } });
+    const request = route.request().postDataJSON(); controlRequests.push(request);
+    await route.fulfill({ json: { ok: true, cardId, patternId: request.patternId, revision: request.revision } });
   });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(async authorization => {
@@ -1767,7 +1767,7 @@ test('search filters the browse grid', async ({ page }) => {
 
 test('clicking a card updates the preview', async ({ page }) => {
   const { controlRequests } = await gotoPairedReadinessPatterns(page, {
-    cardId: 'lw-click-test',
+    cardId: 'lw-01ea8a200002',
     runtimePhase: 'ready',
     knownGoodProject: true,
     commandReady: true,
@@ -1809,7 +1809,7 @@ test('an exact paired factory-blank card keeps Ocean local and routes into safe 
 
 test('an exact paired ready card still applies Ocean immediately', async ({ page }) => {
   const { controlRequests } = await gotoPairedReadinessPatterns(page, {
-    cardId: 'lw-ready-patterns',
+    cardId: 'lw-01ea8a200003',
     runtimePhase: 'ready',
     knownGoodProject: true,
     commandReady: true,
@@ -1913,7 +1913,7 @@ test('checking evidence keeps a pattern tap local with no late card-page acquisi
 
 test('Studio preview changes immediately while runtime application waits for the paired-card acknowledgement', async ({ page }) => {
   let releaseControl: (() => void) | null = null;
-  await pairReadyPatternCard(page, 'lw-preview-test');
+  await pairReadyPatternCard(page, 'lw-01ea8a200004');
   await page.route('**/api/control', async route => {
     const request = JSON.parse(route.request().postData() || '{}');
     await new Promise<void>(resolve => { releaseControl = resolve; });
@@ -1922,7 +1922,7 @@ test('Studio preview changes immediately while runtime application waits for the
       contentType: 'application/json',
       body: JSON.stringify({
         ok: true,
-        cardId: 'lw-preview-test',
+        cardId: 'lw-01ea8a200004',
         patternId: request.patternId,
         revision: request.revision,
       }),
@@ -1958,7 +1958,7 @@ test('Studio preview changes immediately while runtime application waits for the
 });
 
 test('an old card keeps the Studio selection and offers a card software update', async ({ page }) => {
-  await pairReadyPatternCard(page, 'lw-preview-test', '0.9.0');
+  await pairReadyPatternCard(page, 'lw-01ea8a200005', '0.9.0');
   await page.route('**/api/control', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -1975,7 +1975,7 @@ test('an old card keeps the Studio selection and offers a card software update',
 });
 
 test('an invalid preview response stays bounded and does not render the card response', async ({ page }) => {
-  await pairReadyPatternCard(page, 'lw-preview-test');
+  await pairReadyPatternCard(page, 'lw-01ea8a200006');
   await page.route('**/api/control', route => route.fulfill({
     status: 200,
     contentType: 'text/plain',
@@ -1992,11 +1992,11 @@ test('an invalid preview response stays bounded and does not render the card res
 
 test('missing runtime state proof recovers the card before asking for visible confirmation', async ({ page }) => {
   let recoveryCount = 0;
-  await pairReadyPatternCard(page, 'lw-output-test');
+  await pairReadyPatternCard(page, 'lw-01ea8a200007');
   await page.route('**/api/control', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ ok: true, cardId: 'lw-output-test' }),
+    body: JSON.stringify({ ok: true, cardId: 'lw-01ea8a200007' }),
   }));
   await page.route('**/api/wiring/status', route => route.fulfill({
     status: 200,
@@ -2015,11 +2015,11 @@ test('missing runtime state proof recovers the card before asking for visible co
       }),
     });
   });
-  await page.route('**/api/reboot', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ ok: true }),
-  }));
+  await page.route('**/api/reboot', route => {
+    const fixture = patternAuthorizationFixtures.get(page)!;
+    fixture.bootId += '-restarted';
+    return route.fulfill({ json: { ok: true } });
+  });
   await gotoFreshPatterns(page);
 
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
@@ -2038,7 +2038,7 @@ test('production bridge transport does not replay queued selections across bridg
   const installedProject = createDefaultProject();
   installedProject.activePatternId = 'plasma';
   installedProject.pattern.activePatternId = 'plasma';
-  await pairReadyPatternCard(page, 'lw-bridge-test', '1.0.0', 'bridge-test-build', installedProject);
+  await pairReadyPatternCard(page, 'lw-01ea8a200008', '1.0.0', 'bridge-test-build', installedProject);
   const bridgeFixture = patternAuthorizationFixtures.get(page)!;
   await page.route('**/api/control', async route => {
     controlRequests.push(JSON.parse(route.request().postData() || '{}'));
@@ -2067,16 +2067,16 @@ test('production bridge transport does not replay queued selections across bridg
                   ok: true,
                   version: 1,
                   response: message.type === 'firmware-info'
-                    ? { app: 'Lightweaver', cardId: 'lw-bridge-test', firmwareVersion: '1.0.0', buildId: 'bridge-test-build', projectId, projectRevision: 0, projectFingerprint }
+                    ? { app: 'Lightweaver', cardId: 'lw-01ea8a200008', firmwareVersion: '1.0.0', buildId: 'bridge-test-build', projectId, projectRevision: 0, projectFingerprint }
                     : message.type === 'status'
                       ? {
                           app: 'Lightweaver', provisioningContractVersion: 1,
-                          cardId: 'lw-bridge-test', firmwareVersion: '1.0.0', buildId: 'bridge-test-build',
-                          bootId: 'lw-bridge-test-boot', runtimePhase: 'ready', knownGoodProject: true,
+                          cardId: 'lw-01ea8a200008', firmwareVersion: '1.0.0', buildId: 'bridge-test-build',
+                          bootId: 'lw-01ea8a200008-boot', runtimePhase: 'ready', knownGoodProject: true,
                           commandReady: true, outputReady: true, playbackReady: true,
                           projectId, piece: { id: projectId }, projectRevision: 0, projectFingerprint,
                         }
-                      : { ok: true, cardId: 'lw-bridge-test', patternId: message.payload?.patternId, revision: message.payload?.revision },
+                      : { ok: true, cardId: 'lw-01ea8a200008', patternId: message.payload?.patternId, revision: message.payload?.revision },
                 },
               }));
             });
@@ -2092,7 +2092,7 @@ test('production bridge transport does not replay queued selections across bridg
     localStorage.clear();
     localStorage.setItem('lw_local_chip_default', '1');
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-      version: 1, id: 'lw-bridge-test', firmwareVersion: '1.0.0', buildId: 'bridge-test-build',
+      version: 1, id: 'lw-01ea8a200008', firmwareVersion: '1.0.0', buildId: 'bridge-test-build',
     }));
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -2137,7 +2137,7 @@ test('production bridge transport does not replay queued selections across bridg
 });
 
 test('a Ready pattern tap is never replayed when card readiness is lost before the bridge resolves', async ({ page }) => {
-  await pairReadyPatternCard(page, 'lw-identity-race', '1.0.0', 'identity-race-build');
+  await pairReadyPatternCard(page, 'lw-01ea8a200009', '1.0.0', 'identity-race-build');
   await page.addInitScript(() => {
     (window as any).__identityBridgeMessages = [];
     (window as any).__heldFirmwareInfo = null;
@@ -2158,16 +2158,16 @@ test('a Ready pattern tap is never replayed when card readiness is lost before t
             const response = message.type === 'status'
               ? ((window as any).__identityAuthorityLost ? {
                   app: 'Lightweaver', provisioningContractVersion: 1,
-                  cardId: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
-                  bootId: 'identity-race-boot-2', runtimePhase: 'recovering', knownGoodProject: true,
+                  cardId: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
+                  bootId: 'lw-01ea8a200009-boot-2', runtimePhase: 'recovering', knownGoodProject: true,
                   commandReady: false, outputReady: false,
                 } : {
                   app: 'Lightweaver', provisioningContractVersion: 1,
-                  cardId: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
-                  bootId: 'identity-race-boot', runtimePhase: 'ready', knownGoodProject: true,
+                  cardId: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
+                  bootId: 'lw-01ea8a200009-boot', runtimePhase: 'ready', knownGoodProject: true,
                   commandReady: true, outputReady: true,
                 })
-              : { ok: true, cardId: 'lw-identity-race', patternId: message.payload?.patternId, revision: message.payload?.revision };
+              : { ok: true, cardId: 'lw-01ea8a200009', patternId: message.payload?.patternId, revision: message.payload?.revision };
             queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', {
               origin: targetOrigin,
               source: popup,
@@ -2184,7 +2184,7 @@ test('a Ready pattern tap is never replayed when card readiness is lost before t
   await page.evaluate(() => {
     localStorage.clear();
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-      version: 1, id: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
+      version: 1, id: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
     }));
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -2204,8 +2204,8 @@ test('a Ready pattern tap is never replayed when card readiness is lost before t
 
   await page.route('**/api/status', route => route.fulfill({ json: {
     app: 'Lightweaver', provisioningContractVersion: 1,
-    cardId: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
-    bootId: 'identity-race-boot-2', runtimePhase: 'recovering', knownGoodProject: true,
+    cardId: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
+    bootId: 'lw-01ea8a200009-boot-2', runtimePhase: 'recovering', knownGoodProject: true,
     commandReady: false, outputReady: false,
   } }));
 
@@ -2216,15 +2216,15 @@ test('a Ready pattern tap is never replayed when card readiness is lost before t
       type: 'bridge-ping-ok', host: 'lightweaver.local',
       bridgeLifecycle: getSharedCardLink().getState().bridgeLifecycle,
       card: {
-        id: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
+        id: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
       },
       expectedCard: {
-        id: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
+        id: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
       },
       readiness: {
         app: 'Lightweaver', provisioningContractVersion: 1,
-        cardId: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
-        bootId: 'identity-race-boot-2', runtimePhase: 'recovering', knownGoodProject: true,
+        cardId: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build',
+        bootId: 'lw-01ea8a200009-boot-2', runtimePhase: 'recovering', knownGoodProject: true,
         commandReady: false, outputReady: false,
       },
     });
@@ -2238,7 +2238,7 @@ test('a Ready pattern tap is never replayed when card readiness is lost before t
       source: popup,
       data: {
         app: 'LightweaverCardBridge', id: held.message.id, ok: true, version: 1,
-        response: { cardId: 'lw-identity-race', firmwareVersion: '1.0.0', buildId: 'identity-race-build' },
+        response: { cardId: 'lw-01ea8a200009', firmwareVersion: '1.0.0', buildId: 'identity-race-build' },
       },
     }));
   });
@@ -2254,7 +2254,7 @@ test('a Ready pattern tap is never replayed when card readiness is lost before t
 
 test('an always-on pattern tap sends once after bridge readiness without replaying through the bridge', async ({ page }) => {
   const controlRequests: Record<string, unknown>[] = [];
-  await pairReadyPatternCard(page, 'lw-disable-preview');
+  await pairReadyPatternCard(page, 'lw-01ea8a200010');
   await page.route('**/api/control', async route => {
     controlRequests.push(JSON.parse(route.request().postData() || '{}'));
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
@@ -2293,7 +2293,7 @@ test('an always-on pattern tap sends once after bridge readiness without replayi
 
 test('leaving Patterns invalidates a pending bridge selection', async ({ page }) => {
   const controlRequests: Record<string, unknown>[] = [];
-  await pairReadyPatternCard(page, 'lw-leave-preview');
+  await pairReadyPatternCard(page, 'lw-01ea8a200011');
   await page.route('**/api/control', async route => {
     controlRequests.push(JSON.parse(route.request().postData() || '{}'));
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
@@ -2334,7 +2334,7 @@ test('leaving Patterns invalidates a pending bridge selection', async ({ page })
 });
 
 test('blocked automatic card window gives one concrete recovery action', async ({ page }) => {
-  await pairReadyPatternCard(page, 'lw-popup-test');
+  await pairReadyPatternCard(page, 'lw-01ea8a200012');
   await page.addInitScript(() => {
     window.open = (() => null) as typeof window.open;
   });
@@ -2354,7 +2354,7 @@ test('blocked automatic card window gives one concrete recovery action', async (
 });
 
 test('an older card bridge points to the single Flash recovery action', async ({ page }) => {
-  await pairReadyPatternCard(page, 'lw-older-bridge-test');
+  await pairReadyPatternCard(page, 'lw-01ea8a200013');
   const fixture = patternAuthorizationFixtures.get(page)!;
   await page.addInitScript(({ projectId, projectFingerprint }) => {
     (window as any).__olderBridgeMessages = [];
@@ -2372,8 +2372,8 @@ test('an older card bridge points to the single Flash recovery action', async ({
             origin: targetOrigin, source: popup,
             data: { app: 'LightweaverCardBridge', id: message.id, ok: true, response: {
               app: 'Lightweaver', provisioningContractVersion: 1,
-              cardId: 'lw-older-bridge-test', firmwareVersion: '1.0.0', buildId: 'lw-older-bridge-test-build',
-              bootId: 'lw-older-bridge-test-boot', runtimePhase: 'ready', knownGoodProject: true,
+              cardId: 'lw-01ea8a200013', firmwareVersion: '1.0.0', buildId: 'lw-01ea8a200013-build',
+              bootId: 'lw-01ea8a200013-boot', runtimePhase: 'ready', knownGoodProject: true,
               commandReady: true, outputReady: true, playbackReady: true,
               projectId, piece: { id: projectId }, projectRevision: 0, projectFingerprint,
             } },
@@ -2417,7 +2417,7 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
   const installedProject = createDefaultProject();
   installedProject.activePatternId = 'plasma';
   installedProject.pattern.activePatternId = 'plasma';
-  await pairReadyPatternCard(page, 'lw-legacy-test', '1.0.0', 'legacy-test-build', installedProject);
+  await pairReadyPatternCard(page, 'lw-01ea8a200014', '1.0.0', 'legacy-test-build', installedProject);
   const bridgeFixture = patternAuthorizationFixtures.get(page)!;
   await page.route('**/api/control', async route => {
     controlRequests.push(JSON.parse(route.request().postData() || '{}'));
@@ -2439,16 +2439,16 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
               ok: true,
               ...((window as any).__legacyReplyVersion ? { version: 1 } : {}),
               response: message.type === 'firmware-info'
-                ? { app: 'Lightweaver', cardId: 'lw-legacy-test', firmwareVersion: '1.0.0', buildId: 'legacy-test-build', projectId, projectRevision: 0, projectFingerprint }
+                ? { app: 'Lightweaver', cardId: 'lw-01ea8a200014', firmwareVersion: '1.0.0', buildId: 'legacy-test-build', projectId, projectRevision: 0, projectFingerprint }
                 : message.type === 'status'
                   ? {
                       app: 'Lightweaver', provisioningContractVersion: 1,
-                      cardId: 'lw-legacy-test', firmwareVersion: '1.0.0', buildId: 'legacy-test-build',
-                      bootId: 'lw-legacy-test-boot', runtimePhase: 'ready', knownGoodProject: true,
+                      cardId: 'lw-01ea8a200014', firmwareVersion: '1.0.0', buildId: 'legacy-test-build',
+                      bootId: 'lw-01ea8a200014-boot', runtimePhase: 'ready', knownGoodProject: true,
                       commandReady: true, outputReady: true, playbackReady: true,
                       projectId, piece: { id: projectId }, projectRevision: 0, projectFingerprint,
                     }
-                  : { ok: true, cardId: 'lw-legacy-test', patternId: message.payload?.patternId, revision: message.payload?.revision },
+                  : { ok: true, cardId: 'lw-01ea8a200014', patternId: message.payload?.patternId, revision: message.payload?.revision },
             },
           }));
         });
@@ -2462,7 +2462,7 @@ test('a legacy bridge lifecycle change blocks the next pattern before sending it
     localStorage.clear();
     localStorage.setItem('lw_local_chip_default', '1');
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-      version: 1, id: 'lw-legacy-test', firmwareVersion: '1.0.0', buildId: 'legacy-test-build',
+      version: 1, id: 'lw-01ea8a200014', firmwareVersion: '1.0.0', buildId: 'legacy-test-build',
     }));
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -2631,7 +2631,7 @@ test('Recover lights asks for physical confirmation and offers wire discovery wh
   const recoveries: Record<string, unknown>[] = [];
   let rebootCount = 0;
   const project = createDefaultProject();
-  const cardId = 'lw-recovery-test';
+  const cardId = 'lw-01ea8a200015';
   const buildId = 'a'.repeat(40);
   const bootId = 'boot-recovery-test';
   const fixture = registerPatternAuthorizationFixture(page, { project, cardId, buildId, bootId });
@@ -2642,7 +2642,7 @@ test('Recover lights asks for physical confirmation and offers wire discovery wh
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
-      app: 'Lightweaver', cardId, firmwareVersion: '1.0.0', buildId, bootId,
+      app: 'Lightweaver', cardId, firmwareVersion: '1.0.0', buildId, bootId: fixture.bootId,
       projectId: project.id, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
     }),
   }));
@@ -2652,9 +2652,9 @@ test('Recover lights asks for physical confirmation and offers wire discovery wh
     body: JSON.stringify({
       app: 'Lightweaver', provisioningContractVersion: 1,
       cardId, firmwareVersion: '1.0.0', buildId,
-      bootId, runtimePhase: 'ready', knownGoodProject: true,
-      commandReady: true, outputReady: true, led: { pixels: 44 },
-      piece: { id: project.id }, projectFingerprint: fixture.projectFingerprint,
+      bootId: fixture.bootId, runtimePhase: 'ready', knownGoodProject: true,
+      commandReady: true, outputReady: true, playbackReady: true, led: { pixels: 44 },
+      projectId: project.id, piece: { id: project.id }, projectRevision: 0, projectFingerprint: fixture.projectFingerprint,
     }),
   }));
   await page.route('**/api/wiring/status', route => route.fulfill({
@@ -2676,10 +2676,10 @@ test('Recover lights asks for physical confirmation and offers wire discovery wh
   });
   await page.route('**/api/reboot', async route => {
     rebootCount += 1;
+    fixture.bootId = `${bootId}-${rebootCount}`;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
   });
   await gotoSavedProjectPatterns(page, project);
-
   await page.getByTestId('recover-lights').click();
   await expect.poll(() => recoveries.length).toBe(2);
   await page.waitForTimeout(150);
@@ -2714,13 +2714,13 @@ test('category chips filter the grid', async ({ page }) => {
 
 test('a slider changes its readout and sends a tuned color modifier', async ({ page }) => {
   const controlRequests: Record<string, unknown>[] = [];
-  await pairReadyPatternCard(page, 'lw-slider-test');
+  await pairReadyPatternCard(page, 'lw-01ea8a200016');
   await page.route('**/api/control', async route => {
     const request = JSON.parse(route.request().postData() || '{}');
     controlRequests.push(request);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       ok: true,
-      cardId: 'lw-slider-test',
+      cardId: 'lw-01ea8a200016',
       patternId: request.patternId,
       appliedPatternId: request.patternId,
       revision: request.revision,
@@ -2771,12 +2771,12 @@ test('a slider changes its readout and sends a tuned color modifier', async ({ p
 });
 
 test('a targeted hue edit is not confirmed by a stale global hue acknowledgement', async ({ page }) => {
-  await pairReadyPatternCard(page, 'lw-targeted-hue-test');
+  await pairReadyPatternCard(page, 'lw-01ea8a200017');
   await page.route('**/api/control', async route => {
     const request = JSON.parse(route.request().postData() || '{}');
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       ok: true,
-      cardId: 'lw-targeted-hue-test',
+      cardId: 'lw-01ea8a200017',
       appliedPatternId: request.patternId,
       revision: request.revision,
       hue: request.hue === 160 ? 32 : request.hue,
@@ -2850,7 +2850,7 @@ test('the fold geometry control switches the active geometry', async ({ page }) 
 
 test('a reassociating card keeps taking patterns while its command gate is shut', async ({ page }) => {
   const { controlRequests } = await gotoPairedReadinessPatterns(page, {
-    cardId: 'lw-wifi-transition-playback',
+    cardId: 'lw-01ea8a200018',
     // Exactly what main.cpp reports mid-handoff: the WiFi transition folds into
     // runtimePhase and commandReady, but never into playbackReady.
     runtimePhase: 'recovering',
@@ -2868,7 +2868,7 @@ test('a reassociating card keeps taking patterns while its command gate is shut'
 
 test('firmware without playbackReady still blocks patterns while recovering', async ({ page }) => {
   const { controlRequests } = await gotoPairedReadinessPatterns(page, {
-    cardId: 'lw-legacy-no-playback-field',
+    cardId: 'lw-01ea8a200019',
     runtimePhase: 'recovering',
     knownGoodProject: true,
     commandReady: false,
@@ -2891,7 +2891,7 @@ test('firmware without playbackReady still blocks patterns while recovering', as
 // asserts the derived path: ready exact card + restored installation record
 // that the live card still matches ⇒ the tap goes out.
 async function pairRestoredInstalledCard(page, {
-  cardId = 'lw-restored-install',
+  cardId = 'lw-01ea8a200020',
   installation = null,
 } = {}) {
   const project = createDefaultProject();
@@ -2960,7 +2960,7 @@ test('a restored install that the live card still matches sends patterns without
 // grid exists to try patterns on the strip in front of you.
 test('a stale install record naming a different card does not stop a preview to the card that is actually connected', async ({ page }) => {
   const { controlRequests } = await pairRestoredInstalledCard(page, {
-    installation: { cardId: 'lw-some-other-card', projectRevision: 0, projectFingerprint: 'a'.repeat(64) },
+    installation: { cardId: 'lw-01ea8a200021', projectRevision: 0, projectFingerprint: 'a'.repeat(64) },
   });
 
   await page.locator('.pm-cards .pmcard[data-pattern-id="ocean"]').click();
@@ -2973,11 +2973,11 @@ test('a stale install record naming a different card does not stop a preview to 
 // The refusal that still stands, and the only one that should: a card whose
 // identity is not the one Studio paired with must never receive a command.
 test('a card answering with the wrong identity is still refused, next to the pattern grid', async ({ page }) => {
-  const { controlRequests } = await pairRestoredInstalledCard(page, { cardId: 'lw-restored-install' });
+  const { controlRequests } = await pairRestoredInstalledCard(page, { cardId: 'lw-01ea8a200020' });
   await page.route('**/api/status', route => route.fulfill({ json: {
     app: 'Lightweaver', provisioningContractVersion: 1,
-    cardId: 'lw-an-impostor-card', firmwareVersion: '1.0.0', buildId: 'lw-restored-install-build',
-    bootId: 'lw-an-impostor-card-boot',
+    cardId: 'lw-01ea8a200022', firmwareVersion: '1.0.0', buildId: 'lw-01ea8a200020-build',
+    bootId: 'lw-01ea8a200022-boot',
     runtimePhase: 'ready', knownGoodProject: true,
     commandReady: true, outputReady: true, playbackReady: true,
   } }));
@@ -2995,7 +2995,7 @@ test('a card answering with the wrong identity is still refused, next to the pat
 // The behaviour Adrian asked for in as many words: an unedited tap on any
 // pattern overrides whatever the card is currently playing, with no install.
 test('a pattern tap overrides what the card is already playing without installing anything', async ({ page }) => {
-  const { controlRequests } = await pairRestoredInstalledCard(page, { cardId: 'lw-override' });
+  const { controlRequests } = await pairRestoredInstalledCard(page, { cardId: 'lw-01ea8a200023' });
   const configPosts: unknown[] = [];
   await page.route('**/api/config', async route => {
     configPosts.push(route.request().postData());
