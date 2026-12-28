@@ -81,6 +81,19 @@ test('a quiet Layout count must still match the installation after its own last 
   assert.deepEqual(result, { applied: false, reason: 'status-changed' });
 });
 
+test('a quiet Layout count passes its exact installation guard on to the config sender', async () => {
+  const canApply = evidence => evidence.projectRevision === 2;
+  const result = await applyTypedLedCountToCard({
+    host: 'fixture.invalid', project, canApply,
+    readEvidence: async () => ({ ...countedProjectCard, projectRevision: 2 }),
+    pushConfig: async (_runtime, options) => {
+      assert.equal(options.canApply, canApply);
+      return { ok: true, saved: true };
+    },
+  });
+  assert.equal(result.applied, true);
+});
+
 test('does not write when the card already has that length', async () => {
   const result = await applyTypedLedCountToCard({
     host: '192.168.18.70',

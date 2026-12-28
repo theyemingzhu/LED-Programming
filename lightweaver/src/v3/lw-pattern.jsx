@@ -3279,6 +3279,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           response = await pushConfigToCard(packageForCard, {
             host: safety.host || cardHost,
             transport: cardLink?.transport,
+            canApply: byItself ? evidence => stillOurs()
+              && stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, evidence) : undefined,
             timeoutMs: 6000,
             reboot: 'if-needed',
             allowLayoutChange: undefined,

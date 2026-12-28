@@ -316,6 +316,7 @@ export async function applyTypedLedCountToCard({
       host,
       transport,
       ...(expectedSetup ? { expectedCardId: expectedSetup.cardId } : {}),
+      ...(canApply ? { canApply } : {}),
       reboot: 'if-needed',
       autoDiscover: false,
     });

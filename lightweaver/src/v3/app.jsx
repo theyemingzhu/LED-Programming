@@ -2387,6 +2387,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           transport: cardLink.transport,
           runtimePackage: packageForCard,
           allowProjectChange: !byItself,
+          canApply: byItself ? evidence => stillOurs()
+            && stillHoldsDesign(cardLink, projectLifecycle.installation, snapshot.id, evidence) : undefined,
           mediaInstall: packageForCard.mediaAssets?.length ? {
             project: {
               strips: snapshot.layout?.strips || [],
