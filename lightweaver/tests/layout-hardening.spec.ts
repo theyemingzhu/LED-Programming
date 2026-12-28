@@ -237,8 +237,14 @@ test('mobile Layout keeps a useful canvas and presents the inspector as a bottom
   await expect(collapse).toBeVisible();
   const collapseBox = await collapse.boundingBox();
   expect(collapseBox?.height).toBeGreaterThanOrEqual(MIN_TAP);
-  const compactSheetBox = await sheet.boundingBox();
-  expect(compactSheetBox?.height).toBeLessThanOrEqual(240);
+  // The Draw inspector grew to 44% of a portrait phone so several rows fit.
+  // Check both the open panel and the actual drawing space left above it.
+  const openHeight = 844 * 0.44;
+  const initialSheet = await sheet.boundingBox();
+  const initialCanvas = await canvas.boundingBox();
+  if (!initialSheet || !initialCanvas) throw new Error('mobile canvas or inspector unavailable');
+  expect(initialSheet.height).toBeCloseTo(openHeight, 1);
+  expect(Math.min(initialCanvas.y + initialCanvas.height, initialSheet.y) - initialCanvas.y).toBeGreaterThan(220);
   await collapse.click();
   await expect(page.getByRole('button', { name: 'Expand inspector' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Expand inspector' })).toHaveAttribute('aria-expanded', 'false');
@@ -250,10 +256,8 @@ test('mobile Layout keeps a useful canvas and presents the inspector as a bottom
   await page.getByRole('button', { name: 'Expand inspector' }).click();
   await expect(page.getByRole('button', { name: 'Collapse inspector' })).toHaveAttribute('aria-expanded', 'true');
   const expandedSheetBox = await sheet.boundingBox();
-  // Wire mode moved to Card setup. The remaining Draw inspector uses the
-  // mobile sheet's documented 180–240px range.
-  expect(expandedSheetBox?.height).toBeGreaterThanOrEqual(180);
-  expect(expandedSheetBox?.height).toBeLessThanOrEqual(240);
+  expect(expandedSheetBox?.height).toBeCloseTo(openHeight, 1);
+  expect(nonOverlappedCanvasHeight).toBeGreaterThan(initialCanvas.height);
 });
 
 test('mode toolbar only presents tools that apply while keeping secondary groups named', async ({ page }) => {

@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { transformSync } from 'esbuild';
+import React from 'react';
+import { getCardController, observeCardController } from './cardController.js';
+import { getSharedCardLink } from './cardLink.js';
+import { editorLeads, prepareEditorSave } from './editorControl.js';
+import { canOfferViewerSave, patternStorageTarget } from './viewerSave.js';
+
+const id = 'lw-112233445566';
+const paired = { id, pickerSelectionId: 'picked' };
+const projectId = 'folds';
+const installation = { verified: true, cardId: id, projectRevision: 0, projectFingerprint: 'ab'.repeat(32) };
+const readiness = { cardId: id, bootId: 'b1', projectId, projectRevision: 0, projectFingerprint: installation.projectFingerprint,
+  commandReady: true, knownGoodProject: true, outputReady: true };
+const link = { card: { id }, expectedCard: paired, host: 'lightweaver.local', validatedBootId: 'b1',
+  state: 'connected-direct', transport: 'direct', readiness };
+const cards = { connected: true, liveId: id, edited: { id } };
+const args = { paired, link, cards, projectId, installation, control: { state: 'free' } };
+
+test('a matching installation never makes the starter preview strips eligible for a pattern save', () => {
+  const target = { projectId, installation, readiness, cardId: id, layoutHasLights: true };
+  assert.equal(patternStorageTarget(target), true);
+  assert.equal(patternStorageTarget({ ...target, layoutHasLights: false }), false);
+  assert.equal(patternStorageTarget({ ...target, projectId: 'other' }), false);
+  assert.equal(patternStorageTarget({ ...target, cardId: 'other' }), false);
+  assert.equal(patternStorageTarget({ ...target, readiness: { ...readiness, projectFingerprint: 'cd'.repeat(32) } }), false);
+});
+
+test('an idle exact installation offers an explicit save on Wi-Fi or through the card page without claiming', () => {
+  assert.equal(canOfferViewerSave(args), true);
+  assert.equal(canOfferViewerSave({ ...args, link: { ...link, transport: 'bridge', state: 'connected-bridge' } }), true);
+  assert.equal(canOfferViewerSave({ ...args, control: { state: 'owned', reason: 'save' } }), true);
+  assert.deepEqual(args.control, { state: 'free' });
+});
+
+test('renaming a matched drawing in Layout leaves an explicit in-place save in the passive header', () => {
+  const source = readFileSync(new URL('../components/LayoutScreen.jsx', import.meta.url), 'utf8');
+  const save = source.slice(source.indexOf('const saveToCard = () =>'), source.indexOf('const renderSideActions ='));
+  const { code } = transformSync(save, { loader: 'jsx' });
+  let presses = 0;
+  const deps = {
+    React, PieceStatus: 'piece-status', SaveToCardButton: 'save-to-card',
+    connected: true, installedOnCard: false, layoutHasLights: true, onSaveInPlace: () => presses++,
+    keepFailed: false, wiringNeedsTest: false, installerSetup: false, cardSavePending: false,
+    changeSentence: '', layoutChangeKind: '', showRefreshWarning: false, saveTip: '',
+  };
+  const render = new Function(...Object.keys(deps), code + '\nreturn renderSave;')(...Object.values(deps));
+  for (const variant of ['full', 'text', 'icon']) {
+    const { props } = render(variant);
+    assert.equal(props.onPiece, false);
+    assert.equal(props.needsSave, false);
+    assert.equal(props.allowViewerSave && canOfferViewerSave(args), true, variant);
+    assert.equal(props.children.props.onCard, false);
+    assert.equal(props.children.props.disabled, false);
+  }
+  assert.equal(presses, 0);
+  render('full').props.children.props.onClick();
+  assert.equal(presses, 1);
+});
+
+test('a viewer never offers to save over another controller, a parked viewer or a test', () => {
+  for (const control of [{ state: 'other' }, { state: 'checking' }, { state: 'view' }, { state: 'busy' },
+    { state: 'free', label: 'Desk' }, { state: 'free', busy: true }, { state: 'owned', reason: 'test' },
+    { state: 'owned', reason: 'group' }, { state: 'owned', reason: 'save', busy: true }]) {
+    assert.equal(canOfferViewerSave({ ...args, control }), false, JSON.stringify(control));
+  }
+});
+
+test('the visible project and live, paired, selected card must still be the exact installation', () => {
+  for (const change of [{ paired: { ...paired, pickerSelectionId: 'other' } }, { projectId: 'new' },
+    { installation: { ...installation, verified: false } }, { installation: { ...installation, cardId: 'other' } },
+    { cards: { ...cards, switchingCard: true } }, { cards: { ...cards, edited: { id: 'elsewhere' } } },
+    { cards: { ...cards, liveId: 'elsewhere' } }]) {
+    assert.equal(canOfferViewerSave({ ...args, ...change }), false, JSON.stringify(change));
+  }
+  for (const change of [{ state: 'revalidating' }, { missedPings: 1 }, { activity: 'pending' }, { cardBlank: true },
+    { requiresStableRevalidation: true }, { handoffCorrelation: {} }, { validatedBootId: '' },
+    ...[{ bootId: 'b2' }, { cardId: 'other' }, { projectId: 'elsewhere' }, { projectRevision: 1 },
+      { projectFingerprint: 'cd'.repeat(32) }, { projectFingerprint: 1 }, { commandReady: false }, { wiringProbation: { active: true } },
+      { wifi: { transitionPending: true } }].map(status => ({ readiness: { ...readiness, ...status } }))]) {
+    assert.equal(canOfferViewerSave({ ...args, link: { ...link, ...change } }), false, JSON.stringify(change));
+  }
+});
+
+test('only the press requests save control, never takes it or starts the editor, and loses it on takeover', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const current = { ...link, readiness: { ...readiness, capabilities: { controllerLease: 1 },
+    controller: { active: false, busy: false, generation: 0 } } };
+  const actions = [];
+  const grant = { active: true, busy: false, generation: 1, expiresInMs: 15000 };
+  t.mock.method(getSharedCardLink(), 'getState', () => current);
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    actions.push(JSON.parse(options.body).action);
+    return { ok: true, json: async () => ({ ok: true, cardId: id, bootId: 'b1', controller: grant }) };
+  });
+  observeCardController(current);
+  const offer = () => canOfferViewerSave({ ...args, link: current, control: getCardController(id) });
+  assert.equal(offer(), true);
+  assert.equal(await prepareEditorSave(current, true), null);
+  assert.deepEqual(actions, []);
+  const allowed = await prepareEditorSave(current);
+  assert.equal(allowed(), true);
+  assert.equal(offer(), true);
+  assert.equal(editorLeads(getCardController(id)), false);
+  observeCardController({ ...current, readiness: { ...current.readiness, controller: { ...grant, generation: 2 } } });
+  assert.equal(allowed(), false);
+  assert.equal(offer(), false);
+  await assert.rejects(prepareEditorSave(current), /Another window has control/);
+  assert.deepEqual(actions, ['claim']);
+});

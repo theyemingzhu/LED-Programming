@@ -12,6 +12,9 @@ import {
 import { createPatternFrameService } from '../lib/patternFrameIsolation.js';
 import { renderIsolatedPixelFrame } from '../lib/isolatedFrameEngine.js';
 import { getPatternById } from '../lib/patternRegistry.js';
+import { createPreviewRecovery } from '../lib/previewRecovery.js';
+import { mixCompPreviewPixels } from '../lib/compOverlayPreview.js';
+import { createOverlayTrails } from '../lib/overlays.js';
 import { CUSTOM_PATTERNS_EVENT, WORKSPACE_ASSETS_EVENT } from '../lib/customPatterns.js';
 import { smoothPixelFrame } from '../lib/motionSmoothing.js';
 import { applyPatternPreviewSegmentLooks } from '../lib/patternPiecePreview.js';
@@ -149,7 +152,8 @@ function renderFrame(canvas, t, p) {
   // (a live on-screen preview); with no source the reaction rests.
   const sound = reactToSound ? sampleSound(globalThis.performance?.now?.() ?? Date.now()) : null;
   applyPatternPreviewSegmentLooks(paintedPixels, visibleStrips, t * 1000, { symmetry: symmetry || null, sidesMirrored, sound });
-  const framePixels = smoothPixelFrame(paintedPixels, previousPixels, {
+  const mixed = mixCompPreviewPixels(paintedPixels, visibleStrips, p.overlayGrouping, t, { trails: p.overlayTrails, symmetry });
+  const framePixels = smoothPixelFrame(mixed, previousPixels, {
     mode: motionSmoothing,
     dt: frameDt,
   });
@@ -415,7 +419,7 @@ export function PatternPreview({
   masterSpeed = 1, masterBrightness = 1, masterSaturation = 1, masterHueShift = 0,
   gammaEnabled = false, gammaValue = 2.2,
   hidden = {},
-  compiledFn = null, onTick = null, onFrame = null,
+  compiledFn = null, onTick = null, onFrame = null, onPreviewError = null, overlayGrouping = null,
   blendPatternId = null, blendAmount = 0, blendCompiledFn = null, blendType = 'crossfade',
   symSettings = null, symOverlay = false, onSymChange = null, audioBands = null, onFps = null,
   palette: paletteProp = null,
@@ -457,6 +461,9 @@ export function PatternPreview({
   const canvasRef = useRef(null);
   const generationRef = useRef(0);
   const [previewError, setPreviewError] = useState(null);
+  const [waiting, setWaiting] = useState(false);
+  const overlayTrails = useMemo(() => createOverlayTrails(), [overlayGrouping]);
+  useEffect(() => { onPreviewError?.(previewError || (waiting ? { waiting: true } : null)); }, [onPreviewError, previewError, waiting]);
   const rafRef    = useRef(0);
   const tRef      = useRef(0);
   const previousPixelsRef = useRef(null);
@@ -601,7 +608,7 @@ export function PatternPreview({
     stripPhases: stripPhasesRef.current,
     gammaLUT, symSettings, symOverlay, audioBands, vb, heat,
     motionSmoothing, targetFps, controlledTime,
-    onFrame, onFps, onTick, dimmedStripIds, symmetry, sidesMirrored, reactToSound,
+    onFrame, onFps, onTick, dimmedStripIds, symmetry, sidesMirrored, reactToSound, overlayGrouping, overlayTrails,
   };
 
   // DPR-aware canvas sizing (fallback to offsetWidth for headless/zero-layout envs)
@@ -633,6 +640,7 @@ export function PatternPreview({
   useEffect(() => {
     generationRef.current++;
     setPreviewError(null);
+    setWaiting(false);
     previousPixelsRef.current = null;
     staticRenderRef.current = 0;
     lastRenderRef.current = 0;
@@ -643,7 +651,13 @@ export function PatternPreview({
     let last = performance.now();
     let paintedFn;
     let alive = true, busy = false, failedGeneration = null;
-    const service = createPatternFrameService();
+    const recovery = createPreviewRecovery();
+    let delayed = false, requested = 0;
+    const service = createPatternFrameService({ onWaiting: () => {
+      if (!alive || requested !== generationRef.current) return;
+      delayed = true;
+      setWaiting(true);
+    } });
     const tick = (now) => {
       const p = propsRef.current;
       const dt = Math.min((now - last) / 1000, 0.1); last = now;
@@ -715,6 +729,7 @@ export function PatternPreview({
         } else if (!busy && failedGeneration !== generationRef.current) {
           busy = true;
           const generation = generationRef.current;
+          requested = generation;
           renderIsolatedPixelFrame({
             t: renderTime, strips: p.visibleStrips, patternId: p.patternId,
             // Preserve the existing preview's shared blend-param behavior.
@@ -728,9 +743,16 @@ export function PatternPreview({
             patternParamsById: p.patternParamsById, stripPhases: p.stripPhases,
             symmetry: p.symmetry || null, sidesMirrored: p.sidesMirrored,
           }, service).then(frame => {
-            if (alive && generation === generationRef.current) paint(frame);
+            if (!alive || generation !== generationRef.current) return;
+            paint(frame);
+            if (delayed) { delayed = false; setWaiting(false); }
+            recovery.painted(generation);
           }).catch(error => {
             if (!alive || generation !== generationRef.current) return;
+            // A timed-out worker has already been torn down. If this exact
+            // generation was painting shipped patterns, let the next frame
+            // start a fresh sandbox once. Repeated stalls still stop playback.
+            if (recovery.takeRetry(generation, error, { patternId: p.patternId, blendPatternId: p.blendPatternId, strips: p.visibleStrips })) return;
             failedGeneration = generation;
             setPreviewError(error?.message?.includes('deadline')
               ? 'Pattern preview stopped: isolated rendering took too long or is unavailable in this browser.'

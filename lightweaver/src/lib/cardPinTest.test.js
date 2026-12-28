@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildPinTestFrame, pinTestEligibility, pinTestWorksText, rollbackCardPinTest, runCardPinTest,
+  buildPinTestFrame, pinTestEligibility, pinTestWorksText, runCardPinTest,
 } from './cardPinTest.js';
 import * as moduleExports from './cardPinTest.js';
+import { visiblePinTest } from './pinTestStatus.js';
 
 function harness({ answer = 'yes', failAt = '', leaseOk = true, rollbackFails = false } = {}) {
   const calls = [];
@@ -12,9 +13,9 @@ function harness({ answer = 'yes', failAt = '', leaseOk = true, rollbackFails = 
   const deps = {
     askLit: async () => { note('ask'); fail('ask'); return answer; },
     acquireLease: () => { note('lease'); return leaseOk ? { ok: true, release: () => note('release') } : { ok: false, message: 'busy' }; },
-    clearDangling: async () => { note('clear'); return false; },
+    clearDangling: async () => { note('blind rollback'); return false; },
     stage: async () => { note('stage'); fail('stage'); return { activationId: 'act-1', outputs: [{ id: 'out1', pin: 9, pixels: 3 }] }; },
-    activate: async id => { note(`activate:${id}`); fail('activate'); },
+    activate: async ({ activationId }) => { note(`activate:${activationId}`); fail('activate'); },
     stopPlayback: async () => { note('stop-playback'); },
     startProbe: async () => { note('probe'); fail('probe'); return { stop: async () => note('stop-probe') }; },
     rollback: async ({ activationId }) => { note(`rollback:${activationId}`); if (rollbackFails) throw new Error('card silent'); },
@@ -23,11 +24,38 @@ function harness({ answer = 'yes', failAt = '', leaseOk = true, rollbackFails = 
 }
 const args = { host: 'lightweaver.local', transport: 'bridge', cardId: 'lw-1', targetPin: 9 };
 
-test('stages, activates, lights, asks, then rolls back', async () => {
+test('only the verified temporary pin is shown, until the saved wiring returns', async () => {
+  const { deps } = harness();
+  const card = { id: args.cardId };
+  const readiness = { cardId: card.id, projectId: 'tree', bootId: 'trial', wiringProbation: { active: true } };
+  const link = { state: 'connected-bridge', card, expectedCard: card, readiness, validatedBootId: 'trial' };
+  const visible = bad => visiblePinTest('tree', { ...link, ...bad });
+  assert.equal(visible(), null);
+  deps.activate = async () => ({
+    checkWiringTarget(status) {
+      if (status.bootId !== 'trial' || !status.wiringProbation.active) throw new Error('changed');
+    },
+  });
+  deps.askLit = async () => {
+    assert.deepEqual(visible(), { cardId: args.cardId, outputId: 'out1', pin: 9 });
+    assert.equal(visiblePinTest('another', link), null);
+    for (const wrong of [
+      { card: { id: 'other' } }, { expectedCard: { id: 'other' } }, { missedPings: 1 },
+      { state: 'reconnecting' }, { requiresStableRevalidation: true }, { validatedBootId: 'old' },
+      { readiness: { ...readiness, wiringProbation: { active: false } } },
+      { validatedBootId: 'new', readiness: { ...readiness, bootId: 'new' } },
+    ]) assert.equal(visible(wrong), null);
+    return 'yes';
+  };
+  await runCardPinTest({ ...args, outputId: 'out1' }, deps);
+  assert.equal(visible(), null);
+});
+
+test('the wiring test uses the card’s probation lights with no Stop, no stream and only its own rollback', async () => {
   const { calls, deps } = harness();
   const result = await runCardPinTest(args, deps);
   assert.equal(result.answer, 'yes');
-  assert.deepEqual(calls, ['lease', 'clear', 'stage', 'activate:act-1', 'stop-playback', 'probe', 'ask', 'stop-probe', 'rollback:act-1', 'release']);
+  assert.deepEqual(calls, ['lease', 'stage', 'activate:act-1', 'ask', 'rollback:act-1', 'release']);
 });
 
 test('No still rolls back', async () => {
@@ -51,7 +79,7 @@ test('an unanswered question times out and rolls back', async () => {
   assert.equal(calls.at(-1), 'release');
 });
 
-for (const failAt of ['activate', 'probe', 'ask']) {
+for (const failAt of ['activate', 'ask']) {
   test(`an error at ${failAt} rolls back, releases the lease and rethrows`, async () => {
     const { calls, deps } = harness({ failAt });
     await assert.rejects(runCardPinTest(args, deps), new RegExp(`${failAt} failed`));
@@ -60,10 +88,10 @@ for (const failAt of ['activate', 'probe', 'ask']) {
   });
 }
 
-test('an error while staging clears any half-staged candidate instead', async () => {
+test('an error while staging never rolls back an unidentified wiring transaction', async () => {
   const { calls, deps } = harness({ failAt: 'stage' });
   await assert.rejects(runCardPinTest(args, deps), /stage failed/);
-  assert.equal(calls.filter(call => call === 'clear').length, 2);
+  assert.deepEqual(calls, ['lease', 'stage', 'release']);
   assert.ok(!calls.some(call => call.startsWith('rollback')));
   assert.equal(calls.at(-1), 'release');
 });
@@ -84,18 +112,23 @@ test('the module never offers a way to confirm', () => {
   assert.ok(!Object.keys(moduleExports).some(name => /confirm/i.test(name)));
 });
 
-test('rollback only rolls back a candidate the card still holds', async () => {
-  const calls = [];
-  const base = {
-    waitForCard: async () => true,
-    rollbackCandidate: async id => { calls.push(`rollback:${id}`); },
-  };
-  await rollbackCardPinTest({ host: 'h', activationId: 'a' }, { ...base, readWiring: async () => ({ hasCandidate: true, state: 'testing', activationId: 'a' }) });
-  await rollbackCardPinTest({ host: 'h', activationId: 'a' }, { ...base, readWiring: async () => ({ hasCandidate: false, state: 'known-good', activationId: '' }) });
-  await rollbackCardPinTest({ host: 'h', activationId: 'a' }, { ...base, readWiring: async () => ({ hasCandidate: true, state: 'testing', activationId: 'other' }) });
-  assert.deepEqual(calls, ['rollback:a']);
+test('a missing activation id never permits a rollback or false pin success', async () => {
+  const { calls, deps } = harness();
+  deps.stage = async () => ({ activationId: '' });
+  await assert.rejects(runCardPinTest(args, deps), /activation|candidate/i);
+  assert.deepEqual(calls, ['lease', 'release']);
 });
 
+test('the original claim stays held until a yes is checked against the active candidate', async () => {
+  const { calls, deps } = harness();
+  deps.rollback = async (_, { requireTest } = {}) => {
+    calls.push('verify active candidate');
+    assert.equal(requireTest, true);
+    throw Error('test ended');
+  };
+  await assert.rejects(runCardPinTest(args, deps), /test ended/);
+  assert.deepEqual(calls.slice(-2), ['verify active candidate', 'release']);
+});
 test('the probe frame lights only the tested strip', () => {
   const frame = buildPinTestFrame([{ pin: 4, pixels: 2 }, { pin: 9, pixels: 3 }], 9);
   assert.equal(frame.length, 5);

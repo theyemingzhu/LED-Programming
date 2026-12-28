@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ProjectPreview } from '../projects/ProjectPreview.jsx';
 import { currentPlatformCapabilities } from '../../lib/platformCapabilities.js';
 import { describeFoundCard } from '../../lib/cardMemory.js';
-import { pickerCardFromStatus } from '../../lib/cardPicker.js';
+import { captureReinstalledSelection, pickerCardFromStatus } from '../../lib/cardPicker.js';
 import { meetJoinedCard } from '../../lib/usbCards.js';
 import { useFoundCard } from '../../v3/useFoundCard.js';
+import { useCardTabs } from '../../v3/CardTabsContext.jsx';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { FoundCard } from './FoundCard.jsx';
 import { useLastPiece } from './WipedCardNote.jsx';
@@ -30,14 +31,28 @@ export function NewCardIntro({ connectedId, connectedName }) {
 }
 
 /** Which card is on the cable, by the piece it played. Shown before the erase. */
-export function CardOnCable({ cardId }) {
-  const piece = useLastPiece(cardId);
+export function CardOnCable({ cardId, beforeReset }) {
+  const piece = useLastPiece(cardId, beforeReset);
+  const saved = piece?.item?.title;
+  const reported = beforeReset?.projectId || beforeReset?.projectName;
+  const identity = piece?.matchesHistory && saved ? `This is ${saved}’s card.`
+    : reported && piece?.name ? `The card reports ${piece.name}.`
+      : beforeReset?.hasProject === true ? 'The card reports a project. Studio could not verify which one.'
+        : 'Studio could not verify what is on this card.';
   return (
     <div className="find-card-target" role="status" data-testid="card-on-cable">
-      {piece?.summary && <ProjectPreview summary={piece.summary} />}
-      <p>{piece?.name ? <><strong>This is {piece.name}’s card.</strong> {piece.item
-        ? `${piece.name} stays saved in Studio.` : 'Studio has no saved copy of this piece.'}</>
-        : <><strong>Studio has not seen this card before.</strong> If a piece plays on it now, Studio has no copy of that piece.</>}</p>
+      {reported && piece?.summary && <ProjectPreview summary={piece.summary} />}
+      {beforeReset?.hasProject === false ? (
+        <p><strong>This card reports that it is empty.</strong></p>
+      ) : saved ? (
+        <p><strong>{identity}</strong> Studio has a saved copy of {saved}{!reported && ' from an earlier visit'}. Check that it is the version you need before erasing.</p>
+      ) : piece?.partial ? (
+        <p><strong>{identity}</strong> Studio has only a partial copy of {piece.name || 'this piece'}. The original artwork is missing. Erasing could lose the only complete copy.</p>
+      ) : (
+        <p><strong>{identity}</strong>{' '}
+          {!reported && piece?.name && (piece.linkedOnly ? `This card is linked to ${piece.name}. ` : `Studio last saw ${piece.name} on this card. `)}
+          Studio has no confirmed copy of the piece on this card. Erasing could lose the only copy.</p>
+      )}
     </div>
   );
 }
@@ -48,6 +63,7 @@ export function CardOnCable({ cardId }) {
  */
 export function NewCardReady({ joined }) {
   const actions = useFoundCard();
+  const reportJoined = useCardTabs()?.reportJoined;
   const [card, setCard] = useState(null);
   const [problem, setProblem] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -57,15 +73,26 @@ export function NewCardReady({ joined }) {
   useEffect(() => {
     const controller = new AbortController();
     setProblem('');
-    void meetJoinedCard({ cardId: joined.cardId, buildId: joined.buildId }, joined.host, { signal: controller.signal })
-      .then(result => {
+    const rejoin = captureReinstalledSelection(joined);
+    void meetJoinedCard(joined, joined.host, { signal: controller.signal, reread: attempt > 0 })
+      .then(async result => {
         if (controller.signal.aborted) return;
         const row = result.ok ? pickerCardFromStatus(result.host, result.status) : null;
-        if (row) setCard({ ...row, incompatible: row.incompatible || !row.exactWrites });
-        else setProblem(result.message || 'The card answered, but Studio could not read it. Try again.');
+        if (row) {
+          if (rejoin) {
+            const refreshed = await rejoin({ signal: controller.signal }).catch(() => null);
+            if (controller.signal.aborted) return;
+            if (!refreshed?.connected) {
+              setProblem('Studio could not confirm the new empty card on this connection. Check the selected card and try again.');
+              return;
+            }
+          }
+          reportJoined?.(row, result.status);
+          setCard({ ...row, incompatible: row.incompatible || !row.exactWrites });
+        } else setProblem(result.message || 'The card answered, but Studio could not read it. Try again.');
       });
     return () => controller.abort();
-  }, [joined, attempt]);
+  }, [joined, attempt, reportJoined]);
   const act = useCallback(async (target, action, ...args) => {
     setChosen({ card: target, busy: true, message: '', action });
     const result = await actions[action](target, ...args)
@@ -75,7 +102,7 @@ export function NewCardReady({ joined }) {
   }, [actions]);
   const find = {
     chosen, act, pieces: actions.pieces, starter: actions.starter, project: actions.project,
-    describe: target => describeFoundCard(target, actions.memory),
+    describe: target => describeFoundCard(target, actions.memory, joined.beforeReset),
   };
   return (
     <div className="find-card" data-testid="new-card-ready">

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
 import { compileWiring } from './wiringCompiler.js';
+import { buildCardRuntimePackageFromProject } from './cardRuntimeProject.js';
+import { cardSaveProjectFromSnapshot } from './cardSaveProject.js';
 import { deriveDraftDifference, summarizeWiringProblems, LAYOUT_PINS_ROUTE } from './cardDraftDifference.js';
 
 const capabilities = CARD_HARDWARE_CAPABILITIES;
@@ -12,6 +14,64 @@ const run = id => ({ id, type: 'strip', source: { stripId: id, from: 0, to: 9 },
 const goodWiring = { version: 1, locked: false, verified: false, outputs: [{ id: 'o1', name: 'One', pin: 18, runIds: ['strip-1', 'strip-2', 'strip-3'] }], runs: strips.map(strip => run(strip.id)) };
 const compiled = compileWiring({ wiring: goodWiring, strips, capabilities });
 const base = { strips, wiring: goodWiring, compiledWiring: compiled, installedOutputs: [{ pin: 18, pixels: 30 }] };
+
+const pins = [[16, [155]], [15, [33, 11, 32, 26, 25]], [18, [33, 11, 32, 25, 25]], [21, []], [17, [145]]];
+function draftForReview() {
+  const strips = [], runs = [];
+  const outputs = pins.map(([pin, lengths]) => ({
+    id: 'o' + pin, pin,
+    runIds: lengths.map((pixelCount, index) => {
+      const id = 's' + pin + '-' + index;
+      strips.push({ id, name: id, pixelCount, pixels: Array.from({ length: pixelCount }, (_, x) => ({ x, y: pin })) });
+      runs.push({ id, type: 'strip', source: { stripId: id, from: 0, to: pixelCount - 1 },
+        directionPolicy: 'flexible', physicalDirection: 'source-forward', seamLed: null });
+      return id;
+    }),
+  }));
+  strips.push({ ...strips[0], id: 'twin', twinOf: strips[0].id });
+  const wiring = { version: 1, locked: false, verified: false, outputs, runs };
+  const patchBoard = { dataWireCount: 5, dataWireCountNeedsReview: false, physicalLocked: false };
+  const compiledWiring = compileWiring({ wiring, strips });
+  return { wiring, strips, patchBoard, compiledWiring };
+}
+
+test('the save review compares the four populated outputs actually packed for a 553-pixel draft', () => {
+  const draft = draftForReview();
+  const { compiledWiring } = draft;
+  const project = cardSaveProjectFromSnapshot({ id: 'draft', name: 'Sample', layout: draft },
+    { compiledWiring, projectRevision: 1, projectFingerprint: 'a'.repeat(32) });
+  const { config } = buildCardRuntimePackageFromProject(project);
+  assert.equal(config.led.pixels, 553);
+  assert.deepEqual(config.led.outputs.map(o => [o.pin, o.pixels]), [[16, 155], [15, 127], [18, 126], [17, 145]]);
+  const result = deriveDraftDifference({ ...project, installedOutputs: config.led.outputs });
+  assert.equal(result.saveable, true);
+  assert.equal(result.lights.text, '553 on GPIO 15, GPIO 16, GPIO 17, GPIO 18, unchanged');
+  assert.equal(result.lights.layoutSame, true);
+  assert.equal(result.lights.rewire.staged, false);
+  assert.equal(compiledWiring.outputs.length, 5);
+  assert.deepEqual(draft.wiring.outputs[3].runIds, []);
+  assert.equal(draft.strips.length, 13);
+  assert.equal(draft.strips.reduce((total, strip) => total + strip.pixelCount, 0), 708);
+});
+
+test('unused pins do not mask a missing or invalid light count or a wiring error', () => {
+  const draft = draftForReview();
+  const { compiledWiring } = draft;
+  const spare = compiledWiring.outputs[3];
+  const check = outputs => deriveDraftDifference({ ...draft, compiledWiring: { ...compiledWiring, outputs },
+    installedOutputs: compiledWiring.outputs.filter(output => output.pixels > 0) });
+  for (const outputs of [[spare], [], [...compiledWiring.outputs, { pin: 22, count: -2 }],
+    compiledWiring.outputs.map(output => output.pin === 21 ? { ...output, pixels: 1 } : output)]) {
+    const result = check(outputs);
+    assert.equal(result.saveable, false);
+    assert.doesNotMatch(result.lights.text, /unchanged/);
+    assert.ok(result.problemSentence);
+  }
+  const wiring = { ...draft.wiring, outputs: draft.wiring.outputs.map(output => output.pin === 21 ? { ...output, pin: 16 } : output) };
+  const invalid = deriveDraftDifference({ ...draft, wiring, compiledWiring: compileWiring({ ...draft, wiring }) });
+  assert.equal(invalid.saveable, false);
+  assert.match(invalid.problemSentence, /Two outputs use the same pin/);
+});
 
 test('saveable draft with different sections names both sides in plain words', () => {
   const result = deriveDraftDifference({ ...base, zones: [{ id: 'all', label: 'Whole piece' }] });

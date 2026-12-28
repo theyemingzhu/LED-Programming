@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { ClientPlayerLink } from './ClientPlayerLink.jsx';
-import { readCardPatternsFromCard, readCardZonesFromCard, pushLivePreviewToCard, readBackLivePreview } from '../../lib/cardLiveControl.js';
+import { readCardPatternsFromCard, readCardZonesFromCard, pushLivePreviewToCard, readBackLivePreview, startInstalledControl } from '../../lib/cardLiveControl.js';
 import {
   applyCustomerControlAcknowledgement,
   beginCustomerControl,
@@ -11,6 +11,10 @@ import {
 import { deriveCardSessionView } from '../../lib/cardSessionView.js';
 import { isUncertainCardWriteFailure } from '../../lib/cardTransientFailure.js';
 import { deriveCardLifecycle } from '../../lib/cardLifecycle.js';
+import { supportsExactCardWrites } from '../../lib/cardExactWrites.js';
+import { confirmsInstalledLook, withInstalledLook } from '../../lib/installedLook.js';
+import { readCardStatusEnvelope } from '../../lib/cardPushClient.js';
+import { preparePlaceLook } from '../../lib/placeLook.js';
 import { retryWhileTransient } from '../../lib/cardTransientFailure.js';
 
 function percent(value) {
@@ -22,6 +26,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
   const restoreFocusRef = useRef(null);
   const cardContextGeneration = useRef(0);
   const renderedReadContextKey = useRef('');
+  const pendingLook = useRef(null);
   const [controls, setControls] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -43,8 +48,10 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
   }, [open]);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) { pendingLook.current = null; return undefined; }
     let active = true;
+    if (pendingLook.current?.readContextKey !== readContextKey) pendingLook.current = null;
+    const pending = pendingLook.current;
     const contextGeneration = ++cardContextGeneration.current;
     const contextIsCurrent = () => active && cardContextGeneration.current === contextGeneration
       && renderedReadContextKey.current === readContextKey;
@@ -60,10 +67,19 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
       return Promise.all([
         readCardZonesFromCard({ host, transport: link.transport, expectedCardId: link.card?.id || '', timeoutMs: 1800 }),
         readCardPatternsFromCard({ host, transport: link.transport, expectedCardId: link.card?.id || '', timeoutMs: 1800 }),
+        pending ? readCardStatusEnvelope({ host, transport: link.transport, timeoutMs: 1800 }) : null,
       ]);
-    }, { attempts: 3, delayMs: 400 }).then(([zones, patterns]) => {
+    }, { attempts: 3, delayMs: 400 }).then(([zones, patterns, status]) => {
       if (!contextIsCurrent()) return;
       setControls({ ...createCardCustomerControls(normalizeCardCustomerControls(zones, patterns)), readContextKey });
+      // Refresh after a lost reply is a read only. The list alone might
+      // still name a look while a different source is driving the card.
+      if (pending && pendingLook.current === pending) {
+        pendingLook.current = null;
+        if (!zones.blackout && patterns.currentId === pending.patternId && confirmsInstalledLook(pending.piece, pending.patternId, status)) {
+          try { pending.confirm(); } catch { /* The fresh card readings stand. */ }
+        }
+      }
     }).catch(error => {
       if (contextIsCurrent()) setLoadError(error?.message || 'Studio could not read the card controls.');
     });
@@ -143,6 +159,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
     const controlOptions = {
       host,
       expectedCardId: link.card?.id || '',
+      ...(patch.patternId && { expectedBootId: link.validatedBootId || link.readiness?.bootId, previewStillCurrent: commandIsCurrent }),
       preferBridge: link.transport === 'bridge',
       latestOnly: false,
       autoDiscover: false,
@@ -151,16 +168,43 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
       expectedControlPatch: patch,
       installedControlPatch: true,
     };
-    Promise.resolve().then(async () => {
+    let proof;
+    const write = async () => {
+      await proof?.beforeWrite();
       if (!commandIsCurrent()) throw Object.assign(new Error('Card session changed during control.'), { reason: 'superseded' });
+      proof?.check?.();
       try { return await pushLivePreviewToCard(look, controlOptions); }
       catch (error) {
         if (!isUncertainCardWriteFailure(error)) throw error;
         let settled = null;
         try { if (commandIsCurrent()) settled = await readBackLivePreview(look, { ...controlOptions, timeoutMs: 1200 }); } catch { /* Keep the uncertainty visible. */ }
         if (settled) return settled;
-        throw new Error('Result not confirmed. Refresh the card controls before making another change.');
+        const uncertain = new Error('Result not confirmed. Refresh the card controls before making another change.');
+        if (patch.patternId) uncertain.reason = 'installed-look-uncertain';
+        throw uncertain;
       }
+    };
+    Promise.resolve().then(async () => {
+      if (commandIsCurrent()) proof = await startInstalledControl(link);
+      if (!patch.patternId || !commandIsCurrent()) return write();
+      const piece = {
+        host, cardId: controlOptions.expectedCardId, bootId: controlOptions.expectedBootId,
+        projectId: link.readiness?.projectId, exact: supportsExactCardWrites(link.readiness),
+      };
+      let updateEditor;
+      try { updateEditor = preparePlaceLook(piece, patch.patternId); } catch { /* The editor is optional. */ }
+      const confirm = () => {
+        proof.confirm(view.patterns.find(pattern => pattern.id === patch.patternId));
+        updateEditor?.();
+      };
+      const response = await withInstalledLook(piece, write).catch(error => {
+        if (error?.reason === 'installed-look-uncertain' && confirm && commandIsCurrent()) {
+          pendingLook.current = { readContextKey, piece, patternId: patch.patternId, confirm };
+        }
+        throw error;
+      });
+      try { if (commandIsCurrent()) confirm(); } catch { /* The card already confirmed this pattern. */ }
+      return response;
     }).then(response => {
       if (commandIsCurrent()) setControls(current => current ? applyCustomerControlAcknowledgement(current, optimistic.command.id, response) : current);
     }).catch(error => {

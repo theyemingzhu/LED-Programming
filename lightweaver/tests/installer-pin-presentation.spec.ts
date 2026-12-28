@@ -31,7 +31,7 @@ async function openScan(page: Page, {
       profiles: [board], confirmations: { [cardId]: { id: board.id, revision: board.revision } },
     }));
     const roles = [...counted, ...extraDeclared].map(pin => ({ pin, role: 'strip', pixelCount: lastCount }));
-    if (roles.length) localStorage.setItem('lw_port_roles_v1', JSON.stringify(roles));
+    if (roles.length) localStorage.setItem('lw_port_roles_v1:' + cardId, JSON.stringify(roles));
     if (installed) localStorage.setItem('lw_autosave_v3', JSON.stringify({
       version: 3, id: projectId, name: 'Matrix piece', portRoles: roles,
     }));

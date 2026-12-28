@@ -1,7 +1,105 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+// Mount only the preview and its real isolation service. Starting the full
+// Studio would start unrelated card discovery and project restoration.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/preview-recovery-harness', route => route.fulfill({
+    body: '<!doctype html><title>Preview recovery</title><body></body>', contentType: 'text/html',
+  }));
+  await page.goto('/preview-recovery-harness');
+  await page.evaluate(async () => {
+    const refresh = await import('/@react-refresh');
+    refresh.default.injectIntoGlobalHook(window);
+    (window as any).$RefreshReg$ = () => {};
+    (window as any).$RefreshSig$ = () => (type: any) => type;
+    (window as any).__vite_plugin_react_preamble_installed__ = true;
+  });
+});
+
+async function playingPreview(page: Page, mode: 'forge' | 'built-in' | 'custom strip' | 'custom blend' | 'unknown strip') {
+  await page.evaluate(async mode => {
+    const React = (await import('/node_modules/.vite/deps/react.js')).default;
+    const client = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const { PatternPreview } = await import('/src/v3/PatternPreview.jsx');
+    const { cardBankPreviewId } = await import('/src/lib/cardBankPatterns.js');
+    const patternId = mode === 'built-in' ? 'aurora' : cardBankPreviewId('forge');
+    const customId = 'custom_recovery_secondary';
+    if (mode.startsWith('custom')) {
+      const { saveCustomPattern } = await import('/src/lib/customPatterns.js');
+      saveCustomPattern({ id: customId, name: 'Second source', code: 'return [0, 255, 0];' });
+    }
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;width:540px;height:380px';
+    document.body.replaceChildren(host);
+    const root = (client.createRoot || client.default.createRoot)(host);
+    const size = mode === 'forge' ? 708 : 12;
+    const pts = Array.from({ length: size }, (_, i) => ({
+      x: (i % 59) * 10, y: Math.floor(i / 59) * 30, i, p: i / (size - 1),
+    }));
+    const strips = [{ id: 'tree', patternId, pts }];
+    if (mode === 'custom strip' || mode === 'unknown strip') {
+      strips.push({ id: 'second', patternId: mode === 'custom strip' ? customId : 'lw2-missing', pts });
+    }
+    let frames = 0;
+    root.render(React.createElement(PatternPreview, {
+      patternId, playing: true, carved: mode === 'forge', compactRibbon: mode !== 'forge', strips,
+      ...(mode === 'custom blend' ? { blendPatternId: customId, blendAmount: 0.5 } : {}),
+      onFrame: (pixels: unknown[]) => {
+        if (pixels.length === size * strips.length) host.dataset.frames = String(++frames);
+      },
+    }));
+  }, mode);
+  const host = page.locator('[data-frames]');
+  const count = async () => Number(await host.getAttribute('data-frames'));
+  await expect.poll(count).toBeGreaterThan(3);
+  // Lose only the running renderer. Keep the React owner, pattern, assignments
+  // and real execution deadline intact, as they are during an idle show.
+  const renderer = page.locator('iframe[data-pattern-isolation]');
+  await expect(renderer).toHaveCount(1);
+  const interrupt = () => renderer.evaluate(frame => frame.remove());
+  const expectRecovery = async () => {
+    await interrupt();
+    const before = await count();
+    await expect.poll(count, { timeout: 6_000 }).toBeGreaterThan(before + 3);
+    await expect(renderer).toHaveCount(1);
+    await expect(page.getByRole('status')).toHaveCount(0);
+  };
+  const expectStop = async () => {
+    await interrupt();
+    await expect(page.getByRole('status')).toContainText('Pattern preview stopped: isolated rendering took too long');
+    await expect(renderer).toHaveCount(0);
+  };
+  return { count, expectRecovery, expectStop };
+}
+
+test('Forge keeps playing after one isolated renderer disappears mid-show', async ({ page }, testInfo) => {
+  const preview = await playingPreview(page, 'forge');
+  await preview.expectRecovery();
+  await page.screenshot({ path: testInfo.outputPath('forge-resumed.png') });
+});
+
+test('a second immediate loss of the Forge renderer stops after one retry', async ({ page }) => {
+  const preview = await playingPreview(page, 'forge');
+  await preview.expectRecovery();
+  await preview.expectStop();
+});
+
+test('a built-in pattern can recover again after sustained successful playback', async ({ page }) => {
+  const preview = await playingPreview(page, 'built-in');
+  await preview.expectRecovery();
+  const start = await preview.count();
+  await expect.poll(preview.count, { timeout: 24_000 }).toBeGreaterThan(start + 300);
+  await preview.expectRecovery();
+});
+
+for (const mode of ['custom strip', 'custom blend', 'unknown strip'] as const) {
+  test(`no timeout retry for a running bank pattern mixed with ${mode} input`, async ({ page }) => {
+    const preview = await playingPreview(page, mode);
+    await preview.expectStop();
+  });
+}
 
 test('secondary source correction and same-ID edits recover once while unchanged hostile source stays stopped', async ({ page }, testInfo) => {
-  await page.goto('/');
   await page.evaluate(async () => {
     const React = (await import('/node_modules/.vite/deps/react.js')).default;
     const client = await import('/node_modules/.vite/deps/react-dom_client.js');

@@ -72,6 +72,10 @@ test('local release covers every browser spec selected by the hosted critical sm
   }
   const releaseSpecs = new Set(specsFor('launch:check'));
   visited.clear();
-  const missing = [...new Set([...specsFor('ci:browser-smoke'), ...specsFor('ci:browser-smoke-journeys')])].filter(spec => !releaseSpecs.has(spec));
+  const smokeSpecs = new Set([...specsFor('ci:browser-smoke'), ...specsFor('ci:browser-smoke-journeys')]);
+  // A card can say Connected while the first tap is lost, or while its
+  // restore entry still names the starter. Keep these checks on both paths.
+  assert.ok(smokeSpecs.has('tests/first-card-usb.spec.ts'), 'missing first USB / Wi-Fi handoff in critical smoke');
+  const missing = [...smokeSpecs].filter(spec => !releaseSpecs.has(spec));
   assert.deepEqual(missing, [], `critical smoke specs missing from local release: ${missing.join(', ')}`);
 });

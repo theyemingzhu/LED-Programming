@@ -24,6 +24,8 @@ import { cardState, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION, MA
 import { installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
 import { blockMainFrameServiceWorkers } from './harness/mainFrameServiceWorkerBlock';
+import { startFalseFailureWatch, falseFailures } from './harness/falseFailureWatch';
+import { defaultTimingName } from './harness/practiceTiming';
 
 // Studio previews patterns in a hidden opaque sandbox frame. Init scripts run
 // in every frame, so anything touching storage or service workers must stay in
@@ -235,27 +237,35 @@ test('a delayed HTTPS control request reaches the card exactly once while the li
   await card.drainReplies();
 });
 
-for (const phase of ['after delivery', 'before delivery', 'another lost read', 'cancel', 'refused read']) {
-  test('a reset HTTPS preview connection checks the exact command, ' + phase, async ({ page }) => {
+for (const phase of [
+  'after delivery', 'before delivery', 'another lost read', 'cancel', 'refused read',
+  'one lost zone read', 'refused zone read', 'all zone reads lost', 'delivered without zone reads',
+]) {
+  test('a reset HTTPS preview connection checks the exact command, ' + phase, async ({ page }, info) => {
+    const quietMs = defaultTimingName() === 'real' ? 120_000 : 6500;
+    if (phase === 'delivered without zone reads') test.setTimeout(100_000 + 4 * quietMs);
     const host = '192.168.18.70', cardId = 'lw-112233aabbcc';
     const card = createCardSimulator({ ...spec, exactWrites: true, ownerNoTouch: true }, { cardId });
     await card.install(page, [host]);
     await installHttpsStudio(page, testBaseURL);
     await countWindowOpen(page);
-    await page.addInitScript(({ id, host, phase }) => {
+    await page.addInitScript(({ id, host, phase, quietMs }) => {
       if (window !== window.top) return;
+      if (phase === 'delivered without zone reads' && quietMs < 120_000) {
+        (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = quietMs;
+      }
       localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, address: host, exactWritesRequired: true }));
       localStorage.setItem('lw_chip_card_host', host);
       const original = window.fetch.bind(window);
       const audit = (window as any).__delivery = [] as string[];
-      let interrupted = false, checking = 0;
+      let interrupted = false, checking = 0, zoneReads = 0;
       window.fetch = async (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input), location.href);
         if (url.hostname === host) {
           audit.push(url.pathname);
-          if (url.pathname === '/api/exact/v1/control' && init?.method === 'POST' && !interrupted) {
+          if (url.pathname === '/api/exact/v1/control' && init?.method === 'POST' && !interrupted && !(window as any).__zoneReadRestored) {
             interrupted = true;
-            if (phase === 'after delivery') await original(input, init);
+            if (['after delivery', 'one lost zone read', 'delivered without zone reads'].includes(phase)) await original(input, init);
             throw new TypeError('Failed to fetch');
           }
           if (interrupted && url.pathname === '/api/status' && !checking++) {
@@ -263,16 +273,30 @@ for (const phase of ['after delivery', 'before delivery', 'another lost read', '
             if (phase === 'refused read') return new Response('{}', { status: 403 });
             if (phase === 'cancel') await new Promise<void>(resolve => { (window as any).__resumeCheck = resolve; });
           }
+          if (interrupted && url.pathname === '/api/zones' && !(window as any).__zoneReadRestored) {
+            if (phase === 'one lost zone read' && !zoneReads++) throw new TypeError('Failed to fetch');
+            if (phase === 'all zone reads lost' || phase === 'delivered without zone reads') throw new TypeError('Failed to fetch');
+            if (phase === 'refused zone read') return new Response('{}', { status: 403 });
+          }
         }
         return original(input, init);
       };
-    }, { id: cardId, host, phase });
+    }, { id: cardId, host, phase, quietMs });
     await page.goto(STUDIO_ORIGIN + '/#screen=pattern', { waitUntil: 'domcontentloaded' });
-    await ensureConnectedDirect(page);
+    // The compiled Studio has no development module for inspecting the
+    // link. In that run require the ready control and the direct HTTPS
+    // request history below, including the exact write on the target host.
+    if (defaultTimingName() !== 'real') await ensureConnectedDirect(page);
+    await expect(page.getByTestId('pattern-install-on-card')).toBeEnabled({ timeout: CONNECT_BUDGET_MS });
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id),
       { timeout: 15000 }).toBe('lwproj-matrix-piece');
+    if (phase === 'one lost zone read') await startFalseFailureWatch(page, ['could not verify playback', 'try again']);
     await page.getByTestId('pattern-tile-' + target.id).click();
-    const cancelled = phase === 'cancel' || phase === 'refused read';
+    const unverified = phase === 'delivered without zone reads';
+    const writes = () => card.requests.filter(r => r.method === 'POST' && ['/api/config', '/api/wiring/candidate',
+      '/api/wiring/activate', '/api/projects/commit'].includes(r.path));
+    const unavailable = unverified || ['refused read', 'all zone reads lost', 'refused zone read'].includes(phase);
+    const cancelled = phase === 'cancel' || unavailable;
     if (phase === 'cancel') {
       await page.waitForFunction(() => !!(window as any).__resumeCheck);
       // Keep the read pending through a layout change and enough time to
@@ -282,11 +306,28 @@ for (const phase of ['after delivery', 'before delivery', 'another lost read', '
       const pending = await page.evaluate(() => (window as any).__delivery as string[]);
       expect(pending.slice(pending.indexOf('/api/exact/v1/control') + 1).filter(path => path === '/api/status')).toHaveLength(1);
       await expect(page.getByTestId('restart-preview')).toBeVisible();
+      await page.screenshot({ path: info.outputPath('pending-preview.png') });
+      await expect.soft(page.getByText(/Save to card to send yours/)).toHaveCount(0, { timeout: 700 });
+      await expect.soft(page.getByTestId('pattern-install-on-card')).toBeDisabled({ timeout: 700 });
+      await expect.soft(page.getByTestId('pattern-install-on-card')).not.toHaveText(/^Save to card$/i, { timeout: 700 });
       await page.getByTestId('restart-preview').getByRole('button', { name: 'Stop checking' }).click();
       await page.evaluate(() => (window as any).__resumeCheck());
     }
-    if (phase === 'refused read') await expect(page.getByText(/Studio could not verify playback/).first()).toBeVisible();
-    if (cancelled) {
+    if (unavailable) await expect(page.getByText(/Studio could not verify playback/).first()).toBeVisible({ timeout: 12_000 });
+    if (unverified) {
+      // The status poll knows the pattern name. The exact section settings
+      // and revision still have no proof, so the editor must not claim both
+      // playback and failure or start an unattended save in the meantime.
+      await startFalseFailureWatch(page, ['playing on the card', 'the piece follows your screen', 'preview sent to card']);
+      await page.waitForTimeout(quietMs + 2500);
+      await page.screenshot({ path: info.outputPath('unconfirmed-preview.png') });
+      await expect.soft(page.getByText(/Save to card to send yours/)).toHaveCount(0, { timeout: 700 });
+      await expect.soft(page.getByTestId('pattern-install-on-card')).toBeDisabled({ timeout: 700 });
+      await expect.soft(page.getByTestId('pattern-install-on-card')).not.toHaveText(/^Save to card$/i, { timeout: 700 });
+      expect.soft(await falseFailures(page)).toEqual([]);
+      expect.soft(writes()).toEqual([]);
+      expect(card.state.currentId).toBe(target.id);
+    } else if (cancelled) {
       await expect(page.getByTestId('restart-preview')).toHaveCount(0);
       await page.waitForTimeout(1100);
       expect(card.state.currentId).not.toBe(target.id);
@@ -295,15 +336,51 @@ for (const phase of ['after delivery', 'before delivery', 'another lost read', '
       expect(card.state.currentId).toBe(target.id);
       await expect(page.getByRole('alert')).toHaveCount(0);
     }
-    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toHaveLength(cancelled ? 0 : 1);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toHaveLength(cancelled && !unverified ? 0 : 1);
     const audit: string[] = await page.evaluate(() => (window as any).__delivery);
     const controls = audit.flatMap((path, i) => path === '/api/exact/v1/control' ? [i] : []);
-    expect(controls).toHaveLength(phase === 'after delivery' || cancelled ? 1 : 2);
+    expect(controls).toHaveLength(phase === 'after delivery' || phase === 'one lost zone read' || cancelled ? 1 : 2);
+    expect(audit.slice(0, controls[0])).toContain('/api/status');
     const proof = audit.slice(controls[0] + 1, controls[1]);
     expect(proof).toContain('/api/status');
     if (phase === 'another lost read') expect(proof.filter(p => p === '/api/status').length).toBeGreaterThanOrEqual(2);
     if (phase === 'refused read') expect(proof.filter(p => p === '/api/status')).toHaveLength(1);
+    const zoneChecks = proof.filter(p => p === '/api/zones').length;
+    if (phase === 'one lost zone read') {
+      expect(zoneChecks).toBe(2);
+      expect(await falseFailures(page)).toEqual([]);
+    }
+    if (phase === 'refused zone read') expect(zoneChecks).toBe(1);
+    if (phase === 'all zone reads lost') expect(zoneChecks).toBe(2);
     if (!cancelled) expect(proof).toContain('/api/zones');
+    if (unverified) {
+      await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+      await expect(page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first()).toBeVisible();
+      await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+      await expect(page.getByTestId('pattern-tile-fire')).toBeVisible();
+      await page.waitForTimeout(quietMs + 1500);
+      expect(writes(), 'returning to Patterns did not approve the draft').toEqual([]);
+      await expect.soft(page.getByTestId('pattern-install-on-card')).toBeDisabled({ timeout: 700 });
+      expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control'
+        && (r.body as { patternId?: string })?.patternId === target.id), 'one Plasma request for one press').toHaveLength(1);
+      // A fresh page can read the card again. Opening a saved draft does
+      // not count as an edit or as consent to overwrite the installed look.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('pattern-tile-fire')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id),
+        { timeout: 15_000 }).toBe('lwproj-matrix-piece');
+      await page.waitForTimeout(quietMs + 2500);
+      expect(writes(), 'reopening the browser did not approve the draft').toEqual([]);
+      expect(await page.evaluate(() => (window as any).__delivery)).not.toContain('/api/exact/v1/control');
+      await page.screenshot({ path: info.outputPath('unconfirmed-reload.png') });
+      await expect.soft(page.getByText(/Save to card to send yours/)).toHaveCount(0, { timeout: 700 });
+      await page.evaluate(() => { (window as any).__zoneReadRestored = true; });
+      await page.getByTestId('pattern-tile-fire').click();
+      await expect(page.getByTestId('physical-preview-status')).toHaveText('Preview sent to card');
+      expect(card.state.currentId).toBe('fire');
+      await expect.poll(() => writes().filter(r => r.path === '/api/config').length, { timeout: quietMs + 12_000 }).toBe(1);
+      await expect.poll(() => writes().filter(r => r.path === '/api/projects/commit').length, { timeout: 10_000 }).toBe(1);
+    }
     expect(await openCount(page)).toBe(0);
     await page.goto('about:blank', { waitUntil: 'commit' });
     await card.drainReplies();

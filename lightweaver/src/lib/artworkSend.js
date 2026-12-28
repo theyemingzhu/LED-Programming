@@ -7,6 +7,7 @@ import { accountCardAddress } from './accountCardRecord.js';
 import { pieceHostFields } from '../client/pieceHost.js';
 
 export const ARTWORK_READONLY_KIND = 'artwork-readonly';
+export const LOAD_VERSION_ROUTE = '#screen=card&section=setup&task=install-project&next=patterns&replace=project';
 
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 
@@ -60,11 +61,13 @@ export function sendableVersion(artwork) {
 }
 
 // The Artworks list action for a maker whose artwork is not on the connected card.
-export function sendActionFor(artwork, { role, connectedCardId = '' } = {}) {
+export function sendActionFor(artwork, { role, connectedCardId = '', projectTitle = '' } = {}) {
   if (!isMaker(role)) return null;
   if (connectedCardId && text(artwork?.cardId) === text(connectedCardId)) return null;
   const version = sendableVersion(artwork);
-  return version === null ? null : { version, label: `Send version ${version}` };
+  const title = text(projectTitle) || text(artwork?.projectTitle);
+  const project = title && title !== text(artwork?.name) ? ` ${title}` : '';
+  return version === null ? null : { version, label: `Send${project} version ${version}` };
 }
 
 // What to do after a card save has been confirmed and read back.
@@ -110,10 +113,19 @@ export function artworkReportBody({ installedRevision, readiness, link = null } 
   return body;
 }
 
+// Shared plans and old copied assignments look identical in the library.
+// A second installation is only proven by what the chosen card reports.
+// Replacing a lost card on a single row remains a normal first install.
+export function sharedArtworkMismatch(artworks, artwork, documentId, installedId) {
+  if (!artwork?.cardId || !artwork.projectId || (documentId && installedId === documentId)) return false;
+  return Boolean(artworks?.some(other => other.id !== artwork.id && other.projectId === artwork.projectId
+    && other.cardId && other.cardId !== artwork.cardId));
+}
+
 // A newer version waiting for the connected card, or null.
 // Visible artworks only (the list already holds nothing else). A version is
 // ready when one was sent and the card has not been reported as holding it.
-export function newVersionForCard(artworks, cardId, { role = null, openProjectId = '' } = {}) {
+export function newVersionForCard(artworks, cardId, { role = null, openProjectId = '', openDocumentId = '', installedId = '' } = {}) {
   const card = text(cardId);
   if (!card || !Array.isArray(artworks)) return null;
   const found = artworks.find(artwork => {
@@ -131,7 +143,8 @@ export function newVersionForCard(artworks, cardId, { role = null, openProjectId
     projectId: found.projectId,
     version: found.publishedRevision,
     // A maker who already has the artwork's project open only needs Save to card.
-    projectOpen: maker && text(openProjectId) !== '' && text(openProjectId) === text(found.projectId),
+    projectOpen: maker && text(openProjectId) !== '' && text(openProjectId) === text(found.projectId)
+      && !sharedArtworkMismatch(artworks, found, openDocumentId, installedId),
     maker,
     // A customer never receives who sent a version; the line says "the owner".
     publisher: text(found.publishedByName) || 'the owner',

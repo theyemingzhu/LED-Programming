@@ -1,15 +1,89 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deriveCardTabs, editedCardId, fitCardTabs, linkedCardGroups } from './cardTabs.js';
+import { applyCardTabPoll, cardTabRecords, deriveCardTabs, editedCardId, fitCardTabs, linkedCardGroups } from './cardTabs.js';
+import { describeFoundCard } from './cardMemory.js';
 import { numberCards } from './cardNumbers.js';
+import { cardWord, giveCardWords } from './cardWords.js';
 
 const A = 'lw-40402bad4f7c'; const B = 'lw-283e4e8fee68'; const C = 'lw-aabbccddeeff';
+test('a pending replacement does not put the pencil on another card holding the same layout', async () => {
+  const { visibleEditedCardId } = await import('./cardTabs.js');
+  const installing = '#screen=card&section=setup&task=install-project&next=patterns&replace=project';
+  assert.equal(visibleEditedCardId(A, B, installing), '');
+  assert.equal(visibleEditedCardId(B, B, installing), B);
+  assert.equal(visibleEditedCardId(A, B, '#screen=layout'), A);
+  assert.equal(visibleEditedCardId(A, B, '#screen=card&section=setup'), A);
+});
 const store = () => { const map = new Map(); return { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }; };
 const cloudProjects = [
   { id: 'c1', title: 'Tree', embeddedProjectId: 'p-tree' }, { id: 'c2', title: 'Mandala', embeddedProjectId: 'p-mandala' },
 ];
 const memory = { cloudProjects };
 const answer = (projectId, projectName = '') => ({ reachable: true, piece: { projectId, projectName } });
+
+test('the freshly empty tab uses only its verified address and keeps the former design for restoration', () => {
+  const prior = { id: B, host: '192.168.18.201', address: '192.168.18.201', projectId: 'p-mandala', projectTitle: 'Mandala' };
+  const joined = { id: B, host: '192.168.18.203', address: '192.168.18.203', noProject: true, projectId: '', projectTitle: '' };
+  const records = [{ id: A }, prior];
+  const live = { id: A, projectId: 'p-tree', dot: 'on', status: 'Connected' };
+  const history = {
+    cloudProjects: [cloudProjects[0], { ...cloudProjects[1], summary: { v: 1, leds: 400, art: true } }],
+    accountCards: [{ cardId: B, projectId: 'p-mandala' }],
+  };
+  const entry = { ...answer(''), joined };
+  const numbers = { [A]: 1, [B]: 2 };
+  const [sky, spirit] = deriveCardTabs({ records, answers: { [B]: entry }, live, memory: history, numbers });
+  assert.equal(spirit.record.host, joined.host);
+  assert.equal(spirit.record.address, joined.address);
+  assert.equal(spirit.record.projectId, '');
+  assert.equal(spirit.piece, '');
+  assert.equal(spirit.empty, true);
+  assert.equal(spirit.dot, 'on');
+  assert.equal(spirit.isLive, false);
+  assert.equal(sky.isLive, true);
+  assert.equal(sky.piece, 'Tree');
+  assert.equal(prior.projectTitle, 'Mandala');
+  const restore = describeFoundCard(joined, history, { cardId: B, projectId: 'p-mandala' }).piece;
+  assert.equal(restore.item.title, 'Mandala');
+  assert.equal(restore.matchesHistory, true);
+  const offline = deriveCardTabs({ records, answers: { [B]: { reachable: false, joined } }, live, memory: history, numbers })[1];
+  assert.equal(offline.dot, 'off');
+  assert.equal(offline.piece, '');
+});
+
+test('a poll started before the USB answer cannot undo it, including a reinstall at the same IP', () => {
+  const previous = { id: B, host: '192.168.18.203', projectId: 'p-mandala' };
+  const joined = { id: B, host: previous.host, projectId: '', noProject: true };
+  const sky = answer('p-tree');
+  const answers = { [A]: sky, [B]: { ...answer(''), joined } };
+  for (const stale of [answer('p-mandala'), { reachable: false }]) {
+    assert.equal(applyCardTabPoll(answers, previous, stale), answers);
+  }
+  const later = applyCardTabPoll(answers, joined, answer('p-mandala'));
+  assert.equal(later[B].piece.projectId, 'p-mandala');
+  assert.equal(later[A], sky);
+});
+
+test('a linked card has one offline tab without inheriting the other card’s project or its address', () => {
+  const original = { id: A, projectId: 'p-tree', address: '192.168.18.50' };
+  const artworks = [
+    { cardId: A, projectId: 'c1', cardAddress: '192.168.18.99' },
+    { cardId: B, projectId: 'c1', name: 'Mandala', cardAddress: '8.8.8.8', cardHostname: 'example.org' },
+    { cardId: B, projectId: 'c1' }, { cardId: '' }, { cardId: 'not-a-card' }, { cardId: C.toUpperCase() },
+  ];
+  const records = cardTabRecords([original], artworks);
+  assert.deepEqual(records.map(row => row.id), [A, B]);
+  assert.deepEqual(records[0], original);
+  assert.ok(!records[1].address && !records[1].hostname);
+  const tabs = deriveCardTabs({ records, memory: { ...memory, artworks } });
+  const linked = tabs.find(tab => tab.id === B);
+  assert.equal(linked.dot, 'off');
+  assert.equal(linked.piece, 'Mandala');
+  assert.equal(linked.linkedOnly, true);
+  assert.equal(linked.projectId, '');
+  assert.equal(linked.saved, null);
+  assert.equal(editedCardId({ project: { id: 'p-tree' }, tabs, memory: { ...memory, artworks } }), A);
+});
 
 test('cards are numbered in the order they were met, and keep their number', () => {
   const storage = store();
@@ -39,11 +113,77 @@ test('the edited card is the one that holds the open layout, never one that play
   assert.equal(editedCardId({ project, tabs: [tab(A, 'p-tree'), tab(B, 'p-tree')], liveId: A }), A);
 });
 
+test('an unfinished Wi-Fi join stays busy until the card answers as settled', () => {
+  const records = [{ id: A }, { id: B, projectId: 'p-mandala' }];
+  const live = { id: A, dot: 'on', status: 'Connected', projectId: 'p-tree' };
+  const spirit = entry => deriveCardTabs({ records, live, memory, answers: { [B]: entry } }).find(tab => tab.id === B);
+  const pending = spirit({ reachable: false, reason: 'wifi-pending' });
+  assert.equal(pending.dot, 'busy');
+  assert.equal(pending.status, 'Still joining Wi-Fi');
+  assert.equal(pending.piece, 'Mandala');
+  assert.equal(pending.answer, null);
+  assert.equal(spirit(answer('p-mandala')).dot, 'on');
+  assert.equal(spirit({ reachable: false }).dot, 'off');
+  const active = deriveCardTabs({ records, live: { ...live, wifiPending: true }, memory }).find(tab => tab.id === A);
+  assert.equal(active.dot, 'busy');
+  assert.equal(active.status, 'Still joining Wi-Fi');
+});
+
 test('linked cards stand together in wall order', () => {
   const groups = linkedCardGroups({ p1: { linked: ['w2', 'w1'] }, p2: { linked: null } }, [{ id: 'w1', cardId: A }, { id: 'w2', cardId: C }]);
   assert.deepEqual(groups, [[C, A]]);
   const tabs = deriveCardTabs({ records: [A, B, C].map(id => ({ id })), numbers: { [A]: 1, [B]: 2, [C]: 3 }, groups });
   assert.deepEqual(tabs.map(tab => [tab.id, tab.group, tab.groupStart, tab.groupEnd]), [[C, 0, true, false], [A, 0, false, true], [B, null, undefined, undefined].map(value => value ?? (value === null ? null : false))]);
+});
+
+test('tabs and More use the picker words before duplicate names without renaming cards', () => {
+  const storage = store();
+  // All three were born with the same word. Use the global assignment,
+  // even when the bar starts with a different card from the picker.
+  const ids = ['lw-001000111234', 'lw-001000221234', 'lw-001000331234'];
+  const words = giveCardWords(ids, { storage });
+  const records = ids.map((id, i) => ({ id, label: i ? 'Gallery artwork' : 'Echo' }));
+  const tabs = deriveCardTabs({
+    records: [...records].reverse(), words, nameFor: record => record.label,
+    live: { id: ids[2], dot: 'on', status: 'Connected', projectId: 'river', projectName: 'River Window' },
+  });
+  const { shown, hidden } = fitCardTabs(tabs, { width: 240, compact: true, keep: [ids[0]], connectedId: ids[2] });
+  assert.deepEqual(shown.map(tab => tab.displayName), ['Echo', cardWord(ids[2], storage) + ' · Gallery artwork']);
+  assert.deepEqual(hidden.map(tab => tab.displayName), [cardWord(ids[1], storage) + ' · Gallery artwork']);
+  assert.equal(shown[1].compactName, cardWord(ids[2], storage));
+  assert.equal(hidden[0].compactName, cardWord(ids[1], storage));
+  assert.equal(shown[1].name, 'Gallery artwork');
+  assert.equal(shown[1].piece, 'River Window');
+  const single = deriveCardTabs({ records: [records[1]], words, nameFor: record => record.label });
+  assert.equal(single[0].displayName, 'Gallery artwork');
+  assert.equal(single[0].compactName, 'Gallery artwork');
+});
+
+test('both cards remain one tap away on a phone with Control, Add and the Studio build visible', () => {
+  const tabs = [{ id: A, name: 'Sky', piece: 'Tree' }, { id: B, name: 'Spirit', piece: 'Mandala' }];
+  for (const viewport of [390, 320]) {
+    const width = viewport - 120 - 28 - 30; // Build and margins, Control, Add.
+    for (const live of [A, B]) {
+      const options = { width, compact: true, keep: [live, live], connectedId: live };
+      assert.deepEqual(fitCardTabs(tabs, options), { shown: tabs, hidden: [] }, String(viewport));
+      // A separate status action has priority when the names no longer fit.
+      const action = fitCardTabs(tabs, { ...options, width: width - 130 });
+      assert.deepEqual(action.shown.map(tab => tab.id), [live]);
+      assert.equal(action.hidden.length, 1);
+    }
+  }
+});
+
+test('a 390px phone keeps the connected card beside the editor, and first when only one fits', () => {
+  const tabs = [{ id: A, name: 'Echo' }, { id: B, name: 'Cricket' }, { id: C, name: 'Elm', isLive: true }];
+  const width = 390 - 120 - 28 - 30; // Build and margins, Control, Add.
+  const options = { width, compact: true, keep: [A, C], connectedId: C };
+  const pair = fitCardTabs(tabs, options);
+  assert.deepEqual(pair.shown.map(tab => tab.id), [A, C]);
+  assert.deepEqual(pair.hidden.map(tab => tab.id), [B]);
+  const narrow = { ...options, width: width - 130 }; // A status action also needs space.
+  assert.deepEqual(fitCardTabs(tabs, narrow).shown.map(tab => tab.id), [C]);
+  assert.deepEqual(fitCardTabs(tabs, { ...narrow, connectedId: '' }).shown.map(tab => tab.id), [A]);
 });
 
 test('one row: what does not fit goes behind "more", never the edited card', () => {

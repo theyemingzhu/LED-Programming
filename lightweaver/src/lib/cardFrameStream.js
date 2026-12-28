@@ -42,7 +42,8 @@ import {
   normalizeCardHost,
   readStoredCardHost,
 } from './cardConnection.js';
-import { captureCardMutation, fetchCardMutation, getActiveCardTransportAuthority } from './cardTransport.js';
+import { captureCardMutation, fetchCardMutation, getActiveCardTransportAuthority, supportsExactCardWrites } from './cardTransport.js';
+import { canControlCard, cardControlGeneration, cardControllerHeaders, controllerLink } from './cardController.js';
 import { applyPatternLabPreviewCalibrationToHex } from './patternLabPreviewCalibration.js';
 
 export const DEFAULT_FRAME_FPS = 18;
@@ -73,7 +74,7 @@ export const FRAME_OWNERSHIP_CHANNEL = 'lightweaver-card-frame-owner-v1';
 // chunk would both land at pixel 0 and clobber the first — those cards get the
 // first chunk plus an honest truncation signal instead.
 const FRAME_CHUNK_BRIDGE_VERSION = 3;
-const PHYSICAL_FRAME_BRIDGE_VERSION = 8;
+export const PHYSICAL_FRAME_BRIDGE_VERSION = 8;
 // A truncated frame is a persistent condition (every frame stays truncated
 // until the card is reflashed), and health fires once per pump. Re-arm the
 // one-shot notice flag at most this often so a UI can toast/log on it without
@@ -191,10 +192,17 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
   const WS = WebSocketImpl || (typeof WebSocket !== 'undefined' ? WebSocket : null);
   const doFetch = fetchImpl || ((...args) => fetch(...args));
   const binding = captureCardMutation(resolvedHost);
-  const requireLegacyFrameTarget = () => {
+  // The socket has nowhere to carry the card, boot or controller proof.
+  // Retire it even if its own read learns of an upgrade before the link does.
+  let retired = false;
+  const requireLegacyFrameTarget = reply => {
     const paired = readPersistedCardIdentity();
-    if (binding.exactWritesRequired || activeCardRequiresExactWrites()
-      || (paired?.id || '') !== binding.pairedCardId) {
+    if (retired || binding.exactWritesRequired || activeCardRequiresExactWrites()
+      || supportsExactCardWrites(reply) || reply?.capabilities?.controllerLease
+      || (reply?.cardId && binding.pairedCardId && reply.cardId !== binding.pairedCardId)
+      || (paired?.id || '') !== binding.pairedCardId || (paired?.pickerSelectionId || '') !== binding.pickerSelectionId) {
+      retired = true;
+      dropSilentSocket();
       throw revokedStreamError('exact-http-frames-required');
     }
   };
@@ -203,6 +211,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
   let opening = null;
   let openChecks = null;
   let hasOpened = false;
+  let physicalUnsupported = false;
   let backoffMs = 0;
   let retryAt = 0;
   let physicalSupportVerified = false;
@@ -231,8 +240,11 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       .then(() => doFetch(`${cardHostToUrl(resolvedHost)}/api/status`, {
         method: 'GET', cache: 'no-store', credentials: 'omit', signal: controller?.signal,
       }))
-      .then(response => {
+      .then(async response => {
         if (response?.ok && socket === ws) {
+          const reply = await response.json?.().catch(() => null);
+          if (socket !== ws) return;
+          requireLegacyFrameTarget(reply);
           allowMeasuredReply(nowFn() - started);
           noteHeard();
         }
@@ -261,6 +273,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       timeoutMs: openingSignal && !hasOpened ? DIRECT_FRAME_OPEN_MS : DIRECT_FRAME_READ_MS,
       onVerified: reply => {
         openingSignal?.throwIfAborted();
+        requireLegacyFrameTarget(reply);
         if (physicalOrder && reply?.capabilities?.physicalFrameOrder?.version === 1) physicalSupportVerified = true;
       },
     });
@@ -281,6 +294,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       method: 'GET', cache: 'no-store', credentials: 'omit', signal: deadline(),
     });
     const status = response?.ok ? await response.json().catch(() => null) : null;
+    requireLegacyFrameTarget(status);
     // The firmware reports this capability on /api/firmware-info only
     // (LightweaverWeb.cpp handleFirmwareInfo; /api/status never carries it:
     // LightweaverStorage.cpp runtimeStatusJson). Ask there when status is
@@ -291,6 +305,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
         method: 'GET', cache: 'no-store', credentials: 'omit', signal: deadline(),
       }).catch(() => null);
       const info = infoResponse?.ok ? await infoResponse.json().catch(() => null) : null;
+      requireLegacyFrameTarget(info);
       physical = info?.cardId === observed.id && info?.capabilities?.physicalFrameOrder?.version === 1;
     }
     signal?.throwIfAborted();
@@ -367,13 +382,16 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     // Share verification as well as the handshake. A failed constructor,
     // silence or Stop always settles this attempt and permits a new one.
     const attempt = (async () => {
-      const identity = await verifyTarget(physicalOrder, signal);
-      if (physicalOrder) await verifyPhysicalSupport(identity, signal);
-      signal.throwIfAborted();
-      requireLegacyFrameTarget();
       try {
+        const identity = await verifyTarget(physicalOrder, signal);
+        if (physicalOrder) await verifyPhysicalSupport(identity, signal);
+        signal.throwIfAborted();
+        requireLegacyFrameTarget();
         return await connectSocket(signal);
       } catch (error) {
+        // A failed capability check costs several requests. Give it the
+        // same retry delay as a failed socket, not one attempt per frame.
+        if (error?.reason === 'physical-frame-unsupported') physicalUnsupported = true;
         if (!signal.aborted) noteOpenFailure();
         throw error;
       }
@@ -421,6 +439,10 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       return { ok: true };
     },
     async sendCancel() {
+      // A board that never accepted physical ordering or opened a socket
+      // has no stream from this transport to cancel.
+      if (physicalUnsupported && !hasOpened) return { ok: true };
+      requireLegacyFrameTarget();
       try {
         await verifyTarget();
       } catch (error) {
@@ -517,6 +539,7 @@ export function createHttpFrameTransport(host = '', {
   }
   const resolvedHost = normalizeCardHost(host || authority.host || readStoredCardHost());
   const initial = authoritySnapshot(authority);
+  const generation = cardControlGeneration(initial.cardId);
   const baseUrl = authority.transport === 'local-origin' ? '' : cardHostToUrl(resolvedHost);
   let lease = null;
   let revoked = false;
@@ -527,10 +550,14 @@ export function createHttpFrameTransport(host = '', {
   let studioPriority = false;
 
   const assertAuthority = () => {
-    if (revoked || authority.revoked === true || !sameAuthoritySnapshot(initial, authoritySnapshot(authority))) {
+    const current = controllerLink(initial.cardId);
+    if (revoked || authority.revoked === true || !sameAuthoritySnapshot(initial, authoritySnapshot(authority))
+      || (current && (current.readiness.bootId !== initial.bootId || !canControlCard(current)
+        || generation !== cardControlGeneration(initial.cardId)))) {
       revoked = true;
       throw revokedStreamError();
     }
+    return current;
   };
   // A silently dropped local connection otherwise keeps Start or Stop waiting
   // for the browser's TCP timeout. Bound the whole reply, including its body.
@@ -560,7 +587,7 @@ export function createHttpFrameTransport(host = '', {
     return result;
   };
   const post = async (path, body) => {
-    assertAuthority();
+    const controller = assertAuthority();
     if (authority.exactWritesRequired || activeCardRequiresExactWrites()) {
       if (!authority.exactWritesRequired || typeof authority.request !== 'function') throw revokedStreamError();
       try {
@@ -584,7 +611,8 @@ export function createHttpFrameTransport(host = '', {
       cache: 'no-store',
       credentials: 'omit',
       ...(authority.transport === 'direct-lna' ? { targetAddressSpace: 'local' } : {}),
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(controller ? cardControllerHeaders(controller) : {}) },
+      redirect: 'error',
       body: JSON.stringify(body),
     });
     if (!response?.ok) {
@@ -891,6 +919,7 @@ export function createCardFrameStream({
   authority = null,
   keepaliveMs = FRAME_KEEPALIVE_MS,
   canSendFrame = () => true,
+  canRelease = () => true,
   onHealth = null,
   ownershipCoordinator = defaultFrameOwnershipCoordinator,
   setIntervalImpl = (...args) => setInterval(...args),
@@ -1029,12 +1058,14 @@ export function createCardFrameStream({
     if (!latestDirty && !idleTooLong) return;
     const frame = latest;
     const frameTag = latestTag;
+    if (frameTag?.valid && !frameTag.valid()) return;
     latestDirty = false;
     const generation = sendGeneration;
     const isCurrent = () => active
       && !yielded
       && generation === sendGeneration
       && canSendFrame()
+      && (!frameTag?.valid || frameTag.valid())
       && (!ownership || ownership.isOwner());
     const send = (async () => {
       try {
@@ -1119,7 +1150,7 @@ export function createCardFrameStream({
       return Promise.resolve();
     }
     const claim = ownership;
-    const ownsCard = () => !yielded && (claim?.isOwner?.() ?? true);
+    const ownsCard = () => !yielded && canRelease() && (claim?.isOwner?.() ?? true);
     const pendingSend = inflightPromise;
     active = false;
     sendGeneration += 1;

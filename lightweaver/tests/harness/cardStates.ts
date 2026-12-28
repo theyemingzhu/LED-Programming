@@ -8,7 +8,9 @@
 // Every state here is one Adrian has actually met, or one that a real card
 // passes through on the way to being set up.
 
-export const MATRIX_CARD_ID = 'lw-matrix-card';
+// A locally administered test address in the same format required by an
+// exact card operation. A placeholder name cannot hold a controller grant.
+export const MATRIX_CARD_ID = 'lw-02a0b1c2d3e4';
 export const MATRIX_HOST = 'lightweaver.local';
 export const MATRIX_PROJECT_ID = 'lwproj-matrix-piece';
 export const OTHER_PROJECT_ID = 'lwproj-someone-elses';

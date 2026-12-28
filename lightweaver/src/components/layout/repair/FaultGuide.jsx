@@ -11,6 +11,7 @@ import { useWindowKeys } from '../film/useWindowKeys.js';
 import { CardWiringDiffersLine, useCardWiringGuard } from '../layers/CardWiringGuard.jsx';
 import { TakeBackButton } from '../layers/TakeBackButton.jsx';
 import { useLiveFrameStream } from '../hooks/useLiveFrameStream.js';
+import { captureToolPress } from '../hooks/layoutToolPress.js';
 import { PiecePlan, planFrame } from './PiecePlan.jsx';
 import './repair.css';
 
@@ -30,6 +31,8 @@ export default function FaultGuide({ state, onClose, onOpenPower }) {
   const [stripId, setStripId] = useState(null);
   const [search, setSearch] = useState(null);
   const [lit, setLit] = useState(false);
+  const [refused, setRefused] = useState('');
+  const press = useRef(null);
   const fault = faultById(faultId);
   const strip = list.find(item => item.stripId === stripId) || null;
   const step = !fault ? 'see' : fault.scope === 'strip' && !strip ? 'strip' : search && !search.result ? 'look' : 'answer';
@@ -54,10 +57,12 @@ export default function FaultGuide({ state, onClose, onOpenPower }) {
   const running = lit && !reason && !guard.blocked;
   const live = useLiveFrameStream({
     running, host: card.host || '', cardId: card.status?.cardId, projectId, level: 'test',
+    source: 'Find a dead light', toolPress: press.current, testActive: lit,
+    onTestLost: () => { setLit(false); setRefused('Check the selected card and who has control, then start the light test again.'); },
     getFrame: () => faultFrame(marksRef.current),
   });
   const problem = running ? liveStreamProblem(live) : '';
-  const lights = problem ? { tone: 'refused', text: `The lights are not following: ${problem}.` } : lightsStateOf({ wanted: lit, live, reason });
+  const lights = problem ? { tone: 'refused', text: `The lights are not following: ${problem}.` } : lightsStateOf({ wanted: lit, live, reason: reason || refused });
 
   const rootRef = useRef(null);
   const close = useWindowKeys(rootRef, onClose);
@@ -65,7 +70,13 @@ export default function FaultGuide({ state, onClose, onOpenPower }) {
   // Each step starts at its own question, for a reader and for the keyboard.
   useEffect(() => { if (faultId) headRef.current?.focus({ preventScroll: true }); }, [step, faultId]);
 
-  const pickFault = id => { setFaultId(id); setStripId(null); setSearch(null); setLit(true); };
+  const light = event => {
+    if (lit) return;
+    setRefused('');
+    press.current = captureToolPress(event, card.status?.cardId, projectId);
+    setLit(true);
+  };
+  const pickFault = (event, id) => { setFaultId(id); setStripId(null); setSearch(null); light(event); };
   const pickStrip = item => { setStripId(item.stripId); setSearch(fault.search ? startSearch(item.slots.length) : null); };
   const back = () => {
     if (search?.history.length) { setSearch(backSearch(search)); return; }
@@ -116,7 +127,7 @@ export default function FaultGuide({ state, onClose, onOpenPower }) {
             <h3 ref={headRef} tabIndex={-1}>What do you see?</h3>
             <div className="rpr-choices">
               {FAULTS.map(item => (
-                <button key={item.id} type="button" className="rpr-choice" data-testid={`fault-${item.id}`} disabled={!list.length && item.scope === 'strip'} onClick={() => pickFault(item.id)}>
+                <button key={item.id} type="button" className="rpr-choice" data-testid={`fault-${item.id}`} disabled={!list.length && item.scope === 'strip'} onClick={event => pickFault(event, item.id)}>
                   <strong>{item.title}</strong><span>{item.detail}</span>
                 </button>
               ))}
@@ -153,7 +164,7 @@ export default function FaultGuide({ state, onClose, onOpenPower }) {
             <ol className="rpr-do">{advice.steps.map(text => <li key={text}>{text}</li>)}</ol>
             <div className="rpr-answers">
               {advice.power && <button type="button" className="btn primary" onClick={onOpenPower}>Open the power sheet</button>}
-              <button type="button" className={`btn${advice.power ? '' : ' primary'}`} data-testid="fault-again" onClick={() => { setFaultId(null); setStripId(null); setSearch(null); setLit(true); }}>Look at the whole piece again</button>
+              <button type="button" className={`btn${advice.power ? '' : ' primary'}`} data-testid="fault-again" onClick={event => pickFault(event, null)}>Look at the whole piece again</button>
             </div>
           </>}
         </div>
@@ -165,7 +176,7 @@ export default function FaultGuide({ state, onClose, onOpenPower }) {
           )}
           <div className="rpr-foot-row">
             {step === 'see'
-              ? <button type="button" className="btn" aria-pressed={lit} data-testid="fault-light" disabled={!list.length} onClick={() => setLit(on => !on)}>{lit ? 'Stop the test lights' : 'Light the whole piece white'}</button>
+              ? <button type="button" className="btn" aria-pressed={lit} data-testid="fault-light" disabled={!list.length} onClick={event => lit ? setLit(false) : light(event)}>{lit ? 'Stop the test lights' : 'Light the whole piece white'}</button>
               : <button type="button" className="btn" data-testid="fault-back" onClick={back}>Back</button>}
           </div>
         </footer>

@@ -52,7 +52,9 @@ async function waitForOceanOnCard(card: any) {
   }, { timeout: 15000 }).toContain('ocean');
 }
 
-async function mockConnectedCard(page: any, cardId = 'lw-studio-hardening', options: any = {}) {
+// A live control grant is keyed by a chip ID. A descriptive alias here would
+// leave the fixture in viewing mode before the simulated save even starts.
+async function mockConnectedCard(page: any, cardId = 'lw-57ad10c0de01', options: any = {}) {
   const firmwareVersion = options.firmwareVersion || HARDENING_FIRMWARE_VERSION;
   const buildId = options.buildId || HARDENING_BUILD_ID;
   // The fixture represents an already wired card by default. A synthetic
@@ -73,53 +75,46 @@ async function mockConnectedCard(page: any, cardId = 'lw-studio-hardening', opti
   let wiringState = 'known-good';
   const activationId = 'studio-hardening-activation';
   const wiringOperations: string[] = [];
-  const bootId = `${cardId}-boot`;
-  // Filled in after the first reload, once the app has created the project
-  // this card is meant to be holding. Read live by both status routes so the
-  // second reload sees a card whose installed project is the open one.
+  let bootId = `${cardId}-boot`;
+  // An activation whose response was lost can still boot the candidate.
+  // Both probes must describe the running setup. Keep the confirmed copy
+  // separate until an explicit confirmation so rollback can restore it.
+  const testing = () => wiringState === 'testing' && !!candidateConfig;
+  const running = () => testing() ? candidateConfig : installedConfig;
+  // Filled in after the first reload so the fixture uses the actual project.
   const cardProject: { id: string; fingerprint: string } = { id: '', fingerprint: '' };
-  await page.route('**/api/firmware-info', route => route.fulfill({
-    json: {
+  const runtimeIdentity = () => {
+    const config = running();
+    return {
       app: 'Lightweaver',
       cardId,
       firmwareVersion,
       buildId,
       bootId,
-      projectId: cardProject.id,
-      // A card that reports a fingerprint must report a revision integer with
-      // it (normalizeCardProjectEvidence rejects the half-identity), and the
-      // default runtime package carries neither until Studio writes one.
-      projectRevision: installedConfig.projectRevision ?? 0,
-      // Before the first write the card holds the project it was seeded with;
-      // after one it must read back the EXACT identity Studio just sent, which
-      // is what waitForCardDeploymentVerification checks.
-      projectFingerprint: installedConfig.projectFingerprint || cardProject.fingerprint,
-      outputs: installedConfig.led.outputs,
-    },
-  }));
+      projectId: config.projectId || cardProject.id,
+      projectRevision: config.projectRevision ?? 0,
+      projectFingerprint: config.projectFingerprint || cardProject.fingerprint,
+      wiringRevision: config.wiringRevision,
+      wiringDigest: config.wiringDigest,
+      outputs: config.led.outputs,
+    };
+  };
+  await page.route('**/api/firmware-info', route => route.fulfill({ json: runtimeIdentity() }));
   await page.route('**/api/status', route => route.fulfill({
     json: {
+      ...runtimeIdentity(),
       ok: true,
-      app: 'Lightweaver',
       provisioningContractVersion: 1,
-      cardId,
-      firmwareVersion,
-      buildId,
-      bootId,
-      runtimePhase: 'ready',
-      knownGoodProject: true,
-      commandReady: true,
+      runtimePhase: testing() ? 'recovering' : 'ready',
+      configValid: true,
+      wiringProbation: { active: testing(), remainingMs: testing() ? 84_000 : 0 },
+      knownGoodProject: !testing(),
+      commandReady: !testing(),
       outputReady: true,
-      playbackReady: true,
+      playbackReady: !testing(),
       capabilities: { physicalFrameOrder: { version: 1 } },
-      projectId: cardProject.id,
-      piece: { id: cardProject.id },
-      projectRevision: installedConfig.projectRevision ?? 0,
-      // Before the first write the card holds the project it was seeded with;
-      // after one it must read back the EXACT identity Studio just sent, which
-      // is what waitForCardDeploymentVerification checks.
-      projectFingerprint: installedConfig.projectFingerprint || cardProject.fingerprint,
-      led: { pixels: DEFAULT_RUNTIME.led.pixels },
+      piece: { id: running().projectId || cardProject.id },
+      led: { pixels: running().led.pixels },
     },
   }));
   await page.route('**/api/zones', route => route.fulfill({
@@ -164,6 +159,7 @@ async function mockConnectedCard(page: any, cardId = 'lw-studio-hardening', opti
   });
   await page.route('**/api/wiring/activate', async route => {
     wiringOperations.push('activate');
+    bootId += '-activate';
     wiringState = 'testing';
     if (options.ambiguousActivate && !options.activationDropped) {
       options.activationDropped = true;
@@ -196,8 +192,9 @@ async function mockConnectedCard(page: any, cardId = 'lw-studio-hardening', opti
       colorOrder: identity?.led?.colorOrder || 'RGB',
       maxMilliamps: identity?.led?.maxMilliamps ?? 1500,
       nextStep: hasCandidate ? (wiringState === 'testing' ? 'confirm-or-rollback' : 'activate') : 'stage-candidate',
-      remainingProbationMs: wiringState === 'testing' ? 84000 : 0,
-      currentOutputs: installedConfig?.led?.outputs || [],
+      bootedCandidate: testing(),
+      remainingProbationMs: testing() ? 84_000 : 0,
+      currentOutputs: running().led.outputs,
       ...(hasCandidate ? { candidateOutputs: candidateConfig?.led?.outputs || [] } : {}),
     } });
   });
@@ -210,6 +207,7 @@ async function mockConnectedCard(page: any, cardId = 'lw-studio-hardening', opti
   });
   await page.route('**/api/wiring/rollback', async route => {
     wiringOperations.push('rollback');
+    bootId += '-rollback';
     candidateConfig = null;
     wiringState = 'known-good';
     await route.fulfill({ json: { ok: true, state: wiringState, activationId, currentOutputs: installedConfig?.led?.outputs || [] } });
@@ -227,11 +225,17 @@ async function mockConnectedCard(page: any, cardId = 'lw-studio-hardening', opti
   // The project this card holds is the one the app just created, so learn it
   // from the app rather than inventing an id the open project can never match.
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_autosave_v3'))).not.toBeNull();
-  const installedProject = await page.evaluate(async () => {
+  const installedProject = await page.evaluate(async previewOnly => {
     const { cardProjectFingerprint } = await import('/src/lib/cardProjectResolver.js');
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
-    return { id: project?.id || '', fingerprint: cardProjectFingerprint(project) };
-  });
+    // A card with a finished drawing is different from the 44-pixel
+    // illustration in a new, empty workspace.
+    if (!previewOnly) {
+      project.layout.starterPending = false;
+      localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+    }
+    return { id: project.id, fingerprint: cardProjectFingerprint(project) };
+  }, options.previewOnly === true);
   cardProject.id = installedProject.id;
   // A card that already holds this exact project at this exact revision has
   // nothing left to receive (CardPushControl's redundant-install gate,
@@ -454,7 +458,7 @@ test('Settings installs the exact requested revision when an edit happens during
   let configRequested = false;
   let releaseConfig: (() => void) | null = null;
   const configGate = new Promise<void>(resolve => { releaseConfig = resolve; });
-  await mockConnectedCard(page, 'lw-studio-hardening', {
+  await mockConnectedCard(page, 'lw-57ad10c0de01', {
     onConfigRequest: () => { configRequested = true; },
     configGate: () => configGate,
     // The subject is the WRITE, so the card must not already hold this exact
@@ -490,7 +494,7 @@ test('Settings installs the exact requested revision when an edit happens during
 test('Settings records a current install only after exact card read-back', async ({ page }) => {
   // A card that already holds this exact project would make Install a
   // truthful no-op (redundant-install gate); this test is about the write.
-  await mockConnectedCard(page, 'lw-studio-hardening', { seedStaleInstall: true });
+  await mockConnectedCard(page, 'lw-57ad10c0de01', { seedStaleInstall: true });
   await openPreferences(page);
   const name = page.locator('.set-row', { hasText: 'Project name' }).locator('input');
   await name.fill('Exact settings install');
@@ -505,7 +509,7 @@ test('a stale revision-zero install acknowledgement cannot label a replacement p
   let configRequested = false;
   let releaseConfig: (() => void) | null = null;
   const configGate = new Promise<void>(resolve => { releaseConfig = resolve; });
-  await mockConnectedCard(page, 'lw-studio-hardening', {
+  await mockConnectedCard(page, 'lw-57ad10c0de01', {
     onConfigRequest: () => { configRequested = true; },
     configGate: () => configGate,
     // Nothing is edited before Install here, so the card must not already
@@ -526,13 +530,33 @@ test('a stale revision-zero install acknowledgement cannot label a replacement p
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
 });
 
+test('a pattern on the starter illustration cannot install preview pixels on the card', async ({ page }) => {
+  const installs: string[] = [];
+  await mockConnectedCard(page, 'lw-57ad10c0de08', { previewOnly: true, onConfigRequest: () => installs.push('write') });
+  await page.getByPlaceholder('Search patterns').fill('ocean');
+  await page.getByRole('button', { name: 'All sections' }).click();
+  await page.locator('[data-pattern-id="ocean"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
+  const save = page.getByTestId('pattern-install-on-card');
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveText(/Add lights first/);
+  expect(installs).toEqual([]);
+});
+
 test('Pattern card write is pending, disables conflicts, and exposes retry after failure', async ({ page }) => {
   await mockConnectedCard(page);
   await page.route('**/api/config', async route => {
     await new Promise(resolve => setTimeout(resolve, 1500));
     await route.fulfill({ status: 503, json: { ok: false } });
   });
+  // A visit alone cannot take control. Make the intended edit before
+  // exercising the refused write.
+  await page.getByPlaceholder('Search patterns').fill('ocean');
+  await page.getByRole('button', { name: 'All sections' }).click();
+  await page.locator('[data-pattern-id="ocean"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
   const save = page.getByTestId('pattern-install-on-card');
+  await expect(save).toBeEnabled();
   await save.click();
   await expect(save).toBeDisabled();
   await expect(page.getByRole('button', { name: /Card tools/ })).toBeDisabled();
@@ -547,7 +571,7 @@ test('Pattern card write is pending, disables conflicts, and exposes retry after
 
 test('Pattern confirms the exact draft revision installed on the card', async ({ page }) => {
   let installedConfig: any = null;
-  await mockConnectedCard(page, 'lw-studio-hardening', {
+  await mockConnectedCard(page, 'lw-57ad10c0de01', {
     onConfigRequest: (config: any) => { installedConfig = config; },
   });
   await page.getByPlaceholder('Search patterns').fill('ocean');
@@ -587,7 +611,7 @@ test('Pattern acknowledgement does not install an unrelated edit made while pend
 });
 
 test('staged light test restores the last Studio-confirmed look after a lost activation response', async ({ page }) => {
-  const cardId = 'lw-bench-hardening';
+  const cardId = 'lw-57ad10c0de02';
   // The initial Ocean-only edit must start from the same physical segments as
   // Studio. A single full-strip segment is a structural wiring change and
   // correctly stages a light test before this test's later wiring edit.
@@ -711,7 +735,7 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
 });
 
 test('Show reports live only after the first frame acknowledgement', async ({ page }) => {
-  await mockConnectedCard(page, 'lw-show-hardening');
+  await mockConnectedCard(page, 'lw-57ad10c0de03');
   await page.addInitScript(() => {
     (window as any).__showFrames = [];
     class DelayedWebSocket {
@@ -739,7 +763,7 @@ test('Show delivery failure is visible and leaves playback retryable', async ({ 
   // Same paired card as the acknowledgement test above: Show refuses to open a
   // stream at all without one ("Connect this Lightweaver card before sending
   // live control"), so without this the delivery-failure path is unreachable.
-  await mockConnectedCard(page, 'lw-show-failure-hardening');
+  await mockConnectedCard(page, 'lw-57ad10c0de04');
   await page.addInitScript(() => {
     class FailedWebSocket {
       static OPEN = 1; readyState = 0; bufferedAmount = 0; onopen = null; onclose = null; onerror = null;
@@ -897,7 +921,7 @@ test('installer invalidates signoff when the edited revision changes', async ({ 
 });
 
 test('installer invalidates signoff when the installed revision changes', async ({ page }) => {
-  const card = await mockConnectedCard(page, 'lw-signoff-installed');
+  const card = await mockConnectedCard(page, 'lw-57ad10c0de05');
   const { authorize } = card;
   await markInstallerReady(page);
   // The signoff is valid here, taken against whatever the card held before
@@ -935,17 +959,17 @@ test('installer invalidates signoff when the installed revision changes', async 
 });
 
 test('installer invalidates signoff when a different card is paired', async ({ page }) => {
-  await mockConnectedCard(page, 'lw-signoff-card-a');
+  await mockConnectedCard(page, 'lw-57ad10c0de06');
   await markInstallerReady(page);
-  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-signoff-card-a');
+  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-57ad10c0de06');
   await expect.poll(() => page.evaluate(() => {
     try { return JSON.parse(localStorage.getItem('lw_installer_signoff_v2') || 'null')?.identity?.cardId || null; }
     catch { return null; }
-  })).toBe('lw-signoff-card-a');
-  await mockConnectedCard(page, 'lw-signoff-card-b');
+  })).toBe('lw-57ad10c0de06');
+  await mockConnectedCard(page, 'lw-57ad10c0de07');
   await expect(page.locator('.inst-signoff input[type="checkbox"]:checked')).toHaveCount(0);
   await expect(page.getByText('Ready to ship', { exact: true })).toHaveCount(0);
-  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-signoff-card-b');
+  await expect(page.getByTestId('installer-ready-summary')).toContainText('lw-57ad10c0de07');
 });
 
 test('Settings controls expose stable accessible names', async ({ page }) => {

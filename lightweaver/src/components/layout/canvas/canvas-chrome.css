@@ -73,6 +73,7 @@
   filter: drop-shadow(0 6px 18px var(--artboard-shadow)) drop-shadow(0 1px 2px var(--artboard-shadow));
   transition: fill 0.25s var(--ease-out, ease);
 }
+.lw-artboard[data-no-shadow] .lw-artboard-sheet { filter: none; }
 .la .body.is-lit .lw-artboard-sheet { fill: var(--artboard-lit); }
 .lw-artboard-dot { fill: var(--artboard-dot); }
 .la .body.is-lit .lw-artboard-grid { opacity: 0.35; }

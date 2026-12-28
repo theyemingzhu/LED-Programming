@@ -55,10 +55,35 @@ async function connectedCard(page: Page, project, cardId: string): Promise<CardS
 
 const savedController = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').devices?.standaloneController);
 
+test('Timeline Next rechecks the installed project after its menu opens', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const project = makeProject();
+  const card = await connectedCard(page, project, 'lw-020202020218');
+  await page.addInitScript(saved => {
+    if (window === window.top) localStorage.setItem('lw_autosave_v3', JSON.stringify(saved));
+  }, project);
+  await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  card.state.playlistEntries = project.devices.standaloneController.playlist.map(item => ({ patternId: item.id, dwellSeconds: 30 }));
+  card.state.playlistPlaying = true;
+  card.state.playlistEntryIndex = 0;
+  card.state.playlistRemainingSeconds = 30;
+  await page.getByTestId('timeline-card').click();
+  const next = page.getByTestId('timeline-card-next');
+  await expect(next).toBeEnabled();
+  const before = card.requests.length;
+  card.state.projectId = 'other-artwork';
+  await next.click({ timeout: 2500 });
+  await page.waitForTimeout(1600);
+  await page.screenshot({ path: info.outputPath('late-timeline-next.png') });
+  expect.soft(card.requests.slice(before).filter(r => r.path === '/api/control' && r.method === 'POST')).toEqual([]);
+  expect(card.state.playlistEntryIndex).toBe(0);
+});
+
 test('the card chip carries the playlist on, stays, steps next and back, on a connected card', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const project = makeProject();
-  const card = await connectedCard(page, project, 'lw-timeline-card-transport');
+  const card = await connectedCard(page, project, 'lw-020202020219');
   await page.addInitScript(saved => { localStorage.setItem('lw_autosave_v3', JSON.stringify(saved)); }, project);
   await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');

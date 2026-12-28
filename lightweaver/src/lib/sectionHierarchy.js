@@ -53,7 +53,7 @@ export function groupSectionRows({ rows = [], targets = [], sectionFamilies = []
       byKey.set(key, group);
       groups.push(group);
     }
-    const stripCount = stripGroupSize.get(target.zoneId) || stripGroupSize.get(target.id) || 0;
+    const stripCount = stripGroupSize.get(target.compiledZoneId || target.zoneId) || stripGroupSize.get(target.id) || 0;
     group.rows.push({
       ...row,
       shortLabel: family ? shortSectionLabel(row.label, group.label) : String(row.label || ''),

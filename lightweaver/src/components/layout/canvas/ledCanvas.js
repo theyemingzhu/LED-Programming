@@ -135,7 +135,9 @@ export function paintChipLights(canvas, { strips, frame, markers = null, area, d
       // The two inner marks colour the disc without making it any stronger.
       const win = size * 0.8;
       ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = centreColor(light.color);
+      // A wiring marker can use a CSS name such as "lime". The canvas has
+      // already resolved it to opaque hex, so use that for the numeric mix.
+      ctx.fillStyle = centreColor(marked ? ctx.fillStyle : light.color);
       ctx.globalAlpha = 0.95;
       ctx.beginPath();
       ctx.arc(0, 0, win * 0.3, 0, TURN);

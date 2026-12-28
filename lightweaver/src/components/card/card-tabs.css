@@ -1,6 +1,8 @@
 /* The cards on the bottom bar (CardTabs.jsx). One row, always. Green, gray and
    red belong to the dot; the edited tab is the bright brown one with a pencil. */
 .ct-bar { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--space-1); }
+.ct-opening { margin: auto; padding: var(--space-6); max-width: min(90vw, 34rem); background: var(--bg-elev); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; overflow-wrap: anywhere; }
+.ct-opening::backdrop { background: color-mix(in oklch, var(--bg-canvas) 70%, transparent); backdrop-filter: blur(5px); }
 .ct-slot { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: var(--card-slot-h); }
 .ct-slot[data-linked] { margin-inline: calc(-1 * var(--space-1) / 2); padding-inline: var(--comp-cell-pad); height: var(--card-linked-h); border-block: 1px solid var(--border-soft); }
 .ct-slot[data-start] { margin-inline-start: 0; border-inline-start: 1px solid var(--border-soft); border-start-start-radius: var(--r-sm); border-end-start-radius: var(--r-sm); }
@@ -16,6 +18,10 @@
 .ct-arrow { flex: none; align-self: stretch; display: grid; place-items: center; width: var(--tag-h); margin-inline-start: calc(-1 * var(--space-1)); padding: 0; border: 0; background: transparent; color: var(--text-lo); cursor: pointer; }
 .ct-arrow:hover, .ct-tab.is-open .ct-arrow { color: var(--text-hi); }
 .ct-arrow:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; border-radius: var(--r-sm); }
+.ct-card-action { align-self: stretch; min-width: 0; padding: 0 var(--space-2); border: 0; border-inline-start: 1px solid var(--accent-line); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--bg-sel); font: inherit; font-size: var(--text-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ct-card-action .card-status-state { color: var(--accent-hi); }
+.ct-card-action:hover { text-decoration: underline; }
+.ct-card-action:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 .ct-status { display: inline-flex; align-items: center; flex: none; }
 .ct-dot { width: var(--card-dot); height: var(--card-dot); flex: none; border-radius: 50%; background: var(--idle); }
 [data-dot="on"] > .ct-main .ct-dot, .ct-dot[data-dot="on"], [data-dot="on"] > .ct-dot { background: var(--ok); }
@@ -34,7 +40,42 @@
 .ct-more { padding: 0 var(--space-2); border-color: var(--border-soft); white-space: nowrap; }
 .ct-add:hover, .ct-more:hover { background: var(--bg-elev-2); color: var(--text-hi); }
 
+/* Share the available space, including when the two names differ in length.
+   Following can use the second line without displacing a name or button. */
+.ct-bar[data-tight-pair] .ct-slot { flex: 1 1 0; }
+.ct-bar[data-tight-pair] .ct-tab { flex: 1 1 auto; }
+.ct-bar[data-tight-pair] .ct-main { flex: 1 1 auto; gap: var(--space-1); padding-inline: var(--space-1); }
+.ct-bar[data-tight-pair] .ct-piece { display: none; }
+.ct-bar[data-tight-pair] .ct-main[data-following] { position: relative; padding-block-end: var(--space-3); }
+.ct-bar[data-tight-pair] .ct-live { position: absolute; inset: auto 0 0; line-height: var(--space-3); text-align: center; overflow: hidden; text-overflow: ellipsis; }
+
 .ct-menu { width: min(340px, calc(100vw - 16px)); }
+.ct-controller[data-state="owned"] { color: var(--accent-hi); border-color: var(--accent-line); }
+.ct-controller[data-state="other"], .ct-controller[data-state="busy"] { color: var(--text-hi); background: var(--bg-elev-2); }
+.ct-control-panel { overflow-wrap: anywhere; }
+.ct-control-panel .ct-head { justify-content: space-between; }
+.ct-control-row { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-top: 1px solid var(--border-hair); font-size: var(--text-small); overflow-wrap: anywhere; }
+.ct-control-row .ct-head { justify-content: space-between; }
+.ct-control-row[data-stale="true"] { color: var(--text-mid); }
+.ct-place-controllers { max-height: min(34vh, 300px); overflow-y: auto; text-align: left; }
+.ct-place-controllers summary { padding-block: var(--space-1); cursor: pointer; font-size: var(--text-small); color: var(--text-hi); }
+@media (min-width: 641px) {
+  .ct-place-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    column-gap: var(--space-4);
+  }
+  /* The dialog can scroll. Never squeeze the look names or hide the other
+     piece's Release button behind a second scrollbar inside it. */
+  .place-panel:has(> .ct-place-controllers[open]) > :is(
+    .place-panel-head, .place-panel-line, .place-wall-strip, .place-chooser, .place-tiles,
+    .place-now, .btn, .wall-looks, .place-controls, .place-scenes, .place-more, .place-sentence,
+    .ct-place-controllers, .place-search, .place-saved-note, .place-rows, .own-pieces
+  ) { flex-shrink: 0; }
+  .place-panel .ct-place-controllers[open] { max-height: none; overflow: visible; }
+}
+.ct-control-panel .cs-actions { flex-wrap: wrap; }
+.ct-control-panel [role="status"]:empty { display: none; }
 .ct-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ct-head input { flex: 1; min-width: 0; height: var(--control-h); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text-hi); font: inherit; font-size: var(--text-body); }
 .ct-word { margin-inline-start: auto; color: var(--text-mid); white-space: nowrap; }

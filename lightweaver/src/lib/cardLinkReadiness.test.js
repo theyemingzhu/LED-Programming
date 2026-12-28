@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { discoverCardStatus, reduceCardConnectionState } from './cardConnection.js';
 
 import {
   createCardLink,
+  captureCardStatusRecheck,
   getCardLinkState,
   getSharedCardLink,
   initialCardLinkState,
+  noteCardCheckHold,
+  noteCardCheckRelease,
+  noteCardRestartPlanned,
   invalidateCardLinkOperationLease,
   isCardLinkConnected,
   reportDirectCardStatus,
@@ -29,6 +34,247 @@ function readyEnvelope(overrides = {}) {
     ...overrides,
   };
 }
+
+function recoveringCard(t, options = {}) {
+  const host = '192.168.18.70';
+  const link = createCardLink({ host, directPingIntervalMs: 60000, ...options });
+  t.after(() => link.destroy());
+  const card = { id: CARD_ID, exactWritesRequired: true };
+  const status = readyEnvelope({ playbackReady: true, uptimeMs: 38000, buildNumber: 3511,
+    projectId: 'mandala', projectRevision: 3, projectFingerprint: 'a'.repeat(16), projectHead: 'c'.repeat(64),
+    capabilities: { exactWrites: { version: 1 } } });
+  const initial = { ...status, commandReady: false, playbackReady: false, runtimePhase: 'recovering', uptimeMs: 36000 };
+  link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: initial });
+  const capture = () => captureCardStatusRecheck(link.getState(), { link });
+  return { link, status, initial, capture };
+}
+
+function slowCountingSave(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const host = 'lightweaver.local';
+  const card = { id: CARD_ID };
+  const status = readyEnvelope({ projectId: 'lightweaver-bench-discovery-v1', projectRevision: 1,
+    projectFingerprint: 'a'.repeat(16), provisionalSetup: true, playbackReady: true });
+  const reads = [];
+  const fetchImpl = (url, init) => {
+    assert.equal(url, 'http://lightweaver.local/api/status');
+    assert.equal(init.method || 'GET', 'GET');
+    reads.push(init.signal);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve({ ok: true, json: async () => ({ ...status }) }), 13100);
+      init.signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(init.signal.reason);
+      }, { once: true });
+    });
+  };
+  const link = createCardLink({ host, fetchImpl });
+  t.after(() => link.destroy());
+  link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: { ...status } });
+  let current = true;
+  noteCardCheckHold({ link, readTimeoutMs: 15000, isCurrent: () => current });
+  const tick = async ms => {
+    for (let step = 0; step < ms; step += 100) {
+      t.mock.timers.tick(100);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  };
+  return { link, reads, status, tick, fetchImpl, revoke() { current = false; } };
+}
+
+test('the local Studio status poll and the link keepalive both hear a 13s counting card', async t => {
+  const { link, status, tick, fetchImpl } = slowCountingSave(t);
+  const { host, expectedCard, operationGeneration } = link.getState();
+  let latest = { connected: true, host, status };
+  // The local Studio poll starts shortly after Save and retries at 2.5s
+  // after a miss. Its third miss would tear down the successful keepalive.
+  const poll = async () => {
+    const result = await discoverCardStatus({
+      preferredHost: host, expectedCard, activeLink: link.getState(), pinLiveRoute: true,
+      timeoutMs: link.probeTimeout(12000), persist: false, fetchImpl,
+    });
+    latest = reduceCardConnectionState(latest, result);
+    if (!latest.connected) link.dispatch({ type: 'direct-status', connected: false, host });
+    else setTimeout(poll, latest.reconnecting ? 2500 : 5000);
+  };
+  setTimeout(poll, 4500);
+  await tick(66000);
+  assert.equal(link.getState().state, 'connected-direct');
+  assert.equal(link.getState().operationGeneration, operationGeneration);
+  assert.equal(latest.missCount, 0);
+});
+
+test('a slow answer from another card still ends the local pairing immediately', async t => {
+  const { link, status, tick, fetchImpl } = slowCountingSave(t);
+  const { host, expectedCard } = link.getState();
+  const read = discoverCardStatus({
+    preferredHost: host, expectedCard, activeLink: link.getState(), pinLiveRoute: true,
+    timeoutMs: link.probeTimeout(12000), persist: false, fetchImpl,
+  });
+  status.cardId = 'lw-112233445566';
+  await tick(13200);
+  const verdict = reduceCardConnectionState({ connected: true, host }, await read);
+  assert.equal(verdict.reason, 'wrong-card');
+  assert.equal(verdict.connected, false);
+});
+
+test('a slow counting save keeps the verified link through five 13s preflight replies', async t => {
+  const { link, reads, tick } = slowCountingSave(t);
+  const generation = link.getState().operationGeneration;
+  await tick(66500);
+  assert.equal(link.getState().state, 'connected-direct');
+  assert.equal(link.getState().operationGeneration, generation);
+  assert.equal(link.getState().missedPings, 0);
+  assert.equal(reads.length, 2);
+  assert.ok(reads.every(signal => !signal.aborted));
+});
+
+test('a changed boot in a slow status reply still invalidates the old save', async t => {
+  const { link, tick, status } = slowCountingSave(t);
+  const generation = link.getState().operationGeneration;
+  status.bootId = 'boot-other';
+  await tick(33200);
+  assert.notEqual(link.getState().operationGeneration, generation);
+  assert.equal(link.getState().state, 'revalidating');
+  assert.equal(link.getState().candidateBootId, 'boot-other');
+  assert.equal(link.getState().readiness, null);
+});
+
+for (const reason of ['released', 'invalidated']) {
+  test(`a counting save that is ${reason} cannot extend the normal status deadline`, async t => {
+    const { link, reads, tick, revoke } = slowCountingSave(t);
+    if (reason === 'released') noteCardCheckRelease({ link });
+    else revoke();
+    assert.equal(link.probeTimeout(12000), 12000);
+    await tick(26100);
+    assert.equal(reads[0].aborted, true);
+    await tick(20000);
+    assert.equal(link.getState().state, 'reconnecting');
+  });
+}
+
+test('a planned restart waits between repeated answers from the old boot and between fresh checks', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reads = [];
+  const { link, status } = recoveringCard(t, {
+    fetchImpl: async () => {
+      reads.push(1);
+      return { ok: true, json: async () => reads.length < 3 ? status : { ...status, bootId: 'candidate' } };
+    },
+  });
+  noteCardRestartPlanned({ link });
+  const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  for (let n = 0; n < 4; n++) {
+    await tick(499);
+    assert.equal(reads.length, n);
+    await tick(1);
+    assert.equal(reads.length, n + 1);
+  }
+  assert.equal(link.getState().validatedBootId, 'candidate');
+});
+
+test('a returning direct card gets its confirming read before the deadline, then resumes its idle cadence', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  const { link, status } = recoveringCard(t, {
+    directPingIntervalMs: 300, pingIntervalMs: 5, connectTimeoutMs: 100, missLimit: 1,
+    fetchImpl: async () => {
+      reads++;
+      return { ok: true, json: async () => ({ ...status }) };
+    },
+  });
+  const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  const host = link.getState().host;
+  link.dispatch({ type: 'direct-ping-missed', host });
+  link.dispatch({ type: 'direct-status', connected: false, host, reason: 'no-answer' });
+  assert.equal(link.getState().directCardMayReturn, true);
+  await tick(5);
+  assert.equal(link.getState().state, 'revalidating');
+  await tick(4);
+  assert.equal(reads, 1);
+  await tick(1);
+  assert.equal(link.getState().state, 'connected-direct');
+  assert.equal(link.getState().directCardMayReturn, false);
+  await tick(299);
+  assert.equal(reads, 2);
+  await tick(1);
+  assert.equal(reads, 3);
+});
+
+test('a direct status reply that stalls after HTTP headers cannot stop the next healthy read', async t => {
+  const calls = [];
+  const { link, status } = recoveringCard(t, {
+    directPingIntervalMs: 20, pingTimeoutMs: 40,
+    fetchImpl: async (_, init) => {
+      calls.push(init);
+      return { ok: true, json: async () => calls.length === 1 ? new Promise(() => {}) : status };
+    },
+  });
+  const until = Date.now() + 700;
+  while (link.getState().readiness !== status && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(link.getState().readiness.commandReady, true);
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(calls.every(call => !call.method || call.method === 'GET'), true);
+});
+
+test('Read this card again updates only a complete current answer for the same installation', t => {
+  const { link, status, initial, capture } = recoveringCard(t);
+  const original = link.getState();
+  for (const fields of [
+    { cardId: 'lw-112233445566' }, { bootId: 'different' }, { buildId: 'b'.repeat(40) },
+    { firmwareVersion: 'old' }, { buildNumber: 1 }, { uptimeMs: 1000 }, { projectId: 'tree' },
+    { projectRevision: 7 }, { projectHead: 'd'.repeat(64) }, { projectFingerprint: 'b'.repeat(16) },
+    { outputReady: undefined }, { playbackReady: undefined }, { commandReady: undefined },
+    { capabilities: {} }, { wifi: { transitionPending: true } }, { firmwareUpdate: { phase: 'verifying' } },
+  ]) {
+    assert.equal(capture()({ ...status, ...fields }), false, JSON.stringify(fields));
+    assert.equal(link.getState(), original);
+  }
+  const older = capture();
+  const newer = capture();
+  assert.equal(older(status), false);
+  assert.equal(newer({ ...initial, outputReady: false }), true);
+  assert.equal(link.getState().readiness.outputReady, false);
+  assert.equal(newer(status), false);
+  assert.equal(capture()(status), true);
+  assert.equal(link.getState().readiness, status);
+  const late = capture();
+  link.dispatch({ type: 'user-disconnect' });
+  assert.equal(late({ ...initial, uptimeMs: 39000 }), false);
+  assert.equal(link.getState().reason, 'disconnected-by-user');
+});
+
+test('an old direct poll cannot put a verified recheck back into recovery', async t => {
+  let resolveReply;
+  const { link, status, initial, capture } = recoveringCard(t, {
+    directPingIntervalMs: 25, pingTimeoutMs: 600,
+    fetchImpl: async () => ({ ok: true, json: () => new Promise(resolve => { resolveReply = resolve; }) }),
+  });
+  const until = Date.now() + 600;
+  while (!resolveReply && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(capture()(status), true);
+  resolveReply(initial);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(link.getState().readiness, status);
+});
+
+test('manual rechecks ignore cached answers, a changed legacy project, intervening work and a disposed link', t => {
+  const { link, status, initial, capture } = recoveringCard(t);
+  assert.equal(capture()(initial), false);
+  const beforePoll = capture();
+  const legacy = { ...initial, projectId: undefined, piece: { id: 'mandala' } };
+  link.dispatch({ type: 'direct-ping-ok', host: link.getState().host, readiness: legacy });
+  assert.equal(beforePoll(status), false);
+  assert.equal(capture()({ ...status, projectId: undefined, piece: { id: 'tree' } }), false);
+  const beforeOperation = capture();
+  link.dispatch({ type: 'operation-started' });
+  assert.equal(beforeOperation(status), false);
+  assert.equal(capture()(status), false);
+  link.dispatch({ type: 'operation-confirmed' });
+  const afterClose = capture();
+  link.destroy();
+  assert.equal(afterClose({ ...legacy, commandReady: true }), false);
+});
 
 test('live card helper rejects transport-only state and accepts complete fresh readiness', () => {
   const transportOnly = {

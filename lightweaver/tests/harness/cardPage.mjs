@@ -4,7 +4,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 const SOURCE = new URL('../../../firmware/lightweaver-controller/src/', import.meta.url);
-const read = name => readFileSync(new URL(name, SOURCE), 'utf8');
+// The C++ function boundaries below use LF. A Windows checkout otherwise
+// concatenates subsequent handlers and produces invalid JavaScript in the popup.
+const read = name => readFileSync(new URL(name, SOURCE), 'utf8').replace(/\r\n/g, '\n');
 const literal = text => JSON.parse(text.replace(/\\x([0-9A-Fa-f]{2})/g, (_, hex) => `\\u00${hex}`).replace(/\\'/g, "'"));
 const bytes = text => Buffer.from(text.replace(/[^\u0000-\u00ff]/g, char => Buffer.from(char, 'utf8').toString('latin1')), 'latin1').toString('utf8');
 

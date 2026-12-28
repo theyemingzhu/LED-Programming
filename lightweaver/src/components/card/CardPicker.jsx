@@ -14,6 +14,7 @@ import {
   selectPickerCard,
   syncAccountLabels,
 } from '../../lib/cardPicker.js';
+import { checkedPickerRoutes } from '../../lib/cardPickerRoutes.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import {
   cardKnownToTakeName, cardNameWriteRoute, cardRenameNotice, writeCardName, writeCardNameViaBridge,
@@ -62,7 +63,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState('');
   const [verified, setVerified] = useState('');
-  const [reachable, setReachable] = useState(() => new Set());
+  const [reachable, setReachable] = useState(() => new Map());
   const [searched, setSearched] = useState(false);
   const [edit, setEdit] = useState(null);
   const request = useRef(null);
@@ -100,6 +101,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     : mergedCards;
   giveCardWords(mergedCards.map(card => card.id));
   const ordered = sortCards(currentCards, activeCardId);
+  const responder = message?.found && (ordered.find(card => card.id === message.found.id) || message.found);
 
   function noteCard(card) {
     rememberPickerCard(card);
@@ -110,7 +112,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         label: existing ? existing.label : card.label,
       }];
     });
-    setReachable(previous => new Set(previous).add(card.id));
+    setReachable(previous => checkedPickerRoutes(previous, card.host, card.id));
   }
 
   async function run(label, work) {
@@ -140,8 +142,8 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     }
 
     return run(host ? 'address' : 'search', async signal => {
-      setVerified('');
-      if (!host) setReachable(new Set());
+      if (!host || reachable.get(verified)?.includes(host)) setVerified('');
+      if (!host) setReachable(new Map());
       const result = await searchPickerCards({
         hosts: host ? [host] : [],
         sweep: !host,
@@ -155,8 +157,9 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       if (!host) setSearched(true);
       const count = result.cards.length;
       if (host) {
+        if (!count) setReachable(previous => checkedPickerRoutes(previous, host));
         setMessage(count
-          ? 'Card found at this address.'
+          ? { found: result.cards[0] }
           : 'No card replied at this address. Check local network access and the address.');
       } else {
         setMessage(count
@@ -169,8 +172,9 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   function choose(card) {
     return run(card.id, async signal => {
       setVerified('');
-      const result = await selectPickerCard(card, {
-        connect: card.exactWrites || card.fromAccount === true, explicitReconnect: true, signal,
+      const host = reachable.get(card.id)?.[0] || normalizePickerAddress(card.host || card.address || card.hostname);
+      const result = await selectPickerCard({ ...card, host }, {
+        connect: !card.wifiPending && (card.exactWrites || card.fromAccount === true), explicitReconnect: true, signal,
       });
       if (signal.aborted) return;
       if (result.card) noteCard(result.card);
@@ -182,13 +186,12 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         const activeCard = currentCards.find(row => row.id === activeCardId);
         if (activeCard) setMessage(`Controls remain connected to ${cardName(activeCard)}.`);
       } else {
-        setReachable(previous => {
-          const next = new Set(previous);
-          next.delete(card.id);
-          return next;
-        });
+        if (['wrong-card', 'direct-unavailable', 'identity-missing', 'firmware-incompatible'].includes(result.reason)) {
+          setReachable(previous => checkedPickerRoutes(previous, host, '', card.id));
+        }
         const messages = {
           'wrong-card': 'A different card answered at this address. Find cards again.',
+          'wifi-pending': 'This card is still joining Wi-Fi. Check again when it finishes.',
           'card-busy': 'Finish the active card operation or setup before switching cards.',
           'exact-writes-unavailable': 'This card needs firmware with verified write support before switching.',
           'storage-unavailable': 'This browser could not save the selected card.',
@@ -294,6 +297,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     forgetPickerCard(card.id);
     cloud?.forgetCard?.(card.id);
     setCards(previous => previous.filter(other => other.id !== card.id));
+    setReachable(previous => { const routes = new Map(previous); routes.delete(card.id); return routes; });
     setEdit(null);
     setFailure('');
   }
@@ -324,7 +328,9 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         </form>
       </div>
 
-      {message && <p className="card-picker__message" role="status">{message}</p>}
+      {message && <p className="card-picker__message" role="status">{responder
+        ? <>Card found at this address. <bdi style={{ overflowWrap: 'anywhere' }}>{cardName(responder)}</bdi> · <bdi>{responder.id}</bdi></>
+        : message}</p>}
       {failure && <p className="card-picker__message card-connection-failure" role="alert">{failure}</p>}
 
       {ordered.length > 0 && (
@@ -337,12 +343,12 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
             const connected = card.id === activeCardId;
             const live = connected || reachable.has(card.id);
             const lastSeenProject = card.lastSeenAt && (!live || (connected && !activeProject && !reachable.has(card.id)));
-            const actionLabel = card.exactWrites || card.fromAccount ? 'Connect' : 'Verify';
+            const actionLabel = card.wifiPending ? 'Check again' : card.exactWrites || card.fromAccount ? 'Connect' : 'Verify';
             const seenOn = lastSeenDate(card.lastSeenAt);
-            const status = connected
+            const status = card.wifiPending ? 'Still joining Wi-Fi' : connected
               ? 'Connected'
               : verified === card.id
-                ? 'Verified · controls unavailable'
+                ? (card.exactWrites ? 'Verified · ready to connect' : 'Verified · controls unavailable')
                 : card.incompatible
                   ? 'Firmware update needed'
                   : live ? 'Reachable'
@@ -367,7 +373,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
                         aria-disabled={busy || undefined}
                         onClick={() => choose(card)}
                       >
-                        {pending === card.id ? (card.exactWrites || card.fromAccount ? 'Connecting…' : 'Verifying…') : actionLabel}
+                        {pending === card.id ? (actionLabel === 'Connect' ? 'Connecting…' : 'Verifying…') : actionLabel}
                       </button>
                     )}
                     {!connected && !card.incompatible && canOpenPickerCard(card, { blocked: probingBlocked, searchFailed }) && (

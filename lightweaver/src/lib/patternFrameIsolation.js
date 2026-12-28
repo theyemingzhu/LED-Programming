@@ -3,6 +3,7 @@ import mapperCompilerSource from '../../../led-art-mapper/app/src/patterns.js?ra
 import mapperRuntimeSource from '../../../led-art-mapper/app/src/mapper-runtime.js?raw';
 import bootstrapSource from './pattern-isolation/bootstrap.js?raw';
 import { packPatternFrameJob, unpackPatternSample } from './patternFrameProtocol.js';
+import { frameBudget } from './previewRecovery.js';
 
 // Share the existing compiler/evaluator verbatim, including its restrictions,
 // helpers and RGB conversion. They are compatibility checks, NOT isolation.
@@ -60,10 +61,11 @@ ${dialect !== 'modern' ? '})();' : ''}`;
 // pattern never blocks the page (it runs in a worker), so it is still stopped
 // after the same deadline on a page that is keeping up.
 const DEADLINE_TURNS = 10;
-function startDeadline(deadlineMs, onExpired) {
+function startDeadline(deadlineMs, onExpired, onWaiting) {
   let turns = 0;
   const timer = setInterval(() => {
     turns += 1;
+    if (turns === DEADLINE_TURNS / 2) onWaiting?.();
     if (turns < DEADLINE_TURNS) return;
     clearInterval(timer);
     onExpired();
@@ -72,11 +74,12 @@ function startDeadline(deadlineMs, onExpired) {
 }
 
 /** One outstanding frame per owner. No execution fallback is permitted. */
-export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern' } = {}) {
+export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, dialect = 'modern', onWaiting = null } = {}) {
   if (dialect !== 'modern' && dialect !== 'mapper') throw new Error('Unsupported pattern dialect.');
   const workerSource = workerSourceFor(dialect);
   let frame = null, port = null, ready = null, pending = null;
   let disposed = false, serial = 0, sourcesKey = null, cancelStartup = null;
+  let lastReplyShipped = false;
 
   function teardown() {
     port?.postMessage({ type: 'stop' });
@@ -84,6 +87,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
     frame?.remove(); frame = null; ready = null; sourcesKey = null;
   }
   function fail(error) {
+    lastReplyShipped = false;
     cancelStartup?.(error); cancelStartup = null;
     const current = pending; pending = null;
     if (current) { current.stopDeadline(); current.reject(error); }
@@ -111,6 +115,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
         if (data.pixels instanceof Uint8Array && data.pixels.length === current.length
           && data.pixels.buffer instanceof ArrayBuffer && data.pixels.byteOffset === 0
           && data.pixels.byteLength === data.pixels.buffer.byteLength) {
+          lastReplyShipped = current.shipped;
           pending = null; current.stopDeadline(); current.resolve(data.pixels);
         } else {
           fail(new Error(typeof data?.error === 'string' ? data.error.slice(0, 300) : 'Invalid pattern frame reply.'));
@@ -121,7 +126,7 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
     return ready;
   }
   return {
-    async render({ sources, samples }) {
+    async render({ sources, samples, descriptors }) {
       if (disposed) throw new Error('Pattern service disposed.');
       if (pending) throw new Error('Pattern frame already pending.');
       const packet = packPatternFrameJob({ sources, samples }, { argumentCount: dialect === 'mapper' ? 12 : 21 });
@@ -130,11 +135,13 @@ export function createPatternFrameService({ deadlineMs = 500, startupMs = 3000, 
       await initialize();
       if (disposed) throw new Error('Pattern service disposed.');
       if (pending) throw new Error('Pattern frame already pending.');
+      const { waitMs, shipped } = frameBudget({ deadlineMs, warmed: lastReplyShipped, dialect, sources, descriptors });
       if (sourcesKey === null) { port.postMessage({ type: 'start', runtime: workerSource }); sourcesKey = key; }
       return new Promise((resolve, reject) => {
         const id = ++serial;
-        const stopDeadline = startDeadline(deadlineMs, () => fail(new Error('Pattern execution deadline exceeded.')));
-        pending = { id, length: samples.length * 3, resolve, reject, stopDeadline };
+        const stopDeadline = startDeadline(waitMs, () => fail(new Error('Pattern execution deadline exceeded.')),
+          waitMs > deadlineMs ? onWaiting : null);
+        pending = { id, length: samples.length * 3, resolve, reject, stopDeadline, shipped };
         // Bootstrap's fixed sample-count metadata stays compatible; all pixel
         // argument data travels as bounded buffers rather than nested arrays.
         port.postMessage({ type: 'render', job: { id, ...packet, samples: { length: packet.sampleCount } } },

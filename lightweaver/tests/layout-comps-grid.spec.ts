@@ -1,11 +1,12 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 // The Comps grid under the Layout canvas: comps are columns over one arrangement's
 // layers, overlays are rows, a click on a header plays that comp (lib/compColumns.js).
 
 const saved = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
 
-async function openArrange(page: any) {
+async function openArrange(page: Page) {
+  await page.route(/^https?:\/\/(lightweaver\.local|192\.168\.4\.1)\//, route => route.abort());
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
@@ -39,16 +40,17 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await expect(firstRow).toHaveAttribute('data-swatch-id', 'plasma');
   await expect(firstRow).toContainText('Plasma'); // the open comp's column shows names
 
-  // Plus keeps the first comp, with its name ready to type, and goes on in an open copy.
+  // Plus keeps the first comp and puts the new copy's name in focus.
+  const firstName = await page.getByTestId('comp-name-c1').innerText();
   await page.getByTestId('comp-add').click();
   await expect(page.locator('[data-testid^="comp-head-"]')).toHaveCount(2);
-  await page.keyboard.press('ControlOrMeta+a');
+  await expect(page.getByTestId('comp-head-c2').getByRole('textbox')).toBeFocused({ timeout: 3000 });
   await page.keyboard.type('Night');
   await page.keyboard.press('Enter');
   const heads = page.locator('[data-testid^="comp-head-"]');
-  await expect(heads.nth(0)).toContainText('Night');
+  await expect(heads.nth(0)).toContainText(firstName);
   await expect(heads.nth(0)).toHaveAttribute('data-locked', 'true');
-  await expect(heads.nth(1)).toContainText('Comp 2');
+  await expect(heads.nth(1)).toContainText('Night');
   await expect(heads.nth(1)).toHaveAttribute('data-playing', 'true');
   await expect(page.getByTestId('comp-live-c2')).toBeVisible();
 
@@ -79,7 +81,7 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   await page.keyboard.type('Calm');
   await page.keyboard.press('Enter');
   await expect(heads.nth(0)).toContainText('Calm');
-  await expect.poll(async () => (await groupingOf(page))?.columns?.map((column: any) => column.name)).toEqual(['Calm', 'Comp 2']);
+  await expect.poll(async () => (await groupingOf(page))?.columns?.map((column: any) => column.name)).toEqual(['Calm', 'Night']);
 
   // Add the second comp to the Timeline: the Moment names its column.
   await heads.nth(1).click({ button: 'right' });

@@ -1247,10 +1247,12 @@ export class LibraryFixture {
         }
         const inPlace = [...this.scenes.values()].filter(scene => scene.placeId === place.id);
         if (method === 'GET') {
-          const seen = new Set(visible.map(artwork => artwork.id));
+          // Match listPlaceScenes in both stores. Makers see the saved plan,
+          // including former members. Viewers see just their current pieces.
+          const seen = new Set(visible.filter(artwork => artwork.placeId === place.id).map(artwork => artwork.id));
           const scenes = inPlace
-            .map(scene => ({ ...structuredClone(scene), payload: { ...structuredClone(scene.payload), pieces: scene.payload.pieces.filter(piece => seen.has(piece.artworkId)) } }))
-            .filter(scene => scene.payload.pieces.length)
+            .map(scene => makerRole ? structuredClone(scene) : ({ ...structuredClone(scene), payload: { ...structuredClone(scene.payload), pieces: scene.payload.pieces.filter(piece => seen.has(piece.artworkId)) } }))
+            .filter(scene => makerRole || scene.payload.pieces.length)
             .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
           await json(route, { scenes });
           return;

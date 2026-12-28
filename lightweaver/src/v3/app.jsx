@@ -32,6 +32,7 @@ import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice 
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
+import { noteEditorRename, prepareEditorSave, registerEditorInput } from '../lib/editorControl.js';
 import { cardHoldsDesign } from '../lib/keepOnPiece.js';
 import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
@@ -566,14 +567,17 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
   const [nameDraft, setNameDraft] = useState(null);
   const nameSettledRef = useRef(false);
   const startRename = () => { nameSettledRef.current = false; setNameDraft(projectName); };
-  const commitRename = () => {
+  const commitRename = event => {
     if (nameSettledRef.current) return;
     nameSettledRef.current = true;
     // Close the editor before renaming so a throwing rename handler can
     // never strand the breadcrumb in a stuck edit state.
     const next = (nameDraft || '').trim();
     setNameDraft(null);
-    if (next && next !== projectName) onRenameProject?.(next);
+    if (next && next !== projectName) {
+      noteEditorRename(event, next);
+      onRenameProject?.(next);
+    }
   };
   const cancelRename = () => {
     nameSettledRef.current = true;
@@ -634,7 +638,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
             onChange={e => setNameDraft(e.target.value)}
             onBlur={commitRename}
             onKeyDown={e => {
-              if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
+              if (e.key === 'Enter') { e.preventDefault(); commitRename(e); }
               else if (e.key === 'Escape') { e.preventDefault(); cancelRename(); }
             }}
           />
@@ -675,12 +679,11 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
   );
 }
 
-// Which card the open layout is on. Said only where there is more than one card
-// to mean, and never for a layout that is on none.
+// An empty card is still the intended destination after a reinstall.
 function EditedOnCard() {
   const cards = useCardTabs();
   if (!cards || cards.tabs.length < 2 || !cards.edited) return null;
-  return <span className="proj-on-card" data-testid="project-on-card">on {cards.edited.name}</span>;
+  return <span className="proj-on-card" data-testid="project-on-card" title={cards.edited.displayName}>{cards.edited.empty ? 'for' : 'on'} {cards.edited.compactName}</span>;
 }
 
 /* ---------- Left rail: four rooms ---------- */
@@ -1213,7 +1216,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const cardRoute = useMemo(() => cardRouteFromHash(editableHash), [editableHash]);
   // The lights follow the screen in front: a stream that belongs to another
   // screen parks until its screen is back, and a pattern click on this one shows.
-  useLayoutEffect(() => { lightsDirector.setFrontScreen(view); }, [view]);
+  useLayoutEffect(() => {
+    lightsDirector.setFrontScreen(view);
+    return registerEditorInput(view);
+  }, [view]);
   // The browser tab, the window list and the history all name the page.
   const pageTitle = studioPageTitle({ view, section: cardRoute.section, home: homePageFromHash(routeHash) });
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
@@ -2239,7 +2245,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     setCardSavePending(true);
     dismissNoticeKey('led-count-save-error');
     try {
+      const stillOurs = await prepareEditorSave(cardLink, byItself);
+      if (!stillOurs) return;
       await withStudioHardwareOperation('save-led-count', async () => {
+        if (!stillOurs()) return;
         const snapshot = serializeProject();
         const studioFingerprint = studioFingerprintForCard(snapshot, cardLink);
         const bootBeforeSave = getCardLinkState()?.validatedBootId || '';
@@ -2315,10 +2324,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       setCardSavePending(false);
     }
   }, [
-    cardLink.card?.id,
-    cardLink.host,
-    cardLink.transport,
-    cardLink.readiness?.cardId,
+    cardLink,
     cardStatus.host,
     flushProjectAutosave,
     markProjectInstalled,
@@ -2338,6 +2344,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     setCardSavePending(true);
     dismissNoticeKey('card-save-error');
     try {
+      const stillOurs = await prepareEditorSave(cardLink, byItself);
+      if (!stillOurs) return;
       await withStudioHardwareOperation('save-project', async () => {
         const snapshot = serializeProject();
         const studioFingerprint = studioFingerprintForCard(snapshot, cardLink);
@@ -2370,6 +2378,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         noteCardCheckHold();
         const before = await withCardReadRetry(() => readCardProjectEvidence({ host, transport: cardLink.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }))
           .finally(() => noteCardCheckRelease());
+        if (!stillOurs()) return;
         await syncRuntimePackageToCard({
           host,
           transport: cardLink.transport,
@@ -2527,13 +2536,14 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     installation: projectLifecycle.installation, readiness: cardLink.readiness, cardId: cardLink.card?.id || cardLink.readiness?.cardId, projectId: currentProjectId,
   });
   const keeping = useKeepOnPiece({
-    active: view !== 'pattern' && !customerHome,
-    projectId: currentProjectId,
+    active: view === 'layout' && !customerHome, screen: 'layout',
+    cardId: cardLink.card?.id || cardLink.readiness?.cardId,
+    projectId: currentProjectId, projectName,
     editKey: projectLifecycle.editedRevision,
     loadKey: projectLifecycle.generation,
     pending: Boolean(saveSurface) && holdsDesign && isCardTransportConnected(cardLink),
     stored: holdsDesign && isCardTransportConnected(cardLink) && projectLifecycleLabel === 'Installed on card',
-    held: view === 'card' || wiringNeedsTest || wireTestOn || installActive || hardwareOperationActive || commissioningActive
+    held: cardBlackedOut || view === 'card' || wiringNeedsTest || wireTestOn || installActive || hardwareOperationActive || commissioningActive
       || new URLSearchParams(routeHash.slice(1)).get('stage') === 'open',
     saving: cardSavePending,
     save: () => { void (saveSurface === 'length-save' && !serializeProject()?.expressionScenes?.playbackSceneId ? saveLedCountToCard({ byItself: true }) : saveProjectToCard({ byItself: true })); },
@@ -3469,13 +3479,13 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       ? { ok: true }
       : { ok: false, reason: 'superseded' };
   }, [isProjectLifecycleMarkerCurrent, markProjectInstalled]);
-  const openBrowserProject = useCallback(async project => {
+  const openBrowserProject = useCallback(async (project, checks) => {
     const recordId = String(project?.id || '');
     const recordSnapshot = readProjectLibraryRecordSnapshot(recordId);
     if (!recordSnapshot.record || recordSnapshot.record.project?.id !== project?.project?.id) {
       return { ok: false, reason: 'browser-conflict' };
     }
-    const replacement = await replaceProject(recordSnapshot.record.project);
+    const replacement = await replaceProject(recordSnapshot.record.project, { canApply: checks?.canApply });
     if (!replacement.ok) return replacement;
     const association = await onMatchedCardProjectLoaded({
       source: 'browser',
@@ -3485,15 +3495,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     });
     return association.ok ? replacement : { ...association, replacementCommitted: true };
   }, [onMatchedCardProjectLoaded, replaceProject]);
-  const onNew = useCallback(async () => {
+  const onNew = useCallback(async checks => {
     // Without this the connected card's piece opens over the empty layout at once.
     keepOpenProjectOnCard(getCardLinkState());
-    const result = await replaceWithNewProject();
+    const result = await replaceWithNewProject({ canApply: checks?.canApply });
     if (result.ok) clearAllProjectAssociations(associationIo);
     return result;
   }, [associationIo, replaceWithNewProject]);
-  const onStartNewProject = useCallback(async () => {
-    const result = await onNew();
+  const onStartNewProject = useCallback(async checks => {
+    const result = await onNew(checks);
     if (result?.ok) navigateStudio('layout');
     return result;
   }, [navigateStudio, onNew]);
@@ -3609,16 +3619,16 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     }
   }, [closeHomeInPlace, routeStore, showWorkspaceEvent]);
   // One way to open any project Home lists, wherever it lives.
-  const openHomeItem = useCallback(async (item, { inline = false } = {}) => {
+  const openHomeItem = useCallback(async (item, { inline = false, checks } = {}) => {
     try {
       if (item.source === 'device') {
-        const result = await openBrowserProject(item.raw);
+        const result = await openBrowserProject(item.raw, checks);
         if (result?.ok) closeHomeInPlace();
         else if (!['cancelled', 'superseded'].includes(result?.reason)) reportOpenFailure(result);
         return result;
       }
       if (item.source === 'online') {
-        const result = await cloudLibraryRef.current.openProject(item.raw);
+        const result = await cloudLibraryRef.current.openProject(item.raw, checks);
         if (result?.ok) onOnlineProjectOpened(result);
         else if (!inline && !['cancelled', 'superseded'].includes(result?.reason)) reportOpenFailure(result);
         return result;
@@ -3917,7 +3927,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         openInstalledCardControl,
         cardLifecycle,
         saveProjectToCard,
-        openPieceItem: item => openHomeItem(item, { inline: true }),
+        openPieceItem: (item, checks) => openHomeItem(item, { inline: true, checks }),
         startNewPiece: onStartNewProject,
         checkFirmwareRelease,
         startCardUpdate: () => {

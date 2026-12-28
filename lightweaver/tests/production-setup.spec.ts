@@ -811,8 +811,14 @@ test('HTTPS ProductionScreen commissions a blank card through bridge, human ligh
   await page.getByRole('button', { name: 'Connect one USB card' }).click();
   await page.getByRole('button', { name: 'Release USB and inspect firmware' }).click();
   await expect(page.getByRole('button', { name: 'Load verified artwork' })).toBeVisible({ timeout: 12_000 });
-  await expect(page.getByRole('button', { name: /Needs project/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Needs project/ })).not.toHaveClass(/connected/);
+  // Setup and the matching card tab both identify the blank card. Check the
+  // connection action explicitly instead of selecting either by button order.
+  const blank = page.getByTestId('card-link-status');
+  await expect(blank).toBeVisible();
+  await expect(blank).toHaveAccessibleName(/Needs project/);
+  await expect(blank).toHaveAttribute('data-lifecycle-state', 'setup-required');
+  await expect(blank).not.toHaveClass(/connected/);
+  await expect(page.getByTestId('card-project-chip')).toHaveAccessibleName(/Needs project/);
   await page.getByRole('button', { name: 'Load verified artwork' }).click();
   await page.getByRole('button', { name: 'Verify card read-back' }).click();
   await expect(page.getByText('Test delivered to this exact boundary. Look at the real LEDs. This is not a pass.')).toBeVisible({ timeout: 12_000 });

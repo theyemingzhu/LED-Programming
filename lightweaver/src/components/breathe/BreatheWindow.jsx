@@ -8,6 +8,7 @@ import { liveStreamProblem } from '../../lib/lightsStateLine.js';
 import { glowShapes } from '../../lib/ownerDraw.js';
 import { CardWiringDiffersLine, useCardWiringGuard } from '../layout/layers/CardWiringGuard.jsx';
 import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOwner } from '../layout/hooks/useLiveFrameStream.js';
+import { captureToolPress } from '../layout/hooks/layoutToolPress.js';
 import { useWindowKeys } from '../layout/film/useWindowKeys.js';
 import BreatheStage from './BreatheStage.jsx';
 import { BreatheChoices, BreatheNow, useBreatheChoices } from './BreatheParts.jsx';
@@ -34,17 +35,32 @@ export default function BreatheWindow({ strips, onClose }) {
   const guard = useCardWiringGuard(card);
   const [onPiece, setOnPiece] = useState(true);
   const [refused, setRefused] = useState('');
+  const press = useRef(null);
   const owner = useLiveStreamOwner();
+  const previousOwner = useRef(owner);
   const can = card.connected && wired.length > 0 && !guard.blocked;
+  const onLost = () => {
+    setOnPiece(false);
+    setRefused('On this screen only. Check the selected card and who has control, then choose Show it on the piece.');
+  };
+  const ask = event => {
+    setRefused('');
+    press.current = can ? captureToolPress(event, card.status?.cardId, projectId) : null;
+    if (can && !press.current) onLost();
+    else if (!card.connected) setOnPiece(false);
+  };
+  const wanted = running && onPiece && can;
   const live = useLiveFrameStream({
-    running: running && onPiece && can,
+    running: wanted, testActive: running && onPiece, toolPress: press.current, onTestLost: onLost, source: 'Breathe',
     host: card.host || '', cardId: card.status?.cardId, projectId,
     getFrame: () => { const colours = breathe.frameRef.current(wired); return colours ? hex(colours) : []; },
   });
-  const wanted = running && onPiece;
   useEffect(() => { if (wanted) claimLiveStream('breathe'); else releaseLiveStream('breathe'); }, [wanted]);
   useEffect(() => () => releaseLiveStream('breathe'), []);
-  useEffect(() => { if (wanted && owner && owner !== 'breathe') setOnPiece(false); }, [owner, wanted]);
+  useEffect(() => {
+    if (wanted && previousOwner.current === 'breathe' && owner && owner !== 'breathe') setOnPiece(false);
+    previousOwner.current = owner;
+  }, [owner, wanted]);
   useEffect(() => {
     const problem = liveStreamProblem(live);
     if (problem && wanted) { setRefused(`The piece stopped following: ${problem}.`); setOnPiece(false); }
@@ -69,14 +85,21 @@ export default function BreatheWindow({ strips, onClose }) {
         <div className="flm-foot">
           {breathe.note && <p className="flm-hint is-problem" role="alert" data-testid="breathe-note">{breathe.note}</p>}
           {refused && <p className="flm-hint is-problem" role="alert">{refused}</p>}
-          {guard.showLine(wanted) && <CardWiringDiffersLine guard={guard}/>}
+          {guard.showLine(running && onPiece) && <CardWiringDiffersLine guard={guard}/>}
           {card.connected
-            ? <label className="flm-check"><input type="checkbox" checked={onPiece} data-testid="breathe-on-piece" onChange={event => { setRefused(''); setOnPiece(event.target.checked); }}/>Show it on the piece</label>
+            ? <label className="flm-check"><input type="checkbox" checked={onPiece} data-testid="breathe-on-piece" onChange={event => {
+              setRefused('');
+              setOnPiece(event.target.checked);
+              if (event.target.checked && breathe.state !== 'off') ask(event);
+            }}/>Show it on the piece</label>
             : <p className="flm-hint">On this screen only. Connect the card to see it on the piece.</p>}
           {running
             ? <button type="button" className="btn" data-testid="breathe-end" disabled={breathe.now?.ending} onClick={breathe.finish}>End</button>
             : breathe.state === 'connecting' ? <button type="button" className="btn" data-testid="breathe-cancel" onClick={breathe.stop}>Looking for the headband… Cancel</button>
-              : <button type="button" className="btn primary" data-testid="breathe-start" disabled={!points.length} onClick={() => void breathe.start()}>Start</button>}
+              : <button type="button" className="btn primary" data-testid="breathe-start" disabled={!points.length} onClick={event => {
+                if (onPiece) ask(event);
+                void breathe.start();
+              }}>Start</button>}
         </div>
       </aside>
     </div>,

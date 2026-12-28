@@ -3,7 +3,8 @@ import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { migrateProject } from '../src/lib/projectModel.js';
 import { addMomentFromMenu } from './harness/timelineAdd';
 
-const CARD_ID = 'lw-led-count-save';
+// Use a selectable controller ID so the typed edit can claim the free card.
+const CARD_ID = 'lw-1edc0a570001';
 const PROJECT_ID = 'led-count-piece';
 const FINGERPRINT = 'c'.repeat(64);
 const BUILD_ID = 'a'.repeat(40);

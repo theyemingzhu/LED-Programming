@@ -1,6 +1,14 @@
 # From a blank card to a piece playing
 
-Built 2026-12-26. Proven on the practice card, not yet on a real one.
+2026-12-26. Public Studio 3511 installed a test project on a real card
+after USB and Wi-Fi recovery. The first attempts failed. The revised
+flow is a local candidate with practice-card coverage.
+
+See [Who has control and what plays](control-and-play-order.md). Verify
+the exact new boot, installed software and actual empty state before
+choosing what to put back. A historic association cannot prove the
+linked project is a complete backup. Do not confirm a light check on
+behalf of someone who has not seen the physical installation.
 
 A maker plugs in a card, picks the piece it will play and presses once. Studio does the
 rest, and then asks the one thing it cannot see: do the lights look right? The next card
@@ -14,6 +22,28 @@ starts at the pictures with the Wi-Fi already filled in.
   signed in, or has no saved project, only sees those.
 
 ## Coming from another screen
+
+If Studio has already verified an empty card on Wi-Fi, Layout and Patterns
+name it in the setup action, such as "Set up Spirit". This opens the Card
+page to review the project. The worker must press Save to send it. If the
+layout has no lights, Studio asks the worker to add them first.
+
+During a planned restart after the first save, "Checking the save" means
+Studio is still reading the project back on that card. It checks for up
+to 45 seconds. Keep the page open. A failed connection or a check that
+runs out of time brings the ordinary recovery controls back. Recheck the
+installed project before trying another save.
+
+Studio uses the verified reply to name the newly installed project on
+the selected card. After a new install it also tries to save a separate
+offline copy on that card. It checks the card ID, boot, installed version
+and empty project store before writing. A check of a previous installation
+is read-only. A failed backup does not repeat the playback installation.
+
+This copy contains the layout, wiring and looks. It leaves out the artwork
+and embedded files. Keep the full project in Studio and export an independent
+copy before erasing a controller. “Saved online” tells you about the account
+copy. It cannot verify that the offline layout is readable.
 
 Finding a card (`docs/finding-a-card.md`) and this setup are one path. The pictures are the
 same component (`components/card/PiecePicker.jsx`), and a choice that was already made is
@@ -76,12 +106,15 @@ and brightness, says so in one line, and offers "Start fresh instead" (`docs/own
 "Carrying on where it left off"). If the card does not take it, the piece plays its start
 look and nothing is said.
 
-Before loading, the card at the new address must show the same card id and card software
-as the one on the cable. Only then does Studio tell it that the new network works
-(`/api/wifi/handoff-ack`) and connect to it with that start-up id.
+Before loading, Studio checks the card ID, software version, build and Wi-Fi
+address. A pending join must match the startup and join number seen during
+this USB attempt. Studio sends one confirmation (`/api/wifi/handoff-ack`) and
+reads the settled status. A recovery network alone cannot complete this step.
 
 If a line fails, the list stops there with a plain sentence. "Try again" goes on from that
-line, and a card that already holds the piece is not written again. "Finish by hand" opens
+line. If a different project appeared, Studio stops. After the save, the
+light check can show test colors without sending the project again. Studio
+checks the installed piece before accepting the result. "Finish by hand" opens
 the ordinary steps for the same card.
 
 ## Wi-Fi for the page

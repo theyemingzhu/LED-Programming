@@ -2,6 +2,14 @@
 
 How "Find my card" works, and what it may never do.
 
+Discovery is read-only. A USB port grant and permission to reach the local
+network in Chrome are separate. If a verified USB hello gave a station
+address, a delayed Wi-Fi reply can offer **Try Wi-Fi again**. The same
+tab can remember that address and the boot for five minutes without any
+password. The shortcut cannot reopen the cable or silently accept another
+chip or a new boot. See [Who has control and what plays](control-and-play-order.md)
+for the handoff to an editor or a group.
+
 **One screen.** The search, its progress and its result stay in the "Connect to
 your card" box on Card Home (`v3/useFindCard.js`, `components/card/FindCardPanel.jsx`).
 It never opens a window by itself. After 40 seconds without an answer it says
@@ -24,6 +32,12 @@ number (`components/card/FoundCard.jsx`):
 **A wiped card** is recognised from what the account and this browser remember
 (`lib/cardMemory.js`). "Put Tree back" and "Choose another piece" have equal
 weight. The memory is a suggestion: any piece can go on any card.
+
+An artwork assigned to an empty replacement can open its saved project in
+Studio. Opening the project is read-only. Check that the current card ID,
+boot and empty state still match before applying that document. A missing
+address in an old record must not invalidate a live, verified connection.
+The first save still needs its own press and checks.
 
 **Opening a design** looks for its card quietly (`v3/DesignCard.jsx`), only when
 no card is connected and the browser already has permission. A person's own
@@ -60,6 +74,14 @@ it; staying in Studio is the only way not to see it.
 "Look for another card" stands under a found card at once. It lists every card
 on the Wi-Fi and keeps the ones already found. It connects to nothing by itself.
 
+In Connect Lightweaver, a worker who knows the local address can use
+"Check address" straight away. The reply names the card and shows its
+full ID. A failed check or a different card at the same address removes
+that route from the earlier card. Other confirmed addresses remain
+available in this panel. "Connect" checks the chosen card again before
+moving the controls. If an automatic search fails, "Enter a known card IP"
+also offers an explicit check. Neither check pairs a card on its own.
+
 ## A card on a USB cable
 
 A cable gives a card power and lets it say who it is. Studio controls a card over
@@ -69,24 +91,45 @@ cable not checked yet.", so an unchecked cable never reads as an empty one. A
 card on a cable stands in the same list,
 with one button: "Put it on the Wi-Fi" (`UsbCard.jsx`, `lib/usbCards.js`).
 
-- "Find my card" reads every USB card this browser was already allowed to use. It
-  asks nothing. A new one takes one press, "It is on a USB cable", and the
-  browser's own list, once.
+- "Find my card" reads every USB card this browser was already allowed to use.
+  "It is on a USB cable" opens the browser's list once. With a cable result
+  on screen, "Choose another USB cable" can add a grant for the next device.
+  A new search checks both grants.
 - The card says which networks it hears. The person picks one and types the
   password. It goes to that card over the cable and is not saved in Studio.
+- The selected row keeps the cable until Back or the end of the Wi-Fi
+  check. Other searches and devices cannot interrupt a join. After a reload,
+  a card that is still joining stays out of the Wi-Fi total. A passive search
+  cannot confirm an outstanding join from another window.
 - Nothing is installed or erased, and no project is written. Card software before
   1.2.21 that holds a piece cannot do this; the row then shows the phone steps.
-- Once the card answers at its new address with the same card id and card software,
-  it becomes an ordinary found card with "Open".
-- A card that is plugged in and silent is said to be so, never read as no card.
+- A new USB check replaces the earlier cable result. Seeing the same controller
+  over Wi-Fi and USB counts once. Canceling the chooser or getting no answer
+  keeps the Wi-Fi result separate.
+- Studio checks the address, card ID, running software and current startup
+  before confirming a pending Wi-Fi join. The join number must match the
+  attempt seen over USB. Only a settled network connection offers "Open".
+  A conflict calls for a fresh check without resending the Wi-Fi details.
+- Only a port that opened can give a silent-card result. A failed port
+  list, denied permission, a busy port or a stalled open gets separate help.
+  If reading stops or a matching reply cannot verify the card, keep the
+  existing pairing and offer a fresh check. Do not suggest inspecting a
+  silent card. Wait within the same deadline for a complete reply before
+  rejecting an incomplete one. Never show the worker raw serial data.
+  A USB problem leaves the Wi-Fi results and other working cables available.
 - A card that has joined a network does not show its own `Lightweaver-XXXX` one.
   An older card in that state is not given the phone steps, which need it.
 - It does not matter which card Studio is set to, or that one is connected: "Find
   another card" is on the short home and in Card settings.
 
-Not tried on a real card.
+The USB handoff changes still need a full test on hardware.
 
 ### When the cable does not work at once
+
+- **Check the port first.** A background check reads only granted ports.
+  The worker can ask to choose a cable explicitly. When Windows is still
+  opening one, Studio waits for a late handle to close before using it again.
+  An unopened port gives no evidence about the firmware or project on a card.
 
 - **Studio's own hold gives way** (`lib/usbPortHold.js`). A press ends a quiet
   check, waits for anything else to finish, and closes a port left open with
@@ -109,7 +152,13 @@ USB cable that should start empty.
 
 - The connected card stays connected and is never the target. If it is the one on
   the cable, Studio says so before anything restarts.
-- Before the erase, Studio shows the card's number and whose card it was.
+- Before erasing, Studio shows the card ID. A chip reply can identify the
+  hardware even when the running software did not answer. A manual artwork
+  link or matching name alone cannot establish a backup. The project ID
+  reported on USB takes precedence over history. A partial copy needs an
+  explicit warning about the missing artwork.
+- The erase choice expires when the selected card changes. Recheck the live
+  target after preparing the recovery record and reading the firmware file.
 - The setup record is an inspection, so the design that is open is never sent to
   the new card, also after a reload.
 - Once the card is on the Wi-Fi, Studio asks what goes on it: the piece it had,

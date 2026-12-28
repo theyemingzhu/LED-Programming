@@ -7,6 +7,8 @@
 // GPIO pin, at most MAX_POINTS in all. It never carries artwork or paths, so
 // it stays well under a kilobyte whatever the project holds.
 
+import { projectCopyKind } from './projectCopyLabel.js';
+
 export const PROJECT_SUMMARY_VERSION = 1;
 const PREVIEW_W = 56;
 const PREVIEW_H = 40;
@@ -68,6 +70,9 @@ export function projectSummary(document) {
   // `art`: the project carries its artwork drawing (Home's "Has artwork" filter).
   const art = typeof layout?.svgText === 'string' && layout.svgText.trim().length > 0;
   const summary = { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips: strips.length, art, preview: null };
+  // A lights-only design may be intentional or a partial card reconstruction.
+  // Older summaries lack this field, so readers must not infer a complete copy.
+  if (leds && !art) summary.partial = projectCopyKind(document) === 'card-partial';
   if (!points.length) return summary;
 
   // Fit the lights (not the artboard) so a small piece still fills the tile.
@@ -130,7 +135,8 @@ export function readProjectSummary(value) {
     }
     : null;
   // Summaries saved before `art` existed read as "no artwork known".
-  return { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips, art: summary.art === true, preview };
+  return { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips, art: summary.art === true, preview,
+    ...(typeof summary.partial === 'boolean' ? { partial: summary.partial } : {}) };
 }
 
 // "41 LEDs · 1 output" or "192 LEDs · 3 outputs" (an output is one wired

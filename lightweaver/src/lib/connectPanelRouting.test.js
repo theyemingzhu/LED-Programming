@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CONNECT_PANEL_ROUTE_OUT, connectPanelRouteOut } from './connectPanelRouting.js';
+import { CONNECT_PANEL_ROUTE_OUT, connectPanelRouteOut, installerNeedsSetup } from './connectPanelRouting.js';
 import { deriveCardAction } from './cardActionAuthority.js';
 import { deriveCardLifecycle } from './cardLifecycle.js';
 import { detectPlatformCapabilities } from './platformCapabilities.js';
@@ -31,6 +31,29 @@ const VERIFIED_LINK = Object.freeze({
   card: { id: CARD_ID },
   expectedCard: { id: CARD_ID },
   readiness: COMPLETE_READINESS,
+});
+
+test('Find and Pair finishes without a board prompt on a working installed card', () => {
+  for (const state of ['connected-direct', 'connected-bridge']) {
+    const link = { ...VERIFIED_LINK, state };
+    assert.equal(installerNeedsSetup({ installerSetup: true, link }), false);
+    assert.equal(installerNeedsSetup({ installerSetup: true, link, reviewCardId: 'another-card' }), false);
+    assert.equal(installerNeedsSetup({ installerSetup: true, link, reviewCardId: CARD_ID }), true);
+  }
+});
+
+test('a blank, provisional or unverified pairing still has its setup steps', () => {
+  for (const patch of [
+    { cardBlank: true }, { state: 'pairing' }, { validatedBootId: 'another-boot' },
+    { expectedCard: { id: 'another-card' } },
+    ...[{ cardId: 'another-card' }, { bootId: '' }, { projectId: '' },
+      { provisionalSetup: true }, { playbackReady: false }, { knownGoodProject: false }]
+      .map(fields => ({ readiness: { ...COMPLETE_READINESS, ...fields } })),
+  ]) {
+    const link = { ...VERIFIED_LINK, ...patch };
+    assert.equal(installerNeedsSetup({ installerSetup: true, link }), true);
+    assert.equal(installerNeedsSetup({ installerSetup: false, link }), false);
+  }
 });
 
 const CAPABILITIES = detectPlatformCapabilities({

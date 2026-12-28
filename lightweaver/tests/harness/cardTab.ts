@@ -12,6 +12,11 @@ export async function openCardFromBar(page: Page) {
     await page.getByTestId('card-tabs-find').click();
     return;
   }
+  // A known card can have a direct setup or recovery action beside its name.
+  if (await status.evaluate(node => node.matches('button.ct-card-action'))) {
+    await status.click();
+    return;
+  }
   const hasMenu = await status.evaluate(node => Boolean(node.closest('.ct-tab[data-card]')));
   // When something else is open, a press on the tab switches to it; the arrow opens the menu.
   const arrow = page.locator('.ct-tab').filter({ has: status }).getByTestId('card-tab-menu');

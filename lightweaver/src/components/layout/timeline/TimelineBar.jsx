@@ -4,9 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { heightForDrag, readTimelineSize, useGlideHeight, writeTimelineSize } from './timelineSize.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
-import { lifecycleLabel } from '../../../lib/projectLifecycle.js';
+import { sameLiveProject } from '../../../lib/projectLifecycle.js';
+import { cardSwitchPending } from '../../../lib/cardSwitch.js';
+import { publishNotice } from '../../../lib/noticeLayer.js';
 import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
 import { getCardLinkState } from '../../../lib/cardLink.js';
+import { claimEditor } from '../../../lib/editorControl.js';
+import { resumeEditor } from '../../../lib/installedLook.js';
 import { postPlaylistControlToCard } from '../../../lib/cardLiveControl.js';
 import {
   NEW_MOMENT_FADE, addMomentChange, duplicateMoment, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength, setMomentSpeedPoints,
@@ -81,10 +85,10 @@ const noLayersSentence = (moment, arrangements) => {
  * row; open it draws the playlist in time. While engaged (playing, scrubbed or
  * a Moment selected) the canvas shows the timeline's picture at the playhead.
  */
-export function TimelineBar({ state, onOpenChange = null }) {
+export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnCard = false }) {
   const store = useTimelineStore();
   const { timeline, arrangements, timing } = store;
-  const { projectLifecycle, strips, compiledWiring } = useProject();
+  const { strips, compiledWiring } = useProject();
   // Every strip in the card's logical (wiring) order: the line a held picture wipes along.
   const wiringOrder = useMemo(() => {
     const ids = (compiledWiring?.runs || []).map(run => run.source?.stripId).filter(Boolean);
@@ -203,10 +207,11 @@ export function TimelineBar({ state, onOpenChange = null }) {
   const tlState = useMemo(() => (engaged && hasMoments ? timelineStateAt(moments, clock.tMs, { end: end === 'hold' ? 'hold' : 'repeat' }) : null), [engaged, hasMoments, moments, clock.tMs, end]);
   const plan = useMemo(() => timelinePreviewPlan(moments, tlState, clock.tMs), [moments, tlState, clock.tMs]);
   const { frame, error, retry } = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder, savedLooks: store.savedLooks });
-  useEffect(() => { publishTimelineFrame({ engaged: engaged && hasMoments, frame, error, retry }); }, [engaged, hasMoments, frame, error, retry]);
+  const playingMoment = tlState ? moments[tlState.index] : null;
+  const label = playingMoment ? momentName(playingMoment, arrangements) : '';
+  useEffect(() => { publishTimelineFrame({ engaged: engaged && hasMoments, frame, error, retry, label }); }, [engaged, hasMoments, frame, error, retry, label]);
   useEffect(() => () => publishTimelineFrame({ engaged: false, frame: null }), []);
   // The Layers panel follows the Moment under the playhead.
-  const playingMoment = tlState ? moments[tlState.index] : null;
   const playingGrouping = playingMoment ? (playingMoment.type === 'comp' ? playingMoment.groupingId : playingMoment.entry?.groupingId) : null;
   const playingColumn = playingMoment?.type === 'comp' ? playingMoment.columnId || null : null;
   useEffect(() => { if (playingGrouping) store.openArrangement(playingGrouping, playingColumn); }, [playingGrouping, playingColumn]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -227,7 +232,21 @@ export function TimelineBar({ state, onOpenChange = null }) {
   // A selected Moment that no longer exists lets go.
   useEffect(() => { if (selectedId && !moments.some(moment => moment.id === selectedId)) setSelectedId(null); }, [moments, selectedId]);
 
-  const play = () => { if (recording) { stopTake(); return; } if (!hasMoments) return; if (!selected && !clock.playing) setSelectedId(moments[0].id); engage(); clock.toggle(); };
+  const play = () => {
+    if (recording) { stopTake(); return; }
+    if (!hasMoments) return;
+    if (!clock.playing) {
+      if (!selected) setSelectedId(moments[0].id);
+      // Only Play can request an idle card. Visiting, seeking, and an
+      // automatically moving playhead cannot take anyone's lights.
+      const id = card.status?.cardId;
+      void claimEditor(id, store.projectId, 'layout').then(generation => {
+        if (generation !== null) resumeEditor(id, store.projectId);
+      });
+    }
+    engage();
+    clock.toggle();
+  };
   const scrub = ms => {
     if (recording) return;
     clock.seek(ms);
@@ -441,14 +460,24 @@ export function TimelineBar({ state, onOpenChange = null }) {
   }, [open, pxPerSecond, fit]);
 
   // --- the card ---------------------------------------------------------------
-  const installed = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
+  const target = card.connected && sameLiveProject(liveCard) ? liveCard.cardLink : null;
   // Offline the chip still opens the menu, so Play on the card can be set before a card is connected.
   // What is on which card is said by the bottom bar and Save to card, not here.
-  const cardLabel = card.connected && installed ? 'On the card' : 'Card';
-  const [cardMessage, setCardMessage] = useState('');
+  const cardLabel = target && installedOnCard ? 'On the card' : 'Card';
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, [liveCard?.projectId, target?.card?.id, target?.validatedBootId]);
   const sendToCard = async verb => {
-    try { await postPlaylistControlToCard(verb, cardConnectionOptionsFor(getCardLinkState(), card.host || undefined)); setCardMessage(''); }
-    catch (error) { setCardMessage(error?.message || 'The card did not answer.'); }
+    if (!target || cardSwitchPending() || target !== getCardLinkState()) return;
+    const action = ++request.current;
+    const current = () => action === request.current && !cardSwitchPending();
+    try {
+      await postPlaylistControlToCard(verb, { ...cardConnectionOptionsFor(target, card.host || undefined),
+        expectedCardId: target.card.id, expectedProjectId: liveCard.projectId, previewStillCurrent: current, autoDiscover: false });
+    } catch (error) {
+      // The menu closes on the press. A late refusal must still be visible.
+      if (current()) publishNotice({ key: 'timeline-card-refused', testId: 'timeline-card-refused', tone: 'error',
+        title: error?.message || 'The card did not answer.', source: 'timeline' });
+    }
   };
 
   // The Layers panel's colour and name for every layer of the show, the selected comp's arrangement first.
@@ -563,7 +592,7 @@ export function TimelineBar({ state, onOpenChange = null }) {
       {menu?.kind === 'more' && (
         <TimelineMoreMenu at={menu} onClose={() => setMenu(open => (open?.kind === 'more' ? null : open))}
                           loopOne={loopOne} onLoop={toggleLoop} end={end} onEnd={store.setEnd} hasMoments={hasMoments} recording={recording}
-                          engaged={engaged && hasMoments} onLeave={disengage} cardWaits={cardSentences.length}
+                          engaged={engaged && hasMoments} onLeave={disengage} cardWaits={cardSentences.length} cardLabel={cardLabel}
                           onCue={() => setMenu({ ...menu, kind: 'cue' })} onCard={() => setMenu({ ...menu, kind: 'card' })} onMake={() => setMaking(true)}
                           perform={{ fadeMs: timing.fadeMs, onFade: nextFade, canTidy: Boolean(perform.last?.takeIds?.length), onTidy: tidyLastTake, canUndo: perform.undo.length > 0, onUndo: undoTake }}/>
       )}
@@ -595,9 +624,9 @@ export function TimelineBar({ state, onOpenChange = null }) {
         <TunePopover at={menu} name={momentName(menuMoment, arrangements)} tuning={menuMoment.entry?.tuning} onChange={patch => store.tuneMoment(menu.id, patch)} onClose={() => setMenu(null)}/>
       )}
       {menu?.kind === 'card' && (
-        <PopMenu at={menu} label="On the card" onClose={() => setMenu(null)} testId="timeline-card-menu">
+        <PopMenu at={menu} label={cardLabel} onClose={() => setMenu(null)} testId="timeline-card-menu">
           <MenuItem testId="timeline-card-play-on" checked={timing.enabled} onClick={() => { store.setPlayOnCard(!timing.enabled); setMenu(null); }}>Play on the card</MenuItem>
-          {card.connected && <>
+          {target && <>
             <MenuHead>Now on the card</MenuHead>
             <MenuItem testId="timeline-card-carry" onClick={() => { void sendToCard('play'); setMenu(null); }}>Carry on</MenuItem>
             <MenuItem testId="timeline-card-stay" onClick={() => { void sendToCard('pause'); setMenu(null); }}>Stay</MenuItem>
@@ -608,7 +637,6 @@ export function TimelineBar({ state, onOpenChange = null }) {
             <MenuHead>Waiting for the card</MenuHead>
             {cardSentences.map(sentence => <p key={sentence} className="tl-note" data-testid="timeline-card-wait">{sentence}</p>)}
           </>}
-          {cardMessage && <p className="tl-note">{cardMessage}</p>}
         </PopMenu>
       )}
     </section>

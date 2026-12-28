@@ -84,12 +84,16 @@ const controls = (card: ReturnType<typeof makeCard>) => card.requests.filter(req
 test('an owner sets a look, brightness and pause on three pieces together, and one missing piece does not stop the rest', async ({ page }) => {
   const { cards } = await placeFixture(page, 'owner');
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  // The card tabs read both known addresses on startup. Count the panel's own
+  // round separately so opening it before or after that read gives one answer.
+  const readsPerCard = () => cards.map(card => card.requests.filter(request => request.path === '/api/status').length);
+  await expect.poll(readsPerCard).toEqual([2, 2, 2]);
   const panel = await openPanel(page);
 
   // The pieces are found once, one row each.
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
   // One read of each known address (the name and the last address), nothing more.
-  for (const card of cards) expect(card.requests.filter(request => request.path === '/api/status')).toHaveLength(2);
+  expect(readsPerCard()).toEqual([4, 4, 4]);
 
   // Names on every piece come first; a name on some pieces says who lacks it.
   await openMore(panel);
@@ -111,8 +115,12 @@ test('an owner sets a look, brightness and pause on three pieces together, and o
   test.info().annotations.push({ type: 'send-to-all spread (ms), arrival at the cards', description: String(spread) });
   console.log(`PLACE_SPREAD arrival_ms=${spread} sent_ms=${await page.getByTestId('place-sentence').getAttribute('data-spread-ms')} timing=${process.env.LW_PRACTICE_TIMING || 'fast'}`);
 
-  // A name only one piece has changes that piece and says who was skipped.
+  // No partial send until the worker explicitly chooses the subset.
+  const beforePartial = cards.map(card => controls(card).length);
   await panel.getByLabel('Look on all').selectOption({ label: 'Ocean (not on Lotus and Rings)' });
+  await expect(panel.getByTestId('place-sentence')).toContainText('Tree ready. No change sent.');
+  expect(cards.map(card => controls(card).length)).toEqual(beforePartial);
+  await panel.getByTestId('place-run-available').click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 1 of 3. Lotus and Rings do not have that look.');
   expect(cards[1].state.currentId).toBe('tree-ocean');
   expect(cards[0].state.currentId).toBe('lotus-ember');
@@ -143,7 +151,11 @@ test('an owner sets a look, brightness and pause on three pieces together, and o
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
   await expect(panel.locator('[data-testid="place-row"][data-found="no"]')).toContainText('not found on this network');
   const treeBefore = controls(cards[1]).length;
+  const availableBefore = [controls(cards[0]).length, controls(cards[2]).length];
   await panel.getByRole('button', { name: 'Play all' }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('No change sent.');
+  expect([controls(cards[0]).length, controls(cards[2]).length]).toEqual(availableBefore);
+  await panel.getByTestId('place-run-available').click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Tree was not found on this network.');
   expect(controls(cards[0]).at(-1)!.body).toEqual({ playlist: 'play' });
   expect(controls(cards[2]).at(-1)!.body).toEqual({ playlist: 'play' });
@@ -412,6 +424,9 @@ test('a piece that is truly off is named after the search, and the others still 
   await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toBeVisible();
   await openMore(panel);
   await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('No change sent.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 0]);
+  await panel.getByTestId('place-run-available').click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Lotus was not found on this network.');
   expect(controls(cards[0])).toHaveLength(0);
   expect(controls(outsider)).toHaveLength(0);
@@ -496,6 +511,9 @@ test('a ripple gives a piece that was not found nothing, and the others still ch
   await openMore(panel);
   await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('No change sent.');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 0]);
+  await panel.getByTestId('place-run-available').click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Lotus was not found on this network.');
   expect(controls(cards[0])).toHaveLength(0);
   expect(controls(cards[1]).at(-1)!.body).toEqual({ playlist: 'pause' });
@@ -710,21 +728,50 @@ test('an owner saves a scene from three pieces, changes them, and one press brin
   await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|poll|payload|sync(?!Zones)/i);
 });
 
-test('a scene names the piece that was off and the piece that lacks the look', async ({ page }) => {
+test('a scene names the piece that was off and the piece that lacks the look', async ({ page }, info) => {
   const { fixture, cards } = await placeFixture(page, 'owner');
   const scene = eveningScene(fixture);
-  // Lotus has no look called Ocean, so it keeps its look and takes the rest.
+  // A member without the look must also be spared the rest of the mood.
   scene.payload.pieces[0] = { ...scene.payload.pieces[0], lookId: 'lotus-ocean', lookName: 'Ocean' };
   await cards[1].goOffline();
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
   await panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true }).click();
-  await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on 1 of 3 pieces. Tree was not reached. Lotus does not have the look Ocean.');
-  expect(sceneBodies(cards[0], 2)).toEqual([{ brightness: 0.3 }, { playlist: 'play' }]);
+  const sentence = panel.getByTestId('place-sentence');
+  await expect(sentence).toContainText('Rings ready. No change sent.');
+  await expect(sentence).toContainText('Tree was not found on this network.');
+  await expect.soft(sentence).toContainText('Lotus does not have the look Ocean.', { timeout: 1800 });
+  await expect(panel.getByTestId('place-control-summary')).toHaveText('2 discovered · 1 available · 0 accepted · 0 verified');
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 0]);
+  await page.screenshot({ path: info.outputPath('mood-before-partial.png') });
+  await panel.getByRole('button', { name: 'Play on available pieces' }).click();
+  await expect.soft(sentence).toHaveText('Evening is on 1 of 3 pieces. Tree was not reached. Lotus does not have the look Ocean.', { timeout: 6000 });
+  await expect(panel.getByTestId('place-control-summary')).toContainText('1 accepted');
+  await page.screenshot({ path: info.outputPath('mood-explicit-partial.png') });
+  expect(controls(cards[0])).toHaveLength(0);
   expect(cards[0].state.currentId).toBe('lotus-ember');
   expect(controls(cards[1])).toHaveLength(0);
   expect(sceneBodies(cards[2], 3)[0]).toEqual({ patternId: 'rings-ember', syncZones: true });
+});
+
+test('a mood with an absent fourth piece needs a deliberate partial press', async ({ page }, info) => {
+  const { fixture, cards } = await placeFixture(page, 'owner');
+  const scene = eveningScene(fixture);
+  scene.payload.pieces.push({ artworkId: 'absent-fourth', lookId: 'former-ember', lookName: 'Ember', brightness: 0.3 });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30_000 });
+  await panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('No change sent.');
+  await expect(panel.getByTestId('place-sentence')).toContainText(/piece.*(no longer|missing|not found|not linked)/i);
+  expect(cards.map(card => controls(card).length)).toEqual([0, 0, 0]);
+  await page.screenshot({ path: info.outputPath('missing-old-piece.png') });
+  await panel.getByRole('button', { name: 'Play on available pieces' }).click();
+  await expect(panel.getByTestId('place-sentence')).toContainText('Evening is on 3 of 4 pieces.');
+  expect(cards.map(card => controls(card).map(r => r.body?.patternId).filter(Boolean)))
+    .toEqual(PIECES.map(piece => [piece.prefix + '-ember']));
+  expect(scene.payload.pieces).toHaveLength(4);
 });
 
 test('an owner removes a scene only after one question', async ({ page }) => {

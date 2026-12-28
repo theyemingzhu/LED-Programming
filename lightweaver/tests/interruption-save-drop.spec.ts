@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 import { cardState } from './harness/cardStates';
 import {
   knownDefect, realPracticeCard, bootConnected, nextWrite, dropOffAir, holds, lastSent, configWrites,
-  startWordsLog, startQuietWatch, stopQuietWatch, startNotTakenWatch, notTakenSeen, reportWords,
+  startWordsLog, wordsSeen, startQuietWatch, stopQuietWatch, startNotTakenWatch, notTakenSeen, reportWords,
   QUIET_LIMIT_MS,
 } from './harness/interruptions';
 import type { InterruptionCard } from './harness/interruptions';
@@ -91,3 +91,49 @@ test('card comes back at 75 s, after Studio gave up: Studio then sees the card h
   expect(await notTakenSeen(page)).toEqual([]);
   expect(configWrites(practice.card), 'one save, not a resend').toHaveLength(1);
 });
+
+// A late card receipt proves only the specific project that was sent. These
+// cases all keep the bytes of that install, and independently change one
+// other part of its identity or the draft while Studio is still waiting.
+for (const changed of ['draft', 'project', 'revision'] as const) {
+  test('a late save receipt cannot replace a newer ' + changed, async ({ page }, info) => {
+    practice = realPracticeCard(cardState('playing'));
+    const { card, timing } = practice;
+    const { button } = await pressSaveOnPatterns(page, practice);
+    await page.waitForTimeout(400);
+    dropOffAir(practice, 120_000);
+    const sent = lastSent(card);
+    expect(holds(card).projectFingerprint).toBe(sent.projectFingerprint);
+    await expect(page.getByText(/has not come back/).first()).toBeVisible({ timeout: 65_000 });
+    if (changed === 'draft') {
+      await page.locator('[data-pattern-id="ocean"]').first().click();
+      await expect(page.getByTestId('pattern-preview-meta')).toContainText('Ocean');
+    } else if (changed === 'project') {
+      card.state.projectId = 'lwproj-other-installation';
+    } else {
+      card.state.projectRevision = Number(sent.projectRevision) + 1;
+    }
+    const expected = holds(card);
+    await startWordsLog(page);
+    timing.endSilence();
+    await expect.poll(() => page.evaluate(async () => {
+      const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+      const link = getSharedCardLink().getState();
+      const current = link.readiness;
+      return /^connected-/.test(link.state) ? {
+        id: current?.projectId || current?.piece?.id, revision: current?.projectRevision,
+        fingerprint: current?.projectFingerprint,
+      } : null;
+    }), { timeout: 40_000 }).toEqual({
+      id: expected.projectId, revision: expected.projectRevision, fingerprint: sent.projectFingerprint,
+    });
+    // Allow the delayed reconciliation and the browser autosave to settle.
+    await page.waitForTimeout(1_200);
+    await page.screenshot({ path: info.outputPath('late-receipt-' + changed + '.png') });
+    expect((await wordsSeen(page)).filter(w => /^Saved to (the )?card\.?$/i.test(w.text))).toEqual([]);
+    await expect(button).not.toHaveAttribute('data-save-state', 'on-card');
+    if (changed === 'draft') await expect(page.getByTestId('pattern-preview-meta')).toContainText('Ocean');
+    expect(configWrites(card)).toHaveLength(1);
+    expect(holds(card)).toEqual(expected);
+  });
+}

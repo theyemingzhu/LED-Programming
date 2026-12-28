@@ -19,9 +19,10 @@ import { findAndConnectCard } from '../../lib/cardFind.js';
 import { openCardFlow } from '../../lib/cardFlowEntry.js';
 import { rememberCardReturnIntent } from '../../lib/cardReturnIntent.js';
 import { cardTaskCopy } from '../../lib/cardTaskCopy.js';
-import { connectPanelRouteOut } from '../../lib/connectPanelRouting.js';
+import { connectPanelRouteOut, installerNeedsSetup } from '../../lib/connectPanelRouting.js';
+import { canReceiveFocus, restoreSetupFocus } from '../../lib/connectPanelFocus.js';
 import { cardBuildLabel, cardRequiresExactWrites, readPersistedCardIdentity, setupNetworkLabelForCardId } from '../../lib/cardIdentity.js';
-import { connectCardLink } from '../../lib/cardLink.js';
+import { connectCardLink, getCardLinkState } from '../../lib/cardLink.js';
 import { pairDiscoveredCard } from '../../lib/cardPairing.js';
 import { getActiveCardTransportAuthority } from '../../lib/cardTransport.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
@@ -33,7 +34,7 @@ import {
 import { getActiveUsbInspection, releaseActiveUsbInspection, requestGrantedInspection } from '../../lib/usbInspection.js';
 import { findPairedCardUsbAddress } from '../../lib/cardUsbReconnect.js';
 import { usbWifiErrorMessage } from '../../lib/usbWifiProvisioning.js';
-import { helloUsbCard } from '../../lib/usbCardHello.js';
+import { helloUsbCard, usbHelloProblem } from '../../lib/usbCardHello.js';
 import { selectEspSerialPort, USB_SOCKET_HINT } from '../../lib/serialPortSelection.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello, otherUsbCardChoice, startupUsbCardChoice, switchToUsbCard } from '../../lib/usbCardHelloFollowUp.js';
 import { holdUsbWifiChange, offersWifiChangeOverUsb, usbUnavailableNote, usbWifiChangeHint } from '../../lib/usbWifiChangeEntry.js';
@@ -51,14 +52,6 @@ function goToInstall() {
 
 const SETUP_HOST = '192.168.4.1';
 const exactCardId = /^lw-[a-f\d]{12}$/;
-// Pairing can replace the setup action with the playback screen. Keep
-// keyboard users on the next visible action when their opener disappears.
-const SETUP_FOCUS_TARGETS = ['play-patterns', 'installed-control-open', 'setup-continue-wifi', 'setup-lights-action', 'card-link-status'];
-
-function canReceiveFocus(element) {
-  return typeof element?.focus === 'function' && element.isConnected
-    && !element.matches(':disabled, [aria-disabled="true"]') && element.getClientRects().length > 0;
-}
 
 export function CardConnectionCenter({
   open,
@@ -100,10 +93,13 @@ export function CardConnectionCenter({
   const [takeoverHost, setTakeoverHost] = useState('');
   const [pairingBusy, setPairingBusy] = useState(false);
   const [directAttempt, setDirectAttempt] = useState(null);
+  const [reviewCardId, setReviewCardId] = useState('');
   const [directBusy, setDirectBusy] = useState(false);
   const [connectProgress, setConnectProgress] = useState('');
   const connectRun = useRef(null);
-  const [connectionDetailsOpen, setConnectionDetailsOpen] = useState(false);
+  const [detailsMode, setDetailsMode] = useState('');
+  const hostField = useRef(null);
+  const findingAddress = detailsMode === 'find';
   const [usbInspection, setUsbInspection] = useState(null);
   const [usbReleaseState, setUsbReleaseState] = useState('idle');
   const [usbLocateBusy, setUsbLocateBusy] = useState(false);
@@ -188,11 +184,16 @@ export function CardConnectionCenter({
     );
     setBridgeLaunchState('idle');
     const activeAuthority = getActiveCardTransportAuthority();
+    // Card settings can deliberately open the board review for the card
+    // already connected. A later pairing must not inherit that request.
+    const openingLink = getCardLinkState();
+    setReviewCardId(connectIntent === 'installer' && ['connected-direct', 'connected-bridge'].includes(openingLink.state)
+      ? openingLink.card?.id || '' : '');
     setDirectAttempt(activeAuthority);
     setDirectBusy(false);
     setPairingBusy(false);
     setConnectProgress('');
-    setConnectionDetailsOpen(false);
+    setDetailsMode('');
     setUsbInspection(getActiveUsbInspection());
     setUsbReleaseState('idle');
     setUsbLocateBusy(false);
@@ -229,19 +230,7 @@ export function CardConnectionCenter({
       document.removeEventListener('focusin', onFocusIn);
       focusedControlRef.current = null;
       waitingForActionFocus.current = false;
-      if (!shouldRestoreFocusRef.current) return;
-      const opener = restoreFocusRef.current;
-      if (opener !== document.body && canReceiveFocus(opener)) {
-        opener.focus();
-        return;
-      }
-      for (const testId of SETUP_FOCUS_TARGETS) {
-        const next = [...document.querySelectorAll(`[data-testid="${testId}"]`)].find(canReceiveFocus);
-        if (next) {
-          next.focus();
-          return;
-        }
-      }
+      if (shouldRestoreFocusRef.current) restoreSetupFocus(restoreFocusRef.current);
     };
   }, [open, connectIntent, onClose]);
 
@@ -280,6 +269,13 @@ export function CardConnectionCenter({
     if (next) next.focus();
     else if (active !== panel) panel.focus({ preventScroll: true });
   });
+
+  useLayoutEffect(() => {
+    if (findingAddress && hostField.current) {
+      hostField.current.focus();
+      hostField.current.select();
+    }
+  }, [findingAddress]);
 
   useEffect(() => {
     if (!bridgeResult) return;
@@ -403,7 +399,9 @@ export function CardConnectionCenter({
     } catch (error) {
       if (signal.aborted) return;
       setOfferPortChoice(error?.name !== 'NotFoundError' || choose);
-      if (error?.name !== 'NotFoundError') setFailure(error?.code === 'identity_mismatch'
+      const problem = usbHelloProblem(error?.code);
+      if (problem) setFailure(problem);
+      else if (error?.name !== 'NotFoundError') setFailure(error?.code === 'identity_mismatch'
         ? 'USB answered with a different card or firmware build. Inspect this exact card over USB to refresh its saved identity.'
         : error?.code && error.code !== 'usb-open-failed' ? usbWifiErrorMessage(error.code)
           : error?.message || 'USB could not read this card’s Wi-Fi address.');
@@ -598,11 +596,18 @@ export function CardConnectionCenter({
     }
   };
 
-  const saveHost = (event) => {
+  const submitHost = async (event) => {
     event.preventDefault();
     const normalizedHost = normalizeCardHost(host);
-    if (!isLocalCardHost(normalizedHost)) {
+    if (!isLocalCardHost(normalizedHost) || (findingAddress && !host.trim())) {
       setFailure('Enter a valid local Lightweaver hostname.');
+      return;
+    }
+    if (findingAddress) {
+      // Searching must not remember an unverified address or pair a new card.
+      // Only the explicit connection action can accept the ID that replies.
+      const result = await connect(normalizedHost, { exactHost: true });
+      if (result?.ok) setDetailsMode('');
       return;
     }
     connectRun.current?.abort();
@@ -750,8 +755,9 @@ export function CardConnectionCenter({
     />
   );
   const boardCardId = link.card?.id;
+  const installerSteps = installerNeedsSetup({ installerSetup, reviewCardId, link });
   const showBoardSetup = onOpenBoardManager && onSetUpLights && isConnected
-    && (installerSetup || link.cardBlank || !(link.readiness?.playbackReady && link.readiness?.knownGoodProject))
+    && (installerSteps || link.cardBlank || !(link.readiness?.playbackReady && link.readiness?.knownGoodProject))
     && exactCardId.test(boardCardId || '')
     && (!link.expectedCard?.id || link.expectedCard.id === boardCardId)
     && (!link.readiness?.cardId || link.readiness.cardId === boardCardId)
@@ -886,7 +892,7 @@ export function CardConnectionCenter({
 
       {focusPicker && picker}
       {!focusPicker && <>
-      {((installerSetup && !intro) || showBoardSetup) && <InstallerSetupProgress step={showBoardSetup ? 'board' : 'connect'} />}
+      {((installerSteps && !intro) || showBoardSetup) && <InstallerSetupProgress step={showBoardSetup ? 'board' : 'connect'} />}
 
       {usbInspection && (
         <div className="card-windowless-connect" data-testid="active-usb-inspection">
@@ -952,7 +958,10 @@ export function CardConnectionCenter({
               <>
                 <button type="button" className="btn primary" onClick={() => retryConnection(chooseWorkingCard)}>Try again</button>
                 <button type="button" className="btn" onClick={chooseFactoryBeacon}>Use Lightweaver setup Wi-Fi</button>
-                <button type="button" className="btn" onClick={() => setConnectionDetailsOpen(true)}>Enter a known card IP</button>
+                <button type="button" className="btn" onClick={() => {
+                  setDetailsMode('find');
+                  if (findingAddress) hostField.current?.focus();
+                }}>Enter a known card IP</button>
               </>
             ) : directAttempt?.connected ? (
               safeControlsReady
@@ -1141,21 +1150,28 @@ export function CardConnectionCenter({
 
       <details
         className="card-connection-details"
-        open={connectionDetailsOpen}
-        onToggle={event => setConnectionDetailsOpen(event.currentTarget.open)}
+        open={Boolean(detailsMode)}
+        onToggle={event => {
+          if (event.currentTarget.open) setDetailsMode(mode => mode || 'advanced');
+          else setDetailsMode('');
+        }}
       >
         <summary>Connection details</summary>
-        <form onSubmit={saveHost}>
+        <form onSubmit={submitHost}>
           <label htmlFor="card-connection-host">Card hostname</label>
           <div>
             <input
               id="card-connection-host"
+              ref={hostField}
+              disabled={findingAddress && directBusy}
               value={host}
               onChange={(event) => setHost(event.target.value)}
               autoComplete="off"
               spellCheck="false"
             />
-            <button type="submit" className="btn">Save</button>
+            <button type="submit" className={findingAddress ? 'btn primary' : 'btn'} disabled={findingAddress && directBusy}>
+              {findingAddress ? 'Find at this address' : 'Save'}
+            </button>
           </div>
         </form>
         {exactPairing ? (

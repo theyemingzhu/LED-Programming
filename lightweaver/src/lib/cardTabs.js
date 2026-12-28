@@ -3,9 +3,32 @@
 // Pure. A card and a layout are separate things: a tab is a card, and what is on
 // it is a fact about it. See docs/cards-bar.md.
 import { cardForProject, lastPieceForCard, savedPiece } from './cardMemory.js';
+import { normalizeCardId, seenWhere } from './artworkSetup.js';
 
 const NO_NAME = new Set(['', 'lightweaver', 'untitled', 'untitled project']);
 const named = value => (NO_NAME.has(String(value || '').trim().toLowerCase()) ? '' : String(value).trim());
+
+// A manually entered card may never have answered here. Give it a tab and
+// local address hints only. Its assigned project says nothing about playback.
+export function cardTabRecords(records, artworks) {
+  const byId = new Map(records.map(record => [record.id, record]));
+  for (const artwork of artworks) {
+    const id = artwork?.cardId;
+    if (!id || normalizeCardId(id).value !== id || byId.has(id)) continue;
+    const { cardAddress, cardHostname } = seenWhere({ address: artwork.cardAddress, hostname: artwork.cardHostname });
+    byId.set(id, { id, address: cardAddress || '', hostname: cardHostname || '' });
+  }
+  return [...byId.values()];
+}
+
+// A USB setup supplies a new verified route, even if the router handed
+// out the same address again. Only polls started on that row can replace
+// its answer. Keep the new route for retries if one of those polls fails.
+export function applyCardTabPoll(answers, record, answer) {
+  const joined = answers[record.id]?.joined;
+  if (joined && joined !== record) return answers;
+  return { ...answers, [record.id]: joined ? { ...answer, joined } : answer };
+}
 
 /**
  * Which card holds the open layout, or ''. What a card says it plays comes
@@ -23,6 +46,15 @@ export function editedCardId({ project, tabs = [], liveId = '', memory = {}, rem
   return tab && !tab.projectId ? remembered : '';
 }
 
+// During a deliberate transfer the drawing still belongs to its source.
+// Keep that save binding, but don't mark it as the card receiving the layout.
+export function visibleEditedCardId(editedId, liveId, hash) {
+  const route = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+  return liveId && liveId !== editedId && route.get('screen') === 'card'
+    && route.get('section') === 'setup' && route.get('task') === 'install-project'
+    && route.get('replace') === 'project' ? '' : editedId;
+}
+
 /**
  * @param {object[]} records   picker records, the account's cards included
  * @param {object} answers     { [cardId]: { reachable, piece } } from the last look around
@@ -30,12 +62,14 @@ export function editedCardId({ project, tabs = [], liveId = '', memory = {}, rem
  * @param {object} numbers     { [cardId]: number } from cardNumbers.js
  * @param {string[][]} groups  linked cards, each in wall order
  */
-export function deriveCardTabs({ records = [], answers = {}, live = null, numbers = {}, groups = [], nameFor = card => card.id, memory = {} } = {}) {
+export function deriveCardTabs({ records = [], answers = {}, live = null, numbers = {}, words = {}, groups = [], nameFor = card => card.id, memory = {} } = {}) {
   const byId = new Map(records.map(record => [record.id, record]));
   if (live?.id && !byId.has(live.id)) byId.set(live.id, { id: live.id });
-  const tabs = [...byId.values()].map(record => {
-    const isLive = live?.id === record.id;
-    const answer = isLive ? null : answers[record.id];
+  const tabs = [...byId.values()].map(known => {
+    const isLive = live?.id === known.id;
+    const answer = isLive ? null : answers[known.id];
+    const record = answer?.joined || known;
+    const wifiPending = isLive ? live.wifiPending === true : answer?.reason === 'wifi-pending';
     const said = isLive && live.projectId !== undefined ? live : answer?.reachable ? answer.piece : null;
     const projectId = (said ? said.projectId : record.projectId) || '';
     const saved = savedPiece(projectId, memory);
@@ -46,15 +80,27 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
       record,
       name: nameFor(record),
       isLive,
-      dot: isLive ? live.dot : answer?.reachable ? 'on' : 'off',
-      status: isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
+      wifiPending,
+      dot: wifiPending ? 'busy' : isLive ? live.dot : answer?.reachable ? 'on' : 'off',
+      status: wifiPending ? 'Still joining Wi-Fi' : isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
       projectId,
+      linkedOnly: Boolean(!empty && !named(record.projectTitle) && last?.linkedOnly),
       piece: empty ? '' : saved?.name || named(said?.projectName) || named(record.projectTitle) || last?.name || '',
       saved: empty ? null : saved || (last?.item ? last : null),
       empty,
       answer: answer?.reachable ? answer.piece : null,
     };
   });
+  // Count names across the whole bar before any cards move into More.
+  // Match the picker and keep the original name for editing and saving.
+  const counts = new Map();
+  for (const tab of tabs) counts.set(tab.name, (counts.get(tab.name) || 0) + 1);
+  for (const tab of tabs) {
+    const word = words[tab.id.toLowerCase()];
+    const shared = word && word !== tab.name && counts.get(tab.name) > 1;
+    tab.compactName = shared ? word : tab.name;
+    tab.displayName = shared ? `${word} · ${tab.name}` : tab.name;
+  }
   const order = tab => numbers[tab.id] || Number.MAX_SAFE_INTEGER;
   tabs.sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id));
   // Linked cards stand next to each other, where the first of them stood.
@@ -77,11 +123,15 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
 }
 
 /**
- * Which tabs fit in one row. The edited and the connected card always stay in
- * sight; the rest go behind "N more". Order never changes.
+ * Keep the editor and the connected card in sight, in their original order.
+ * When only one fits, the connected card must still open its own controls.
  */
-export function fitCardTabs(tabs, { width = Infinity, tabWidth = 150, moreWidth = 64, keep = [] } = {}) {
-  const size = typeof tabWidth === 'function' ? tabWidth : () => tabWidth;
+export function fitCardTabs(tabs, { width = Infinity, tabWidth = 150, moreWidth = 64, keep = [], connectedId = '', compact = false } = {}) {
+  const pinned = new Set([connectedId, ...keep].filter(Boolean));
+  // Two compact tabs can share the row without project subtitles. This
+  // also applies when the same card is both connected and being edited.
+  const phoneWidth = tab => tabs.length === 2 || (connectedId && pinned.size > 1 && pinned.has(tab.id)) ? 68 : 116;
+  const size = compact ? phoneWidth : typeof tabWidth === 'function' ? tabWidth : () => tabWidth;
   if (tabs.reduce((sum, tab) => sum + size(tab), 0) <= width) return { shown: tabs, hidden: [] };
   const inSight = new Set();
   let room = width - moreWidth;
@@ -90,7 +140,7 @@ export function fitCardTabs(tabs, { width = Infinity, tabWidth = 150, moreWidth 
     inSight.add(tab.id);
     room -= size(tab);
   };
-  keep.filter(Boolean).forEach((id, index) => take(tabs.find(tab => tab.id === id), index === 0));
+  pinned.forEach(id => take(tabs.find(tab => tab.id === id), !inSight.size));
   if (!inSight.size) take(tabs[0], true);
   // In order, and no later short one jumps ahead of a longer one that did not fit.
   for (const tab of tabs) {

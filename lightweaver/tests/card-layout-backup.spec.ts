@@ -11,9 +11,12 @@ import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectR
 import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { cardState, LAYOUT_BACKUP_CARD_STATE, MATRIX_PROJECT_ID, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION } from './harness/cardStates';
 
-async function openStudioOn(page: Page, card: ReturnType<typeof createCardSimulator>, readback?: Promise<void>) {
+test.beforeEach(async ({ page }) => {
   // Only the local Studio and the simulator's intercepted routes may respond.
   await page.context().route(url => url.hostname !== 'localhost', route => route.abort('connectionrefused'));
+});
+
+async function openStudioOn(page: Page, card: ReturnType<typeof createCardSimulator>, readback?: Promise<void>) {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: {
       getPorts: async () => [], requestPort: async () => { throw new Error('No physical ports in this fixture'); },
@@ -302,7 +305,18 @@ for (const editWhileSaving of [false, true]) test(editWhileSaving
     if (editWhileSaving) await page.getByTestId('pattern-tile-ocean').click({ timeout: 2000 });
   } finally { release(); }
   await expect(save).toBeEnabled();
-  await expect(save).toHaveText(editWhileSaving ? 'Save to card' : 'Saved to card', { timeout: 2000 });
+  // When the card can store automatically the control reports live
+  // playback. Its save state (and the readback below) proves persistence.
+  await expect(save).toHaveAttribute('data-save-state', editWhileSaving ? 'differs' : 'on-card', { timeout: 2_000 });
+  if (editWhileSaving) {
+    // Live playback can return before the previous write is acknowledged.
+    // The new look must remain selected without claiming it was stored.
+    await expect(page.getByTestId('pattern-tile-ocean')).toHaveAttribute('aria-pressed', 'true');
+    await expect(save).toHaveText(/^(Save to card|The piece follows your screen)$/);
+    if (await save.innerText() === 'The piece follows your screen') {
+      await expect(save).toHaveAttribute('title', /after two quiet minutes/);
+    }
+  }
   if (!editWhileSaving) {
     await page.getByTestId('pattern-tile-ocean').click();
     await expect(save).toHaveAttribute('data-save-state', 'differs', { timeout: 2000 });

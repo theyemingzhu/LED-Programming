@@ -162,7 +162,7 @@ export function CardActionsProvider({ deps, children }) {
   // current work is saved first (the project-switch barrier). A record whose
   // fingerprint differs from the card (edited since it was saved) still opens;
   // the existing save-to-card state then shows the edits as pending.
-  const openLibraryProject = useCallback(async ({ cloudId = '', starterCurrent } = {}) => {
+  const openLibraryProject = useCallback(async ({ cloudId = '', starterCurrent, switchCheck } = {}) => {
     const app = depsRef.current;
     const link = getCardLinkState();
     const readiness = link?.readiness || {};
@@ -189,7 +189,9 @@ export function CardActionsProvider({ deps, children }) {
       try { saved = await app.saveBeforeCardProjectSwitch?.(); } catch { saved = { ok: false, reason: 'authoritative-save-failed' }; }
       if (!saved?.ok) return { ok: false, reason: saved?.reason || 'save-failed' };
     }
-    const result = await app.openLibraryProject(meta.id, { force: true, canApply: starterCurrent });
+    const canApply = switchCheck ? () => switchCheck.current() && (!starterCurrent || starterCurrent()) : starterCurrent;
+    const result = await app.openLibraryProject(meta.id, { force: true, canApply, verifyBeforeApply: switchCheck?.verify });
+    if (result?.replacementCommitted) return result;
     if (!result?.ok) return { ok: false, reason: result?.reason || 'open-failed' };
     const document = result.project?.document;
     const cardId = String(link?.card?.id || readiness.cardId || '').trim();
@@ -217,8 +219,8 @@ export function CardActionsProvider({ deps, children }) {
   ), []);
   const startCardUpdate = useCallback(() => depsRef.current.startCardUpdate?.(), []);
 
-  const openPieceItem = useCallback(item => depsRef.current.openPieceItem?.(item), []);
-  const startNewPiece = useCallback(() => depsRef.current.startNewPiece?.(), []);
+  const openPieceItem = useCallback((item, checks) => depsRef.current.openPieceItem?.(item, checks), []);
+  const startNewPiece = useCallback(checks => depsRef.current.startNewPiece?.(checks), []);
 
   const value = useMemo(
     () => ({

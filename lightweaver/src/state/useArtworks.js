@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentSession } from './cardAccount.js';
+import { artworkListRequests, replaceListedArtwork } from '../lib/artworkList.js';
 
 // Places and artworks the signed-in account may see, and which artwork the
 // person is working on. A customer with no access gets empty lists, and the
@@ -29,52 +30,60 @@ function writeCurrentArtworkId(id) {
 export function useArtworks({ client, session, run }) {
   const [snapshot, setData] = useState(EMPTY_LIBRARY);
   const [currentId, setCurrentId] = useState(readCurrentArtworkId);
-  const epochRef = useRef(0);
   const signedIn = session?.status === 'authenticated' && !session.mustChangePassword;
   const person = signedIn ? `${session.username || session.email || ''}:${session.role || ''}` : '';
   const scope = useCurrentSession(person, client);
+  const requests = useMemo(() => artworkListRequests(scope), [scope]);
   const data = snapshot.scope === scope ? snapshot : EMPTY_LIBRARY;
 
   const refreshArtworks = useCallback(async () => {
     if (!signedIn || !scope.active || typeof client?.listArtworks !== 'function') return { ok: false, reason: 'signed-out' };
-    const epoch = epochRef.current;
+    const currentRead = requests.beginRead();
     const result = await run(() => client.listArtworks());
     if (!scope.active) return { ok: false, reason: 'stale-session' };
-    if (result.ok && epoch === epochRef.current) {
+    if (!currentRead()) return result;
+    if (result.ok) {
       setData({ scope, places: result.value.places, artworks: result.value.artworks, loaded: true, failed: false });
-    } else if (!result.ok && result.error && epoch === epochRef.current) {
+    } else if (result.error) {
       // A real failure, not a stale or signed-out answer: say so, so the screen can offer another go.
       setData(current => (current.scope === scope && current.loaded ? current : { ...EMPTY_LIBRARY, scope, failed: true }));
     }
     return result;
-  }, [client, run, scope, signedIn]);
+  }, [client, run, scope, signedIn, requests]);
 
   useEffect(() => {
-    epochRef.current += 1;
     setData(EMPTY_LIBRARY);
     if (!signedIn) return undefined;
     refreshArtworks();
-    return () => { epochRef.current += 1; };
     // refreshArtworks changes identity with run; the person is what decides a reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [person, signedIn, client]);
 
   // Every write refreshes the lists afterward, so the rows always show what the library holds.
-  const mutate = useCallback(async action => {
+  const mutate = useCallback(async (action, updateId, kind) => {
     if (!scope.active) return { ok: false, reason: 'stale-session' };
+    const accept = updateId && requests.beginUpdate(updateId, kind);
     const result = await run(action);
-    if (result.ok) await refreshArtworks();
+    if (scope.active && result.ok) {
+      // Keep confirmed changes even if the follow-up list cannot load.
+      if (accept && accept(result.value)) setData(current => replaceListedArtwork(current, scope, result.value, kind));
+      await refreshArtworks();
+    }
     return scope.active ? result : { ok: false, reason: 'stale-session' };
-  }, [refreshArtworks, run, scope]);
+  }, [refreshArtworks, run, scope, requests]);
 
   const createPlace = useCallback(name => mutate(() => client.createPlace({ name })), [client, mutate]);
   const renamePlace = useCallback((id, name) => mutate(() => client.renamePlace(id, { name })), [client, mutate]);
   const deletePlace = useCallback(id => mutate(() => client.deletePlace(id)), [client, mutate]);
   const createArtwork = useCallback(artwork => mutate(() => client.createArtwork(artwork)), [client, mutate]);
-  const updateArtwork = useCallback((id, changes) => mutate(() => client.updateArtwork(id, changes)), [client, mutate]);
+  const updateArtwork = useCallback((id, changes) => mutate(() => client.updateArtwork(id, changes), id), [client, mutate]);
   const deleteArtwork = useCallback(id => mutate(() => client.deleteArtwork(id)), [client, mutate]);
-  const publishArtwork = useCallback((id, revision, light) => mutate(() => client.publishArtwork(id, { revision, ...(light ? { light } : {}) })), [client, mutate]);
-  const reportArtwork = useCallback((id, report) => mutate(() => client.reportArtwork(id, report)), [client, mutate]);
+  const publishArtwork = useCallback((id, revision, light) => mutate(
+    () => client.publishArtwork(id, { revision, ...(light ? { light } : {}) }), id, 'publish',
+  ), [client, mutate]);
+  const reportArtwork = useCallback((id, report) => mutate(
+    () => client.reportArtwork(id, report), id, report?.installedRevision === undefined ? 'seen' : 'install',
+  ), [client, mutate]);
   const searchPlates = useCallback(query => run(() => client.searchPlates(query)), [client, run]);
   const listArtworkAccess = useCallback(accountId => run(() => client.listArtworkAccess(accountId)), [client, run]);
   const addArtworkAccess = useCallback((accountId, target) => run(() => client.addArtworkAccess(accountId, target)), [client, run]);

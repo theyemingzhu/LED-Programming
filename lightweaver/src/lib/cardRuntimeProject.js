@@ -640,7 +640,7 @@ function buildRuntimeLooksFromPlaylist({
             zones: mirrorSideZones(runtimeZones, symmetry, lookMirrored), palette, brightness: comboDefault.brightness });
         }
         const targetByZoneId = new Map(compiled ? stackTargetsFor(lookMirrored)
-          .filter(target => target.kind === 'section').map(target => [target.zoneId, target]) : []);
+          .filter(target => target.kind === 'section').map(target => [target.compiledZoneId, target]) : []);
         const effectiveZones = compiled
           ? mirrorSideZones(runtimeZones.map(zone => {
               // A mirrored look shows side 1's section look on every side.
@@ -759,7 +759,7 @@ function applyVisualLookDefaultsToZones(zones, patchBoard, visualLook, compiled 
   const patchesById = new Map((patchBoard?.patches || []).map(patch => [patch.id, patch]));
   const patchIdByZoneId = new Map(compiled?.ok ? deriveSectionTargets({
     strips, patchBoard, compiledWiring: compiled, sidesMirrored: false, defaultLook: visualLook,
-  }).filter(target => target.kind === 'section').map(target => [target.zoneId, target.patchId]) : []);
+  }).filter(target => target.kind === 'section').map(target => [target.compiledZoneId, target.patchId]) : []);
   const playbackByPatchId = new Map((patchBoard?.patches || []).map(patch => [
     sanitizeId(patch.id || ''),
     patch.playback || {},

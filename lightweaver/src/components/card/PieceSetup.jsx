@@ -91,7 +91,7 @@ export function PieceProgress({ piece, title: Title, percent = null, children, o
     <div className="piece-setup" data-testid="piece-progress">
       <header className="install-intro">
         <Title>{`Setting up ${setup.name}`}</Title>
-        <p>{setup.done.includes('wifi') ? 'About a minute more.' : 'About two minutes.'} Leave the cable in.</p>
+        <p>{stopped ? 'Setup paused.' : setup.done.includes('wifi') ? 'About a minute more.' : 'About two minutes.'} Leave the cable in.</p>
       </header>
       <ol className="card piece-steps" aria-live="polite">
         {PIECE_STEPS.map(step => {

@@ -19,19 +19,48 @@ export function getFirstInstallState() {
   return state;
 }
 
+// The colour check starts before its first frame. A waiting check holds
+// the lights just as much as a check that already has a picture.
+export function checkingFirstLights(cardId, current = state) {
+  return Boolean(cardId && current.phase === 'checking' && current.cardId === cardId);
+}
+
 export function setFirstInstallState(patch) {
   state = Object.freeze({ ...state, ...patch });
   for (const listener of listeners) listener();
 }
 
 export function resetFirstInstallState() {
-  state = IDLE;
+  // Closing the light check clears the install panel immediately. The
+  // connection check can still need its second reading of this restart.
+  const { restart } = state;
+  state = state.status === 'confirmed' && restart?.until > Date.now()
+    ? Object.freeze({ ...IDLE, restart }) : IDLE;
   for (const listener of listeners) listener();
 }
 
 export function subscribeFirstInstallState(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+// Presentation only. Either the project read-back or the link's pair of
+// matching status replies can finish first. Never start a second timeout.
+export function saveCheckUntil({ taskId, lifecycle, link, firstSave }, now = Date.now()) {
+  const id = link?.card?.id;
+  if (taskId !== 'reconnect-card' || !['verifying', 'confirming'].includes(lifecycle)
+    || !id || !['revalidating', 'connected-direct', 'connected-bridge'].includes(link.state)
+    || (link.expectedCard?.id && link.expectedCard.id !== id) || (link.readiness?.cardId && link.readiness.cardId !== id)
+    || ['failed', 'recovering'].includes(link.activity)) return 0;
+  const restart = firstSave?.restart;
+  const sameRestart = restart?.cardId === id && restart.generation === link.operationGeneration;
+  const checking = firstSave?.cardId === id && firstSave.phase === 'running' && firstSave.status === 'pending'
+    && (!restart || sameRestart);
+  const finishing = sameRestart && ['confirmed', 'idle'].includes(firstSave.status)
+    && link.state === 'revalidating' && ['card-restarting', 'card-restarted'].includes(link.reason);
+  const until = Math.max(Number(link.plannedRestartUntil) || 0, checking ? Number(firstSave.verifyUntil) || 0 : 0,
+    finishing ? Number(restart.until) || 0 : 0);
+  return Number.isFinite(until) && until > now ? until : 0;
 }
 
 // 'checking': a first install succeeded and its light check is open

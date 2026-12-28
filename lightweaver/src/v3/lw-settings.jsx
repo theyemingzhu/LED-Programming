@@ -534,11 +534,9 @@ const SettingsFieldContext = createContext(null);
                       order row (three keys, pushed live and read back). The
                       check confirms the physical colors. */}
                   <StripColorOrderCheck
-                    cardHost={cardHost}
+                    key={JSON.stringify([cardLink?.card?.id, cardLink?.validatedBootId, projectLifecycle.generation])}
                     cardLink={cardLink}
-                    controller={standaloneController}
-                    setController={setStandaloneController}
-                    autoStart={openColorOrderTest}
+                    expanded={openColorOrderTest}
                   />
                   {/* Brightness limit and Power limit are edited on Card Home's
                       facts rows now (a fader and the supply amps, in place);

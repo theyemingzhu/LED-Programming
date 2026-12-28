@@ -15,7 +15,7 @@ export function WipedCardDoors({ cardId, onGo, fallback = null }) {
   const last = lastPieceForCard(cardId, {
     artworks: cloud.artworks || [], cloudProjects: cloud.activeProjects, accountCards: cloud.cards || [],
   });
-  const title = last?.name ? `This was ${last.name}’s card. It is empty now.` : 'This card is empty.';
+  const title = last?.item ? `This was ${last.item.title}’s card. It is empty now.` : 'This card is empty.';
   const go = choice => { onGo?.(); window.location.hash = pieceSetupHash({ cardId, ...choice }); };
   return (
     <section className="found-card" data-testid="wiped-card-doors" aria-label={title}>
@@ -23,7 +23,7 @@ export function WipedCardDoors({ cardId, onGo, fallback = null }) {
       <div className="found-card-body">
         <h3>{title}</h3>
         <div className="found-card-actions">
-          {last?.item && <button type="button" className="btn is-even" onClick={() => go({ projectId: last.item.id })}>Put {last.name || last.item.title} back</button>}
+          {last?.item && <button type="button" className="btn is-even" onClick={() => go({ projectId: last.item.id })}>Put {last.item.title} back</button>}
           <button type="button" className="btn is-even" onClick={() => go({ another: true })}>{last?.item ? 'Choose another piece' : 'Choose a piece'}</button>
         </div>
       </div>

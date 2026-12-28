@@ -7,7 +7,7 @@
 // Before this spec Studio waited about 5 s, then said "Update rolled back" /
 // "Not saved to the card: it did not answer" about a save that had landed.
 // Plan: todo/plans/false-failures.md.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
 import {
@@ -16,6 +16,9 @@ import {
 } from './harness/falseFailureWatch';
 
 const REAL_RESTART_MS = 14000;
+const PATTERN_SAVE = '[data-testid="pattern-install-on-card"]';
+const watchPatternSave = (page: Page) => startWorkingWatch(page,
+  `${PATTERN_SAVE}[aria-busy="true"]`, 'Restarting (the )?card|Checking card|Sending', { saveSelector: PATTERN_SAVE });
 const realCardState = () => ({
   ...cardState('playing'),
   // The real card repeats an old update's outcome on every status read.
@@ -46,7 +49,7 @@ test('Patterns: Save to card through a 14 s restart shows progress, then Saved',
   await page.waitForTimeout(1500);
 
   await startFalseFailureWatch(page);
-  await startWorkingWatch(page, '[data-testid="pattern-install-on-card"][aria-busy="true"]', 'Restarting (the )?card|Checking card|Sending');
+  await watchPatternSave(page);
   const startedAt = Date.now();
   await button.click();
   await expect(button).toContainText('Keeping it on the piece', { timeout: 8000 });
@@ -56,7 +59,7 @@ test('Patterns: Save to card through a 14 s restart shows progress, then Saved',
 
   expect(await falseFailures(page)).toEqual([]);
   // Every wait over 0.5 s shows it is working.
-  expect(working.idleGapMs).toBeLessThan(600);
+  expect(working.idleGapMs, working.gapText).toBeLessThan(600);
   // It finishes when the card's new boot reports the project — not at the 45 s limit.
   expect(tookMs).toBeGreaterThan(REAL_RESTART_MS - 1000);
   expect(tookMs).toBeLessThan(REAL_RESTART_MS + 12000);
@@ -80,7 +83,7 @@ test('Patterns: a pre-save read that times out is retried, and the save succeeds
   await page.waitForTimeout(1500);
 
   await startFalseFailureWatch(page);
-  await startWorkingWatch(page, '[data-testid="pattern-install-on-card"][aria-busy="true"]', 'Restarting (the )?card|Checking card|Sending');
+  await watchPatternSave(page);
   // The card goes quiet for 5 s right as the owner presses Save (a Wi-Fi
   // reconnect on the card side), so the first pre-save read times out.
   card.silenceFor(5000);
@@ -89,6 +92,34 @@ test('Patterns: a pre-save read that times out is retried, and the save succeeds
   await expect(button).toHaveAttribute('data-save-state', 'on-card', { timeout: 50000 });
   const working = await stopWorkingWatch(page);
   expect(await falseFailures(page)).toEqual([]);
-  expect(working.idleGapMs).toBeLessThan(600);
+  expect(working.idleGapMs, working.gapText).toBeLessThan(600);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+});
+
+test('Patterns: working watch measures a gap during Save but excludes time after success', async ({ page }) => {
+  await page.clock.install({ time: 1000 });
+  await page.clock.pauseAt(60000);
+  await page.setContent('<button data-testid="pattern-install-on-card" data-save-state="on-card">Saved to card</button>');
+  const show = async (state: string, ms: number) => {
+    await page.locator(PATTERN_SAVE).evaluate((button, value) => {
+      button.setAttribute('data-save-state', value);
+      button.setAttribute('aria-busy', String(value === 'saving'));
+      button.textContent = value === 'on-card' ? 'Saved to card' : value;
+    }, state);
+    await page.clock.runFor(ms);
+  };
+  for (const interrupted of [false, true]) {
+    await watchPatternSave(page);
+    await page.clock.runFor(200); // A prior save must not end this watch.
+    await page.dispatchEvent(PATTERN_SAVE, 'click');
+    await show('saving', 300);
+    if (interrupted) await show('differs', 900);
+    await show('saving', 300);
+    await show('on-card', 1200); // The test runner can observe success late.
+    const working = await stopWorkingWatch(page);
+    if (interrupted) {
+      expect(working.idleGapMs).toBeGreaterThanOrEqual(600);
+      expect(working.gapText).toContain('differs');
+    } else expect.soft(working.idleGapMs, working.gapText).toBeLessThan(600);
+  }
 });

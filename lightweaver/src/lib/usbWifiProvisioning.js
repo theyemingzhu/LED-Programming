@@ -1,8 +1,63 @@
 import { normalizeWifiHandoffHost } from './cardWifiHandoff.js';
 import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
-import { USB_PERMISSION_MESSAGE, releaseUartLines, usbPermissionDenied } from './serialPortSelection.js';
+import { USB_PERMISSION_MESSAGE, releaseUartLines, singleGrantedEspPort, usbPermissionDenied } from './serialPortSelection.js';
 
 export const USB_WIFI_PROTOCOL = 'lightweaver-usb-wifi';
+
+// The firmware checks a nonzero uint32 together with this boot before it
+// releases the setup network. Never borrow either value from a LAN reply.
+const validGeneration = value => Number.isInteger(value) && value > 0 && value <= 0xffffffff;
+
+// Shared by Find, new cards and installing a piece. One address can answer
+// for several cards or several joins, even without a restart.
+export function inspectUsbStation(expected, host, status, ackSent, reread = false) {
+  const wifi = status.wifi || {};
+  const pending = wifi.transitionPending === true;
+  const restarted = expected.bootId && status.bootId !== expected.bootId;
+  if (!expected.cardId || status.cardId !== expected.cardId) return { problem: 'Another card answered at the new address.' };
+  if (!expected.buildId || status.buildId !== expected.buildId
+    || (expected.firmwareVersion && status.firmwareVersion !== expected.firmwareVersion)
+    || (expected.buildNumber != null && status.buildNumber !== expected.buildNumber)
+    || ((pending || restarted) && (!expected.firmwareVersion || !Number.isSafeInteger(expected.buildNumber)))) {
+    return { problem: 'The card answered with different card software. Check the USB card.' };
+  }
+  const setup = value => value === 'setup-ap' || value === 'recovery-ap';
+  if (wifi.transport === 'ap' || setup(wifi.transition) || setup(wifi.phase)) {
+    return { problem: 'The card is on its setup network. Check that it has joined the same Wi-Fi as this computer.' };
+  }
+  if (!host || normalizeWifiHandoffHost(host) !== host || (wifi.stationIp && wifi.stationIp !== host)
+    || (wifi.ip && wifi.ip !== host)) {
+    return { problem: 'The card reported a different Wi-Fi address.' };
+  }
+  // A restart invalidates the USB attempt. Only an explicit recheck can read
+  // the same card on an independently proven, fully settled station. It can
+  // never acknowledge a transition from the new boot.
+  if ((pending && !expected.bootId) || (restarted && (!reread || ackSent || pending || status.app !== 'Lightweaver'
+    || typeof status.bootId !== 'string' || !status.bootId.trim() || wifi.transport !== 'station'
+    || wifi.ip !== host || wifi.stationIp !== host || wifi.handoffGeneration !== 0
+    || wifi.apActive !== false || wifi.networkBindingsPending !== false))) {
+    return { problem: 'The card may have restarted since it joined Wi-Fi.' };
+  }
+  // A settled station may clear its join number. A pending transition must
+  // carry the precise positive generation correlated with the USB attempt.
+  if ((pending || (expected.handoffGeneration != null && wifi.handoffGeneration != null && wifi.handoffGeneration !== 0))
+    && (!validGeneration(expected.handoffGeneration) || wifi.handoffGeneration !== expected.handoffGeneration)) {
+    return { problem: 'The Wi-Fi connection changed. Wait for the current join to finish.' };
+  }
+  if (!status.bootId || wifi.networkBindingsPending || wifi.joinFailed) return {};
+  // Older replies omit transport and phase. They must still report the
+  // station address, transition and explicit end of the transition.
+  if ((wifi.transport !== undefined && wifi.transport !== 'station') || wifi.stationIp !== host
+    || (wifi.phase !== undefined && wifi.phase !== 'connected' && wifi.phase !== wifi.transition)) {
+    return { problem: 'The card has not confirmed it is on Wi-Fi yet.' };
+  }
+  if (pending) {
+    if (ackSent || !['handoff-ready', 'handoff-abandoned'].includes(wifi.transition)) return {};
+    return { ack: { bootId: expected.bootId, handoffGeneration: expected.handoffGeneration } };
+  }
+  if (wifi.transitionPending !== false || wifi.transition !== 'station' || wifi.apActive) return {};
+  return { ready: true };
+}
 
 // Use the same byte limits before installing and before sending. Never
 // truncate either field to fit the card, even when pasting into the form.
@@ -27,6 +82,7 @@ const MESSAGES = Object.freeze({
   persistence_failed: 'The card could not save its Wi-Fi candidate. Keep USB connected and retry.',
   busy: 'The card is busy. Wait a moment and retry.',
   unsupported: 'This firmware does not support Wi-Fi setup over USB. Use the card setup page.',
+  occupied_card: 'Studio could not verify that this card is empty. Check which card you selected. No Wi-Fi details were sent.',
   timeout: 'The card did not answer over USB in time. Keep the cable connected and retry, or use the card setup page.',
   disconnected: 'USB disconnected. Reconnect the same card and retry, or use the card setup page.',
   port_releasing: 'USB is finishing an earlier card operation. Wait a moment and retry. If it stays busy, close and reopen the Studio tab, then select the exact card again.',
@@ -49,8 +105,37 @@ function safeJoinDiagnostics(wifi) {
     cardNote: CARD_NOTES.has(wifi?.lastError) ? wifi.lastError : '',
   };
 }
-export function usbWifiErrorMessage(code) { return MESSAGES[code] || 'USB setup could not complete. Keep the cable connected and retry, or use the card setup page.'; }
-function failure(code) { return Object.assign(new Error(usbWifiErrorMessage(code)), { code }); }
+// Only the firmware's fixed reason tokens can describe a busy operation.
+// An older card reports plain busy during a scan, which can still be polled.
+const BUSY_MESSAGES = Object.freeze({
+  'controller-held': 'Choose Release control in the Studio window controlling this card, then try again.',
+  'controller-busy': 'Wait for the current card operation to finish in Studio, then try again.',
+  'project-upload': 'Wait for the project save to finish, then try again.',
+  'firmware-update': 'Wait for the card software update to finish, then try again.',
+  'restarting': 'Wait for the card to restart, then try again.',
+  'wifi-joining': 'The card is already changing Wi-Fi. Wait for it to finish, then check again.',
+  'wiring-check': 'Finish the wiring check in Studio, then try again.',
+  'wiring-candidate': 'Finish the wiring change in Studio, then try again.',
+  'media-upload': 'Wait for the media upload to finish, then try again.',
+  'discovery': 'Finish wiring discovery in Studio, then try again.',
+  'live-stream': 'Stop the live preview or stream on this card, then try again.',
+});
+function knownBusyReason(reason) {
+  return typeof reason === 'string' && Object.hasOwn(BUSY_MESSAGES, reason);
+}
+export function retryUsbWifiScan(error) {
+  return error?.code === 'busy' && !knownBusyReason(error.busyReason);
+}
+export function usbWifiErrorMessage(code, busyReason) {
+  if (code === 'busy' && knownBusyReason(busyReason)) return BUSY_MESSAGES[busyReason];
+  return typeof code === 'string' && Object.hasOwn(MESSAGES, code) ? MESSAGES[code]
+    : 'USB setup could not complete. Keep the cable connected and retry, or use the card setup page.';
+}
+function failure(code, busyReason) {
+  const error = Object.assign(new Error(usbWifiErrorMessage(code, busyReason)), { code });
+  if (code === 'busy' && knownBusyReason(busyReason)) error.busyReason = busyReason;
+  return error;
+}
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function requestId() { return globalThis.crypto.randomUUID(); }
 // The ESP32-S3's pinned HWCDC core has a 256-byte receive queue. The app
@@ -61,12 +146,57 @@ function requestId() { return globalThis.crypto.randomUUID(); }
 export const SERIAL_WRITE_CHUNK_BYTES = 64;
 export const SERIAL_WRITE_PACE_MS = 20;
 
+// The record is saved before the factory write, so it identifies what to
+// check, never what succeeded. A new USB hello must prove that separately.
+export function interruptedNewCardTarget(flow, interruptedFlowId) {
+  const target = flow?.installTarget;
+  if (!interruptedFlowId || flow?.flowId !== interruptedFlowId || flow.source !== 'web-serial'
+    || flow.stage !== 'install-safely' || flow.operation !== 'inspect-card'
+    || flow.flowType !== 'studio-project' || flow.strategy !== 'clean-recovery'
+    || !/^lw-[a-f0-9]{12}$/i.test(target?.id) || !/^[a-f0-9]{40}$/i.test(target?.buildId)
+    || typeof target.firmwareVersion !== 'string' || !target.firmwareVersion
+    || !Number.isSafeInteger(target.buildNumber) || target.buildNumber < 1) return null;
+  return target;
+}
+
 // No HTTP, browser storage, logging, or event bus participates in this channel.
 // Only this explicitly selected, freshly verified USB port receives secrets.
+// A factory restart may remove the original Web Serial handle. Re-open only
+// after that handle has been released. An adapter match never proves identity:
+// the second read-only hello must still match the exact signed install target.
+async function reconnectInstalledUsb(options, serial) {
+  const { port, signal } = options;
+  let adapter;
+  try { adapter = port.getInfo?.(); } catch { /* The device may have detached. */ }
+  try {
+    if (port.connected === false) throw failure('disconnected');
+    return await openUsbWifiSession(options);
+  } catch (error) {
+    if (error?.code !== 'disconnected' || signal?.aborted || serialPortCleanupState(port)) throw error;
+    await delay(500);
+    if (signal?.aborted || serialPortCleanupState(port)) throw error;
+    // On Windows the old handle can still say connected after it has
+    // disappeared from the grant list. Never substitute an ambiguous grant.
+    const grant = await singleGrantedEspPort(serial, { signal });
+    const next = grant || port;
+    if (next !== port) {
+      if (!adapter) throw error;
+      let info;
+      try { info = next.getInfo(); } catch { throw error; }
+      if (info.usbVendorId !== adapter.usbVendorId || info.usbProductId !== adapter.usbProductId) throw error;
+    }
+    if (signal?.aborted || next.connected === false || next.readable || next.writable || serialPortCleanupState(next)) throw error;
+    const session = await openUsbWifiSession({ ...options, port: next, waitForUartBoot: false,
+      openTimeoutMs: Math.min(6_000, options.openTimeoutMs) });
+    return { ...session, reconnectedPort: next };
+  }
+}
+
 export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_000, requestTimeoutMs = 3_000,
-  helloReadyTimeoutMs = 0, waitForUartBoot = false, signal } = {}) {
+  helloReadyTimeoutMs = 0, waitForUartBoot = false, signal, afterInstall = false, serial = globalThis.navigator?.serial } = {}) {
   if (!port?.open || !expected?.cardId || !expected?.buildId || !expected?.firmwareVersion
     || !Number.isSafeInteger(expected?.buildNumber)) throw failure('identity_mismatch');
+  if (afterInstall) return reconnectInstalledUsb({ port, expected, openTimeoutMs, requestTimeoutMs, helloReadyTimeoutMs, waitForUartBoot, signal }, serial);
   const startedAt = Date.now();
   const deadline = startedAt + openTimeoutMs;
   // Recovery may open the USB port before the restarted application's serial
@@ -137,7 +267,9 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       || (identity && reply.bootId !== identity.bootId)) throw failure('identity_mismatch');
     if (expected.previousBootId && reply.bootId === expected.previousBootId) throw failure('stale_boot');
     if (reply.usbWifiProvisioning !== true) throw failure('unsupported');
-    if (!reply.ok) throw failure(Object.hasOwn(MESSAGES, reply.error) ? reply.error : 'unsupported');
+    if (!reply.ok) throw failure(typeof reply.error === 'string' && Object.hasOwn(MESSAGES, reply.error)
+      ? reply.error : 'unsupported', reply.busyReason);
+    if (!identity && expected.requireEmpty && (reply.hasProject !== false || reply.projectId)) throw failure('occupied_card');
     return reply;
   };
   try {
@@ -186,6 +318,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       pending = { id, command, resolve, reject, timer: setTimeout(() => rejectPending('timeout'), timeoutMs) };
     });
     const frame = new TextEncoder().encode(JSON.stringify(message) + '\n');
+    let sent = false;
     // Always attach the response rejection before awaiting writes, so a cable
     // removal during a write cannot leak an unhandled rejection or its input.
     try {
@@ -199,6 +332,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
             await writer.write(frame.subarray(offset, offset + SERIAL_WRITE_CHUNK_BYTES));
             if (offset + SERIAL_WRITE_CHUNK_BYTES < frame.length) await delay(SERIAL_WRITE_PACE_MS);
           }
+          sent = true;
         } catch {
           if (pending?.id === id) rejectPending('disconnected');
         } finally {
@@ -208,8 +342,12 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       const reply = await response;
       return { reply: validate(reply), id };
     } catch (error) {
+      if (keepOpenOnTimeout && error?.code === 'timeout' && sent) {
+        if (command === 'status') error.recheckStatus = true;
+        if (command === 'provision') error.checkAttemptId = id;
+      }
       if (['disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)
-        || (error?.code === 'timeout' && !keepOpenOnTimeout)) await close();
+        || (error?.code === 'timeout' && (!keepOpenOnTimeout || (command !== 'hello' && !sent)))) await close();
       throw error;
     } finally {
       frame.fill(0);
@@ -257,7 +395,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     // This address can open the card page. The LAN handoff still requires its
     // own exact status and acknowledgement before Studio can control the card.
     const handoffStationIp = wifi?.transition === 'handoff-ready' && wifi.transitionPending === true
-      && wifi.apActive === true && Number.isInteger(wifi.handoffGeneration) && wifi.handoffGeneration > 0
+      && wifi.apActive === true && validGeneration(wifi.handoffGeneration)
       ? localAddress : '';
     identity = Object.freeze({ cardId: reply.cardId, bootId: reply.bootId, firmwareVersion: reply.firmwareVersion,
       buildId: reply.buildId, buildNumber: reply.buildNumber,
@@ -266,27 +404,49 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       // holds a project, keeping the project and falling back to the previous
       // network if the new one does not join.
       usbWifiChange: reply.usbWifiChange === true,
-      stationIp, handoffStationIp });
+      stationIp, handoffStationIp, ...(handoffStationIp ? { handoffGeneration: wifi.handoffGeneration } : {}) });
   } catch (error) { await (cancelling || close()); throw error; }
   finally { signal?.removeEventListener('abort', cancelHello); }
   const correlate = reply => {
     if (!attempt || reply.attemptId !== attempt.id || reply.wifi?.handoffGeneration !== attempt.generation) throw failure('attempt_mismatch');
     return reply;
   };
-  const provision = async ({ ssid, password, openNetwork = false }, { onAttempt } = {}) => {
+  const provision = async ({ ssid, password, openNetwork = false }, { onAttempt, checkLostProvision = false } = {}) => {
     if (usbWifiInputIssue({ ssid, password, openNetwork })) throw failure('invalid_credentials');
-    const { reply, id } = await request('provision', { ssid, password: openNetwork ? '' : password, clearPassword: openNetwork }, { beforeSend: onAttempt });
-    if (reply.attemptId !== id || !Number.isSafeInteger(reply.wifi?.handoffGeneration) || reply.wifi.handoffGeneration < 1) throw failure('attempt_mismatch');
+    const { reply, id } = await request('provision', { ssid, password: openNetwork ? '' : password, clearPassword: openNetwork }, {
+      beforeSend: onAttempt, keepOpenOnTimeout: checkLostProvision,
+    }).catch(async error => {
+      // The whole credential frame left the browser. Read only the status
+      // of that attempt on this open cable, never repeat the write.
+      if (!error?.checkAttemptId || closed) throw error;
+      const result = await request('status');
+      return { id: error.checkAttemptId, reply: result.reply };
+    });
+    if (reply.attemptId !== id || !validGeneration(reply.wifi?.handoffGeneration)) throw failure('attempt_mismatch');
     attempt = { id, generation: reply.wifi.handoffGeneration };
     return reply;
   };
-  const status = async () => correlate((await request('status')).reply);
+  const status = async (keepOpenOnTimeout = false) => correlate((await request('status', {}, { keepOpenOnTimeout })).reply);
   const awaitAttempt = async ({ timeoutMs = 40_000, pollMs = 600, onProgress } = {}, initialReply = null) => {
-    let reply = initialReply || await status();
     const end = Date.now() + timeoutMs;
+    let rechecked = false;
+    const readProgress = async () => {
+      // The station switch can cost one complete serial reply. Re-read only
+      // that status with a new request ID, never the credential frame.
+      try { return await status(!rechecked); }
+      catch (error) {
+        if (!error?.recheckStatus || closed) throw error;
+        if (Date.now() >= end) { await close(); throw error; }
+        rechecked = true;
+        return status();
+      }
+    };
+    let reply = initialReply || await readProgress();
     while (!closed) {
       const ip = normalizeWifiHandoffHost(reply.wifi?.stationIp);
-      if (ip && ['handoff-ready', 'station'].includes(reply.wifi?.transition) && !reply.wifi?.joinFailed) return { state: 'station', stationIp: ip, identity };
+      if (ip && ['handoff-ready', 'station'].includes(reply.wifi?.transition) && !reply.wifi?.joinFailed) {
+        return { state: 'station', stationIp: ip, identity, handoffGeneration: reply.wifi.handoffGeneration };
+      }
       if (reply.wifi?.joinFailed === true) {
         // A card that can change Wi-Fi puts its previous network back a moment
         // after the failure; ask once more so the owner hears that it did.
@@ -305,7 +465,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       if (Date.now() >= end) return { state: 'pending', message: 'The card has not finished joining. USB remains available; check the current attempt again, or use the card setup page.' };
       onProgress?.();
       await delay(pollMs);
-      reply = await status();
+      reply = await readProgress();
     }
     throw failure('disconnected');
   };
@@ -314,10 +474,9 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     async resumeAttempt(saved, options = {}) {
       if (!saved || typeof saved.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(saved.id)
         || saved.bootId !== identity.bootId
-        || (saved.generation != null && (!Number.isSafeInteger(saved.generation) || saved.generation < 1))) throw failure('attempt_mismatch');
+        || (saved.generation != null && !validGeneration(saved.generation))) throw failure('attempt_mismatch');
       const reply = (await request('status')).reply;
-      if (reply.attemptId !== saved.id || !Number.isSafeInteger(reply.wifi?.handoffGeneration)
-        || reply.wifi.handoffGeneration < 1
+      if (reply.attemptId !== saved.id || !validGeneration(reply.wifi?.handoffGeneration)
         || (saved.generation != null && reply.wifi.handoffGeneration !== saved.generation)) throw failure('attempt_mismatch');
       attempt = { id: saved.id, generation: reply.wifi.handoffGeneration };
       return await awaitAttempt(options, reply);
@@ -328,8 +487,12 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       return { scanning: reply.scanning === true, networks: (Array.isArray(reply.networks) ? reply.networks : []).slice(0, 32).filter(n => typeof n.ssid === 'string' && n.ssid.length <= 32).map(n => ({ ssid: n.ssid, secure: n.secure !== false, rssi: Number(n.rssi) || 0 })) };
     },
     async join(credentials, options = {}) {
-      const reply = await provision(credentials, { onAttempt: options.onAttempt });
-      return await awaitAttempt(options, reply);
+      const reply = await provision(credentials, options);
+      try { return await awaitAttempt(options, reply); }
+      catch (error) {
+        if (['timeout', 'disconnected'].includes(error?.code)) error.handoffGeneration = reply.wifi.handoffGeneration;
+        throw error;
+      }
     },
   };
 }

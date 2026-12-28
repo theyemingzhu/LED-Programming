@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { installLabProject } from './harness/labPreviewProject';
 import { choosePattern, closeControls, openControls } from './helpers/pattern-lab.ts';
 import { openStudioPlace } from './harness/rooms';
 
@@ -12,13 +13,8 @@ async function installCardHarness(page: Page) {
   let cancelledAtFrame = 0;
   let frameCount = 0;
   await page.exposeFunction('__recordPatternLabFrame', () => { frameCount += 1; });
+  const installed = await installLabProject(page);
   await page.addInitScript(() => {
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-      version: 1,
-      id: 'test-card',
-      name: 'Test card',
-      host: 'lightweaver.local',
-    }));
     window.__patternLabFrames = [];
     class FakeWebSocket {
       readyState = 0;
@@ -63,7 +59,7 @@ async function installCardHarness(page: Page) {
     if (url.pathname === '/api/firmware-info' || url.pathname === '/api/status') {
       const streaming = frameCount > cancelledAtFrame;
       await route.fulfill({ status: 200, headers, json: {
-        cardId: 'test-card', currentPatternId, streaming, name: 'Test card', firmwareVersion: '1.0.0', buildId: 'test-build',
+        ...installed, currentPatternId, streaming,
         capabilities: { physicalFrameOrder: { version: 1 } },
       } });
       return;
@@ -74,7 +70,7 @@ async function installCardHarness(page: Page) {
       if (typeof body.patternId === 'string') currentPatternId = body.patternId;
       if (body.cancelStream) cancelledAtFrame = frameCount;
       await route.fulfill({ status: 200, headers, json: {
-        ok: true, cardId: 'test-card', appliedPatternId: currentPatternId,
+        ok: true, cardId: installed.cardId, appliedPatternId: currentPatternId,
       } });
       return;
     }
@@ -219,12 +215,22 @@ test('Pattern Lab strip matching keeps recipe colors intact while reducing strea
       return red > 40 && green > 0 && blue > 0 && green / red > 0.59 && green / red < 0.65 && blue / red > 0.62 && blue / red < 0.68;
     });
   })).toBe(true);
-  await page.getByLabel('Blue strip match', { exact: true }).evaluate(input => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-    setter.call(input, '0.8');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  const blue = page.getByLabel('Blue strip match', { exact: true });
+  const reset = page.getByRole('button', { name: 'Reset', exact: true });
+  const narrow = await page.evaluate(() => matchMedia('(max-width: 600px)').matches);
+  for (const target of [page.getByLabel('Green strip match', { exact: true }), blue, reset]) {
+    await expect(target).toBeVisible();
+    await target.scrollIntoViewIfNeeded();
+    await expect(target).toBeInViewport({ ratio: 0.95 });
+    const bounds = (await target.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+    if (narrow) expect(bounds.height).toBeGreaterThanOrEqual(44);
+  }
+  if (process.env.LW_LAB_SHOTS) {
+    await page.screenshot({ path: test.info().outputPath('strip-match.png') });
+  }
+  await blue.fill('0.8');
   await expect.poll(() => page.evaluate(() => {
     const message = JSON.parse(window.__patternLabFrames.at(-1) || '{}');
     const colors = (message.seg || []).flatMap(segment => segment.i || []).filter(value => typeof value === 'string');
@@ -235,7 +241,9 @@ test('Pattern Lab strip matching keeps recipe colors intact while reducing strea
     });
   })).toBe(true);
   expect(await page.getByTestId('pattern-lab-runtime-tools').getAttribute('data-source-recipe-snapshot')).toBe(sourceSnapshot);
-  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await reset.click();
+  await expect(blue).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Stop preview', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Match my strip', exact: true })).toBeVisible();
   // The toggle is a real toggle: on, then pressed again, off.
   await page.getByRole('button', { name: 'Match my strip', exact: true }).click();

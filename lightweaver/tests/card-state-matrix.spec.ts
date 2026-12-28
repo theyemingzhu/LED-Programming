@@ -196,7 +196,14 @@ async function expectNotStuck(page: Page, note: string) {
     for (const candidate of candidates) {
       if (!(await candidate.isVisible())) continue;
       const text = ((await candidate.textContent()) || '').trim();
-      if (text && busyText.test(text)) busy.push(text.slice(0, 60));
+      if (!text || !busyText.test(text)) continue;
+      // The ellipsis on this idle button promises a file chooser. Still fail
+      // if the action is disabled, busy, or no longer has its file input.
+      if (text === 'Open project file…' && await candidate.evaluate(node =>
+        node.matches('button[data-testid="setup-import-project"]:enabled')
+        && !node.closest('[aria-busy="true"], [aria-disabled="true"]')
+        && Boolean(node.ownerDocument.querySelector('input[type=file][data-testid="setup-import-input"]:enabled')))) continue;
+      busy.push(text.slice(0, 60));
     }
     return busy;
   };
@@ -229,37 +236,29 @@ async function expectTapPlays(page: Page, card: CardSimulator, patternId: string
 
 // ---------------------------------------------------------------------------
 // Tier 1 — every card state, at every entry Adrian uses, on the direct
-// transport. 30 cells.
+// transport. 36 cells per screen size.
 // ---------------------------------------------------------------------------
 const remembers = BROWSER_STATES.find(state => state.id === 'remembers-card')!;
 
-/**
- * A card reporting a build Studio did not record cannot reconnect on its own,
- * and clicking the connect control does not recover it either — the only way
- * back is "Trust updated card" in the Connection Center.
- *
- * That is currently DELIBERATE: accepting firmware that changed underneath
- * Studio is a trust decision, not a bug. But Studio also refuses the card it
- * updated ITSELF, which is pure bookkeeping —
- * `correlateFirmwareUpdateReconnect` in src/lib/cardFirmwareUpdater.js already
- * proves "same card, new boot, exactly the build I installed" and its
- * `reconnect()` is called from nowhere in src/.
- *
- * Marked rather than deleted: these cells are the specification of the fix,
- * and they turn green the moment that correlation is wired up. Awaiting the
- * owner's call — see TODO.md.
- */
-// Half of this is now closed: a card Studio UPDATED ITSELF is recognised when
-// it comes back, because app.jsx records the build it installed once the
-// update session correlates. What remains marked is a build change Studio did
-// NOT perform — there is no session to correlate against, so it still needs
-// the owner's deliberate "Trust updated card", and that is intended.
-const AWAITING_FIRMWARE_TRUST_DECISION = 'stale-firmware';
-const cell = (stateId: string) => (stateId === AWAITING_FIRMWARE_TRUST_DECISION ? test.fixme : test);
+// A paired card can return on a compatible build that is newer or older
+// than the local record. Exercise the same journeys on both screen sizes.
+// The exact card and the running configuration must still be verified.
+
+async function expectUpdatedIdentity(page: Page, spec: CardStateSpec) {
+  if (spec.id !== 'stale-firmware') return;
+  // A green connection alone is insufficient. A second start will use
+  // the persisted ID, version and build as a single expectation.
+  await expect.poll(() => page.evaluate(() => JSON.parse(
+    localStorage.getItem('lw_card_identity_v1') || 'null',
+  ))).toMatchObject({
+    id: MATRIX_CARD_ID, firmwareVersion: spec.firmwareVersion,
+    buildId: spec.buildId, buildNumber: spec.buildNumber,
+  });
+}
 
 for (const spec of CARD_STATES) {
   for (const entry of ENTRIES) {
-    cell(spec.id)(`[T1] ${spec.id} @ ${entry.id} — a card ${spec.describe} connects, unaided`, async ({ page }) => {
+    test(`[T1] ${spec.id} @ ${entry.id} — a card ${spec.describe} connects, unaided`, async ({ page }) => {
       const crashes: string[] = [];
       page.on('pageerror', error => crashes.push(String(error.message)));
 
@@ -269,6 +268,7 @@ for (const spec of CARD_STATES) {
       expect(clicks, 'a remembered card should reconnect on its own').toBe(0);
       await expectUnaided(page, `${spec.id} @ ${entry.id}`, panelOpenedItself);
       await expectNotStuck(page, `${spec.id} @ ${entry.id}`);
+      await expectUpdatedIdentity(page, spec);
 
       expect(crashes, 'the screen crashed').toEqual([]);
       expect(card.unhandled, 'Studio called a card endpoint the simulator does not model').toEqual([]);
@@ -286,9 +286,10 @@ for (const spec of CARD_STATES) {
   // plays would be asserting the firmware's safety gate away. What it owes the
   // owner instead — a message with something to press — is [T5].
   if (spec.commandReady === false) continue;
-  cell(spec.id)(`[T1C] ${spec.id} — tapping a pattern plays it on the card`, async ({ page }) => {
+  test(`[T1C] ${spec.id} — tapping a pattern plays it on the card`, async ({ page }) => {
     const card = await boot(page, spec, '/#screen=pattern', remembers);
     await expectConnects(page, `${spec.id} @ patterns`);
+    await expectUpdatedIdentity(page, spec);
     // Tap something the card is definitely NOT already playing, so a pass
     // cannot be an accident of the starting state.
     const target = MATRIX_PATTERNS.find(pattern => pattern.id !== spec.currentId) || MATRIX_PATTERNS[0];
@@ -326,12 +327,11 @@ for (const browser of BROWSER_STATES) {
 }
 
 // ---------------------------------------------------------------------------
-// Tier 2 — the https lane. Same card, same three assertions, but Studio is
-// served at led.mandalacodes.com, where it CANNOT fetch the card directly and
-// must go through the card page. Every walkthrough before this suite drove the
-// local http Studio, so this whole transport shipped untested.
+// Tier 2 — the https lane. Check Find on the same screen when Wi-Fi is
+// allowed, reuse of an already-open bridge, and the explicit card-page
+// fallback when the browser refuses direct local network access.
 // ---------------------------------------------------------------------------
-import { installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { allowLocalNetwork, installHttpsStudio, installPracticeCardPopup, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { isLoopbackHost, isPrivateHost } from './harness/networkGuard';
 import { testBaseURL } from './testPort.mjs';
 
@@ -346,7 +346,7 @@ async function storedCardId(page: Page) {
 }
 
 for (const spec of CARD_STATES) {
-  cell(spec.id)(`[T2] ${spec.id} over the card page — a card ${spec.describe} connects, unaided`, async ({ page }) => {
+  test(`[T2] ${spec.id} over the card page — a card ${spec.describe} connects, unaided`, async ({ page }) => {
     const crashes: string[] = [];
     page.on('pageerror', error => crashes.push(String(error.message)));
 
@@ -373,6 +373,7 @@ for (const spec of CARD_STATES) {
     await expect.poll(() => linkState(page), { timeout: CONNECT_BUDGET_MS, intervals: [250] }).toBe('connected-bridge');
     await expectUnaided(page, `${spec.id} over the bridge`, await connectionPanelOpen(page));
     await expectNotStuck(page, `${spec.id} over the bridge`);
+    await expectUpdatedIdentity(page, spec);
     expect(newPopups, 'the remembered bridge should not require another popup').toHaveLength(0);
     expect(await storedCardId(page)).toBe(MATRIX_CARD_ID);
     expect(bridge.relays.map(relay => relay.type)).toEqual(expect.arrayContaining(['firmware-info', 'status']));
@@ -382,7 +383,33 @@ for (const spec of CARD_STATES) {
   });
 }
 
-test('[T2] a remembered factory card resumes on one Find when its card page was closed', async ({ page }) => {
+test('[T2] a remembered factory card resumes on one Find over allowed Wi-Fi without a popup', async ({ page }) => {
+  const card = createCardSimulator(cardState('factory-blank'));
+  await allowLocalNetwork(page);
+  const bridge = await serveHttpsCardPage(page, card);
+  await remembers.seed(page);
+  const popups: Page[] = [];
+  page.on('popup', tab => popups.push(tab));
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=setup`, { waitUntil: 'domcontentloaded' });
+  const find = page.getByTestId('setup-connect-card');
+  await expect(find).toHaveAccessibleName(/Find my card|Reconnect this card/);
+  expect(await storedCardId(page)).toBe(MATRIX_CARD_ID);
+  expect(await linkState(page)).not.toMatch(CONNECTED);
+  // The card has just rejoined Wi-Fi. One press must reach it directly.
+  await card.install(page, [MATRIX_HOST]);
+  await find.click();
+  await expect.poll(() => linkState(page), { timeout: CONNECT_BUDGET_MS, intervals: [250] }).toBe('connected-direct');
+  await expect(page.getByRole('button', { name: 'Connect this card', exact: true })).toHaveCount(0);
+  await expectUnaided(page, 'remembered card on Wi-Fi');
+  expect(popups).toHaveLength(0);
+  expect(bridge.navigations).toHaveLength(0);
+  expect(await storedCardId(page)).toBe(MATRIX_CARD_ID);
+  expect(card.requests.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
+  expect(card.unhandled).toEqual([]);
+});
+
+test('[T2] a remembered factory card resumes on one explicit page open when the network is denied', async ({ page }) => {
+  await allowLocalNetwork(page, 'denied');
   const card = createCardSimulator(cardState('factory-blank'));
   const bridge = await serveHttpsCardPage(page, card);
   await remembers.seed(page);
@@ -396,10 +423,15 @@ test('[T2] a remembered factory card resumes on one Find when its card page was 
   expect(popups, 'Studio opened a card page without permission').toHaveLength(0);
 
   await find.click();
+  const open = page.getByTestId('setup-open-card-page');
+  await expect(open).toBeVisible({ timeout: CONNECT_BUDGET_MS });
+  expect(popups, 'Find must stay in Studio').toHaveLength(0);
+  expect(bridge.navigations).toHaveLength(0);
+  await open.click();
   await expect.poll(() => linkState(page), { timeout: CONNECT_BUDGET_MS, intervals: [250] }).toBe('connected-bridge');
   await expect(page.getByRole('button', { name: 'Connect this card', exact: true })).toHaveCount(0);
   await expectUnaided(page, 'remembered card with a closed card page');
-  expect(popups, 'one Find should open one card page').toHaveLength(1);
+  expect(popups, 'one explicit press opens one card page').toHaveLength(1);
   expect(bridge.navigations.filter(navigation => navigation.served)).toHaveLength(1);
   expect(await storedCardId(page)).toBe(MATRIX_CARD_ID);
   expect(card.requests.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
@@ -407,6 +439,9 @@ test('[T2] a remembered factory card resumes on one Find when its card page was 
 });
 
 test('[T2] a fresh factory card on the card page waits for explicit pairing', async ({ page }) => {
+  await allowLocalNetwork(page, 'denied');
+  const popups: Page[] = [];
+  page.on('popup', tab => popups.push(tab));
   const card = createCardSimulator(cardState('factory-blank'));
   const bridge = await serveHttpsCardPage(page, card);
   await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=setup`, { waitUntil: 'domcontentloaded' });
@@ -415,8 +450,14 @@ test('[T2] a fresh factory card on the card page waits for explicit pairing', as
   await connect.click();
   const panel = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await panel.getByRole('button', { name: 'Find card already on Wi-Fi', exact: true }).click();
+  const open = panel.getByTestId('connection-open-card-page');
+  await expect(open).toBeVisible({ timeout: CONNECT_BUDGET_MS });
+  expect(popups, 'Find must stay in Studio').toHaveLength(0);
+  expect(bridge.navigations).toHaveLength(0);
+  await open.click();
   const pair = panel.getByRole('button', { name: 'Connect this card', exact: true });
   await expect(pair).toBeVisible();
+  expect(popups, 'one explicit press opens one card page').toHaveLength(1);
   await expect(panel.getByText(MATRIX_CARD_ID, { exact: true })).toBeVisible();
   expect(await storedCardId(page)).toBeNull();
   expect(await linkState(page)).not.toMatch(CONNECTED);

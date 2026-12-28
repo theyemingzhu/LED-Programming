@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   CARD_HOST_CHANGED_EVENT,
   CARD_CONNECTION_MISS_LIMIT,
+  conflictsWithHeldRoute,
   connectCardStatus,
   discoverCardStatus,
   readStoredCardHost,
@@ -9,7 +10,7 @@ import {
   restoredCardStatus,
 } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
-import { getCardLinkState, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
+import { getCardLinkState, getSharedCardLink, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
 import { lanProbesHeld } from '../lib/usbInspection.js';
 import { hasStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
 import { lightsHeld } from '../lib/lightsHold.js';
@@ -18,6 +19,12 @@ import { lightsHeld } from '../lib/lightsHold.js';
 // local Studio they all watch the same card as the status bar. Keep one
 // poller and one set of network/visibility listeners for that window.
 export const StudioCardStatus = createContext(null);
+
+function supersededByOperation(result, previewHeld = false) {
+  const link = getCardLinkState();
+  if (!hasStudioHardwareOperation() && !(previewHeld && link.validatedBootId === result.status?.bootId)) return false;
+  return conflictsWithHeldRoute(result, link, readPersistedCardIdentity(), readStoredCardHost());
+}
 
 export function useCardStatus({
   enabled: allowDirect = true,
@@ -33,7 +40,10 @@ export function useCardStatus({
   const requestGeneration = useRef(0);
   const connectFlight = useRef(0);
   const firstRestore = useRef(restoring);
-  const contextKey = () => `${getCardLinkState().disconnectGeneration}:${readStoredCardHost()}:${readPersistedCardIdentity()?.id || ''}`;
+  const contextKey = () => {
+    const card = readPersistedCardIdentity();
+    return `${getCardLinkState().disconnectGeneration}:${readStoredCardHost()}:${card?.id || ''}:${card?.pickerSelectionId || ''}`;
+  };
   const [state, setState] = useState({
     checking: Boolean(enabled),
     connected: false,
@@ -59,10 +69,15 @@ export function useCardStatus({
       preferredHost: readStoredCardHost(),
       expectedCard: readPersistedCardIdentity(),
       activeLink: getCardLinkState(),
+      pinLiveRoute: hasStudioHardwareOperation(),
       timeoutMs,
       persist: false,
     });
     if (generation !== requestGeneration.current || context !== contextKey()) return { ...result, superseded: true };
+    if (supersededByOperation(result)) {
+      setState(prev => ({ ...prev, checking: false }));
+      return { ...result, superseded: true };
+    }
     setState(prev => reduceCardConnectionState(prev, { ...result, allowAdopt: false }, { now: Date.now(), missLimit }));
     return result;
   }, [enabled, missLimit, timeoutMs]);
@@ -125,23 +140,25 @@ export function useCardStatus({
         // Changing a live preview's address stops its stream. Give the
         // verified route one full read before racing the setup hotspot.
         // A miss frees the next poll to find a genuinely moved card.
-        const keepRoute = () => hasStudioHardwareOperation() || (lightsHeld() && !latestState.missCount);
+        const previewHeld = () => lightsHeld() && !latestState.missCount;
+        const link = getSharedCardLink();
+        const activeLink = link.getState();
+        const preferredHost = readStoredCardHost();
+        const holdingRoute = hasStudioHardwareOperation();
         const result = await discoverCardStatus({
-          preferredHost: readStoredCardHost(),
+          preferredHost,
           expectedCard: readPersistedCardIdentity(),
-          activeLink: getCardLinkState(),
-          pinLiveRoute: keepRoute(),
+          activeLink,
+          pinLiveRoute: holdingRoute || previewHeld(),
           signal: controller.signal,
-          timeoutMs,
+          // Three independent 12s misses must not disconnect a counting card
+          // answering the same save's 15s keepalive at 13s.
+          timeoutMs: holdingRoute && activeLink.state === 'connected-direct' && preferredHost === activeLink.host
+            ? link.probeTimeout(timeoutMs) : timeoutMs,
           persist: false,
         });
         if (!active || controller.signal.aborted || generation !== requestGeneration.current || context !== contextKey()) return;
-        // An operation can start while an older background search is in
-        // flight. Don't switch the very same boot to its other address.
-        const live = getCardLinkState();
-        if (result.connected && keepRoute() && live.state === 'connected-direct'
-          && live.host !== result.host && live.card?.id && live.card.id === result.status?.cardId
-          && live.validatedBootId && live.validatedBootId === result.status?.bootId) return;
+        if (supersededByOperation(result, previewHeld())) return;
         setState(prev => {
           const next = reduceCardConnectionState(prev, { ...result, allowAdopt: false }, { now: Date.now(), missLimit });
           latestState = next;

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { installLabProject } from './harness/labPreviewProject';
 import { choosePattern, closeControls } from './helpers/pattern-lab.ts';
 
 // The owner streams Pattern Lab's frames to the physical piece continuously while
@@ -93,13 +94,8 @@ async function setPageHidden(page: Page, hidden: boolean) {
 
 async function installCardHarness(page: Page) {
   const controlBodies: Record<string, unknown>[] = [];
+  const installed = await installLabProject(page);
   await page.addInitScript(() => {
-    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
-      version: 1,
-      id: 'test-card',
-      name: 'Test card',
-      host: 'lightweaver.local',
-    }));
     window.__patternLabFrames = [];
     class FakeWebSocket {
       readyState = 0;
@@ -137,7 +133,7 @@ async function installCardHarness(page: Page) {
     }
     if (url.pathname === '/api/firmware-info' || url.pathname === '/api/status') {
       await route.fulfill({ status: 200, headers, json: {
-        cardId: 'test-card', name: 'Test card', firmwareVersion: '1.0.0', buildId: 'test-build',
+        ...installed,
         capabilities: { physicalFrameOrder: { version: 1 } },
       } });
       return;
@@ -147,7 +143,7 @@ async function installCardHarness(page: Page) {
       controlBodies.push(body);
       await route.fulfill({ status: 200, headers, json: body.cancelStream && !body.patternId
         ? { ok: true }
-        : { ok: true, cardId: 'test-card', patternId: body.patternId || 'aurora', appliedPatternId: body.patternId || 'aurora' } });
+        : { ok: true, cardId: installed.cardId, patternId: body.patternId || 'aurora', appliedPatternId: body.patternId || 'aurora' } });
       return;
     }
     await route.fulfill({ status: 404, headers, json: { ok: false } });

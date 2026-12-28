@@ -18,12 +18,12 @@ async function setUpCard(page: Page) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const { card, draft, fingerprint } = createFirstFindWiringExercise();
   await card.install(page);
-  await page.addInitScript(draft => {
+  await page.addInitScript(({ draft, cardId }) => {
     if (sessionStorage.getItem('first-find-wiring-started')) return;
     sessionStorage.setItem('first-find-wiring-started', '1');
     localStorage.setItem('lw_autosave_v3', JSON.stringify(draft));
-    localStorage.setItem('lw_port_roles_v1', JSON.stringify(draft.portRoles));
-  }, draft);
+    localStorage.setItem('lw_port_roles_v1:' + cardId, JSON.stringify(draft.portRoles));
+  }, { draft, cardId: card.state.cardId });
   return { card, draft, fingerprint };
 }
 
@@ -179,7 +179,10 @@ for (const [device, viewport] of [['desktop', { width: 1440, height: 1000 }], ['
         await expect(identity).toContainText(MATRIX_HOST);
         expect((await readStudio(page)).identity).toBeNull();
         expect(probes.some(probe => probe.available && probe.at - failureAt >= outageMs)).toBe(true);
-        expect(bridge.navigations.some(navigation => !navigation.served)).toBe(true);
+        // A direct, readable answer on this device must not open a second
+        // card window, even when the station took nine seconds to answer.
+        expect(bridge.navigations).toEqual([]);
+        expect(page.context().pages()).toHaveLength(1);
         expect(writes()).toEqual([]);
         if (!phone) {
           await expectConnectionFocus();

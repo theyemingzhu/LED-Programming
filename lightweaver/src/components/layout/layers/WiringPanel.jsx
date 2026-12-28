@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { physicalStrips } from '../../../lib/stripTwins.js';
 import { pinGround, schematicStripColor } from '../shared/gpioColors.js';
 import { usePointerDrag, useRowShift } from './usePointerDrag.js';
@@ -18,10 +18,11 @@ import { liveStreamProblem, RECONNECTING_LINE, FOLLOWING_WINDOW_LINE, lightsStat
 import { TakeBackButton } from './TakeBackButton.jsx';
 import { publishWireTest } from '../wire/wireToolsStore.js';
 import { followOf, usePublishFollow } from '../../../lib/followState.js';
+import { editorLeads, useEditorController } from '../../../lib/editorControl.js';
 import { useFollowStopped } from '../hooks/useFollowStopped.js';
 import { useFollowRetry } from '../hooks/useFollowRetry.js';
 import { WireColorCheck } from '../wire/WireColorCheck.jsx';
-import { getCardLinkState } from '../../../lib/cardLink.js';
+import { subscribePinTest, visiblePinTest } from '../../../lib/pinTestStatus.js';
 import { jumperLines } from '../../../lib/wireJumper.js';
 import { DEFAULT_CONTROLLER_POWER } from '../../../lib/controllerProfiles.js';
 import { formatAmps, recommendPowerRange } from '../../../lib/powerRecommendation.js';
@@ -49,6 +50,9 @@ const Icon = {
   bulb: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.500 10.500a4 4 0 1 1 5 0v1.500h-5zM6.500 14h3"/></svg>,
   eyeOff: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.500 8S4 3.500 8 3.500c.9 0 1.700.2 2.400.5M14.500 8s-2.500 4.500-6.500 4.500c-.9 0-1.700-.2-2.400-.5M2.500 2.500l11 11"/></svg>,
 };
+
+const TEST_CHANGED = 'The card restarted or changed projects. Start the test again.';
+const TEST_STOPPED = 'The light test stopped. Check who has control before starting it again.';
 
 // A message that clears itself after a few seconds.
 export function useTimedMessage(ms = 4000) {
@@ -217,7 +221,7 @@ function PinPopover({ free, taken, onPick, onClose, title = `New ${PIN_WORD}`, a
   );
 }
 
-export function WiringPanel({ state, actionsRef, locked, reveal = null, selectedPin = null, onSelectPin = null, onSplit, onCombine, onOpenOptions, onGuideStrip = null, continueLive = false }) {
+export function WiringPanel({ state, actionsRef, locked, reveal = null, selectedPin = null, onSelectPin = null, onSplit, onCombine, onOpenOptions, onGuideStrip = null, continueLive = false, powerHold = '' }) {
   const {
     strips: allStrips, layers, gpioColors, hidden, setHidden, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
     placeStripOnPath, pathSel, clearLayoutSelection, selectStrips,
@@ -244,8 +248,10 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   // real strip too. Live frames only, never saved, never started by itself, and
   // the card's own look comes back when it stops (the placed look's stream).
   const { compiledWiring, projectId, standaloneController, setStandaloneController } = useProject();
+  const trial = useSyncExternalStore(subscribePinTest, () => visiblePinTest(projectId), () => null);
   const card = useCardStatus({ enabled: true });
   const cardId = card.status?.cardId;
+  const control = useEditorController(cardId);
   // A card that still holds earlier wiring gets each frame laid out for its own
   // pins and counts (guard.fit), so a difference never stops the lights.
   const wiringGuard = useCardWiringGuard(card);
@@ -267,11 +273,23 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   // Check colors is Test lights with red, green and blue parts instead of white.
   const [colorCheck, setColorCheck] = useState(false);
   const allStripIds = (strips || []).map(strip => strip.id);
+  const testing = Boolean(guide || pinTest || testLights);
+  const held = testing ? '' : powerHold;
   const live = useLiveFrameStream({
-    running: liveWanted && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.noSharedPin,
+    running: liveWanted && !held && card.connected && Boolean(compiledWiring?.ok) && !wiringGuard.noSharedPin,
     host: card.connected ? card.host || '' : '', cardId, projectId,
     // A test the owner just asked for holds the lights over whatever else is on them.
-    level: guide || pinTest || testLights ? 'test' : 'screen',
+    level: testing ? 'test' : 'screen',
+    testActive: testing,
+    onTestLost: reason => {
+      setTestLights(false);
+      setColorCheck(false);
+      setPinTest(null);
+      setGuide(null);
+      setLiveWanted(false);
+      showMessage(reason === 'changed' ? TEST_CHANGED : TEST_STOPPED);
+    },
+    source: testing ? (colorCheck ? 'Check colors' : 'Test lights') : 'Wiring',
     getFrame: () => fitRef.current(wiringMarkerPhysicalFrame(markerRef.current.strips, markerRef.current.compiledWiring, { selectedIds: markerRef.current.selected, colourCheck: markerRef.current.colourCheck })),
   });
   // Another control taking the lights stands the Live switch down, but never a
@@ -282,7 +300,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   useEffect(() => { setLiveWanted(false); }, [projectId, cardId]);
   // The card was erased or given another piece while its lights were on here.
   const notThisPiece = card.connected && (wiringGuard.otherPiece || wiringGuard.emptyCard);
-  useEffect(() => { if (notThisPiece) setLiveWanted(false); }, [notThisPiece]);
+  useEffect(() => { if (notThisPiece || held) setLiveWanted(false); }, [notThisPiece, held]);
   useEffect(() => {
     const problem = liveStreamProblem(live);
     if (!problem || !liveWanted) return;
@@ -298,7 +316,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   // with a blue first and a red last LED). It takes over from Arrange with no gap,
   // and declared after the reset above it wins on the first render.
   const stopped = useFollowStopped(strips, why => { if (why === 'stop') setLiveWanted(false); });
-  const autoLive = !stopped && continueLive && !liveReason && !liveWanted && !liveProblem && (!streamOwner || streamOwner === 'arrange') && live?.state !== 'stopping';
+  const autoLive = !stopped && continueLive && !held && !liveReason && !liveWanted && !liveProblem && (!streamOwner || streamOwner === 'arrange') && live?.state !== 'stopping';
   useEffect(() => {
     if (!autoLive) return;
     claimLiveStream('wiring');
@@ -306,7 +324,9 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
   }, [autoLive]);
   const wireLights = lightsStateOf({ wanted: liveWanted, live });
   useFollowRetry(liveProblem, () => setLiveProblem(''), wireLights?.tone === 'live');
-  usePublishFollow('wiring', !wiringGuard.noSharedPin, followOf(wireLights, liveProblem), liveProblem);
+  usePublishFollow('wiring', !wiringGuard.noSharedPin, held || (testing && control.busy && control.state === 'owned'
+    ? 'light-test' : card.connected && !editorLeads(control) ? 'viewing' : followOf(wireLights, liveProblem)), liveProblem,
+  testing && wireLights?.tone === 'reconnecting' ? live?.testSession : undefined);
 
   // The artwork wears the same alternating tones, so the list and the strips agree.
   const tints = wiringTints(gpioColors);
@@ -474,17 +494,20 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
     return next;
   });
   const toggleTest = () => {
+    if (trial) return;
     if (colorCheck) { setColorCheck(false); return; } // back to the plain white test
     if (testLights) { setTestLights(false); return; }
     startTest();
   };
   const startTest = () => {
+    if (message === TEST_CHANGED || message === TEST_STOPPED) showMessage('');
     // The test still marks the artwork, but the owner is told the lights are not part of it.
     if (liveReason) setRefusal({ text: liveReason, from: 'check' });
     autoLiveOn();
     setTestLights(true);
   };
   const toggleColors = () => {
+    if (trial) return;
     if (colorCheck) { setTestLights(false); return; }
     if (!testLights) startTest();
     setColorCheck(true);
@@ -860,7 +883,10 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
                   title={locked ? 'Wiring is locked' : `Plugs into pin ${pin}. Click to move these strips to another pin.`}
                   onClick={event => { event.stopPropagation(); setChangingPin(current => (current === pin ? null : pin)); }}>{index + 1}</button>
           <span className="lyr-name lyr-layer-name lyr-wire-pinname">{pinName(pin)}</span>
-          {cardPins && cardPins.get(pin) !== pixels && (
+          {trial && trial.pin === Number(pin) && trial.outputId === group.output.id ? (
+            <span className="lyr-wire-cardnote" data-testid={`wire-pin-card-${pin}`}
+                  title="The card is testing this pin temporarily.">testing</span>
+          ) : cardPins && cardPins.get(pin) !== pixels && (
             <span className="lyr-wire-cardnote" data-testid={`wire-pin-card-${pin}`}
                   title={(cardPins.get(pin) || 0) === 0
                     ? 'The card does not drive this pin yet, so it stays dark. Press Save to card, then test it.'
@@ -906,7 +932,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           const reason = dark ? `The card does not drive ${pinName(selectedPin)} yet: press Save to card first.` : liveReason;
           return (
             <button type="button" className={`lyr-wire-testbtn${testLights && !colorCheck ? ' is-on' : ''}`} data-testid="wire-check" aria-pressed={testLights && !colorCheck}
-                    title={testLights
+                    disabled={!!trial} title={trial ? 'Finish the pin test first.' : testLights
                       ? 'Stop the test. The card goes back to its patterns.'
                       : `Light ${wholePiece ? 'every strip' : scopeLabel} white, first LED blue, last LED red, on the artwork${reason ? '' : ' and the lights'}. Patterns pause until you stop it.${reason ? ` ${reason}` : ''}`}
                     onClick={() => { toggleTest(); if (dark && !testLights) setRefusal({ text: reason, from: 'check' }); }}>
@@ -915,7 +941,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           );
         })()}
         <button type="button" className={`lyr-wire-testbtn is-colors${colorCheck ? ' is-on' : ''}`} data-testid="wire-colors-check" aria-pressed={colorCheck}
-                title={colorCheck ? 'Stop the check. The card goes back to its patterns.' : 'Light every strip red, green and blue, to see that the piece shows the right colors.'}
+                disabled={!!trial} title={trial ? 'Finish the pin test first.' : colorCheck ? 'Stop the check. The card goes back to its patterns.' : `Check red, green and blue on ${wholePiece ? 'the whole piece' : scopeLabel}.`}
                 onClick={toggleColors}>
           <i className="is-r" aria-hidden="true"/><i className="is-g" aria-hidden="true"/><i className="is-b" aria-hidden="true"/><span>Check colors</span>
         </button>
@@ -925,8 +951,10 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
         </span></>}
       </div>
       {colorCheck && (
-        <WireColorCheck cardHost={card.host || ''} cardLink={getCardLinkState()} connected={card.connected && !wiringGuard.noSharedPin}
-                        controller={standaloneController} setController={setStandaloneController} onDone={() => setTestLights(false)}/>
+        <WireColorCheck key={JSON.stringify([cardId, projectId, wholePiece, scopeLabel, scopeIds])}
+                        cardId={cardId} projectId={projectId} wholePiece={wholePiece} scopeLabel={scopeLabel}
+                        connected={card.connected && !wiringGuard.noSharedPin} sending={colorsShown && liveSending}
+                        setController={setStandaloneController} onDone={() => setTestLights(false)}/>
       )}
 
       {(() => {
@@ -938,7 +966,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
       })()}
 
       {/* Right under the button that asked for the lights, never at the foot of the panel. */}
-      {card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows/>}
+      {!trial && card.connected && wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard} follows/>}
 
       <div className="lyr-scroll">
         {actions.legacyGpioPending?.() && (

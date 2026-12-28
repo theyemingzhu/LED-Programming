@@ -16,25 +16,29 @@ import {
   readBeaconPorts,
   releaseBeaconPort,
 } from '../../lib/beaconProbe.js';
+import { beginControllerTest, canControlCard, cardControlGeneration, controllerLink, getCardController, requestCardControl } from '../../lib/cardController.js';
+import { useEditorController } from '../../lib/editorControl.js';
+import { getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../../lib/cardLink.js';
+import { currentCardSwitch } from '../../lib/cardSwitch.js';
+import { beginStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
+import { getCardWiringStatus, rollbackCardWiringCandidate } from '../../lib/cardWiringSafety.js';
+import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
+import { clearTemporaryDiscovery, countingRoute, INSTALLED_PROJECT, mayStartCounting, sameCountingRoute, WIRING_BUSY } from '../../lib/stripDiscoveryRecovery.js';
 import {
-  BENCH_INSTALL_EXISTING_PROJECT_MESSAGE,
   BenchInstallError,
   installBenchConfig,
-  waitForClearedCard,
 } from '../../lib/benchInstall.js';
 import { clearCardProject } from '../../lib/cardClearProject.js';
 import { dismissNoticeKey, publishNotice } from '../../lib/noticeLayer.js';
 import { isTransientCardFailure, retryWhileTransient } from '../../lib/cardTransientFailure.js';
-import { clearDanglingWiringTransaction } from '../../lib/cardSetupDeploy.js';
 import { getCardBridgeState, sendCardBridgeRequest } from '../../lib/cardBridge.js';
-import { getLightsDirector } from '../../lib/lightsDirector.js';
+import { ensureLiveStreamPermission, getLightsDirector } from '../../lib/lightsDirector.js';
 import { suspendLights } from '../../lib/lightsHold.js';
-import { connectCardTransport, fetchCardMutation } from '../../lib/cardTransport.js';
+import { connectCardTransport, fetchCardMutation, getActiveCardTransportAuthority, supportsExactCardWrites } from '../../lib/cardTransport.js';
 import { cardConnectionOptionsFor, cardHostToUrl, normalizeCardHost, readStoredCardHost } from '../../lib/cardConnection.js';
 import { prepareCardDeployment } from '../../lib/cardDeployment.js';
 import { readCardFirmwareInfoEnvelope, readCardProjectEvidence, readCardStatusEnvelope } from '../../lib/cardPushClient.js';
 import { readPersistedCardIdentity } from '../../lib/cardIdentity.js';
-import { isCardLinkConnected } from '../../lib/cardLink.js';
 import { buildPackageForPortRoles, deploySetupToCard } from '../../lib/cardSetupDeploy.js';
 import { discoveryProjectParts, layoutIsUncountedHeadroom, withDiscoveryPatternChoices } from '../../lib/discoveryCommit.js';
 import { auditionBenchPattern, requireBenchInstallReadback, requireBenchZoneMapping, restoreBenchPatternSnapshot } from '../../lib/benchPatternAudition.js';
@@ -47,7 +51,6 @@ import { activeBoardGpios } from '../../lib/gpioAssignments.js';
 import { confirmedBoardProfile, selectBoardLedPins } from '../../lib/boardLedPins.js';
 import { boardTitle } from '../../lib/boardProfiles.js';
 import { readCardPatternsFromCard, readCardZonesFromCard } from '../../lib/cardLiveControl.js';
-import { getCardWiringStatus } from '../../lib/cardWiringSafety.js';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { CARD_HARDWARE_CONTRACT, isCardLedType } from '../../lib/cardHardwareContract.js';
 import { FRAME_CHUNK_MAX_PIXELS, createCardFrameStream } from '../../lib/cardFrameStream.js';
@@ -73,6 +76,7 @@ import {
 } from '../../lib/stripDiscovery.js';
 import {
   clearDiscoveryRun,
+  discoveryCardId,
   readDiscoveredPortRoles,
   readDiscoveryRun,
   writeDiscoveredPortRoles,
@@ -207,14 +211,14 @@ function streamFailureText(reason) {
 
 function installFailureText(error) {
   if (error instanceof BenchInstallError && error.reason === 'staged-existing-project') {
-    return BENCH_INSTALL_EXISTING_PROJECT_MESSAGE;
+    return 'The card holds a different setup. Check its wiring before trying again.';
   }
   if (error?.message) return error.message;
   return 'Studio could not put this setup on the card.';
 }
 
 
-async function benchAuditionRequest(host, cardLink) {
+async function benchAuditionRequest(host, cardLink, allowed = () => false) {
   const expectedCardId = String(cardLink?.card?.id || readPersistedCardIdentity()?.id || '');
   if (!expectedCardId) throw new Error('Reconnect the exact card before trying its patterns.');
   let request;
@@ -246,7 +250,8 @@ async function benchAuditionRequest(host, cardLink) {
   const exactRequest = async (path, init) => {
     if (path === '/api/control' && init?.method === 'POST') {
       const fresh = await rawRequest('/api/status');
-      if (fresh?.cardId !== status.cardId || fresh?.bootId !== status.bootId
+      if (!allowed() || fresh?.cardId !== status.cardId || fresh?.bootId !== status.bootId
+        || fresh?.projectId !== status.projectId || fresh?.projectHead !== status.projectHead
         || fresh?.projectRevision !== status.projectRevision
         || fresh?.projectFingerprint !== status.projectFingerprint
         || !isBenchProjectEvidence(fresh)) {
@@ -306,6 +311,8 @@ export function StripDiscoveryPanel({
   const restoreOnExitRef = useRef(null);
   const auditionMountedRef = useRef(true);
   const probeStreamRef = useRef(null);
+  const probeTest = useRef(null);
+  const countTest = useRef(null);
   if (!flowIdRef.current) flowIdRef.current = makeDiscoveryFlowId();
   const {
     setPortRoles: setProjectPortRoles,
@@ -339,7 +346,8 @@ export function StripDiscoveryPanel({
   // Discovery is an intentional new card setup. Even when local storage still
   // holds the complete older menu, offer newly approved pins on this screen;
   // ordinary saved project loads keep their historical array/hash unchanged.
-  const [portRoles, setPortRoles] = useState(() => normalizePortRoles(readDiscoveredPortRoles(), {
+  const measuredCardId = discoveryCardId(cardLink);
+  const [portRoles, setPortRoles] = useState(() => normalizePortRoles(readDiscoveredPortRoles(measuredCardId), {
     outputPins: CARD_HARDWARE_CONTRACT.outputPins,
   }));
   const [session, setSession] = useState(null);
@@ -365,25 +373,30 @@ export function StripDiscoveryPanel({
   // A running line from the card install, so the owner is not staring at a
   // button that does not say what the card is doing.
   const [installProgress, setInstallProgress] = useState('');
-  // Which BenchInstallError stopped the run — 'staged-existing-project' gets
-  // its own one-tap way out instead of the generic retry (ui-repair B0).
-  const [failureReason, setFailureReason] = useState('');
   // A run a reload interrupted, offered back on the idle screen (ui-repair B2).
-  const [interruptedRun, setInterruptedRun] = useState(readDiscoveryRun);
+  const [interruptedRun, setInterruptedRun] = useState(() => readDiscoveryRun(measuredCardId));
+  const loadedHistory = useRef(measuredCardId);
+  useEffect(() => {
+    if (!measuredCardId || loadedHistory.current || session || busy) return;
+    loadedHistory.current = measuredCardId;
+    setPortRoles(normalizePortRoles(readDiscoveredPortRoles(measuredCardId), { outputPins: CARD_HARDWARE_CONTRACT.outputPins }));
+    setInterruptedRun(readDiscoveryRun(measuredCardId));
+  }, [measuredCardId, session, busy]);
   // The two-question colour proof (ui-repair B-COLOUR). 'first'/'second' are
   // the open questions, 'done' carries the measured map, 'skipped' is the
   // owner's explicit opt-out (colours then behave exactly as before).
   const [channelProof, setChannelProof] = useState({ stage: 'first', firstSeen: '', map: null, retry: false });
   const [streamHealth, setStreamHealth] = useState(null);
   const streamRef = useRef(null);
-  const streamStartingRef = useRef(false);
+  const stoppingCount = useRef(null);
   const mountedRef = useRef(true);
   const outgoingFrameRef = useRef(null);
   // The "look at your strip" question assumes the light holds steady while the
   // owner walks over and looks. If the card restarts in that window, the answer
   // they were about to give no longer describes reality — say so.
-  const [cardRestartedDuringLook, setCardRestartedDuringLook] = useState(false);
-  const lookBootIdRef = useRef('');
+  const [questionPause, setQuestionPause] = useState('');
+  const cardRestartedDuringLook = questionPause === 'restart';
+  const answersPaused = Boolean(questionPause);
 
   // The ceiling the CARD reported, not Studio's. The firmware publishes it as
   // `limits.pixels` in every status envelope and normalizeCardReadiness is what
@@ -420,7 +433,8 @@ export function StripDiscoveryPanel({
   // A reporting blank card owns the menu. Older firmware cannot advertise the
   // newly approved GPIO 39, so keep that pin hidden until it reports support.
   const [probePortEvidence, setProbePortEvidence] = useState(null);
-  const probePortKey = `${host}|${cardLink?.card?.id || ''}`;
+  const testTarget = cardLink?.host === host ? discoveryTarget(cardLink) : '';
+  const probePortKey = `${host}|${testTarget}`;
   const probePorts = probePortEvidence?.key === probePortKey ? probePortEvidence.ports : null;
   const selectablePortRoles = useMemo(() => {
     const cardPins = probePorts?.available ? new Set(probePorts.ports) : null;
@@ -518,7 +532,7 @@ export function StripDiscoveryPanel({
   } : null, [reportedControls]);
 
   useEffect(() => {
-    if (phaseIsPastIdle) return undefined;
+    if (phaseIsPastIdle || !testTarget) return undefined;
     let cancelled = false;
     readBeaconPorts(host, { bridgeVersion: getCardBridgeState().version })
       .then(result => { if (!cancelled) setProbePortEvidence({ key: probePortKey, ports: result }); })
@@ -526,7 +540,7 @@ export function StripDiscoveryPanel({
       // without the newly approved GPIO 39.
       .catch(() => { if (!cancelled) setProbePortEvidence({ key: probePortKey, ports: null }); });
     return () => { cancelled = true; };
-  }, [host, phaseIsPastIdle, probePortKey]);
+  }, [host, phaseIsPastIdle, probePortKey, testTarget]);
 
   // The firmware drops a pin on its own so a closed tab cannot park the card on
   // one port forever. Re-assert while the owner is still looking at it.
@@ -535,7 +549,7 @@ export function StripDiscoveryPanel({
     const controller = new AbortController();
     let renewing = false;
     const timer = setInterval(() => {
-      if (renewing) return;
+      if (renewing || !probeTest.current?.current()) return;
       renewing = true;
       pinBeaconPort(host, pinnedPort, { bridgeVersion: getCardBridgeState().version, signal: controller.signal })
         .catch(() => {}).finally(() => { renewing = false; });
@@ -548,20 +562,28 @@ export function StripDiscoveryPanel({
   // takes the outputs over.
   useEffect(() => {
     setProbeBusy(null);
+    setPinnedPort(null);
+    if (!phaseIsPastIdle) setSelectedPort(null);
     return () => { probeController.current?.abort(); };
-  }, [cardId, bootId, phaseIsPastIdle]);
+  }, [testTarget, phaseIsPastIdle]);
   useEffect(() => () => {
     probeStreamRef.current?.stop?.();
     probeStreamRef.current = null;
-    if (pinnedPortRef.current !== null) {
-      releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version });
+    if (pinnedPortRef.current !== null && probeTest.current?.current()) {
+      void releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
     }
-  }, [host]);
+    probeTest.current?.end();
+    probeTest.current = null;
+  }, [host, testTarget]);
   useEffect(() => {
     if (!phaseIsPastIdle || pinnedPortRef.current === null) return;
     probeStreamRef.current?.stop?.();
     probeStreamRef.current = null;
-    releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version });
+    if (probeTest.current?.current()) {
+      void releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
+      probeTest.current.end();
+    }
+    probeTest.current = null;
     setPinnedPort(null);
   }, [phaseIsPastIdle, host]);
 
@@ -579,7 +601,9 @@ export function StripDiscoveryPanel({
       setSelectedPort(pin);
       probeStreamRef.current?.stop?.();
       probeStreamRef.current = null;
-      await releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
+      const held = probeTest.current;
+      if (held?.current()) await releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
+      held?.end();
       return;
     }
     // Answer the press immediately. Anything that takes seconds has to say so
@@ -589,6 +613,18 @@ export function StripDiscoveryPanel({
     probeStreamRef.current?.stop?.();
     probeStreamRef.current = null;
     try {
+      const link = getCardLinkState();
+      if (link.card?.id !== cardId || link.host !== host || link.readiness?.bootId !== bootId) {
+        setProbeBusy(null);
+        setProbeError('The card changed. Check the connection and try again.');
+        return;
+      }
+      const held = await startDiscoveryTest(testTarget, {
+        readLink: getCardLinkState, begin: beginControllerTest, screen: 'Output test · ' + formatGpio(pin), active: () => !signal.aborted,
+      });
+      if (signal.aborted) { held.end?.(); return; }
+      if (!held.ok) { setProbeBusy(null); setProbeError(held.message); return; }
+      probeTest.current = held;
       // A card a few seconds out of a reboot answers 423 to every call below —
       // the beacon, the status read, the playback stop, the frame stream. This
       // is the FIRST hardware step of setup, so it is also the likeliest moment
@@ -596,6 +632,7 @@ export function StripDiscoveryPanel({
       // become "Could not light GPIO n" with nothing to do but press again.
       await retryWhileTransient(async () => {
       if (signal.aborted) return;
+      if (!held.current()) throw new Error('Control changed.');
       // Fast path 1: a blank card lights a port instantly through its beacon.
       const beacon = await pinBeaconPort(host, pin, { bridgeVersion: getCardBridgeState().version, signal })
         .catch(error => {
@@ -606,6 +643,7 @@ export function StripDiscoveryPanel({
           return { ok: false };
         });
       if (signal.aborted) return;
+      if (!held.current()) throw new Error('Control changed.');
       if (beacon?.ok) {
         setPinnedPort(pin);
         setProbeBusy(null);
@@ -618,6 +656,7 @@ export function StripDiscoveryPanel({
         return null;
       });
       if (signal.aborted) return;
+      if (!held.current()) throw new Error('Control changed.');
       const outputs = Array.isArray(status?.outputs) ? status.outputs : [];
       const existing = outputs.find(output => Number(output?.pin) === Number(pin));
       if (existing && Number(existing.pixels) > 0) {
@@ -634,6 +673,7 @@ export function StripDiscoveryPanel({
         const probeClaim = getLightsDirector().claim({
           id: PROBE_CLAIM_ID,
           level: 'test',
+          validate: held.current,
           getFrame: () => frame,
           host,
           cardId: readPersistedCardIdentity()?.id || '',
@@ -650,10 +690,12 @@ export function StripDiscoveryPanel({
       // not already driving this port, say so and let the owner tick it instead.
       setProbeBusy(null);
       setProbeUnlit(true);
+      held.end();
       }, { attempts: 4, delayMs: 400 });
       return;
     } catch (error) {
       if (signal.aborted) return;
+      probeTest.current?.end();
       setProbeBusy(null);
       setPinnedPort(null);
       // Never the browser's own words ("signal is aborted without reason"):
@@ -662,27 +704,36 @@ export function StripDiscoveryPanel({
         ? 'The card is slow to answer and did not light that pin yet. Tap the pin to try again.'
         : 'The card did not light that pin. Tap the pin to try again, or pick another.');
     }
-  }, [host, cardLink?.transport, pinnedPort, serializeProject, projectRevision]);
+  }, [host, cardId, bootId, testTarget, cardLink?.transport, pinnedPort, serializeProject, projectRevision]);
 
   // ── Sweep (combined flow, way in 2: no known wiring) ─────────────────────
   // Studio lights each pin the card can light, one after another, and the
   // owner presses "That's mine" when their strip lights. Nobody needs to know
   // a pin number. Two quiet rounds become "Nothing lit?"; a card that cannot
   // sweep (it already holds a setup) opens on tapping the card drawing.
-  const [findMode, setFindMode] = useState(preferredPin === null ? 'watch' : 'pick');
+  const [findMode, setFindMode] = useState('pick');
   const [sweepPin, setSweepPin] = useState(null);
   const sweepRef = useRef({ pin: null, previous: null, changedAt: 0 });
-  // How many pins this watch has lit. Kept outside the effect: the effect
-  // re-runs whenever the card link re-reads the card, and restarting the count
-  // there meant two quiet rounds never added up to "Nothing lit?".
-  const sweepStepRef = useRef(0);
-  const watchAgain = () => { sweepStepRef.current = 0; setFindMode('watch'); };
+  const sweepTest = useRef(null);
+  const watchTarget = useRef('');
+  const watchAgain = () => {
+    if (!testTarget) return;
+    setProbeError('');
+    watchTarget.current = testTarget;
+    setFindMode('watch');
+  };
+  useLayoutEffect(() => {
+    if (consumeDiscoverySweep(testTarget) && !phaseIsPastIdle && preferredPin === null) {
+      watchTarget.current = testTarget;
+      setFindMode('watch');
+    }
+  }, [testTarget, phaseIsPastIdle, preferredPin]);
   const sweepPins = useMemo(() => {
     const controls = new Set(activeBoardGpios([], pinMapControls || {}).map(({ pin }) => pin));
     return selectablePortRoles.map(entry => entry.pin).filter(pin => !controls.has(pin));
   }, [selectablePortRoles, pinMapControls]);
   const sweepPinList = sweepPins.join(',');
-  const portsKnown = probePortEvidence?.key === probePortKey;
+  const portsKnown = !!testTarget && probePortEvidence?.key === probePortKey;
   const canSweep = portsKnown && probePorts?.available === true && sweepPins.length > 0;
   const suggestedPinUnavailable = preferredPin !== null && portsKnown && pinMapControls && !sweepPins.includes(preferredPin);
   useEffect(() => {
@@ -695,57 +746,64 @@ export function StripDiscoveryPanel({
     setSelectedPort(preferredPin);
   }, [phaseIsPastIdle, preferredPin, cardId, portsKnown, selectedPort, sweepPins, probePorts, cardOutputPins, observedCard, pinMapControls]);
   useEffect(() => {
-    if (phaseIsPastIdle || findMode !== 'watch' || !portsKnown || canSweep) return;
-    setFindMode('pick');
-  }, [phaseIsPastIdle, findMode, portsKnown, canSweep]);
-  useEffect(() => {
-    if (phaseIsPastIdle || findMode !== 'watch' || selectedPort !== null || !canSweep) return undefined;
-    let cancelled = false;
+    if (phaseIsPastIdle || findMode !== 'watch' || selectedPort !== null || !portsKnown) return undefined;
+    if (!canSweep || !testTarget || testTarget !== watchTarget.current) {
+      setFindMode('pick');
+      return undefined;
+    }
     const controller = new AbortController();
+    const { signal } = controller;
     let timer = null;
+    let held = null;
+    let index = 0;
     const pins = sweepPinList.split(',').map(Number);
+    const stop = message => {
+      if (signal.aborted) return;
+      if (message) setProbeError(message);
+      setFindMode('pick');
+    };
     const step = async () => {
-      if (cancelled) return;
-      if (sweepStepRef.current >= pins.length * SWEEP_ROUNDS) {
-        sweepRef.current = { pin: null, previous: null, changedAt: 0 };
-        setSweepPin(null);
-        setFindMode('quiet');
-        releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
-        return;
-      }
-      const pin = pins[sweepStepRef.current % pins.length];
-      sweepStepRef.current += 1;
-      const result = await pinBeaconPort(host, pin, { bridgeVersion: getCardBridgeState().version, signal: controller.signal })
+      if (signal.aborted) return;
+      if (!held.current()) { stop('Control changed. Check the card and try again.'); return; }
+      if (index >= pins.length * SWEEP_ROUNDS) { setFindMode('quiet'); return; }
+      const pin = pins[index++ % pins.length];
+      const result = await pinBeaconPort(host, pin, { bridgeVersion: getCardBridgeState().version, signal })
         .catch(error => (isTransientCardFailure(error) ? { transient: true } : { ok: false }));
-      if (cancelled) return;
+      if (signal.aborted) return;
+      if (!held.current()) { stop('Control changed. Check the card and try again.'); return; }
       if (result?.ok) {
         sweepRef.current = { pin, previous: sweepRef.current.pin, changedAt: Date.now() };
         setSweepPin(pin);
       } else if (!result?.transient) {
-        sweepRef.current = { pin: null, previous: null, changedAt: 0 };
-        setSweepPin(null);
-        setFindMode('pick');
+        stop('The card did not confirm the test signal. Pick a pin or try again.');
         return;
       }
       timer = setTimeout(step, SWEEP_STEP_MS);
     };
-    void step();
-    return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
-  }, [phaseIsPastIdle, findMode, selectedPort, canSweep, sweepPinList, host]);
-  // The sweep holds a pin on the card; hand the card back when it stops.
-  useEffect(() => {
-    if (findMode === 'watch' && !phaseIsPastIdle) return;
-    if (sweepRef.current.pin === null) return;
-    sweepRef.current = { pin: null, previous: null, changedAt: 0 };
-    setSweepPin(null);
-    if (!phaseIsPastIdle && pinnedPortRef.current === null) {
-      releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
-    }
-  }, [findMode, phaseIsPastIdle, host]);
-  useEffect(() => () => {
-    if (sweepRef.current.pin !== null) releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
-  }, [host]);
+    void startDiscoveryTest(testTarget, {
+      readLink: getCardLinkState, begin: beginControllerTest, screen: 'Find strips', active: () => !signal.aborted,
+    }).then(test => {
+      if (!test.ok) { stop(test.message); return; }
+      if (signal.aborted) { test.end(); return; }
+      held = test;
+      sweepTest.current = held;
+      void step();
+    }).catch(() => stop('Studio could not start the test. Check the card and try again.'));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      if (sweepRef.current.pin !== null && held?.current()) {
+        void releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version }).catch(() => {});
+      }
+      held?.end();
+      sweepTest.current = null;
+      sweepRef.current = { pin: null, previous: null, changedAt: 0 };
+      setSweepPin(null);
+      watchTarget.current = '';
+    };
+  }, [phaseIsPastIdle, findMode, selectedPort, portsKnown, canSweep, sweepPinList, host, testTarget]);
   const pickPin = pin => {
+    if (!portsKnown || discoveryTarget(getCardLinkState()) !== testTarget) return;
     suggestedPinRef.current = true;
     // The tapped pin replaces the sweep's pin on the card. Releasing the sweep
     // pin here raced the tap's own pin request and could leave the card dark
@@ -773,82 +831,102 @@ export function StripDiscoveryPanel({
   // The phases where the card should be showing a Studio frame. Outside them a
   // dark strip means nothing, so no delivery claim is made either.
   const lighting = Boolean(session) && ['probe', 'run', 'decade', 'end-marker'].includes(session.phase);
-  // `relight` is declared below this effect; the ref is how the restart watcher
-  // reaches it without reordering the file.
-  const relightRef = useRef(null);
-
-  // Installation reads playback readiness directly. The shared link needs
-  // two matching reports and can still show the previous boot for seconds.
-  // Remember only this card's verified transition, with no grace period in
-  // which an unrelated restart could slip through.
-  const setupBootRef = useRef(null);
-  const noteSetupPlayback = ready => {
-    setupBootRef.current = ready?.bootId && cardId && ready.cardId === cardId
-      ? { host, cardId, before: bootId, installed: ready.bootId } : null;
+  // Remember the verified setup, separately from the live link that may
+  // still be validating the new boot when the first question opens.
+  const [countSetup, setCountSetup] = useState(null);
+  const countRequested = useRef(false);
+  const resumeCheck = useRef(null);
+  const noteSetupPlayback = (ready, source = cardLink) => {
+    if (!ready?.bootId || !cardId || ready.cardId !== cardId || source?.readiness?.cardId !== cardId
+      || ready.projectId !== BENCH_PROJECT_ID) {
+      throw new Error('The card did not confirm the temporary setup. Check it before counting.');
+    }
+    countRequested.current = true;
+    resumeCheck.current = null;
+    setCountSetup({ ...countingRoute(source), before: source.validatedBootId, bootId: ready.bootId,
+      projectRevision: ready.projectRevision, projectFingerprint: ready.projectFingerprint });
+    setQuestionPause('');
   };
+  const countMatches = countSetupMatches(cardLink, countSetup, session?.benchLayout);
+  const countTarget = lighting && countMatches && countSetup.bootId === bootId ? testTarget : '';
   useEffect(() => {
-    if (!lighting) {
-      lookBootIdRef.current = '';
-      setupBootRef.current = null;
-      setCardRestartedDuringLook(false);
-      return;
-    }
-    if (!bootId) return;
-    const setup = setupBootRef.current;
-    if (setup) {
-      if (setup.cardId === cardId && setup.host === host) {
-        if (bootId === setup.before && bootId !== setup.installed) return;
-        lookBootIdRef.current = setup.installed;
-      }
-      setupBootRef.current = null;
-    }
-    if (!lookBootIdRef.current) {
-      lookBootIdRef.current = bootId;
-      return;
-    }
-    if (bootId !== lookBootIdRef.current) {
-      lookBootIdRef.current = bootId;
-      setCardRestartedDuringLook(true);
-      // And then put the light back, without being asked. The notice is right
-      // that a strip which went dark mid-question means nothing — but the fix
-      // for that is to light it again, which is exactly what the button beside
-      // the notice did. Leaving it to the owner paused six answer buttons and
-      // waited for somebody to notice a strip that had simply gone out.
-      //
-      // A card that has just rebooted refuses frames for a moment, so this
-      // waits for it to settle first; if the frame still cannot be pushed, the
-      // notice and its button stay exactly as they were.
-      const settle = setTimeout(() => { relightRef.current?.(); }, 1500);
-      return () => clearTimeout(settle);
-    }
-    return undefined;
-  }, [lighting, bootId, cardId, host]);
+    if (!lighting) { setQuestionPause(''); return; }
+    if (!countSetup || !testTarget || countTarget) return;
+    if (bootId === countSetup.before && bootId !== countSetup.bootId) return;
+    setQuestionPause(cardId === countSetup.cardId && bootId !== countSetup.bootId ? 'restart' : 'retry');
+  }, [lighting, testTarget, cardId, bootId, countTarget, countSetup]);
 
-  // The stream is created once per session and torn down with it. Stopping
-  // releases the card's frame-source claim through the existing control path,
-  // so the card's own bench look resumes rather than freezing on a probe frame.
-  useEffect(() => {
-    if (!session || session.phase === 'bench-install' || session.phase === 'done') return undefined;
-    if (streamStartingRef.current || streamRef.current) return undefined;
-    // The count stream keeps its own stream on purpose (its health counters,
-    // truncation notice and awaited stop() feed this screen), so it must not
-    // start while the window's lights director is still driving the card, for
-    // example a pin test claim: two streams would fight over the card. Let the
-    // director go first, then start.
-    streamStartingRef.current = true;
-    void Promise.resolve(suspendLights('discovery-count')).catch(() => {}).then(() => {
-      streamStartingRef.current = false;
-      if (streamRef.current || !mountedRef.current) return;
-      // Without onHealth a strip receiving nothing looks exactly like a strip
-      // that ends where the light stops — the one confusion this whole screen
-      // exists to remove.
-      streamRef.current = createCardFrameStream({ host, transport: cardLink?.transport, onHealth: noteStreamHealth });
-      streamRef.current.start();
-      const frame = outgoingFrameRef.current?.();
-      if (frame) streamRef.current.push(frame);
+  const stopCountStream = useCallback(() => {
+    const stream = streamRef.current;
+    const held = countTest.current;
+    streamRef.current = null;
+    countTest.current = null;
+    if (!stream) { held?.end(); return stoppingCount.current; }
+    held?.stopRenewing?.();
+    const drain = stream.stop().finally(() => {
+      held?.end();
+      if (stoppingCount.current === drain) stoppingCount.current = null;
     });
-    return undefined;
-  }, [session?.phase, host, cardLink?.transport, noteStreamHealth]);
+    stoppingCount.current = drain;
+    return drain;
+  }, []);
+
+  // Every deliberate installation or relight gets a fresh session. A
+  // previous boot's test may not send another frame or stop a later one.
+  useEffect(() => {
+    if (!countTarget) return undefined;
+    if (!countRequested.current) {
+      setQuestionPause(previous => previous || 'retry');
+      return undefined;
+    }
+    countRequested.current = false;
+    const stillResumable = resumeCheck.current;
+    resumeCheck.current = null;
+    let active = true;
+    const pause = message => {
+      if (!active) return;
+      setFailure(message);
+      setQuestionPause('retry');
+      void stopCountStream();
+    };
+    void Promise.resolve(suspendLights('discovery-count')).catch(() => {}).then(async () => {
+      await stoppingCount.current;
+      if (!active) return;
+      if (stillResumable && !stillResumable()) {
+        setQuestionPause('retry');
+        return;
+      }
+      const link = getCardLinkState();
+      if (link.transport === 'direct' && supportsExactCardWrites(link.readiness)) setQuestionPause('resuming');
+      const held = await startDiscoveryTest(countTarget, {
+        readLink: getCardLinkState, begin: beginControllerTest, screen: 'Count lights', active: () => active,
+        stream: { permission: ensureLiveStreamPermission, readAuthority: getActiveCardTransportAuthority, lost: pause },
+      });
+      if (!active) { held.end?.(); return; }
+      if (!held.ok) return pause(held.message);
+      countTest.current = held;
+      const stream = createCardFrameStream({
+        host, transport: cardLink?.transport, authority: held.authority, canSendFrame: held.current, canRelease: held.current,
+        onHealth: report => {
+          if (!active || countTest.current !== held) return;
+          if (!held.current()) return pause('Control changed. Check the card before counting.');
+          if (report.reason === 'physical-frame-unsupported') return pause(COUNT_ORDER_UNSUPPORTED);
+          noteStreamHealth(report);
+          if (report.delivered && !report.truncated) setQuestionPause('');
+        },
+      });
+      streamRef.current = stream;
+      stream.start();
+      const frame = outgoingFrameRef.current?.();
+      if (frame) stream.push(frame);
+    }).catch(() => {
+      pause('Check the connection and light the strip again.');
+    });
+    return () => {
+      active = false;
+      void stopCountStream();
+    };
+  }, [countTarget, countSetup, host, cardLink?.transport, noteStreamHealth, stopCountStream]);
 
   // onHealth only fires after a pump that actually tried to send. A stream that
   // has never been handed a frame stays silent forever, which is precisely the
@@ -857,19 +935,24 @@ export function StripDiscoveryPanel({
   useEffect(() => {
     if (!lighting) return undefined;
     const timer = setInterval(() => {
+      // A retired owner stops the frame pump before it can report failure.
+      const held = countTest.current;
+      if (held?.authority && !held.current()) {
+        setQuestionPause('retry');
+        setFailure('Control changed. Check the card before counting.');
+        void stopCountStream();
+        return;
+      }
       const stats = streamRef.current?.getStats?.();
       if (stats) noteStreamHealth(stats);
     }, STREAM_HEALTH_POLL_MS);
     return () => clearInterval(timer);
-  }, [lighting, noteStreamHealth]);
+  }, [lighting, noteStreamHealth, stopCountStream]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      const stream = streamRef.current;
-      streamRef.current = null;
-      void stream?.stop();
     };
   }, []);
 
@@ -905,24 +988,38 @@ export function StripDiscoveryPanel({
   useEffect(() => {
     if (!session) return;
     if (session.phase === 'done') {
-      clearDiscoveryRun();
+      clearDiscoveryRun(measuredCardId);
       return;
     }
-    writeDiscoveryRun({ host, session, channelProof });
-  }, [session, channelProof, host]);
+    writeDiscoveryRun({ cardId: measuredCardId, host, session: { ...session, countSetup }, channelProof });
+  }, [session, channelProof, host, measuredCardId, countSetup]);
 
+  const resumeId = interruptedRun?.cardId || '';
+  const resumeControl = useEditorController(resumeId);
+  const resumeBlocked = interruptedRun
+    ? discoveryResumeBlocker(cardLink, interruptedRun, resumeControl, controllerLink(resumeId)) : '';
+  const canResume = () => {
+    const current = getCardLinkState();
+    return interruptedRun && !busy && !currentCardSwitch() && testTarget && testTarget === discoveryTarget(current)
+      && resumeControl.generation === cardControlGeneration(resumeId)
+      && !discoveryResumeBlocker(current, interruptedRun, getCardController(resumeId), controllerLink(resumeId));
+  };
   const resumeRun = () => {
-    if (!interruptedRun) return;
+    if (!canResume()) return;
     setFailure('');
     setFailureDetail('');
-    setFailureReason('');
     if (interruptedRun.channelProof) setChannelProof(interruptedRun.channelProof);
+    const setup = interruptedRun.session.countSetup;
+    countRequested.current = setup.bootId === bootId;
+    resumeCheck.current = countRequested.current ? canResume : null;
+    setQuestionPause(countRequested.current ? 'resuming' : 'restart');
+    setCountSetup(setup);
     setSession(interruptedRun.session);
     setInterruptedRun(null);
   };
 
   const discardRun = () => {
-    clearDiscoveryRun();
+    clearDiscoveryRun(resumeId);
     setInterruptedRun(null);
   };
 
@@ -939,7 +1036,7 @@ export function StripDiscoveryPanel({
 
   // The running light. One more light every RUN_TICK_MS until Stop, paused
   // while the card restarts or Studio is making more lights available.
-  const runPaused = busy || cardRestartedDuringLook;
+  const runPaused = busy || answersPaused || !countTarget;
   useEffect(() => {
     if (session?.phase !== 'run' || runPaused) return undefined;
     const timer = setInterval(() => {
@@ -953,21 +1050,33 @@ export function StripDiscoveryPanel({
     return () => clearInterval(timer);
   }, [session?.phase, runPaused]);
 
-  // Explicit "show me again": re-push the current phase's frame and clear the
-  // restart notice. The stream keepalive re-sends on its own; this exists so
-  // the owner can force it after a doubt or a reboot without leaving the step.
-  // It is also the gate that re-enables the answer buttons after a detected
-  // restart (ui-repair B5).
-  const relight = useCallback(() => {
-    setCardRestartedDuringLook(false);
-    const frame = outgoingFrame();
-    if (frame && streamRef.current) streamRef.current.push(frame);
-  }, [outgoingFrame]);
-  relightRef.current = relight;
+  const relight = () => {
+    const link = getCardLinkState();
+    if (!testTarget || testTarget !== discoveryTarget(link) || !countSetupMatches(link, countSetup, session?.benchLayout)) {
+      setQuestionPause(previous => previous || 'retry');
+      setFailure('The card has not confirmed the same counting setup. Reconnect before lighting the strip.');
+      return;
+    }
+    setFailure('');
+    if (!answersPaused && countTest.current?.current() && streamRef.current) {
+      const frame = outgoingFrame();
+      if (frame) streamRef.current.push(frame);
+      return;
+    }
+    // Keep answers paused until this new test has actually delivered a frame.
+    countRequested.current = true;
+    resumeCheck.current = null;
+    setCountSetup({ ...countSetup, before: countSetup.bootId, bootId });
+  };
 
   // "That's mine": the pin the sweep has lit. A press within LATE_PRESS_MS
   // of a change means the pin before, which is what the owner was looking at.
   const claimSweepPin = () => {
+    if (!sweepTest.current?.current()) {
+      setProbeError('Control changed. Check the card before counting.');
+      setFindMode('pick');
+      return;
+    }
     const { pin, previous, changedAt } = sweepRef.current;
     const chosen = previous !== null && Date.now() - changedAt < LATE_PRESS_MS ? previous : pin;
     if (chosen === null) return;
@@ -975,6 +1084,59 @@ export function StripDiscoveryPanel({
     setFindMode('pick');
     void startDiscovery({ focusPin: chosen, selectedRoles: normalizePortRoles(portRoles.map(entry => (
       entry.pin === chosen ? { ...entry, role: PORT_ROLE_STRIP } : entry))) });
+  };
+
+  // Replacing a temporary setup is a single, bounded operation. The
+  // card can restart twice (retiring our candidate, then clearing). Keep
+  // the user's original selection pinned across both, never the address alone.
+  const clearCountingSetup = async (link, candidate, activationId) => {
+    const original = link.readiness;
+    const transport = link.transport;
+    const target = discoveryTarget(link);
+    const route = countingRoute(link);
+    const currentHost = () => getCardLinkState().host;
+    const selection = readPersistedCardIdentity()?.pickerSelectionId;
+    const generation = cardControlGeneration(cardId);
+    const selected = status => {
+      const live = getCardLinkState();
+      const saved = readPersistedCardIdentity();
+      if (!mountedRef.current || currentCardSwitch() || saved?.id !== cardId || saved.pickerSelectionId !== selection
+        || live.card?.id !== cardId || live.transport !== transport) return false;
+      if (!status) return live.host === route.host || Boolean(route.stationIp && live.host === route.stationIp);
+      if (!sameCountingRoute(live, route) || !sameCountingRoute({ ...live, readiness: status }, route)) return false;
+      return discoveryCardId(live) === cardId && live.validatedBootId === status.bootId
+        && (status.bootId !== original.bootId || (discoveryTarget(live) === target
+          && generation === cardControlGeneration(cardId) && canControlCard(live)));
+    };
+    return clearTemporaryDiscovery({
+      original, candidate, activationId, selected, route: currentHost,
+      readStatus: () => readCardStatusEnvelope({ host: currentHost(), transport, timeoutMs: 2200 }),
+      readWiring: () => getCardWiringStatus({ host: currentHost(), transport }),
+      rollback: id => rollbackCardWiringCandidate(id, { host: currentHost(), transport }),
+      report: status => {
+        const host = currentHost();
+        if (!sameCountingRoute({ host, transport, readiness: status }, route)) {
+          throw new Error('The card’s Wi-Fi address changed. Check the card before counting.');
+        }
+        reportCardStatusEnvelope({ host, transport, status });
+      },
+      clearOnce: async status => {
+        // Rolling back our own staged candidate has restarted this card.
+        // Ask only for a free controller on its reverified setup.
+        if (status.bootId !== original.bootId) {
+          const grant = await requestCardControl(getCardLinkState(), { screen: 'Count lights', save: true });
+          if (!grant.ok) throw new Error(grant.message);
+        }
+        const granted = cardControlGeneration(cardId);
+        const current = discoveryTarget(getCardLinkState());
+        return clearCardProject({ host: currentHost(), transport, verifyDiscovery: () => {
+          if (!selected(status) || current !== discoveryTarget(getCardLinkState())
+            || granted !== cardControlGeneration(cardId) || !canControlCard(getCardLinkState())) {
+            throw new Error('The card changed before clearing. Check it again.');
+          }
+        } });
+      },
+    });
   };
 
   // "Not lit" on the colour step: the counting setup went onto a pin with no
@@ -985,18 +1147,19 @@ export function StripDiscoveryPanel({
     setNotLitWait(true);
     setFailure('');
     try {
-      const stream = streamRef.current;
-      streamRef.current = null;
-      await stream?.stop();
-      await clearDanglingWiringTransaction(host).catch(() => false);
-      await clearCardProject({ host });
-      await waitForClearedCard({ host });
-      clearDiscoveryRun();
+      const link = getCardLinkState();
+      if (!countTarget || countTarget !== discoveryTarget(link) || !countTest.current?.current()) {
+        throw new Error('Check the card and light this strip again before removing the temporary setup.');
+      }
+      await stopCountStream();
+      await clearCountingSetup(link);
+      clearDiscoveryRun(measuredCardId);
       setChannelProof({ stage: 'first', firstSeen: '', map: null, retry: false });
       setSelectedPort(null);
       setSession(null);
-      setFindMode('watch');
+      setFindMode('pick');
     } catch (error) {
+      setQuestionPause('retry');
       setFailure(error?.message || 'Studio could not take the counting setup off the card.');
     } finally {
       setNotLitWait(false);
@@ -1004,8 +1167,14 @@ export function StripDiscoveryPanel({
     }
   };
 
-  const startDiscovery = async ({ clearedAlready = false, selectedRoles = portRoles, focusPin = null } = {}) => {
+  const startDiscovery = async ({ clearedTarget = '', selectedRoles = portRoles, focusPin = null } = {}) => {
     if (focusPin !== null && newPinNeedsReplacement(focusPin)) return;
+    const unsupported = countBridgeBlocker(getCardLinkState().transport, getCardBridgeState().version);
+    if (unsupported) {
+      setFailureDetail('');
+      setFailure(unsupported);
+      return;
+    }
     const availablePins = new Set(selectablePortRoles.map(entry => entry.pin));
     const cardSelectedRoles = normalizePortRoles(selectedRoles.map(entry => availablePins.has(entry.pin)
       ? entry : { ...entry, role: PORT_ROLE_UNUSED, pixelCount: 0 }));
@@ -1022,105 +1191,88 @@ export function StripDiscoveryPanel({
     setBusy(true);
     setFailure('');
     setFailureDetail('');
-    setFailureReason('');
     // Keep the "Studio cleared the old setup and started again" note across the
     // retry it triggers — clearing it here erased the only account of what just
     // happened, leaving the owner with a card that had silently changed.
-    if (!clearedAlready) setBenchNotice('');
+    if (!clearedTarget) setBenchNotice('');
     setStreamHealth(null);
     // A fresh run replaces whatever interrupted run was stored (ui-repair B2).
-    clearDiscoveryRun();
-    setInterruptedRun(null);
     const next = createStripDiscoverySession({ portRoles: cardSelectedRoles, benchLayout: selectedBench.layout });
     setSession(next);
+    const link = getCardLinkState();
+    const target = clearedTarget || testTarget;
     try {
+      if (!target || discoveryTarget(link) !== target || currentCardSwitch()) {
+        throw new Error('Reconnect the card and check its pins before counting.');
+      }
+      if (!mayStartCounting(link.readiness)) throw new Error(INSTALLED_PROJECT);
+      const fresh = await readCardStatusEnvelope({ host: link.host, transport: link.transport });
+      if (!mountedRef.current || currentCardSwitch() || discoveryTarget(getCardLinkState()) !== target
+        || fresh?.cardId !== cardId || fresh.bootId !== link.validatedBootId
+        || !mayStartCounting(fresh) || (fresh.projectFingerprint || '') !== (link.readiness.projectFingerprint || '')
+        || (fresh.projectHead || '') !== (link.readiness.projectHead || '')
+        || (fresh.projectRevision ?? null) !== (link.readiness.projectRevision ?? null)
+        || (fresh.projectId || '') !== (link.readiness.projectId || '')) {
+        throw new Error('The card or its setup changed. Check the card again before counting.');
+      }
+      clearDiscoveryRun(measuredCardId);
+      setInterruptedRun(null);
       // installBenchConfig only resolves once the card has applied the config,
       // rebooted, and reported that it will accept playback. Anything else —
       // including the 'staged' answer from a card that still needs a firmware
       // update — throws, so the probe phase is never entered against a card
       // that cannot light a pixel.
+      const expectedCard = readPersistedCardIdentity();
+      const selectionCurrent = () => {
+        const selected = readPersistedCardIdentity();
+        const live = getCardLinkState();
+        return mountedRef.current && !currentCardSwitch() && selected?.id === cardId
+          && selected.pickerSelectionId === expectedCard?.pickerSelectionId
+          && live.disconnectGeneration === link.disconnectGeneration
+          && (!live.card?.id || live.card.id === cardId) && (!live.expectedCard?.id || live.expectedCard.id === cardId)
+          && live.transport === link.transport && live.host === link.host;
+      };
       await installBenchConfig({
-        host,
+        host: link.host,
         config: selectedBench.config,
-        onPlaybackReady: noteSetupPlayback,
+        expectedCard, beforeInstall: fresh, selectionCurrent,
+        onPlaybackReady: ready => noteSetupPlayback(ready, link),
         flowId: flowIdRef.current,
         initial: true,
-        transport: cardLink?.transport,
+        transport: link.transport,
         // The card's own pre-install claim. A staged answer on a card that
         // showed a project means "clear the card", never "update the
         // firmware" (ui-repair B0).
-        cardShowsProject: Boolean(cardLink?.readiness?.projectId)
-          || cardLink?.readiness?.knownGoodProject === true
-          || cardLink?.readiness?.provisionalSetup === true,
+        cardShowsProject: Boolean(fresh.projectId) || fresh.knownGoodProject === true || fresh.provisionalSetup === true,
       });
       setSession(current => advance(current, { type: 'bench-installed', focusPin }));
     } catch (error) {
-      // A card already holding a saved setup is the ORDINARY state of any card
-      // that has been used — including one this same flow set up an hour ago —
-      // and clearing it is the only thing the owner could have done anyway.
-      // Stopping to explain that, and offering the single button that does it,
-      // made the first step of setup a dead end for anyone whose card was not
-      // factory-fresh. Do it, say what was done, and carry on. The card keeps
-      // its Wi-Fi, and its project is being replaced by this run regardless.
-      // Leftover state from ANY earlier run — a saved project, or a wiring
-      // change the card is still holding open — is the ordinary condition of
-      // every card that has been used once. Both block the write, both have a
-      // known remedy, and neither is a decision the owner can make better than
-      // Studio can. They were reported as errors with a button, which made the
-      // FIRST step of setup a dead end on any card that was not factory-fresh.
-      // Clear whatever is in the way, say what was done, and carry on. The card
-      // keeps its Wi-Fi, and this run replaces its project regardless.
-      const blockedByLeftovers = error?.reason === 'staged-existing-project'
-        || /wiring transaction is active/i.test(String(error?.message || ''));
-      if (blockedByLeftovers && !clearedAlready) {
-        setBenchNotice('This card was still holding an earlier setup. Studio cleared it (the Wi-Fi is kept) and started again.');
+      let message = error?.message || 'Studio could not set this card up for discovery.';
+      if (error?.reason === 'staged-existing-project' && !clearedTarget) {
+        // Keep a background poll from switching the verified local name to
+        // its IP between the blank boot check and the next install preflight.
+        const finish = link.transport === 'direct' ? beginStudioHardwareOperation('discovery-setup') : null;
         try {
-          // Rolling back a half-finished wiring change first: with one open,
-          // the card refuses every later write, including the clear itself.
-          await clearDanglingWiringTransaction(host).catch(() => false);
-          await clearCardProject({ host }).catch(() => null);
-          await waitForClearedCard({ host }).catch(() => null);
-          setBusy(false);
-          await startDiscovery({ clearedAlready: true, selectedRoles: cardSelectedRoles, focusPin });
+          await clearCountingSetup(link, selectedBench.config, error.activationId);
+          const blank = discoveryTarget(getCardLinkState());
+          if (!blank || !mountedRef.current) throw new Error('Reconnect the card before counting.');
+          setBenchNotice('This card held a temporary setup. Studio cleared it and kept the Wi-Fi.');
+          await startDiscovery({ clearedTarget: blank, selectedRoles: cardSelectedRoles, focusPin });
           return;
         } catch (clearError) {
-          const clearMessage = clearError?.message || 'Studio could not clear the card.';
-          setBenchNotice('');
-          setFailure(clearMessage);
-          setFailureReason('staged-existing-project');
-          setSession(current => advance(current, { type: 'bench-failed', error: clearMessage }));
-          return;
+          message = clearError?.message || 'Studio could not confirm the clear. Check the card.';
+        } finally {
+          finish?.();
         }
+      } else if (/wiring transaction is active/i.test(message)) {
+        message = WIRING_BUSY;
       }
-      const message = error?.message || 'Studio could not set this card up for discovery.';
       setFailure(message);
-      setFailureReason(error?.reason || '');
       // Size numbers explain a size refusal; on the existing-project cause
       // they would only bury the one action that helps.
       if (error?.reason === 'refused') setFailureDetail(benchSizeSentence(selectedBench, cardMaxPixels));
       setSession(current => advance(current, { type: 'bench-failed', error: message }));
     } finally {
-      setBusy(false);
-    }
-  };
-
-  // ui-repair B0: the one-tap way out when the staged answer was caused by the
-  // card already holding a project. Clear it (the card keeps its WiFi), wait
-  // for the card to come back blank, then run the exact same start again.
-  const clearCardAndRetry = async () => {
-    setBusy(true);
-    setFailure('');
-    setFailureDetail('');
-    try {
-      await clearCardProject({ host });
-      await waitForClearedCard({ host });
-      setFailureReason('');
-      setSession(null);
-      setBusy(false);
-      await startDiscovery();
-      return;
-    } catch (error) {
-      setFailure(error?.message || 'Studio could not clear the card.');
       setBusy(false);
     }
   };
@@ -1148,8 +1300,7 @@ export function StripDiscoveryPanel({
       setStreamHealth(null);
       // This restart is deliberate; do not report it as the card changing
       // underneath the owner.
-      lookBootIdRef.current = '';
-      setCardRestartedDuringLook(false);
+      setQuestionPause('');
       // Doubling stops at the card's own ceiling, and pressing Extend again
       // after that changes nothing. Saying so is the difference between a real
       // answer and a button the owner presses forever.
@@ -1199,14 +1350,16 @@ export function StripDiscoveryPanel({
     try {
     // stop() fences in-flight chunks before its cancel command. Finish that
     // handoff before exposing native pattern controls on the done screen.
-    const stream = streamRef.current;
-    streamRef.current = null;
-    await stream?.stop();
+    await stopCountStream();
+    if (!mountedRef.current || !measuredCardId || measuredCardId !== discoveryCardId(getCardLinkState())) {
+      setFailure('The card changed. Reconnect the measured card before recording its lights.');
+      return;
+    }
     const merged = normalizePortRoles([
       ...discoveryPortRoleUpdates(session),
       ...portRoles,
     ]);
-    setPortRoles(writeDiscoveredPortRoles(merged));
+    setPortRoles(writeDiscoveredPortRoles(merged, measuredCardId));
     // T3: the discovery answers become the project's own portRoles and
     // standalone controller outputs, so a layout can be wired up and pushed
     // straight to this card from Studio.
@@ -1269,8 +1422,21 @@ export function StripDiscoveryPanel({
     auditionInFlightRef.current = true;
     setAuditionBusy(true);
     setAuditionError('');
+    let test;
     try {
-      const request = await benchAuditionRequest(host, cardLink);
+      const active = () => currentProjectMatches(identity) && !currentCardSwitch();
+      const request = await benchAuditionRequest(host, cardLink, () => active() && test?.current());
+      const previous = auditionBaselineRef.current;
+      if (!testTarget || request.benchStatus.bootId !== bootId
+        || !countSetupMatches(cardLink, countSetup, session.benchLayout)
+        || (previous && !previous.current())) {
+        throw new Error('The temporary setup or control changed. Check the card before trying a pattern.');
+      }
+      test = await startDiscoveryTest(testTarget, {
+        readLink: getCardLinkState, begin: beginControllerTest, screen: 'Test patterns', active,
+      });
+      if (!test.ok) throw new Error(test.message);
+      const generation = cardControlGeneration(cardId);
       const confirmedPins = (committedPartsRef.current?.outputs || []).map(output => output.pin);
       const result = await auditionBenchPattern({
         layout: session.benchLayout, confirmedPins, pin, patternId,
@@ -1281,6 +1447,8 @@ export function StripDiscoveryPanel({
           if (!auditionMountedRef.current) throw new Error('The Bench screen closed before the pattern could be tried.');
           if (!currentProjectMatches(identity)) throw new Error('The open project changed before this pattern preview.');
           if (!auditionBaselineRef.current) auditionBaselineRef.current = {
+            current: () => !currentCardSwitch() && generation === cardControlGeneration(cardId)
+              && testTarget === discoveryTarget(getCardLinkState()) && canControlCard(getCardLinkState()),
             zones: snapshot.zones,
             syncZones: snapshot.syncZones,
             blackout: status?.blackout,
@@ -1298,7 +1466,7 @@ export function StripDiscoveryPanel({
           };
         },
       });
-      if (!currentProjectMatches(identity)) throw new Error('The open project changed during this pattern preview.');
+      if (!test.current() || !currentProjectMatches(identity)) throw new Error('The open project or control changed during this pattern preview.');
       setAuditionPatterns(pin == null ? result.patternsByPin
         : { ...result.patternsByPin,
           ...Object.fromEntries(Object.entries(savedPatternChoices).filter(([key]) => confirmedPins.some(value => Number(value) === Number(key)))),
@@ -1309,6 +1477,7 @@ export function StripDiscoveryPanel({
       setAuditionNeedsUpdate(/temporary setup needs an update/i.test(message));
       setAuditionError(message);
     } finally {
+      test?.end?.();
       auditionInFlightRef.current = false;
       setAuditionBusy(false);
     }
@@ -1390,7 +1559,8 @@ export function StripDiscoveryPanel({
     auditionInFlightRef.current = true;
     setAuditionBusy(true);
     try {
-      const request = await benchAuditionRequest(host, cardLink);
+      if (!baseline.current()) throw new Error('Control changed. Check who has the card.');
+      const request = await benchAuditionRequest(host, cardLink, baseline.current);
       if (request.benchStatus.cardId !== baseline.cardId
         || request.benchStatus.bootId !== baseline.bootId
         || request.benchStatus.projectRevision !== baseline.projectRevision
@@ -1538,7 +1708,7 @@ export function StripDiscoveryPanel({
         throw new Error('The project changed during installation. The card holds the earlier snapshot; review and install the latest edit.');
       }
       if (!currentProjectMatches(identity)) throw new Error('The open project changed during card install. Reopen the correct project to verify it.');
-      clearDiscoveryRun();
+      clearDiscoveryRun(measuredCardId);
       setInstalled(true);
     } catch (error) {
       if (error?.reason === 'project-mismatch') {
@@ -1641,6 +1811,18 @@ export function StripDiscoveryPanel({
   // (discovery-stream-live, above).
   useEffect(() => {
     if (!lighting) { dismissNoticeKey('discovery-stream-status'); return; }
+    if (questionPause === 'retry' && failure === COUNT_ORDER_UNSUPPORTED) {
+      dismissNoticeKey('discovery-stream-status');
+      return;
+    }
+    if (questionPause === 'retry') {
+      publishNotice({
+        key: 'discovery-stream-status', tone: 'warning',
+        body: 'Answers are paused. When the card is ready, press Light again.',
+        source: 'strip-discovery',
+      });
+      return;
+    }
     if (streamHealth?.failing) {
       publishNotice({
         key: 'discovery-stream-status',
@@ -1664,7 +1846,7 @@ export function StripDiscoveryPanel({
       return;
     }
     dismissNoticeKey('discovery-stream-status');
-  }, [lighting, streamHealth]);
+  }, [lighting, streamHealth, questionPause, failure]);
 
   // Frame truncation is additive — it can be true at the same time as the
   // stream is otherwise healthy — so it gets its own key rather than sharing
@@ -1771,14 +1953,6 @@ export function StripDiscoveryPanel({
         disabled: busy,
       });
     }
-    if (installErrorReason === 'staged-existing-project') {
-      actions.push({
-        label: 'Clear the card and start over',
-        onSelect: () => { void clearCardAndRetry(); },
-        testId: 'discovery-install-clear-and-retry',
-        disabled: busy,
-      });
-    }
     publishNotice({
       key: 'discovery-install-failed',
       testId: 'discovery-install-failed',
@@ -1815,15 +1989,16 @@ export function StripDiscoveryPanel({
       key: 'discovery-resume',
       testId: 'discovery-resume',
       tone: 'info',
-      title: 'A Find-my-strips run was interrupted before it finished, and the card is still holding its temporary setup.',
-      body: 'You can pick up exactly where you left off: the answers already given are kept.',
+      title: 'Your answers from the interrupted strip check are saved.',
+      body: resumeBlocked || 'You can pick up where you left off.',
       source: 'strip-discovery',
       actions: [
-        { label: 'Pick up where I left off', onSelect: resumeRun, testId: 'discovery-resume-continue' },
+        { label: 'Pick up where I left off', onSelect: resumeRun, testId: 'discovery-resume-continue',
+          disabled: Boolean(resumeBlocked) || busy || !testTarget },
         { label: 'Start over', onSelect: discardRun, testId: 'discovery-resume-discard' },
       ],
     });
-  }, [interruptedRun, phase]);
+  }, [interruptedRun, phase, resumeBlocked, resumeControl.generation, testTarget, busy]);
 
 
   // This screen's own notices must not outlive it — a floating "output limit"
@@ -1844,7 +2019,7 @@ export function StripDiscoveryPanel({
       title={profile ? 'Full pinout' : 'Reference pinout'} controls={pinMapControls}
       controlSource="Card controls" outputs={pinMapFirmware?.outputs || cardLink?.readiness?.outputs || []}
       availablePins={sweepPins} lit={lit === null ? [] : [{ pin: lit }]}
-      pickable={pickable} onPick={pickPinFromList} disabled={busy || Boolean(probeBusy)}
+      pickable={pickable} onPick={pickPinFromList} disabled={!portsKnown || busy || Boolean(probeBusy)}
     />
   );
 
@@ -1874,7 +2049,7 @@ export function StripDiscoveryPanel({
         return (
           <button type="button" className={`btn${assigned || lastCount ? ' has-pin-status' : ''}${sweepPin === pin ? ' is-pulse' : pinnedPort === pin ? ' is-tested' : ''}`}
             data-testid={`discovery-probe-${pin}`} data-pin={pin} key={pin}
-            aria-pressed={pinnedPort === pin} disabled={busy || Boolean(probeBusy)} onClick={() => pickPinFromList(pin)}>
+            aria-pressed={pinnedPort === pin} disabled={!portsKnown || busy || Boolean(probeBusy)} onClick={() => pickPinFromList(pin)}>
             <strong>{formatGpio(pin)}</strong>
             {assigned && <small>{cardConnected ? 'Assigned on card' : 'Last reported assignment'}</small>}
             {lastCount && <small>Last counted: {lastCount}</small>}
@@ -1896,7 +2071,7 @@ export function StripDiscoveryPanel({
       {lighting && (
         <div className="strip-discovery-stream" data-testid="discovery-stream-health">
           {activePort && <strong>{formatGpio(activePort.pin)}</strong>}
-          {!streamHealth?.failing && streamHealth?.sentFrames > 0 && (
+          {!answersPaused && !streamHealth?.failing && streamHealth?.sentFrames > 0 && (
             <p className="strip-discovery-note" data-testid="discovery-stream-live">Check the strip before answering.</p>
           )}
           <button type="button" className="btn" data-testid="discovery-relight" onClick={relight}>
@@ -1908,7 +2083,7 @@ export function StripDiscoveryPanel({
       {phase === 'idle' && !observedCard?.provisionalSetup && (
         <StripReplacement
           host={host} cardLink={cardLink} profile={profile} firmware={pinMapFirmware}
-          selectedPin={replacementSelection} onRoles={setPortRoles} onProtected={setReplacementProtected} probeBusy={busy || Boolean(probeBusy)}
+          selectedPin={replacementSelection} onRoles={setPortRoles} onProtected={setReplacementProtected} probeBusy={!portsKnown || busy || Boolean(probeBusy)}
           showSlots={!pinoutOpen && (selectedPort === null || fullCardMove)}
           lastCounts={lastCounts} testablePins={sweepPins} testedPin={pinnedPort} onTestPin={pickPinFromList}
           choose={old => {
@@ -1975,7 +2150,7 @@ export function StripDiscoveryPanel({
                   {lastCounts.has(selectedPort) && <p>Last counted: {lastCounts.get(selectedPort)} lights.</p>}
                   {!fullCardMove && countNote}
                   <div className="strip-discovery-actions">
-                    {!fullCardMove && <button type="button" className="btn primary" data-testid="discovery-start" disabled={busy || Boolean(probeBusy) || !sweepPins.includes(selectedPort) || overOutputLimit || (probeTargets.length >= cardMaxOutputs && !probeTargets.some(port => port.pin === selectedPort))} onClick={() => void startDiscovery({ focusPin: selectedPort, selectedRoles: normalizePortRoles(portRoles.map(entry => entry.pin === selectedPort ? { ...entry, role: PORT_ROLE_STRIP } : entry)) })}>{busy ? 'Getting the card ready…' : 'Yes'}</button>}
+                    {!fullCardMove && <button type="button" className="btn primary" data-testid="discovery-start" disabled={!portsKnown || busy || Boolean(probeBusy) || !sweepPins.includes(selectedPort) || overOutputLimit || (probeTargets.length >= cardMaxOutputs && !probeTargets.some(port => port.pin === selectedPort))} onClick={() => void startDiscovery({ focusPin: selectedPort, selectedRoles: normalizePortRoles(portRoles.map(entry => entry.pin === selectedPort ? { ...entry, role: PORT_ROLE_STRIP } : entry)) })}>{busy ? 'Getting the card ready…' : 'Yes'}</button>}
                     <button type="button" className="btn btn-ghost" data-testid="discovery-try-another" disabled={busy || Boolean(probeBusy)} onClick={() => {
                       const configuredPin = shownConfiguredPins.has(selectedPort) ? selectedPort : null;
                       setSelectedPort(null);
@@ -2020,6 +2195,8 @@ export function StripDiscoveryPanel({
                   {suggestedPinUnavailable && <p className="strip-discovery-note" role="status">
                     {formatGpio(preferredPin)} is unavailable for LED data. Pick another pin.
                   </p>}
+                  {!portsKnown && <p role="status">{testTarget ? 'Checking the available pins.' : 'Connect the card to test its pins.'}</p>}
+                  {canSweep && countNote}
                   {canSweep && pinnedPort === null && (
                     <div className="strip-discovery-actions">
                       <button type="button" className="btn btn-ghost" data-testid="discovery-watch-again" onClick={watchAgain}>Watch instead</button>
@@ -2062,17 +2239,6 @@ export function StripDiscoveryPanel({
             <>
               <h3>The card could not be set up</h3>
               <p data-testid="discovery-install-error">{session.error}</p>
-              {failureReason === 'staged-existing-project' && (
-                <button
-                  type="button"
-                  className="btn primary"
-                  data-testid="discovery-clear-and-retry"
-                  onClick={() => void clearCardAndRetry()}
-                  disabled={busy}
-                >
-                  {busy ? 'Clearing the card…' : 'Clear the card and start again'}
-                </button>
-              )}
               <button type="button" className="btn" data-testid="discovery-install-retry" onClick={() => setSession(null)} disabled={busy}>
                 Back to the pins
               </button>
@@ -2101,7 +2267,7 @@ export function StripDiscoveryPanel({
                   className="strip-discovery-colour-row"
                   data-testid={`discovery-colour-row-${row.map(name => name[0]).join('')}`}
                   aria-label={row.join(', ')}
-                  disabled={cardRestartedDuringLook || busy}
+                  disabled={answersPaused || busy}
                   onClick={() => answerColourRow(row)}
                 >
                   {row.map(name => <i key={name} className={`is-${name}`} />)}
@@ -2111,7 +2277,7 @@ export function StripDiscoveryPanel({
           )}
           <div className="strip-discovery-actions is-quiet">
             <button type="button" className="btn btn-ghost" data-testid="discovery-colour-not-lit" disabled={busy} onClick={() => void notLit()}>Not lit</button>
-            <button type="button" className="btn btn-ghost" data-testid="discovery-color-skip" disabled={cardRestartedDuringLook || busy} onClick={skipChannelProof}>
+            <button type="button" className="btn btn-ghost" data-testid="discovery-color-skip" disabled={answersPaused || busy} onClick={skipChannelProof}>
               I can’t tell
             </button>
           </div>
@@ -2131,7 +2297,7 @@ export function StripDiscoveryPanel({
             </div>
           )}
           <div className="strip-discovery-actions">
-            <button type="button" className="btn primary" data-testid="discovery-run-stop" disabled={busy || cardRestartedDuringLook} onClick={() => dispatch({ type: 'run-stop' })}>Stop</button>
+            <button type="button" className="btn primary" data-testid="discovery-run-stop" disabled={busy || answersPaused} onClick={() => dispatch({ type: 'run-stop' })}>Stop</button>
           </div>
         </section>
       )}
@@ -2155,7 +2321,7 @@ export function StripDiscoveryPanel({
                     inputMode="numeric"
                     aria-label={`${portLabel(port)} LED count`}
                     data-testid={`discovery-count-${port.pin}`}
-                    disabled={busy || cardRestartedDuringLook}
+                    disabled={busy || answersPaused}
                     value={port.count || ''}
                     placeholder="Count"
                     onFocus={event => event.target.select()}
@@ -2165,7 +2331,7 @@ export function StripDiscoveryPanel({
               </li>
             ))}
           </ul>
-          <button type="button" className="btn primary" data-testid="discovery-counts-done" disabled={busy || cardRestartedDuringLook || session.ports.some(port => port.probed && !port.skipped && port.count < 1)} onClick={() => dispatch({ type: 'counts-entered' })}>
+          <button type="button" className="btn primary" data-testid="discovery-counts-done" disabled={busy || answersPaused || session.ports.some(port => port.probed && !port.skipped && port.count < 1)} onClick={() => dispatch({ type: 'counts-entered' })}>
             Check the last light
           </button>
         </section>
@@ -2176,20 +2342,20 @@ export function StripDiscoveryPanel({
           <h3>Is the next light dark?</h3>
           <StripLights count={24} litCount={20} lastPurple testId="discovery-end-strip" />
           <div className="strip-discovery-nudge" role="group" aria-label="Lights on this strip">
-            <button type="button" className="btn" data-testid="discovery-end-minus" aria-label="One light fewer" disabled={busy || cardRestartedDuringLook || activePort.count <= 1} onClick={() => dispatch({ type: 'set-count', count: activePort.count - 1 })}>−</button>
+            <button type="button" className="btn" data-testid="discovery-end-minus" aria-label="One light fewer" disabled={busy || answersPaused || activePort.count <= 1} onClick={() => dispatch({ type: 'set-count', count: activePort.count - 1 })}>−</button>
             <span className="strip-discovery-nudge-count" data-testid="discovery-end-count">{activePort.count}</span>
-            <button type="button" className="btn" data-testid="discovery-end-plus" aria-label="One light more" disabled={busy || cardRestartedDuringLook} onClick={() => {
+            <button type="button" className="btn" data-testid="discovery-end-plus" aria-label="One light more" disabled={busy || answersPaused} onClick={() => {
               if (activePort.count >= activePort.provisioned) { void extendBench(activePort.pin).then(() => dispatch({ type: 'set-count', count: activePort.count + 1 })); return; }
               dispatch({ type: 'set-count', count: activePort.count + 1 });
             }}>+</button>
           </div>
           <p className="strip-discovery-note">No purple light? Press −.</p>
           <div className="strip-discovery-actions">
-            <button type="button" className="btn primary" data-testid="discovery-end-yes" disabled={cardRestartedDuringLook || busy} onClick={() => confirmEndMarker(lastEndMarker ? 'save' : '')}>
+            <button type="button" className="btn primary" data-testid="discovery-end-yes" disabled={answersPaused || busy} onClick={() => confirmEndMarker(lastEndMarker ? 'save' : '')}>
               Yes
             </button>
             {lastEndMarker && (
-              <button type="button" className="btn btn-ghost" data-testid="discovery-end-add-strip" disabled={cardRestartedDuringLook || busy} onClick={() => confirmEndMarker('add')}>
+              <button type="button" className="btn btn-ghost" data-testid="discovery-end-add-strip" disabled={answersPaused || busy} onClick={() => confirmEndMarker('add')}>
                 Yes, and find another strip
               </button>
             )}

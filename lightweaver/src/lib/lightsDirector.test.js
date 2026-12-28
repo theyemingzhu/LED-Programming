@@ -41,14 +41,15 @@ function setup(overrides = {}) {
       const session = {
         options, pushed: [], state: 'idle',
         emit(next) { session.state = next.state; options.onStateChange?.({ error: null, restored: null, delivered: false, ...next }); },
-        async start(frame) {
+        async start(frame, tag) {
+          session.tag = tag;
           log.push('create-start');
           session.emit({ state: 'starting' });
           if (overrides.failStart) { session.emit({ state: 'error', error: overrides.failStart }); throw overrides.failStart; }
           session.emit({ state: 'live', delivered: overrides.undelivered !== true });
           if (frame) session.pushed.push(frame);
         },
-        push(frame) { if (session.state === 'live') session.pushed.push(frame); return true; },
+        push(frame, tag) { session.tag = tag; if (session.state === 'live') session.pushed.push(frame); return true; },
         async stop(reason) {
           log.push(`stop:${reason}`);
           session.emit({ state: 'stopping' });
@@ -70,6 +71,124 @@ function setup(overrides = {}) {
 }
 const claimOf = (director, id, frame, extra = {}) => director.claim({
   id, getFrame: () => [frame], host: 'card.local', cardId: 'c1', projectId: 'p1', ...extra,
+});
+
+const editorTarget = { host: 'card.local', cardId: 'c1', projectId: 'p1', bootId: 'boot-1' };
+const editorClaim = { ...editorTarget, livePreview: true, editorFollow: true };
+
+test('losing the foreground grant during handoff never asks for new frame permission', async () => {
+  let current = true;
+  const { director, sessions, log } = setup({ director: {
+    reclaim: async () => { current = false; },
+  } });
+  claimOf(director, 'editor', '#aaaaaa', { ...editorClaim, validate: () => current });
+  await director.whenSettled();
+  assert.deepEqual(log, []);
+  assert.equal(sessions.length, 0);
+  assert.equal(director.isFollowing('c1'), false);
+});
+
+test('an earlier frame cannot establish the source after a comp or Timeline change', async () => {
+  const { director, clock, sessions } = setup({ undelivered: true });
+  director.setFrontScreen('layout');
+  const claim = claimOf(director, 'art', '#111111', { ...editorClaim, screen: 'layout', source: 'TEST · Fire' });
+  await director.whenSettled();
+  const session = sessions[0];
+  const old = session.tag;
+  const ack = tag => session.emit({ state: 'live', delivered: true, frameTag: tag });
+  ack(old);
+  assert.equal(director.frameEvidence('c1').source, 'TEST · Fire');
+  claim.setSource('Timeline · Aurora');
+  assert.equal(director.isFollowing('c1'), false);
+  ack(old);
+  assert.equal(director.isFollowing('c1'), false);
+  assert.equal(director.frameEvidence('c1').source, 'TEST · Fire');
+  await clock.advance(70);
+  ack(session.tag);
+  assert.equal(director.frameEvidence('c1').source, 'Timeline · Aurora');
+  assert.equal(director.isFollowing('c1'), true);
+  claim.setSource('Timeline · Aurora');
+  assert.equal(director.isFollowing('c1'), true);
+  assert.equal(sessions.length, 1);
+});
+
+test('foreground acknowledgements, distinct pictures and a temporary test have separate evidence', async () => {
+  const { director, clock, sessions } = setup({ undelivered: true });
+  director.setFrontScreen('layout');
+  let colour = 'ffeeee';
+  claimOf(director, 'art', '', { ...editorClaim, screen: 'layout', getFrame: () => [colour] });
+  await director.whenSettled();
+  const session = sessions[0];
+  const ack = () => session.emit({ state: 'live', delivered: true, frameTag: session.tag });
+  ack();
+  const initial = director.frameEvidence('c1');
+  assert.equal(initial.screen, 'layout');
+  assert.equal(initial.bootId, 'boot-1');
+  assert.equal(director.frameEvidence('c2'), null);
+  await clock.advance(70);
+  ack();
+  assert.ok(director.frameEvidence('c1').ackAt > initial.ackAt);
+  assert.equal(director.frameEvidence('c1').changedAt, initial.changedAt);
+  colour = '001100';
+  await clock.advance(70);
+  ack();
+  assert.ok(director.frameEvidence('c1').changedAt > initial.changedAt);
+  const retired = session.tag;
+  const probe = claimOf(director, 'test', 'ffffff', { ...editorTarget, level: 'test', screen: 'layout' });
+  assert.equal(retired.valid(), false);
+  session.emit({ state: 'live', delivered: true, frameTag: retired });
+  assert.equal(director.statusFor('test').delivered, false);
+  ack();
+  assert.equal(director.frameEvidence('c1').level, 'test');
+  const old = session.tag;
+  probe.release();
+  assert.equal(old.valid(), false);
+  assert.equal(retired.valid(), false, 'a new turn in front must not revive a stale packet');
+  ack();
+  assert.equal(director.frameEvidence('c1').level, 'screen');
+});
+
+test('an installed look releases just its own editor, and waits for the stop acknowledgement', async () => {
+  const { director, sessions, log, clock } = setup();
+  const claim = claimOf(director, 'editor', '#111111', editorClaim);
+  await director.whenSettled();
+  assert.equal(director.releaseEditorForLook({ ...editorTarget, host: 'other.local', cardId: 'c2' }), null);
+  for (const different of [{ bootId: '' }, { bootId: 'new' }, { host: 'other.local' }, { projectId: 'p2' }]) {
+    assert.throws(() => director.releaseEditorForLook({ ...editorTarget, ...different }), /changed/i);
+  }
+  assert.equal(director.isFollowing('c1'), true);
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const stop = sessions[0].stop;
+  sessions[0].stop = async reason => { await pending; return stop(reason); };
+  const release = director.releaseEditorForLook(editorTarget);
+  let released = false;
+  release.then(() => { released = true; });
+  claim.release({ immediate: true });
+  await clock.advance(500);
+  assert.equal(released, false);
+  assert.equal(director.isFollowing('c1'), false);
+  finish();
+  await release;
+  await director.whenSettled();
+  assert.deepEqual(log.filter(entry => entry.startsWith('stop')), ['stop:user']);
+  assert.equal(director.getState().state, 'idle');
+});
+
+test('an installed look cannot stop Test lights, another tool or a refused preview', async () => {
+  for (const role of [{ level: 'test' }, { editorFollow: false }]) {
+    const { director, log } = setup();
+    claimOf(director, 'other tool', '#111111', { ...editorClaim, ...role });
+    await director.whenSettled();
+    assert.throws(() => director.releaseEditorForLook(editorTarget), /light test|wiring/i);
+    assert.equal(director.isFollowing('c1'), true);
+    assert.ok(!log.includes('stop:user'));
+  }
+  const { director, log } = setup({ failStop: new Error('refused') });
+  claimOf(director, 'editor', '#111111', editorClaim);
+  await director.whenSettled();
+  await assert.rejects(director.releaseEditorForLook(editorTarget), /stop.*preview/i);
+  assert.deepEqual(log.filter(entry => entry.startsWith('stop')), ['stop:user']);
 });
 
 const missedReleaseProbe = () => Object.assign(new Error('no answer'), {
@@ -862,6 +981,32 @@ test('a local HTTP page requests the exact owner permission before streaming to 
   assert.deepEqual(calls, ['head', 'head']);
 });
 
+test('a direct upgrade replaces a still-referenced legacy authority before asking the verified boot for owner permission', async () => {
+  const current = { host: 'card.local', card: { id: 'lw-1' }, state: 'connected-direct', transport: 'direct',
+    validatedBootId: 'new', operationGeneration: 4, readiness: { cardId: 'lw-1', bootId: 'new', projectHead: 'current',
+      capabilities: { exactWrites: { version: 1 } } } };
+  for (const late of [false, true]) {
+    const calls = [];
+    let link = current;
+    let authority = { transport: 'direct-lna', cardId: 'lw-1', bootId: 'old', exactWritesRequired: false,
+      issueOwnerCapability: async () => calls.push('old') };
+    const result = await ensureLiveStreamPermission('card.local', {
+      socketOpen: true, exactWritesRequired: true, readCardId: () => 'lw-1',
+      getCardLink: () => link, getAuthority: () => authority,
+      reacquire: async options => {
+        calls.push([options.host, options.expectedCardId, options.acknowledge]);
+        if (late) link = { ...current, operationGeneration: 5, validatedBootId: 'later' };
+        authority = { connected: true, transport: 'direct-lna', cardId: 'lw-1', bootId: 'new',
+          exactWritesRequired: true, operationGeneration: 4, readiness: current.readiness,
+          issueOwnerCapability: async args => calls.push(['fresh', args.expectedProjectHead]) };
+        return authority;
+      },
+    });
+    assert.deepEqual(calls, [['card.local', 'lw-1', false], ...(late ? [] : [['fresh', 'current']])]);
+    assert.equal(result, !late);
+  }
+});
+
 test('a first install check can request frames only on its intended card and boot', async () => {
   let grants = 0;
   const authority = {
@@ -974,7 +1119,7 @@ test('a dropped claim hands the lights back to the claim under it', async () => 
 });
 
 test('statusFor reports delivered and deliveredAt per claim, and only for the driver', async () => {
-  const { director, clock } = setup();
+  const { director, clock, sessions } = setup();
   await clock.advance(1000);
   claimOf(director, 'a', '#111111');
   await director.whenSettled();
@@ -986,8 +1131,42 @@ test('statusFor reports delivered and deliveredAt per claim, and only for the dr
   await director.whenSettled();
   assert.equal(director.statusFor('a').delivered ?? false, false);
   assert.equal(director.statusFor('a').deliveredAt ?? null, null);
+  assert.equal(director.statusFor('b').delivered, false, 'the old driver never verifies the new one');
+  sessions[0].emit({ state: 'live', delivered: true, frameTag: sessions[0].tag });
   assert.equal(director.statusFor('b').delivered, true);
-  assert.ok(director.statusFor('b').deliveredAt >= 1000);
+  assert.equal(director.statusFor('b').deliveredAt, 1500);
+});
+
+test('the card tab follows only the current preview after delivery, through stalls and a change of target', async () => {
+  const { director, sessions } = setup({ undelivered: true });
+  const preview = (id, options = {}) => claimOf(director, id, '#123456', { livePreview: true, ...options });
+  const arrange = preview('arrange');
+  assert.equal(director.isFollowing('c1'), false);
+  await director.whenSettled();
+  assert.equal(director.isFollowing('c1'), false);
+  sessions[0].emit({ state: 'live', delivered: true });
+  assert.equal(director.isFollowing('c1'), true);
+  assert.equal(director.isFollowing('c2'), false);
+  assert.equal(director.isFollowing(''), false);
+  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 1600 });
+  assert.equal(director.isFollowing('c1'), false);
+  sessions[0].emit({ state: 'live', delivered: true });
+  assert.equal(director.isFollowing('c1'), true);
+
+  const unrelated = claimOf(director, 'calibration', '#ffffff', { level: 'test' });
+  assert.equal(director.isFollowing('c1'), false);
+  unrelated.release();
+  const wiring = preview('wiring', { level: 'test', cardId: 'c2' });
+  assert.equal(director.isFollowing('c1'), false);
+  assert.equal(director.isFollowing('c2'), false, 'the previous session was for c1');
+  await director.whenSettled();
+  sessions[0].emit({ state: 'live', delivered: true });
+  assert.equal(director.isFollowing('c2'), false);
+  sessions[1].emit({ state: 'live', delivered: true });
+  assert.equal(director.isFollowing('c2'), true);
+  arrange.release();
+  wiring.release();
+  assert.equal(director.isFollowing('c2'), false);
 });
 
 test('deliveredAt is empty while the card is not taking frames', async () => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePieceProjects } from './PieceProjects.jsx';
 
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
 import {
@@ -28,7 +29,7 @@ function foundTitle(card) {
 // cards that answered and are on no artwork, and makes them into pieces.
 // `search` is the real card search unless a test hands in another.
 export function FindCards({
-  places, artworks, projects, defaultProjectId, accountCards, busy, onMake, onClose, search = searchPickerCards,
+  places, artworks, projects, accountCards, busy, onMake, onClose, search = searchPickerCards,
   glow = glowFoundCard,
 }) {
   // phase: 'searching' | 'done'
@@ -42,7 +43,6 @@ export function FindCards({
   const [names, setNames] = useState({});
   const [placeChoice, setPlaceChoice] = useState(NEW_PLACE);
   const [placeName, setPlaceName] = useState('');
-  const [projectId, setProjectId] = useState(defaultProjectId);
   // The cards in the order they hang, left to right, by id.
   const [order, setOrder] = useState([]);
   const [announce, setAnnounce] = useState('');
@@ -113,8 +113,8 @@ export function FindCards({
   const inPlace = target ? artworks.filter(artwork => artwork.placeId === target.id) : [];
   const placeCount = inPlace.length ? Math.max(inPlace.length, ...inPlace.map(artwork => artwork.position + 1)) : 0;
   const plan = planFoundPieces({ fresh, checked, names, placeCount });
-  const chosenProject = projects.some(project => project.id === projectId) ? projectId : '';
-  const ready = plan.pieces.length > 0 && !plan.problem && Boolean(chosenProject)
+  const selected = usePieceProjects(plan.pieces, projects, fresh);
+  const ready = plan.pieces.length > 0 && !plan.problem && selected.ready
     && (target ? true : Boolean(placeName.trim()) && placeName.trim().length <= 80);
   const ids = fresh.map(card => card.id);
   const included = fresh.filter(card => checked[card.id] !== false).map(card => card.id);
@@ -160,8 +160,7 @@ export function FindCards({
       void onMake({
         placeId: target?.id || null,
         placeName: placeName.trim(),
-        projectId: chosenProject,
-        pieces: plan.pieces,
+        pieces: selected.assigned,
       });
     }}>
       {fresh.length > 0 && (
@@ -225,10 +224,7 @@ export function FindCards({
             <input className="pm-input" aria-label="New place name" placeholder="Place name" maxLength={80}
               value={placeName} onChange={event => setPlaceName(event.target.value)} />
           )}
-          <select className="pm-input" aria-label="Project for the pieces" value={chosenProject} onChange={event => setProjectId(event.target.value)}>
-            <option value="">Choose a project</option>
-            {projects.map(project => <option key={project.id} value={project.id}>{project.label || project.title}</option>)}
-          </select>
+          {selected.fields}
           {!projects.length && <p className="artworks-hint" role="status">Save a project to the online library first. Each piece plays a project.</p>}
           {plan.problem && <p className="artworks-hint" role="status">{plan.problem}</p>}
         </>
@@ -246,11 +242,11 @@ export function FindCards({
 
 // The prepared form for one card the signed-in person is connected to: a place, a piece
 // name, a project, and "Add". Opened from Card Home or from the attach line.
-export function AddCardForm({ request, places, artworks, projects, defaultProjectId, busy, onAdd, onClose }) {
+export function AddCardForm({ request, places, artworks, projects, busy, onAdd, onClose }) {
   const [placeChoice, setPlaceChoice] = useState(places.length === 1 ? places[0].id : places.length ? '' : NEW_PLACE);
   const [placeName, setPlaceName] = useState('');
   const [name, setName] = useState(request.name || '');
-  const [projectId, setProjectId] = useState(defaultProjectId);
+  const [projectId, setProjectId] = useState('');
   const target = placeChoice === NEW_PLACE ? null : places.find(place => place.id === placeChoice) || null;
   const inPlace = target ? artworks.filter(artwork => artwork.placeId === target.id) : [];
   const position = inPlace.length ? Math.min(Math.max(inPlace.length, ...inPlace.map(artwork => artwork.position + 1)), 999) : 0;

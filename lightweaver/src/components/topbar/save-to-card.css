@@ -16,3 +16,4 @@
   .la.la--header.la-workspace-toolbar .la-preview-tools .tb-btn.icon { width: calc(var(--control-h) - var(--space-1)); }
 }
 .lw-save-card-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.la-mode-nav .lw-save-card-words { display: block; max-inline-size: min(36vw, 10rem); white-space: nowrap; }

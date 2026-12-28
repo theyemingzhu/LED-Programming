@@ -99,7 +99,9 @@ test('a connected card with a different project offers recovery and a separate d
   await expect(installed.getByTestId('card-draft-difference')).toContainText(draft.name);
   await expect(installed.getByRole('button', { name: 'Review before saving to card', exact: true })).toBeEnabled();
   await expect(installed.getByRole('button', { name: 'Control installed project', exact: true })).toBeEnabled();
-  await expect(page.getByTestId('setup-connect-card')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Find my card|Connect this card|Set up this card)$/ })).toHaveCount(0);
+  await expect(page.getByTestId('setup-connect-card')).toHaveText('Find another card');
+  await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
   await waitForCardProject(page, draft.id);
 
   await installed.getByRole('button', { name: 'Open installed project', exact: true }).click();
@@ -169,6 +171,169 @@ test('same-Wi-Fi failure keeps retry, setup-network recovery, and known-IP entry
   await expect(dialog.locator('.card-connection-action')).toHaveCount(0);
 });
 
+for (const width of [390, 1280]) {
+  test(`a clean worker can use a known card IP before the first discovery timeout at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 780 });
+    const host = '192.168.18.50';
+    const cardId = 'lw-40402bad4f7c';
+    const { card } = createPracticeCard({
+      ...cardState('installed-different'), projectName: 'Tree', exactWrites: true, ownerNoTouch: true,
+    } as any, { timing: 'real', cardId, overrides: { spontaneousSilence: null, unsettledAfterRestart: null } });
+    await card.install(page, [host]);
+    await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+    await expect(dialog.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeVisible();
+    const picker = dialog.getByRole('region', { name: 'Lightweaver cards' });
+    await page.screenshot({ path: testInfo.outputPath(`first-address-${width}.png`) });
+    const field = picker.getByLabel('Card address');
+    await expect(picker.getByRole('button', { name: 'Check address' })).toBeEnabled();
+    await field.fill(host);
+    expect(card.requests).toHaveLength(0);
+    await field.press('Enter');
+    const result = picker.locator(`[data-card-id="${cardId}"]`);
+    const pair = result.getByRole('button', { name: /^Connect / });
+    await expect(pair).toBeVisible({ timeout: 9_000 });
+    await expect(result).toContainText('Tree');
+    await expect(result.getByTitle(cardId)).toContainText('Reachable');
+    await expect(picker).toContainText('Card found at this address.');
+    await expect(picker.getByRole('status')).toContainText('Sky');
+    await expect(picker.getByRole('status')).toContainText(cardId);
+    await page.screenshot({ path: testInfo.outputPath(`first-address-verify-${width}.png`) });
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+    await pair.click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id), { timeout: 12_000 }).toBe(cardId);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  });
+}
+
+for (const next of ['offline', 'reassigned'] as const) {
+  test(`Check address retires an older Reachable result when the address is ${next}`, async ({ page }, testInfo) => {
+    const sky = 'lw-40402bad4f7c', spirit = 'lw-283e4e8fee68';
+    const address = '192.168.18.50', other = '192.168.18.51';
+    const tree = createPracticeCard({
+      ...cardState('installed-different'), projectName: 'Tree', exactWrites: true, ownerNoTouch: true,
+    } as any, { timing: 'fast', cardId: sky }).card;
+    const mandala = createPracticeCard({
+      ...cardState('installed-different'), projectName: 'Mandala', exactWrites: true, ownerNoTouch: true,
+    } as any, { timing: 'fast', cardId: spirit }).card;
+    await tree.install(page, [address]);
+    await mandala.install(page, [other]);
+    await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+    const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+    const field = picker.getByLabel('Card address');
+    const read = async (host: string) => {
+      await field.fill(host);
+      await field.press('Enter');
+      await expect(picker.getByRole('button', { name: 'Check address' })).toBeVisible();
+    };
+    const row = (id: string) => picker.locator(`[data-card-id="${id}"]`);
+    await read(address);
+    await expect(row(sky)).toContainText('Reachable');
+    await read(other);
+    await expect(row(spirit)).toContainText('Reachable');
+    if (next === 'offline') await page.route('http://' + address + '/**', route => route.abort());
+    else await mandala.install(page, [address]);
+    const requests = mandala.requests.length;
+    await read(address);
+    if (next === 'offline') await expect(picker).toContainText('No card replied at this address.');
+    else await expect.poll(() => mandala.requests.length).toBeGreaterThan(requests);
+    await page.screenshot({ path: testInfo.outputPath(`address-${next}.png`) });
+    await expect(row(sky)).not.toContainText('Reachable');
+    await expect(row(sky)).toContainText('Tree');
+    await expect(row(spirit)).toContainText('Reachable');
+    if (next === 'reassigned') {
+      await expect(picker.getByRole('status')).toContainText('Spirit');
+      await expect(picker.getByRole('status')).toContainText(spirit);
+      await row(sky).getByRole('button', { name: /^Connect / }).click();
+      await expect(picker.getByRole('alert')).toContainText('A different card answered at this address.');
+    }
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect([...tree.requests, ...mandala.requests].filter(r => r.method === 'POST')).toEqual([]);
+    await tree.install(page, [address]);
+    await read(address);
+    await expect(row(sky)).toContainText('Reachable');
+    await expect(picker.getByRole('status')).toContainText(sky);
+    await expect(picker.getByRole('alert')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    await row(sky).getByRole('button', { name: /^Connect / }).click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(sky);
+    expect(mandala.requests.filter(r => r.method === 'POST')).toEqual([]);
+    expect(tree.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  });
+}
+
+test('Check address keeps the other verified route when a card loses its most recent address', async ({ page }) => {
+  const first = '192.168.18.50', latest = 'sky.local';
+  const cardId = 'lw-40402bad4f7c';
+  const { card } = createPracticeCard({
+    ...cardState('installed-different'), projectName: 'Tree', exactWrites: true, ownerNoTouch: true,
+  } as any, { timing: 'fast', cardId });
+  await card.install(page, [first, latest]);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+  const field = picker.getByLabel('Card address');
+  const check = picker.getByRole('button', { name: 'Check address' });
+  for (const host of [first, latest]) {
+    const before = card.requests.length;
+    await field.fill(host);
+    await check.click();
+    await expect.poll(() => card.requests.length).toBeGreaterThan(before);
+    await expect(picker).toContainText('Card found at this address.');
+  }
+  await page.route('http://' + latest + '/**', route => route.abort());
+  await check.click();
+  await expect(picker).toContainText('No card replied at this address.');
+  await expect(picker.locator('[data-card-id]')).toHaveCount(1);
+  await expect(picker.locator('[data-card-id]')).toContainText('Reachable');
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+  await picker.getByRole('button', { name: /^Connect / }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('a clean worker can find a known IP in one submission after local-name discovery fails', async ({ page }) => {
+  test.setTimeout(85_000);
+  const host = '192.168.18.50';
+  const cardId = 'lw-40402bad4f7c';
+  const { card } = createPracticeCard({
+    ...cardState('installed-different'), projectName: 'Tree', exactWrites: true, ownerNoTouch: true,
+  } as any, { timing: 'real', cardId, overrides: { spontaneousSilence: null, unsettledAfterRestart: null } });
+  await card.install(page, [host]);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  const realTime = process.env.LW_PRACTICE_TIMING === 'real';
+  if (!realTime) await page.clock.install();
+  await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+  await expect(dialog).toContainText(/Looking for your card|Connecting…/);
+  if (!realTime) await page.clock.fastForward(46_000);
+  await expect(dialog.getByRole('alert')).toContainText('No reply from the card', { timeout: realTime ? 50_000 : 5_000 });
+  await dialog.getByRole('button', { name: 'Enter a known card IP' }).click();
+  const address = dialog.getByLabel('Card hostname');
+  await expect(address).toBeFocused();
+  const find = dialog.getByRole('button', { name: 'Find at this address' });
+  await expect(find).toBeVisible();
+  await address.fill('example.com');
+  await find.click();
+  await expect(dialog.getByRole('alert')).toContainText('valid local Lightweaver hostname');
+  expect(await page.evaluate(() => localStorage.getItem('lw_chip_card_host'))).not.toBe('example.com');
+  await address.fill(host);
+  // Typing the address and pressing Enter must actually check that address.
+  await address.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeVisible({ timeout: 9_000 });
+  await expect(dialog).toContainText(cardId);
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+  await dialog.getByRole('button', { name: 'Connect this card', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id), { timeout: 12_000 }).toBe(cardId);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
 test('both fresh public card entry points open the same USB-first flow without opening lightweaver.local', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.clear();
@@ -192,6 +357,17 @@ test('both fresh public card entry points open the same USB-first flow without o
 });
 
 test('setup-network route opens 192.168.4.1 only after the worker confirms joining the card Wi-Fi', async ({ page }) => {
+  // The setup page must also answer before Studio opens a window. Model
+  // reachability separately from the verified status needed to take control.
+  let probes = 0;
+  let reachable = false;
+  await page.route('http://192.168.4.1/api/status', async route => {
+    // A direct cross-origin read sends Origin. An opaque GET does not.
+    if (route.request().method() !== 'GET' || route.request().headers().origin) return route.abort();
+    probes++;
+    if (!reachable) return route.abort();
+    return route.fulfill({ status: 200, json: readyStatus('lw-283e4e8fee68') });
+  });
   await page.addInitScript(() => {
     localStorage.clear();
     (window as any).__openedUrls = [];
@@ -216,8 +392,14 @@ test('setup-network route opens 192.168.4.1 only after the worker confirms joini
   await dialog.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' }).click();
   await expect(dialog).toContainText('Join the card’s own Wi-Fi network (its name starts with “Lightweaver-”)');
   await expect.poll(() => page.evaluate(() => (window as any).__openedUrls)).toEqual([]);
+  expect(probes).toBe(0);
   await dialog.getByRole('button', { name: 'Continue after joining' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__openedUrls.find(Boolean) || '')).toContain('http://192.168.4.1');
+  await expect.poll(() => probes).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).__openedUrls)).toEqual([]);
+  reachable = true;
+  await expect.poll(() => page.evaluate(() => (window as any).__openedUrls.filter(Boolean))).toEqual([
+    expect.stringMatching(/^http:\/\/192\.168\.4\.1\//),
+  ]);
 });
 
 test('USB inspection does not ask the worker to know the board firmware history', async ({ page }) => {

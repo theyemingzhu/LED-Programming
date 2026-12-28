@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  deriveFirstRunGuide, markFirstRunGuideDone, readFirstRunGuideDone, startStepWords,
+  deriveFirstRunGuide, firstVisitCards, markFirstRunGuideDone, readFirstRunGuideDone, startStepWords,
   MAX_HEADLINE_WORDS, MAX_LINE_WORDS, MAX_START_WORDS, START_SUCCESS,
 } from './firstRunGuide.js';
 
@@ -9,6 +9,32 @@ function memoryStorage() {
   const data = {};
   return { getItem: key => (key in data ? data[key] : null), setItem: (key, value) => { data[key] = String(value); } };
 }
+
+test('a first visit only offers the named account project on a freshly answering Wi-Fi tab', () => {
+  const id = 'lw-40402bad4f7c';
+  const projectId = 'lwproj-tree';
+  const answer = { cardId: id, host: '192.168.1.50', reachable: true, exact: true, bootId: 'sky', projectId };
+  const saved = { projectId, item: { source: 'online', id: 'c-tree' } };
+  const tab = { id, record: { id, address: answer.host }, displayName: 'Sky', piece: 'Tree', dot: 'on', projectId, answer, saved };
+  const library = {
+    session: { status: 'authenticated', role: 'worker' },
+    cards: [{ cardId: id, projectId }],
+    artworks: [{ cardId: id, projectId: 'c-tree' }],
+  };
+  assert.deepEqual(firstVisitCards(library, [tab]), [tab]);
+  for (const change of [
+    { empty: true }, { wifiPending: true }, { dot: 'off' }, { dot: 'busy' }, { linkedOnly: true },
+    { answer: null }, { answer: { ...answer, reachable: false } }, { answer: { ...answer, exact: false } },
+    { answer: { ...answer, cardId: 'lw-283e4e8fee68' } }, { answer: { ...answer, projectId: 'other' } },
+    { answer: { ...answer, host: '192.168.1.77' } }, { answer: { ...answer, bootId: '' } },
+    { saved: null }, { saved: { ...saved, partial: true } }, { saved: { ...saved, projectId: 'other' } },
+  ]) assert.deepEqual(firstVisitCards(library, [{ ...tab, ...change }]), []);
+  for (const change of [
+    { cards: [] }, { cards: [{ cardId: id, projectId: 'other' }] }, { artworks: [{ cardId: id, projectId: 'c-other' }] },
+    { session: { status: 'authenticated', role: 'customer' } }, { session: { role: 'worker', status: 'loading' } },
+  ]) assert.deepEqual(firstVisitCards({ ...library, ...change }, [tab]), []);
+  assert.deepEqual(firstVisitCards({ ...library, artworks: [] }, [tab]), [tab]);
+});
 
 test('three steps in order, and only the first not-done one is current', () => {
   const none = deriveFirstRunGuide({ starterPending: true });

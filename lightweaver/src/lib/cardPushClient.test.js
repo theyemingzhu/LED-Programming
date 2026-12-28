@@ -764,6 +764,45 @@ test('same-GPIO three-section install stages one exact candidate and resumes wit
   }
 });
 
+test('a slow counting save checks the original target again before staging wiring', { concurrency: false }, async () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = browserWithIdentity('http:');
+  const current = {
+    app: 'Lightweaver', cardId: 'lw-aabbccddeeff', firmwareVersion: '1.2.3', buildId: 'build-123',
+    bootId: 'first', piece: { id: 'commissioned-piece' }, provisionalSetup: true,
+    ledType: 'WS2812B', maxMilliamps: 1500, outputs: [{ pin: 18, pixels: 256 }],
+  };
+  const writes = [];
+  let latest = { ...current, bootId: 'another' };
+  const save = () => pushConfigToCard(structuredClone(countedRuntimePackage), {
+    host: '192.168.18.70', transport: 'direct', autoDiscover: false, allowLayoutChange: true,
+    checkWiringTarget(status) {
+      if (status.bootId !== current.bootId) throw Object.assign(new Error('The counting card restarted.'), {
+        delivery: 'not-sent', reason: 'controller-changed',
+      });
+    },
+    fetchImpl: async (url, init = {}) => {
+      if (init.method === 'POST') {
+        writes.push(url);
+        return response({ ok: true, state: 'staged', activationId: 'counted' });
+      }
+      if (url.endsWith('/api/firmware-info')) return response(current);
+      if (url.endsWith('/api/status')) return response(latest);
+      throw new Error(`Unexpected request ${url}`);
+    },
+  });
+  try {
+    await assert.rejects(save(), { reason: 'controller-changed', delivery: 'not-sent' });
+    assert.deepEqual(writes, []);
+    latest = current;
+    assert.equal((await save()).state, 'staged');
+    assert.deepEqual(writes, ['http://192.168.18.70/api/wiring/candidate']);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
+});
+
 test('writes a typed LED count over /api/config without the Test & Install candidate dance', { concurrency: false }, async () => {
   const originalWindow = globalThis.window;
   const originalFetch = globalThis.fetch;

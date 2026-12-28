@@ -1,7 +1,13 @@
 import { useRef } from 'react';
 
 import { IconPause, IconPlay } from '../card/CardIcons.jsx';
+import { pieceCheckHint } from '../../lib/placeSession.js';
 import { ALL_PIECES, pieceSpot } from '../../lib/placeSet.js';
+
+export function groupTarget(heard, total, everyone = 'every piece') {
+  if (heard.length === total) return everyone;
+  return heard.length === 1 ? heard[0].name : `${heard.length} of ${total} pieces`;
+}
 
 // From this many pieces the row of words becomes numbered tiles, six in a row.
 const TILES_FROM = 4;
@@ -14,17 +20,19 @@ export function PieceChooser({ artworks, pieces = null, target, onChange }) {
   const tiles = choosesByTile(artworks.length);
   const all = target === ALL_PIECES;
   const missing = artwork => Boolean(pieces) && !pieces.find(piece => piece.artworkId === artwork.id)?.reachable;
+  const reason = id => pieces?.find(piece => piece.artworkId === id)?.reason;
+  const missingLabel = id => pieceCheckHint(reason(id)) || 'not found on this network';
   const options = tiles ? [
     { id: ALL_PIECES, text: `All ${artworks.length}`, title: 'These pieces together' },
     ...artworks.map((artwork, index) => ({
       id: artwork.id, text: index + 1, title: artwork.name, missing: missing(artwork),
-      name: `Piece ${index + 1}, ${artwork.name}${missing(artwork) ? ', not found on this network' : ''}`,
+      name: `Piece ${index + 1}, ${artwork.name}${missing(artwork) ? ', ' + missingLabel(artwork.id) : ''}`,
     })),
   ] : [
     { id: ALL_PIECES, text: 'All', name: 'All', title: 'These pieces together' },
     ...artworks.map((artwork, index) => {
       const { number, label } = pieceSpot(index, artworks.length);
-      return { id: artwork.id, text: number, label, name: [number, label, artwork.name].filter(Boolean).join(', '), title: artwork.name };
+      return { id: artwork.id, text: number, label, name: [number, label, artwork.name].filter(Boolean).join(', '), title: artwork.name, missing: missing(artwork) };
     }),
   ];
   const onKeyDown = event => {
@@ -38,17 +46,27 @@ export function PieceChooser({ artworks, pieces = null, target, onChange }) {
   };
   const button = option => (
     <button key={option.id} type="button" role="radio" aria-checked={option.id === target} aria-label={option.name} title={option.title}
-      data-found={option.missing ? 'no' : undefined} tabIndex={option.id === target ? 0 : -1} onClick={() => onChange(option.id)}>
+      data-found={option.missing ? 'no' : undefined} aria-description={!tiles && option.missing ? missingLabel(option.id).replace(/^./, first => first.toUpperCase()) : undefined}
+      tabIndex={option.id === target ? 0 : -1} onClick={() => onChange(option.id)}>
       <b>{option.text}</b>{option.label && <span>{option.label}</span>}
     </button>
   );
   const group = { role: 'radiogroup', 'aria-label': 'Which pieces', 'data-testid': 'place-chooser', ref, onKeyDown };
   if (!tiles) return <div className="place-chooser" {...group}>{options.map(button)}</div>;
   const at = artworks.findIndex(artwork => artwork.id === target);
+  const which = all ? `all ${artworks.length}` : `${at + 1} · ${artworks[at]?.name}`;
+  const heard = pieces?.filter(piece => piece.reachable && (all || piece.artworkId === target));
+  const unavailable = reason(target);
+  const who = !heard ? 'Looking for the pieces'
+    : all && heard.length < artworks.length ? `${heard.length} of ${artworks.length} found`
+    : unavailable === 'wifi-pending' ? `${which} is still joining Wi-Fi`
+    : pieceCheckHint(unavailable) ? `${which} · ${pieceCheckHint(unavailable)}`
+    : !heard.length ? `${which} was not found`
+    : heard.some(piece => piece.blackout) ? `Selected: ${which}` : `Playing on ${which}`;
   return (
     <div className="place-tiles">
       <div className="place-tiles-set" data-all={all || undefined} {...group}>{options.map(button)}</div>
-      <p className="place-tiles-who" data-testid="place-who">Playing on {all ? `all ${artworks.length}` : `${at + 1} · ${artworks[at]?.name}`}</p>
+      <p className="place-tiles-who" data-testid="place-who">{who}</p>
     </div>
   );
 }

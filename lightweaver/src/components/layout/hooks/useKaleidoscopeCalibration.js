@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { deriveReflectionPointIndices } from '../../../lib/kaleidoscope.js';
 import { buildKaleidoscopeCalibrationFrame } from '../../../lib/kaleidoscopeCalibration.js';
 import { getLightsDirector } from '../../../lib/lightsDirector.js';
+import { beginControllerTest, canControlCard } from '../../../lib/cardController.js';
+import { getCardLinkState } from '../../../lib/cardLink.js';
 import { lightsStateOf, RECONNECTING_LINE } from '../../../lib/lightsStateLine.js';
 
 let hookCount = 0;
@@ -47,30 +49,44 @@ export function useKaleidoscopeCalibration({
   latest.current = { compiledWiring, stripId: strip?.id, pointIndices, selectedPointIndex: editor?.selectedPointIndex, running, physicalGeometryKey };
 
   useEffect(() => {
-    if (running || !active || !host) return;
+    if (running || !active || !host || !canControlCard(getCardLinkState())) return;
     void getLightsDirector().prewarm({ host });
   }, [running, active, host]);
 
   useEffect(() => {
     if (!running) return undefined;
+    const link = getCardLinkState();
+    if (link.card?.id !== cardId || link.host !== host || link.readiness?.projectId !== projectId) return undefined;
     const started = { stripId: latest.current.stripId, geometry: latest.current.physicalGeometryKey };
-    const claim = getLightsDirector().claim({
-      id: id.current,
-      level: 'test',
-      screen: 'layout',
-      getFrame: seconds => buildKaleidoscopeCalibrationFrame({
-        ...latest.current,
-        pulse: (Math.sin(seconds * 1000 / 260) + 1) / 2,
-      }),
-      // The strip or its place in the wiring changed under this claim: drop it.
-      validate: () => latest.current.running
-        && latest.current.stripId === started.stripId
-        && latest.current.physicalGeometryKey === started.geometry,
-      host,
-      cardId,
-      projectId,
+    let ended = false;
+    let hold;
+    let claim;
+    void beginControllerTest(link, 'Calibration').then(test => {
+      if (!test.ok) return;
+      if (ended || !test.current()) { test.end(); return; }
+      hold = test;
+      claim = getLightsDirector().claim({
+        id: id.current,
+        level: 'test',
+        screen: 'layout',
+        getFrame: seconds => buildKaleidoscopeCalibrationFrame({
+          ...latest.current,
+          pulse: (Math.sin(seconds * 1000 / 260) + 1) / 2,
+        }),
+        // The strip or its place in the wiring changed under this claim: drop it.
+        validate: () => test.current() && latest.current.running
+          && latest.current.stripId === started.stripId
+          && latest.current.physicalGeometryKey === started.geometry,
+        host,
+        cardId,
+        projectId,
+      });
     });
-    return () => claim.release();
+    return () => {
+      ended = true;
+      claim?.release();
+      hold?.end();
+    };
   }, [running, host, cardId, projectId, strip?.id, physicalGeometryKey]);
   useEffect(() => () => getLightsDirector().forget(id.current), []);
 

@@ -90,10 +90,16 @@ for (const [device, size] of [['phone', { width: 393, height: 852 }], ['desktop'
   });
 }
 
-test('opening the page gives a piece the time it lost in a power cut', async ({ page }) => {
+test('the owner can set a lost clock without a passive page taking control', async ({ page }) => {
   const card = await piece(page, { day: DEFAULT_DAY, clock: null });
+  await expect(page.getByTestId('piece-status')).toContainText('Lost the time');
+  const setTime = page.getByTestId('piece-set-time');
+  await expect(setTime).toHaveAccessibleName('Set time from this device');
+  expect(writes(card)).toHaveLength(0);
+  await setTime.click();
   await expect.poll(() => card.state.dayLight.clock?.epoch).toBe(LATE.getTime() / 1000);
   await expect(page.getByTestId('piece-status')).toContainText('A low ember until 7:00');
+  await expect(setTime).toHaveCount(0);
   expect(writes(card)).toHaveLength(1);
   expect(Object.keys(writes(card)[0].body).sort()).toEqual(['expectedCardId', 'time']);
 });
@@ -101,6 +107,7 @@ test('opening the page gives a piece the time it lost in a power cut', async ({ 
 test('a piece that knows the time is left alone, and a changed light can be handed back to the day', async ({ page }) => {
   const card = await piece(page, { day: DEFAULT_DAY, clock: clockAt(LATE), held: true });
   await expect(page.getByTestId('piece-status')).toContainText('As you set it until 7:00');
+  await expect(page.getByTestId('piece-set-time')).toHaveCount(0);
   expect(writes(card)).toHaveLength(0);
   await page.getByTestId('owner-tab-day').click();
   await page.getByTestId('day-follow-again').click();
@@ -112,6 +119,7 @@ test('a piece whose card cannot follow the day has no Day tab', async ({ page })
   await piece(page, undefined);
   await expect(page.getByTestId('owner-tab-playlists')).toBeVisible();
   await expect(page.getByTestId('owner-tab-day')).toHaveCount(0);
+  await expect(page.getByTestId('piece-set-time')).toHaveCount(0);
 });
 
 test("the card's own page hands over the time and has the switch", async ({ page }) => {

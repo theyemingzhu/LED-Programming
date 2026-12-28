@@ -594,6 +594,7 @@ async function runReconstructStrategy(deps, params = {}) {
 }
 
 async function runResolvedStrategy(deps, {
+  isCurrent = () => true,
   probeOnly = false,
   selectionKey = '',
   autoIntent = '',
@@ -609,7 +610,7 @@ async function runResolvedStrategy(deps, {
     browserProjects = [],
     ready,
   } = context;
-  if (!ready) return;
+  if (!ready || !isCurrent()) return;
   if (flight.inFlight.current) {
     if (probeSignature) {
       flight.pendingProbe.current = { probeOnly, autoIntent, probeSignature };
@@ -671,7 +672,7 @@ async function runResolvedStrategy(deps, {
           workspaceFingerprint: cardProjectFingerprint(latest.currentProject),
         } : {}),
       });
-      if (!latest.ready
+      if (!isCurrent() || !latest.ready
         || !sameCardResolutionContext(requestContext, contextFrom(latestLink, true), { workspace })
         || (sharedLink.card?.id && (
           !deps.isCardLinkConnected(sharedLink)
@@ -936,7 +937,7 @@ async function runResolvedStrategy(deps, {
         devices: { ...defaults.devices, ...snapshot.devices },
       };
     }
-    const result = await actions.replaceProject(studioProject, { confirmDiscard: () => true });
+    const result = await actions.replaceProject(studioProject, { confirmDiscard: () => true, canApply: isCurrent });
     if (!result.ok) {
       ui.report({
         status: result.reason === 'cancelled' ? 'idle' : 'error',
@@ -971,6 +972,7 @@ async function runResolvedStrategy(deps, {
     } : null);
     ui.openPatterns();
   } catch (error) {
+    if (!replacementCommitted && !isCurrent()) return;
     ui.report({
       status: 'error',
       message: associationHandoffFailed

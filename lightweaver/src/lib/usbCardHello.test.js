@@ -25,7 +25,7 @@ function fakePort(reply, { openFails = false } = {}) {
       while ((end = input.indexOf('\n')) >= 0) {
         const request = JSON.parse(input.slice(0, end)); input = input.slice(end + 1);
         port.writes.push(request);
-        for (const line of reply(request) || []) {
+        for (const line of reply(request, controller) || []) {
           controller.enqueue(new TextEncoder().encode((typeof line === 'string' ? line : JSON.stringify(line)) + '\n'));
         }
       }
@@ -57,6 +57,30 @@ test('a temporarily unavailable CH340 opens again before the first hello without
   };
   assert.equal((await helloUsbCard({ port }))?.cardId, GOOD.cardId);
   assert.equal(attempts, 2);
+  assert.equal(port.closed, 1);
+  assert.deepEqual(port.writes.map(r => r.command), ['hello']);
+});
+
+test('a wall clock step during the CH340 retry does not consume the USB hello budget', async t => {
+  let wallTime = Date.now();
+  t.mock.method(Date, 'now', () => wallTime);
+  const port = fakePort(r => [ok(r)]);
+  port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
+  const open = port.open;
+  let attempts = 0;
+  port.open = async () => {
+    if (++attempts === 1) {
+      // Adjust only the wall clock during the driver's real 200 ms pause.
+      setTimeout(() => { wallTime += 60_000; }, 25);
+      throw new DOMException('Driver still releasing', 'NetworkError');
+    }
+    return open();
+  };
+  const hello = await helloUsbCard({ port });
+  assert.equal(hello?.cardId, GOOD.cardId);
+  assert.equal(hello.bootId, GOOD.bootId);
+  assert.equal(attempts, 2);
+  assert.equal(port.opened, 1);
   assert.equal(port.closed, 1);
   assert.deepEqual(port.writes.map(r => r.command), ['hello']);
 });
@@ -99,6 +123,39 @@ test('a short address check can lose the first hello and still finish on the sam
   assert.equal(port.closed, 1);
   assert.deepEqual(port.writes.map(r => r.command), ['hello', 'hello']);
   assert.notEqual(port.writes[0].id, port.writes[1].id);
+});
+
+test('USB discovery keeps an explicit pending join separate from a settled station and drops credentials', async () => {
+  for (const transitionPending of [true, false]) {
+    const wifi = { ...GOOD.wifi, transitionPending, password: 'private', ssid: 'private' };
+    const hello = await helloUsbCard({ port: fakePort(r => [ok(r, { wifi })]) });
+    assert.equal(hello.wifi.transitionPending, transitionPending);
+    assert.doesNotMatch(JSON.stringify(hello), /private/);
+  }
+});
+
+test('requireOpen rejects a stalled native open but cancellation is quiet and a late handle closes once', async () => {
+  for (const cancel of [false, true]) {
+    const port = fakePort(() => []);
+    let finish;
+    port.open = async () => { port.opened++; await new Promise(resolve => { finish = resolve; }); };
+    const controller = new AbortController();
+    const read = helloUsbCard({ port, requireOpen: true, timeoutMs: 100, signal: controller.signal });
+    try {
+      if (cancel) { controller.abort(); assert.equal(await read, null); }
+      else await assert.rejects(read, { code: 'usb-open-failed', timedOut: true });
+      assert.equal(serialPortCleanupState(port), 'pending');
+      assert.equal(port.closed, 0);
+      assert.equal(await helloUsbCard({ port, timeoutMs: 100 }), null);
+    } finally {
+      finish();
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.equal(port.opened, 1);
+    assert.equal(port.closed, 1);
+    assert.deepEqual(port.writes, []);
+    assert.equal(serialPortCleanupState(port), '');
+  }
 });
 
 test('cancelling a pending native open returns control and closes its eventual handle once', async () => {
@@ -203,6 +260,72 @@ test('a malformed card id, version or build number resolves null', async () => {
   }
 });
 
+test('a strict USB check reports an unverified reply without revealing it', async () => {
+  for (const extra of [{ buildNumber: null }, { cardId: 'bad' }, { bootId: '' }, { ok: false }]) {
+    const port = fakePort(r => [ok(r, { ...extra, detail: 'private payload' })]);
+    await assert.rejects(helloUsbCard({ port, requireOpen: true, timeoutMs: 180 }), error => {
+      assert.equal(error.code, 'usb-hello-unverified');
+      assert.match(error.message, /replied.*could not verify.*cable/i);
+      assert.doesNotMatch(error.message, /private|silent|restart|erase/i);
+      return true;
+    });
+    assert.equal(port.closed, 1);
+    assert.deepEqual(port.writes.map(req => req.command), ['hello']);
+  }
+});
+
+test('a strict check waits for a later valid hello on the same open port', async () => {
+  const port = fakePort(r => [ok(r, port.writes.length === 1 ? { buildNumber: null } : {})]);
+  const reply = await helloUsbCard({ port, requireOpen: true, timeoutMs: 900 });
+  assert.equal(reply.cardId, GOOD.cardId);
+  assert.deepEqual(port.writes.map(req => req.command), ['hello', 'hello']);
+  assert.equal(port.opened, 1);
+  assert.equal(port.closed, 1);
+});
+
+test('strict checks leave silence, serial noise and unrelated replies on the silent path', async () => {
+  for (const reply of [() => [], r => [
+    'bad data', 'null', ok(r, { id: 'old' }), ok(r, { protocol: 'different' }), ok(r, { command: 'status' }),
+  ]]) {
+    const port = fakePort(reply);
+    assert.equal(await helloUsbCard({ port, requireOpen: true, timeoutMs: 180 }), null);
+    assert.equal(port.closed, 1);
+  }
+});
+
+test('an interrupted USB read, early EOF or write is distinct from silence only for strict checks', async () => {
+  for (const interrupt of [
+    (_, sink) => sink.error(new DOMException('private driver detail', 'NetworkError')),
+    (_, sink) => sink.close(),
+    () => { throw new Error('private driver detail'); },
+  ]) {
+    for (const requireOpen of [false, true]) {
+      const port = fakePort(interrupt);
+      const check = helloUsbCard({ port, requireOpen, timeoutMs: 500 });
+      if (requireOpen) await assert.rejects(check, error => {
+        assert.equal(error.code, 'usb-read-interrupted');
+        assert.match(error.message, /interrupted.*cable/i);
+        assert.doesNotMatch(error.message, /private|silent|restart|erase/i);
+        return true;
+      });
+      else assert.equal(await check, null);
+      assert.deepEqual(port.writes.map(req => req.command), ['hello']);
+      assert.equal(port.closed, 1);
+    }
+  }
+});
+
+test('cancelling a strict USB check after a malformed reply stays quiet', async () => {
+  const stop = new AbortController();
+  const port = fakePort(r => {
+    setTimeout(() => stop.abort(), 10);
+    return [ok(r, { buildNumber: null })];
+  });
+  assert.equal(await helloUsbCard({ port, requireOpen: true, signal: stop.signal, timeoutMs: 800 }), null);
+  assert.equal(port.closed, 1);
+  assert.equal(port.writes.length, 1);
+});
+
 test('silence resolves null and the port is closed', async () => {
   const port = fakePort(() => []);
   const started = Date.now();
@@ -258,6 +381,8 @@ test('Wi-Fi connect passes the USB card id as the expected id and reports a diff
     ['storage-unavailable', /storage/], ['card-busy', /operation/], ['usb-inspection', /USB/],
     ['connection-superseded', /selected card changed/], ['disconnected-by-user', /disconnected/],
     ['exact-writes-unavailable', /firmware/], ['firmware-incompatible', /firmware/],
+    ['wifi-pending', /still joining Wi-Fi/], ['status-http', /HTTP/],
+    ['invalid-status', /answered.*verify/], ['identity-missing', /answered.*verify/],
   ]) {
     const blocked = await connectHelloCardOverWifi(GOOD, { select: async () => ({ ok: false, reason }) });
     assert.equal(blocked.reason, reason);

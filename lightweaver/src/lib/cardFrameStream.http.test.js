@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 
 import { createCardFrameStream, createHttpFrameTransport } from './cardFrameStream.js';
 
+test('a late stop cannot cancel a new controller while the old frame drains', async () => {
+  let pump, finish, current = true, stops = 0;
+  const stream = createCardFrameStream({
+    transport: {
+      sendFrame: () => new Promise(resolve => { finish = resolve; }),
+      sendCancel: async () => { stops++; return { ok: true }; },
+    },
+    ownershipCoordinator: null, canRelease: () => current,
+    setIntervalImpl: cb => { pump = cb; return 1; },
+    clearIntervalImpl: () => {},
+  });
+  stream.start();
+  stream.push(['ffffff']);
+  const pending = pump();
+  const stopping = stream.stop();
+  current = false;
+  finish({ ok: true });
+  await Promise.all([pending, stopping]);
+  assert.equal(stops, 0);
+});
+
 function jsonResponse(body) {
   return { ok: true, status: 200, json: async () => body };
 }

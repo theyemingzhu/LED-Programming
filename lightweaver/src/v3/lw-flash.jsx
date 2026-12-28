@@ -40,13 +40,15 @@ import {
   clearCardCommissioning,
   commissioningReconnectHost,
   completeCardInstall,
+  leaveVerifiedBlankReinstall,
   readCardCommissioning,
   recordCardUsbWifiAttempt,
   selectCardCommissioningStage,
   writeCardCommissioning,
 } from '../lib/cardCommissioningFlow.js';
 import { takeUsbWifiChange } from '../lib/usbWifiChangeEntry.js';
-import { openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from '../lib/usbWifiProvisioning.js';
+import { interruptedNewCardTarget, openUsbWifiSession, retryUsbWifiScan, usbWifiErrorMessage, usbWifiInputIssue } from '../lib/usbWifiProvisioning.js';
+import { meetJoinedCard, recoverUsbJoin } from '../lib/usbCards.js';
 import {
   cardSupportsSoftwareFirmwareUpdateGrant,
   describeFirmwareUpdate,
@@ -112,7 +114,7 @@ import { usePieceSetup } from '../state/usePieceSetup.js';
 import { KeepWifiTick, PieceChoice, PieceLit, PieceProgress } from '../components/card/PieceSetup.jsx';
 import { WipedCardDoors } from '../components/card/WipedCardDoors.jsx';
 import {
-  finishPieceStep, getPieceSetup, leavePieceSetup, nextPieceCard, pageWifi, patchPieceSetup, rememberPageWifi,
+  finishPieceStep, forgetPageWifi, getPieceSetup, leavePieceSetup, nextPieceCard, pageWifi, patchPieceSetup, rememberPageWifi,
   startPieceStep, stopPieceStep, wiringSentence,
 } from '../lib/pieceSetup.js';
 import { pieceRunActive } from '../lib/pieceSetupRun.js';
@@ -1655,7 +1657,7 @@ import { withHomePage } from '../lib/homeRoute.js';
     return onTitle ? null : <Heading>{children}</Heading>;
   }
 
-  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onTitle, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false, newCard = false }) {
+  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onTitle, onConnectCard, onOpenCardSettings, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false, newCard = false }) {
     const { serializeProject, flushProjectAutosave, markProjectPersisted, projectLifecycle } = useProject();
     const capabilities = detectInstallerCapabilities();
     // From a blank card to a saved piece playing (docs/blank-card-path.md).
@@ -1679,10 +1681,12 @@ import { withHomePage } from '../lib/homeRoute.js';
     const [cardState, setCardState] = useState({ state: 'idle', hardware: null, error: '' });
     const [eraseConfirmed, setEraseConfirmed] = useState(false);
     const [factoryResetTarget, setFactoryResetTarget] = useState(newCard ? '' : null);
+    const resetSourceRef = useRef(null);
     // A new card is set up from the cable, whichever card is connected. The
     // connected one is never the target, and no open design is sent to the new
     // one: what goes on it is asked at the end.
     const [newCardJoined, setNewCardJoined] = useState(null);
+    const [skipNewCardResume, setSkipNewCardResume] = useState(false);
     const connectedCardId = isCardLinkConnected(cardLink) ? cardLink.card?.id || '' : '';
     const factoryReset = factoryResetTarget !== null;
     const [progress, setProgress] = useState(0);
@@ -2362,6 +2366,15 @@ import { withHomePage } from '../lib/homeRoute.js';
       setWifiNetworks([]);
     };
 
+    const refuseConnectedCard = id => {
+      const live = getCardLinkState();
+      if (!newCard || !isCardLinkConnected(live) || live.card?.id !== id) return;
+      const own = new Error('The card on the cable is the one you are connected to. Nothing was erased. Plug in the card you want to set up, then look again.');
+      own.code = 'wrong-usb-card';
+      own.connectedId = id;
+      throw own;
+    };
+
     const stopChangedSetup = () => {
       if (!mountedRef.current) return;
       clearWifiForm();
@@ -2411,7 +2424,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           await releaseHeldInspection({ clearRegistry: true, preserveState: true, invalidate: true });
         }
         signal.throwIfAborted();
-        const previous = transportRef.current
+        let previous = transportRef.current
           ? { loader: loaderRef.current, transport: transportRef.current }
           : null;
         if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
@@ -2425,6 +2438,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         // A blank board or one in the bootloader stays silent and the slower
         // flash-read inspection below runs exactly as before.
         let helloPort = suppliedPort;
+        let inspectedHello = null;
         setUsbHelloNote('');
         setUsbHelloCard(null);
         const pairedId = selection.paired?.id;
@@ -2445,6 +2459,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             port: helloPort, requireOpen: true,
             signal: search ? AbortSignal.any([signal, search.signal]) : signal,
           }).finally(() => unsubscribe?.());
+          inspectedHello = hello;
           if (!mountedRef.current) return;
           if (search?.signal.aborted || superseded()) { stopStartup(); return; }
           if (!selection.current()) {
@@ -2460,7 +2475,8 @@ import { withHomePage } from '../lib/homeRoute.js';
             inspectingNewCard = false;
             const stationIp = usableCardStationIp(hello.wifi?.stationIp);
             if (stationIp && hello.wifi?.transition === 'station') {
-              startPieceRun({ cardId: hello.cardId, firmwareVersion: hello.firmwareVersion, buildId: hello.buildId, bootId: hello.bootId, host: stationIp });
+              startPieceRun({ cardId: hello.cardId, firmwareVersion: hello.firmwareVersion, buildId: hello.buildId,
+                buildNumber: hello.buildNumber, bootId: hello.bootId, host: stationIp });
               return;
             }
             if (!await beginUsbWifiSetupFromHello(hello, helloPort, [])) {
@@ -2505,20 +2521,18 @@ import { withHomePage } from '../lib/homeRoute.js';
             return;
           }
         }
-        const refuseConnectedCard = id => {
-          const live = getCardLinkState();
-          if (!newCard || !isCardLinkConnected(live) || live.card?.id !== id) return;
-          const own = new Error('The card on the cable is the one you are connected to. Nothing was erased. Plug in the card you want to set up, then look again.');
-          own.code = 'wrong-usb-card';
-          throw own;
-        };
         // A running card says who it is without a restart, so the connected
         // card is recognised before the check that would restart it.
-        if (newCard && !previous && navigator.serial?.requestPort) {
+        if (newCard && navigator.serial?.requestPort) {
+          if (previous) {
+            const released = await releaseInspectedConnection(previous.loader, previous.transport);
+            if (!released) throw new Error('Studio could not release the previous USB card. Choose the port again. Nothing was written.');
+            previous = null;
+          }
           helloPort = await selectEspSerialPort({ suppliedPort, signal });
-          const hello = await helloUsbCard({ port: helloPort, signal });
+          inspectedHello = await helloUsbCard({ port: helloPort, signal });
           if (!mountedRef.current) return;
-          if (hello) refuseConnectedCard(hello.cardId);
+          if (inspectedHello) refuseConnectedCard(inspectedHello.cardId);
         }
         const inspectPort = (port, previous = null) => replaceInstallConnection({
           previous,
@@ -2539,8 +2553,16 @@ import { withHomePage } from '../lib/homeRoute.js';
           await releaseInspectedConnection(connection.loader, connection.transport);
           return;
         }
-        try { refuseConnectedCard(hardware.cardId); } catch (error) {
+        try {
+          if (inspectedHello && inspectedHello.cardId !== hardware.cardId) {
+            const mismatch = new Error('A different card answered during USB inspection. Choose the USB port again. Nothing was erased.');
+            mismatch.code = 'wrong-usb-card';
+            throw mismatch;
+          }
+          refuseConnectedCard(hardware.cardId);
+        } catch (error) {
           await releaseInspectedConnection(connection.loader, connection.transport);
+          clearWifiForm();
           throw error;
         }
         const expectedInspectionCard = factoryReset ? factoryResetTarget : uncertainUsbRecovery ? recoveryCard.id : preservingTarget;
@@ -2717,7 +2739,18 @@ import { withHomePage } from '../lib/homeRoute.js';
           cardId: hardware.cardId,
           release: () => releaseHeldInspection(),
         });
-        setCardState({ state: 'ready', hardware, bootAreaErased: erased === true, error: '' });
+        // The hello describes the app that answered before inspection. Keep it
+        // separate from measured firmware and all signed update decisions.
+        const reportedFirmware = inspectedHello?.cardId === hardware.cardId && inspectedHello.buildNumber > 0
+          ? `${inspectedHello.firmwareVersion} · ${formatFirmwareBuildLabel(inspectedHello)} (reported over USB)` : '';
+        // Only the matching card's project report travels through this reset.
+        // Keep it off the hardware record and out of persisted commissioning.
+        const beforeReset = newCard ? {
+          cardId: hardware.cardId, hasProject: inspectedHello?.hasProject ?? null,
+          projectId: inspectedHello?.projectId || '', projectName: inspectedHello?.projectName || '',
+        } : null;
+        const previousBootId = newCard && inspectedHello?.cardId === hardware.cardId ? inspectedHello.bootId : '';
+        setCardState({ state: 'ready', hardware, reportedFirmware, beforeReset, previousBootId, bootAreaErased: erased === true, error: '' });
         setSelectedStage(previous => previous === 'connect-card' ? 'install-safely' : previous);
         if (erased) setUsbFirmwareRead({ state: 'unavailable', progress: 0, bytesRead: 0, totalBytes: 0 });
         else startFirmwareRead(connection.loader, hardware);
@@ -2738,6 +2771,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           return;
         }
         setCardState({ state: 'error', hardware: null, error: error?.message || String(error),
+          connectedId: error?.connectedId,
           openRejected: error?.code === 'usb-open-failed',
           // After switching physical sockets the old grant can still be
           // listed. Let the next click select the COM socket explicitly.
@@ -2802,6 +2836,7 @@ import { withHomePage } from '../lib/homeRoute.js';
     // mismatch must not silently pick the same previously granted adapter.
     const chooseDifferentCard = async () => {
       if (findingRef.current || installingRef.current) return;
+      setEraseConfirmed(false);
       const selection = captureUsbSelection();
       const route = window.location.href;
       const signal = usbSelectionRef.current;
@@ -2816,6 +2851,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         findingRef.current = false;
       }
       if (!mountedRef.current || signal.aborted) return;
+      clearWifiForm();
       if (awaitingRememberedCardLink) {
         if (route !== window.location.href || isCardLinkConnected(getCardLinkState())) return;
         setCardState({ state: 'usb-selected', hardware: null, error: '', choice: { port, selection, route, signal } });
@@ -2833,6 +2869,22 @@ import { withHomePage } from '../lib/homeRoute.js';
       });
     };
 
+    const finishBlankReinstall = (flow, status, host) => {
+      if (!mountedRef.current || !leaveVerifiedBlankReinstall(flow, status, host)) return false;
+      const source = resetSourceRef.current;
+      const beforeReset = source?.cardId === status.cardId && source.bootId === flow.installTarget.previousBootId
+        ? source : { cardId: status.cardId, hasProject: null };
+      wifiInstallRef.current = null;
+      pendingSetupSaveRef.current = null;
+      setCommissioning(null);
+      setSelectedStage('connect-card');
+      setInstallState('complete');
+      setNewCardJoined({ cardId: status.cardId, bootId: status.bootId, host, beforeReset,
+        previousBootId: flow.installTarget.previousBootId,
+        firmwareVersion: status.firmwareVersion, buildId: status.buildId, buildNumber: status.buildNumber });
+      return true;
+    };
+
     const completeWifiSetup = async (postFlashNetwork) => {
       const context = wifiInstallRef.current;
       if (!context) return;
@@ -2848,6 +2900,14 @@ import { withHomePage } from '../lib/homeRoute.js';
         setInstallState('complete');
         return;
       }
+      // The cable can restart a card on opening. Keep the boot and join that
+      // actually supplied this station address, including on a progress retry.
+      const joinedCard = {
+        cardId: context.expected.cardId, firmwareVersion: context.expected.firmwareVersion,
+        buildId: context.expected.buildId, buildNumber: context.expected.buildNumber,
+        host: postFlashNetwork.stationIp, bootId: postFlashNetwork.identity?.bootId,
+        handoffGeneration: postFlashNetwork.handoffGeneration,
+      };
       if (newCard && postFlashNetwork.state === 'station' && postFlashNetwork.stationIp) {
         // The setup record only guarded the write. Closing it here means that
         // no later visit can offer the open design to this card.
@@ -2856,7 +2916,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         if (!mountedRef.current) return;
         setCommissioning(null);
         setInstallState('complete');
-        setNewCardJoined({ cardId: context.expected.cardId, buildId: context.expected.buildId, host: postFlashNetwork.stationIp });
+        setNewCardJoined({ ...joinedCard, beforeReset: context.beforeReset });
         return;
       }
       // USB has already proved that this exact card joined Wi-Fi. If browser
@@ -2879,6 +2939,14 @@ import { withHomePage } from '../lib/homeRoute.js';
       }
       if (wifiInstallRef.current !== context) return false;
       pendingSetupSaveRef.current = null;
+      if (context.expected.requireEmpty && joinedCard.bootId && joinedCard.host) {
+        // A same-card reset may finish over the direct LAN while the older
+        // card-page connection still points to its previous boot or address.
+        setWifiStatus({ state: 'connecting', message: 'Checking the empty card at its new Wi-Fi address…' });
+        const result = await meetJoinedCard(joinedCard, joinedCard.host, { signal: usbSelectionRef.current });
+        if (!mountedRef.current || wifiInstallRef.current !== context || result.cancelled) return false;
+        if (result.ok && finishBlankReinstall(completed, result.status, result.host)) return true;
+      }
       wifiInstallRef.current = null;
       if (!mountedRef.current) return;
       setCommissioning(completed);
@@ -2888,8 +2956,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         // The light check is skipped only for wiring that says where every
         // light is. Anything less goes to the ordinary steps, with the reason.
         if (piece.wiringReady()) {
-          startPieceRun({ cardId: context.expected.cardId, firmwareVersion: context.expected.firmwareVersion,
-            buildId: context.expected.buildId, host: postFlashNetwork.stationIp }, completed);
+          startPieceRun(joinedCard, completed);
         } else leavePieceSetup(wiringSentence(getPieceSetup().name));
       }
       return true;
@@ -2941,10 +3008,13 @@ import { withHomePage } from '../lib/homeRoute.js';
           context.port = port;
         }
         const waitForUartBoot = context.justReset && isCh340Port(context.port);
+        const afterInstall = !choosePort && context.factoryWriteVerified === true && (context.justReset || context.droppedPort);
         context.justReset = false;
+        context.droppedPort = false;
         const session = await openUsbWifiSession({ port: context.port, expected: context.expected,
-          helloReadyTimeoutMs: context.helloReadyTimeoutMs || 0, waitForUartBoot });
+          helloReadyTimeoutMs: context.helloReadyTimeoutMs || 0, waitForUartBoot, afterInstall, signal: usbSelectionRef.current });
         if (!current()) { await session.close(); return null; }
+        if (session.reconnectedPort) context.port = session.reconnectedPort;
         reportInstallFirmwareEvidence({ ...session.identity, id: session.identity.cardId, source: 'usb-runtime' });
         // The running card itself just named the exact software that was written.
         if (getPieceSetup().phase === 'working') { finishPieceStep('software'); startPieceStep('wifi'); }
@@ -2962,9 +3032,11 @@ import { withHomePage } from '../lib/homeRoute.js';
           ? readFirmwareUpdateSession()?.usbWifiAttempt || context.attempt
           : context.flow.usbWifiAttempt;
         const stationIp = session.identity.stationIp || session.identity.handoffStationIp;
-        if (stationIp) {
+        // A resumed pending join must prove the saved attempt below first.
+        if (stationIp && !(session.identity.handoffStationIp && savedAttempt)) {
           wifiSessionRef.current = session;
-          await completeWifiSetup({ state: 'station', stationIp });
+          await completeWifiSetup({ state: 'station', stationIp, identity: session.identity,
+            handoffGeneration: session.identity.handoffGeneration });
           return null;
         }
         if (session.identity.freshInstallEligible !== true && session.identity.usbWifiChange !== true) {
@@ -2973,7 +3045,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             try {
               const result = await session.resumeAttempt(savedAttempt);
               if (result.state === 'station') {
-                await completeWifiSetup({ state: 'station', stationIp: result.stationIp });
+                await completeWifiSetup(result);
                 return null;
               }
             } catch { /* An old attempt cannot authorize a new credential write. */ }
@@ -2990,7 +3062,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             const result = await session.resumeAttempt(savedAttempt);
             if (!mountedRef.current) return null;
             if (result.state === 'station') {
-              await completeWifiSetup({ state: 'station', stationIp: result.stationIp });
+              await completeWifiSetup(result);
               return null;
             }
             setWifiStatus({ state: result.state, message: result.message, diagnostics: result.diagnostics });
@@ -3020,9 +3092,13 @@ import { withHomePage } from '../lib/homeRoute.js';
           setWifiPassword('');
           setWifiPasswordVisible(false);
         }
+        const lostAfterWrite = context.factoryWriteVerified && !context.flow?.usbWifiAttempt && error?.code === 'disconnected';
+        context.droppedPort = lostAfterWrite;
         if (mountedRef.current) setWifiStatus(error?.name === 'NotFoundError'
           ? previousStatus
-          : { state: 'error', message: usbWifiErrorMessage(error?.code), setupAfterWrite });
+          : { state: 'error', message: lostAfterWrite
+            ? 'The firmware write finished. Studio lost USB before it could verify the restart. Select USB card again and choose the same card. You do not need to erase it again.'
+            : usbWifiErrorMessage(error?.code), setupAfterWrite });
         if (context.kind === 'preserving-update' && !preservingUsbRuntimeVerifiedRef.current) {
           if (isCh340Port(context.port) && ['timeout', 'disconnected'].includes(error?.code)) {
             throw new Error('No running firmware reply on CH340. Some releases only answer on native ESP32 USB. Keep the cable connected and use Check running firmware over local network. The update result remains unknown.');
@@ -3049,7 +3125,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         // for a genuinely disconnected session.
         const result = await session.resumeAttempt(savedAttempt);
         if (!mountedRef.current) return;
-        if (result.state === 'station') await completeWifiSetup({ state: 'station', stationIp: result.stationIp });
+        if (result.state === 'station') await completeWifiSetup(result);
         else setWifiStatus({ state: result.state, message: result.message, diagnostics: result.diagnostics });
       } catch (error) {
         if (['timeout', 'disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)) {
@@ -3140,6 +3216,8 @@ import { withHomePage } from '../lib/homeRoute.js';
     const joinWifiUsb = async (session = wifiSessionRef.current, kept = null) => {
       if (!session || wifiBusyRef.current) return;
       wifiBusyRef.current = true;
+      const context = wifiInstallRef.current;
+      let attempted = false;
       const credentials = kept || { ssid: wifiSsid, password: wifiPassword, openNetwork: wifiOpenNetwork };
       const forPiece = getPieceSetup().phase === 'working';
       if (forPiece) {
@@ -3151,8 +3229,11 @@ import { withHomePage } from '../lib/homeRoute.js';
       setWifiPasswordVisible(false);
       setWifiStatus({ state: 'joining', message: 'Sending Wi-Fi details to this card over USB and waiting for it to join…' });
       try {
-        const result = await session.join(credentials, { onAttempt: async ({ id, bootId }) => {
-          const context = wifiInstallRef.current;
+        const result = await session.join(credentials, { checkLostProvision: newCard || context.expected?.requireEmpty,
+          onAttempt: async ({ id, bootId }) => {
+          if (!mountedRef.current || !context || context !== wifiInstallRef.current || session !== wifiSessionRef.current) {
+            throw new Error('The USB connection changed. Nothing was sent.');
+          }
           if (context.kind === 'preserving-update') {
             const saved = readFirmwareUpdateSession();
             if (!saved || saved.mode !== 'usb' || saved.cardId !== context.expected.cardId
@@ -3170,22 +3251,46 @@ import { withHomePage } from '../lib/homeRoute.js';
             if (!await writeCardCommissioning(next)) throw new Error('Studio could not save the USB recovery identity before sending Wi-Fi details.');
             context.flow = next;
           }
+          if (!mountedRef.current || context !== wifiInstallRef.current || session !== wifiSessionRef.current) {
+            throw new Error('The USB connection changed. Nothing was sent.');
+          }
+          attempted = true;
         } });
         // Only details a card really joined with are kept, only for this page,
         // and only while the tick is on (lib/pieceSetup.js).
         if (forPiece && result.state === 'station') rememberPageWifi(credentials);
+        else if (kept && result.state === 'failed') forgetPageWifi();
         credentials.password = '';
         if (!mountedRef.current) return;
         if (result.state === 'station') {
           setWifiStatus({ state: 'joined', message: `This exact card joined at ${result.stationIp}. Verifying its local connection next.` });
-          await completeWifiSetup({ state: 'station', stationIp: result.stationIp });
+          await completeWifiSetup(result);
         } else setWifiStatus({ state: result.state, message: result.message, diagnostics: result.diagnostics });
       } catch (error) {
+        credentials.password = '';
+        if (!mountedRef.current || context !== wifiInstallRef.current || session !== wifiSessionRef.current) return;
+        if (kept && attempted && !['timeout', 'disconnected'].includes(error?.code)) forgetPageWifi();
         if (['timeout', 'disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)) {
-          await wifiSessionRef.current?.close();
+          await session.close();
+          if (!mountedRef.current || context !== wifiInstallRef.current || session !== wifiSessionRef.current) return;
           wifiSessionRef.current = null;
         }
-        if (mountedRef.current) setWifiStatus({ state: 'error', message: usbWifiErrorMessage(error?.code) });
+        if ((newCard || context?.expected?.requireEmpty) && attempted && ['timeout', 'disconnected'].includes(error?.code)
+          && context?.flow?.usbWifiAttempt?.bootId === session.identity?.bootId) {
+          setWifiStatus({ state: 'connecting', message: 'The USB reply stopped. Checking for this card on Wi-Fi…' });
+          const known = readPersistedCardIdentity();
+          const result = await recoverUsbJoin(session.identity, credentials.ssid, {
+            signal: usbSelectionRef.current, acceptedGeneration: error.handoffGeneration,
+            knownHosts: known?.id === session.identity.cardId ? [known.address] : [],
+          });
+          if (!mountedRef.current || context !== wifiInstallRef.current || result.cancelled) return;
+          if (result.ok) {
+            await completeWifiSetup({ state: 'station', stationIp: result.host,
+              identity: { ...session.identity, bootId: result.status.bootId }, handoffGeneration: error.handoffGeneration });
+          } else setWifiStatus({ state: 'error', message: result.message });
+          return;
+        }
+        if (mountedRef.current) setWifiStatus({ state: 'error', message: usbWifiErrorMessage(error?.code, error?.busyReason) });
       } finally { credentials.password = ''; wifiBusyRef.current = false; }
     };
 
@@ -3216,7 +3321,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             if (!result.scanning) break;
           } catch (error) {
             if (!currentSession()) return;
-            if (error?.code !== 'busy') throw error;
+            if (!retryUsbWifiScan(error)) throw error;
             waitingForBusy = true;
             setWifiStatus({ state: 'scanning', message: 'Card is busy. You can type the network name while you wait.' });
           }
@@ -3243,7 +3348,7 @@ import { withHomePage } from '../lib/homeRoute.js';
           if (wifiSessionRef.current === session) wifiSessionRef.current = null;
         }
         if (mountedRef.current && (wifiSessionRef.current === session || !wifiSessionRef.current)) {
-          setWifiStatus({ state: 'error', message: usbWifiErrorMessage(error?.code) });
+          setWifiStatus({ state: 'error', message: usbWifiErrorMessage(error?.code, error?.busyReason) });
         }
       } finally { wifiBusyRef.current = false; }
     };
@@ -3300,6 +3405,14 @@ import { withHomePage } from '../lib/homeRoute.js';
       // held here. Consent and Wi-Fi details never carry over with it.
       const keepInspection = preservingMode === 'usb' && usbInspectionReady
         && expectedCardId === cardState.hardware.cardId && holdsUsbCard(expectedCardId);
+      // USB inspection takes the active card offline. Preserve only its
+      // exact boot and project evidence from the deliberate Reset choice.
+      const source = cardLink?.card?.id === expectedCardId && cardLink.validatedBootId === cardLink.readiness?.bootId
+        && ['connected-direct', 'connected-bridge'].includes(cardLink.state) ? cardLink.readiness : null;
+      resetSourceRef.current = source?.cardId === expectedCardId && source.bootId ? {
+        cardId: source.cardId, bootId: source.bootId, hasProject: source.knownGoodProject,
+        projectId: source.projectId || '', projectName: source.projectName || '',
+      } : null;
       setFactoryResetTarget(expectedCardId);
       setEraseConfirmed(false);
       if (!keepInspection) setCardState({ state: 'idle', hardware: null, error: '' });
@@ -3336,7 +3449,7 @@ import { withHomePage } from '../lib/homeRoute.js';
         <p role={wifiStatus.state === 'error' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>
         <div className="install-confirm-action">
           <button type="button" className="btn" onClick={() => { void connectWifiUsb(); }}>Retry USB setup</button>
-          <button type="button" className="btn" onClick={() => { void connectWifiUsb({ choosePort: true }); }}>Select USB card again</button>
+          <button type="button" className={wifiInstallRef.current?.droppedPort ? 'btn primary' : 'btn'} onClick={() => { void connectWifiUsb({ choosePort: true }); }}>Select USB card again</button>
         </div>
         <p>If the card is already on Wi-Fi, connect this computer to the same Wi-Fi and reconnect.</p>
         <div className="install-confirm-action">
@@ -3446,7 +3559,7 @@ import { withHomePage } from '../lib/homeRoute.js';
       // The erase tick may be skipped only for a board whose start-up areas were
       // read and found empty, and only for a piece the person asked to install.
       const pieceInstall = getPieceSetup().phase === 'working';
-      if ((!eraseConfirmed && !(pieceInstall && bootAreaErased)) || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
+      if ((!eraseConfirmed && !(pieceInstall && bootAreaErased)) || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current || findingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
       if (newCard && cardState.hardware.cardId === connectedCardId) return;
       installingRef.current = true;
@@ -3468,13 +3581,23 @@ import { withHomePage } from '../lib/homeRoute.js';
         if (pieceInstall) stopPieceStep('software', 'The cable connection was lost before anything was written. Try again.');
         return;
       }
-      clearActiveUsbInspection(inspectionRef.current);
-      inspectionRef.current = null;
       const { manifest, bytes } = releaseState.release;
       const file = new File([bytes], `lightweaver-${manifest.firmwareVersion}.bin`, { type: 'application/octet-stream' });
       let handedToFlashWorkflow = false;
+      let pendingFlow = null;
+      let writeStarted = false;
+      const checkTarget = () => {
+        if (!mountedRef.current || !holdsUsbCard(cardState.hardware.cardId)) {
+          throw new Error('The USB connection changed. Select the card again. Nothing was erased.');
+        }
+        refuseConnectedCard(cardState.hardware.cardId);
+      };
       try {
+        checkTarget();
         const record = await persistProject();
+        checkTarget();
+        const resetSource = factoryResetTarget && resetSourceRef.current?.cardId === cardState.hardware.cardId
+          ? resetSourceRef.current : null;
         const started = beginCardCommissioning({
           source: 'web-serial',
           // An inspected card is never sent a project, also after a reload.
@@ -3488,13 +3611,21 @@ import { withHomePage } from '../lib/homeRoute.js';
             firmwareVersion: releaseState.release.manifest.firmwareVersion,
             buildId: releaseState.release.manifest.buildId,
             buildNumber: releaseState.release.manifest.buildNumber,
-            previousBootId: cardLink?.card?.id === cardState.hardware.cardId ? cardLink?.readiness?.bootId : '',
+            previousBootId: cardState.previousBootId || resetSource?.bootId || (cardLink?.card?.id === cardState.hardware.cardId ? cardLink?.readiness?.bootId : ''),
           },
         });
         if (!await writeCardCommissioning(started)) {
           throw new Error('Studio could not save the card setup recovery step. Make browser storage available, then find this exact card and retry. Nothing was written');
         }
-        setCommissioning(started);
+        pendingFlow = started;
+        checkTarget();
+        const beforeWrite = () => {
+          checkTarget();
+          clearActiveUsbInspection(inspectionRef.current);
+          inspectionRef.current = null;
+          setCommissioning(started);
+          writeStarted = true;
+        };
         // Keep the granted Web Serial port: flashFirmwareAndRelease closes the
         // esptool transport, but the permission survives, so the same port can
         // be reopened at 115200 to watch the card narrate its own boot.
@@ -3506,7 +3637,9 @@ import { withHomePage } from '../lib/homeRoute.js';
           file,
           address: 0,
           eraseAll: true,
-          flashFirmware,
+          flashFirmware: (...args) => flashFirmware(...args, beforeWrite),
+          disconnectESP: (loader, transport) => writeStarted
+            ? disconnectESP(loader, transport) : releaseInspectedConnection(loader, transport),
           onProgress: setProgress,
         });
         loaderRef.current = null;
@@ -3518,14 +3651,16 @@ import { withHomePage } from '../lib/homeRoute.js';
           buildNumber: releaseState.release.manifest.buildNumber,
           buildId: releaseState.release.manifest.buildId,
           previousBuildId: cardState.hardware.buildId,
-          previousBootId: cardLink?.readiness?.bootId,
+          previousBootId: started.installTarget.previousBootId,
         });
         setCardState(previous => ({ state: 'verifying', hardware: previous.hardware, error: '' }));
         wifiInstallRef.current = {
           flow: started, port: serialPort, factoryWriteVerified: true, justReset: true, helloReadyTimeoutMs: 12_000,
+          beforeReset: cardState.beforeReset,
           expected: { cardId: cardState.hardware.cardId, firmwareVersion: manifest.firmwareVersion,
             buildId: manifest.buildId, buildNumber: manifest.buildNumber,
-            previousBootId: cardLink?.card?.id === cardState.hardware.cardId ? cardLink?.readiness?.bootId : '' },
+            requireEmpty: Boolean(resetSource),
+            previousBootId: started.installTarget.previousBootId },
         };
         setInstallState('wifi-setup');
         const kept = pieceInstall ? pageWifi() : null;
@@ -3538,9 +3673,14 @@ import { withHomePage } from '../lib/homeRoute.js';
       } catch (error) {
         setPieceAutoJoin(false);
         if (pieceInstall) stopPieceStep('software', `The card software was not installed: ${error?.message || String(error)}`);
-        if (!handedToFlashWorkflow) {
-          await releaseInspectedConnection(loaderRef.current, transportRef.current);
+        if (!writeStarted) {
+          if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
+          inspectionRef.current = null;
+          if (pendingFlow) await clearCardCommissioning({ flowId: pendingFlow.flowId }).catch(() => {});
         }
+        if (!handedToFlashWorkflow) await releaseInspectedConnection(loaderRef.current, transportRef.current);
+        setEraseConfirmed(false);
+        clearWifiForm();
         loaderRef.current = null;
         transportRef.current = null;
         installingRef.current = false;
@@ -3803,16 +3943,19 @@ import { withHomePage } from '../lib/homeRoute.js';
         }} />,
     );
 
-    const showCommissioningPanel = !wifiUpdateActive && !wifiReadbackPending && installState !== 'wifi-setup' && (selectedStage === 'set-up-card' || selectedStage === 'check-lights'
+    const resumeTarget = newCard && !skipNewCardResume && interruptedNewCardTarget(commissioning, interruptedInstallFlowId);
+    const showCommissioningPanel = !wifiUpdateActive && !wifiReadbackPending && installState !== 'wifi-setup' && (resumeTarget || selectedStage === 'set-up-card' || selectedStage === 'check-lights'
       || (selectedStage === 'install-safely' && commissioning?.flowId && (
         (!factoryReset && !bootAreaErased && interruptedInstallFlowId === commissioning.flowId)
         || wifiInstallRef.current?.flow?.flowId === commissioning.flowId)));
     if (showCommissioningPanel) {
-      const interruptedUsbFlow = selectedStage === 'install-safely' && commissioning?.source === 'web-serial'
+      const interruptedUsbFlow = (resumeTarget || selectedStage === 'install-safely') && commissioning?.source === 'web-serial'
         && ['install-current-release', 'inspect-card'].includes(commissioning?.operation)
         && commissioning?.installTarget?.buildNumber != null
         ? commissioning : null;
-      const observedDifferentInstall = Boolean(interruptedUsbFlow
+      // New card setup deliberately keeps the other piece connected. The
+      // existing Wi-Fi selection is never authority to resume on this cable.
+      const observedDifferentInstall = Boolean(!resumeTarget && interruptedUsbFlow
         && ['connected-bridge', 'connected-direct'].includes(cardLink?.state)
         && cardLink?.validatedBootId && cardLink?.card?.id
         && (cardLink.card.id !== interruptedUsbFlow.installTarget.id
@@ -3838,10 +3981,23 @@ import { withHomePage } from '../lib/homeRoute.js';
             return;
           }
           if (signal.aborted) return;
+          if (resumeTarget) {
+            const current = readCardCommissioning();
+            const active = interruptedNewCardTarget(current, interruptedInstallFlowId);
+            if (!active || current.registryGeneration !== interruptedUsbFlow.registryGeneration
+              || active.id !== target.id || active.buildId !== target.buildId || active.buildNumber !== target.buildNumber
+              || active.firmwareVersion !== target.firmwareVersion || active.previousBootId !== target.previousBootId) {
+              setWifiStatus({ state: 'error', message: 'The saved setup changed. Reopen setup and check the card again.' });
+              return;
+            }
+          }
           wifiInstallRef.current = {
             flow: interruptedUsbFlow, port,
+            ...(resumeTarget ? { helloReadyTimeoutMs: 12_000, beforeReset: { cardId: target.id, hasProject: null } } : {}),
             expected: { cardId: target.id, firmwareVersion: target.firmwareVersion,
               buildId: target.buildId, buildNumber: target.buildNumber,
+              ...(resumeTarget || (interruptedUsbFlow.operation === 'install-current-release' && target.previousBootId)
+                ? { requireEmpty: true } : {}),
               previousBootId: target.previousBootId || '' },
           };
           setInstallState('wifi-setup');
@@ -3851,12 +4007,32 @@ import { withHomePage } from '../lib/homeRoute.js';
           if (mountedRef.current) setResumeUsbBusy(false);
         }
       };
+      if (resumeTarget) return pieceShell(<>
+        <header className="install-intro">
+          <InstallTaskTitle embedded={embedded} onTitle={onTitle}>Finish setting up the USB card</InstallTaskTitle>
+          <p>Studio was setting up <strong>{resumeTarget.id}</strong>. Select the same card to check its software and finish Wi-Fi setup without erasing it again.</p>
+        </header>
+        <section className="card install-action-card">
+          {releaseState.state === 'loading' && <p role="status">Verifying the official firmware…</p>}
+          {releaseState.state === 'error' && <p role="alert">Studio could not verify the official firmware. <button className="btn" type="button"
+            onClick={() => setReleaseAttempt(attempt => attempt + 1)}>Retry official firmware</button></p>}
+          {wifiStatus.state === 'error' && <p role="alert">{wifiStatus.message}</p>}
+          <div className="install-confirm-action">
+            <button type="button" className="btn primary" data-testid="resume-new-card-usb"
+              disabled={releaseState.state !== 'ready' || resumeUsbBusy}
+              onClick={() => { void resumeUsb(); }}>Resume Wi-Fi setup with USB</button>
+            <button type="button" className="btn" disabled={resumeUsbBusy}
+              onClick={() => setSkipNewCardResume(true)}>Set up a different card</button>
+          </div>
+        </section>
+      </>);
       return (
         <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
           {piece.setup.handReason && <div className="install-task"><p className="piece-note" role="status" data-testid="piece-hand-reason">{piece.setup.handReason}</p></div>}
           <CardCommissioningPanel
             result={null}
             link={cardLink}
+            onVerifiedBlankReinstall={finishBlankReinstall}
             onReconnect={(host) => onConnectCard?.(host)}
             onComplete={onCommissioningComplete}
             onReturnToConnection={onReturnToConnection}
@@ -4046,11 +4222,18 @@ import { withHomePage } from '../lib/homeRoute.js';
           {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card'
             : cardState.fromFind ? 'Choose USB port' : cardState.otherCard || cardState.otherHardware ? 'Choose another USB port' : newCard ? 'Find the card on USB' : 'Find connected card'}
         </button>
-        {newCard && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
+        {newCard && cardState.state === 'error' && <div className="install-check-error" role="alert">
+          <span>{cardState.error}
+            {onOpenCardSettings && connectedCardId && cardState.connectedId === connectedCardId && <>
+              {' '}To reset this card, open <button type="button" className="lw-link"
+                onClick={() => onOpenCardSettings(connectedCardId)}>Card settings</button> and choose “Flash card and start fresh”.
+            </>}
+          </span>
+        </div>}
         {!cardState.fromFind && resetOption}
         {cardState.state === 'ready' && (
           <div className="install-check-ok" data-testid="install-card-identity">
-            {newCard && <CardOnCable cardId={cardState.hardware.cardId} />}
+            {newCard && <CardOnCable cardId={cardState.hardware.cardId} beforeReset={cardState.beforeReset} />}
             <dl>
               <dt>Card</dt><dd>{cardState.hardware.cardId}</dd>
               <dt>Hardware</dt><dd>ESP32-S3 · 16 MB</dd>
@@ -4068,6 +4251,9 @@ import { withHomePage } from '../lib/homeRoute.js';
             )}
             {usbFirmwareRead.state === 'unproven' && <p role="status">USB found a Lightweaver app image, but could not verify which firmware is running.</p>}
             {usbFirmwareRead.state === 'identity-only' && <p role="status">USB verified the card’s identity. Check its running firmware above.</p>}
+            {newCard && !bootAreaErased && !updatePlan.installedLabel && !cardState.reportedFirmware && usbFirmwareRead.state === 'unavailable' && (
+              <p role="status">Studio could not read the running firmware. Keep the cable connected and choose Change connected card to check again before erasing.</p>
+            )}
           </div>
         )}
         {!preservingMode && releaseReady && (!newCard || cardState.state === 'ready') && (
@@ -4075,7 +4261,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             <div className="install-firmware-summary">
               <span>{lastKnown ? 'Last known firmware' : 'Current firmware'}</span>
               <strong>{bootAreaErased ? 'No boot firmware detected'
-                : updatePlan.installedLabel || (cardState.state !== 'ready' ? 'Not checked yet'
+                : updatePlan.installedLabel || cardState.reportedFirmware || (cardState.state !== 'ready' ? 'Not checked yet'
                   : usbFirmwareRead.state === 'reading' ? 'Checking…' : 'Unknown')}</strong>
               <span>Install</span>
               <strong>Official Lightweaver {releaseState.release.manifest.firmwareVersion} · {formatFirmwareBuildLabel(releaseState.release.manifest)} verified and ready</strong>

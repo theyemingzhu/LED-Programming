@@ -64,6 +64,11 @@ function giveLook(segment, template, look, { paletteForPattern, resolvePatternId
 // `flows: false` plays every layer along the wire, for a preview that cannot
 // follow echoes (the Patterns screen's comp tile).
 export function applyGroupingToPreviewSegments(segments, stored, { paletteForPattern = null, resolvePatternId = null, flows = true } = {}) {
+  // Preserve every physical pixel for streaming and overlays. An explicit
+  // Clear all suppresses both the inherited section look and its effects.
+  if (stored?.patternsCleared) return segments.map(segment => ({
+    ...segment, patternsCleared: true, patternId: null, sourcePatternId: null, visualLook: null,
+  }));
   // The segments run in wiring order, which is the order a whole-piece pattern plays in.
   const grouping = playedGrouping(stored || { layers: [] }, [...new Set(segments.flatMap(segment => (segment.pixels || []).map(pixel => pixel.stripId)))]);
   const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping);

@@ -17,6 +17,8 @@ import { attachOffer, normalizeCardId, parsePieceNames, seenWhere } from '../../
 import { clearAddCardRequest, getAddCardRequest, requestAddCard, subscribeAddCardRequest } from '../../lib/artworkAddRequest.js';
 import { AddCardForm, FindCards } from './FindCards.jsx';
 import { createPiecesInOrder } from './createPieces.js';
+import { usePieceProjects } from './PieceProjects.jsx';
+import { useOpenArtwork } from './useOpenArtwork.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
 import { PRIVATE_LINK_WARNING } from '../../lib/artworkPlayerLink.js';
@@ -190,6 +192,7 @@ function ArtworkEditor({ onPrinted, search, canPlate, artwork, siblings, places,
         {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
       </select>
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
+      {cardId && <p className="artworks-hint">Linking a card does not copy the design from it.</p>}
       {canPlate && <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />}
       {canPlate && <p className="artworks-hint">{PLATE_HELP}</p>}
       <PlugField name={artwork.name} value={plug} onChange={setPlug} />
@@ -225,6 +228,7 @@ function AddArtwork({ search, canPlate = true, place, count, cards, projects, bu
         {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
       </select>
       <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
+      {cardId && <p className="artworks-hint">Linking a card does not copy the design from it.</p>}
       {canPlate && <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />}
       {canPlate && <p className="artworks-hint">{PLATE_HELP}</p>}
       <PlugField name={name.trim()} value={plug} onChange={setPlug} />
@@ -251,29 +255,23 @@ function PlaceNameForm({ label, initial = '', busy, onSubmit, onClose }) {
 }
 
 // A new place, with its pieces if the owner lists them. All pieces start on one project.
-function NewPlaceForm({ projects, defaultProjectId, busy, onSubmit, onClose }) {
+function NewPlaceForm({ projects, busy, onSubmit, onClose }) {
   const [name, setName] = useState('');
   const [text, setText] = useState('');
-  const [projectId, setProjectId] = useState(defaultProjectId);
   const { names, problem } = parsePieceNames(text);
-  const chosen = projects.some(project => project.id === projectId) ? projectId : '';
-  const needsProject = names.length > 0 && !chosen;
+  const plan = usePieceProjects(problem ? [] : names.map((piece, position) => ({ name: piece, position })), projects);
+  const ready = !busy && Boolean(name.trim()) && !problem && plan.ready;
   return (
     <form className="artworks-edit artworks-edit-inline" aria-label="New place" onSubmit={event => {
       event.preventDefault();
-      onSubmit(name.trim(), names, chosen);
+      if (ready) onSubmit(name.trim(), plan.assigned);
     }}>
       <input autoFocus className="pm-input" aria-label="Place name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
       <textarea className="pm-input artworks-pieces" aria-label="Pieces, one name per line" placeholder={'Pieces, one name per line'}
         rows={3} value={text} onChange={event => setText(event.target.value)} />
-      {names.length > 0 && (
-        <select className="pm-input" aria-label="Project for the pieces" value={chosen} onChange={event => setProjectId(event.target.value)}>
-          <option value="">Choose a project</option>
-          {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
-        </select>
-      )}
+      {plan.fields}
       {problem && <p className="artworks-hint" role="status">{problem}</p>}
-      <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || Boolean(problem) || needsProject}>Save</button>
+      <button type="submit" className="btn primary ghost-sm" disabled={!ready}>Save</button>
       <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
     </form>
   );
@@ -281,6 +279,7 @@ function NewPlaceForm({ projects, defaultProjectId, busy, onSubmit, onClose }) {
 
 export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRelease = null, startForm = null }) {
   const library = useCloudLibrary();
+  const openArtwork = useOpenArtwork(library);
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
   // A blank card can be given to a piece too, so a lost card has a replacement.
@@ -312,6 +311,10 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
     clearPlaceTogetherRequest();
   }, [wantedTogether]);
   const [notice, setNotice] = useState('');
+  const noticeRef = useRef(null);
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [notice]);
   const [attachId, setAttachId] = useState('');
   const addRequest = useSyncExternalStore(subscribeAddCardRequest, getAddCardRequest, getAddCardRequest);
   const [now] = useState(() => Date.now());
@@ -382,10 +385,9 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
       return;
     }
     setBusy(`open-${artwork.id}`);
-    const result = await library.openProject(artwork.projectId);
+    const result = await openArtwork(artwork);
     setBusy('');
     if (result?.ok) {
-      library.selectArtwork(artwork.id);
       onProjectOpened?.(result);
     } else if (!['cancelled', 'superseded'].includes(result?.reason)) {
       setNotice(result?.error?.message || 'The artwork could not be opened.');
@@ -450,7 +452,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
 
   // Make a place, then its pieces in order. If a piece is refused, keep what was
   // made, say which piece, and read the list again.
-  const makePlace = async (name, pieces, projectId) => {
+  const makePlace = async (name, pieces) => {
     if (!pieces.length) return act('new-place', () => library.createPlace(name));
     setBusy('new-place');
     setNotice('');
@@ -461,13 +463,13 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
       return;
     }
     const placeId = made.value?.id;
-    await finishPieces(placeId, projectId, pieces.map((piece, index) => ({ name: piece, position: index })));
+    await finishPieces(placeId, pieces);
   };
 
   // Make pieces in order. If one is refused, keep what was made, say which piece,
   // and read the list again.
-  const finishPieces = async (placeId, projectId, pieces) => {
-    const made = await createPiecesInOrder(library, { placeId, projectId, pieces });
+  const finishPieces = async (placeId, pieces) => {
+    const made = await createPiecesInOrder(library, { placeId, pieces });
     setBusy('');
     setForm(null);
     if (made.ok) return true;
@@ -480,7 +482,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
 
   // Pieces from cards found on the Wi-Fi, or the one connected card: into an
   // existing place, or into a new one made first.
-  const makeFromCards = async ({ placeId, placeName, projectId, pieces }) => {
+  const makeFromCards = async ({ placeId, placeName, pieces }) => {
     setBusy('found');
     setNotice('');
     let into = placeId;
@@ -493,7 +495,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
       }
       into = made.value?.id;
     }
-    const ok = await finishPieces(into, projectId, pieces);
+    const ok = await finishPieces(into, pieces);
     if (ok) { clearAddCardRequest(); setJustMade(into); }
   };
 
@@ -543,14 +545,12 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
       <DarkReports reports={dark.reports} problem={dark.problem} onAnswer={dark.answer} />
       {form?.kind === 'find' && (
         <FindCards places={places} artworks={artworks} projects={projects} accountCards={cards}
-          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
           busy={busy === 'found'} onClose={() => setForm(null)} onMake={makeFromCards} />
       )}
       {canAdd && addRequest && connectedUnattached && addRequest.cardId === attachableCardId.toLowerCase() && (
         <AddCardForm request={addRequest} places={places} artworks={artworks} projects={projects}
-          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
           busy={busy === 'found'} onClose={clearAddCardRequest}
-          onAdd={({ placeId, placeName, projectId, piece }) => makeFromCards({ placeId, placeName, projectId, pieces: [piece] })} />
+          onAdd={({ placeId, placeName, projectId, piece }) => makeFromCards({ placeId, placeName, pieces: [{ ...piece, projectId }] })} />
       )}
       {connectedUnattached && !offer && !addRequest && (
         <div className="artworks-edit artworks-edit-inline" data-testid="attach-card">
@@ -575,7 +575,6 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
       )}
       {form?.kind === 'place' && (
         <NewPlaceForm projects={projects} busy={busy === 'new-place'} onClose={() => setForm(null)}
-          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
           onSubmit={makePlace} />
       )}
       {canAdd && !hasAny && !form && (
@@ -627,23 +626,29 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           )}
           <div className={canAdd ? 'artworks-cards' : undefined}>
           {inPlace.map(artwork => {
-            const current = currentArtwork?.id === artwork.id;
+            const current = currentArtwork?.id === artwork.id && (isCustomer || (
+              (!attachableCardId || attachableCardId === artwork.cardId)
+              && (!library.activeRemoteProject?.id || library.activeRemoteProject.id === artwork.projectId)
+            ));
             const editingThis = form?.kind === 'artwork' && form.id === artwork.id;
             // The open project's own revision is newer than the list's until it is refreshed.
             const openHere = library.activeRemoteProject?.id === artwork.projectId ? library.activeRemoteProject.revision : null;
+            const assigned = projects.find(project => project.id === artwork.projectId);
             const send = sendActionFor(
               openHere > (artwork.latestRevision || 0) ? { ...artwork, latestRevision: openHere } : artwork,
-              { role, connectedCardId },
+              { role, connectedCardId, projectTitle: assigned?.title || assigned?.name },
             );
-            const summary = readProjectSummary(projects.find(project => project.id === artwork.projectId)?.summary);
+            const summary = readProjectSummary(assigned?.summary);
+            const title = assigned?.label || artwork.projectTitle;
             const groups = canAdd && onOpenPiece && checks
               ? pieceCheckGroups({ artwork, summary, checks, release: firmwareRelease, now }) : null;
             return (
               <div className={`artworks-row${canAdd ? ' is-card' : ''}${editingThis ? ' is-editing' : ''}${current ? ' is-current' : ''}`} key={artwork.id} data-testid="artwork-row">
                 <button type="button" className="artworks-pick" aria-current={current ? 'true' : undefined}
-                  disabled={busy === `open-${artwork.id}`} onClick={() => void pick(artwork)}>
+                  disabled={busy.startsWith('open-')} onClick={() => void pick(artwork)}>
                   {canAdd && <PiecePicture summary={summary} />}
                   <strong>{artwork.name}</strong>
+                  {canAdd && title && title !== artwork.name && <span>Uses {title}</span>}
                   <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
                   {dark.reports?.some(report => report.artworkId === artwork.id) && <span className="artworks-told" data-testid="artwork-told">Told you it’s dark</span>}
                   {artwork.registryCode && <span data-testid="artwork-plate">{artwork.registryCode}</span>}
@@ -651,7 +656,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
                 </button>
                 {groups && <PieceBar groups={groups} onOpen={() => onOpenPiece(artwork.id)} />}
                 {send && (
-                  <button type="button" className="btn ghost-sm" data-testid="artwork-send"
+                  <button type="button" className="btn ghost-sm artwork-send" data-testid="artwork-send"
                     disabled={busy === `send-${artwork.id}`} onClick={() => void sendVersion(artwork, send.version)}>{send.label}</button>
                 )}
                 {canManage && editing && !editingThis && (
@@ -669,7 +674,7 @@ export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRele
           </div>
         </div>
       ))}
-      {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
+      {notice && <p ref={noticeRef} className="cloud-library-notice" role="alert">{notice}</p>}
       {(together || wallId) && (() => {
         const place = places.find(item => item.id === (wallId || together));
         const inPlace = grouped.find(group => group.place.id === place?.id)?.artworks.filter(artwork => artwork.cardId) || [];

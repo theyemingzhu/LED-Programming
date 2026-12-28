@@ -8,6 +8,7 @@ import { addColumn, columnView, selectColumn, setCellLook } from './compColumns.
 import { layerCell } from './compGrid.js';
 import { arrangementCardZonesForGrouping } from './cardArrangement.js';
 import { applyGroupingToPreviewSegments } from './groupingPreview.js';
+import { layoutFrameInputs } from './layoutFrameInputs.js';
 import { normalizeMomentChanges } from './cardPlaylist.js';
 import { captureOriginals, closeExplore, tryTile } from './exploreSession.js';
 import { CARD_BANK_PATTERN_BY_ID } from './cardBankPatterns.js';
@@ -261,4 +262,24 @@ test('clearing takes patterns off a row and what is inside, or off everything, a
   const linked = clearPatterns(setLayerMirror(tree(), 'g1', 'p18', 'p15'), 'g1');
   assert.equal(findLayer(open(linked), 'p18').mirrorOf, 'p15');
   assert.equal(findLayer(open(setLayerMirror(linked, 'g1', 'p18', null)), 'p18').look, null);
+});
+
+test('an erased comp stays blank on reopen without muting its source or a new unassigned project', () => {
+  const input = [{ id: 'piece', patternId: 'aurora', sourcePatternId: 'aurora', pixels: ['a', 'b', 'c', 'd', 'e'].map(stripId => ({ stripId, sourceLed: 0 })) }];
+  const render = state => applyGroupingToPreviewSegments(input, resolveGrouping(state, open(state)));
+  const fresh = make([layer('p15', ['a', 'b', 'c', 'd', 'e'])]);
+  assert.equal(render(fresh)[0].patternId, 'aurora');
+  const made = addColumn(tree(), 'g1', { name: 'TEST' });
+  const cleared = normalizeGroupings(JSON.parse(JSON.stringify(clearPatterns(made.state, 'g1'))));
+  const segments = render(cleared);
+  assert.equal(segments.flatMap(segment => segment.pixels).length, 5);
+  assert.ok(segments.every(segment => !segment.patternId && !segment.sourcePatternId));
+  assert.equal(layoutFrameInputs({ renderSegments: segments, pattern: { activePatternId: 'aurora' } }).options.patternId, null);
+  const original = selectColumn(cleared, 'g1', 'c1');
+  assert.ok(render(original).some(segment => segment.patternId === 'fire'));
+  const again = selectColumn(original, 'g1', made.columnId);
+  assert.ok(render(again).every(segment => !segment.patternId));
+  const edited = playWholeLook(again, 'g1', look('forge'));
+  assert.equal(render(edited)[0].patternId, 'forge');
+  assert.equal(input[0].patternId, 'aurora');
 });

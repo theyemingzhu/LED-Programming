@@ -47,6 +47,57 @@ const CARD_LINK = Object.freeze({
 
 test.beforeEach(() => { resetCardJourneyEvidence(); });
 
+test('automatic frames wait for the current power check, even on the same boot with a cached on report', async t => {
+  const { followPowerKey, followPowerHold, checkFollowPower } = await import('../components/layout/hooks/useFollowPower.js');
+  const withOutput = byte => ({ ...CARD_LINK, readiness: {
+    ...CARD_LINK.readiness, currentPatternId: 'fire', lwOutput: { requestedBrightnessByte: byte, brightnessByte: byte },
+  } });
+  const lit = withOutput(166);
+  const dark = withOutput(0); // physical switch leaves the project and pattern unchanged
+  const prior = publishCardJourneyEvidence({ cardLink: lit, projectId: 'piece', blackout: false, zones: [] });
+  const replies = [];
+  t.mock.method(globalThis, 'fetch', url => {
+    assert.match(String(url), /\/api\/zones$/);
+    return new Promise(resolve => replies.push(response => resolve({ ok: true, json: async () => response })));
+  });
+  const first = checkFollowPower(lit, 'piece');
+  assert.equal(followPowerHold(lit, null, prior), 'checking-lights');
+  replies.shift()({ blackout: true, zones: [{ id: 'left', blackout: false }] });
+  const entry = await first;
+  assert.equal(followPowerHold(lit, entry), 'lights-off');
+  assert.notEqual(followPowerKey(lit), followPowerKey(dark));
+  const away = checkFollowPower(dark, 'piece');
+  replies.shift()({ blackout: true, zones: [] });
+  const off = await away;
+  assert.equal(followPowerHold(dark, off), 'lights-off');
+  const back = checkFollowPower(lit, 'piece');
+  assert.equal(followPowerHold(lit, off), 'lights-off');
+  replies.shift()({ blackout: false, zones: [{ id: 'left', blackout: false }] });
+  const on = await back;
+  assert.equal(followPowerHold(lit, on), '');
+  assert.equal(followPowerHold(dark, on), 'checking-lights');
+  const dimmer = checkFollowPower(dark, 'piece');
+  replies.shift()({ blackout: false, zones: [{ id: 'left', blackout: true }, { id: 'right' }] });
+  assert.equal(followPowerHold(dark, await dimmer), '', 'a dimmer set to zero alone is not an off switch');
+  const rebooted = { ...lit, readiness: { ...lit.readiness, bootId: 'boot-2' } };
+  assert.equal(followPowerHold(rebooted, on), 'checking-lights');
+  assert.equal(followPowerHold({ ...lit, card: { id: 'different' } }, on), 'checking-lights');
+  assert.equal(replies.length, 0);
+});
+
+test('automatic frames tolerate an older card without power information but a failed check never clears off', async t => {
+  const { followPowerHold, checkFollowPower } = await import('../components/layout/hooks/useFollowPower.js');
+  let response = { ok: true, json: async () => ({ zones: [{ id: 'only' }] }) };
+  t.mock.method(globalThis, 'fetch', async () => response);
+  assert.equal(followPowerHold(CARD_LINK, await checkFollowPower(CARD_LINK, 'piece')), '');
+  response = { ok: false, status: 503 };
+  publishCardJourneyEvidence({ cardLink: CARD_LINK, blackout: true, zones: [] });
+  assert.equal(followPowerHold(CARD_LINK, await checkFollowPower(CARD_LINK, 'piece')), 'lights-off');
+  const modern = { ...CARD_LINK, readiness: { ...CARD_LINK.readiness, lwOutput: { brightnessByte: 166 } } };
+  publishCardJourneyEvidence({ cardLink: modern, blackout: false, zones: [] });
+  assert.equal(followPowerHold(modern, await checkFollowPower(modern, 'piece')), 'checking-lights');
+});
+
 test('a published snapshot is what every subscriber reads', () => {
   const seen = [];
   const unsubscribe = subscribeCardJourneyEvidence(snapshot => seen.push(snapshot));

@@ -1,3 +1,4 @@
+import { isBenchProjectEvidence } from './benchConfig.js';
 import { cardTaskCopy } from './cardTaskCopy.js';
 
 // The Connect panel's structural loop-breaker (card-interaction
@@ -46,4 +47,19 @@ export const CONNECT_PANEL_ROUTE_OUT = Object.freeze({
 
 export function connectPanelRouteOut(actionId) {
   return CONNECT_PANEL_ROUTE_OUT[actionId] || null;
+}
+
+export function installerNeedsSetup({ installerSetup, reviewCardId, link }) {
+  if (!installerSetup) return false;
+  const id = link.card?.id;
+  const ready = link.readiness;
+  if (!id || id === reviewCardId || link.cardBlank
+    || !['connected-direct', 'connected-bridge'].includes(link.state)
+    || (link.expectedCard?.id && link.expectedCard.id !== id)
+    || ready?.cardId !== id || !ready.bootId
+    || (link.validatedBootId && link.validatedBootId !== ready.bootId)) return true;
+  // Find and Pair can finish on a card that is already playing a real piece.
+  // Discovery also plays a project while counting, so keep its setup path.
+  return !(ready.playbackReady === true && ready.knownGoodProject === true
+    && (ready.projectId || ready.piece?.id) && !isBenchProjectEvidence(ready));
 }

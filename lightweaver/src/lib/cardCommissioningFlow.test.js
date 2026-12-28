@@ -36,6 +36,8 @@ import {
   claimCardRestoration,
   claimCardLightCheckMutation,
   inspectCardCommissioning,
+  interruptedNewCardInspection,
+  leaveVerifiedNewCardInspection,
   preflightCardCommissioningMutation,
   preflightCardCommissioningWiringVerdict,
   verifyCardRestorationMutation,
@@ -336,6 +338,77 @@ test('an interrupted direct install resumes from exact card evidence without fla
   assert.equal(resumed.flow.expectedCard.id, installed.cardId);
 });
 
+function reinstallFixture() {
+  const now = Math.trunc(performance.timeOrigin) - 1000;
+  const initial = beginCardCommissioning({
+    source: 'web-serial', operation: installed.operation, strategy: 'clean-recovery',
+    projectRecord, projectRevision: 7, flowId: 'flow-reinstall-same-build', now,
+    installTarget: { id: installed.cardId, firmwareVersion: installed.firmwareVersion, buildId: installed.buildId,
+      buildNumber: 3500, previousBootId: 'before-reset' },
+  });
+  const host = '192.168.42.73';
+  const status = readyStatus({ buildNumber: 3500, bootId: 'after-reset', mode: 'factory-flash', source: 'defaults',
+    runtimePhase: 'factory', commandReady: false, outputReady: false, knownGoodProject: false, configValid: false,
+    projectId: '', projectFingerprint: '', wifi: { ip: host, stationIp: host, transport: 'station', transition: 'station',
+      transitionPending: false, apActive: false, networkBindingsPending: false, handoffGeneration: 2 } });
+  const flow = completeCardInstall(initial, { ...installed,
+    postFlashNetwork: { state: 'station', stationIp: host } }, { now });
+  return { initial, status, host, flow, now };
+}
+
+test('same-build reinstall accepts a verified blank station on its new boot, never stale or incomplete evidence', async () => {
+  const { initial, status, host, flow } = reinstallFixture();
+  const { verifiedBlankReinstall } = await import('./cardCommissioningFlow.js');
+  assert.equal(verifiedBlankReinstall(flow, status, host), true);
+  assert.equal(verifiedBlankReinstall(flow, status, '192.168.18.22'), false);
+  for (const change of [{ cardId: 'lw-000000000001' }, { firmwareVersion: 'other' }, { buildId: 'b'.repeat(40) },
+    { buildNumber: 3499 }, { bootId: 'before-reset' }, { bootId: '' }, { knownGoodProject: true }, { projectId: 'live' },
+    { projectFingerprint: 'a'.repeat(16) }, { provisionalSetup: true }, { configValid: true },
+    { firmwareUpdate: { phase: 'probation' } },
+    ...[{ transport: 'ap' }, { transitionPending: true }, { transition: 'handoff-ready' }, { apActive: true },
+      { networkBindingsPending: true }, { ip: '192.168.18.22' }].map(delta => ({ wifi: { ...status.wifi, ...delta } }))]) {
+    assert.equal(verifiedBlankReinstall(flow, { ...status, ...change }, host), false, JSON.stringify(change));
+  }
+  for (const change of [{ operation: 'inspect-card' }, { source: 'native-bridge' }, { strategy: 'preserve-in-place' },
+    { installTarget: { ...flow.installTarget, previousBootId: '' } }, { project: { ...flow.project, restoredAt: Date.now() } },
+    { expectedCard: { ...flow.expectedCard, id: 'lw-000000000001' } }]) {
+    assert.equal(verifiedBlankReinstall({ ...flow, ...change }, status, host), false);
+  }
+  assert.equal(resumeInstalledCardAfterInterruption(initial, { ...status, bootId: '' }).ok, false);
+  assert.equal(resumeInstalledCardAfterInterruption(initial, { ...status, buildNumber: 3499 }).ok, false);
+});
+
+test('a reloaded same-build reinstall never blocks an explicit Put on the verified blank or drops a pending restore', async t => {
+  const { flow, status, now } = reinstallFixture();
+  const storage = memoryStorage(), sessionStorage = memoryStorage();
+  const previous = [globalThis.localStorage, globalThis.sessionStorage];
+  t.after(() => {
+    if (previous[0]) globalThis.localStorage = previous[0]; else delete globalThis.localStorage;
+    if (previous[1]) globalThis.sessionStorage = previous[1]; else delete globalThis.sessionStorage;
+  });
+  globalThis.localStorage = storage;
+  globalThis.sessionStorage = sessionStorage;
+  await writeCardCommissioning(flow, { storage, sessionStorage });
+  const waiting = interruptedNewCardInspection(status.cardId);
+  assert.equal(waiting?.flowId, flow.flowId);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, { ...status, bootId: 'before-reset' }), false);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, { ...status, wifi: { ...status.wifi, transitionPending: true } }), false);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, status), true);
+  assert.equal(readCardCommissioning(), null);
+  assert.equal(readCardCommissioning({ flowId: flow.flowId }).project.fingerprint, flow.project.fingerprint);
+  const advanced = acknowledgeCommissionedCard(waiting, status, { now }).flow;
+  await writeCardCommissioning(advanced, { storage, sessionStorage });
+  const current = interruptedNewCardInspection(status.cardId);
+  assert.equal(current?.flowId, flow.flowId);
+  assert.equal(leaveVerifiedNewCardInspection(waiting, status), false);
+  const claim = await claimCardRestoration(advanced, { storage, sessionStorage });
+  assert.equal(claim.ok, true);
+  assert.equal(leaveVerifiedNewCardInspection(current, status), false);
+  assert.equal((await beginCardRestorationMutation(advanced, claim.lease, { storage })).ok, true);
+  assert.equal(leaveVerifiedNewCardInspection(current, status), false);
+  assert.equal(readCardCommissioning().flowId, flow.flowId);
+});
+
 test('rejects a wrong card, firmware version, or build before project restoration', () => {
   const initial = beginCardCommissioning({
     source: 'native-bridge', operation: installed.operation, strategy: 'clean-recovery',
@@ -386,7 +459,7 @@ test('saved commissioning acknowledgement never authorizes restore without a fre
   );
 });
 
-test('probation authorizes only the fresh exact candidate verdict and denies drift or expiry', () => {
+function commissioningProbation() {
   const acknowledged = acknowledgeCommissionedCard(completeCardInstall(beginCardCommissioning({
     source: 'web-serial', operation: installed.operation, strategy: 'clean-recovery',
     projectRecord, projectRevision: 7, flowId: 'flow-probation-verdict', now: 10,
@@ -414,6 +487,75 @@ test('probation authorizes only the fresh exact candidate verdict and denies dri
     projectRevision: 7, projectFingerprint: flow.project.fingerprint,
     wiringRevision: 2, wiringDigest: 'd'.repeat(64), ledType: 'WS2812B',
     colorOrder: 'GRB', maxMilliamps: 2000, candidateOutputs: outputs, remainingMs: 90000 };
+  return { flow, status, wiring, outputs };
+}
+
+test('a deliberate commissioning verdict can control the exact restarted legacy candidate once', async t => {
+  const { getSharedCardLink } = await import('./cardLink.js');
+  const { controllerForCommand, createCardController, observeCardController } = await import('./cardController.js');
+  const { authorizeCommissioningTrial, captureCommissioningTrial } = await import('./wiringTrial.js');
+  const { confirmCardWiringCandidate, rollbackCardWiringCandidate } = await import('./cardWiringSafety.js');
+  const { getCardWriteLeaseRegistry } = await import('./cardWriteLease.js');
+  const storage = memoryStorage();
+  const host = 'lightweaver.local';
+  storage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: installed.cardId, address: host }));
+  globalThis.window = { localStorage: storage };
+  t.after(() => { getCardWriteLeaseRegistry().close(); delete globalThis.window; });
+  const link = readiness => ({ state: 'connected-direct', transport: 'direct', host, card: { id: installed.cardId },
+    readiness, validatedBootId: readiness.bootId });
+  let active;
+  t.mock.method(getSharedCardLink(), 'getState', () => active);
+  for (const mutation of ['wiring-confirm', 'wiring-rollback']) {
+    const { flow, wiring, status } = commissioningProbation();
+    active = link(readyStatus({ bootId: 'before-' + mutation }));
+    observeCardController(active);
+    await controllerForCommand(active, '/api/wiring/activate');
+    const trial = captureCommissioningTrial(flow, active);
+    status.bootId = 'tested-' + mutation;
+    status.wiringProbation = { active: true, remainingMs: 90000 };
+    active = link(status);
+    observeCardController(active);
+    const restore = mutation === 'wiring-rollback';
+    const send = restore ? rollbackCardWiringCandidate : confirmCardWiringCandidate;
+    const path = restore ? '/api/wiring/rollback' : '/api/wiring/confirm';
+    const writes = [];
+    const fetchImpl = async (url, init) => {
+      if (init.method !== 'POST') return Response.json(status);
+      writes.push([new URL(url).pathname, JSON.parse(init.body).activationId]);
+      return Response.json({ ok: true, activationId: wiring.activationId, state: restore ? 'rolled-back' : 'known-good' });
+    };
+    assert.equal(preflightCardCommissioningWiringVerdict(flow, status, wiring, active.validatedBootId, { mutation }).ok, true);
+    const proof = { trial, flow, observed: active, status, wiring, mutation, assertAuthority: () => {} };
+    const grant = changes => authorizeCommissioningTrial({ ...proof, ...changes });
+    await assert.rejects(send(wiring.activationId, { host, transport: 'direct', fetchImpl }), { reason: 'controller-required' });
+    for (const change of [{ bootId: status.bootId }, { cardId: 'lw-ff1122334455' }, { selection: 'other' },
+      { activationId: 'other' }, { disconnect: 1 }, { lease: 1 }]) {
+      await assert.rejects(grant({ trial: { ...trial, ...change } }), { reason: 'candidate-mismatch' });
+    }
+    for (const change of [{ projectHead: 'foreign' }, { bootId: 'other' }, { wiringProbation: { active: false } },
+      { capabilities: { controllerLease: 1 } }, { safeMode: true }]) {
+      await assert.rejects(grant({ status: { ...status, ...change } }), { reason: 'candidate-mismatch' });
+    }
+    await assert.rejects(grant({ wiring: { ...wiring, activationId: 'changed' } }), { reason: 'candidate-mismatch' });
+    await assert.rejects(grant({ assertAuthority: () => { throw new Error('Lease lost'); } }), /Lease lost/);
+    const other = createCardController({ storage, schedule: false });
+    other.observe(active);
+    assert.ok((await other.request(active)).ok);
+    await assert.rejects(grant(), /Another window/);
+    assert.ok((await other.release(active)).ok);
+    other.close();
+    const checkWiringTarget = await grant();
+    const options = { host, transport: 'direct', fetchImpl, checkWiringTarget };
+    await assert.rejects(send(wiring.activationId, { ...options,
+      fetchImpl: async () => Response.json({ ...status, bootId: 'rebooted-again' }),
+    }), { reason: 'candidate-mismatch' });
+    await send(wiring.activationId, options);
+    assert.deepEqual(writes, [[path, wiring.activationId]]);
+  }
+});
+
+test('probation authorizes only the fresh exact candidate verdict and denies drift or expiry', () => {
+  const { flow, status, wiring, outputs } = commissioningProbation();
   const verdict = (candidateFlow = flow, candidateStatus = status, candidateWiring = wiring, bootId = 'boot-fresh') =>
     preflightCardCommissioningWiringVerdict(candidateFlow, candidateStatus, candidateWiring, bootId).ok;
   assert.equal(verdict(), true);

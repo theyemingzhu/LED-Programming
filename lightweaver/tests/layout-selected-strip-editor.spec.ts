@@ -8,6 +8,7 @@ async function fourSections(page: any) {
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.setInputFiles('input[accept^=".svg"]', { name: 'ribbon.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) });
+  await expect(page.locator('.la-strip-row .layer-name')).toHaveText('Ribbon');
   await page.getByTestId('layout-tab-details').click();
   await page.locator('.la-strip-row').click({ position: { x: 8, y: 8 } });
   await page.getByRole('spinbutton', { name: 'Ribbon LED count' }).fill('41');
@@ -46,6 +47,12 @@ test('independent strip keeps its row compact and edits LEDs beside Layout', asy
 
 test('selected part opens its own Pattern details and saves speed without changing siblings', async ({ page }, testInfo) => {
   await fourSections(page);
+  // A visit alone leaves the suggested GPIO rows unsaved. Make a deliberate
+  // arrangement change so the return to Patterns must restore a real comp.
+  await page.getByTestId('mode-arrange').click();
+  await page.getByTestId('layer-row-l1').locator('.lyr-name').click();
+  await page.getByTestId('pattern-swatch-plasma').click();
+  await page.getByTestId('layout-tab-details').click();
   const row = page.locator('.la-strip-row').nth(1);
   await row.click({ position: { x: 8, y: 8 } });
   const detail = page.getByTestId('connected-section-editor');
@@ -144,9 +151,12 @@ test('Layout pattern gallery previews and applies successive choices until the s
   expect(targetId).toBeTruthy();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.strips?.length)).toBe(4);
   await page.goto('/#screen=pattern');
-  // The normal Patterns route opens the imported output's composition.
-  // Enter the patch editor through the same explicit handoff as a maker.
-  await expect(page.getByTestId('patterns-comps')).toBeVisible();
+  // With no saved comp, the normal Patterns route keeps the existing
+  // sections. Opening the same strip from Layout must target only that one.
+  await expect(page.getByTestId('pattern-section-list')).toBeVisible();
+  await expect(page.getByTestId('section-target-all')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId(`section-target-${targetId}`)).toBeVisible();
+  await expect(page.getByTestId('patterns-comps')).toHaveCount(0);
   await page.goto('/#screen=layout');
   await row.click({ position: { x: 8, y: 8 } });
   await page.getByTestId('connected-section-editor').getByRole('button', { name: /Edit pattern details for/ }).click();

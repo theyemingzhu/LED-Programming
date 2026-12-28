@@ -4,7 +4,9 @@ import {
   PHYSICAL_PREVIEW_FAILURE_MESSAGE,
   cardActionReducer,
   cardActionStatusLabel,
+  physicalPreviewState,
   physicalPreviewStatusLabel,
+  unverifiedDraftTargets,
   classifyCardActionFailure,
   createCardActionState,
   needsStripDiscovery,
@@ -17,8 +19,65 @@ import {
 test('inconclusive playback verification leaves a manual retry without claiming delivery', () => {
   const outcome = classifyCardActionFailure({ reason: 'preview-read-unavailable' });
   assert.equal(outcome.actionId, 'retry');
+  assert.equal(outcome.actionLabel, 'Try again');
   assert.match(outcome.message, /could not verify playback/);
   assert.doesNotMatch(outcome.message, /reached|recover|restart/i);
+});
+
+test('a matching pattern name cannot confirm a failed preview or an earlier revision', () => {
+  const same = { cardPatternId: 'plasma', screenPatternId: 'plasma', connected: true };
+  const sending = cardActionReducer(createCardActionState({ confirmedRevision: 7 }), { type: 'start', revision: 8 });
+  const failed = cardActionReducer(sending, { type: 'fail', revision: 8 });
+  assert.equal(physicalPreviewStatusLabel(failed, same), 'Previewing in Studio');
+  assert.equal(physicalPreviewStatusLabel(cardActionReducer(failed, { type: 'confirm', revision: 7 }), same), 'Previewing in Studio');
+  const retry = cardActionReducer(failed, { type: 'start', revision: 9 });
+  assert.equal(physicalPreviewStatusLabel(retry, same), 'Sending to Lightweaver');
+  assert.equal(physicalPreviewStatusLabel(cardActionReducer(retry, { type: 'confirm', revision: 9 }), same), 'Preview sent to card');
+});
+
+test('an interrupted check or a restored unverified draft cannot inherit playback from a status poll', () => {
+  const same = { cardPatternId: 'plasma', screenPatternId: 'plasma', connected: true };
+  assert.equal(physicalPreviewStatusLabel(createCardActionState(), { ...same, unverified: true }), 'Previewing in Studio');
+  assert.equal(physicalPreviewStatusLabel(createCardActionState(), same), 'Playing on the card');
+});
+
+test('a matching name never lifts the quiet-save hold until verification succeeds', () => {
+  const same = { cardPatternId: 'plasma', screenPatternId: 'plasma', connected: true };
+  for (const status of ['pending', 'failed', 'idle']) {
+    const result = physicalPreviewState({ status }, { ...same, unverified: status === 'idle' });
+    assert.equal(result.following, false);
+    assert.equal(result.held, true);
+  }
+  const verified = physicalPreviewState({ status: 'confirmed' }, same);
+  assert.equal(verified.following, true);
+  assert.equal(verified.held, false);
+  assert.equal(physicalPreviewState({ status: 'confirmed' }, { ...same, lightsOff: true }).following, false);
+});
+
+test('an installed design shows verification in place of a save prompt until a choice is verified', () => {
+  const response = { connected: true, autoStores: true, cardPatternId: 'plasma', screenPatternId: 'plasma' };
+  const cue = (status, input) => physicalPreviewState({ status }, { ...response, ...input }).saveCue;
+  assert.equal(cue('pending'), 'checking-preview');
+  assert.equal(cue('idle', { checking: true, unverified: true }), 'checking-preview');
+  assert.equal(cue('failed', { failure: 'preview-read-unavailable' }), 'retry-preview');
+  assert.equal(cue('idle', { unverified: true }), 'retry-preview');
+  assert.equal(cue('confirmed'), '');
+  assert.equal(cue('idle'), '');
+  for (const change of [{ autoStores: false }, { connected: false }, { failure: 'section-layout-mismatch' },
+    { failure: 'wrong-card' }, { failure: 'runtime-state-unconfirmed' }]) {
+    assert.equal(cue('failed', { unverified: true, ...change }), '');
+  }
+});
+
+test('an unverified section holds its own draft after leaving and reopening Patterns', () => {
+  const drafts = { whole: { patternId: 'fire' }, section: { patternId: 'plasma', speed: 4 } };
+  const checks = { section: { cardId: 'first', look: JSON.stringify(drafts.section) } };
+  const restored = JSON.parse(JSON.stringify({ drafts, checks }));
+  assert.deepEqual(unverifiedDraftTargets(restored.checks, restored.drafts, 'first'), ['section']);
+  assert.deepEqual(unverifiedDraftTargets(checks, drafts, 'other'), []);
+  assert.deepEqual(unverifiedDraftTargets(checks, { ...drafts, section: { patternId: 'plasma', speed: 5 } }, 'first'), []);
+  assert.deepEqual(unverifiedDraftTargets(checks, {}, 'first'), []);
+  assert.deepEqual(unverifiedDraftTargets({}, drafts, 'first'), []);
 });
 
 test('classifies old card software without exposing the thrown message', () => {

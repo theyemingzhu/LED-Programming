@@ -1,6 +1,6 @@
 import { test, expect } from './studioTest';
 import { openControls } from './helpers/pattern-lab';
-import { MIN_TAP } from './harness/tapSize';
+import { MIN_TAP, TOUCH_TAP } from './harness/tapSize';
 
 test.beforeEach(async ({ page }) => {
   // This authoring proof must never reach a physical controller.
@@ -87,9 +87,11 @@ test('an unkept color edit survives reload without pretending it was saved', asy
 test('desktop actions stay compact instead of stretching across the preview', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole('button', { name: 'Slow color drift', exact: true }).click();
+  const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
   for (const label of ['Live preview', 'Save draft', 'Try a variation', 'Quick rehearsal']) {
     const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
     expect(box?.width, label).toBeLessThanOrEqual(320);
-    expect(box?.height, label).toBeLessThanOrEqual(label === 'Save draft' ? 44 : 40);
+    if (touch) expect(box?.height, label).toBe(TOUCH_TAP);
+    else expect(box?.height, label).toBeLessThanOrEqual(label === 'Save draft' ? 44 : 40);
   }
 });

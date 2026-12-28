@@ -1304,6 +1304,10 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       }
       const dialogOpen = Boolean(document.querySelector('[role="dialog"]'));
       const deletes = key === 'Backspace' || key === 'Delete';
+      // A layer selection also selects its strips. Navigating or removing a
+      // row must never move or delete those strips via this window listener.
+      const arrow = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key);
+      if ((arrow || deletes) && (e.defaultPrevented || e.target.closest?.('[role="tree"], [role="grid"]'))) return;
       // The overlay being worked on goes first, also right after its sliders were used.
       const onOverlaySlider = e.target.type === 'range' && Boolean(e.target.closest?.('.ovb'));
       if (deletes && !drawMode && !dialogOpen && !e.defaultPrevented && !e.repeat
@@ -1381,7 +1385,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
 
       // Arrow keys nudge every selected strip one pixel (Shift = ×10) — Draw only
       // (canvas behavior matrix, docs/layout-redesign-plan.md step 11).
-      if (mode === 'draw' && selectedStripIds.length && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) {
+      if (mode === 'draw' && selectedStripIds.length && arrow) {
         const step = e.shiftKey ? 10 : 1;
         const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
         const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;

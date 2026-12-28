@@ -3,6 +3,7 @@ import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { normalizePatternLabRecipe } from './patternLabRecipe.js';
 import { derivePlaylistLookIds } from './cardPlaylist.js';
 import { compileWiring } from './wiringCompiler.js';
+import { sanitizeProjectId as sanitizeId } from './projectIdentity.js';
 import { normalizeStoredNativeColorJourney } from './colorJourneyNative.js';
 
 import { physicalStrips } from './stripTwins.js';
@@ -27,12 +28,12 @@ export function deriveSectionTargets({
   const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry }) : null);
   if (compiled?.ok) {
     const fallbackLook = normalizeSectionVisualLook(defaultLook);
-    // A target carries TWO identities and they are not interchangeable:
+    // Keep the patch, geometry and card addresses separate:
     //   `id`     — the patch id. Studio's own identity for a section. Every
     //              write path keys off it (applyLookToPatchBoard matches
     //              patch.id, saved mixes store sectionLooks under it).
-    //   `zoneId` — the compiled zone id. The card's identity, what runtime
-    //              commands address.
+    //   `compiledZoneId` — original geometry key, used before serialization.
+    //   `zoneId` — exact id sent by cardRuntimeContract.normalizeZones.
     // Compiled wiring supplies the authoritative pixel geometry, but it must
     // NOT supply the Studio identity: setting `id` to the zone id makes every
     // per-section write miss its patch, and reading the look off `defaultLook`
@@ -70,7 +71,8 @@ export function deriveSectionTargets({
       const patch = zonePatch(zone);
       return {
         id: patch?.id || zone.id,
-        zoneId: zone.id,
+        compiledZoneId: zone.id,
+        zoneId: sanitizeId(zone.id) || zone.id,
         patchId: patch?.id || '',
         stripId: patch?.source?.stripId || zone.id,
         kind: 'section',
@@ -154,7 +156,13 @@ export function applyLookToPatchBoard({
   const board = normalizePatchBoard(patchBoard, strips);
   const nextLook = normalizeSectionVisualLook(look);
   const isAll = !targetId || targetId === ALL_SECTIONS_TARGET_ID;
+  // Imported patch ids can differ only by case or punctuation. Exact Studio
+  // ids win. A legacy normalized alias is safe only if it names one patch.
   const normalizedTarget = sanitizeId(targetId);
+  const patches = board.patches || [];
+  const aliases = !isAll && !patches.some(patch => patch.id === targetId)
+    ? patches.filter(patch => sanitizeId(patch.id) === normalizedTarget) : [];
+  const patchId = aliases.length === 1 ? aliases[0].id : targetId;
   // A side target (`side-1`) is not a patch id. It writes to every strip of
   // that side, or of every side when the look mirrors them, so all of them
   // agree on the look the side shows.
@@ -166,7 +174,7 @@ export function applyLookToPatchBoard({
   for (const patch of board.patches || []) {
     if (patch?.source?.type !== 'strip' || patch.output?.mode === 'off') continue;
     const matches = isAll
-      || (sideStripIds ? sideStripIds.has(String(patch.source.stripId)) : (patch.id === targetId || sanitizeId(patch.id) === normalizedTarget));
+      || (sideStripIds ? sideStripIds.has(String(patch.source.stripId)) : patch.id === patchId);
     if (!matches) continue;
     patch.playback = lookToPlayback(nextLook, patch.playback);
   }
@@ -394,14 +402,6 @@ function countPatchPixels(patch) {
 
 function hasExplicit(value) {
   return value !== undefined && value !== null && value !== '';
-}
-
-function sanitizeId(value = '') {
-  return String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
 }
 
 function titleFromId(id = '') {

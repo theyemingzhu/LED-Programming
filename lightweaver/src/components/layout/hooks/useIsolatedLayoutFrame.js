@@ -74,6 +74,7 @@ export function useIsolatedLayoutFrame(inputs, t, previewTime) {
 export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) {
   const [store] = useState(() => createFrameStore(new Map()));
   const [error, setError] = useState(null);
+  const [waiting, setWaiting] = useState(false);
   const sourceRevision = usePatternSourceRevision();
   const ownerRef = useRef(null);
   const identityRef = useRef(null);
@@ -84,7 +85,7 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) 
     const owner = createLayoutFrameOwner({
       createService: createPatternFrameService,
       renderFrame: (request, service) => renderIsolatedLayoutFrame({ ...request, sound: sampleSound(globalThis.performance?.now?.() ?? Date.now()) }, service),
-      onFrame: store.publish, onError: setError,
+      onFrame: store.publish, onError: setError, onWaiting: setWaiting,
     });
     ownerRef.current = owner;
     return () => { owner.dispose(); ownerRef.current = null; };
@@ -120,5 +121,5 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) 
     return () => window.cancelAnimationFrame(frame);
   }, [playing]);
   const retry = useCallback(() => ownerRef.current?.retry(), []);
-  return { store, error, retry };
+  return { store, error: error || (waiting ? { waiting: true } : null), retry };
 }

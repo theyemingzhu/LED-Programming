@@ -32,11 +32,11 @@ export async function saveProjectToCardFromGesture({
     // A no-touch layout read can have obtained permission just before this
     // write. Reuse it only on the very same authority, with enough time left
     // for the complete bounded upload. Explicit project saves still pair.
-    const reuse = reuseLayoutPermission && cardReportsNoTouch(authority)
+    const reuse = reuseLayoutPermission && !authority.readOnlyPermission && cardReportsNoTouch(authority)
       && commissioningProof === 'owner-confirmed-physical-control'
       && authority.ownerCapability && authority.ownerCapabilityRemainingMs >= 46000
       && (authority.ownerCapabilityExpectedHead || null) === (expectedHead || null);
-    if (!reuse) await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead, signal });
+    if (!reuse) await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead, signal, controllerIntent: 'Save to card' });
     onProgress('pairing');
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
     onProgress('uploading');

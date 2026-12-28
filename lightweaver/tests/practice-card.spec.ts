@@ -3,6 +3,24 @@ import { test, expect } from '@playwright/test';
 import { cardState } from './harness/cardStates.js';
 import { createPracticeCard, TimingController, REAL_PROFILE, FAST_PROFILE } from './harness/practiceTiming.js';
 
+test('a firmware preset changes the current look without adding a saved look or accepting an unknown ID', () => {
+  const { card } = createPracticeCard({
+    ...cardState('playing'), currentId: 'aurora', currentIndex: 0, patterns: [{ id: 'aurora', label: 'Aurora' }],
+  }, { compiledPatternIds: ['aurora', 'plasma'] });
+  const pattern = (patternId: string) => card.handleBridge('control', { patternId, syncZones: true });
+  expect(pattern('plasma')).toMatchObject({ ok: true, response: { appliedPatternId: 'plasma' } });
+  expect(card.state.currentId).toBe('plasma');
+  expect(card.state.currentIndex).toBe(-1);
+  const revision = card.state.stateRevision;
+  // The bridge exposes the HTTP failure, not the controller's JSON body.
+  expect(pattern('missing-look')).toMatchObject({ ok: false, reason: 'http', error: 'HTTP 422' });
+  expect(card.state.currentId).toBe('plasma');
+  expect(card.state.stateRevision).toBe(revision);
+  expect(card.state.patterns.map(look => look.id)).toEqual(['aurora']);
+  expect(pattern('aurora')).toMatchObject({ ok: true, response: { appliedPatternId: 'aurora' } });
+  expect(card.state.currentIndex).toBe(0);
+});
+
 test.describe('practice card timing', () => {
   test('every Real-timing number names the trace it came from', () => {
     const numbers = [

@@ -439,6 +439,36 @@ test('reconnect polling reports a typed timeout with the last failure', async ()
   );
 });
 
+test('the selected wiring boot remains valid through activation, including a dropped acknowledgement', async () => {
+  for (const lost of [false, true]) {
+    const events = [];
+    await activateAndWaitForCardWiring('move-1', {
+      activateImpl: async () => {
+        events.push('activate');
+        if (lost) throw new CardWiringSafetyError('network', 'connection closed');
+      },
+      onRestart: () => events.push('restart'),
+      waitForReconnectImpl: async () => events.push('read'),
+    });
+    assert.deepEqual(events, ['activate', 'restart', 'read']);
+  }
+});
+
+test('a denied wiring activation never waits through a fictitious reboot', async () => {
+  for (const error of [
+    Object.assign(new Error('stale authority'), { reason: 'binding-changed', requestSent: false }),
+    Object.assign(new Error('stale selection'), { reason: 'controller-changed', delivery: 'not-sent' }),
+  ]) {
+    const events = [];
+    await assert.rejects(activateAndWaitForCardWiring('move-1', {
+      activateImpl: async () => { throw error; },
+      onRestart: () => events.push('restart'),
+      waitForReconnectImpl: async () => events.push('read'),
+    }), error);
+    assert.deepEqual(events, []);
+  }
+});
+
 test('ambiguous activation transport failure still polls the card-owned transaction', async () => {
   const calls = [];
   const status = await activateAndWaitForCardWiring('current-activation', {

@@ -131,7 +131,7 @@ test('an owner saves to the artwork card and the row reads the version that is n
   await expect(dialog.getByTestId('artwork-status').first()).toHaveText(new RegExp(`^version ${stored.publishedRevision}(,|$)`));
 });
 
-test('a card reconnect during a slow artwork selection leaves the explicit project in control', async ({ page }) => {
+test('a card reconnect during a slow artwork selection leaves the explicit project in control', async ({ page }, info) => {
   const fixture = new LibraryFixture('owner');
   const { second } = seedLibrary(fixture, { cardId: CARD_ID });
   const card = practiceCardFor(second);
@@ -143,9 +143,11 @@ test('a card reconnect during a slow artwork selection leaves the explicit proje
   await openCardHome(page, card);
   const dialog = await openProjects(page);
   fixture.holdRead(selected.id);
-  await dialog.getByTestId('artwork-row').getByRole('button', { name: /Selected artwork/ }).click();
-  await fixture.delayedReadStarted;
+  let started = false;
+  void fixture.delayedReadStarted!.then(() => { started = true; });
+  await dialog.getByTestId('artwork-row').getByRole('button', { name: /^Selected artwork/ }).click();
   try {
+    await expect.poll(() => started, { timeout: 7_000, message: 'Begin the unassigned drawing read while offline' }).toBe(true);
     card.goOnline();
     await expect(page.getByTestId('setup-identity-connection')).toContainText('Connected', { timeout: 28000 });
     await expect(dialog).toBeVisible();
@@ -154,8 +156,110 @@ test('a card reconnect during a slow artwork selection leaves the explicit proje
   }
   await expect(dialog).toBeHidden({ timeout: 8000 });
   await expect(page.getByRole('button', { name: 'Continue Selected drawing' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('selected-no-destination.png') });
   expect(fixture.updateCount).toBe(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toEqual([]);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toEqual([]);
+});
+
+for (const choice of ['unrelated', 'already linked', 'same saved project', 'late binding'] as const) {
+  test('a remembered offline card allows only an independent unassigned drawing: ' + choice, async ({ page }, info) => {
+    const fixture = new LibraryFixture('owner');
+    const { project, place, second } = seedLibrary(fixture, { cardId: CARD_ID });
+    const card = practiceCardFor(second);
+    card.goOffline();
+    const file = { ...second, id: 'lwproj-independent', name: 'Independent drawing',
+      ...(choice === 'already linked' ? { cardBinding: { cardId: CARD_ID, projectRevision: 1 } } : {}) };
+    const drawing = choice === 'same saved project' ? project : fixture.seed('Independent drawing', { revisions: [file] });
+    const item = fixture.seedArtwork({ name: 'New artwork', placeId: place.id, projectId: drawing.id });
+    await fixture.install(page);
+    await card.install(page);
+    await openCardHome(page, card);
+    const dialog = await openProjects(page);
+    const button = dialog.getByTestId('artwork-row').getByRole('button', { name: /^New artwork/ });
+    // The listing may be older than the full project at the time of opening.
+    if (choice === 'late binding') Object.assign(drawing.document, { cardBinding: { cardId: CARD_ID, projectRevision: 1 } });
+    await button.click();
+    await expect(dialog.getByRole('alert').first().or(page.getByRole('button', { name: 'Continue Independent drawing' }))).toBeVisible({ timeout: 10_000 });
+    await page.screenshot({ path: info.outputPath('offline-' + choice.replaceAll(' ', '-') + '.png') });
+    if (choice === 'unrelated') {
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Continue Independent drawing' })).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe(item.id);
+    } else {
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('alert').first()).toContainText(/card|project|check/i);
+      expect(await page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).not.toBe(item.id);
+    }
+    expect(item.cardId).toBeNull();
+    expect(fixture.updateCount).toBe(0);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  });
+}
+
+test('a cancelled offline drawing read frees the remembered card and cannot open over it later', async ({ page }, info) => {
+  const fixture = new LibraryFixture('owner');
+  const { second, place, artwork } = seedLibrary(fixture, { cardId: CARD_ID });
+  const card = practiceCardFor(second);
+  card.goOffline();
+  const drawing = fixture.seed('Independent drawing', { revisions: [{ ...second, id: 'lwproj-independent', name: 'Independent drawing' }] });
+  fixture.seedArtwork({ name: 'New artwork', placeId: place.id, projectId: drawing.id });
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  let dialog = await openProjects(page);
+  fixture.holdRead(drawing.id);
+  let reading = false;
+  void fixture.delayedReadStarted!.then(() => { reading = true; });
+  try {
+    await dialog.getByTestId('artwork-row').getByRole('button', { name: /^New artwork/ }).click();
+    await expect.poll(() => reading, { timeout: 7_000 }).toBe(true);
+    await dialog.getByRole('button', { name: 'Close Projects' }).click();
+    card.goOnline();
+    await expect(page.getByTestId('setup-identity-connection')).toContainText('Connected', { timeout: 28_000 });
+  } finally { fixture.releaseRead(); }
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole('button', { name: 'Continue Independent drawing' })).toHaveCount(0);
+  dialog = await openProjects(page);
+  await dialog.getByTestId('artwork-row').getByRole('button', { name: /^Lotus/ }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe(artwork.id);
+  await page.screenshot({ path: info.outputPath('cancel-and-return-to-lotus.png') });
+  expect(fixture.updateCount).toBe(0);
+  expect(card.requests.filter(r => r.method === 'POST' && (r.path === '/api/control' || r.path === '/api/config'))).toEqual([]);
+});
+
+test('an assigned artwork opens on the first press while the remembered card is still returning', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { second, artwork } = seedLibrary(fixture, { cardId: CARD_ID });
+  const card = practiceCardFor(second);
+  await fixture.install(page);
+  await card.install(page);
+  let allowReply!: () => void;
+  const returning = new Promise<void>(resolve => { allowReply = resolve; });
+  let waiting = false;
+  await page.route(url => url.hostname === 'lightweaver.local' && ['/api/status', '/api/firmware-info'].includes(url.pathname), async route => {
+    if (route.request().method() === 'GET') {
+      waiting = true;
+      await returning;
+    }
+    await route.fallback();
+  });
+  await openCardHome(page, card);
+  const dialog = await openProjects(page);
+  try {
+    await expect.poll(() => waiting, { timeout: 5_000 }).toBe(true);
+    await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+    await expect(dialog).toBeVisible();
+    // The read capability is separate from installing or playing a look.
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  } finally {
+    allowReply();
+  }
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  expect(await page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe(artwork.id);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  expect(fixture.updateCount).toBe(0);
 });
 
 test('when the version cannot be recorded online the card save still reads as saved, with one quiet line and a retry', async ({ page }) => {
@@ -237,6 +341,59 @@ async function customerAtCard(page: Page, { publishedRevision = 2, installedRevi
   await expect(page).toHaveURL(/screen=card/);
   return { fixture, card, ...seeded };
 }
+
+async function failListsAfter(page: Page, confirmed: () => boolean) {
+  let failures = 0;
+  await page.route('**/api/library/artworks', route => {
+    if (route.request().method() !== 'GET' || !confirmed()) return route.fallback();
+    failures++;
+    return route.fulfill({ status: 500, json: { error: { code: 'internal_error', message: 'The project library request could not be completed.' } } });
+  });
+  return () => failures;
+}
+
+test('a confirmed send no longer offers the same version if the next list fails', async ({ page }, info) => {
+  const fixture = new LibraryFixture('owner');
+  const { artwork } = seedLibrary(fixture, { cardId: CARD_ID });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const dialog = await openProjects(page);
+  const row = dialog.getByTestId('artwork-row');
+  await expect(row.getByTestId('artwork-status')).toHaveText('not sent yet');
+  const failed = await failListsAfter(page, () => artwork.publishedRevision === 2);
+  let sends = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/artworks/' + artwork.id + '/publish')) sends++;
+  });
+  await row.getByTestId('artwork-send').click();
+  await expect.poll(failed).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath('sent-without-list.png') });
+  await expect(row.getByTestId('artwork-status')).toHaveText('version 2 ready');
+  await expect(row.getByTestId('artwork-send')).toHaveCount(0);
+  expect(artwork.installedRevision).toBeNull();
+  expect(sends).toBe(1);
+});
+
+test('a confirmed load no longer offers to reinstall the same version if the next list fails', async ({ page }, info) => {
+  const { fixture, card, artwork } = await customerAtCard(page);
+  const load = page.getByTestId('card-project-link-primary');
+  await expect(load).toHaveText('Load version 2', { timeout: 60_000 });
+  const failed = await failListsAfter(page, () => artwork.installedRevision === 2);
+  await load.click();
+  await confirmLightsIfAsked(page);
+  await expect.poll(failed, { timeout: 90_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: info.outputPath('loaded-without-list.png') });
+  await expect.soft(load).toHaveCount(0, { timeout: 5_000 });
+  await page.locator('aside.rail').getByRole('button', { name: 'Your pieces' }).click();
+  const row = page.getByTestId('your-pieces-row').first();
+  await expect(row).toBeVisible();
+  await page.screenshot({ path: info.outputPath('loaded-piece-without-list.png') });
+  await expect(row).toContainText(/Version 2/);
+  await expect(row).not.toContainText(/load version 2|version 2 ready/i);
+  expect(fixture.reports.filter(report => report.installedRevision === 2)).toHaveLength(1);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config').length).toBeLessThanOrEqual(1);
+});
 
 test('a customer at the card sees the new version, loads it in one press, and the row then reads that version', async ({ page }) => {
   const { fixture, card, artwork } = await customerAtCard(page);

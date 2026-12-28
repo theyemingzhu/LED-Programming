@@ -14,6 +14,41 @@ export const WIRING_MARKER_MAX_LEVEL = 96;
 
 const pixelsIn = strip => (Array.isArray(strip?.pixels) ? strip.pixels.length : Math.max(0, Math.floor(Number(strip?.pixelCount) || 0)));
 
+// An explicit check also works as a local preview without a connected card.
+// Otherwise only the Wiring stream that actually took the lights wins here.
+export function wiringDisplaySource({ wiring, test, colors, follow, cut }) {
+  if (!wiring) return null;
+  if (colors) return 'wire-colors';
+  if (test || (!cut && follow?.who === 'wiring' && follow.state === 'follows')) return 'wire-test';
+  return null;
+}
+
+// The drawing uses full display colours. Hardware levels remain exclusively
+// in wiringMarkerPhysicalFrame. The markers already include any reversed run.
+const displayColors = {
+  red: { r: 255, g: 0, b: 0 }, green: { r: 0, g: 255, b: 0 }, blue: { r: 0, g: 0, b: 255 },
+  white: { r: 255, g: 255, b: 255 }, dim: { r: 0, g: 0, b: 0 },
+};
+
+export function wiringDisplayFrame(marks, strips, hidden = {}) {
+  if (!marks?.size) return null;
+  const frame = new Map();
+  for (const strip of strips) {
+    const source = strip.twinOf || strip.id;
+    const colors = marks.get(source);
+    const off = strip.hidden || hidden[strip.id] || hidden[source];
+    let r = 0, g = 0, b = 0;
+    const leds = Array.from({ length: pixelsIn(strip) }, (_, index) => {
+      const pixel = off ? displayColors.dim : displayColors[colors?.[index]] || displayColors.dim;
+      r += pixel.r; g += pixel.g; b += pixel.b;
+      return pixel;
+    });
+    const n = leds.length || 1;
+    frame.set(strip.id, { leds, avgR: Math.round(r / n), avgG: Math.round(g / n), avgB: Math.round(b / n) });
+  }
+  return frame;
+}
+
 /**
  * What every pixel of every strip shows: `Map<stripId, Array<'white' | 'blue' | 'red' | 'dim'>>`.
  * Selected strips are white with the first pixel blue and the last pixel red (a one-pixel

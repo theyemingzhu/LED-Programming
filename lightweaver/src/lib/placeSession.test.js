@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { recordStatusRead } from './cardConnection.js';
+import { playingAfterPlaceLook, preparePlaceLook, watchPlaceLooks } from './placeLook.js';
 import {
   boundControlRequest, candidateHosts, controlBody, findPiece, findPlace, findingSentence, lookChoiceLabel,
-  lookChoices, lookIdFor, nothingFoundSentence, placeArtworks, recallScene, sceneActions, sceneFromPieces, sceneSentence,
-  sendSentence, sendToAll, sendToOne,
+  lookChoices, lookIdFor, nothingFoundSentence, pieceFromReads, placeArtworks, recallScene, sceneActions, sceneFromPieces, sceneSentence,
+  pieceCheckHint, reservePlace, sceneMembers, sendSentence, sendToAll, sendToOne,
 } from './placeSession.js';
+import { recallRipple } from './placeRipple.js';
+import * as session from './placeSession.js';
 
 const LOOKS = {
   a: [{ id: 'l-ember', label: 'Ember' }, { id: 'l-drift', label: 'Drift' }],
@@ -23,7 +27,7 @@ function cardAt({ id, exact = true, boot = 'boot-1', ceiling = 0.5, brightness =
       if (path === '/api/status') {
         state.statusReads += 1;
         return json({
-          cardId: state.id, bootId: state.boot, buildNumber: 1700, currentLookId: looks[0].id,
+          cardId: state.id, bootId: state.boot, buildNumber: 1700, currentLookId: looks[0].id, wifi: state.wifi,
           led: ceiling === null ? {} : { brightnessLimit: ceiling },
           playlist: { configured: true, playing },
           ...(exact ? { capabilities: { exactWrites: { version: 1 } } } : {}),
@@ -32,7 +36,11 @@ function cardAt({ id, exact = true, boot = 'boot-1', ceiling = 0.5, brightness =
       if (path === '/api/patterns') return json({ currentId: looks[0].id, patterns: looks });
       if (path === '/api/zones') return json({ zones: [{ id: 'zone-all', brightness }] });
       if (path.endsWith('/control') && init.method === 'POST') {
-        writes.push({ url, init, body: JSON.parse(init.body) });
+        const body = JSON.parse(init.body);
+        writes.push({ url, init, body });
+        if (exact && body.patternId) return json({
+          ok: true, cardId: state.id, patternId: body.patternId, appliedPatternId: body.patternId,
+        });
         return json({ ok: true });
       }
       return { ok: false, status: 404, json: async () => ({}) };
@@ -62,6 +70,46 @@ const CARDS = [
   { cardId: 'lw-000000000002', hostname: 'lw-000000000002.local', address: '192.168.1.22' },
   { cardId: 'lw-000000000003', hostname: 'lw-000000000003.local', address: null },
 ];
+
+test('an assignment refresh keeps only identical piece and card pairs, including after removal or return', async () => {
+  const [sky, spirit, spare] = CARDS;
+  const tree = ART('a', 'Tree', sky.cardId);
+  const mandala = ART('b', 'Mandala', spirit.cardId);
+  const original = [tree, mandala];
+  const moved = [tree, { ...mandala, cardId: spare.cardId }];
+  const { fetchImpl } = network(Object.fromEntries(CARDS.map(c => [c.hostname, cardAt({ id: c.cardId })])));
+  const read = await findPlace(original, { fetchImpl, cards: CARDS });
+  assert.equal(session.placeMembershipKey(original), session.placeMembershipKey([mandala, tree]));
+  assert.notEqual(session.placeMembershipKey(original), session.placeMembershipKey(moved));
+  assert.notEqual(session.placeMembershipKey(original), session.placeMembershipKey([tree]));
+  assert.deepEqual(session.currentPlacePieces([mandala, tree], read), [read[1], read[0]]);
+  const next = session.currentPlacePieces(moved, read);
+  assert.equal(next[0], read[0]);
+  assert.equal(next[1].cardId, spare.cardId);
+  assert.equal(next[1].reachable, false);
+  assert.equal(next[1].host, '');
+  assert.equal(next[1].bootId, '');
+  assert.deepEqual(next[1].looks, []);
+  assert.equal(session.controlFailureSentence(next[1]), 'The card for Mandala changed. Look again.');
+  assert.equal(session.currentPlacePieces(original, next)[1].reachable, false);
+  const remaining = session.currentPlacePieces([tree], read);
+  assert.deepEqual(remaining, [read[0]]);
+  assert.equal(session.currentPlacePieces(original, remaining)[1].reachable, false);
+  const replacedPiece = { ...mandala, id: 'different' };
+  assert.equal(session.currentPlacePieces([replacedPiece], read)[0].reachable, false);
+  const checked = await findPlace(moved, { fetchImpl, cards: CARDS });
+  assert.equal(session.currentPlacePieces(moved, checked)[1].host, spare.hostname);
+});
+
+test('feedback and a pending offer belong to the original choice, never a removed or restored membership', () => {
+  const choice = { target: 'all', members: 'tree-mandala' };
+  const offer = { choice, retry() { throw Error('stale'); } };
+  const feedback = { choice, text: 'Tree ready.', spread: 0 };
+  assert.deepEqual(session.placeFeedback(choice, feedback, offer), { report: offer, sentence: 'Tree ready.', spread: 0 });
+  for (const current of [{ ...choice, members: 'tree' }, { ...choice }, { ...choice, target: 'tree' }]) {
+    assert.deepEqual(session.placeFeedback(current, feedback, offer), { report: null, sentence: '', spread: null });
+  }
+});
 
 test('hosts: the connected card first, then the known name, then the last address; only local hosts', () => {
   const art = ART('a1', 'Lotus', 'lw-000000000001');
@@ -158,6 +206,73 @@ test('the address is used when the name does not answer', async () => {
   assert.equal(piece.host, '192.168.1.21');
 });
 
+test('All requires confirmation to skip an unfinished Wi-Fi join and never replays a look after a fresh check', async () => {
+  const tree = cardAt({ id: CARDS[0].cardId });
+  const mandala = cardAt({ id: CARDS[1].cardId });
+  const other = cardAt({ id: CARDS[2].cardId });
+  mandala.state.wifi = { transition: 'handoff-ready', transitionPending: true, handoffGeneration: 7 };
+  const { fetchImpl, calls } = network({
+    [CARDS[0].address]: tree, [CARDS[1].hostname]: mandala, [CARDS[1].address]: other,
+  });
+  const arts = [ART('a1', 'Tree', tree.state.id), ART('a2', 'Mandala', mandala.state.id)];
+  const pieces = await findPlace(arts, { cards: CARDS, fetchImpl });
+  assert.deepEqual(pieces.map(piece => piece.reachable), [true, false]);
+  assert.equal(pieces[1].reason, 'wifi-pending');
+  const blocked = await sendToAll(pieces, { kind: 'look', name: 'Ember' }, { fetchImpl });
+  assert.equal(sendSentence(blocked.results), 'Tree ready. No change sent. Mandala is still joining Wi-Fi.');
+  assert.equal(tree.state.writes.length, 0);
+  const sent = await sendToAll(pieces, { kind: 'look', name: 'Ember' }, { fetchImpl, allowPartial: true });
+  assert.equal(sendSentence(sent.results), 'Changed on 1 of 2. Mandala is still joining Wi-Fi.');
+  assert.deepEqual(sent.results.map(r => r.status), ['changed', 'not-found']);
+  assert.equal(sent.results[1].reason, 'wifi-pending');
+  assert.equal(tree.state.statusReads, 1);
+  assert.equal(tree.state.writes.length, 1);
+  assert.equal(mandala.state.writes.length, 0);
+  assert.equal(other.state.writes.length, 0);
+  assert.equal(calls.some(call => call.url.endsWith('/handoff-ack')), false);
+  mandala.state.wifi = { transition: 'station', transitionPending: false };
+  const fresh = await findPlace(arts, { cards: CARDS, fetchImpl });
+  assert.ok(fresh.every(piece => piece.reachable));
+  assert.equal(mandala.state.writes.length, 0);
+  await sendToAll(fresh, { kind: 'look', name: 'Drift' }, { fetchImpl });
+  assert.deepEqual(mandala.state.writes.map(w => w.body.patternId), ['l-drift']);
+});
+
+test('a pending route cannot win over a verified route or identify the wrong card', async () => {
+  const [card] = CARDS;
+  const art = ART('a1', 'Tree', card.cardId);
+  const waiting = cardAt({ id: card.cardId });
+  const ready = cardAt({ id: card.cardId });
+  waiting.state.wifi = { transition: 'handoff-ready' };
+  assert.equal(pieceFromReads(art, card.hostname, { cardId: card.cardId, wifi: waiting.state.wifi }).reason, 'wifi-pending');
+  const { fetchImpl } = network({ [card.hostname]: waiting, [card.address]: ready });
+  for (const slower of [card.address, card.hostname]) {
+    const piece = await findPiece(art, { cards: CARDS, fetchImpl: async (url, init) => {
+      if (new URL(url).host === slower) await new Promise(resolve => setTimeout(resolve, 20));
+      return fetchImpl(url, init);
+    } });
+    assert.equal(piece.host, card.address);
+    assert.equal(piece.reachable, true);
+  }
+  const wrong = await findPiece(ART('a2', 'Mandala', CARDS[1].cardId), {
+    cards: CARDS, fetchImpl: network({ [CARDS[1].hostname]: waiting }).fetchImpl,
+  });
+  assert.equal(wrong.reason, 'wrong-card');
+});
+
+test('a legacy control recheck cannot send to a card that has started joining Wi-Fi', async () => {
+  const legacy = cardAt({ id: CARDS[0].cardId, exact: false });
+  const { fetchImpl } = network({ [CARDS[0].address]: legacy });
+  const piece = await findPiece(ART('a1', 'Tree', legacy.state.id), { cards: CARDS, fetchImpl });
+  assert.equal(piece.reachable, true);
+  legacy.state.wifi = { transition: 'station', transitionPending: true };
+  const result = await sendToOne(piece, { kind: 'look', name: 'Ember' }, { fetchImpl });
+  assert.deepEqual([result.status, result.reason], ['failed', 'wifi-pending']);
+  assert.equal(sendSentence([result]), 'Changed on 0 of 1. Tree is still joining Wi-Fi.');
+  assert.equal(legacy.state.statusReads, 2);
+  assert.equal(legacy.state.writes.length, 0);
+});
+
 test('a card that never answers times out and the others are still found', async () => {
   const lotus = cardAt({ id: 'lw-000000000001' });
   const { fetchImpl } = network({ 'lw-000000000001.local': lotus }, { hang: ['lw-000000000002.local', '192.168.1.22'] });
@@ -206,7 +321,9 @@ test('send to all reaches every reachable piece in one round and reports each', 
   assert.equal(sendSentence(sent.results), 'Changed on 3 of 3.');
   assert.ok(sent.spreadMs >= 0);
   // A name only some pieces have skips the others and says so.
-  const some = await sendToAll(pieces, { kind: 'look', name: 'Ocean' }, { fetchImpl });
+  const stopped = await sendToAll(pieces, { kind: 'look', name: 'Ocean' }, { fetchImpl });
+  assert.equal(stopped.stopped, true);
+  const some = await sendToAll(pieces, { kind: 'look', name: 'Ocean' }, { fetchImpl, allowPartial: true });
   assert.deepEqual(some.results.map(result => result.status), ['skipped', 'changed', 'skipped']);
   assert.equal(sendSentence(some.results), 'Changed on 1 of 3. Lotus and Rings do not have that look.');
 });
@@ -222,7 +339,10 @@ test('a card that fails does not stop the others, and nothing goes to a piece th
   // The tree drops off before the send.
   delete hosts['lw-000000000002.local'];
   const before = calls.length;
-  const sent = await sendToAll(pieces, { kind: 'playlist', verb: 'pause' }, { fetchImpl });
+  const stopped = await sendToAll(pieces, { kind: 'playlist', verb: 'pause' }, { fetchImpl });
+  assert.equal(stopped.stopped, true);
+  assert.equal(lotus.state.writes.length, 0);
+  const sent = await sendToAll(pieces, { kind: 'playlist', verb: 'pause' }, { fetchImpl, allowPartial: true });
   assert.deepEqual(sent.results.map(result => result.status), ['changed', 'failed', 'not-found']);
   assert.equal(lotus.state.writes.length, 1);
   assert.equal(sendSentence(sent.results), 'Changed on 1 of 3. Rings was not found on this network. Tree did not answer.');
@@ -291,6 +411,174 @@ test('a card without exact writes is read again right before the write, and a re
   assert.equal(old.state.writes.length, 1);
 });
 
+test('a 200 response must confirm the requested piece, boot and look before counting it', async () => {
+  const id = 'lw-000000000001';
+  const { fetchImpl } = network({ 'lw-000000000001.local': cardAt({ id }) });
+  const piece = await findPiece(ART('a1', 'Lotus', id), { cards: CARDS, fetchImpl });
+  const send = body => sendToOne(piece, { kind: 'look', name: 'Ember' }, {
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => body }),
+  });
+  const good = { ok: true, cardId: id, bootId: 'boot-1', patternId: 'l-ember', appliedPatternId: 'l-ember' };
+  assert.equal((await send(good)).status, 'changed');
+  assert.equal((await send({ ok: true, cardId: id, appliedPatternId: 'l-ember' })).status, 'changed');
+  for (const [body, expected] of [
+    [null, 'unconfirmed'], [{}, 'unconfirmed'], [{ ok: false }, 'unconfirmed'],
+    [{ ok: true }, 'unconfirmed'],
+    [{ ok: true, cardId: id, patternId: 'l-ember' }, 'unconfirmed'],
+    [{ ok: true, cardId: id, confirmedLook: { patternId: 'l-ember' } }, 'unconfirmed'],
+    [{ ok: true, appliedPatternId: 'l-ember' }, 'unconfirmed'],
+    [{ ...good, cardId: 'lw-000000000002' }, 'wrong-card'],
+    [{ ...good, bootId: 'boot-2' }, 'card-restarted'],
+    [{ ...good, appliedPatternId: 'l-drift' }, 'unconfirmed'],
+    [{ ...good, patternId: 'l-drift' }, 'unconfirmed'],
+    [{ ...good, confirmedLook: { patternId: 'l-drift' } }, 'unconfirmed'],
+    [{ ...good, streamKept: true }, 'unconfirmed'],
+  ]) {
+    const result = await send(body);
+    assert.deepEqual([result.status, result.reason], ['failed', expected], JSON.stringify(body));
+  }
+});
+
+test('an accepted look without applied evidence stops a scene on that piece without a retry', async () => {
+  const id = CARDS[0].cardId;
+  const { fetchImpl } = network({ [CARDS[0].hostname]: cardAt({ id }) });
+  const piece = await findPiece(ART('a1', 'Lotus', id), { cards: CARDS, fetchImpl });
+  const writes = [];
+  const scene = { pieces: [{ artworkId: 'a1', lookId: 'l-drift', brightness: 0.4 }], playing: true };
+  const [result] = await recallScene(scene, [piece], { fetchImpl: async (_, init) => {
+    const body = JSON.parse(init.body);
+    writes.push(body);
+    return { ok: true, json: async () => ({ ok: true, cardId: id, patternId: body.patternId }) };
+  } });
+  assert.equal(result.status, 'failed');
+  assert.deepEqual(result.actions, []);
+  assert.deepEqual(writes, [{ patternId: 'l-drift', syncZones: true }]);
+});
+
+test('a legacy pattern reply still works after the separate exact card and boot check', async () => {
+  const id = CARDS[0].cardId;
+  const old = cardAt({ id, exact: false });
+  const { fetchImpl } = network({ [CARDS[0].hostname]: old });
+  const piece = await findPiece(ART('a1', 'Lotus', id), { cards: CARDS, fetchImpl });
+  const reads = old.state.statusReads;
+  const result = await sendToOne(piece, { kind: 'look', name: 'Drift' }, { fetchImpl });
+  assert.equal(result.status, 'changed');
+  assert.equal(old.state.statusReads, reads + 1);
+  assert.equal(old.state.writes.length, 1);
+  assert.match(old.state.writes[0].url, /\/api\/control$/);
+});
+
+test('All reports the applied look for each exact card as it answers, including partial success', async () => {
+  const cards = CARDS.slice(0, 2).map(({ cardId }, i) => cardAt({ id: cardId, looks: i ? LOOKS.b : LOOKS.a }));
+  const { fetchImpl } = network(Object.fromEntries(cards.map((card, i) => [CARDS[i].hostname, card])));
+  const pieces = await findPlace(cards.map((_, i) => ART('a' + i, 'Piece ' + i, CARDS[i].cardId)), { cards: CARDS, fetchImpl });
+  const applied = [];
+  const prepareLook = (piece, id) => () => applied.push([piece.cardId, piece.bootId, id]);
+  const options = { prepareLook, fetchImpl: async (url, init) => {
+    const reply = await fetchImpl(url, init);
+    if (new URL(url).host === CARDS[1].hostname) return { ok: true, json: async () => ({ ok: true, cardId: CARDS[1].cardId }) };
+    return reply;
+  } };
+  const { results } = await sendToAll(pieces, { kind: 'look', name: 'Ember' }, options);
+  assert.deepEqual(results.map(result => result.status), ['changed', 'failed']);
+  assert.deepEqual(applied, [[CARDS[0].cardId, 'boot-1', 'l-ember']]);
+  assert.deepEqual(cards.map(card => card.state.writes.length), [1, 1]);
+  await sendToOne(pieces[1], { kind: 'look-id', lookId: 'k-ocean' }, { fetchImpl, prepareLook });
+  await sendToOne(pieces[0], { kind: 'brightness', value: 0.3 }, { fetchImpl, prepareLook });
+  await sendToOne({ ...pieces[0], exact: false }, { kind: 'look', name: 'Drift' }, { fetchImpl, prepareLook });
+  assert.deepEqual(applied, [[CARDS[0].cardId, 'boot-1', 'l-ember'], [CARDS[1].cardId, 'boot-1', 'k-ocean']]);
+});
+
+test('All waits for the editor on that piece only and skips a refused stop without losing the other acknowledgement', async () => {
+  const cards = CARDS.slice(0, 2).map(({ cardId }, i) => cardAt({ id: cardId, looks: i ? LOOKS.b : LOOKS.a }));
+  const { fetchImpl } = network(Object.fromEntries(cards.map((card, i) => [CARDS[i].hostname, card])));
+  const pieces = await findPlace(cards.map((_, i) => ART('a' + i, 'Piece ' + i, CARDS[i].cardId)), { cards: CARDS, fetchImpl });
+  let refuse;
+  const wait = new Promise(resolve => { refuse = resolve; });
+  const applied = [];
+  const sending = sendToAll(pieces, { kind: 'look', name: 'Ember' }, {
+    fetchImpl,
+    prepareLook: piece => () => applied.push(piece.cardId),
+    withLook: async (piece, write) => {
+      if (piece !== pieces[0]) return write();
+      await wait;
+      throw Object.assign(new Error('stop failed'), { reason: 'preview-stop' });
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  refuse();
+  const { results } = await sending;
+  assert.deepEqual(cards.map(card => card.state.writes.length), [0, 1]);
+  assert.deepEqual(applied, [pieces[1].cardId]);
+  assert.deepEqual(results.map(r => r.status), ['failed', 'changed']);
+  assert.match(sendSentence(results), /Changed on 1 of 2.*preview/i);
+});
+
+test('a retired preview route keeps its reason on the next All press without replaying it', async () => {
+  assert.equal(pieceCheckHint('wifi-pending'), 'still joining Wi-Fi');
+  assert.equal(pieceCheckHint('not-found'), '');
+  for (const [reason, message] of [
+    ['preview-stop', /stop the preview on Tree/i],
+    ['preview-changed', /card or project for Tree changed/i],
+    ['lights-busy', /light test.*Tree/i],
+  ]) {
+    let requests = 0;
+    const { results } = await sendToAll([
+      { name: 'Tree', artworkId: 'tree', reachable: false, reason },
+      { name: 'Mandala', artworkId: 'mandala', reachable: false, reason: 'not-found' },
+    ], { kind: 'look', name: 'Ember' }, { fetchImpl: () => { requests++; } });
+    assert.equal(requests, 0);
+    assert.equal(results[0].reason, reason);
+    assert.match(pieceCheckHint(reason), /Look again/);
+    assert.match(sendSentence(results), message);
+    assert.match(sendSentence(results), /Mandala was not found on this network/);
+    assert.doesNotMatch(sendSentence(results), /Tree.*not found/);
+  }
+});
+
+test('a broken Patterns listener cannot block a group command or turn its acknowledgement into a failure', async () => {
+  const card = cardAt({ id: CARDS[0].cardId });
+  const { fetchImpl } = network({ [CARDS[0].hostname]: card });
+  const piece = await findPiece(ART('one', 'Tree', CARDS[0].cardId), { cards: CARDS, fetchImpl });
+  const broken = () => { throw new Error('listener unavailable'); };
+  for (const prepareLook of [broken, () => broken]) {
+    const reply = await sendToOne(piece, { kind: 'look', name: 'Drift' }, { fetchImpl, prepareLook });
+    assert.equal(reply.status, 'changed');
+  }
+  assert.equal(card.state.writes.length, 2);
+});
+
+test('a pending group reply retires on a newer group command, local tap or tab change', () => {
+  const piece = { exact: true, host: CARDS[0].address, cardId: CARDS[0].cardId, bootId: 'boot-1' };
+  let selection = 1;
+  const applied = [];
+  const watch = () => watchPlaceLooks(piece, () => selection, pattern => applied.push(pattern));
+  const close = watch();
+  for (const change of [{ cardId: CARDS[1].cardId }, { host: CARDS[1].address }, { bootId: 'boot-2' }, { exact: false }]) {
+    assert.equal(preparePlaceLook({ ...piece, ...change }, 'fire'), null);
+  }
+  const first = preparePlaceLook(piece, 'fire');
+  preparePlaceLook(piece, 'aurora')();
+  first();
+  const delayed = preparePlaceLook(piece, 'fire');
+  selection++;
+  delayed();
+  const previousTab = preparePlaceLook(piece, 'fire');
+  close();
+  const reopen = watch();
+  previousTab();
+  reopen();
+  assert.deepEqual(applied, ['aurora']);
+});
+
+test('only a fresh status can replace the group confirmation, even if it repeats an earlier ID', () => {
+  const before = { currentPatternId: 'plasma' };
+  const applied = { patternId: 'aurora', before, confirmedAt: 30 };
+  assert.equal(playingAfterPlaceLook(before, applied), 'aurora');
+  assert.equal(playingAfterPlaceLook(recordStatusRead({ ...before }, 20), applied), 'aurora');
+  assert.equal(playingAfterPlaceLook(recordStatusRead({ ...before }, 40), applied), 'plasma');
+});
+
 test('a bound request refuses a piece with no boot id', () => {
   assert.throws(() => boundControlRequest({ cardId: 'lw-000000000001', bootId: '', host: 'lw-000000000001.local' }, { brightness: 0.1 }), /Verify the selected card/);
 });
@@ -357,6 +645,55 @@ test('scene actions: look by name first, then id, then brightness, then play, an
   const none = sceneActions({ version: 1, playing: null, pieces: [{ artworkId: 'a1', lookId: null, lookName: 'Nope', brightness: null }] }, pieces);
   assert.deepEqual(none.plans[0].actions, []);
   assert.deepEqual(none.problems, [{ artworkId: 'a1', name: 'Lotus', kind: 'no-look', lookName: 'Nope' }]);
+});
+
+for (const ripple of [false, true]) test('explicit scene subset keeps the exact missing look and omits every action on excluded pieces' + (ripple ? ' in a ripple' : ''), async () => {
+  const { lotus, tree, rings, pieces, fetchImpl } = await threePieces({ trouble: { missing: ['lw-000000000002.local'] } });
+  const scene = { version: 1, playing: true, pieces: [
+    { artworkId: 'a1', lookName: 'Ocean', brightness: 0.3 },
+    { artworkId: 'a2', lookName: 'Ember', brightness: 0.3 },
+    { artworkId: 'a3', lookName: 'Ember', brightness: 0.3 },
+  ] };
+  const { plans, problems } = sceneActions(scene, pieces);
+  const ready = piece => {
+    const missing = problems.find(issue => issue.artworkId === piece.artworkId);
+    return missing ? { status: 'skipped', lookName: missing.lookName } : plans.some(plan => plan.piece === piece);
+  };
+  const first = await reservePlace(pieces, { fetchImpl, ready });
+  assert.equal(first.stopped, true);
+  const results = pieces.map(piece => ({ name: piece.name, ...(first.failures.get(piece.artworkId) || { status: 'ready' }) }));
+  assert.equal(sendSentence(results), 'Rings ready. No change sent. Tree was not found on this network. Lotus does not have the look Ocean.');
+  assert.equal(lotus.state.writes.length + tree.state.writes.length + rings.state.writes.length, 0);
+  const reservation = await reservePlace(pieces, { fetchImpl, ready, excluded: first.failures });
+  assert.equal(reservation.available, 1);
+  const waits = [];
+  const options = { fetchImpl, reservation, wait: async ms => waits.push(ms) };
+  const outcome = ripple ? (await recallRipple(scene, pieces, options)).results : await recallScene(scene, pieces, options);
+  assert.deepEqual(waits, []);
+  assert.equal(sceneSentence(outcome, 'Evening'), 'Evening is on 1 of 3 pieces. Tree was not reached. Lotus does not have the look Ocean.');
+  assert.equal(lotus.state.writes.length + tree.state.writes.length, 0);
+  assert.equal(rings.state.writes.length, 3);
+});
+
+test('an absent or unlinked saved scene member counts in the result without entering discovery or receiving a command', async () => {
+  const { lotus, tree, pieces, fetchImpl } = await threePieces();
+  const scene = { version: 1, playing: true, pieces: [
+    { artworkId: 'a1', lookName: 'Drift' },
+    { artworkId: 'a2', lookName: 'Ember' },
+    { artworkId: 'old-piece', lookName: 'Ember' },
+  ] };
+  const list = sceneMembers(scene, pieces, ['a1', 'a3']);
+  const first = await reservePlace(list, { fetchImpl });
+  assert.equal(first.stopped, true);
+  assert.equal(first.available, 1);
+  const reservation = await reservePlace(list, { fetchImpl, excluded: first.failures });
+  const outcome = await recallScene(scene, list, { fetchImpl, reservation });
+  const words = sceneSentence(outcome, 'Evening');
+  assert.match(words, /^Evening is on 1 of 3 pieces\./);
+  assert.match(words, /Tree is not linked/);
+  assert.match(words, /saved piece is no longer here/);
+  assert.equal(lotus.state.writes.length, 2);
+  assert.equal(tree.state.writes.length, 0);
 });
 
 test('recall sends each piece its own writes in order, clamped, and says what happened', async () => {

@@ -10,3 +10,4 @@ lightweaver/public/production/jobs/** -text
 # The public content policy pins the inline startup scripts by their bytes.
 # A Windows checkout must build the same installer entry as the release job.
 lightweaver/index.html text eol=lf
+lightweaver/src/lib/pattern-isolation/bootstrap.js text eol=lf
