@@ -16,6 +16,7 @@ import { normalizeCardHost, readStoredCardHost } from './cardConnection.js';
 import { cardRequiresExactWrites, readPersistedCardIdentity } from './cardIdentity.js';
 import { adoptDiscoveredDirectCard, getCardLinkState } from './cardLink.js';
 import { activateCardTransport } from './cardTransport.js';
+import { rememberFirstDirectPairing } from './cardPicker.js';
 
 export const PAIR_STALE_HOST = 'stale-host';
 
@@ -108,9 +109,10 @@ async function pairDiscoveredCardOnce(link = {}, {
       if (card?.id) {
         const current = getCardLinkState();
         if (current.host === card.host && current.state === 'connected-direct' && current.card?.id === card.id) {
-          activateCardTransport({ connected: true, host: current.host, readiness: current.readiness, card }, {
+          const authority = activateCardTransport({ connected: true, host: current.host, readiness: current.readiness, card }, {
             expectedCardId: card.id, expectedPersistedCardId: card.id, acknowledge: false,
           });
+          if (!pairedAtStart && authority.connected && card.id === observedCardId) rememberFirstDirectPairing(current);
         }
       }
       return { ok: true, directCard: card };

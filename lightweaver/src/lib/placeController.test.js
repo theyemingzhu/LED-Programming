@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pieceFromReads, sendSentence, sendToAll } from './placeSession.js';
-import { getCardController } from './cardController.js';
+import { pieceFromReads, reservePlace, sendSentence, sendToAll } from './placeSession.js';
+import { controllerLink, controllerRows, createCardController, getCardController, observeCardController, releaseCardControl } from './cardController.js';
 
 const action = { kind: 'look', name: 'Fire' };
 function room(n, { held = false, rejectSecond = false, dropped = '', busy = false } = {}) {
@@ -42,6 +42,140 @@ function room(n, { held = false, rejectSecond = false, dropped = '', busy = fals
   const send = opts => sendToAll(pieces, action, { fetchImpl, ...opts });
   return { records, pieces, calls, send, fetchImpl };
 }
+
+test('room controls use the wall order, with only one row per reachable card', async () => {
+  const { orderedPlaceControllers } = await import('./placeController.js');
+  const { pieces: [tree, mandala] } = room(245);
+  const rows = [{ id: mandala.cardId }, { id: 'another' }, { id: tree.cardId }];
+  const ordered = orderedPlaceControllers([tree, mandala, { ...tree, name: 'duplicate' }], rows);
+  assert.deepEqual(ordered.map(({ piece, row }) => [piece.name, row.id]), [['Tree', tree.cardId], ['Mandala', mandala.cardId]]);
+  assert.equal(ordered[0].duplicate, true);
+  assert.deepEqual(orderedPlaceControllers([{ ...tree, reachable: false }, mandala], rows).map(({ row }) => row.id), [mandala.cardId]);
+});
+
+async function releasedRoom(id) {
+  const r = room(id);
+  const piece = r.pieces[1];
+  assert.equal((await r.send()).summary.accepted, 2);
+  const row = () => controllerRows().find(entry => entry.id === piece.cardId);
+  assert.equal((await releaseCardControl(controllerLink(piece.cardId), { generation: row().generation })).ok, true);
+  const blocked = await r.send();
+  assert.equal(blocked.results[1].reason, 'controller-required');
+  assert.equal(blocked.summary.accepted, 0);
+  r.calls.length = 0;
+  const { rejoin } = row();
+  assert.ok(rejoin, 'a released free member needs a way back');
+  const join = options => reservePlace([piece], { fetchImpl: r.fetchImpl, guardControllers: true, rejoin, ...options });
+  return { ...r, join, piece, status: r.records[1].status };
+}
+
+test('rejoining checks only the released card and claims without playing or taking over', async () => {
+  const r = await releasedRoom(246);
+  const result = await r.join();
+  assert.equal(result.stopped, false);
+  assert.deepEqual(r.calls.map(item => [item.event, item.piece.name]), [['read', 'Mandala'], ['claim', 'Mandala']]);
+  assert.equal(getCardController(r.piece.cardId).reason, 'group');
+  assert.equal(getCardController(r.piece.cardId).source, '');
+  assert.equal((await r.send()).summary.accepted, 2);
+  assert.deepEqual(r.calls.filter(item => item.event !== 'read').map(item => item.event), ['claim', 'write', 'write']);
+});
+
+test('a room that lost its card lease can explicitly claim the newly free generation without replaying', async () => {
+  const r = room(271);
+  const panel = new AbortController();
+  const options = { assignment: panel.signal, fetchImpl: r.fetchImpl, guardControllers: true };
+  assert.equal((await r.send(options)).summary.accepted, 2);
+  const { piece, status, host } = r.records[1];
+  const row = () => controllerRows().find(item => item.id === piece.cardId);
+  const editor = createCardController({ schedule: false });
+  const link = { host, transport: 'direct', card: { id: piece.cardId }, validatedBootId: status.bootId, readiness: structuredClone(status) };
+  editor.select(link);
+  assert.ok((await editor.request(link, { take: true, screen: 'Patterns', fetchImpl: r.fetchImpl })).ok);
+  assert.equal((await r.send(options)).results[1].reason, 'controller-held');
+  assert.equal(row().rejoin, undefined);
+  assert.ok((await editor.release(link)).ok);
+  r.calls.length = 0;
+  assert.equal((await r.send(options)).results[1].reason, 'controller-required');
+  assert.deepEqual(r.calls.map(call => call.event), ['read', 'read']);
+  const { rejoin } = row();
+  assert.equal(rejoin?.wireGeneration, status.controller.generation);
+  const result = await reservePlace([piece], { ...options, rejoin });
+  assert.equal(result.stopped, false);
+  assert.deepEqual(r.calls.slice(2).map(call => [call.piece.name, call.event]), [['Mandala', 'read'], ['Mandala', 'claim']]);
+  assert.equal(r.calls.at(-1).body.expectedGeneration, rejoin.wireGeneration);
+  assert.equal(row().owned, true);
+  assert.equal(row().source, '');
+  assert.equal(editor.canControl(link), false);
+  panel.abort();
+  editor.close();
+});
+
+test('a stale room rejoin never claims a different boot, generation, project, busy or held card', async () => {
+  for (const [i, patch] of [{ bootId: 'other' }, { cardId: 'lw-111111111111' }, { projectHead: 'e'.repeat(64) },
+    { projectId: 'other' }, { projectRevision: 4 }, { controller: { busy: true } },
+    { wifi: { transitionPending: true } }, { capabilities: { exactWrites: { version: 1 } } },
+    { controller: { active: true, label: 'Other PC' } }, { controller: { generation: 42 } }].entries()) {
+    const r = await releasedRoom(251 + i);
+    if (patch.controller) Object.assign(r.status.controller, patch.controller);
+    else Object.assign(r.status, patch);
+    const result = await r.join();
+    assert.equal(result.stopped, true);
+    assert.deepEqual(r.calls.map(item => item.event), ['read']);
+    assert.notEqual(getCardController(r.piece.cardId).state, 'owned');
+  }
+});
+
+test('closing a group during a rejoin releases its late provisional claim only', async () => {
+  const r = await releasedRoom(249);
+  const scope = new AbortController();
+  const result = await r.join({ assignment: scope.signal, fetchImpl: async (url, init) => {
+    const answer = await r.fetchImpl(url, init);
+    if (r.calls.at(-1).event === 'claim') scope.abort();
+    return answer;
+  } });
+  assert.equal(result.stopped, true);
+  assert.deepEqual(r.calls.map(item => item.event), ['read', 'claim', 'release']);
+  assert.equal(getCardController(r.pieces[0].cardId).state, 'owned');
+  assert.equal(getCardController(r.piece.cardId).state, 'view');
+});
+
+test('a peer winning the rejoin race is shown by name without another request', async () => {
+  const r = await releasedRoom(262);
+  const actions = [];
+  const result = await r.join({ fetchImpl: async (url, init) => {
+    if (!url.endsWith('/controller')) return r.fetchImpl(url, init);
+    const { action, expectedGeneration, cardId, bootId } = JSON.parse(init.body);
+    actions.push(action);
+    return Response.json({ ok: false, reason: 'controller-held', cardId, bootId, controller: {
+      generation: expectedGeneration + 1, active: true, expiresInMs: 15000, busy: false, label: 'Other PC',
+    } }, { status: 409 });
+  } });
+  assert.equal(result.stopped, true);
+  assert.deepEqual(actions, ['claim']);
+  const row = controllerRows().find(item => item.id === r.piece.cardId);
+  assert.equal(row.owned, false);
+  assert.equal(row.label, 'Other PC');
+  assert.equal(row.rejoin, undefined);
+});
+
+test('a stale claim reply cannot authorize or release a newly selected route or boot', async () => {
+  for (const [i, change] of ['host', 'boot'].entries()) {
+    const r = await releasedRoom(263 + i);
+    const prior = structuredClone(r.status);
+    const result = await r.join({ fetchImpl: async (url, init) => {
+      const answer = await r.fetchImpl(url, init);
+      if (r.calls.at(-1).event === 'claim') {
+        const moved = change === 'boot' ? { ...prior, bootId: 'new-boot' } : prior;
+        observeCardController({ card: { id: r.piece.cardId }, transport: 'direct', readiness: moved,
+          host: change === 'host' ? 'another.local' : r.piece.host, validatedBootId: moved.bootId });
+      }
+      return answer;
+    } });
+    assert.equal(result.stopped, true, change);
+    assert.notEqual(getCardController(r.piece.cardId).state, 'owned');
+    assert.deepEqual(r.calls.map(item => item.event), ['read', 'claim']);
+  }
+});
 
 test('All refuses another owner and allows only the explicit available subset', async () => {
   const r = room(61, { held: true });

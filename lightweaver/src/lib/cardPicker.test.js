@@ -25,7 +25,8 @@ import {
 import { cardWord } from './cardWords.js';
 import { CARD_IDENTITY_STORAGE_KEY, persistCardIdentity, readPersistedCardIdentity } from './cardIdentity.js';
 import { readStoredCardHost, writeStoredCardHost } from './cardConnection.js';
-import { disconnectCardLink, getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink } from './cardLink.js';
+import { adoptDiscoveredDirectCard, disconnectCardLink, getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink } from './cardLink.js';
+import { pairDiscoveredCard } from './cardPairing.js';
 import { getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
@@ -35,6 +36,8 @@ import { captureUsbSelection, otherUsbCardChoice, switchToUsbCard } from './usbC
 import { beginCardCommissioning, interruptedNewCardInspection, readCardCommissioning, writeCardCommissioning } from './cardCommissioningFlow.js';
 import { beginStudioHardwareOperation } from './studioHardwareOperation.js';
 import { saveFirmwareUpdateSession } from './cardFirmwareUpdater.js';
+import { clearActiveUsbInspection, registerActiveUsbInspection } from './usbInspection.js';
+import * as picker from './cardPicker.js';
 
 const cardA = 'lw-11111111a123';
 const cardB = 'lw-22222222b123';
@@ -109,6 +112,152 @@ function routeStatuses(routes, requests) {
     const body = routes[new URL(url).hostname];
     return { ok: !!body, status: body ? 200 : 404, json: async () => body };
   };
+}
+
+async function switchAfterDirectPair(t, scenario) {
+  const storage = storageFixture(t);
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); link.destroy(); });
+  const capabilities = { exactWrites: { version: 1 } };
+  const prior = status(cardA, { projectId: 'mandala', capabilities });
+  const current = scenario === 'wrong boot' ? { ...prior, bootId: 'other-boot' }
+    : scenario === 'pending' ? { ...prior, wifi: { transitionPending: true } } : prior;
+  const requests = [];
+  const fetchImpl = routeStatuses({ [hostA]: current, [hostB]: status(cardB, { projectId: 'tree', capabilities }) }, requests);
+  const card = { id: cardA, host: hostA, firmwareVersion: prior.firmwareVersion, buildId: prior.buildId };
+  link.dispatch({ type: 'direct-status', connected: true, card, host: hostA, readiness: prior });
+  assert.equal(link.getState().reason, 'found-unpaired');
+  assert.equal(storage.getItem('lw_card_picker_card_v1:' + cardA), null);
+  if (scenario === 'existing') rememberPickerCard({ id: cardA, host: hostC, address: hostC, projectId: 'prior' });
+  const result = await pairDiscoveredCard(link.getState(), {
+    adoptDirect: options => adoptDiscoveredDirectCard({ ...options, fetchImpl }), retryLimit: 0,
+  });
+  if (scenario === 'wrong boot') {
+    assert.equal(result.reason, 'wrong-card');
+    assert.equal(readPersistedCardIdentity(), null);
+  } else {
+    assert.equal(result.ok, true, result.message);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+  }
+  if (scenario === 'forget') assert.ok(forgetPickerCard(cardA));
+  const selected = await selectPickerCard({ id: cardB, host: hostB }, { connect: true, keepProject: true, fetchImpl });
+  assert.equal(selected.connected, true, selected.reason);
+  assert.equal(readPersistedCardIdentity().id, cardB);
+  assert.equal(link.getState().card.id, cardB);
+  assert.ok(requests.every(({ url, init }) => url.endsWith('/api/status') && (init?.method || 'GET') === 'GET'));
+  return readCardPickerRecords();
+}
+
+test('a direct first pairing by IP keeps a separate tab after opening another card', async t => {
+  const records = await switchAfterDirectPair(t, 'first');
+  assert.deepEqual(records.map(({ id }) => id).sort(), [cardA, cardB]);
+  const prior = records.find(row => row.id === cardA);
+  assert.equal(prior.address, hostA);
+  assert.equal(prior.host, hostA);
+  assert.equal(prior.projectId, 'mandala');
+});
+
+for (const scenario of ['existing', 'forget', 'pending', 'wrong boot']) {
+  test('direct first pairing respects the previous card record: ' + scenario, async t => {
+    const records = await switchAfterDirectPair(t, scenario);
+    const prior = records.find(row => row.id === cardA);
+    if (scenario === 'existing') {
+      assert.equal(prior.host, hostC);
+      assert.equal(prior.projectId, 'prior');
+    } else assert.equal(prior, undefined);
+  });
+}
+
+async function foundWifiTarget(t) {
+  const storage = storageFixture(t);
+  globalThis.window.dispatchEvent = () => {};
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); resumeCardLink(); link.destroy(); });
+  const capabilities = { exactWrites: { version: 1 } };
+  const before = status(cardA, { projectId: 'tree', capabilities });
+  const next = status(cardB, { projectId: 'mandala', projectRevision: 7, projectFingerprint: 'a'.repeat(16),
+    projectHead: 'b'.repeat(64), capabilities });
+  assert.ok((await selectPickerCard({ id: cardA, host: hostA }, {
+    connect: true, explicitReconnect: true, fetchImpl: routeStatuses({ [hostA]: before }, []),
+  })).connected);
+  let selected;
+  await searchPickerCards({ hosts: [hostB], fetchImpl: routeStatuses({ [hostB]: next }, []), onCard(card, wifiChoice) {
+    rememberPickerCard(card);
+    selected = { ...card, wifiChoice };
+  } });
+  assert.equal(readPersistedCardIdentity().id, cardA);
+  assert.equal(readCardPickerRecords().find(card => card.id === cardB).wifiChoice, undefined);
+  const choose = (fetchImpl, signal) => selectPickerCard(selected, { connect: true, explicitReconnect: true, signal, fetchImpl });
+  return { storage, link, next, selected, choose };
+}
+
+test('a selected Wi-Fi result recovers a single dropped status at its exact address before switching', async t => {
+  const { choose, link, next } = await foundWifiTarget(t);
+  const reads = [];
+  const result = await choose(async (url, init) => {
+    reads.push([url, init.method, init.redirect]);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+    if (reads.length === 1) throw new TypeError('connection reset');
+    return Response.json(next);
+  });
+  assert.equal(result.connected, true, result.reason);
+  assert.deepEqual(reads, Array(2).fill(['http://' + hostB + '/api/status', 'GET', 'error']));
+  assert.equal(link.getState().card.id, cardB);
+  assert.equal(readPersistedCardIdentity().id, cardB);
+});
+
+test('a selected Wi-Fi result never retries a refusal, malformed reply, redirect or changed target', async t => {
+  const { choose, link, next } = await foundWifiTarget(t);
+  for (const [reason, respond] of [
+    ['wrong-card', () => Response.json({ ...next, cardId: cardC })],
+    ['direct-unavailable', () => new Response('refused', { status: 403 })],
+    ['direct-unavailable', () => new Response('{')],
+    ['direct-unavailable', () => ({ ok: true, json: async () => { throw new TypeError('malformed body'); } })],
+    ['identity-missing', () => ({ ok: true, redirected: true, json: async () => next })],
+    ['wifi-pending', () => Response.json({ ...next, wifi: { transitionPending: true } })],
+    ...[{ bootId: 'other' }, { projectId: 'another' }, { projectRevision: 8 }, { projectHead: '' },
+      { projectFingerprint: 'd'.repeat(16) }].map(patch => ['card-project-mismatch', () => Response.json({ ...next, ...patch })]),
+  ]) {
+    let reads = 0;
+    const result = await choose(async () => { reads++; return respond(); });
+    assert.equal(result.reason, reason);
+    assert.equal(reads, 1, reason);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+    assert.equal(link.getState().card.id, cardA);
+  }
+});
+
+for (const outcome of ['silent', 'new boot', 'new project', 'wrong card', 'cancelled', 'superseded', 'forgotten', 'late Forget', 'busy', 'disconnected']) {
+  test('a selected Wi-Fi result cannot switch after an interruption: ' + outcome, async t => {
+    const { choose, link, next } = await foundWifiTarget(t);
+    const controller = new AbortController();
+    let reads = 0;
+    const result = await choose(async (url, init) => {
+      reads++;
+      assert.equal(url, 'http://' + hostB + '/api/status');
+      assert.equal(init.method, 'GET');
+      assert.equal(init.redirect, 'error');
+      if (reads === 1) {
+        if (outcome === 'cancelled') controller.abort();
+        if (outcome === 'superseded') persistCardIdentity({ id: cardC, address: hostC });
+        if (outcome === 'forgotten') forgetPickerCard(cardB);
+        if (outcome === 'busy') t.after(beginStudioHardwareOperation('install-project'));
+        if (outcome === 'disconnected') disconnectCardLink();
+        throw new TypeError('connection reset');
+      }
+      if (outcome === 'silent') throw new TypeError('connection reset');
+      if (outcome === 'late Forget') forgetPickerCard(cardB);
+      if (outcome === 'new boot') return Response.json({ ...next, bootId: 'new-boot' });
+      if (outcome === 'new project') return Response.json({ ...next, projectRevision: 8 });
+      if (outcome === 'wrong card') return Response.json({ ...next, cardId: cardC });
+      return Response.json(next);
+    }, controller.signal);
+    assert.equal(result.ok, false, outcome);
+    assert.equal(reads, ['silent', 'new boot', 'new project', 'wrong card', 'late Forget'].includes(outcome) ? 2 : 1);
+    if (outcome === 'silent') assert.equal(result.reason, 'wifi-no-reply');
+    assert.notEqual(link.getState().card?.id, cardB);
+    assert.equal(readPersistedCardIdentity().id, outcome === 'superseded' ? cardC : cardA);
+  });
 }
 
 test('USB status recovery is limited to one lost reply on the selected cable', async t => {
@@ -215,6 +364,160 @@ test('collects three hardware IDs in one search and deduplicates shared hostname
     init.cache === 'no-store' && init.redirect === 'error'
   )));
   assert.equal(readPersistedCardIdentity(), null);
+});
+
+function addressPermission(initial = 'prompt') {
+  return Object.assign(new EventTarget(), {
+    state: initial,
+    change(state) { this.state = state; this.dispatchEvent(new Event('change')); },
+  });
+}
+
+test('Check address lets Chrome wait for Allow, then gives the card its full read budget', async t => {
+  storageFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const question = addressPermission();
+  const events = [], reads = [];
+  let respond;
+  const result = searchPickerCards({
+    hosts: ['lightweaver-test.local'], typedAddress: true, permission: async () => question,
+    onPermission: state => events.push(state),
+    fetchImpl: (url, init) => new Promise((resolve, reject) => {
+      reads.push({ url, init });
+      init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      respond = () => resolve({ ok: true, json: async () => status(cardB) });
+    }),
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads.length, 1);
+  t.mock.timers.tick(5200);
+  assert.equal(reads[0].init.signal.aborted, false, 'a pending browser decision is not a card timeout');
+  assert.deepEqual(events, ['prompt']);
+  t.mock.timers.tick(44999 - 5200);
+  assert.equal(reads[0].init.signal.aborted, false, 'a genuinely pending GET keeps the whole permission window');
+  question.change('granted');
+  t.mock.timers.tick(3999);
+  assert.equal(reads[0].init.signal.aborted, false);
+  respond();
+  assert.deepEqual((await result).cards.map(card => card.id), [cardB]);
+  assert.deepEqual(events, ['prompt', 'granted']);
+  assert.equal(reads.length, 1);
+  assert.equal(readPersistedCardIdentity(), null);
+});
+
+test('Check address bounds the native prompt, handles denial and never waits on a cancelled read', async t => {
+  storageFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const outcome of ['denied', 'blocked', 'timeout', 'cancel']) {
+    const question = addressPermission(outcome === 'blocked' ? 'denied' : 'prompt');
+    const task = new AbortController();
+    const reads = [];
+    const pending = searchPickerCards({
+      hosts: [hostB], typedAddress: true, permission: async () => question, signal: task.signal,
+      fetchImpl: (_, init) => new Promise((resolve, reject) => {
+        reads.push(init.signal);
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      }),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    if (outcome === 'cancel') task.abort();
+    if (outcome === 'denied') question.change('denied');
+    t.mock.timers.tick(45000);
+    const result = await pending;
+    assert.equal(result.cards.length, 0);
+    assert.equal(reads.length, outcome === 'blocked' ? 0 : 1);
+    if (outcome !== 'cancel') assert.equal(result.reason, outcome === 'timeout' ? 'network-prompt-timeout' : 'network-denied');
+    if (reads.length) assert.equal(reads[0].aborted, true);
+    question.change('granted');
+    assert.equal(reads.length, outcome === 'blocked' ? 0 : 1);
+  }
+});
+
+test('Check address finishes a rejected GET promptly even if Chrome still reports prompt', async t => {
+  storageFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const outcome of ['no decision', 'shortly late Allow', 'denied', 'cancel', 'too late Allow']) {
+    const question = addressPermission();
+    const task = new AbortController();
+    const reads = [], events = [];
+    let result;
+    const pending = searchPickerCards({
+      hosts: ['sky.local'], typedAddress: true, signal: task.signal, permission: async () => question,
+      onPermission: state => events.push(state),
+      fetchImpl: async (url, init) => {
+        reads.push([url, init.method, init.redirect]);
+        if (reads.length === 1) throw new TypeError('address did not answer');
+        return { ok: true, json: async () => status(cardA) };
+      },
+    }).then(value => { result = value; });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(499);
+    assert.equal(result, undefined);
+    if (outcome === 'shortly late Allow') question.change('granted');
+    if (outcome === 'denied') question.change('denied');
+    if (outcome === 'cancel') task.abort();
+    t.mock.timers.tick(1);
+    if (outcome === 'too late Allow') question.change('granted');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(result, outcome + ' should finish within 500ms after rejection');
+    await pending;
+    assert.equal(result.reason, outcome === 'denied' ? 'network-denied' : undefined, outcome);
+    assert.deepEqual(result.cards.map(card => card.id), outcome === 'shortly late Allow' ? [cardA] : [], outcome);
+    const before = events.slice();
+    question.change('granted');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, before);
+    assert.deepEqual(reads, Array(outcome === 'shortly late Allow' ? 2 : 1).fill(['http://sky.local/api/status', 'GET', 'error']), outcome);
+    assert.equal(readPersistedCardIdentity(), null);
+  }
+});
+
+test('Check address rechecks only that host once on a lost read at Allow and never after a reply or supersession', async t => {
+  storageFixture(t);
+  for (const outcome of ['lost', 'twice', 'already granted', 'ordinary', 'denied', 'rejected', 'redirect', 'malformed',
+    'wrong app', 'other error', 'cancel', 'USB', 'late success']) {
+    const question = addressPermission(outcome === 'already granted' ? 'granted' : 'prompt');
+    const task = new AbortController();
+    const reads = [], found = [];
+    let usb;
+    try {
+      const result = await searchPickerCards({
+        hosts: [hostB], typedAddress: outcome !== 'ordinary', permission: async () => question, signal: task.signal,
+        onCard: card => found.push(card.id),
+        fetchImpl: async (url, init) => {
+          reads.push([url, init.method, init.redirect]);
+          question.change(outcome === 'denied' ? 'denied' : 'granted');
+          if (outcome === 'cancel' || outcome === 'late success') task.abort();
+          if (outcome === 'USB') usb = registerActiveUsbInspection({ cardId: cardA, release() {} });
+          if (outcome === 'rejected') return { ok: false, status: 403 };
+          if (outcome === 'redirect') return { ok: true, redirected: true, json: async () => status(cardA) };
+          if (outcome === 'wrong app') return { ok: true, json: async () => ({ app: 'other' }) };
+          if (outcome === 'malformed') return { ok: true, json: async () => { throw new TypeError('bad reply'); } };
+          if (outcome === 'other error') throw new Error('refused');
+          if ((outcome === 'lost' && reads.length === 2) || outcome === 'late success') return { ok: true, json: async () => status(cardB) };
+          throw new TypeError('no response');
+        },
+      });
+      assert.deepEqual(reads, Array(['lost', 'twice'].includes(outcome) ? 2 : 1).fill(['http://' + hostB + '/api/status', 'GET', 'error']), outcome);
+      assert.deepEqual(found, outcome === 'lost' ? [cardB] : [], outcome);
+      assert.deepEqual(result.cards.map(card => card.id), found);
+      assert.equal(readPersistedCardIdentity(), null);
+    } finally { if (usb) clearActiveUsbInspection(usb); }
+  }
+});
+
+test('the open picker holds each ID in place after Connect, label changes and new arrivals', () => {
+  const sky = { id: cardA, cardName: 'Sky' }, spirit = { id: cardB, cardName: 'Spirit' };
+  const ids = list => list.map(card => card.id);
+  const first = picker.orderedPickerCards([spirit, sky], cardA, []);
+  assert.deepEqual(ids(first), [cardA, cardB]);
+  const renamed = { ...spirit, cardName: 'Art' };
+  const second = picker.orderedPickerCards([renamed, sky], cardB, ids(first));
+  assert.deepEqual(ids(second), ids(first));
+  assert.equal(second[1], renamed);
+  const third = picker.orderedPickerCards([sky, { id: cardC }, renamed], cardB, ids(second));
+  assert.deepEqual(ids(third), [cardC, cardA, cardB], 'rows in a bottom-anchored picker stay at the same distance from the bottom');
+  assert.deepEqual(ids(picker.orderedPickerCards([sky, renamed], cardB, [])), [cardB, cardA], 'reopening can put the active card first');
 });
 
 test('manual address verification sends only fresh reads and leaves the active card pairing intact', async t => {

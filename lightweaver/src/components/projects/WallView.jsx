@@ -45,7 +45,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
   const set = usePlaceSet(place.id, artworks);
   const all = set.target === ALL_PIECES;
   const {
-    pieces, reachable, nobody, choices, finding, sending, searching, sentence, controlSummary, runAvailable,
+    pieces, reachable, nobody, choices, finding, sending, searching, sentence, controlSummary, controllerActions, runAvailable,
     find, searchWifi, canSearch, chosen, send, playAs, blink, slider, setSlider, sliderRef, putBack, lastChoice,
   } = usePlaceResume(usePlaceSession({ place, artworks, wallPlay: set.play, target: set.target, readProject, ...session }),
     { memory, artworks, linkedIds: artworks.map(artwork => artwork.id), target: set.target, options: session });
@@ -218,7 +218,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
             </span>}
             {all && runAvailable && <button type="button" className="btn" disabled={sending || searching}
               data-testid="place-run-available" onClick={() => void runAvailable()}>Play on available pieces</button>}
-            <PlaceControllers pieces={pieces} cards={session.cards} disabled={sending || searching} />
+            <PlaceControllers pieces={pieces} cards={session.cards} disabled={sending || searching} {...controllerActions} />
             <div role="status" data-testid="wall-sentence">
             {said || (heard.length ? `Looks and brightness go to ${all && heard.length === artworks.length ? forWhom : `${forWhom} only`}.` : chosen && !nobody ? `${forWhom} was not found on this network.` : '')}
             </div>

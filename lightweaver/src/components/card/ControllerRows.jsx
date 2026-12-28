@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   controllerLink, controllerListVersion, controllerRows, releaseCardControl, subscribeCardControllers,
 } from '../../lib/cardController.js';
+import { orderedPlaceControllers } from '../../lib/placeController.js';
 
 // An open list ages what Studio already knows. No card is polled here.
 export function useControllerRows(open) {
@@ -22,15 +23,16 @@ function age(ms) {
   return Math.floor(ms / 60000) + ' min ago';
 }
 
-export function ControllerRow({ row, name, selected = false, disabled = false, children }) {
+export function ControllerRow({ row, name, selected = false, disabled = false, onControl, children }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   if (!row) return children || null;
   const owner = row.owned ? 'This window · ' + row.label : row.label || (row.busy ? 'Busy' : 'No one has control');
-  const release = async () => {
+  const changeControl = async () => {
     setPending(true);
     setMessage('');
     try {
+      if (onControl) return await onControl();
       const result = await releaseCardControl(controllerLink(row.id), { generation: row.generation });
       if (!result.ok) setMessage(result.message);
     } finally { setPending(false); }
@@ -43,7 +45,10 @@ export function ControllerRow({ row, name, selected = false, disabled = false, c
       <div className="ct-head">
         <strong>{title}</strong>
         {row.owned && !selected && <button type="button" className="btn ghost-sm" data-testid="controller-row-release"
-          aria-label={'Release control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled} onClick={release}>Release</button>}
+          aria-label={'Release control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled} onClick={changeControl}>Release</button>}
+        {onControl && row.rejoin && <button type="button" className="btn ghost-sm" data-testid="controller-row-take"
+          aria-label={'Take control of ' + title + ' · ' + row.id} disabled={pending || row.busy || disabled}
+          onClick={changeControl}>Take control</button>}
       </div>
       <div>{row.id}{row.revision != null && ' · Revision ' + row.revision}</div>
       {row.project && !row.stale && row.project !== title && <div>Installed · {row.project}</div>}
@@ -57,20 +62,20 @@ export function ControllerRow({ row, name, selected = false, disabled = false, c
 
 // The owner may have no Studio editor. The room dialog also covers the
 // bottom bar, so keep the same cards and release actions reachable here.
-export function PlaceControllers({ pieces, cards, disabled }) {
+export function PlaceControllers({ pieces, cards, disabled, onControl, required }) {
   const [open, setOpen] = useState(false);
   const rows = useControllerRows(open);
-  const verified = pieces?.filter(piece => piece.reachable);
-  if (!verified?.length) return null;
-  const selected = rows.filter(row => verified.some(piece => piece.cardId === row.id));
+  useEffect(() => { if (required) setOpen(true); }, [required]);
+  if (!pieces?.some(piece => piece.reachable)) return null;
+  const selected = orderedPlaceControllers(pieces, rows);
   return (
-    <details className="ct-place-controllers" data-testid="place-controllers" onToggle={event => setOpen(event.currentTarget.open)}>
+    <details open={open} className="ct-place-controllers" data-testid="place-controllers" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Who has control?</summary>
       {open && (selected.length ? (
         <div className="ct-place-rows">
-          {selected.map(row => (
-            <ControllerRow key={row.id} row={row} disabled={disabled}
-              name={verified.find(piece => piece.cardId === row.id)?.name || cards?.find(card => card.cardId === row.id)?.name} />
+          {selected.map(({ piece, row, duplicate }) => (
+            <ControllerRow key={row.id} row={row} disabled={disabled || (duplicate && !row.owned)}
+              onControl={() => onControl(piece, row)} name={piece.name || cards?.find(card => card.cardId === row.id)?.name} />
           ))}
         </div>
       ) : <div>No cards verified.</div>)}

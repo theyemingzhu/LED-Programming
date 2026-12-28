@@ -18,8 +18,8 @@ import {
 } from '../../lib/beaconProbe.js';
 import { beginControllerTest, canControlCard, cardControlGeneration, controllerLink, getCardController, requestCardControl } from '../../lib/cardController.js';
 import { useEditorController } from '../../lib/editorControl.js';
-import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../../lib/cardLink.js';
-import { currentCardSwitch } from '../../lib/cardSwitch.js';
+import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope, subscribeCardLink } from '../../lib/cardLink.js';
+import { currentCardSwitch, subscribeCardSwitch } from '../../lib/cardSwitch.js';
 import { beginStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
 import { getCardWiringStatus, rollbackCardWiringCandidate } from '../../lib/cardWiringSafety.js';
 import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, sameCountSetup, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
@@ -35,7 +35,7 @@ import { getCardBridgeState, sendCardBridgeRequest } from '../../lib/cardBridge.
 import { ensureLiveStreamPermission, getLightsDirector } from '../../lib/lightsDirector.js';
 import { suspendLights } from '../../lib/lightsHold.js';
 import { connectCardTransport, fetchCardMutation, getActiveCardTransportAuthority, supportsExactCardWrites } from '../../lib/cardTransport.js';
-import { cardConnectionOptionsFor, cardHostToUrl, normalizeCardHost, readStoredCardHost } from '../../lib/cardConnection.js';
+import { cardConnectionOptionsFor, cardHostToUrl, holdCountRestartRoute, normalizeCardHost, readStoredCardHost } from '../../lib/cardConnection.js';
 import { prepareCardDeployment } from '../../lib/cardDeployment.js';
 import { readCardFirmwareInfoEnvelope, readCardProjectEvidence, readCardStatusEnvelope } from '../../lib/cardPushClient.js';
 import { readPersistedCardIdentity } from '../../lib/cardIdentity.js';
@@ -835,6 +835,7 @@ export function StripDiscoveryPanel({
   // still be validating the new boot when the first question opens.
   const [countSetup, setCountSetup] = useState(null);
   const countRequested = useRef(false);
+  const pendingCountRestart = useRef(null);
   const resumeCheck = useRef(null);
   const noteSetupPlayback = (ready, source = cardLink) => {
     if (!ready?.bootId || !cardId || ready.cardId !== cardId || source?.readiness?.cardId !== cardId
@@ -843,10 +844,31 @@ export function StripDiscoveryPanel({
     }
     countRequested.current = true;
     resumeCheck.current = null;
-    setCountSetup({ ...countingRoute(source), before: source.validatedBootId, bootId: ready.bootId,
-      projectRevision: ready.projectRevision, projectFingerprint: ready.projectFingerprint });
+    const setup = { ...countingRoute(source), before: source.validatedBootId, bootId: ready.bootId,
+      projectRevision: ready.projectRevision, projectFingerprint: ready.projectFingerprint };
+    pendingCountRestart.current = source.transport === 'direct' && setup.before !== setup.bootId
+      ? { source, setup, until: performance.now() + 12000 } : null;
+    setCountSetup(setup);
     setQuestionPause('');
   };
+  // Keep a slower Wi-Fi reply ahead of the setup hotspot until the shared
+  // link confirms the installer's boot. Never persist this across a reload.
+  useLayoutEffect(() => {
+    const pending = pendingCountRestart.current;
+    if (!lighting || !pending || pending.setup !== countSetup) return;
+    const remaining = pending.until - performance.now();
+    const { source } = pending;
+    if (remaining <= 0 || !countRequested.current || currentCardSwitch() || getCardLinkState() !== cardLink) return;
+    const unpin = holdCountRestartRoute(cardLink, source, countSetup.bootId);
+    const stillBefore = testTarget && testTarget === discoveryTarget(source);
+    if (!unpin && !stillBefore) { pendingCountRestart.current = null; return; }
+    const finish = beginStudioHardwareOperation('discovery-setup');
+    const release = () => { clearTimeout(timer); unsubscribe(); unpin?.(); finish(); };
+    const stop = () => { pendingCountRestart.current = null; release(); };
+    const timer = setTimeout(stop, remaining);
+    const unsubscribe = subscribeCardSwitch(stop);
+    return release;
+  }, [lighting, countSetup, cardLink, testTarget]);
   const countMatches = countSetupMatches(cardLink, countSetup, session?.benchLayout);
   const countTarget = lighting && countMatches && countSetup.bootId === bootId ? testTarget : '';
   useEffect(() => {
@@ -1181,6 +1203,9 @@ export function StripDiscoveryPanel({
     }
   };
 
+  const installingCount = useRef(null);
+  useLayoutEffect(() => () => installingCount.current?.(), []);
+
   const startDiscovery = async ({ clearedTarget = '', selectedRoles = portRoles, focusPin = null } = {}) => {
     if (focusPin !== null && newPinNeedsReplacement(focusPin)) return;
     const unsupported = countBridgeBlocker(getCardLinkState().transport, getCardBridgeState().version);
@@ -1215,6 +1240,7 @@ export function StripDiscoveryPanel({
     setSession(next);
     const link = getCardLinkState();
     const target = clearedTarget || testTarget;
+    let finishInstall;
     try {
       if (!target || discoveryTarget(link) !== target || currentCardSwitch()) {
         throw new Error('Reconnect the card and check its pins before counting.');
@@ -1246,6 +1272,31 @@ export function StripDiscoveryPanel({
           && (!live.card?.id || live.card.id === cardId) && (!live.expectedCard?.id || live.expectedCard.id === cardId)
           && live.transport === link.transport && live.host === link.host;
       };
+      // An ordinary poll may start during the reboot and hear from the
+      // setup hotspot before the installer gets its first ready reply.
+      if (link.transport === 'direct') {
+        const finish = beginStudioHardwareOperation('discovery-setup');
+        // The first new boot read can precede the installer's ready reply.
+        // Its discoveryTarget is empty until the second read. Keep only the
+        // original address through that one transition, never start playback.
+        const setup = { ...countingRoute(link), projectRevision: selectedBench.config.projectRevision,
+          projectFingerprint: selectedBench.config.projectFingerprint };
+        let boot, unpin;
+        const unsubscribe = subscribeCardSwitch(() => finishInstall());
+        const stopWatching = subscribeCardLink(() => {
+          unpin?.();
+          const current = getCardLinkState();
+          if (!selectionCurrent()) return finishInstall();
+          if (!boot && discoveryTarget(current) === target) return;
+          boot ||= current.candidateBootId || current.validatedBootId;
+          unpin = holdCountRestartRoute(current, link, boot);
+          if (!unpin && (!boot || boot === link.validatedBootId || current.validatedBootId !== boot
+            || current.operationGeneration !== link.operationGeneration + 1
+            || !sameCountSetup(current, setup, selectedBench.layout))) finishInstall();
+        });
+        finishInstall = () => { unsubscribe(); stopWatching(); unpin?.(); finish(); };
+        installingCount.current = finishInstall;
+      }
       await installBenchConfig({
         host: link.host,
         config: selectedBench.config,
@@ -1287,6 +1338,8 @@ export function StripDiscoveryPanel({
       if (error?.reason === 'refused') setFailureDetail(benchSizeSentence(selectedBench, cardMaxPixels));
       setSession(current => advance(current, { type: 'bench-failed', error: message }));
     } finally {
+      finishInstall?.();
+      if (installingCount.current === finishInstall) installingCount.current = null;
       setBusy(false);
     }
   };

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   canOpenPickerCard,
   directProbingBlocked,
@@ -6,6 +6,7 @@ import {
   openPickerCard,
   mergeAccountCards,
   normalizePickerAddress,
+  orderedPickerCards,
   pickerCardName,
   readCardPickerRecords,
   rememberPickerCard,
@@ -14,7 +15,7 @@ import {
   syncAccountLabels,
 } from '../../lib/cardPicker.js';
 import { usePickerConnection } from '../../v3/useFoundCard.js';
-import { checkedPickerRoutes } from '../../lib/cardPickerRoutes.js';
+import { checkedPickerRoutes, startPickerRequest, wifiChoiceFor } from '../../lib/cardPickerRoutes.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import {
   cardKnownToTakeName, cardNameWriteRoute, cardRenameNotice, writeCardName, writeCardNameViaBridge,
@@ -51,11 +52,6 @@ function lastSeenDate(value) {
 
 const NO_ACCOUNT_CARDS = [];
 
-function sortCards(cards, activeCardId) {
-  return [...cards].sort((a, b) => Number(b.id === activeCardId) - Number(a.id === activeCardId)
-    || cardName(a).localeCompare(cardName(b)) || a.id.localeCompare(b.id));
-}
-
 export function CardPicker({ activeCardId = '', defaultCard = null, activeProject = null, unavailable = false, onConnected }) {
   const [cards, setCards] = useState(readCardPickerRecords);
   const [address, setAddress] = useState('');
@@ -67,6 +63,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   const [searched, setSearched] = useState(false);
   const [edit, setEdit] = useState(null);
   const request = useRef(null);
+  const previousOrder = useRef([]);
   const renameTrigger = useRef(null);
   const cloud = useOptionalCloudLibrary();
   const selectCard = usePickerConnection();
@@ -76,6 +73,26 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   useEffect(() => { syncAccountLabels(accountCards); }, [accountCards]);
 
   useEffect(() => () => request.current?.abort(), []);
+
+  // Address notices, unlike connection or rename results, describe only
+  // the exact entry submitted. A late answer must not repopulate them.
+  const cancelAddress = useCallback(() => {
+    const task = request.current;
+    if (task?.label === 'address') {
+      request.current = null;
+      task.abort();
+      setPending('');
+    }
+    setMessage(previous => typeof previous === 'object' ? '' : previous);
+  }, []);
+  useLayoutEffect(() => {
+    if (request.current?.label === 'address') cancelAddress();
+  }, [activeCardId, unavailable, cancelAddress]);
+  useEffect(() => {
+    const hide = () => { if (document.hidden && request.current?.label === 'address') cancelAddress(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, [cancelAddress]);
 
   const busy = Boolean(pending) || unavailable;
   const defaultRecord = defaultCard?.id ? cards.find(card => card.id === defaultCard.id) : null;
@@ -101,7 +118,8 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     ? mergedCards.map(card => (card.id === activeCardId ? { ...card, cardName: liveReadiness.cardName || '' } : card))
     : mergedCards;
   giveCardWords(mergedCards.map(card => card.id));
-  const ordered = sortCards(currentCards, activeCardId);
+  const ordered = orderedPickerCards(currentCards, activeCardId, previousOrder.current);
+  useLayoutEffect(() => { previousOrder.current = ordered.map(card => card.id); });
   const responder = message?.found && (ordered.find(card => card.id === message.found.id) || message.found);
 
   function noteCard(card) {
@@ -116,17 +134,21 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     setReachable(previous => checkedPickerRoutes(previous, card.host, card.id));
   }
 
-  async function run(label, work) {
-    if (request.current || unavailable) return;
-    const controller = new AbortController();
-    request.current = controller;
+  async function run(label, work, choice) {
+    if (unavailable) return;
+    const controller = startPickerRequest(request, label, choice);
+    if (!controller) return;
     setPending(label);
     setMessage('');
     setFailure('');
     try {
       await work(controller.signal);
     } catch {
-      if (!controller.signal.aborted) setFailure('The card check could not finish. Try again.');
+      if (!controller.signal.aborted) {
+        const error = 'The card check could not finish. Try again.';
+        if (label === 'address') setMessage({ error });
+        else setFailure(error);
+      }
     } finally {
       if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setPending('');
@@ -138,7 +160,8 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     if (busy) return;
     const host = normalizePickerAddress(entered);
     if (entered !== null && !host) {
-      setFailure('Enter a private IP address or a .local hostname on the gallery Wi-Fi.');
+      setFailure('');
+      setMessage({ error: 'Enter a private IP address or a .local hostname on the gallery Wi-Fi.' });
       return;
     }
 
@@ -148,10 +171,15 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       const result = await searchPickerCards({
         hosts: host ? [host] : [],
         sweep: !host,
+        typedAddress: Boolean(host),
+        onPermission: state => {
+          if (!signal.aborted) setMessage(state === 'prompt'
+            ? { text: 'Waiting for local network access. Choose Allow in your browser.' } : '');
+        },
         accountCards,
         signal,
-        onCard: card => {
-          if (!signal.aborted) noteCard(card);
+        onCard: (card, check) => {
+          if (!signal.aborted) noteCard(check ? { ...card, checked: { ...check, scan: signal } } : card);
         },
       });
       if (signal.aborted) return;
@@ -159,9 +187,14 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       const count = result.cards.length;
       if (host) {
         if (!count) setReachable(previous => checkedPickerRoutes(previous, host));
-        setMessage(count
-          ? { found: result.cards[0] }
-          : 'No card replied at this address. Check local network access and the address.');
+        if (result.reason === 'network-denied') {
+          setMessage({ error: 'Local network access is blocked. Allow it in your browser, then check the address again.' });
+        } else if (result.reason === 'network-prompt-timeout') {
+          setMessage({ error: 'Still waiting for local network access. Choose Allow in your browser, then check the address again.' });
+        } else {
+          setMessage(count ? { found: result.cards[0] }
+            : { text: 'No card replied at this address. Check local network access and the address.' });
+        }
       } else {
         setMessage(count
           ? `${count} ${count === 1 ? 'card' : 'cards'} found.`
@@ -171,10 +204,12 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   }
 
   function choose(card) {
+    const wifiChoice = wifiChoiceFor(card, reachable);
+    if (busy && !(pending === 'search' && wifiChoice)) return;
     return run(card.id, async signal => {
       setVerified('');
       const host = reachable.get(card.id)?.[0] || normalizePickerAddress(card.host || card.address || card.hostname);
-      const result = await selectCard({ ...card, host }, {
+      const result = await selectCard({ ...card, host, wifiChoice }, {
         connect: !card.wifiPending && (card.exactWrites || card.fromAccount === true), explicitReconnect: true, signal,
       });
       if (signal.aborted) return;
@@ -187,10 +222,12 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         const activeCard = currentCards.find(row => row.id === activeCardId);
         if (activeCard) setMessage(`Controls remain connected to ${cardName(activeCard)}.`);
       } else {
-        if (['wrong-card', 'direct-unavailable', 'identity-missing', 'firmware-incompatible'].includes(result.reason)) {
+        if (['wrong-card', 'direct-unavailable', 'wifi-no-reply', 'identity-missing', 'firmware-incompatible', 'card-project-mismatch'].includes(result.reason)) {
           setReachable(previous => checkedPickerRoutes(previous, host, '', card.id));
         }
         const messages = {
+          'wifi-no-reply': cardName(card) + ' did not answer the connection check. Find cards again or check its current address.',
+          'card-project-mismatch': 'The card restarted or its project changed. Find cards again before connecting.',
           'wrong-card': 'A different card answered at this address. Find cards again.',
           'wifi-pending': 'This card is still joining Wi-Fi. Check again when it finishes.',
           'card-busy': 'Finish the active card operation or setup before switching cards.',
@@ -200,7 +237,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         };
         setFailure(messages[result.reason] || result.message || 'Could not verify this card. Find cards again or check its current address.');
       }
-    });
+    }, wifiChoice);
   }
 
   // Direct probing cannot work in Safari or on a phone, and may fail anywhere
@@ -252,8 +289,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   }
   const cardCanTakeName = card => cardNameRoute(card) !== '';
 
-  async function saveName(event, card) {
-    event.preventDefault();
+  async function saveName(card) {
     const label = edit.label.trim();
     if (!renamePickerCard(card.id, label, { allowUnrecorded: card.fromAccount === true })) {
       setFailure('This browser could not save the card name.');
@@ -316,7 +352,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
               id="card-picker-address"
               placeholder="IP or .local"
               value={address}
-              onChange={event => setAddress(event.target.value)}
+              onChange={event => { cancelAddress(); setAddress(event.target.value); }}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -329,10 +365,11 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         </form>
       </div>
 
-      {message && <p className="card-picker__message" role="status">{responder
+      {message && !message.error && <p className="card-picker__message" role="status">{responder
         ? <>Card found at this address. <bdi style={{ overflowWrap: 'anywhere' }}>{cardName(responder)}</bdi> · <bdi>{responder.id}</bdi></>
-        : message}</p>}
-      {failure && <p className="card-picker__message card-connection-failure" role="alert">{failure}</p>}
+        : message.text || message}</p>}
+      {pending === 'address' && <button type="button" className="btn" onClick={cancelAddress}>Cancel check</button>}
+      {(failure || message.error) && <p className="card-picker__message card-connection-failure" role="alert">{failure || message.error}</p>}
 
       {ordered.length > 0 && (
         <ul className="card-picker__list" aria-label="Found and remembered cards">
@@ -371,7 +408,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
                         type="button"
                         className="btn"
                         aria-label={`${actionLabel} ${name} (${suffix})`}
-                        aria-disabled={busy || undefined}
+                        aria-disabled={unavailable || (pending && !(pending === 'search' && wifiChoiceFor(card, reachable))) || undefined}
                         onClick={() => choose(card)}
                       >
                         {pending === card.id ? (actionLabel === 'Connect' ? 'Connecting…' : 'Verifying…') : actionLabel}
@@ -391,6 +428,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
                       type="button"
                       className="btn"
                       aria-label={`Rename ${name} (${suffix})`}
+                      disabled={busy}
                       onClick={event => {
                         renameTrigger.current = event.currentTarget;
                         setEdit({ id: card.id, label: card.cardName || card.label || '' });
@@ -400,7 +438,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
                 </div>
                 {edit?.id === card.id && (
                   <form
-                    onSubmit={event => saveName(event, card)}
+                    onSubmit={event => { event.preventDefault(); void run('name', () => saveName(card)); }}
                     onKeyDown={event => {
                       if (event.key !== 'Escape') return;
                       event.stopPropagation();
@@ -417,10 +455,10 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
                         placeholder={card.name || 'Lightweaver'}
                         onChange={event => setEdit({ id: card.id, label: event.target.value })}
                       />
-                      <button type="submit" className="btn">Save name</button>
+                    <button type="submit" className="btn" disabled={busy}>Save name</button>
                       <button type="button" className="btn" onClick={finishEdit}>Cancel</button>
                       {!connected && card.id !== defaultCard?.id && (
-                        <button type="button" className="btn" onClick={() => forget(card)}>Forget card</button>
+                        <button type="button" className="btn" disabled={busy} onClick={() => forget(card)}>Forget card</button>
                       )}
                     </div>
                   </form>

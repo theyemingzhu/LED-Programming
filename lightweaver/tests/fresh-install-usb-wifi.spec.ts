@@ -915,6 +915,10 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   const before = await serialCommands(page);
   expect(before.filter((value: any) => value.command === 'provision')).toHaveLength(1);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  // The local HTTPS bridge still has to load Studio's module graph after
+  // DOMContentLoaded. Fail separately at the startup warning threshold.
+  // Keep the five-second recovery budget once the app has mounted.
+  await expect(page.locator('#studio-startup')).toHaveCount(0, { timeout: 12_000 });
   const recovery = page.getByTestId('interrupted-usb-recovery');
   // The whole Studio loads again here, which takes over 5 s on a busy runner.
   await expect(recovery).toBeVisible({ timeout: 20_000 });

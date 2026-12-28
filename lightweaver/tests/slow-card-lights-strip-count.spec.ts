@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { cardState } from './harness/cardStates';
-import { realPracticeCard, linkState } from './harness/interruptions';
+import { CARD_HOSTS } from './harness/cardSimulator';
+import { configWrites, lastSent, realPracticeCard, linkState } from './harness/interruptions';
 
 // Find my strips, the LED count stream (Real-timing card). The count stream
 // keeps its own frame stream (its health counters and awaited stop feed the
@@ -16,10 +17,6 @@ test('counting LEDs: frames reach the card after the colour step and leaving end
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
   await expect.poll(() => linkState(page), { timeout: 30_000 }).toMatch(/^connected-/);
-  // The connected card is on the home Wi-Fi with its own network off, so its
-  // setup address goes silent, as on a real card. Left answering, it could win
-  // Studio's search after the restart, at an address the counting setup never named.
-  await page.route('http://192.168.4.1/**', route => route.abort('connectionrefused'));
   await page.getByTestId('setup-lights-action').click();
   const lit = page.locator('[data-testid="discovery-pin-map"] .is-pulse[data-pin="18"]');
   await expect(lit).toBeVisible({ timeout: 60_000 });
@@ -38,4 +35,75 @@ test('counting LEDs: frames reach the card after the colour step and leaving end
 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect.poll(async () => ((await card.handleBridge('status', {})).response as { streaming?: boolean }).streaming, { timeout: 10_000 }).not.toBe(true);
+});
+
+test('counting LEDs: a faster setup hotspot cannot replace the station while the new boot is checked', async ({ page }) => {
+  // Keep the real restart and first not-ready status. Replace random late
+  // replies with a single reproducible slow spell on the two station routes.
+  const { card } = realPracticeCard(cardState('factory-blank'), {
+    overrides: { spontaneousSilence: null, unsettledAfterRestart: null, replyJitter: 0 },
+  });
+  await card.install(page);
+  const [station, hotspot] = CARD_HOSTS;
+  const { cardId, bootId: oldBoot } = card.state;
+  let firstStatusAt = 0, delayed = 0, hotspotReads = 0;
+  const otherFrames: string[] = [];
+  const ready = new Set<string>();
+  page.on('response', async response => {
+    const url = new URL(response.url());
+    if (url.hostname !== station || url.pathname !== '/api/status' || !response.ok()
+      || response.request().method() !== 'GET' || card.state.bootId === oldBoot) return;
+    const status = await response.json().catch(() => null);
+    if (status?.cardId !== cardId || status.bootId !== card.state.bootId
+      || status.projectId !== 'lightweaver-bench-discovery-v1') return;
+    firstStatusAt ||= performance.now();
+    if (status.commandReady && status.playbackReady && status.projectFingerprint === lastSent(card).projectFingerprint) {
+      ready.add(status.bootId);
+    }
+  });
+  await page.route(url => CARD_HOSTS.includes(url.hostname) && /^\/api\/(status|firmware-info)$/.test(url.pathname), async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== 'GET') return route.fallback();
+    // Only the selected name answers at pairing. After restart even the
+    // hotspot can answer for the very same chip. Never fetch outside the mock.
+    if (card.state.bootId === oldBoot && url.hostname !== station) return route.abort('connectionrefused');
+    if (url.hostname === hotspot) {
+      if (url.pathname === '/api/status') hotspotReads++;
+    } else if (firstStatusAt && performance.now() - firstStatusAt < 11_200) {
+      if (url.pathname === '/api/status') delayed++;
+      await new Promise(resolve => setTimeout(resolve, 8_200));
+    }
+    return route.fallback();
+  });
+  // Watch both stream transports. The last frame alone could hide a brief
+  // send to an unverified address followed by a successful second attempt.
+  for (const host of CARD_HOSTS.filter(host => host !== station)) {
+    await page.routeWebSocket(`ws://${host}:81/ws`, socket => {
+      socket.onMessage(() => { otherFrames.push(host); });
+    });
+  }
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'POST' && url.pathname.endsWith('/stream/frame') && url.hostname !== station) {
+      otherFrames.push(url.hostname);
+    }
+  });
+
+  await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
+  await expect(page.getByTestId('setup-lights-action')).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId('setup-lights-action').click();
+  await expect(page.locator('[data-testid="discovery-pin-map"] .is-pulse[data-pin="18"]')).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(700);
+  await page.getByTestId('discovery-sweep-mine').click();
+  await expect(page.getByTestId('discovery-color-proof').or(page.getByTestId('discovery-run'))).toBeVisible({ timeout: 90_000 });
+  const before = card.frames.length;
+  await expect.poll(() => card.frames.length, { timeout: 15_000 }).toBeGreaterThan(before + 3);
+  expect(delayed).toBeGreaterThan(0);
+  expect(hotspotReads).toBe(0);
+  expect(configWrites(card)).toHaveLength(1);
+  expect(card.state.bootId).not.toBe(oldBoot);
+  expect([...ready]).toEqual([card.state.bootId]);
+  expect(card.lastFrameHost()).toBe(station);
+  expect(otherFrames).toEqual([]);
 });

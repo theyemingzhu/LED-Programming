@@ -1363,7 +1363,9 @@ for (const changedAgain of [false, true]) test('the first native cable check ' +
   card.state.stationIp = host;
   const checks: number[] = [];
   await page.route('http://' + host + '/api/status*', async route => {
-    if (route.request().method() === 'GET') {
+    // Only the two handshake reads correspond to USB closes. Later status
+    // polls can outlive the page when finishHostedCheck navigates away.
+    if (route.request().method() === 'GET' && checks.length < 2) {
       checks.push(await page.evaluate(() => (window as any).__firstUsb.closes));
       if (changedAgain && checks.length === 2) card.state.bootId = 'after-second-close';
     }

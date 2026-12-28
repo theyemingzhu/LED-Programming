@@ -18,6 +18,9 @@ async function drop(page: Page) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('input[accept^=".svg"]').first().setInputFiles({ name: 'piece.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(SVG) });
+  // The starter already has two strips. Read the wiring only once the
+  // autosave contains this imported artwork, including the ring layer.
+  await expect.poll(async () => (await layout(page))?.svgText).toContain('Ring light');
   await expect.poll(async () => (await layout(page))?.strips?.length).toBe(2);
   await page.getByTestId('mode-build').click();
 }
