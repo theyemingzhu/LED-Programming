@@ -1049,9 +1049,9 @@ test('on a phone the tabs sit in the status line and the menu is a sheet from be
 // Studio stores the design by itself two quiet minutes after an edit
 // (docs/piece-follows.md). It must be the edited piece's own card, whatever is
 // open or connected when the time is up.
-async function keeping(page: any, baseURL: string) {
+async function keeping(page: any, baseURL: string, linked = false) {
   await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ ||= 600_000; });
-  const { cards } = await studio(page, baseURL!);
+  const { cards } = await studio(page, baseURL!, { linked, installedTogether: linked });
   const quiet = (ms: number) => page.evaluate(value => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = value; }, ms);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   const edited = async (id: string) => {
@@ -1100,6 +1100,112 @@ async function keeping(page: any, baseURL: string) {
   };
   return { cards, quiet, edited, firstSave, checkCopy, change };
 }
+
+// Use the existing guarded practice cards. Stop at the first wrong recipient,
+// wrong stored project or missing acknowledgement. The test clock never runs
+// on a physical board. A separate real-time journey covers elapsed playback.
+for (const pendingRenewal of [false, true]) test(pendingRenewal
+  ? 'quick two-card check · store, reload during renewal and play All'
+  : 'switch, store, reopen and play All after a normal reload', async ({ page, baseURL }, info) => {
+  test.setTimeout(100_000);
+  await page.clock.install();
+  const { cards, quiet, edited, firstSave, change } = await keeping(page, baseURL!, true);
+  const { tree: sky, mandala: spirit } = cards;
+  const looks = (card: typeof sky) => card.requests
+    .filter(r => r.method === 'POST' && r.path === '/api/control' && r.body?.patternId)
+    .map(r => r.body.patternId);
+  const onBoth = () => [sky.state.currentId, spirit.state.currentId];
+  const writes = () => [configWrites(sky).length, configWrites(spirit).length];
+  let stored = '';
+  let saved = 0;
+  await test.step('Open both cards and select Spirit once', async () => {
+    expect([sky.state.projectId, spirit.state.projectId]).toEqual([tree.id, mandala.id]);
+    expect(writes()).toEqual([0, 0]);
+    await edited(MANDALA_CARD);
+    await expect.poll(() => openId(page)).toBe(mandala.id);
+    await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+    expect(writes()).toEqual([0, 0]);
+  });
+  await test.step('Establish the installation and change Spirit only', async () => {
+    const initial = await firstSave(spirit);
+    await quiet(1200);
+    await change('ocean');
+    await expect.poll(() => configWrites(spirit).length, { timeout: 20_000 }).toBe(initial + 1);
+    await expect(page.locator('[data-save-state="on-card"]').first()).toBeVisible({ timeout: 25_000 });
+    expect(configWrites(sky)).toEqual([]);
+    expect(looks(sky)).toEqual([]);
+    expect(JSON.stringify(configWrites(spirit).at(-1).body)).toContain(mandala.id);
+    expect(JSON.stringify(configWrites(spirit).at(-1).body)).toContain('ocean');
+    stored = spirit.state.projectFingerprint;
+    expect(stored).toBeTruthy();
+    saved = initial + 1;
+  });
+  await test.step('Reload and verify both installed identities before group play', async () => {
+    const reads = spirit.requests.filter(r => r.path === '/api/status').length;
+    if (pendingRenewal) {
+      // Suspend only the next local renewal, after an exact acknowledgement.
+      // Reload discards this old document with that callback still pending.
+      await page.evaluate(({ id, boot, rev, fingerprint }) => {
+        const key = 'lw_card_controller_v1:' + id;
+        const locks = navigator.locks;
+        const request = locks.request.bind(locks);
+        Object.defineProperty(locks, 'request', { configurable: true, value: (name: string, ...args: any[]) => {
+          if (name === key) {
+            const current = JSON.parse(localStorage.getItem(key) || '{}');
+            const hint = JSON.parse(localStorage.getItem('lw_saved_controller_v1:' + id) || '{}');
+            const required = JSON.parse(hint.required || '[]');
+            if (current.active && !current.busy && current.screen === 'Layout'
+              && current.bootId === boot && current.owner === hint.owner && current.generation === hint.generation
+              && required[0] === id && required[1] === boot && required[4] === rev && required[5] === fingerprint) {
+              (window as any).__heldRenewal = true;
+              return new Promise<void>(() => {});
+            }
+          }
+          return Reflect.apply(request, locks, [name, ...args]);
+        } });
+      }, { id: MANDALA_CARD, boot: spirit.state.bootId, rev: spirit.state.projectRevision, fingerprint: stored });
+      await page.waitForFunction(() => (window as any).__heldRenewal === true, null, { timeout: 8000 });
+    }
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    for (const id of [MANDALA_CARD, TREE_CARD]) await expect(tab(page, id)).toHaveAttribute('data-dot', 'on', { timeout: 15_000 });
+    await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true');
+    await expect.poll(() => openId(page)).toBe(mandala.id);
+    await expect.poll(() => spirit.requests.filter(r => r.path === '/api/status').length).toBeGreaterThan(reads);
+    expect([sky.state.projectId, spirit.state.projectId, spirit.state.projectFingerprint]).toEqual([tree.id, mandala.id, stored]);
+    expect(writes()).toEqual([0, saved]);
+  });
+  await test.step('Play to both once and resume after five simulated minutes', async () => {
+    await page.getByTestId('topbar-brand').click();
+    const projects = page.getByRole('dialog', { name: 'Projects' });
+    await projects.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+    await projects.getByRole('button', { name: 'All together' }).click();
+    const panel = page.getByTestId('place-panel');
+    await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found', { timeout: 15_000 });
+    const select = (name: string) => panel.getByTestId('place-chooser').getByRole('radio', { name, exact: true }).click({ timeout: 5000 });
+    const play = (name: string) => panel.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click({ timeout: 5000 });
+    // The deliberate first installation sets the available looks. It did
+    // not include Fire, so only the left piece can use that look.
+    const beforeSolo = looks(spirit).length;
+    await select('1, Left, Tree');
+    const alone = spirit.state.currentId;
+    await play('Fire');
+    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on Tree.');
+    expect(onBoth()).toEqual(['fire', alone]);
+    await select('All');
+    await expect(panel.getByTestId('wall-looks').getByRole('button', { name: 'Fire', exact: true })).toHaveCount(0);
+    expect(looks(spirit)).toHaveLength(beforeSolo);
+    const before = [looks(sky).length, looks(spirit).length];
+    await play('Aurora');
+    await expect(panel.getByTestId('place-sentence')).toContainText('Changed on 2 of 2.');
+    expect(onBoth()).toEqual(['aurora', 'aurora']);
+    await page.clock.fastForward(300_001);
+    await expect(panel.getByTestId('place-finding')).toHaveText('2 of 2 found');
+    expect(onBoth()).toEqual(['aurora', 'aurora']);
+    expect([looks(sky).slice(before[0]), looks(spirit).slice(before[1])]).toEqual([['aurora'], ['aurora']]);
+    expect(writes()).toEqual([0, saved]);
+    await page.screenshot({ path: info.outputPath('both-verified.png') });
+  });
+});
 
 test('Following never moves the other card, Control or Add under a pointer', async ({ page, baseURL }, info) => {
   test.setTimeout(100_000);
