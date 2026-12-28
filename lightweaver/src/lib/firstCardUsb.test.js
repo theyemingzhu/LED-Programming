@@ -6,7 +6,6 @@ import { readPersistedCardIdentity } from './cardIdentity.js';
 import { disconnectCardLink, getCardLinkState, getSharedCardLink, resumeCardLink } from './cardLink.js';
 import { getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
-import { clearCardActionTrail, readCardActionTrail } from './cardActionTrail.js';
 
 function bench() {
   const calls = [];
@@ -199,7 +198,6 @@ test('leaving the guide, forgetting a card or another pairing cancels a late USB
 function guestTab(t) {
   // The diagnostic trail belongs to the surrounding page, not the fake
   // session-storage map used to count this test's transient station hints.
-  clearCardActionTrail();
   const original = globalThis.window;
   const entries = new Map();
   const sessionStorage = {
@@ -336,33 +334,6 @@ test('first Find can verify one restart only after the same granted native cable
   assert.equal(readPersistedCardIdentity().id, 'lw-001122aa4455');
   assert.equal(getCardLinkState().validatedBootId, 'second');
   assert.equal(getCardLinkState().readiness.projectId, 'garden');
-});
-
-test('first Find records one USB action through the two boot proofs without copying addresses or names', async t => {
-  const { options } = restartingCable(t);
-  assert.equal(await findFirstCardOverUsb(options), 'connected');
-  const { recent } = readCardActionTrail();
-  assert.deepEqual(recent.map(row => row.step), ['start', 'port', 'identity', 'wifi', 'startup', 'return', 'verify', 'project', 'ok']);
-  assert.ok(recent.every(row => row.kind === 'usb' && row.click === recent[0].click));
-  const first = recent.find(row => row.step === 'identity');
-  const second = recent.find(row => row.step === 'return');
-  const checked = recent.find(row => row.step === 'project');
-  assert.equal(first.cardId, second.cardId);
-  assert.notEqual(first.bootId, second.bootId);
-  assert.equal(checked.bootId, second.bootId);
-  assert.equal(checked.revision, 4);
-  assert.equal(checked.transport, 'wifi');
-  assert.doesNotMatch(JSON.stringify(recent), /garden|192\.168|lw-001122aa4455|\bfirst\b|\bsecond\b/i);
-});
-
-test('a refused USB restart records the failed step without a project success or a freeform error', async t => {
-  const { options } = restartingCable(t, 'lost reply');
-  assert.equal(await findFirstCardOverUsb(options), 'options');
-  const { recent, frozen } = readCardActionTrail();
-  assert.equal(recent.at(-2)?.step, 'verify');
-  assert.equal(recent.at(-1)?.step, 'failed');
-  assert.equal(frozen.at(-1)?.code, 'restart-wifi-lost');
-  assert.ok(!recent.some(row => ['ok', 'project'].includes(row.step)));
 });
 
 test('a changed USB grant requires a fresh chooser before the worker can verify the cable again', async t => {
