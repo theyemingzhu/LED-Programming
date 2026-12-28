@@ -13,6 +13,7 @@ import {
   renamePickerCard,
   searchPickerCards,
   syncAccountLabels,
+  typedPickerTarget,
 } from '../../lib/cardPicker.js';
 import { usePickerConnection } from '../../v3/useFoundCard.js';
 import { checkedPickerRoutes, startPickerRequest, wifiChoiceFor } from '../../lib/cardPickerRoutes.js';
@@ -158,10 +159,10 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   function search(event, entered = null) {
     event.preventDefault();
     if (busy) return;
-    const host = normalizePickerAddress(entered);
+    const { host } = typedPickerTarget(entered);
     if (entered !== null && !host) {
       setFailure('');
-      setMessage({ error: 'Enter a private IP address or a .local hostname on the gallery Wi-Fi.' });
+      setMessage({ error: 'Enter a card ID, its last 4 characters, a private IP address or a .local name.' });
       return;
     }
 
@@ -169,7 +170,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       if (!host || reachable.get(verified)?.includes(host)) setVerified('');
       if (!host) setReachable(new Map());
       const result = await searchPickerCards({
-        hosts: host ? [host] : [],
+        hosts: host ? [entered] : [],
         sweep: !host,
         typedAddress: Boolean(host),
         onPermission: state => {
@@ -187,7 +188,9 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       const count = result.cards.length;
       if (host) {
         if (!count) setReachable(previous => checkedPickerRoutes(previous, host));
-        if (result.reason === 'network-denied') {
+        if (result.reason === 'wrong-card') {
+          setMessage({ error: 'A different card answered. Check the full card ID and try again.' });
+        } else if (result.reason === 'network-denied') {
           setMessage({ error: 'Local network access is blocked. Allow it in your browser, then check the address again.' });
         } else if (result.reason === 'network-prompt-timeout') {
           setMessage({ error: 'Still waiting for local network access. Choose Allow in your browser, then check the address again.' });
@@ -198,7 +201,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       } else {
         setMessage(count
           ? `${count} ${count === 1 ? 'card' : 'cards'} found.`
-          : 'No cards replied. Check local network access or enter a card address.');
+          : 'No cards replied. Check local network access. Enter a card ID, its last 4 characters, an IP address or a .local name.');
       }
     });
   }
@@ -350,7 +353,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
           <div>
             <input
               id="card-picker-address"
-              placeholder="IP or .local"
+              placeholder="Card ID, last 4, IP or .local"
               value={address}
               onChange={event => { cancelAddress(); setAddress(event.target.value); }}
               autoComplete="off"
@@ -383,8 +386,9 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
             const lastSeenProject = card.lastSeenAt && (!live || (connected && !activeProject && !reachable.has(card.id)));
             const actionLabel = card.wifiPending ? 'Check again' : card.exactWrites || card.fromAccount ? 'Connect' : 'Verify';
             const seenOn = lastSeenDate(card.lastSeenAt);
+            // The link can move before the requested project finishes opening.
             const status = card.wifiPending ? 'Still joining Wi-Fi' : connected
-              ? 'Connected'
+              ? (pending === card.id ? 'Connecting…' : 'Connected')
               : verified === card.id
                 ? (card.exactWrites ? 'Verified · ready to connect' : 'Verified · controls unavailable')
                 : card.incompatible

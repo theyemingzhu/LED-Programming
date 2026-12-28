@@ -183,6 +183,82 @@ test('on a phone, signed out, Preferences is in Home under More', async ({ page 
   await expect(page.getByTestId('projects-panel')).toHaveCount(0);
 });
 
+for (const visit of [false, true]) test('quiet save from Layout to Patterns ' + (visit ? 'with a passive Layout visit' : 'with the viewer left on Card'), async ({ page }) => {
+  test.setTimeout(150_000);
+  const viewer = await page.context().newPage();
+  const practice = createPracticeCard({ ...cardState('playing'), ownerNoTouch: true } as any, { timing: 'fast' });
+  const changeRoom = (tab: Page, name: string) => tab.getByTestId('room-switch').getByRole('button', { name, exact: true }).click();
+  const controller = (tab: Page) => tab.getByTestId('controller-menu');
+  const save = (tab: Page) => tab.getByTestId('layout-check-and-install');
+  // Both tabs have a clean, verified copy before the edit. Do not seed
+  // either tab again once they share a pending change in local storage.
+  for (const tab of [page, viewer]) {
+    await tab.setViewportSize({ width: 1440, height: 900 });
+    await tab.addInitScript(() => {
+      localStorage.setItem('lw_layout_owner_mode', '1');
+      (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 600_000;
+    });
+    await bootConnected(tab, practice, { hash: '#screen=layout', visibleTab: true });
+    await expect(save(tab)).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+  }
+  const { card } = practice;
+  const id = card.state.cardId;
+  const projectId = card.state.projectId;
+  const grant = () => page.evaluate(id => {
+    const record = JSON.parse(localStorage.getItem('lw_card_controller_v1:' + id) || '{}');
+    return record.active ? record.generation : null;
+  }, id);
+  const owed = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_keep_on_piece_v1') || '[]'));
+  const viewerWrites: string[] = [];
+  viewer.on('request', request => {
+    const { hostname, pathname } = new URL(request.url());
+    if (request.method() === 'POST' && hostname === 'lightweaver.local'
+      && !pathname.endsWith('/projects/read')) viewerWrites.push(pathname);
+  });
+  await changeRoom(viewer, 'Card');
+  await expect(save(viewer)).toHaveCount(0);
+  await page.bringToFront();
+  await page.getByTestId('mode-arrange').click();
+  await page.getByTestId('layers-panel').getByRole('treeitem', { level: 1, name: /GPIO 18/ })
+    .getByText('GPIO 18', { exact: true }).click();
+  await page.getByTestId('pattern-swatch-ocean').click();
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 20_000 });
+  await expect(controller(page)).toHaveAttribute('data-state', 'owned');
+  await expect(controller(viewer)).toHaveAttribute('data-state', 'other', { timeout: 10_000 });
+  const generation = await grant();
+  expect(generation).toBeGreaterThan(0);
+  await expect.poll(owed).toContain(projectId);
+  if (visit) {
+    await changeRoom(viewer, 'Layout');
+    await expect(save(viewer)).toBeVisible();
+    await expect(controller(viewer)).toHaveAttribute('data-state', 'other');
+    await expect(viewer.getByTestId('piece-status')).toHaveAttribute('data-follow', 'viewing');
+  }
+  await page.bringToFront();
+  expect.soft(await owed(), 'a viewer cannot settle the editor’s change').toContain(projectId);
+  expect(viewerWrites).toEqual([]);
+  expect(configWrites(card)).toHaveLength(0);
+  // Leave natural startup, viewer rendering and the controller claim outside
+  // the short clock. The Patterns activation must arm its own quiet timer.
+  const quietMs = 3500;
+  await page.evaluate(ms => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms; }, quietMs);
+  await changeRoom(page, 'Patterns');
+  const patternSave = page.getByTestId('pattern-install-on-card');
+  await expect(patternSave).toBeVisible();
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 20_000 });
+  await expect(controller(page)).toHaveAttribute('data-state', 'owned');
+  expect(await grant()).toBe(generation);
+  await expect.poll(() => configWrites(card).length, { timeout: 25_000 }).toBe(1);
+  await expect(patternSave).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+  await expect.poll(owed, { message: 'only the editor’s confirmed save settles the pending change' }).not.toContain(projectId);
+  await page.waitForTimeout(quietMs + 500);
+  const writes = configWrites(card);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body).toMatchObject({ piece: { id: projectId } });
+  expect(JSON.stringify(writes[0].body)).toContain('ocean');
+  expect(viewerWrites).toEqual([]);
+});
+
 test('Layout adding its first layers by itself is not an edit: nothing is stored until something is changed', async ({ page }) => {
   // Three independent saves and a cancellation across the two editors.
   test.setTimeout(150_000);

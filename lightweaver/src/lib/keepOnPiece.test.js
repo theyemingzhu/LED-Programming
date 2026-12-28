@@ -39,6 +39,67 @@ test('an unstored edit is remembered over a reload', () => {
   assert.deepEqual(readKeepOwed(storage), []);
 });
 
+function quietStorage() {
+  const data = new Map();
+  return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+}
+
+test('a quiet marker survives a passive visit, a different window and an older edit of the same card', () => {
+  const storage = quietStorage();
+  const edit = { cardId: 'one', token: 'current' };
+  setKeepOwed('a', true, storage, edit);
+  for (const viewer of [undefined, null, { cardId: 'one', token: 'elsewhere' }, { cardId: 'two', token: 'current' }]) {
+    setKeepOwed('a', false, storage, viewer);
+    assert.deepEqual(readKeepOwed(storage), ['a']);
+  }
+  const later = { cardId: 'one', token: 'newer' };
+  setKeepOwed('a', true, storage, later);
+  assert.deepEqual(readKeepOwed(storage), ['a'], 'edits do not duplicate the old project entry');
+  setKeepOwed('a', false, storage, edit);
+  assert.deepEqual(readKeepOwed(storage), ['a']);
+  setKeepOwed('a', false, storage, later);
+  assert.deepEqual(readKeepOwed(storage), []);
+});
+
+test('a quiet marker persists across a reload as a reminder and never as a controller grant', () => {
+  const storage = quietStorage();
+  setKeepOwed('a', true, storage, { cardId: 'one', token: 'local', generation: 3 });
+  const waiting = { ...due, owed: readKeepOwed(storage), generation: 3 };
+  assert.equal(keepIsDue(waiting), false, 'reload has no editor grant');
+  assert.equal(keepIsDue({ ...waiting, editGeneration: 3, held: true }), false, 'Stage is open');
+  assert.equal(keepIsDue({ ...waiting, editGeneration: 3, generation: 4 }), false, 'takeover');
+  assert.equal(keepIsDue({ ...waiting, editGeneration: 3 }), true, 'the original editor after changing screens');
+  assert.deepEqual(JSON.parse(storage.getItem('lw_keep_on_piece_v1')), ['a']);
+  for (let i = 0; i < 24; ++i) setKeepOwed('a', true, storage, { cardId: 'other-' + i, token: 'edit-' + i });
+  assert.equal(JSON.parse(storage.getItem('lw_keep_on_piece_edits_v1')).length, 20);
+});
+
+test('a quiet marker remains when either of two cards with the same project saves first', () => {
+  for (const order of [['one', 'two'], ['two', 'one']]) {
+    const storage = quietStorage();
+    const edits = order.map(cardId => ({ cardId, token: 'edit-' + cardId }));
+    setKeepOwed('legacy', true, storage);
+    for (const edit of edits) setKeepOwed('a', true, storage, edit);
+    setKeepOwed('a', false, storage, edits[0]);
+    assert.deepEqual(readKeepOwed(storage), ['legacy', 'a']);
+    setKeepOwed('a', false, storage, edits[1]);
+    assert.deepEqual(readKeepOwed(storage), ['legacy']);
+  }
+});
+
+test('a quiet marker requires the original editor generation or a receipt for its exact save', () => {
+  const edit = { screen: 'pattern', generation: 3 };
+  const current = { screen: 'pattern', generation: 3 };
+  assert.equal(keep.canSettleKeep(edit, current), true, 'the owner undid the edit');
+  assert.equal(keep.canSettleKeep(undefined, current), false, 'passive visit or reload');
+  assert.equal(keep.canSettleKeep({ ...edit, generation: null }, current), false, 'never earned control');
+  assert.equal(keep.canSettleKeep(edit, { ...current, generation: 5 }), false, 'a different grant');
+  assert.equal(keep.canSettleKeep(edit, { ...current, screen: 'layout' }), false, 'Layout cannot see a Patterns-only draft');
+  const afterSave = { screen: 'layout', generation: 5, savingEdit: edit };
+  assert.equal(keep.canSettleKeep(edit, afterSave), true, 'manual or quiet save with a restart');
+  assert.equal(keep.canSettleKeep({ ...edit }, afterSave), false, 'a later edit is still owed');
+});
+
 test('a fault reads as reconnecting, and retries slow down without ending', () => {
   assert.equal(followOf({ tone: 'live' }), 'follows');
   assert.equal(followOf(null, 'no answer'), 'reconnecting');

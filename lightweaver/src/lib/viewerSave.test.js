@@ -12,6 +12,8 @@ import { canOfferViewerSave, patternStorageTarget } from './viewerSave.js';
 import { reverifyInstallation } from './projectLifecycle.js';
 import { cardChangedSinceSeen } from './patternGate.js';
 import * as keep from './keepOnPiece.js';
+import { beginEditorSave, storedByCard } from './editorTrail.js';
+import { finishCardAction, noteCardAction } from './cardActionTrail.js';
 
 const id = 'lw-112233445566';
 const paired = { id, pickerSelectionId: 'picked' };
@@ -39,6 +41,7 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   const live = evidence.live || readiness;
   const deps = {
     ...keep, patternStorageTarget,
+    beginEditorSave, storedByCard, finishCardAction, noteCardAction,
     cardLink: { ...link, readiness: live }, cardHost: link.host, layoutHasLights: true, cardSwitchPending: () => false, installPreparing: false,
     projectId, liveCardId: id, previewEditor: { current: { active: true, generation: 1, projectId } },
     setSavedDraft: noop, setInstallPreparing: noop, noteCardCheckHold: noop, noteCardCheckRelease: noop,

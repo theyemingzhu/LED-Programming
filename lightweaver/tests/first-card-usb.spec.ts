@@ -74,9 +74,13 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
   return card;
 }
 
-async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1') {
+async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1', entry: 'default' | 'card' | 'welcome' = 'default') {
   const card = await installCable(page, granted, bootId);
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  // Welcome offers Find beside a separate Wi-Fi or firmware menu. The
+  // normal Card screen offers Set up this card. Exercise both buttons.
+  if (entry === 'welcome') await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.goto(entry === 'card' ? '/#screen=card' : '/', { waitUntil: 'domcontentloaded' });
+  if (entry === 'welcome') await page.getByTestId('front-door-studio').click();
   await expect(page.getByTestId('first-run-card-door')).toBeEnabled({ timeout: 20000 });
   expect(await page.evaluate(() => (window as any).__firstUsb.opens)).toBe(0);
   return card;
@@ -361,7 +365,9 @@ for (const tap of [false, true]) test('an open Studio tab follows its paired car
 
 for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-card', true], ['first-run-card-door', false]] as const) {
   test(action + ' pairs the verified cable in one press ' + (granted ? 'with a grant' : 'including the browser choice'), async ({ page }) => {
-    const card = await firstStart(page, granted);
+    const fromCard = action === 'setup-connect-card';
+    const card = await firstStart(page, granted, 'boot-matrix-1', fromCard ? 'card' : 'welcome');
+    if (fromCard) await expect(page.getByTestId(action)).toHaveAccessibleName('Set up this card');
     await page.getByTestId(action).click();
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
     expect(await page.evaluate(() => (window as any).__firstUsb))
@@ -371,6 +377,35 @@ for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-
     expect(card.state.bootId).toBe('boot-matrix-1');
   });
 }
+
+test('first Find holds a changed same-boot project until a fresh USB choice agrees', async ({ page }) => {
+  const card = await firstStart(page, false, 'boot-matrix-1', 'welcome');
+  const opened = card.state.bootId;
+  const revision = card.state.projectRevision;
+  expect(Number.isSafeInteger(revision)).toBe(true);
+  const choose = page.getByTestId('first-run-card-door');
+  const selected = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id);
+  const writes = () => card.requests.filter(request => request.method === 'POST' && request.path !== '/api/owner/capability');
+  // One revision is visible over the cable and a different one on Wi-Fi.
+  // The card ID, project name, fingerprint and boot all still agree.
+  card.state.projectRevision = revision + 1;
+  await choose.click();
+  await expect(page.getByTestId('first-run-usb-problem')).toContainText('The card or installed project changed.');
+  expect(await selected()).toBeUndefined();
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  expect(writes()).toEqual([]);
+  // A fresh deliberate read sees the new revision, without restarting or writing.
+  await page.evaluate(next => { (window as any).__replaceUsbHello = { projectRevision: next }; }, revision + 1);
+  await choose.click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+  expect(await selected()).toBe(cardId);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toMatchObject({ opens: 2, closes: 2, commands: ['hello', 'hello'] });
+  expect(card.state.bootId).toBe(opened);
+  expect(writes()).toEqual([]);
+  await finishHostedCheck(page, card);
+});
 
 for (const [entry, verified] of [
   ['Card', 'same boot'], ['Card', 'restarted'], ['Card', 'different card'], ['Welcome', 'same boot'],
@@ -1399,6 +1434,14 @@ for (const changedAgain of [false, true]) test('the first native cable check ' +
     await expect(page.getByText(/restarted again after the USB check/)).toBeVisible({ timeout: 12_000 });
     expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
     expect(card.requests.every(r => r.method === 'GET')).toBe(true);
+    const history = await page.evaluate(() => sessionStorage.getItem('lw_card_action_trail_v1'));
+    const { frozen } = JSON.parse(history || '{}');
+    expect(frozen?.at(-1)).toMatchObject({ kind: 'usb', step: 'blocked', code: 'restarted-again' });
+    const action = frozen.filter((event: { click: number }) => event.click === frozen.at(-1).click);
+    expect(action.map((event: { step: string }) => event.step)).toEqual([
+      'start', 'port', 'identity', 'wifi', 'startup', 'return', 'verify', 'blocked',
+    ]);
+    for (const value of [cardId, host, 'before-restart', 'after-second-close']) expect(history).not.toContain(value);
   } else {
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);

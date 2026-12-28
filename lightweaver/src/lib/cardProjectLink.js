@@ -111,6 +111,9 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
   }
 
   if (open && cardId && open.id === cardId) {
+    // The Studio copy can have a local rename. Only the card can say
+    // which name it has received. Older cards may report just the id.
+    const installedName = text(card.projectName) || open.name;
     const cardFp = text(card.projectFingerprint).toLowerCase();
     // A legacy card reports no fingerprint; id agreement is the whole claim
     // there (see the 2026-08-19 THINKING entry). Two well-formed fingerprints
@@ -125,7 +128,7 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
     if (open.draftMoved) {
       return {
         state: 'matches',
-        line: `${open.name} is on this card, but your latest changes are not`,
+        line: `${installedName} is on this card, but your latest changes are not`,
         hint: 'Save to card to play your current layout and patterns on the lights.',
         primary: { id: 'save-changes', label: 'Save changes to card' },
         secondary: null,
@@ -140,7 +143,7 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
     if (libraryReady && !libraryMatch && !archivedMatch && role !== 'customer') {
       return {
         state: 'matches',
-        line: `${open.name} is on this card`,
+        line: `${installedName} is on this card`,
         hint: openProject.partial
           ? 'This card copy is missing the original artwork. Saving it online keeps only this copy.'
           : signedIn ? 'Save it online to open it on another computer.' : 'Sign in to keep a copy online.',
@@ -154,7 +157,7 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
     }
     return {
       state: 'matches',
-      line: `${open.name} is on this card`,
+      line: `${installedName} is on this card`,
       primary: null,
       secondary: null,
       editsPending,

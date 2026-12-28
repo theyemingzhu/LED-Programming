@@ -295,7 +295,11 @@ test('signed in, project not in the library: one click saves it online under the
 
   const row = page.getByTestId('card-project-link');
   await expect(row).toBeVisible({ timeout: 40000 });
-  await expect(page.getByTestId('card-project-link-line')).toHaveText('Innerstellar is on this card');
+  // The fixture has one project ID and two names. The card reports
+  // Matrix piece. Saving online must keep the local Innerstellar title.
+  await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText('Innerstellar');
+  await expect(page.getByTestId('setup-card-project-title').locator('strong')).toHaveText('Matrix piece');
+  await expect(page.getByTestId('card-project-link-line')).toHaveText('Matrix piece is on this card');
   const primary = page.getByTestId('card-project-link-primary');
   await expect(primary).toHaveText('Save this project online');
   expect(library.projects.size).toBe(0);

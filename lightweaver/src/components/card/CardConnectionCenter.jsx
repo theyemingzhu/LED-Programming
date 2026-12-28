@@ -23,6 +23,7 @@ import { connectPanelRouteOut, installerNeedsSetup } from '../../lib/connectPane
 import { canReceiveFocus, restoreSetupFocus } from '../../lib/connectPanelFocus.js';
 import { cardBuildLabel, cardRequiresExactWrites, readPersistedCardIdentity, setupNetworkLabelForCardId } from '../../lib/cardIdentity.js';
 import { connectCardLink, getCardLinkState } from '../../lib/cardLink.js';
+import { currentCardSwitch } from '../../lib/cardSwitch.js';
 import { pairDiscoveredCard } from '../../lib/cardPairing.js';
 import { getActiveCardTransportAuthority } from '../../lib/cardTransport.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
@@ -100,6 +101,7 @@ export function CardConnectionCenter({
   const connectRun = useRef(null);
   const [detailsMode, setDetailsMode] = useState('');
   const hostField = useRef(null);
+  const returnToIdEntry = useRef(false);
   const findingAddress = detailsMode === 'find';
   const [usbInspection, setUsbInspection] = useState(null);
   const [usbReleaseState, setUsbReleaseState] = useState('idle');
@@ -204,15 +206,17 @@ export function CardConnectionCenter({
     setUsbHelloNote('');
     setUsbHelloHeld(null);
     const timer = window.setTimeout(() => panelRef.current?.focus(), 0);
+    // The opening dialog owns input until its project has opened or rolled
+    // back. Dismissing the picker behind it would abort that same switch.
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !currentCardSwitch()) {
         shouldRestoreFocusRef.current = panelRef.current?.contains(document.activeElement)
           || (document.activeElement === document.body && Boolean(focusedControlRef.current));
         onClose();
       }
     };
     const onPointerDown = (event) => {
-      if (!panelRef.current?.contains(event.target)) onClose();
+      if (!currentCardSwitch() && !panelRef.current?.contains(event.target)) onClose();
     };
     const onFocusIn = event => {
       if (event.target === panelRef.current) return;
@@ -272,11 +276,16 @@ export function CardConnectionCenter({
   });
 
   useLayoutEffect(() => {
-    if (findingAddress && hostField.current) {
+    if (detailsMode === 'card-id') {
+      panelRef.current?.querySelector('#card-picker-address')?.focus();
+    } else if (returnToIdEntry.current) {
+      returnToIdEntry.current = false;
+      panelRef.current?.querySelector('#connect-card-id')?.focus();
+    } else if (findingAddress && hostField.current) {
       hostField.current.focus();
       hostField.current.select();
     }
-  }, [findingAddress]);
+  }, [detailsMode, findingAddress]);
 
   useEffect(() => {
     if (!bridgeResult) return;
@@ -479,12 +488,13 @@ export function CardConnectionCenter({
         preferredHost: rawHost,
         exactHost,
         bridgeFirst: bridge,
+        offerCardId: firstWifiSearch && offerIdEntry,
         signal: controller.signal,
         onProgress: progress => {
           if (connectRun.current === controller && !controller.signal.aborted) setConnectProgress(progress);
         },
       });
-      if (controller.signal.aborted || result.reason === 'cancelled') return;
+      if (connectRun.current !== controller || controller.signal.aborted || result.reason === 'cancelled') return;
       if (!result.ok) {
         setDirectAttempt({ ...result, connected: false, setupNetworkRetry });
         if (result.reason === 'firmware-incompatible' && result.observedCard?.id) {
@@ -518,7 +528,7 @@ export function CardConnectionCenter({
       intent: 'working-card',
       evidence: { rememberedCard, ...flowEvidence },
     });
-    if (next.route !== 'setup-network') connect('', { firstWifiSearch: firstRunConnect });
+    if (next.route !== 'setup-network') connect('', { firstWifiSearch: firstRunConnect || suggestCardId });
   };
 
   const retryConnection = fallback => {
@@ -723,7 +733,8 @@ export function CardConnectionCenter({
   const canEnterAddressEarly = directSearch?.firstWifiSearch && guestWifiSearch;
   // Stopping a search to type the address is not a connection failure.
   const enteringAddress = guestWifiSearch && findingAddress && !directAttempt && genericFirstRunVerdict;
-  const enterKnownAddress = () => {
+  const enterKnownAddress = mode => {
+    if (mode === 'card-id' && getActiveUsbInspection()) return;
     if (canEnterAddressEarly) {
       // Only interrupt the blind lookup that offered this button. A later
       // exact probe, USB operation or pairing owns its own controller.
@@ -733,9 +744,10 @@ export function CardConnectionCenter({
       setDirectSearch(null);
       setConnectProgress('');
       setHost('');
-    }
-    setDetailsMode('find');
-    if (findingAddress) hostField.current?.focus();
+      if (mode === 'card-id') setIntent('');
+    } else if (connectRun.current) return;
+    setDetailsMode(mode);
+    if (mode === 'find' && findingAddress) hostField.current?.focus();
   };
   // A successful id match is not "Card verified" when the next question is
   // the remembered firmware note (ui-repair B1). The direct-success panel
@@ -755,10 +767,23 @@ export function CardConnectionCenter({
       || (!firstRunConnect && !directAttempt?.connected && !directBusy && !failedDirectRecovery && !sameWifiFailure));
 
   const isConnected = link.state === 'connected-direct' || link.state === 'connected-bridge';
-  const showCardPicker = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
-    && !otherUsbCard && !installerSetup && !setupNetworkRequested && !hasSetupHost && !showSetupSteps
+  const pickerAvailable = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+    && !otherUsbCard && !setupNetworkRequested && !hasSetupHost && !showSetupSteps
     && !usbInspection && !bridgeResult && !link.handoffCorrelation
     && intent !== 'blank-card' && intent !== 'factory-beacon';
+  const otherBusy = pairingBusy || bridgeBusy || usbLocateBusy;
+  const pickerBusy = directBusy || otherBusy;
+  const offerIdEntry = intro && pickerAvailable && !otherBusy && !findingAddress
+    && genericFirstRunVerdict && !hasKnownCard && !hasRememberedAddress && !link.discoveredCard?.id
+    && (canEnterAddressEarly || firstRunConnect || (sameWifiFailure && directAttempt.reason === 'not-found'));
+  const suggestCardId = offerIdEntry && sameWifiFailure && directAttempt.suggestCardId === true;
+  const knownIpOption = (sameWifiFailure || canEnterAddressEarly) && (
+    <button type="button" className="btn" onClick={() => enterKnownAddress('find')}>Enter a known card IP</button>
+  );
+  // Keep the picker mounted while its explicit Connect verifies the card.
+  // The link can gain a card ID before that operation finishes.
+  const introPicker = intro && detailsMode === 'card-id';
+  const showCardPicker = pickerAvailable && (!installerSetup || introPicker);
   const pickerDefaultCard = isConnected ? link.card : rememberedCard;
   const verifiedStatus = isConnected && link.readiness?.cardId === link.card?.id ? link.readiness : null;
   const activeProject = verifiedStatus && (link.cardBlank === true || verifiedStatus.projectId) ? {
@@ -767,14 +792,18 @@ export function CardConnectionCenter({
     projectFingerprint: verifiedStatus.projectFingerprint,
     noProject: link.cardBlank === true,
   } : null;
-  const focusPicker = showCardPicker && connectIntent === 'manage-cards';
+  const focusPicker = showCardPicker && (connectIntent === 'manage-cards' || introPicker);
   const picker = showCardPicker && (
     <CardPicker
       activeCardId={isConnected ? link.card?.id : ''}
       defaultCard={exactCardId.test(pickerDefaultCard?.id || '') ? pickerDefaultCard : null}
       activeProject={activeProject}
-      onConnected={setDirectAttempt}
-      unavailable={directBusy || pairingBusy || bridgeBusy || usbLocateBusy}
+      onConnected={introPicker ? authority => {
+        setFailure('');
+        setDetailsMode('');
+        setDirectAttempt(authority);
+      } : setDirectAttempt}
+      unavailable={pickerBusy}
     />
   );
   const boardCardId = link.card?.id;
@@ -913,7 +942,18 @@ export function CardConnectionCenter({
         <button type="button" className="card-connection-close" onClick={closeAndRestore} aria-label="Close connection center">×</button>
       </header>
 
+      {focusPicker && introPicker && (
+        <p>Enter the card ID, its last 4 characters, an IP address or a .local name. Check the full ID before connecting.</p>
+      )}
       {focusPicker && picker}
+      {focusPicker && introPicker && (
+        <div className="card-connection-actions">
+          <button type="button" className="btn" data-testid="connect-card-id-back" onClick={() => {
+            returnToIdEntry.current = true;
+            setDetailsMode('');
+          }}>Back</button>
+        </div>
+      )}
       {!focusPicker && <>
       {((installerSteps && !intro) || showBoardSetup) && <InstallerSetupProgress step={showBoardSetup ? 'board' : 'connect'} />}
 
@@ -953,14 +993,16 @@ export function CardConnectionCenter({
               <h3>{firstRunConnect
                 ? 'Set up this card'
                 : sameWifiFailure
-                  ? 'Card not found on this Wi-Fi'
+                  ? suggestCardId ? 'Use the card ID or address' : 'Card not found on this Wi-Fi'
                   : directAttempt?.connected
                     ? directConnectHeading(lifecycle?.state)
                     : 'Connect this card'}</h3>
               <p>{firstRunConnect
                 ? `Plug the card into this computer by USB. ${USB_SOCKET_HINT} Studio will inspect it before any installation.`
                 : sameWifiFailure
-                  ? 'Make sure this device and the card use the same Wi-Fi. Local names can fail even when a card is online, so you can also enter its IP address.'
+                  ? suggestCardId
+                    ? 'No reply at the usual addresses. Enter the card ID, its last four characters or the card’s local address.'
+                    : 'Make sure this device and the card use the same Wi-Fi. Local names can fail even when a card is online, so you can also enter its IP address.'
                   : directAttempt?.connected
                     ? directConnectVerdictCopy(lifecycle?.state, lifecycle)
                     : 'Your browser may ask whether Lightweaver Studio can find devices on your local network. Choose Allow so Studio can verify this exact card.'}</p>
@@ -979,7 +1021,7 @@ export function CardConnectionCenter({
               </>
             ) : sameWifiFailure ? (
               <>
-                <button type="button" className="btn primary" onClick={() => retryConnection(chooseWorkingCard)}>Try again</button>
+                <button type="button" className={suggestCardId ? 'btn' : 'btn primary'} onClick={() => retryConnection(chooseWorkingCard)}>Try again</button>
                 <button type="button" className="btn" onClick={chooseFactoryBeacon}>Use Lightweaver setup Wi-Fi</button>
               </>
             ) : directAttempt?.connected ? (
@@ -991,9 +1033,9 @@ export function CardConnectionCenter({
                 {directBusy ? 'Connecting…' : directAttempt ? 'Try again' : 'Connect this card'}
               </button>
             )}
-            {(sameWifiFailure || canEnterAddressEarly) && (
-              <button type="button" className="btn" onClick={enterKnownAddress}>Enter a known card IP</button>
-            )}
+            {offerIdEntry ? (
+              <button type="button" className={suggestCardId ? 'btn primary' : 'btn'} id="connect-card-id" data-testid="connect-card-id" onClick={() => enterKnownAddress('card-id')}>Enter card ID or address</button>
+            ) : knownIpOption}
             {incompatibleFirmware && (
               <button type="button" className="btn primary" onClick={onOpenFirmwareUpdate || openInstall}>Install current firmware</button>
             )}
@@ -1179,6 +1221,7 @@ export function CardConnectionCenter({
         }}
       >
         <summary>Connection details</summary>
+        {offerIdEntry && knownIpOption}
         <form onSubmit={submitHost}>
           <label htmlFor="card-connection-host">Card hostname</label>
           <div>

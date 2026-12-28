@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { KEEP_QUIET_MS, KEEP_TRIES, keepIsDue, readKeepOwed, setKeepOwed } from '../lib/keepOnPiece.js';
+import { KEEP_QUIET_MS, KEEP_TRIES, canSettleKeep, keepIsDue, readKeepOwed, setKeepOwed } from '../lib/keepOnPiece.js';
 import { editorPaused, resumeEditor, useEditorPaused } from '../lib/installedLook.js';
 import { claimEditor, editorLeads, editorMaySend, hasEditorInput, takeEditorRename, useEditorController } from '../lib/editorControl.js';
 import { getFollow, useFollow } from '../lib/followState.js';
@@ -24,6 +24,8 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
   const [tries, setTries] = useState(0);
   const seen = useRef({ projectId, loadKey, editKey });
   const saveRef = useRef(null);
+  const savingEdit = useRef(null);
+  const marker = editedUnder.get(key);
   useEffect(() => { if (active) setOwed(readKeepOwed()); }, [active, key]);
   useEffect(() => {
     const before = seen.current;
@@ -33,24 +35,28 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     const rename = takeEditorRename(cardId, projectId, screen, projectName);
     if (rename !== null) {
       if (editorPaused(cardId, projectId)) return;
-      editedUnder.set(key, rename);
     } else {
       if (!hasEditorInput(cardId, projectId, screen)) return;
       resumeEditor(cardId, projectId);
     }
     setTries(0);
-    if (projectId) setOwed(setKeepOwed(projectId, true));
+    if (!projectId || !cardId) return;
+    const change = { cardId, screen, generation: rename,
+      token: globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random() };
+    editedUnder.set(key, change);
+    setOwed(setKeepOwed(projectId, true, undefined, change));
     if (rename !== null) return;
     const edit = seen.current;
     void claimEditor(cardId, projectId, screen).then(generation => {
-      if (generation === null || edit !== seen.current || !editorMaySend(cardId, projectId, screen, generation)) return;
-      editedUnder.set(key, generation);
+      if (generation === null || edit !== seen.current || editedUnder.get(key) !== change
+        || !editorMaySend(cardId, projectId, screen, generation)) return;
+      change.generation = generation;
       setOwed(readKeepOwed());
     });
   }, [active, cardId, key, projectId, projectName, screen, loadKey, editKey]);
-  const eligible = (controller, status) => !controller.busy && editorLeads(controller)
+  const eligible = (controller, status) => marker && marker === editedUnder.get(key) && !controller.busy && editorLeads(controller)
     && keepIsDue({ pending, owed, projectId, held, saving, tries, follow: status.state,
-      generation: controller.generation, editGeneration: editedUnder.get(key) });
+      generation: controller.generation, editGeneration: marker.generation });
   const due = active && !paused && eligible(control, follow);
   saveRef.current = due ? save : null;
   useEffect(() => {
@@ -63,13 +69,18 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       saveRef.current();
     }, quietMs());
     return () => clearTimeout(timer);
-  }, [due, cardId, projectId, screen, control.generation, loadKey, editKey, tries]);
-  // Stored: nothing is owed until the next edit.
+  }, [due, cardId, projectId, screen, control.generation, loadKey, editKey, tries, marker]);
+  // Only a save begun in this editor may finish across a restart. A viewer
+  // can see a clean copy while another window has an unsaved change.
   useEffect(() => {
-    if (active && stored && !pending && owed.includes(projectId)) {
+    if (!active || savingEdit.current?.key !== key) savingEdit.current = null;
+    if (active && saving && !savingEdit.current) savingEdit.current = { key, marker };
+    if (active && !saving && stored && !pending && marker === editedUnder.get(key) && owed.includes(projectId)
+      && canSettleKeep(marker, { screen, generation: control.generation, savingEdit: savingEdit.current?.marker })) {
       editedUnder.delete(key);
-      setOwed(setKeepOwed(projectId, false)); setTries(0);
+      setOwed(setKeepOwed(projectId, false, undefined, marker)); setTries(0);
     }
-  }, [active, key, stored, pending, owed, projectId]);
+    if (!saving && (pending || stored)) savingEdit.current = null;
+  }, [active, key, stored, pending, owed, projectId, screen, control.generation, saving, marker]);
   return { failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
 }

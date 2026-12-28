@@ -1,5 +1,6 @@
 import {
   candidateCardHosts,
+  CARD_HOST_FALLBACKS,
   isLocalCardHost,
   normalizeCardHost,
   readStoredCardHost,
@@ -13,7 +14,7 @@ import { supportsExactCardWrites } from './cardExactWrites.js';
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
 import { getCardLinkState, getSharedCardLink, isCardLinkConnected, reportCardStatusEnvelope, reportDirectCardStatus, resumeCardLink } from './cardLink.js';
 import { directProbingBlocked } from './cardPicker.js';
-import { activateCardTransport, probeCardTransport } from './cardTransport.js';
+import { activateCardTransport, interruptedStatusRead, probeCardTransport } from './cardTransport.js';
 import { pairDiscoveredCard } from './cardPairing.js';
 import { allowLanProbes, getActiveUsbInspection } from './usbInspection.js';
 
@@ -108,6 +109,7 @@ export async function findAndConnectCard({
   exactHost = false,
   bridgeFirst = false,
   pair = false,
+  offerCardId = false,
   onProgress = () => {},
   signal,
   timeoutMs,
@@ -157,12 +159,19 @@ export async function findAndConnectCard({
   };
   const current = () => !stopped.aborted && selectionStillCurrent();
   const win = typeof window === 'undefined' ? null : window;
+  // A new visitor with no known route can supply the missing card name.
+  // Keep the full reconnect window for known cards and network handoffs.
+  let anonymous = offerCardId && !pair && !bridgeFirst && !preferredHost && !exactHost
+    && !expectedCardId && !knownHosts.length && !link.discoveredCard?.id
+    && host === DEFAULT_CARD_HOST && !readStoredCardHostHistory().length
+    && !needsHandoffWindow(link, host, expectedCard) && win?.navigator?.onLine !== false;
   let timer;
   const scheduleEnd = ms => {
     clearTimeout(timer);
     timer = setTimeout(abort, Math.max(0, start + ms - Date.now()));
   };
   const networkChanged = () => {
+    anonymous = false;
     if (timeoutMs == null) scheduleEnd(CARD_FIND_HANDOFF_TIMEOUT_MS);
   };
   scheduleEnd(timeoutMs ?? (needsHandoffWindow(link, host, expectedCard) || win?.navigator?.onLine === false
@@ -263,17 +272,34 @@ export async function findAndConnectCard({
       const result = await probeCardTransport({ host: candidate, expectedCardId, signal: stopped, timeoutMs: DIRECT_PROBE_MS });
       if (result.connected) return settleDirect(result);
       saveFailure(result);
+      return interruptedStatusRead(result);
     });
-    await Promise.all(probes);
+    return (await Promise.all(probes)).every(answer => answer === true);
   };
   let firstRoundDone;
   const firstRound = new Promise(resolve => { firstRoundDone = resolve; });
+  let permissionPending = false;
   const direct = async () => {
     while (current()) {
-      const round = testDirect(eligibleHosts());
+      const candidates = eligibleHosts();
+      const round = testDirect(candidates);
       void round.then(firstRoundDone);
-      await round;
+      const silent = await round;
       if (!current()) return;
+      if (!silent) anonymous = false;
+      if (anonymous && !bridgeSearch && candidates.every(candidate => CARD_HOST_FALLBACKS.includes(candidate))) {
+        const { state, permission } = await reachWork;
+        if (!current()) return;
+        // A probe started under a permission prompt may have failed before
+        // Allow. Give the next ordinary round a chance to get a real answer.
+        const active = getCardLinkState();
+        if (state === 'direct' && permission?.state === 'granted' && !permissionPending
+          && anonymous && !active.handoffCorrelation && !getCardBridgeState().handoffCorrelation
+          && !active.card?.id && !active.expectedCard?.id && !active.discoveredCard?.id) {
+          return finish({ ok: false, reason: 'not-found', suggestCardId: true, message: '' });
+        }
+        permissionPending = permission?.state === 'prompt';
+      }
       await pauseForCard(retryDelayMs ?? (Date.now() - start < 20_000 ? 2_500 : 6_000), stopped);
     }
   };
@@ -357,6 +383,7 @@ export async function findAndConnectCard({
     const bridgeWork = runBridge();
     const reachCheck = reachWork.then(async ({ state, permission }) => {
       if (state === 'direct') {
+        permissionPending = permission?.state === 'prompt';
         const refused = () => {
           if (permission.state !== 'denied' || !current() || bridgeSearch) return;
           reachProblem = 'denied';

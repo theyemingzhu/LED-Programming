@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Feedback, { chooseCheck, historyFor, measurement, readRuns, summarizeRuns } from './lightweaver-feedback.mjs';
+
+function record(key, ms, result = 'passed', mode = 'single') {
+  return { key, ms, result, mode, version: 1 };
+}
+
+test('a clean runner exit cannot turn a skipped, retried or duplicate action into a first-try pass', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'lw-selection-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const action = { title: 'quick two-card check', location: { file: 'cards-bar.spec.ts' } };
+  for (const kind of ['skipped', 'retried', 'duplicate']) {
+    const file = join(dir, kind + '.jsonl');
+    const report = new Feedback({ file, mode: 'single' });
+    const outcome = { duration: 25, status: kind === 'skipped' ? 'skipped' : 'passed', retry: kind === 'retried' ? 1 : 0 };
+    report.onTestEnd(action, outcome);
+    if (kind === 'duplicate') report.onTestEnd(action, outcome);
+    assert.deepEqual(report.onEnd({ status: 'passed' }), { status: 'failed' }, kind);
+    assert.match(summarizeRuns(readRuns(file)), /open/, kind);
+  }
+});
+
+test('the repair count requires two clean repeats and removes a reopened case immediately', () => {
+  const rows = [record('switch', 61, 'failed'), record('switch', 33),
+    record('usb', 64, 'failed'), record('usb', 36), record('usb', 34),
+    record('pair', 2), record('save', 1, 'skipped')];
+  assert.match(summarizeRuns(rows), /1 of 3 affected checks passed twice.*1 waiting for a repeat.*1 open/);
+  rows.push(record('usb', 30, 'failed'), record('switch', 2, 'passed', 'parallel'));
+  const report = summarizeRuns(rows);
+  assert.match(report, /0 of 3 affected checks passed twice.*1 waiting for a repeat.*2 open/);
+  assert.match(report, /1 reopened/);
+  assert.doesNotMatch(report, /target met/);
+});
+
+test('an unresolved failure wins over changed files and one successful recovery is not a clean streak', () => {
+  const runs = [record('usb', 13, 'failed'), record('save', 20), record('usb', 34)];
+  assert.equal(chooseCheck(runs, ['lightweaver/src/lib/placeSession.js']), 'usb');
+  assert.match(summarizeRuns(runs), /recovered/i);
+  runs.push(record('usb', 23));
+  assert.equal(chooseCheck(runs, ['lightweaver/src/lib/placeSession.js']), 'handoff');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/firstCardUsb.js']), 'usb');
+  assert.equal(chooseCheck([], ['lightweaver/src/components/card/CardTabs.jsx']), 'switch');
+  assert.equal(chooseCheck([], []), 'pair');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/firstCardUsb.js', 'lightweaver/src/lib/placeSession.js']), 'parallel');
+  assert.equal(chooseCheck([record('usb', 1, 'failed', 'parallel'), record('usb', 8), record('usb', 9)]), 'parallel');
+});
+
+test('first Wi-Fi lookup, Guest project identity and a cold picture select the matching regression', () => {
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/serialPortSelection.js']), 'parallel');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/cardFind.js']), 'lookup');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/cardPickup.js']), 'guest');
+  assert.equal(chooseCheck([], ['lightweaver/src/v3/CardPickup.jsx']), 'restore');
+  assert.equal(chooseCheck([], ['lightweaver/src/v3/useFoundCard.js']), 'restore');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/keepOnPiece.js']), 'revision');
+  assert.equal(chooseCheck([], ['lightweaver/src/hooks/useKeepOnPiece.js']), 'viewer');
+  assert.equal(chooseCheck([], ['lightweaver/tests/top-bar.spec.ts']), 'viewer');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/previewRecovery.js']), 'preview');
+  assert.equal(chooseCheck([], ['lightweaver/src/lib/cardPickup.js', 'lightweaver/src/lib/cardFind.js']), 'parallel');
+});
+
+test('timing needs an equivalent path and six successes, never a fast failure, retry or skip', () => {
+  const runs = [1020,1000,980,100,100].map(ms=>record('pair', ms));
+  runs.push(record('pair',1,'failed'), record('save',1),record('pair',1,'passed','parallel'),record('pair',1,'skipped'));
+  assert.equal(measurement(runs, 'pair', 'single'), null);
+  runs.push(record('pair',100));
+  assert.deepEqual(measurement(runs,'pair','single'), { before:1000, after:100, reduction:90, target:true });
+  runs.push(record('pair',500,'failed'));
+  assert.match(summarizeRuns(runs), /open/i);
+  assert.doesNotMatch(summarizeRuns(runs), /target met/i);
+  const slow = [1000,1000,1000,101,101,101].map(ms=>record('usb',ms));
+  assert.equal(measurement(slow,'usb','single').target,false);
+});
+
+test('repair time starts at the first miss and closes only with two consecutive clean attempts in the same check', () => {
+  const runs = [];
+  const put = (ms, result = 'passed', extras = {}) => runs.push({
+    ...record('pair', 10, result), at: new Date(ms).toISOString(), ...extras,
+  });
+  put(0, 'failed');
+  put(1000, 'failed');
+  put(1500, 'passed', { retry: true });
+  put(3000);
+  put(4000, 'passed', { mode: 'parallel' });
+  put(5000, 'passed', { key: 'usb' });
+  assert.doesNotMatch(summarizeRuns(runs), /two clean runs in/i);
+  put(8000);
+  assert.match(summarizeRuns(runs), /two clean runs in 8 s/i);
+  assert.match(summarizeRuns(runs), /3 of 5 not clean/);
+  put(10000, 'failed');
+  assert.match(summarizeRuns(runs), /open/);
+  assert.doesNotMatch(summarizeRuns(runs), /two clean runs in/i);
+});
+
+test('practice build and preview timings stay separate and recent errors prevent a speed claim', () => {
+  const runs = [100, 100, 100, 8, 9, 10].map(ms => record('usb', ms));
+  runs[4].surface = 'built';
+  assert.doesNotMatch(summarizeRuns(runs), /target met/);
+  runs.push(record('usb', 1, 'failed'), record('usb', 9), record('usb', 10));
+  assert.doesNotMatch(summarizeRuns(runs), /target met/);
+  runs.push(record('usb', 10));
+  assert.match(summarizeRuns(runs), /target met/);
+});
+
+test('a test list never writes a history record or changes a listing to a failure', t => {
+  const dir=mkdtempSync(join(tmpdir(),'lw-list-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const report = new Feedback({ mode: 'parallel', list: true, file: join(dir, 'runs.jsonl') });
+  report.onTestEnd({ title: 'quick two-card check', location: { file: 'cards-bar.spec.ts' } }, { duration: 0, status: 'skipped' });
+  assert.equal(report.seen.size, 0);
+  assert.equal(report.onEnd({ status: 'passed' }), undefined);
+});
+
+test('reporter keeps measurements local, excludes private data, and notices repeats across separate runs', t => {
+  const dir=mkdtempSync(join(tmpdir(),'lw-checks-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,'runs.jsonl');
+  for(let i=0;i<2;i++){
+    const report=new Feedback({file, mode:'single'});
+    report.onTestEnd({title:'first USB network permission: Allow before a slow post-restart read',location:{file:'tests/first-card-usb.spec.ts'}},
+      {duration:1600,status:'failed',retry:0,errors:[{message:'secretName:userData 192.168.1.8 device refused after timeout'}]});
+    report.onEnd({status:'failed'});
+  }
+  const runs=readRuns(file);
+  assert.equal(runs.length,2);
+  assert.equal(historyFor(runs,'usb','single').length,2);
+  assert.doesNotMatch(readFileSync(file,'utf8'),/secretName|192\.168|userData|device refused/);
+  assert.match(summarizeRuns(runs),/repeat/i);
+  assert.equal(chooseCheck(runs),'usb');
+});

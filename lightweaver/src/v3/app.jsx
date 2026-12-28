@@ -32,6 +32,8 @@ import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice 
 import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
+import { finishCardAction, noteCardAction } from '../lib/cardActionTrail.js';
+import { beginEditorSave, storedByCard } from '../lib/editorTrail.js';
 import { noteEditorRename, prepareEditorSave, registerEditorInput } from '../lib/editorControl.js';
 import { cardHoldsDesign, stillHoldsDesign } from '../lib/keepOnPiece.js';
 import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
@@ -122,6 +124,7 @@ import {
   retryAssociationHandoff,
 } from '../lib/projectAssociation.js';
 import { runProjectSwitchSaveBarrier } from '../lib/projectSwitchSaveBarrier.js';
+import { matchingPickupRecords } from '../lib/cardPickup.js';
 import { CardActionsProvider, useCardActions } from './CardActionsProvider.jsx';
 import { DesignCard } from './DesignCard.jsx';
 import { CardPickup } from './CardPickup.jsx';
@@ -1298,7 +1301,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const {
     projectName, setProjectName, serializeProject, flushProjectAutosave, flushProjectAutosaveForNavigation, prepareOnlineCardHandoff, replaceProject, replaceWithNewProject, requestReplacementConfirmation,
     projectLifecycle, projectLifecycleLabel, markProjectPersisted, markProjectEdited, markProjectInstalled, isProjectLifecycleMarkerCurrent,
-    saveBeforeStudioReload,
+    saveBeforeStudioReload, hasSavedCardPickup,
     projectHasUnsavedChanges, reverifyProjectInstallation, setExpressionScenes, readProjectLifecycle,
     compiledWiring, sectionTargets, starterPending, setStandaloneController, commitProjectStateWithoutEdit,
   } = useProject();
@@ -1398,7 +1401,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const activeSnapshot = activeRecordId
       ? readProjectLibraryRecordSnapshot(activeRecordId)
       : null;
-    if (activeSnapshot?.record?.project?.id === currentProjectId) {
+    const open = latestProjectSaveStateRef.current.project;
+    if (activeSnapshot?.record?.project?.id === currentProjectId
+      && (open.origin?.kind !== 'card-partial' || matchingPickupRecords(open, [activeSnapshot.record]).length === 1)) {
       browserAssociationRef.current = activeSnapshot;
     }
   }, [cloudLibrary.activeRemoteProject?.id, currentProjectId, projectLifecycle.generation]);
@@ -2346,6 +2351,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     cardSaveRef.current = true;
     setCardSavePending(true);
     dismissNoticeKey('card-save-error');
+    const saveAction = beginEditorSave(cardLink, 'layout', byItself);
     try {
       const stillOurs = await prepareEditorSave(cardLink, byItself);
       if (!stillOurs) return;
@@ -2382,6 +2388,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         const before = await withCardReadRetry(() => readCardProjectEvidence({ host, transport: cardLink.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }))
           .finally(() => noteCardCheckRelease());
         if (!stillOurs() || (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, snapshot.id, before))) return;
+        noteCardAction(saveAction, 'storing', { cardId: before.cardId, projectId: snapshot.id, revision: prepared.config.projectRevision });
         await syncRuntimePackageToCard({
           host,
           transport: cardLink.transport,
@@ -2411,10 +2418,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           } : null,
         });
         const exactPrepared = { ...prepared, cardId: before.cardId };
+        let returned;
         const verification = await waitForCardDeploymentVerification(
           exactPrepared,
-          { readEvidence: () => readCardProjectEvidence({ host, transport: cardLink.transport }) },
+          { readEvidence: async () => {
+            returned = await readCardProjectEvidence({ host, transport: cardLink.transport });
+            return returned;
+          } },
         );
+        storedByCard(saveAction, verification.cardId, exactPrepared.config, returned?.bootId);
         markProjectInstalled({
           generation: projectLifecycle.generation,
           revision: projectLifecycle.editedRevision,
@@ -2427,6 +2439,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         if (compSave?.sentences.length) showCompSaveNotice(compSave.sentences);
       });
     } catch (error) {
+      finishCardAction(saveAction, 'failed', { code: 'unconfirmed' });
       // Never silent. A change the card keeps for its light test opens that
       // test with one sentence; anything else says what went wrong. The chip
       // stays on Save to card until a later write succeeds.
@@ -2437,6 +2450,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         if (!byItself) openCardFlow('install-project', { startProjectInstall: true });
       }
     } finally {
+      finishCardAction(saveAction, 'blocked', { code: 'not-ready' });
       cardSaveRef.current = false;
       setCardSavePending(false);
     }
@@ -2760,6 +2774,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           return result?.ok ? { ok: true, destination: 'cloud' } : result;
         }
         try {
+          // A fresh card recovery already created its own record, without
+          // assigning it as an editable destination. Do not rewrite it.
+          if (!browserAssociationRef.current && hasSavedCardPickup(captured)) return { ok: true, destination: 'browser' };
           const result = await saveProjectToBrowserGuarded(captured.project);
           if (!result?.ok) return result;
           if (result.record?.project?.id !== captured.project.id) {
@@ -2773,7 +2790,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       },
       isSnapshotCurrent: isProjectSwitchSnapshotCurrent,
     });
-  }, [cloudLibrary, flushProjectAutosave, isProjectSwitchSnapshotCurrent, markProjectPersisted, projectAssociationSaveBlocked, saveProjectToBrowserGuarded]);
+  }, [cloudLibrary, flushProjectAutosave, hasSavedCardPickup, isProjectSwitchSnapshotCurrent, markProjectPersisted, projectAssociationSaveBlocked, saveProjectToBrowserGuarded]);
 
   // Test strip mode (src/lib/testStrip.js) — a bench/session-only override,
   // never part of the saved project. Read fresh at mount, then kept in sync

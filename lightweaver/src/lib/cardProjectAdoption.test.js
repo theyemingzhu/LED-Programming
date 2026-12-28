@@ -1131,6 +1131,15 @@ test('reconstruct surfaces a rejected replacement as its reason instead of silen
   assert.equal(result.reason, 'cancelled');
 });
 
+test('a failed association after reconstruction must not roll the new document back onto the old card', async () => {
+  const { deps } = makeDeps();
+  deps.io.readCardStatusEnvelope = async () => statusEnvelope({ outputs: [{ id: 'out1', pin: 18, pixels: 41 }] });
+  deps.actions.applyCardParts = async () => ({ ok: false, reason: 'association-handoff-failed', replacementCommitted: true });
+  const result = await guardedResolutionRun(deps, { strategy: 'reconstruct' });
+  assert.equal(result.ok, false);
+  assert.equal(result.replacementCommitted, true);
+});
+
 test('resolvedMatchKey names each source unambiguously', () => {
   assert.equal(resolvedMatchKey({ source: 'browser', recordId: 'rec-9' }), 'browser:rec-9');
   assert.equal(resolvedMatchKey({ source: 'cloud', remoteId: 'rem-1', candidate: { revision: 5 } }), 'cloud:rem-1:5');

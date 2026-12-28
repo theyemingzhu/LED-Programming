@@ -586,7 +586,8 @@ async function runReconstructStrategy(deps, params = {}) {
       status,
       { canApply },
     );
-    if (!applied?.ok) return { ok: false, reason: applied?.reason, message: applied?.message, status };
+    if (!applied?.ok) return { ok: false, reason: applied?.reason, message: applied?.message, status,
+      ...(applied?.replacementCommitted ? { replacementCommitted: true } : {}) };
     return { ok: true, status };
   } catch (error) {
     return { ok: false, reason: '', error, status };

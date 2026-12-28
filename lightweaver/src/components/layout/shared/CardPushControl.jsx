@@ -6,6 +6,8 @@ import { useArtworkSend } from '../../../state/useArtworkSend.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../../../lib/cardLayoutBackup.js';
 import { StackSectionLinks } from '../../patterns/StackSectionLink.jsx';
 import { cardActionReducer, createCardActionState } from '../../../lib/cardAction.js';
+import { finishCardAction, noteCardAction } from '../../../lib/cardActionTrail.js';
+import { beginEditorSave, storedByCard } from '../../../lib/editorTrail.js';
 import {
   getCardHostname,
   setCardHostname,
@@ -1056,6 +1058,13 @@ export function CardPushControl({
 
   const finishWiringTest = async visible => {
     if (!wiringCandidate) return;
+    // Track the explicit confirmation, never activation or an automatic
+    // candidate read. The target belongs to the trial, not a later tab.
+    const target = wiringCandidate.attempt.prepared;
+    const saveAction = visible ? beginEditorSave({
+      cardId: target.cardId, projectId: target.config.piece?.id || wiringCandidate.attempt.projectId,
+      projectRevision: target.config.projectRevision,
+    }, 'card', false) : null;
     let confirmedAttempt = null;
     let finishingActivity = null;
     let confirmedSample = null;
@@ -1077,6 +1086,7 @@ export function CardPushControl({
           setPushStatus(error.name === 'AbortError' ? testOutputTimeout : error.message);
           return;
         }
+        noteCardAction(saveAction, 'storing', { cardId: target.cardId });
         await confirmCardWiringCandidate(wiringCandidate.activationId, {
           host: wiringCandidate.attempt.host,
           transport: getCardLinkState().transport,
@@ -1102,6 +1112,7 @@ export function CardPushControl({
         setWiringTestState('publishing');
         confirmedAttempt = wiringCandidate.attempt;
         confirmedSample = sample;
+        storedByCard(saveAction, verification.cardId, sample.status, sample.status.bootId);
       } else {
         assertCurrentAttempt(wiringCandidate.attempt);
         // The rollback speaks for itself if the card cannot be read here.
@@ -1117,13 +1128,20 @@ export function CardPushControl({
       }
       setWiringCandidate(null);
     } catch (error) {
+      if (saveAction) {
+        if (error.reason === 'project-changed') finishCardAction(saveAction, 'cancelled', { code: 'superseded' });
+        else finishCardAction(saveAction, 'failed', { code: 'unconfirmed' });
+      }
       setWiringTestState('failed');
       setPushStatus(error.message || 'The card could not finish the wiring test. It will roll back automatically when the timer ends.');
     } finally {
       if (!confirmedAttempt && getLightTestActivity() === finishingActivity) setLightTestActivity('');
     }
     }));
-    if (!confirmedAttempt) return;
+    if (!confirmedAttempt) {
+      if (saveAction) finishCardAction(saveAction, 'blocked', { code: 'not-ready' });
+      return;
+    }
     try {
       // The card has confirmed the wiring. Keep the same step on screen
       // through the final reads, even if a background check still has

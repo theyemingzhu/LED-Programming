@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSy
 import { createPortal } from 'react-dom';
 import { isCardTransportConnected } from '../../lib/cardConnectionFlow.js';
 import { cardIdAtHand, getCardLinkState } from '../../lib/cardLink.js';
+import { beginCardAction, finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
 import { checkedCardTab, fitCardTabs, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
 import { ControllerMenu } from './ControllerMenu.jsx';
@@ -224,22 +225,35 @@ export function CardTabs({
   const switches = tab => Boolean(actions.manage) && edited?.id !== tab.id && tab.dot === 'on' && Boolean(tab.piece) && !tab.empty
     && (!tab.isLive || (connected && Boolean(tab.saved?.item)));
   const canWait = tab => tab.firstCheck && actions.manage && connected && !switchingCard && edited?.id !== tab.id;
-  const press = async tab => {
+  const press = async (tab, waitingId) => {
     if (switchingId) return;
     const choice = canWait(tab) && waitForCardTab(tab, getCardLinkState());
     if (choice) {
       close(false);
-      setWaiting(choice);
+      const actionId = beginCardAction('switch', { screen: 'cards', cardId: tab.id });
+      noteCardAction(actionId, 'waiting', { cardId: tab.id });
+      setWaiting({ ...choice, actionId });
       return;
     }
     if (!switches(tab)) { openMenu(tab); return; }
+    const actionId = waitingId ?? beginCardAction('switch', { screen: 'cards', cardId: tab.id });
     close(false);
     setSwitchingId(tab.id);
     let failure = '';
     try {
       const result = await openPiece(tab.record, { preferInstalled: true });
+      const now = getCardLinkState();
+      const reading = now.readiness;
+      if (result?.ok && now.card?.id === tab.id && reading?.cardId === tab.id && reading.bootId
+        && reading.bootId === now.validatedBootId && !now.requiresStableRevalidation) {
+        finishCardAction(actionId, 'ok', { code: 'opened', bootId: reading.bootId, projectId: reading.projectId,
+          revision: reading.projectRevision, transport: now.transport });
+      } else if (result?.ok || result?.reason === 'cancelled') {
+        finishCardAction(actionId, 'cancelled', { code: 'superseded' });
+      } else finishCardAction(actionId, 'failed', { code: result?.reason === 'card-project-mismatch' ? 'mismatch' : 'unavailable' });
       if (!result?.ok) failure = result?.message || `${tab.piece} did not open. Nothing was changed.`;
     } catch (error) {
+      finishCardAction(actionId, 'failed', { code: 'unavailable' });
       failure = error?.message || `${tab.piece} did not open. Nothing was changed.`;
     }
     setSwitchingId('');
@@ -251,7 +265,10 @@ export function CardTabs({
   // the menu, a different tab, or a different page.
   useLayoutEffect(() => {
     if (!waiting) return;
-    const cancel = () => setWaiting(null);
+    const cancel = () => {
+      finishCardAction(waiting.actionId, 'cancelled', { code: 'superseded' });
+      setWaiting(null);
+    };
     const events = ['pointerdown', 'keydown', 'hashchange', 'visibilitychange'];
     const timer = setTimeout(cancel, Math.max(0, waiting.until - performance.now()));
     events.forEach(name => window.addEventListener(name, cancel, true));
@@ -267,8 +284,11 @@ export function CardTabs({
       ? 'cancel' : checkedCardTab(waiting, tab, getCardLinkState());
     if (next === 'wait') return;
     setWaiting(null);
-    if (next === 'switch' && switches(tab)) void press(tab);
-    else if (next !== 'cancel') openCard(tab.id);
+    if (next === 'switch' && switches(tab)) void press(tab, waiting.actionId);
+    else if (next !== 'cancel') {
+      finishCardAction(waiting.actionId, 'blocked', { code: 'not-ready' });
+      openCard(tab.id);
+    } else finishCardAction(waiting.actionId, 'cancelled', { code: 'superseded' });
   });
   // One physical card, one tab. Keep its name as the menu button and put
   // setup/recovery alongside it only when that card actually answered.

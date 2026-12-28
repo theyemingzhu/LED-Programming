@@ -2,9 +2,30 @@
 // starter picks up the card's project by itself, on any screen.
 import { adoptedProjectName } from './cardProjectAdoption.js';
 import { currentInstallation, hasUnsavedChanges, lifecycleLabel } from './projectLifecycle.js';
-import { createDefaultProject } from './projectModel.js';
+import { createDefaultProject, migrateProject } from './projectModel.js';
+import { canonicalProjectJson } from './projectRepository.js';
 
 const FINGERPRINT = /^[a-f0-9]{16,64}$/;
+
+// An embedded ID is not a library destination. A card can share that ID
+// with another card, a full Studio original and older drafts. Compare the
+// entire saved partial document, ignoring only when its provenance was read.
+export function matchingPickupRecords(project, records) {
+  const id = project?.origin?.cardId;
+  if (!id || !project.id || project.origin.kind !== 'card-partial') return [];
+  const comparable = candidate => {
+    if (candidate?.id !== project.id || candidate.origin?.kind !== 'card-partial'
+      || candidate.origin.cardId !== id || (candidate.cardBinding && candidate.cardBinding.cardId !== id)) return '';
+    const copy = migrateProject(candidate);
+    if (!copy?.origin) return '';
+    return canonicalProjectJson({
+      ...copy, origin: { ...copy.origin, at: 0 },
+      ...(copy.cardBinding && { cardBinding: { ...copy.cardBinding, at: 0 } }),
+    });
+  };
+  const expected = comparable(project);
+  return expected ? records.filter(record => comparable(record.project) === expected) : [];
+}
 
 // Layout-only copies omit artwork and cannot be marked as full installs.
 // Keep their exact adoption proof only in this editor and only for that load.
@@ -20,17 +41,29 @@ export function noteOpenedPickerCopy(read, status, backup, marker) {
 
 // Only the explicit Connect action may switch from an untouched, installed
 // design. A restored draft, a remembered name or a matching id is insufficient.
-export function canFollowPickerCopy({ project, read, status, next, pending = false }) {
+export function canFollowPickerCopy({ project, read, status, next, pending = false, freshRecovery }) {
   const state = read?.();
   if (!state || pending || hasUnsavedChanges(state) || state.restored || state.editedRevision !== 0
     || !status?.cardId || !status.bootId || status.commandReady !== true || status.knownGoodProject !== true
     || status.provisionalSetup || status.safeMode || status.productionJobId || !status.projectHead
     || !Number.isSafeInteger(status.projectRevision) || !FINGERPRINT.test(status.projectFingerprint || '')
     || !project?.id || project.id !== status.projectId || project.layout?.starterPending
-    || !next?.id || next.id === status.cardId || !next.projectId || next.projectId === project.id || next.noProject) return false;
-  if (project.origin) return project.origin.kind === 'card-partial' && project.origin.cardId === status.cardId
-    && openedLayouts.get(read) === copyKey(status, state.generation, state.editedRevision);
+    || !next?.id || next.id === status.cardId || !next.projectId || next.noProject) return false;
   const installed = currentInstallation(state);
+  if (next.projectId === project.id) {
+    // Two installations of the same work remain a controls-only switch.
+    // A different layout sharing the ID may replace only the pristine,
+    // saved readback from this session, never a library document or draft.
+    if (!next.exactWrites || !next.wifiChoice?.binding || next.wifiChoice.id !== next.id || next.wifiChoice.host !== next.host
+      || !Number.isSafeInteger(next.projectRevision) || next.projectRevision < 0
+      || !FINGERPRINT.test(next.projectFingerprint || '') || next.projectFingerprint === status.projectFingerprint
+      || project.origin?.kind !== 'card-partial' || project.origin.cardId !== status.cardId
+      || project.cardBinding?.cardId !== status.cardId || project.cardBinding.projectRevision !== status.projectRevision
+      || !freshRecovery?.()) return false;
+  } else if (project.origin) {
+    return project.origin.kind === 'card-partial' && project.origin.cardId === status.cardId
+      && openedLayouts.get(read) === copyKey(status, state.generation, state.editedRevision);
+  }
   return installed?.verified === true && installed.cardId === status.cardId
     && installed.projectRevision === status.projectRevision && installed.projectFingerprint === status.projectFingerprint;
 }

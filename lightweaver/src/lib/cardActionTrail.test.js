@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createCardActionTrail, formatCardActionTrail } from './cardActionTrail.js';
+
+function bench() {
+  let at = 1700000000000, raw = '';
+  const storage = {
+    getItem: () => raw, setItem: (_, next) => { raw = next; }, removeItem: () => { raw = ''; },
+  };
+  const load = () => createCardActionTrail({ storage, now: () => at });
+  return { trail: load(), load, storage, advance: ms => { at += ms; }, raw: () => raw };
+}
+
+test('a frozen failure keeps the previous 30 seconds, including another action and the full duration of a slow save', () => {
+  const b = bench();
+  const t = b.trail;
+  const save = t.begin('save', { cardId: 'lw-40402bad4f7c', revision: 12, screen: 'pattern' });
+  b.advance(90000);
+  const tap = t.begin('pattern', { patternId: 'ocean' });
+  b.advance(30000);
+  t.finish(save, 'failed', { code: 'unconfirmed' });
+  t.finish(tap, 'ok', { code: 'command-accepted' });
+  t.note(save, 'stored');
+  t.finish(save, 'ok');
+  const { frozen, recent } = t.read();
+  assert.deepEqual(frozen.map(e => [e.click, e.step]), [[2, 'start'], [1, 'failed']]);
+  assert.equal(frozen[1].elapsed, 120000);
+  assert.equal(frozen[1].revision, 12);
+  assert.equal(recent.at(-1).click, 2);
+  assert.equal(recent.at(-1).step, 'ok');
+  assert.match(formatCardActionTrail(t.read()), /unconfirmed/);
+  b.advance(61000);
+  t.finish(t.begin('group'), 'cancelled');
+  assert.deepEqual(t.read().frozen, frozen);
+});
+
+test('aliases are stable within one tab across reload and change for another target', () => {
+  const b = bench();
+  const source = { cardId: 'lw-283e4e8fee68', bootId: 'boot-102', projectId: 'private-tree', patternId: 'plasma' };
+  const id = b.trail.begin('group', source);
+  b.trail.note(id, 'accepted', { cardId: 'lw-40402bad4f7c' });
+  b.trail.finish(id, 'blocked', { code: 'partial' });
+  const next = b.load();
+  next.finish(id, 'ok');
+  next.begin('pattern', source);
+  const { recent, frozen, windowId } = next.read();
+  assert.equal(windowId, b.trail.read().windowId);
+  assert.equal(frozen.length, 3);
+  assert.equal(recent.length, 4);
+  assert.equal(recent[3].click, 2);
+  assert.notEqual(recent[0].cardId, recent[1].cardId);
+  for (const field of ['cardId', 'bootId', 'projectId']) {
+    assert.ok(recent[0][field]);
+    assert.equal(recent[0][field], recent[3][field]);
+    assert.doesNotMatch(b.raw(), new RegExp(source[field]));
+  }
+});
+
+test('a new window starts clean even when the browser copies the opener’s session, then keeps its own actions on reload', t => {
+  const parent = bench();
+  parent.trail.finish(parent.trail.begin('save'), 'blocked');
+  const child = bench();
+  child.storage.setItem('', parent.raw());
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, 'window', before);
+    else delete globalThis.window;
+  });
+  let type = 'navigate';
+  globalThis.window = { opener: {}, performance: { getEntriesByType: () => [{ type }] }, sessionStorage: child.storage };
+  const next = createCardActionTrail();
+  assert.deepEqual(next.read().recent, []);
+  assert.deepEqual(next.read().frozen, []);
+  assert.equal(child.raw(), '');
+  assert.equal(parent.load().read().frozen.length, 2);
+  next.finish(next.begin('switch'), 'ok');
+  type = 'reload';
+  const reloaded = createCardActionTrail();
+  assert.deepEqual(reloaded.read(), next.read());
+  assert.equal(reloaded.read().recent.at(-1).click, 1);
+});
+
+test('no arbitrary strings, identifiers, payloads or credentials enter the report, including on reload', () => {
+  const b = bench();
+  const secret = 'TOPSECRET';
+  const context = Object.fromEntries(['password', 'message', 'token', 'projectId', 'patternId', 'cardId', 'bootId',
+    'screen', 'transport', 'payload', 'projectName', 'revision', 'code'].map(field => [field, secret]));
+  context.host = 'http://192.168.4.1/private';
+  context.path = 'C:/Users/someone';
+  b.trail.begin(secret, context);
+  const action = b.trail.begin('usb', context);
+  b.trail.note(action, secret, context);
+  b.trail.finish(action, secret, context);
+  b.trail.finish(action, 'failed', { code: 'usb-open-failed', transport: 'usb' });
+  assert.doesNotMatch(b.raw(), /TOPSECRET|192\.168|Users|password|payload/);
+  assert.match(formatCardActionTrail(b.trail.read()), /usb-open-failed/);
+  const forged = JSON.parse(b.raw());
+  forged.windowId = secret;
+  for (const event of [...forged.recent, ...forged.frozen]) Object.assign(event, context);
+  b.storage.setItem('', JSON.stringify(forged));
+  const loaded = b.load();
+  loaded.begin('restore');
+  assert.doesNotMatch(formatCardActionTrail(loaded.read()) + b.raw(), /TOPSECRET|192\.168|Users|password|payload/);
+});
+
+test('bounded history, quota errors, clear and late callbacks cannot disturb the operation', () => {
+  const b = bench();
+  const t = b.trail;
+  b.storage.setItem = () => { throw new Error('quota'); };
+  for (let i = 0; i < 300; i++) t.finish(t.begin('install'), 'ok');
+  assert.ok(t.read().recent.length <= 100);
+  const id = t.begin('switch');
+  t.clear();
+  t.note(id, 'identity');
+  t.finish(id, 'failed');
+  assert.deepEqual(t.read().recent, []);
+  assert.deepEqual(t.read().frozen, []);
+  t.finish(t.begin('usb'), 'failed');
+  assert.equal(t.read().recent.at(-1).step, 'failed');
+  assert.equal(t.read().persistent, false);
+});
+
+test('a reply from a new boot never inherits the old project or revision', () => {
+  const { trail: t } = bench();
+  const before = { cardId: 'lw-123456789abc', bootId: 'before', projectId: 'old', revision: 9 };
+  t.finish(t.begin('install', before), 'ok', { bootId: 'after' });
+  assert.equal(t.read().recent.at(-1).projectId, undefined);
+  assert.equal(t.read().recent.at(-1).revision, undefined);
+  t.finish(t.begin('switch', before), 'ok', { projectId: 'new' });
+  assert.equal(t.read().recent.at(-1).revision, undefined);
+  t.finish(t.begin('restore', before), 'blocked', { cardId: 'lw-111111111111', code: 'wrong-card' });
+  assert.equal(t.read().recent.at(-1).bootId, undefined);
+});
+
+test('the failure snapshot survives rotation and reload, and clear removes both records', () => {
+  const b = bench();
+  const t = b.trail;
+  t.finish(t.begin('usb'), 'failed', { code: 'no-port' });
+  for (let i = 0; i < 100; i++) t.finish(t.begin('pattern', { patternId: 'fire' }), 'ok');
+  const reload = b.load();
+  assert.equal(reload.read().frozen.at(-1).code, 'no-port');
+  assert.equal(reload.read().recent.at(-1).click, 101);
+  const report = formatCardActionTrail(reload.read());
+  assert.match(report, /no-port/);
+  assert.match(report, /#101/);
+  assert.ok(b.raw().length < 65536);
+  reload.clear();
+  assert.equal(b.raw(), '');
+  assert.equal(b.load().read().frozen.length, 0);
+});
+
+test('corrupt storage, hostile fields and a failing observer cannot break the caller or leak into the copy', () => {
+  const b = bench();
+  b.storage.setItem('', 'not JSON');
+  const t = b.load();
+  t.subscribe(() => { throw new Error('a broken observer'); });
+  let notices = 0;
+  const unsubscribe = t.subscribe(() => notices++);
+  const id = t.begin('release', { get cardId() { throw new Error('inaccessible'); } });
+  t.note(id, 'sent');
+  t.finish(id, 'ok', { code: 'released' });
+  unsubscribe();
+  assert.equal(notices, 3);
+  const view = t.read();
+  view.recent[0].code = 'private free text';
+  assert.doesNotMatch(formatCardActionTrail(view), /private free text/);
+  assert.equal(t.read().recent[0].code, undefined);
+});

@@ -7,6 +7,8 @@ import { createProjectLifecycle, currentInstallation, lifecycleRecordFromState, 
 import { createDefaultProject, migrateProject, normalizeCardBinding } from './projectModel.js';
 import { ensureLibraryRecordFor, recallCardProject, rememberCardProject } from './cardProjectMemory.js';
 import * as storage from './projectStorage.js';
+import { cardPartialOrigin } from './projectCopyLabel.js';
+import { runProjectSwitchSaveBarrier } from './projectSwitchSaveBarrier.js';
 
 const readiness = { cardId: 'lw-one', bootId: 'b1', knownGoodProject: true, commandReady: true, projectId: 'art', projectFingerprint: 'ab12cd34ef56ab12' };
 const starter = { id: 'starter', layout: { starterPending: true } };
@@ -52,6 +54,66 @@ test('a verified unchanged install can follow another piece, a restored draft or
   assert.equal(eligible({ installation: { ...installation, cardId: 'different' } }), false);
   assert.equal(eligible({ installation: { ...installation, projectFingerprint: 'cd'.repeat(16) } }), false);
 });
+
+function sameIdPicker() {
+  const status = { ...readiness, cardId: 'lw-111111111111', projectRevision: 2, projectHead: 'head-one' };
+  const project = { id: status.projectId, origin: cardPartialOrigin(status.cardId),
+    cardBinding: { cardId: status.cardId, projectRevision: status.projectRevision } };
+  const next = { id: 'lw-222222222222', host: 'sky.local', exactWrites: true,
+    projectId: project.id, projectRevision: 4, projectFingerprint: 'c'.repeat(16) };
+  next.wifiChoice = { id: next.id, host: next.host, binding: 'exact observed target' };
+  const lifecycle = createProjectLifecycle({ generation: 2, installedRevision: 0, installation: { ...status, verified: true } });
+  return { project, status, next, read: () => lifecycle, freshRecovery: () => true };
+}
+
+test('only a just-recovered and saved partial can follow a freshly checked sibling with the same project ID', () => {
+  const source = sameIdPicker();
+  const { project, status, next } = source;
+  assert.equal(picker.canFollowPickerCopy(source), true);
+  for (const change of [
+    { freshRecovery: () => false }, { pending: true }, { project: { ...project, origin: null } },
+    { project: { ...project, cardBinding: { ...project.cardBinding, cardId: next.id } } },
+    { project: { ...project, origin: cardPartialOrigin(next.id) } }, { project: { ...project, cardBinding: null } },
+    ...[{ id: status.cardId }, { host: 'other.local' }, { wifiChoice: null }, { exactWrites: false },
+      { projectFingerprint: '' }, { projectFingerprint: status.projectFingerprint }, { projectRevision: null },
+    ].map(values => ({ next: { ...next, ...values } })),
+    ...[{ restored: true }, { editedRevision: 1 }, { installation: { ...source.read().installation, projectRevision: 3 } },
+    ].map(values => ({ read: () => ({ ...source.read(), ...values }) })),
+  ]) assert.equal(picker.canFollowPickerCopy({ ...source, ...change }), false, JSON.stringify(change));
+});
+
+test('same-ID Connect requires an exact copy and propagates a committed change even when the handoff fails', async () => {
+  const { project, status, next, read } = sameIdPicker();
+  const source = readFileSync(new URL('../v3/useFoundCard.js', import.meta.url), 'utf8');
+  const code = source.slice(source.indexOf('function usePickerConnection()'), source.indexOf('export function useFoundCard()'));
+  for (const failure of ['none', 'no copy', 'committed', 'changed']) {
+    const EMPTY_CARD_BACKUP = Symbol();
+    const changed = { ok: false, reason: 'changed' };
+    const selected = { connected: true, ok: true };
+    const backup = { project: { id: next.projectId } };
+    const calls = [];
+    const deps = {
+      ...picker, EMPTY_CARD_BACKUP, CHANGED_TARGET: changed, useRef: current => ({ current }),
+      useProject: () => ({ serializeProject: () => project, readProjectLifecycle: read, hasSavedCardPickup: () => true }),
+      useOptionalCloudLibrary: () => ({ session: { status: 'unauthenticated' } }),
+      getCardLinkState: () => ({ card: { id: status.cardId }, expectedCard: { id: status.cardId }, readiness: status }),
+      returnTarget: () => true, pendingLayoutBackup: () => false, readKeepOwed: () => [],
+      selectPickerCard: () => ({ ok: false, reason: 'controls only' }),
+      openOnCard: (_, open) => open({ readiness: { ...status, cardId: next.id, projectFingerprint: next.projectFingerprint } },
+        { current: () => true, verifyTarget: async () => failure !== 'changed' }, selected),
+      readInstalledBackup: async () => failure === 'no copy' ? EMPTY_CARD_BACKUP : backup,
+      useOpenCardProject: () => async options => {
+        calls.push(options.backup);
+        return failure === 'committed' ? { ok: false, replacementCommitted: true } : { ok: true };
+      },
+    };
+    const connect = new Function(...Object.keys(deps), code + 'return usePickerConnection();')(...Object.values(deps));
+    const result = await connect(next, { connect: true, explicitReconnect: true });
+    assert.equal(result.ok, failure === 'none', failure);
+    if (failure === 'committed') assert.equal(result.replacementCommitted, true);
+    assert.deepEqual(calls, ['none', 'committed'].includes(failure) ? [backup] : []);
+  }
+});
 test('owner work, an unproven card or a production job never picks up', () => {
   assert.equal(cardPickupKey({ ...ok, project: { ...starter, layout: { starterPending: false } } }), '');
   assert.equal(cardPickupKey({ ...ok, projectLifecycle: markEdited(createProjectLifecycle()) }), '');
@@ -72,6 +134,7 @@ test('the rebuilt project takes the card id and its strips, and is no longer a s
 // captures the starter until it renders the successful replacement.
 function setupPickup(t, fault = '') {
   const context = readFileSync(new URL('../state/ProjectContext.jsx', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../v3/app.jsx', import.meta.url), 'utf8');
   const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
   const section = (source, start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
   const primary = 'lw_autosave_v3', backup = 'lw_autosave_v3_backup';
@@ -89,16 +152,16 @@ function setupPickup(t, fault = '') {
   t.after(() => original ? Object.defineProperty(globalThis, 'localStorage', original) : delete globalThis.localStorage);
   const status = { ...readiness, cardId: 'lw-aabbccddeeff', projectId: 'lwproj-matrix-piece', projectName: 'Matrix piece', projectRevision: 7 };
   const link = { card: { id: status.cardId }, readiness: status, validatedBootId: status.bootId, state: 'connected-direct' };
-  let active = link, binding, effect;
+  let active = link, binding, effect, editor = old;
   const projectLifecycle = replaceProjectLifecycle(createProjectLifecycle());
   const marker = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
   const projectLifecycleRef = { current: { ...projectLifecycle } };
   const deps = {
-    ...storage, normalizeCardBinding, currentInstallation, lifecycleRecordFromState, ensureLibraryRecordFor, rememberCardProject,
+    ...storage, ...picker, normalizeCardBinding, currentInstallation, lifecycleRecordFromState, ensureLibraryRecordFor, rememberCardProject,
     LS_AUTOSAVE_KEY: primary, LS_AUTOSAVE_BACKUP_KEY: backup, autosaveEnabled: true, cardDraft: null,
     recoveryBaselineRef: { current: { primary: previous, backup: previous } }, onlineHandoffRef: {}, saveTimerRef: {},
     projectLifecycleRef, projectLifecycle, useCallback: fn => fn, useRef: current => ({ current }), useEffect: fn => { effect = fn; },
-    serializeProject: () => old, cardBinding: null, setCardBinding: value => { binding = value; }, commitBaseline() {},
+    serializeProject: () => editor, cardBinding: null, setCardBinding: value => { binding = value; }, commitBaseline() {},
     dispatchProjectLifecycle: ({ installation }) => {
       projectLifecycleRef.current = markInstalled(projectLifecycleRef.current, installation);
       Object.assign(projectLifecycle, projectLifecycleRef.current);
@@ -108,6 +171,12 @@ function setupPickup(t, fault = '') {
     cardLink: link, getCardLinkState: () => active, isCardLinkConnected: () => true, recoveredProjectFromCardParts,
     replaceProject: async project => ({ ok: true, project: migrateProject(project), marker }),
     isProjectLifecycleMarkerCurrent: () => fault !== 'edited',
+    browserAssociationRef: { current: null }, projectFingerprintRef: { current: '' }, projectAssociationSaveBlocked: false, cloudLibrary: {},
+    runProjectSwitchSaveBarrier, latestProjectSaveStateRef: { current: null }, isProjectSwitchSnapshotCurrent: () => true,
+    markProjectPersisted() {}, flushProjectAutosave: () => true,
+    saveProjectToBrowserGuarded: project => storage.saveCurrentProjectToLibraryGuarded(project, {
+      lockManager: { request: (_, __, perform) => perform() },
+    }),
     onMatchedProjectLoaded: async () => {
       if (fault === 'other card') active = { ...link, card: { id: 'lw-0123456789ab' } };
       if (fault === 'other tab') copies.set(primary, 'newer draft');
@@ -119,9 +188,16 @@ function setupPickup(t, fault = '') {
     + section(context, 'const markProjectInstalled =', 'const readProjectLifecycle =')
     + section(setup, 'const recordCardInstallation =', 'const applyCardParts =')
     + section(setup, 'const applyRecoveredCardParts =', 'const startFromCard =')
-    + 'return { applyRecoveredCardParts, saveBrowserRecovery };')(...Object.values(deps));
+    + section(app, 'const saveBeforeCardProjectSwitch =', '// Test strip mode')
+    + 'return { applyRecoveredCardParts, saveBrowserRecovery, saveBeforeCardProjectSwitch, hasSavedCardPickup };')(...Object.values(deps));
   return { copies, previous, primary, backup, status, binding: () => binding,
-    run: () => apply.applyRecoveredCardParts({ strips: [{ id: 's', pin: 18, pixels: 41 }] }, status, { canApply: () => true }),
+    run: origin => apply.applyRecoveredCardParts({ strips: [{ id: 's', pin: 18, pixels: 41 }], origin }, status, { canApply: () => true }),
+    mount: project => { editor = project; deps.projectFingerprintRef.current = JSON.stringify(editor); effect(); effect(); },
+    fresh: project => apply.hasSavedCardPickup({ project, marker }, { fresh: true }),
+    saveOutgoing: (project, revision = 0) => {
+      deps.latestProjectSaveStateRef.current = { project, marker: { ...marker, revision }, remoteId: '' };
+      return apply.saveBeforeCardProjectSwitch();
+    },
     flushIdle: project => apply.saveBrowserRecovery(undefined, project),
     flushLifecycle: () => { effect(); effect(); } };
 }
@@ -163,6 +239,63 @@ test('idle pickup preserves an existing library original and a newer recovery co
   assert.equal(copies.get(backup), newer);
 });
 
+test('a recovery record must belong to this exact card, even if an original and a sibling share its ID', async t => {
+  const snapshot = setupPickup(t);
+  const { status } = snapshot;
+  for (const origin of [null, cardPartialOrigin('lw-111111111111')]) storage.saveProjectLibraryRecord(
+    storage.createProjectLibraryRecord({ ...createDefaultProject(), id: status.projectId, name: 'Tree', origin }),
+  );
+  const originals = storage.listProjectLibraryRecords();
+  assert.equal((await snapshot.run(cardPartialOrigin(status.cardId))).ok, true);
+  const { libraryRecordId } = recallCardProject(status.cardId);
+  const rows = storage.listProjectLibraryRecords();
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.filter(row => row.id !== libraryRecordId), originals);
+  assert.equal(rows.find(row => row.id === libraryRecordId).project.origin.cardId, status.cardId);
+});
+
+test('switching away preserves one unchanged pickup, but always keeps a separate edited draft', async t => {
+  const snapshot = setupPickup(t);
+  const { status } = snapshot;
+  assert.equal((await snapshot.run(cardPartialOrigin(status.cardId))).ok, true);
+  const initial = storage.listProjectLibraryRecords();
+  const editor = structuredClone(initial[0].project);
+  editor.layout.sectionFamilies = []; // Defaults added when the editor mounts.
+  assert.equal(snapshot.fresh(editor), false);
+  snapshot.mount(editor);
+  assert.equal(snapshot.fresh(editor), true);
+  assert.equal(snapshot.fresh({ ...editor, name: 'Draft' }), false);
+  assert.equal((await snapshot.saveOutgoing(editor)).ok, true);
+  assert.deepEqual(storage.listProjectLibraryRecords(), initial);
+  assert.equal((await snapshot.saveOutgoing({ ...editor, name: 'Chosen draft title' }, 1)).ok, true);
+  const updated = storage.listProjectLibraryRecords();
+  assert.equal(updated.length, 2);
+  assert.deepEqual(updated.find(row => row.id === initial[0].id), initial[0]);
+  assert.ok(updated.find(row => row.name === 'Chosen draft title'));
+  snapshot.mount({ ...editor, name: 'Draft' });
+  assert.equal(snapshot.fresh(editor), false);
+});
+
+test('repeated reads keep their original recovery timestamps, never reusing a changed record or ambiguous draft', async t => {
+  const snapshot = setupPickup(t);
+  const { status } = snapshot;
+  await snapshot.run(cardPartialOrigin(status.cardId));
+  const original = storage.listProjectLibraryRecords();
+  const editor = structuredClone(original[0].project);
+  editor.origin.at++;
+  editor.cardBinding.at++;
+  snapshot.mount(editor);
+  assert.equal((await snapshot.saveOutgoing(editor)).ok, true);
+  assert.deepEqual(storage.listProjectLibraryRecords(), original);
+  for (const change of [
+    { id: 'different' }, { name: 'Revised' }, { origin: null }, { layout: { ...editor.layout, svgText: '<svg/>' } },
+    { cardBinding: { ...editor.cardBinding, projectRevision: 99 } }, { origin: cardPartialOrigin('lw-111111111111') },
+  ]) assert.deepEqual(picker.matchingPickupRecords({ ...editor, ...change }, original), []);
+  storage.saveProjectLibraryRecord(storage.createProjectLibraryRecord(editor));
+  assert.equal((await snapshot.saveOutgoing(editor)).ok, true);
+  assert.equal(storage.listProjectLibraryRecords().length, 3, 'neither of two existing records can become a save target');
+});
+
 for (const fault of ['quota', 'other tab', 'other card', 'edited', 'association']) {
   test('pickup cannot attach an installation to an older recovery copy after ' + fault, async t => {
     const snapshot = setupPickup(t, fault);
@@ -183,4 +316,158 @@ test("the rebuilt project shows what the card plays, not this window's last pick
   const p = projectFromCardParts(mine, { strips: [{ id: 's', pixels: 41, pin: 18 }] }, { projectId: 'art', currentPatternId: 'ocean' });
   assert.equal(p.pattern.activePatternId, 'ocean');
   assert.equal(p.pattern.palette, undefined);
+});
+
+// Exercise the actual hook with an offline guest, including the interval
+// between replacing the editor and the following React render.
+function guestSwitch({ shared = false, failure = '', readLayout, projectHead = 'spirit-head' } = {}) {
+  const status = { ...readiness, cardId: 'lw-222222222222', projectRevision: 2, projectName: 'Mandala Test',
+    projectHead, currentPatternId: 'fire' };
+  const link = { host: 'spirit.local', state: 'connected-direct', card: { id: status.cardId }, readiness: status };
+  const owner = { ...createDefaultProject(), name: 'Tree', id: shared ? status.projectId : 'tree',
+    origin: cardPartialOrigin('lw-111111111111'), cardBinding: { cardId: 'lw-111111111111', projectRevision: 9, at: 1 } };
+  owner.layout.svgText = '<svg/>';
+  owner.pattern.palette = ['#111111'];
+  owner.pattern.activePatternId = 'fire';
+  owner.devices.standaloneController.led.brightnessLimit = 0.013;
+  owner.devices.standaloneController.playlist = [{ id: 'old-look' }];
+  const parts = { strips: [{ id: 's', pin: 18, pixels: 12 }], origin: cardPartialOrigin(status.cardId) };
+  const marker = { generation: 4, revision: 0 };
+  const calls = [];
+  const app = {
+    origin: owner.origin, serializeProject: () => owner, readProjectLifecycle: () => ({ generation: 3, editedRevision: 0 }),
+    isProjectLifecycleMarkerCurrent: () => failure !== 'edited',
+    replaceProject: async (project, { canApply }) => {
+      if (!canApply()) return { ok: false, reason: 'changed' };
+      calls.push({ replace: project });
+      return { ok: true, marker, project: migrateProject(project) };
+    },
+    markProjectInstalled: (receipt, options) => calls.push({ receipt, ...options }),
+  };
+  const actions = {
+    openLibraryProject: async () => ({ ok: false, reason: 'not-in-library' }),
+    saveBeforeSwitch: async () => {
+      calls.push('save');
+      if (failure === 'disconnect') link.state = 'disconnected';
+      return { ok: failure !== 'save' };
+    },
+    onMatchedProjectLoaded: async options => { calls.push(options); return { ok: failure !== 'association' }; },
+    adoptCardProject: async options => {
+      if (options.preserveCurrentProject && !(await actions.saveBeforeSwitch()).ok) return { ok: false };
+      return options.applyCardParts(parts, status, { canApply: () => true });
+    },
+  };
+  const EMPTY_CARD_BACKUP = Symbol('confirmed empty');
+  const backup = { project: { ...createDefaultProject(), id: status.projectId, name: status.projectName,
+    cardBinding: owner.cardBinding }, projectId: status.projectId, head: status.projectHead };
+  const deps = { ...picker, cardPartialOrigin, useProject: () => app, useCardActions: () => actions,
+    useRef: current => ({ current }), useCallback: fn => fn, getCardLinkState: () => link,
+    ARTWORK_READONLY_KIND: 'readonly', EMPTY_CARD_BACKUP, studioFingerprintForCard: () => 'studio',
+    readCardBackupResult: async () => readLayout ? readLayout(backup) : EMPTY_CARD_BACKUP,
+    installedProjectIdFromCardStatus: value => value.projectId };
+  const source = readFileSync(new URL('../v3/CardPickup.jsx', import.meta.url), 'utf8');
+  const open = new Function(...Object.keys(deps),
+    source.slice(source.indexOf('async function readInstalledBackup('), source.indexOf('export function guardStarterPickup('))
+    + source.slice(source.indexOf('function useOpenCardProject()'), source.indexOf('export function CardPickup('))
+    + 'return useOpenCardProject();')(...Object.values(deps));
+  const options = { switchCheck: { projectId: status.projectId, current: () => true, verifyTarget: async () => failure !== 'changed' } };
+  return { open: extra => open({ ...options, ...extra }), calls, owner, marker, status, backup };
+}
+
+test('a tab cannot substitute generated strips for an unreadable saved layout, then a fresh press opens the real copy', async () => {
+  let attempts = 0;
+  const { open, calls } = guestSwitch({ readLayout: backup => ++attempts === 1 ? null : backup });
+  assert.deepEqual(await open(), { ok: false, reason: 'layout-read-failed' });
+  assert.equal(attempts, 1);
+  assert.deepEqual(calls, [], 'no outgoing save, replacement, association or installation receipt');
+  assert.deepEqual(await open(), { ok: true, source: 'backup' });
+  assert.equal(attempts, 2);
+  assert.equal(calls.length, 3);
+  assert.equal(calls.some(call => call.receipt), false);
+});
+
+test('a tab rejects a changed layout head or project rather than verifying a reconstruction', async () => {
+  for (const patch of [{ head: 'old' }, { projectId: 'other' }]) {
+    const { open, calls } = guestSwitch({ readLayout: backup => ({ ...backup, ...patch }) });
+    assert.equal((await open()).ok, false);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('a switch superseded during the layout read cannot apply or reconstruct the old selection', async () => {
+  for (const readable of [true, false]) {
+    let current = true;
+    const { open, calls } = guestSwitch({ readLayout: backup => {
+      current = false;
+      return readable ? backup : null;
+    } });
+    const result = await open({ switchCheck: { current: () => current, verifyTarget: async () => true } });
+    assert.deepEqual(result, { ok: false, reason: 'card-project-mismatch' });
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('an absent layout head, automatic starter pickup and an explicit rebuild still allow installed strips', async () => {
+  for (const mode of ['no head', 'starter', 'rebuild']) {
+    let reads = 0;
+    const { open, calls } = guestSwitch({ projectHead: mode === 'no head' ? '' : 'spirit-head',
+      readLayout: () => { reads++; return null; } });
+    const options = mode === 'starter' ? { switchCheck: undefined, starterCurrent: () => true } : { rebuild: mode === 'rebuild' };
+    assert.equal((await open(options)).ok, true, mode);
+    assert.equal(reads, mode === 'starter' ? 1 : 0, mode);
+    assert.equal(calls.some(call => call.receipt), true, mode);
+  }
+});
+
+test('a guest tab rebuild starts with the selected card even if the previous project shares its embedded ID', async () => {
+  for (const shared of [false, true]) {
+    const { open, calls, owner, marker, status } = guestSwitch({ shared });
+    assert.equal((await open()).ok, true);
+    const incoming = calls.find(call => Object.hasOwn(call, 'replace')).replace;
+    assert.equal(incoming.name, 'Mandala Test');
+    assert.equal(incoming.id, status.projectId);
+    assert.equal(incoming.layout.strips[0].pixels, 12);
+    assert.equal(incoming.layout.svgText, null);
+    assert.equal(incoming.cardBinding, undefined);
+    assert.notDeepEqual(incoming.pattern.palette, owner.pattern.palette);
+    assert.notDeepEqual(incoming.devices.standaloneController.playlist, owner.devices.standaloneController.playlist);
+    assert.notEqual(incoming.devices.standaloneController.led.brightnessLimit, 0.013);
+    assert.equal(calls[0], 'save');
+    assert.deepEqual(calls[2], { source: 'unassociated', expectedMarker: marker });
+    assert.equal(calls[3].adoptedProject.name, status.projectName);
+    assert.equal(calls[3].receipt.cardId, status.cardId);
+    assert.equal(owner.name, 'Tree');
+  }
+});
+
+test('an offline layout detaches the previous destination and cannot inherit another card binding', async () => {
+  const { open, calls, marker, backup } = guestSwitch({ shared: true });
+  assert.equal((await open({ useBackup: true, backup })).ok, true);
+  assert.equal(calls[0], 'save');
+  assert.deepEqual(calls[2], { source: 'unassociated', expectedMarker: marker });
+  assert.equal(calls[1].replace.cardBinding, undefined);
+  assert.equal(backup.project.cardBinding.cardId, 'lw-111111111111');
+  assert.equal(calls.length, 3, 'an offline copy is not an installation receipt');
+});
+
+test('a guest tab cannot issue a receipt on save, verification, edit or association failure', async () => {
+  for (const failure of ['save', 'changed', 'association', 'edited']) {
+    const { open, calls } = guestSwitch({ failure });
+    const result = await open();
+    assert.equal(result.ok, false, failure);
+    assert.equal(calls.some(call => call.receipt), false);
+    if (['save', 'changed'].includes(failure)) assert.equal(calls.some(call => Object.hasOwn(call, 'replace')), false);
+    else assert.equal(result.replacementCommitted, true, failure);
+  }
+});
+
+test('a stale offline layout or a disconnect during the outgoing save cannot replace the open work', async () => {
+  for (const failure of ['disconnect', 'stale head', 'stale project']) {
+    const { open, calls, backup } = guestSwitch({ failure });
+    if (failure === 'stale head') backup.head = 'earlier';
+    if (failure === 'stale project') backup.projectId = backup.project.id = 'other';
+    const result = await open({ useBackup: true, backup });
+    assert.equal(result.ok, false, failure);
+    assert.equal(calls.some(call => Object.hasOwn(call, 'replace')), false);
+  }
 });
