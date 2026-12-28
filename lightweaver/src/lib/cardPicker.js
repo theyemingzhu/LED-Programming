@@ -22,7 +22,7 @@ import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
 import { pickCardName, unnamedCardName } from './cardDisplayName.js';
-import { localNetworkAnswer } from './localNetworkPermission.js';
+import { localNetworkAnswer, localNetworkPermission } from './localNetworkPermission.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 export { wifiJoinPending };
 
@@ -53,6 +53,15 @@ export function pickerCardName(card) {
     label: card?.label,
     fallback: (HARDWARE_ID.test(card?.id || '') && unnamedCardName(card.id)) || card?.name || 'Lightweaver',
   });
+}
+
+// The dialog grows upwards. Add discoveries above rows that already have
+// a target under the pointer. Initial order applies only on opening.
+export function orderedPickerCards(cards, activeCardId, previousIds) {
+  const positions = new Map(previousIds.map((id, index) => [id, index]));
+  return [...cards].sort((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1)
+    || Number(b.id === activeCardId) - Number(a.id === activeCardId)
+    || pickerCardName(a).localeCompare(pickerCardName(b)) || a.id.localeCompare(b.id));
 }
 
 export function normalizePickerAddress(value) {
@@ -245,6 +254,60 @@ async function probePickerCard(host, { expectedCardId = '', fetchImpl, signal, t
   });
 }
 
+// Only an address the worker entered gets a browser decision window.
+// The transport starts its normal device deadline when Allow arrives.
+async function probeTypedAddress(host, { fetchImpl, signal, current, permission, onPermission }) {
+  let timer;
+  let access;
+  try {
+    access = await Promise.race([permission(), new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
+  } finally { clearTimeout(timer); }
+  if (!current()) return null;
+  if (access?.state === 'denied') return { reason: 'network-denied' };
+  const waiting = access?.state === 'prompt';
+  let received = false;
+  let request;
+  const read = () => probeCardTransport({
+    host, expectedCardId: '', signal, pinLocalHandoff: true, permission: access,
+    fetchImpl: async (url, init) => {
+      request = init.signal;
+      const response = await fetchImpl(url, init);
+      received = true;
+      return response;
+    },
+  });
+  if (!waiting) return read();
+
+  // A dropped GET can beat the permission event. Chrome may also report
+  // "prompt" with no question open after an unreachable address fails.
+  let finish;
+  const decision = new Promise(resolve => { finish = resolve; });
+  const answered = () => {
+    if (current()) onPermission(access.state);
+    finish(true);
+  };
+  access.addEventListener?.('change', answered, { once: true });
+  signal?.addEventListener('abort', finish, { once: true });
+  try {
+    onPermission('prompt');
+    let result = await read();
+    if (!received && !request?.aborted && interruptedStatusRead(result) && current()) {
+      if (access.state === 'prompt') {
+        timer = setTimeout(() => finish(false), 500);
+        if (!await decision) return result;
+      }
+      if (current() && access.state === 'granted') result = await read();
+    }
+    if (access.state === 'denied') return { reason: 'network-denied' };
+    if (!received && request?.aborted && current() && access.state === 'prompt') return { reason: 'network-prompt-timeout' };
+    return result;
+  } finally {
+    clearTimeout(timer);
+    access.removeEventListener?.('change', answered);
+    signal?.removeEventListener('abort', finish);
+  }
+}
+
 // Keep the normal first deadline. A lost GET on a freshly chosen Wi-Fi
 // result gets one short recheck, never a replay after any HTTP response.
 async function probeWifiChoice({ id, host }, { signal, fetchImpl, current }) {
@@ -339,11 +402,15 @@ export async function searchPickerCards({
   hosts = [],
   signal,
   onCard = () => {},
+  typedAddress = false,
+  permission = localNetworkPermission,
+  onPermission = () => {},
   sweep = false,
   accountCards = [],
   fetchImpl = globalThis.fetch,
 } = {}) {
-  const canContinue = () => !signal?.aborted && !getActiveUsbInspection();
+  const typed = typedAddress && !sweep && hosts.length === 1;
+  const canContinue = () => !signal?.aborted && !getActiveUsbInspection() && !(typed && globalThis.document?.hidden);
   if (!canContinue()) return { cards: [], unavailable: true };
 
   const records = readCardPickerRecords();
@@ -363,10 +430,14 @@ export async function searchPickerCards({
   const candidates = new Set((hosts.length && !sweep ? hosts : [...hosts, ...known]).map(normalizePickerAddress).filter(Boolean));
   const found = new Map();
   const stationHints = new Map();
+  let addressReason = '';
   const check = async (host, timeoutMs, expectedCardId = '') => {
     if (!canContinue()) return;
-    const probe = await probePickerCard(host, { fetchImpl, signal, timeoutMs, expectedCardId });
-    if (!canContinue()) return;
+    const probe = typed
+      ? await probeTypedAddress(host, { fetchImpl, signal, current: canContinue, permission, onPermission })
+      : await probePickerCard(host, { fetchImpl, signal, timeoutMs, expectedCardId });
+    if (!probe || !canContinue()) return;
+    if (typed && ['network-denied', 'network-prompt-timeout'].includes(probe.reason)) addressReason = probe.reason;
     const card = discoveryRecord(probe, browserProjects);
     if (!card || (expectedCardId && card.id !== expectedCardId)) return;
     const wifi = probe.readiness.wifi;
@@ -409,7 +480,7 @@ export async function searchPickerCards({
       }
     }
   }
-  return { cards: [...found.values()], unavailable: found.size === 0 };
+  return { cards: [...found.values()], unavailable: found.size === 0, ...(addressReason ? { reason: addressReason } : {}) };
 }
 
 // Safari, and every browser on an iPhone or iPad, will not let an https page

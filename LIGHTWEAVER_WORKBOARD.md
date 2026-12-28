@@ -9,6 +9,29 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Address checks and stable connections · 28 Dec, 01:33 PST
+
+3514, regular Chrome. After 48 minutes and reopening the website, Art
+Studio found 2 of 2, both reporting Fire. Guest Chrome, 01:12. Check
+address for Spirit’s local name said “No card replied at this address.
+Check local network access and the address.” as soon as Allow was
+pressed after about 5 s. One reload recovered it. The previous result
+remained while typing Sky’s name. Sky answered first time. Both IDs
+matched. Both Connect actions worked but each re-sorted the next card
+under the pointer. A brief “Keep Mandala Test and save to card” while
+opening Sky was left alone. Open the offline copy showed the installed
+Tree with 553 lights on 12 strips. No writes.
+
+Local fix. Start the normal card deadline after Chrome answers. Clear
+stale notices when an address changes. Keep existing Connect targets
+in position as results arrive and a row becomes active. Five browser
+regressions failed before and passed after at desktop and phone sizes.
+One wider regression then waited on an absent prompt after a failed
+read. Bound that race to 500 ms after rejection while a pending browser
+decision keeps 45 s. All 114 focused tests and 11 browser checks passed. Repeat in
+a new Guest on the public build before counting this route as reliable.
+USB and power limits unchanged.
+
 ### Guest Wi-Fi connection and delayed labels · 28 Dec, 01:02 PST
 
 3514, Guest on Windows. Twice, Spirit appeared reachable in Find cards

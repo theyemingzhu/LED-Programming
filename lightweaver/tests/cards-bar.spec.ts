@@ -2130,3 +2130,147 @@ test('a clean worker can leave the Wi-Fi choices and still reach saved work with
   expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
+
+async function emptyGuestPicker(page: Page, baseURL: string) {
+  await page.setViewportSize({ width: 1333, height: 1282 });
+  const { cards } = await studio(page, baseURL, {
+    realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup',
+  });
+  await page.getByTestId('card-tabs-add').click({ timeout: 20_000 });
+  await page.getByTestId('card-tabs-find').click();
+  const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+  const address = picker.getByLabel('Card address');
+  const check = picker.getByRole('button', { name: 'Check address' });
+  const row = (id: string) => picker.locator('[data-card-id="' + id + '"]');
+  const changes = () => [...cards.tree.requests, ...cards.mandala.requests]
+    .filter(r => r.method === 'POST' && r.path !== '/api/owner/capability');
+  return { picker, address, check, row, changes };
+}
+
+test('Check address gives the worker time to allow the local network before timing the card', async ({ page, baseURL }, info) => {
+  const { picker, address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+  // Pause just this one practice-card GET as a native question would.
+  await page.evaluate(host => {
+    const permission = Object.assign(new EventTarget(), { state: 'prompt' });
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = descriptor => String(descriptor.name).startsWith('local-network')
+      ? Promise.resolve(permission as PermissionStatus) : query(descriptor);
+    const original = window.fetch;
+    const read = (window as any).__addressRead = { requests: 0, aborts: 0, answer: () => {
+      permission.state = 'granted';
+      permission.dispatchEvent(new Event('change'));
+    } };
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.hostname === host && url.pathname === '/api/status' && init?.redirect === 'error') {
+        read.requests++;
+        if (permission.state === 'prompt') {
+          await new Promise<void>((resolve, reject) => {
+            permission.addEventListener('change', () => resolve(), { once: true });
+            init?.signal?.addEventListener('abort', () => {
+              read.aborts++;
+              reject(new DOMException('Cancelled', 'AbortError'));
+            }, { once: true });
+          });
+        }
+      }
+      return original(input, init);
+    };
+  }, MANDALA_HOST);
+  await address.fill(MANDALA_HOST);
+  await check.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__addressRead.requests)).toBe(1);
+  await page.waitForTimeout(5200);
+  await page.screenshot({ path: info.outputPath('pending-permission.png') });
+  expect.soft(await picker.innerText()).not.toContain('No card replied');
+  await expect(picker).toContainText('Waiting for local network access. Choose Allow in your browser.');
+  await expect(picker.getByRole('button', { name: 'Cancel check' })).toBeVisible();
+  expect.soft(await page.evaluate(() => (window as any).__addressRead.aborts)).toBe(0);
+  await page.evaluate(() => (window as any).__addressRead.answer());
+  await expect(row(MANDALA_CARD)).toContainText('Reachable', { timeout: 8000 });
+  await expect(picker).toContainText(MANDALA_CARD);
+  await page.screenshot({ path: info.outputPath('after-permission.png') });
+  expect(changes()).toEqual([]);
+});
+
+test('A new typed address cannot inherit the previous result or a late reply', async ({ page, baseURL }, info) => {
+  const { picker, address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+  await address.fill(MANDALA_HOST);
+  await check.click();
+  await expect(picker).toContainText(MANDALA_CARD);
+  await address.fill(TREE_HOST);
+  await page.screenshot({ path: info.outputPath('address-changed.png') });
+  await expect.soft(picker).not.toContainText('Card found at this address.', { timeout: 800 });
+  await expect(row(MANDALA_CARD)).toContainText('Reachable');
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let reading = false;
+  await page.route('http://' + TREE_HOST + '/api/status**', async route => {
+    reading = true;
+    await hold;
+    await route.fallback();
+  }, { times: 1 });
+  try {
+    await check.click();
+    await expect.poll(() => reading).toBe(true);
+    await address.fill(MANDALA_HOST);
+  } finally {
+    release();
+  }
+  await expect(check).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('previous-reply.png') });
+  await expect.soft(picker).not.toContainText('Card found at this address.', { timeout: 800 });
+  await expect(address).toHaveValue(MANDALA_HOST);
+  await check.click();
+  await expect(picker).toContainText(MANDALA_CARD);
+  expect(changes()).toEqual([]);
+});
+
+test('A second press at the same position cannot connect to the other Wi-Fi card', async ({ page, baseURL }, info) => {
+  const { address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+  for (const [host, id] of [[MANDALA_HOST, MANDALA_CARD], [TREE_HOST, TREE_CARD]]) {
+    await address.fill(host);
+    await check.click();
+    await expect(row(id)).toContainText('Reachable');
+  }
+  const target = row(MANDALA_CARD).getByRole('button', { name: /^Connect / });
+  const box = await target.boundingBox();
+  if (!box) throw Error('Missing Spirit connection button');
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.screenshot({ path: info.outputPath('before-connecting.png') });
+  await page.mouse.click(x, y);
+  await expect(row(MANDALA_CARD)).toContainText('Connected', { timeout: 16_000 });
+  await expect(page.getByRole('heading', { name: 'Mandala is connected' })).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: info.outputPath('after-connecting.png') });
+  const under = await page.evaluate(({ x, y }) => {
+    const button = document.elementFromPoint(x, y)?.closest('button');
+    return button && {
+      id: button.closest('[data-card-id]')?.getAttribute('data-card-id'),
+      text: button.textContent,
+    };
+  }, { x, y });
+  expect(under?.id, 'A second press must not target a different card').not.toBe(TREE_CARD);
+  await expect(row(TREE_CARD)).toContainText('Reachable');
+  expect(changes()).toEqual([]);
+});
+
+for (const width of [390, 1333]) test('Adding Spirit does not replace the Sky Connect button under the pointer at ' + width, async ({ page, baseURL }, info) => {
+  const { address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+  if (width < 500) await page.setViewportSize({ width, height: 844 });
+  await address.fill(TREE_HOST);
+  await check.click();
+  await expect(row(TREE_CARD)).toContainText('Reachable');
+  const sky = row(TREE_CARD).getByRole('button', { name: /^Connect / });
+  const before = await sky.boundingBox();
+  if (!before) throw Error('Missing Sky');
+  await page.screenshot({ path: info.outputPath('one-result.png') });
+  await address.fill(MANDALA_HOST);
+  await check.click();
+  await expect(row(MANDALA_CARD)).toContainText('Reachable');
+  await page.screenshot({ path: info.outputPath('two-results.png') });
+  const x = before.x + before.width / 2, y = before.y + before.height / 2;
+  const under = await page.evaluate(({ x, y }) =>
+    document.elementFromPoint(x, y)?.closest('button')?.closest('[data-card-id]')?.getAttribute('data-card-id'), { x, y });
+  expect(under, 'A later result must not move another Connect into the first target').toBe(TREE_CARD);
+  expect(changes()).toEqual([]);
+});

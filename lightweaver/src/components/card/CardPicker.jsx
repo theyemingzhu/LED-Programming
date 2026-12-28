@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   canOpenPickerCard,
   directProbingBlocked,
@@ -6,6 +6,7 @@ import {
   openPickerCard,
   mergeAccountCards,
   normalizePickerAddress,
+  orderedPickerCards,
   pickerCardName,
   readCardPickerRecords,
   rememberPickerCard,
@@ -51,11 +52,6 @@ function lastSeenDate(value) {
 
 const NO_ACCOUNT_CARDS = [];
 
-function sortCards(cards, activeCardId) {
-  return [...cards].sort((a, b) => Number(b.id === activeCardId) - Number(a.id === activeCardId)
-    || cardName(a).localeCompare(cardName(b)) || a.id.localeCompare(b.id));
-}
-
 export function CardPicker({ activeCardId = '', defaultCard = null, activeProject = null, unavailable = false, onConnected }) {
   const [cards, setCards] = useState(readCardPickerRecords);
   const [address, setAddress] = useState('');
@@ -67,6 +63,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   const [searched, setSearched] = useState(false);
   const [edit, setEdit] = useState(null);
   const request = useRef(null);
+  const previousOrder = useRef([]);
   const renameTrigger = useRef(null);
   const cloud = useOptionalCloudLibrary();
   const selectCard = usePickerConnection();
@@ -76,6 +73,26 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   useEffect(() => { syncAccountLabels(accountCards); }, [accountCards]);
 
   useEffect(() => () => request.current?.abort(), []);
+
+  // Address notices, unlike connection or rename results, describe only
+  // the exact entry submitted. A late answer must not repopulate them.
+  const cancelAddress = useCallback(() => {
+    const task = request.current;
+    if (task?.label === 'address') {
+      request.current = null;
+      task.abort();
+      setPending('');
+    }
+    setMessage(previous => typeof previous === 'object' ? '' : previous);
+  }, []);
+  useLayoutEffect(() => {
+    if (request.current?.label === 'address') cancelAddress();
+  }, [activeCardId, unavailable, cancelAddress]);
+  useEffect(() => {
+    const hide = () => { if (document.hidden && request.current?.label === 'address') cancelAddress(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, [cancelAddress]);
 
   const busy = Boolean(pending) || unavailable;
   const defaultRecord = defaultCard?.id ? cards.find(card => card.id === defaultCard.id) : null;
@@ -101,7 +118,8 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     ? mergedCards.map(card => (card.id === activeCardId ? { ...card, cardName: liveReadiness.cardName || '' } : card))
     : mergedCards;
   giveCardWords(mergedCards.map(card => card.id));
-  const ordered = sortCards(currentCards, activeCardId);
+  const ordered = orderedPickerCards(currentCards, activeCardId, previousOrder.current);
+  useLayoutEffect(() => { previousOrder.current = ordered.map(card => card.id); });
   const responder = message?.found && (ordered.find(card => card.id === message.found.id) || message.found);
 
   function noteCard(card) {
@@ -126,7 +144,11 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     try {
       await work(controller.signal);
     } catch {
-      if (!controller.signal.aborted) setFailure('The card check could not finish. Try again.');
+      if (!controller.signal.aborted) {
+        const error = 'The card check could not finish. Try again.';
+        if (label === 'address') setMessage({ error });
+        else setFailure(error);
+      }
     } finally {
       if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setPending('');
@@ -138,7 +160,8 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
     if (busy) return;
     const host = normalizePickerAddress(entered);
     if (entered !== null && !host) {
-      setFailure('Enter a private IP address or a .local hostname on the gallery Wi-Fi.');
+      setFailure('');
+      setMessage({ error: 'Enter a private IP address or a .local hostname on the gallery Wi-Fi.' });
       return;
     }
 
@@ -148,6 +171,11 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       const result = await searchPickerCards({
         hosts: host ? [host] : [],
         sweep: !host,
+        typedAddress: Boolean(host),
+        onPermission: state => {
+          if (!signal.aborted) setMessage(state === 'prompt'
+            ? { text: 'Waiting for local network access. Choose Allow in your browser.' } : '');
+        },
         accountCards,
         signal,
         onCard: (card, check) => {
@@ -159,9 +187,14 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
       const count = result.cards.length;
       if (host) {
         if (!count) setReachable(previous => checkedPickerRoutes(previous, host));
-        setMessage(count
-          ? { found: result.cards[0] }
-          : 'No card replied at this address. Check local network access and the address.');
+        if (result.reason === 'network-denied') {
+          setMessage({ error: 'Local network access is blocked. Allow it in your browser, then check the address again.' });
+        } else if (result.reason === 'network-prompt-timeout') {
+          setMessage({ error: 'Still waiting for local network access. Choose Allow in your browser, then check the address again.' });
+        } else {
+          setMessage(count ? { found: result.cards[0] }
+            : { text: 'No card replied at this address. Check local network access and the address.' });
+        }
       } else {
         setMessage(count
           ? `${count} ${count === 1 ? 'card' : 'cards'} found.`
@@ -319,7 +352,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
               id="card-picker-address"
               placeholder="IP or .local"
               value={address}
-              onChange={event => setAddress(event.target.value)}
+              onChange={event => { cancelAddress(); setAddress(event.target.value); }}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -332,10 +365,11 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         </form>
       </div>
 
-      {message && <p className="card-picker__message" role="status">{responder
+      {message && !message.error && <p className="card-picker__message" role="status">{responder
         ? <>Card found at this address. <bdi style={{ overflowWrap: 'anywhere' }}>{cardName(responder)}</bdi> · <bdi>{responder.id}</bdi></>
-        : message}</p>}
-      {failure && <p className="card-picker__message card-connection-failure" role="alert">{failure}</p>}
+        : message.text || message}</p>}
+      {pending === 'address' && <button type="button" className="btn" onClick={cancelAddress}>Cancel check</button>}
+      {(failure || message.error) && <p className="card-picker__message card-connection-failure" role="alert">{failure || message.error}</p>}
 
       {ordered.length > 0 && (
         <ul className="card-picker__list" aria-label="Found and remembered cards">
