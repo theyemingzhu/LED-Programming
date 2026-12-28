@@ -9,6 +9,20 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Restoring Neon · 28 Dec, 14:16 PST · active
+
+Studio 3519 opened Tree on Oxygen and Mandala Test on Neon. Both reported
+firmware 1.9.1 build 3500. The first paused Layout picture timed out on
+open and reload (R720, R722). The online copy was current. A fresh Chrome
+window opened the exported file and showed 12 lights on GPIO 16 with
+Ripple (R726–735). This is Adrian's test project. No lamp observations.
+
+Before the next reinstall, verify the published fix and the full Neon ID
+on COM4. Keep Oxygen, all originals and electrical limits intact. Check
+the returning project, startup copy and controller after automatic restart.
+The practice tests caught a stale grant after setup and a marker stop that
+could go unconfirmed. Require a matching restore and an acknowledged stop.
+
 ### Customer opening and USB return · 28 Dec, 13:46 PST · active
 
 Studio 3519 on Chrome Guest found Neon on COM4 and opened Mandala Test.
