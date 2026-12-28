@@ -9,6 +9,102 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Address checks and stable connections · 28 Dec, 01:33 PST
+
+3514, regular Chrome. After 48 minutes and reopening the website, Art
+Studio found 2 of 2, both reporting Fire. Guest Chrome, 01:12. Check
+address for Spirit’s local name said “No card replied at this address.
+Check local network access and the address.” as soon as Allow was
+pressed after about 5 s. One reload recovered it. The previous result
+remained while typing Sky’s name. Sky answered first time. Both IDs
+matched. Both Connect actions worked but each re-sorted the next card
+under the pointer. A brief “Keep Mandala Test and save to card” while
+opening Sky was left alone. Open the offline copy showed the installed
+Tree with 553 lights on 12 strips. No writes.
+
+Local fix. Start the normal card deadline after Chrome answers. Clear
+stale notices when an address changes. Keep existing Connect targets
+in position as results arrive and a row becomes active. Five browser
+regressions failed before and passed after at desktop and phone sizes.
+One wider regression then waited on an absent prompt after a failed
+read. Bound that race to 500 ms after rejection while a pending browser
+decision keeps 45 s. All 114 focused tests and 11 browser checks passed. Repeat in
+a new Guest on the public build before counting this route as reliable.
+USB and power limits unchanged.
+
+### Guest Wi-Fi connection and delayed labels · 28 Dec, 01:02 PST
+
+3514, Guest on Windows. Twice, Spirit appeared reachable in Find cards
+but Connect waited for the full sweep, then said “Could not verify this
+card. Find cards again or check its current address.” The two bottom
+tabs did switch to the right cards. On both reloads Spirit briefly showed
+Tree before Mandala Test. No project change. Keep the first-try failures.
+
+A fresh result can end the sweep. Only a missing reply to a fresh,
+explicitly selected identity at that address gets one more read. Refuse
+conflicting identities, expired results, rejections and superseded requests.
+No repeated writes. Delay the title until the first check and hold Control
+and + in place as names arrive. The isolated case with a shared project ID
+reproduced the wrong title. The real cause still needs a live retest.
+
+Focused checks passed, including a missing backup and a 78 px movement
+before the fix. Of 27 wider packaged checks, 24 ran clean. Three required
+a development module, so exercise the same saves through the menus. All
+three widths passed with isolated cards. Repeat against the source and
+retest both Windows profiles on the public revision before counting a pass.
+
+### A second card in Guest Chrome · 28 Dec, 00:42 PST
+
+Studio 3514 lost Spirit after first pairing by address and opening
+Sky. While searching, Open Tree shifted up 28 px and another action
+occupied the same spot. In the isolated reproduction the shift was
+27.94 px. Keep search notices below results. A fresh approved direct
+pairing now keeps a per-card tab without restoring deleted entries.
+The regression passed twice, including nine related browser checks
+and 137 units. Old missing records still need explicit pairing.
+
+Separately the plus menu listed both as soon as the network was known.
+It blocked Connect during the rest of the search. Both attempts to
+connect to Spirit just afterwards failed verification. Sky stayed
+selected. No install or pattern change on this path. Repeat after
+release from a fresh Guest and a returning session.
+
+### Returning to a two-card group · 28 Dec, 00:22 PST
+
+Public Studio 3514 opened both real Wi-Fi cards on the first try.
+Both still run 1.9.1 build 3500. Ten ordinary group choices across
+3513 and 3514 worked. A second editor releasing a member left no
+way to reclaim it. A longer idle period also left zero available
+with no owner. Reloading once recovered both. First presses in 3514
+are four of six including these faults. Neither LED output nor a
+second computer is verified.
+
+Both failures reproduced in isolated browsers. A fresh claim can now
+rejoin a released idle member after another tab gives it back. A late
+timer reproduced both unavailable rows. Only an exact unchanged local
+expiry can return to free for the next deliberate play. Observing a
+room and rejoining alone send no pattern. The 188 focused units and
+eight browser checks passed locally. Repeat the second-tab handoff and
+long idle with the public build before counting either as passed.
+
+### Rejoin a released piece · 23:23 PST
+
+First tries in Studio 3513 now total seven of eight group commands.
+Both cards still reported Fire after 31 minutes. Releasing Mandala
+left just Tree held. All then asked the operator to take Mandala
+back without offering that action. Reloading once recovered both
+receipts. The controller list also reversed the left and right order.
+
+The app owner repaired the two group views. The primary reproduced
+both faults, checked the screens and integrated the browser tests.
+The group offers a fresh claim on an explicitly released member.
+It cannot take another operator's card or replay an old pattern.
+The next choice is deliberate. The list follows the artwork order.
+All 183 focused Node checks and two sets of six isolated browser
+checks passed. The second set includes a competing owner and a
+refresh before reclaiming. Recheck the handoff on the public site.
+The actual cards still say “This browser only”.
+
 ### First-use recovery and switching · 23:06 PST
 
 Studio 3513 found both on a second normal open. One window took and

@@ -126,7 +126,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
   const all = set.target === ALL_PIECES;
   const {
     pieces, reachable, nobody, missing, choices, allOff, blocked, chosen, send, finding, sending, searching, sentence, spread,
-    controlSummary, runAvailable, lastChoice,
+    controlSummary, controllerActions, runAvailable, lastChoice,
     find, searchWifi, canSearch, sendAll, sendOne, glow, allLook, setAllLook, slider, setSlider, sliderRef,
     arrive, setArrive, rippling, startId, setRippleFrom, sceneItems, sceneLoading, sceneBusy, recall, saveScene, removeScene, blink, hush, putBack,
   } = usePlaceResume(usePlaceSession({ place, artworks, scenes, wallPlay: set.play, target: set.target, linked: linkedIds, ...session }),
@@ -269,7 +269,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
           </p>}
           {all && runAvailable && <button type="button" className="btn" disabled={sending || searching}
             data-testid="place-run-available" onClick={() => void runAvailable()}>Play on available pieces</button>}
-          <PlaceControllers pieces={pieces} cards={session.cards} disabled={sending || searching} />
+          <PlaceControllers pieces={pieces} cards={session.cards} disabled={sending || searching} {...controllerActions} />
           {canSearch && (
             <div className="place-search" data-testid="place-search">
               <button type="button" className={nobody ? 'btn primary' : 'btn ghost-sm'} onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>

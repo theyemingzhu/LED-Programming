@@ -162,6 +162,11 @@ export function createCardController({
     notify();
   }
   function stop(entry, reason, message = '') {
+    // Losing a member of an open room parks it just like Release. Keep
+    // only the option to ask again, never the grant or the last look.
+    const rejoinable = reason === 'release' || (reason === 'lost' && entry.snapshot.state === 'owned'
+      && entry.groupSignal?.aborted === false && !entry.snapshot.busy && !entry.testing
+      && !entry.activation && !entry.commands && !entry.expected && !(entry.interruptedUntil > now()));
     clearTimeout(entry.timer);
     entry.activation = null;
     entry.expected = null;
@@ -174,7 +179,7 @@ export function createCardController({
     entry.testing = false;
     entry.groupSignal = null;
     entry.parked = true;
-    publish(entry, { state: 'view', reason, generation: entry.snapshot.generation + 1,
+    publish(entry, { state: 'view', reason, rejoinable, generation: entry.snapshot.generation + 1,
       label: '', screen: '', source: '', busy: false, message });
   }
   function localRecord(target) {
@@ -261,10 +266,13 @@ export function createCardController({
   function syncLocal(entry) {
     const saved = readLocal(entry.target);
     const previous = !saved && localRecord(entry.target);
-    // Returning to an idle card can beat its expiry timer. Only the exact
-    // lease we left on another selection can age out this way. A missing
-    // record, an interrupted test or a different owner still needs review.
-    if (entry.snapshot.state === 'owned' && entry.expiresAway === entry.expires && entry.expires <= now()
+    // A delayed timer can also expire an open room. Only our exact idle
+    // record may return to free. Observation itself never claims the card.
+    const idle = entry.groupSignal?.aborted === false
+      ? previous?.active && previous.expiresAt === entry.expires && !entry.snapshot.busy
+        && !entry.activation && !entry.interruptedUntil
+      : entry.expiresAway === entry.expires;
+    if (entry.snapshot.state === 'owned' && idle && entry.expires <= now()
       && previous?.owner === tabId && previous.generation === entry.wire?.generation && previous.expiresAt <= now()
       && !previous.busy && !entry.testing && !entry.commands && !entry.flight && !entry.expected
       && !blocked(entry.target.id, true)) {
@@ -311,8 +319,12 @@ export function createCardController({
       const useEntry = same && (own || !wire || wire.generation === entry.wire?.generation);
       const owner = useEntry ? entry.snapshot : wire?.active ? wire : {};
       const busy = !!(owner.busy || wire?.busy || blocked(item.id, true));
+      // The room may offer a claim for this exact idle generation, never Take.
+      const rejoin = same && entry.parked && entry.snapshot.rejoinable && !wire?.active && !own;
+      const wireGeneration = rejoin && (item.localOnly ? localRecord(entry.target) : wire)?.generation;
       return { id: item.id, name: item.name, revision: item.revision, project: item.project,
         transport: item.transport, localOnly: item.localOnly, ageMs, stale, busy,
+        ...(Number.isSafeInteger(wireGeneration) && { rejoin: { id: item.id, generation: entry.snapshot.generation, wireGeneration } }),
         label: short(owner.label), source: caption(owner.source), screen: short(owner.screen),
         owned: !!own, generation: own ? entry.snapshot.generation : null };
     });
@@ -323,6 +335,12 @@ export function createCardController({
     if (!target) return;
     let entry = entries.get(target.id);
     if (entry?.restarting && entry.target.bootId === target.bootId) return;
+    // Ordinary control can follow a new address. An unfinished rejoin
+    // belongs only to the route that was checked for this press.
+    if (entry?.flight && entry.token?.rejoin
+      && (entry.target.host !== target.host || entry.target.transport !== target.transport)) {
+      stop(entry, 'release', MESSAGES['controller-changed']);
+    }
     if (entry && !entry.target.localOnly && target.localOnly && entry.target.bootId === target.bootId) {
       if (entry.token) stop(entry, 'lost');
       publish(entry, { state: 'busy', busy: true, message: MESSAGES['controller-unconfirmed'] });
@@ -614,7 +632,7 @@ export function createCardController({
   }
   async function change(entry, action, options) {
     const target = entry.target;
-    const token = {};
+    const token = { rejoin: !!options.rejoin };
     const start = now();
     const opening = action === 'claim' || action === 'take';
     const before = entry.snapshot;
@@ -627,7 +645,8 @@ export function createCardController({
     if (opening) publish(entry, { state: 'checking', message: '' });
     let reply;
     try {
-      const canCommit = () => current() && (!options.editCurrent || options.editCurrent());
+      const canCommit = () => current() && (!options.editCurrent || options.editCurrent())
+        && (!options.rejoin || (!blocked(target.id, true) && currentCardSwitch()?.cardId !== target.id));
       reply = await (target.localOnly ? localChange(target, body, canCommit, start) : post(target, body, options));
     } catch { reply = denied('controller-unconfirmed'); }
     if (entry.token !== token) return denied('controller-changed');
@@ -649,11 +668,15 @@ export function createCardController({
         report(entry, info);
         return error;
       }
-      stop(entry, 'lost', error.message);
+      stop(entry, options.rejoin ? 'release' : 'lost', error.message);
       // This reservation never commanded the lights. It isn't the user's
       // choice to work in a draft. A fresh free answer can offer it again.
-      if (opening && options.group && !reply?.ok) entry.parked = false;
-      if (wireInfo(info) && !reply?.ok) report(entry, info);
+      if (opening && options.group && !options.rejoin && !reply?.ok) entry.parked = false;
+      if (wireInfo(info) && !reply?.ok && (!options.rejoin
+        || (reply.cardId === target.id && reply.bootId === target.bootId))) {
+        if (options.rejoin && !target.localOnly) record(target, info);
+        report(entry, info);
+      }
       if (target.localOnly) syncLocal(entry);
       return error;
     }
@@ -666,7 +689,7 @@ export function createCardController({
     broadcast?.postMessage({ id: target.id, bootId: target.bootId, info });
     if (action === 'release') {
       stop(entry, 'release');
-      if (options.provisional) {
+      if (options.provisional && !options.keepReleased) {
         entry.parked = false;
         report(entry, info);
       }
@@ -681,7 +704,7 @@ export function createCardController({
     const samePicture = entry.snapshot.screen === before.screen && entry.snapshot.source === before.source;
     publish(entry, { state: 'owned', busy: entry.testing || info.busy, label: ownLabel + suffix, message: '',
       ...(opening || samePicture ? { screen: body.screen, source: body.source || '' } : {}),
-      ...(opening ? { generation: entry.snapshot.generation + 1, lastActionAt: now(), reason } : {}) });
+      ...(opening ? { generation: entry.snapshot.generation + 1, lastActionAt: now(), reason, rejoinable: false } : {}) });
     plan(entry);
     return { ok: true };
   }
@@ -701,6 +724,10 @@ export function createCardController({
     const entry = entries.get(target.id);
     if (entry.restarting || entry.target.key !== target.key || entry.target.localOnly !== target.localOnly) return denied('binding-changed');
     if (entry.activation) return denied('controller-busy');
+    const { rejoin } = options;
+    if (rejoin && (!options.group || options.take || entry.flight || !entry.parked
+      || !entry.snapshot.rejoinable || rejoin.id !== target.id || entry.target.host !== target.host
+      || rejoin.generation !== entry.snapshot.generation)) return denied('controller-changed');
     if (entry.flight && entry.action === 'release') return denied('controller-changed');
     if (valid(target, entry)) {
       // The final heartbeat can be skipped while another card is selected.
@@ -731,9 +758,10 @@ export function createCardController({
         return denied('controller-changed');
       }
     }
-    if (!entry.wire || entry.snapshot.busy || blocked(target.id) || currentCardSwitch()?.cardId === target.id) return denied('controller-busy');
+    if (!entry.wire || entry.snapshot.busy || blocked(target.id, !!rejoin) || currentCardSwitch()?.cardId === target.id) return denied('controller-busy');
     if (entry.wire.active && !options.take) return denied('controller-held');
-    if (entry.parked && !options.take) return denied('controller-required');
+    if (rejoin && (entry.snapshot.state !== 'view' || rejoin.wireGeneration !== entry.wire.generation)) return denied('controller-changed');
+    if (entry.parked && !options.take && !rejoin) return denied('controller-required');
     return run(entry, entry.wire.active ? 'take' : 'claim', options);
   }
   async function renew(id) {
@@ -743,7 +771,8 @@ export function createCardController({
       && (selected === id || now() - entry.lastUse <= PERIOD));
     const unattended = !active || events?.document?.hidden;
     if (!valid(entry.target, entry)) {
-      if (entry.target.localOnly && entry.expiresAway === entry.expires && entry.expires <= now()) {
+      if (entry.target.localOnly && (entry.groupSignal?.aborted === false
+        || (entry.expiresAway === entry.expires && entry.expires <= now()))) {
         syncLocal(entry);
         return denied('controller-changed');
       }
@@ -771,7 +800,7 @@ export function createCardController({
     }
     return run(entry, 'renew', { screen: entry.snapshot.screen, fetchImpl: entry.fetchImpl });
   }
-  async function release(link, { generation, provisional = false } = {}) {
+  async function release(link, { generation, provisional = false, keepReleased = false } = {}) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!valid(target, entry)) return denied('controller-required');
@@ -785,7 +814,7 @@ export function createCardController({
       if (!valid(target, entry) || !same()) return denied('controller-changed');
       if (busy()) return denied('controller-busy');
     }
-    return run(entry, 'release', { screen: entry.snapshot.screen, fetchImpl: entry.fetchImpl, provisional });
+    return run(entry, 'release', { screen: entry.snapshot.screen, fetchImpl: entry.fetchImpl, provisional, keepReleased });
   }
   async function setTest(link, active, screen = 'Test lights') {
     if (active) {
@@ -822,7 +851,7 @@ export function createCardController({
     const entry = entries.get(target?.id);
     if (!entry || entry.snapshot.state === 'owned' || entry.flight) return;
     entry.parked = true;
-    publish(entry, { state: 'view', reason: 'view', message: '' });
+    publish(entry, { state: 'view', reason: 'view', rejoinable: false, message: '' });
   }
   function setLabel(value) {
     ownLabel = short(value, labelBytes) || fallback;

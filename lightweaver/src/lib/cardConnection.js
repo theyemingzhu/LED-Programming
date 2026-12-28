@@ -460,11 +460,28 @@ function matchesDirectRoute(link, expectedCard, host) {
     && link.readiness?.cardId === expectedCard.id && link.validatedBootId === link.readiness.bootId;
 }
 
+// The installer and the shared link can see the new boot in either order.
+// Keep the address only for that link snapshot during the two-read check.
+// This is a choice of address to read, never acceptance of the candidate.
+const countConfirmations = new WeakMap();
+export function holdCountRestartRoute(link, source, bootId) {
+  const card = source?.expectedCard;
+  if (!bootId || bootId === source?.validatedBootId || source?.transport !== 'direct'
+    || !matchesDirectRoute(source, card, source.host) || link?.transport !== 'direct'
+    || !matchesPairing(link, card, source.host) || link.validatedBootId !== source.validatedBootId
+    || link.disconnectGeneration !== source.disconnectGeneration || link.state !== 'revalidating'
+    || !link.requiresStableRevalidation || link.operationGeneration !== source.operationGeneration + 1
+    || link.candidateBootId !== bootId || link.rivalBootId) return;
+  const token = {};
+  countConfirmations.set(link, token);
+  return () => { if (countConfirmations.get(link) === token) countConfirmations.delete(link); };
+}
+
 // A planned restart clears readiness until two reads agree on the new boot.
 // The old boot pins the address to ask, never proof that the card is ready.
 function restartingDirectRoute(link, expectedCard, host) {
   return link?.state === 'revalidating' && link.transport === 'direct'
-    && link.requiresStableRevalidation && link.plannedRestartUntil > Date.now()
+    && link.requiresStableRevalidation && (link.plannedRestartUntil > Date.now() || countConfirmations.has(link))
     && matchesPairing(link, expectedCard, host);
 }
 
