@@ -7,7 +7,23 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
-## Studio and card control — active, 2026-12-27
+## Studio and card control — active, 2026-12-28
+
+### Same-piece revision guard · 28 Dec, 07:22 PST · active
+
+Shipped — Studio build 3516, firmware build 3500 (#891). The first returning
+Chrome visit found both cards. Six group and solo choices verified including
+both handoffs. The earlier USB and separate-draft failures remain open.
+Guest still needs a correction for the name after returning from Tree.
+
+A guarded browser reproduced an extra quiet configuration and restart when
+another installation advanced the same project's revision. Require the
+verified receipt, matching boot and revision at each existing read, including
+the last read before sending. Explicit saves still follow the review route.
+First a deliberate Ripple install and then a quiet Plasma save survived
+reload. Changed or incomplete evidence kept the draft separate. The
+five repeated checks included a fresh tab and an active Wi-Fi gap. No claim
+of cross-computer locking, physical USB verification or light output.
 
 ### Return after a save · 28 Dec, 05:58 PST · active
 
