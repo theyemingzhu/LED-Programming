@@ -30,6 +30,28 @@ export function applyCardTabPoll(answers, record, answer) {
   return { ...answers, [record.id]: joined ? { ...answer, joined } : answer };
 }
 
+// One press may wait for the scheduled first poll, never a later retry.
+// A changed address, assignment or connection retires that choice.
+const choiceKey = (tab, link) => JSON.stringify([
+  tab.id, tab.record.projectId, tab.record.address, tab.record.host, tab.record.hostname,
+  link?.card?.id, link?.validatedBootId, link?.operationGeneration, link?.disconnectGeneration,
+  link?.expectedCard?.pickerSelectionId, link?.readiness?.projectId,
+]);
+
+export function waitForCardTab(tab, link, now = performance.now()) {
+  if (!tab?.firstCheck || !link?.card?.id || link.card.id === tab.id || link.card.id !== link.readiness?.cardId
+    || !link.validatedBootId || link.validatedBootId !== link.readiness.bootId) return null;
+  return { id: tab.id, key: choiceKey(tab, link), until: now + 5000 };
+}
+
+export function checkedCardTab(press, tab, link, now = performance.now()) {
+  if (!press || !tab || tab.isLive || now >= press.until || choiceKey(tab, link) !== press.key) return 'cancel';
+  if (tab.firstCheck) return 'wait';
+  const answer = tab.answer;
+  return tab.dot === 'on' && answer?.exact && answer.bootId && answer.cardId === press.id
+    && answer.projectId === tab.record.projectId ? 'switch' : 'menu';
+}
+
 /**
  * Which card holds the open layout, or ''. What a card says it plays comes
  * first; what Studio remembers counts only for a card that says nothing.
@@ -62,7 +84,7 @@ export function visibleEditedCardId(editedId, liveId, hash) {
  * @param {object} numbers     { [cardId]: number } from cardNumbers.js
  * @param {string[][]} groups  linked cards, each in wall order
  */
-export function deriveCardTabs({ records = [], answers = {}, live = null, numbers = {}, words = {}, groups = [], nameFor = card => card.id, memory = {} } = {}) {
+export function deriveCardTabs({ records = [], answers = {}, checking = false, live = null, numbers = {}, words = {}, groups = [], nameFor = card => card.id, memory = {} } = {}) {
   const byId = new Map(records.map(record => [record.id, record]));
   if (live?.id && !byId.has(live.id)) byId.set(live.id, { id: live.id });
   const tabs = [...byId.values()].map(known => {
@@ -76,6 +98,8 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
     const last = !said && !projectId ? lastPieceForCard(record.id, memory) : null;
     const reported = named(said?.projectName);
     const empty = said ? !projectId && !reported : record.noProject === true;
+    const firstCheck = Boolean(checking && !isLive && !answer && projectId && !empty && !record.incompatible
+      && (record.address || record.host || record.hostname));
     // A saved copy can have a different title from the one installed on
     // this card. Its name and the card's nickname remain independent.
     const verified = isLive ? live.verified : said?.cardId === record.id && said?.bootId;
@@ -86,9 +110,10 @@ export function deriveCardTabs({ records = [], answers = {}, live = null, number
       record,
       name: nameFor(record),
       isLive,
+      firstCheck,
       wifiPending,
       dot: wifiPending ? 'busy' : isLive ? live.dot : answer?.reachable ? 'on' : 'off',
-      status: wifiPending ? 'Still joining Wi-Fi' : isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
+      status: firstCheck ? 'Checking' : wifiPending ? 'Still joining Wi-Fi' : isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
       projectId,
       linkedOnly: Boolean(!empty && !named(record.projectTitle) && last?.linkedOnly),
       piece: empty ? '' : installed || saved?.name || named(record.projectTitle) || last?.name || (legacy ? reported : ''),

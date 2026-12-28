@@ -268,6 +268,74 @@ test('a second tab cannot take an old card during the first tab’s pending save
   }
 });
 
+// A compact status can omit the title. Both forms of the same installation
+// must put the cable button under the same place on the screen.
+for (const width of [1331, 390]) test('a matching card title never moves the USB button at width ' + width, async ({ page }, info) => {
+  const { card, open } = board(true, { matchingStrip: true });
+  const position = async (name: string) => {
+    card.state.projectName = name;
+    await open(page, 'card&section=overview');
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1280 });
+    await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 12_000 });
+    await expect(page.getByTestId('card-draft-difference')).toContainText('Studio can’t confirm that these copies match.');
+    const cable = page.getByTestId('find-usb-card');
+    await expect(cable).toBeVisible();
+    await cable.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(name ? 'matching-title.png' : 'pending-title.png') });
+    return cable.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x + window.scrollX), Math.round(rect.y + window.scrollY), Math.round(rect.height)];
+    });
+  };
+  const pending = await position('');
+  await page.goto('about:blank');
+  await card.drainReplies();
+  await page.unrouteAll({ behavior: 'wait' });
+  const matched = await position('Mandala Test');
+  expect(matched).toEqual(pending);
+  await expect(page.getByTestId('setup-card-project-title')).toContainText('Installed project');
+  expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toEqual([]);
+});
+
+test('the same tile after a reload previews the unsent comp only after a new press', async ({ page }, info) => {
+  const { card, open } = board(true, { matchingStrip: true });
+  const cell = page.getByTestId('comp-cell-c1-whole');
+  const status = page.getByTestId('piece-status');
+  const writes = () => card.requests.filter(r => r.method === 'POST' && persisted(r.path));
+  await open(page);
+  await controls(page, 'free');
+  await pick(page, 'Plasma');
+  await controls(page, 'owned');
+  await expect.poll(() => card.frames.length, { timeout: 9_000 }).toBeGreaterThan(3);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(
+    JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}')?.layout?.groupings || {},
+  ).includes('plasma'))).toBe(true);
+  expect(writes()).toEqual([]);
+
+  // Reload cannot turn an unsaved draft into a write or a preview. After
+  // that, shorten the quiet period to expose an accidental new save.
+  await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 900; });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(menu(page)).toHaveAttribute('data-card-id', ID);
+  await controls(page, 'free');
+  await expect(cell).toHaveAttribute('data-swatch-id', 'plasma');
+  const start = card.frames.length;
+  await expect(status).toHaveAttribute('data-follow', 'viewing');
+  await expect(page.getByTestId('pattern-tile-plasma')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('reload-held.png') });
+  expect(card.frames.length).toBe(start);
+  await pick(page, 'Plasma');
+  await expect.poll(() => card.frames.length, { timeout: 9_000 }).toBeGreaterThan(start + 2);
+  await controls(page, 'owned');
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  const replaying = card.frames.length;
+  await page.waitForTimeout(1_800);
+  expect(card.frames.length).toBeGreaterThan(replaying);
+  await expect(cell).toHaveAttribute('data-swatch-id', 'plasma');
+  expect(writes()).toEqual([]);
+  await page.screenshot({ path: info.outputPath('same-tile-resumed.png') });
+});
+
 test('controller unavailable on an occupied card leaves Patterns and Layout as drafts with no takeover', async ({ page, browser }, info) => {
   const { open, card, guard } = board();
   const viewer = await independent(browser, info);

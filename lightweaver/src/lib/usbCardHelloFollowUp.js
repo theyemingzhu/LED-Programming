@@ -169,6 +169,8 @@ export async function connectHelloCardOverWifi(hello, { select = selectPickerCar
   const invalidReply = 'A device answered, but Studio could not verify its card details. Check the cable again.';
   const problems = {
     'identity-missing': invalidReply,
+    'restart-unverified': 'Studio could not verify the same card and project after the restart. Check the cable again.',
+    'restarted-again': 'The card restarted again after the USB check. Wait for it to finish starting, then check the cable again.',
     'invalid-status': invalidReply,
     'status-http': 'A device answered with an HTTP error. Studio could not check the card. Try again later.',
     'wifi-pending': HELLO_WIFI_PENDING_MESSAGE,

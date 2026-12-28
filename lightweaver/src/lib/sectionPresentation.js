@@ -1,3 +1,18 @@
+import { findSavedSectionLook } from './sectionLookModel.js';
+
+// Keeping a new pattern on the card preserves the saved look being edited.
+// Its name still describes the piece only while its section patterns match.
+export function sectionPatternSource({ saved, target, targets, look }) {
+  const sections = targets.filter(row => row.kind === 'section');
+  const first = sections[0]?.look?.patternId;
+  const uniform = first && sections.every(row => row.look?.patternId === first);
+  const patternId = target?.kind === 'all' && uniform ? first : look.patternId;
+  const matches = sections.length ? sections.every(row =>
+    row.look?.patternId === (findSavedSectionLook(saved, row) || saved.defaultLook)?.patternId)
+    : patternId === saved.defaultLook?.patternId;
+  return { patternId, savedName: matches ? saved.label : '' };
+}
+
 // A read-only view of the existing section targets and compiled physical route.
 // `id` remains the Studio patch identity; GPIO and output IDs are never used as
 // keys for a look edit, even when several sections share the same output.

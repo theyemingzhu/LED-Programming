@@ -13,6 +13,7 @@ import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { passivePatternAccessLoss, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
 import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from '../lib/restartPatternPreview.js';
+import { canRetryPreviewTile } from '../lib/previewRecovery.js';
 import { cardPickupKey } from '../lib/cardPickup.js';
 import { firstRunLookKey, playStarterPattern, starterPatternKey } from '../lib/firstRunLook.js';
 import { checkingFirstLights } from '../lib/firstInstallState.js';
@@ -156,7 +157,7 @@ import { stripColorPath } from '../lib/stripColorTest.js';
 import { PatternPreview } from './PatternPreview.jsx';
 import { CompCardPreview } from './CompCardPreview.jsx';
 import { lightsHeld, onLightsLetGo, suspendLights } from '../lib/lightsHold.js';
-import { deriveSectionPresentationRows } from '../lib/sectionPresentation.js';
+import { deriveSectionPresentationRows, sectionPatternSource } from '../lib/sectionPresentation.js';
 import { ProjectStackSummary } from '../components/patterns/ProjectStackSummary.jsx';
 import { StackLibraryTabs, stackLibraryPanelId, stackLibraryTabId } from '../components/patterns/StackLibraryTabs.jsx';
 import { activateStackCardControl } from '../components/patterns/activateStackCardControl.js';
@@ -192,7 +193,8 @@ import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.js
 import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
 import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
 import { WHOLE_ROW, gridLayerRows, layerCell, patternRowOf } from '../lib/compGrid.js';
-import { activeGrouping, swatchOf } from '../lib/groupings.js';
+import { activeGrouping, groupingsForProject, swatchOf } from '../lib/groupings.js';
+import { columnLocked } from '../lib/compLock.js';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
@@ -646,6 +648,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const compId = layersMode ? openArrangement.id : null;
     const source = useMemo(() => compId ? compSource(arrangements, strips, swatchLabel) : '', [compId, arrangements, strips]);
     const compFrame = useRef(null);
+    const replayComp = useRef(null);
+    const [previewRetry, setPreviewRetry] = useState(0);
     const compHoldingLights = useRef(false);
     const [compPreviewError, setCompPreviewError] = useState(null);
     const reportCompPreview = useCallback(error => {
@@ -1508,6 +1512,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : previewMode === 'piece'
       ? patternPreviewSegments
       : patternPreviewSegments.filter(segment => segment.id === lastPreviewTargetId);
+    // A late sample belongs to one screen, look and live connection only.
+    const previewOwner = useMemo(() => ({}), [active, connected, switchingCard, projectId,
+      projectLifecycle.generation, projectLifecycle.editedRevision, placeCardId, placeBootId,
+      placeGeneration, cardHost, control.generation, compId, arrangements, draftLooks, previewMode,
+      lastPreviewTargetId, previewRetry]);
+    React.useLayoutEffect(() => {
+      compFrame.current = null;
+      const clear = () => { compFrame.current = null; };
+      document.addEventListener('visibilitychange', clear);
+      return () => document.removeEventListener('visibilitychange', clear);
+    }, [previewOwner]);
     // A section whose own look reacts (a swatch with a reaction placed on it in
     // Layout) is heard too, not only an open comp.
     const sectionsReact = segmentsReactToSound(visiblePatternPreviewSegments);
@@ -1635,7 +1650,13 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         ? activeLookId
         : (customPatternById.has(activePatternId) ? activePatternId : look.patternId);
     const sel = REAL_PATTERN_BY_ID.get(selId) || customPatternById.get(selId) || adaptPattern(selId) || ALL[0];
-    const selectedDisplayLabel = selectedTargetHasDraft ? sel.label : editingSavedLook?.label || sel.label;
+    const comboLabel = selectedTargetHasDraft ? sel.label : editingSavedLook?.label || sel.label;
+    const sectionSource = editingSavedLook && !selectedTargetHasDraft && !layersMode && !previewNeedsLab
+      ? sectionPatternSource({ saved: editingSavedLook, target: selectedTarget, targets: effectiveSectionTargets, look }) : null;
+    const displayPattern = sectionSource
+      ? REAL_PATTERN_BY_ID.get(sectionSource.patternId) || customPatternById.get(sectionSource.patternId) || adaptPattern(sectionSource.patternId)
+      : sel;
+    const selectedDisplayLabel = sectionSource ? sectionSource.savedName || displayPattern.label : comboLabel;
     const patternNameFor = useCallback((patternId) => {
       if (!patternId) return '';
       const entry = REAL_PATTERN_BY_ID.get(patternId) || customPatternById.get(patternId) || adaptPattern(patternId) || getCardPatternById(patternId);
@@ -1646,8 +1667,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const previewDiffers = !comp && followCard && previewAction.status === 'idle'
       && visiblePatternPreviewSegments.some(segment => segment.sourcePatternId && segment.sourcePatternId !== cardPlayingId);
     const renderedId = visiblePatternPreviewSegments[0]?.sourcePatternId;
+    const captionPatternId = !previewDiffers ? displayPattern.id
+      : visiblePatternPreviewSegments.every(segment => segment.sourcePatternId === renderedId) ? renderedId : '';
     const previewCaption = !previewDiffers ? selectedDisplayLabel
-      : visiblePatternPreviewSegments.every(segment => segment.sourcePatternId === renderedId) ? patternNameFor(renderedId) : 'Multiple looks';
+      : captionPatternId ? patternNameFor(captionPatternId) : 'Multiple looks';
     const tuningScope = selectedTarget?.kind === 'section' ? targetLabel(selectedTarget) : 'All sections';
     const tuningPattern = selectedTarget?.kind === 'section' ? patternNameFor(look.patternId) : selectedDisplayLabel;
     const presentationRows = useMemo(() => deriveSectionPresentationRows({
@@ -1767,7 +1790,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       if (sections.length) {
         return sections.map(t => `${targetLabel(t)} ${getCardPatternById(t.look?.patternId)?.label || t.look?.patternId}`).join(' + ');
       }
-      return `${selectedDisplayLabel} whole piece`;
+      return `${comboLabel} whole piece`;
     })();
 
     const tileFacets = p => swatchFacets({ patternId: p.mix ? p.base : p.id, palette: p.pal });
@@ -3087,13 +3110,25 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
       try {
         const stillOurs = await prepareEditorSave(cardLink, byItself);
-        if (!stillOurs) return;
+        if (!stillOurs) return reportStoppedSave(byItself);
         if (compHoldingLights.current) await suspendLights('save');
         await savePreviewToCardRun(byItself === true, stillOurs);
       } catch (error) {
+        if (!byItself) return reportStoppedSave(false, error.message);
         setStatusKind('err');
         setStatus(error.message);
       } finally { noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false; }
+    };
+    // A cancelled press must not settle on the previous install's badge.
+    // Never transfer that message to a different card or editor.
+    const reportStoppedSave = (byItself, refusal) => {
+      const editor = previewEditor.current;
+      if (byItself || !editor?.active || editor.projectId !== projectId || editor.generation !== projectLifecycle.generation
+        || cardSwitchPending() || (cardReadingRef.current?.cardId && cardReadingRef.current.cardId !== liveCardId)) return;
+      const message = refusal || 'Studio could not confirm control of this card. Nothing was sent. Check the card before saving again.';
+      dispatchCardSave({ type: 'fail', error: message });
+      setStatusKind('err');
+      setStatus(message);
     };
     const savePreviewToCardRun = async (byItself, stillOurs) => {
       if (editingProjectOnly) {
@@ -3190,7 +3225,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           return;
         }
         // The selected tab can change during the last wiring/status read.
-        if (!stillOurs() || (cardReadingRef.current?.cardId && cardReadingRef.current.cardId !== before.cardId)) return;
+        if (!stillOurs() || (cardReadingRef.current?.cardId && cardReadingRef.current.cardId !== before.cardId)) {
+          return reportStoppedSave(byItself);
+        }
         const exactPrepared = { ...prepared, cardId: before.cardId };
         // A save whose reply is lost (reload, closed tab, card back after the
         // restart wait) must still be recognised once the card holds it. Note
@@ -3877,9 +3914,29 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // A click on a tile fills the selected cell of the open comp: the same write
     // as dropping a swatch on that cell in the comps sheet. Anything that cannot
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
-    const pickTile = (p, trusted = false) => {
+    const pickTile = (p, event) => {
+      const trusted = event?.isTrusted === true;
+      if (!p.mix && active && !document.hidden && !switchingCard && !cardSwitchPending() && canRetryPreviewTile({
+        trusted, error: compPreviewError, id: p.id, selected: layersMode ? targetPatternId : selId,
+        strips: visiblePatternPreviewSegments,
+      })) {
+        // Repair the picture only. Never edit the cell, resend a command
+        // or claim a card just to restart a failed isolated renderer.
+        setPreviewRetry(value => value + 1);
+        return;
+      }
       if (layersMode && targetRow && tileFitsCell(p)) {
-        updateArrangements(current => setCellLook(current, compId, openColumnId, patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true }));
+        const apply = current => setCellLook(current, compId, openColumnId,
+          patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true });
+        // Only a true no-op may audition the open comp. Bringing a covered
+        // row forward or turning one back on is still a real edit.
+        if (trusted && targetCell?.kind === 'look' && targetCell.swatchId === p.id && targetPatternId === p.id
+          && !columnLocked(openArrangement, openColumnId)
+          && JSON.stringify(groupingsForProject(apply(arrangements), strips)) === JSON.stringify(groupingsForProject(arrangements, strips))) {
+          replayComp.current?.(event);
+          return;
+        }
+        updateArrangements(apply);
         return;
       }
       if (!trusted || !tryStarterPattern(p)) selectCard(p, { trustedTile: trusted });
@@ -4538,12 +4595,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               </RoomSlot>
               {/* Save to card sits in the top bar, in the place Layout has it. */}
               <RoomSlot name="save" active={active}>
-                <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook} needsSave={!keepsItself && !previewCue}
+                <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook && cardSave.status !== 'failed'} needsSave={!keepsItself && !previewCue}
                   allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
                   saving={storing} following={following} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
                 <SaveToCardButton
                   connected={connected}
-                  onCard={!hasUnsavedLookChanges && pieceHasLook}
+                  onCard={!hasUnsavedLookChanges && pieceHasLook && cardSave.status !== 'failed'}
                   quiet={cardBlackedOut || editingProjectOnly}
                   aria-describedby={stackInstallBlockerIds?.length ? 'pattern-install-blockers' : undefined}
                   title={editingProjectOnly
@@ -4736,6 +4793,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       ) : visiblePatternPreviewSegments.length ? (
                         <PatternPreview
                           strips={visiblePatternPreviewSegments}
+                          previewOwner={previewOwner}
+                          previewRetry={previewRetry}
                           overlayGrouping={comp ? openArrangement : null}
                           twins={twins}
                           compactRibbon={previewMode === 'strip'}
@@ -4763,7 +4822,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           motionSmoothing="soft"
                           targetFps={30}
                           reactToSound={Boolean(comp) || sectionsReact}
-                          onPreviewError={comp ? reportCompPreview : null}
+                          onPreviewError={reportCompPreview}
                           onFrame={comp && active && connected && !switchingCard
                             ? pixels => { compFrame.current = { segments: visiblePatternPreviewSegments, pixels }; } : null}
                           ariaLabel={`${previewTargetName} animated LED preview`}
@@ -4785,6 +4844,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <CompCardPreview
                           key={JSON.stringify([projectId, cardLink.card?.id, cardLink.readiness?.bootId])}
                           frame={compFrame} design={comp} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
+                          replayRef={replayComp}
+                          replayScope={installGate.allowed && !editingProjectOnly && !handoffInvalid && !staleCardConflict && !lookLoss
+                            && !wiringUntested && !holdPreviewSave && !storing && !saveRestarting && !savingLayoutCopy && !colorOrderOpen
+                            && currentProject?.id === projectId && !currentProject.origin
+                            ? JSON.stringify([projectLifecycle.generation, projectLifecycle.editedRevision, compId, openColumnId]) : ''}
                           previewError={compPreviewError} source={source}
                           compiled={compiledWiring} cardLink={cardLink} projectId={projectId}
                           permitted={authorizedPatternCardAccess === 'ready'} blackout={cardBlackedOut}
@@ -4796,8 +4860,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
                   {!shiftPicture && previewMode === 'piece' && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 && <PieceCaption
-                    name={layersMode ? patternNameFor(playingId) : selectedDisplayLabel}
-                    text={(REAL_PATTERN_BY_ID.get(playingId) || customPatternById.get(playingId))?.desc}
+                    name={layersMode ? patternNameFor(playingId) : previewCaption}
+                    text={(REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
                     view={stageView} onView={view => setStageView(writeStageView(view))}
                     onStep={filtered.length > 1 ? stepPattern : null}
                   />}
@@ -5105,7 +5169,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           event.dataTransfer.setData(PATTERN_DRAG_TYPE, p.id);
                         }}
                         onDragEnd={() => setPatternDropTargetId('')}
-                        onClick={event => pickTile(p, event.isTrusted)}
+                        onClick={event => pickTile(p, event)}
                         title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
                         {/* Speed rides the LED window's top-right corner; the
@@ -5213,14 +5277,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                 <div className="card pm-pane">
                   <div className="sec-h"><span className="t">Color</span><button type="button" className="pm-reset" data-testid="look-reset" onClick={() => updatePreviewLook({ brightness: DEFAULT_CARD_VISUAL_LOOK.brightness, speed: DEFAULT_CARD_VISUAL_LOOK.speed, customHue: DEFAULT_CARD_VISUAL_LOOK.customHue, customSaturation: DEFAULT_CARD_VISUAL_LOOK.customSaturation, hueShift: DEFAULT_CARD_VISUAL_LOOK.hueShift, customBreathe: false, breatheLowerPct: 85, breatheUpperPct: 100, breatheCycleSeconds: 9, customDrift: false })}>Reset</button></div>
                   <div className="pm-palette">
-                    <span className="pm-palrow">{sel.pal.map((c, i) => {
+                    <span className="pm-palrow">{displayPattern.pal.map((c, i) => {
                       const h = c.replace('#', '');
                       const px = [{ r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) }];
                       applyLookColorModifiers(px, 0, look);
                       const cc = px[0];
                       return <span key={i} style={{ background: `rgb(${cc.r},${cc.g},${cc.b})` }} />;
                     })}</span>
-                    <div className="pm-palmeta"><strong>{selectedDisplayLabel}</strong><span>{SPEED_WORDS[sel.sp] || sel.sp} · {sel.cat}</span></div>
+                    <div className="pm-palmeta"><strong>{selectedDisplayLabel}</strong><span>{SPEED_WORDS[displayPattern.sp] || displayPattern.sp} · {displayPattern.cat}</span></div>
                   </div>
 
                   {/* Advanced: Breathe / Drift + Hue-shift, tucked in the mockup idiom */}

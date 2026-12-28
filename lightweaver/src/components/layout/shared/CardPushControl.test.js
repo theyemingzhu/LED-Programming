@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { normalizeCardProjectEvidence } from '../../../lib/cardIdentity.js';
 import { classifyCardDeploymentResume, correlateCardDeploymentReadinessEvidence, waitForCardDeploymentVerification } from '../../../lib/cardDeployment.js';
+import { conflictsWithHeldRoute, discoverCardStatus } from '../../../lib/cardConnection.js';
+import { cardControlBinding } from '../../../lib/cardController.js';
+import { initialCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reduceCardLink } from '../../../lib/cardLink.js';
+import { activateAndWaitForCardWiring } from '../../../lib/cardWiringSafety.js';
 
 const source = await readFile(new URL('./CardPushControl.jsx', import.meta.url), 'utf8');
 
@@ -88,6 +92,89 @@ const installedCard = {
   outputs: [{ pin: 18, pixels: 41 }], knownGoodProject: true,
   commandReady: true, runtimePhase: 'ready', playbackReady: true, outputReady: true,
 };
+
+test('a slow wiring activation keeps the station route through both new boot reads', async t => {
+  const start = source.indexOf('  const startWiringTest = async () => {');
+  const end = source.indexOf('  const readWiringActivation = async', start);
+  assert.ok(start > 0 && end > start);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const host = '192.168.42.73';
+  const card = { id: installedCard.cardId, address: host };
+  const before = { ...installedCard, provisioningContractVersion: 1, projectId: 'temporary' };
+  const trial = { ...before, bootId: 'new', projectId: 'piece', runtimePhase: 'recovering',
+    commandReady: false, knownGoodProject: false, wiringProbation: { active: true, remainingMs: 45000 } };
+  const attempt = { host, prepared: { cardId: card.id, buildId: before.buildId }, bootBeforeTest: before.bootId };
+  const read = (readiness, at = host) => ({ type: 'direct-status', connected: true, host: at, card, expectedCard: card, readiness });
+  const initial = reduceCardLink(initialCardLinkState(host), read(before));
+  const scenarios = {
+    testing: initial,
+    'reply-lost': initial,
+    refused: initial,
+    'selection-changed': { ...initial, operationGeneration: initial.operationGeneration + 1 },
+    'project-changed': { ...initial, readiness: { ...before, projectRevision: 7 } },
+    'boot-changed': { ...initial, readiness: trial, validatedBootId: trial.bootId },
+    'address-changed': { ...initial, host: 'lightweaver.local' },
+  };
+  for (const [outcome, afterDispatch] of Object.entries(scenarios)) {
+    let state = initial;
+    const link = { dispatch: event => { state = reduceCardLink(state, event); } };
+    const requests = [];
+    let activation, pending, shown;
+    const deps = {
+      wiringCandidate: { attempt, activationId: 'this-trial' },
+      getCardLinkState: () => state, cardControlBinding,
+      withCardWriteOwnership: (_, _host, run) => run(), withStudioHardwareOperation: (_, run) => run(),
+      CARD_SLOW_READ_MS: 15000, CARD_RESTART_WAIT_MS: 45000,
+      noteCardRestartPlanned: opts => noteCardRestartPlanned({ ...opts, link }),
+      noteCardRestartSettled: () => noteCardRestartSettled({ link }),
+      assertCurrentAttempt: () => {}, setWiringTestState: () => {}, setLightTestActivity: () => {},
+      setPushStatus: () => {}, setWiringCandidate: () => {}, showActiveWiringTest: () => { shown = state; },
+      activateAndWaitForCardWiring: (id, options) => activateAndWaitForCardWiring(id, {
+        ...options,
+        activateImpl: async () => {
+          activation = state;
+          state = afterDispatch;
+          if (outcome === 'refused') throw Object.assign(new Error('refused'), { reason: 'card-rejected' });
+          if (outcome === 'reply-lost') throw new Error('timeout');
+        },
+        waitForReconnectImpl: async () => {
+          if (!['testing', 'reply-lost'].includes(outcome)) throw new Error(outcome);
+          link.dispatch(read(trial));
+          pending = state;
+          // The setup network answers first for the same ID while the station is slow.
+          const search = discoverCardStatus({ preferredHost: host, expectedCard: card, activeLink: state,
+            pinLiveRoute: true, persist: false, timeoutMs: 12000,
+            fetchImpl: async url => {
+              const at = new URL(url).hostname;
+              requests.push(at);
+              if (at === host) await new Promise(resolve => setTimeout(resolve, 5000));
+              else if (at !== '192.168.4.1') throw new Error('no reply');
+              return { ok: true, json: async () => trial };
+            } });
+          t.mock.timers.tick(1000);
+          await new Promise(resolve => setImmediate(resolve));
+          t.mock.timers.tick(4000);
+          const result = await search;
+          if (!conflictsWithHeldRoute(result, state, card, host)) link.dispatch(read(result.status, result.host));
+          return { remainingMs: 45000 };
+        },
+      }),
+    };
+    const run = new Function(...Object.keys(deps), source.slice(start, end) + '\nreturn startWiringTest;')(...Object.values(deps));
+    await run();
+    assert.equal(activation, initial, 'the current boot must remain live until activation dispatch');
+    if (['testing', 'reply-lost'].includes(outcome)) {
+      assert.equal(pending.candidateBootId, trial.bootId);
+      assert.equal(pending.readiness, null);
+      assert.equal(shown.host, host, 'the verdict is bound to the address that started the trial');
+      assert.equal(shown.validatedBootId, trial.bootId);
+      assert.deepEqual(requests, [host]);
+    } else {
+      assert.equal(shown, undefined);
+      assert.equal(state, afterDispatch, outcome);
+    }
+  }
+});
 
 test('verified reboot readback remains installed when Studio changes, and Retry never resends an inconclusive write', async () => {
   const project = normalizeCardProjectEvidence(installedCard);

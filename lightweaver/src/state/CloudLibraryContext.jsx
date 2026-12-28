@@ -2006,6 +2006,16 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         const verified = await options.verifyBeforeApply(remote);
         if (!authenticatedSessionIsCurrent(authToken) || operation !== openOperationRef.current) return { ok: false, reason: 'superseded' };
         if (!verified) return { ok: false, reason: 'card-project-mismatch' };
+        if (!match && options.openInstalledCopy) {
+          const sessionCurrent = () => authenticatedSessionIsCurrent(authToken) && !conflictRef.current;
+          const beforeReplace = () => sessionCurrent() && operation === openOperationRef.current
+            && isProjectLifecycleMarkerCurrent(capturedMarker) && options.canApply?.() === true;
+          if (!beforeReplace()) return { ok: false, reason: 'superseded' };
+          // The browser association detaches the remote and retires this open
+          // operation. A non-match continues with the very same approved read.
+          const local = options.openInstalledCopy(remote, beforeReplace, sessionCurrent);
+          if (local) return await local;
+        }
       }
       const changedDuringRead = !isProjectLifecycleMarkerCurrent(capturedMarker);
       if (match) {

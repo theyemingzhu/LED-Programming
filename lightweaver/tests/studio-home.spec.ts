@@ -329,7 +329,10 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
   await page.keyboard.press('Enter');
   await page.getByTestId('topbar-brand').click();
   await home(page).getByRole('region', { name: 'Project file' }).getByRole('button', { name: `Save to ${fileName}` }).click();
-  await expect.poll(async () => JSON.parse(await readOpfs(page, fileName)).name).toBe('Renamed Piece');
+  // A File snapshot acquired while its writer closes may be invalidated
+  // before .text() reads it. Verify the acknowledgement, then the file.
+  await expect(page.getByText(`Saved to ${fileName}`, { exact: true })).toBeVisible();
+  expect(JSON.parse(await readOpfs(page, fileName)).name).toBe('Renamed Piece');
 });
 
 test('a remembered file can be removed from the list and opened again', async ({ page }) => {

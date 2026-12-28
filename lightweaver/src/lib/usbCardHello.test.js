@@ -334,6 +334,13 @@ test('silence resolves null and the port is closed', async () => {
   assert.equal(port.closed, 1);
 });
 
+test('the single restart confirmation never repeats a silent hello', async () => {
+  const port = fakePort(() => []);
+  assert.equal(await helloUsbCard({ port, singleRequest: true, timeoutMs: 850 }), null);
+  assert.deepEqual(port.writes.map(frame => frame.command), ['hello']);
+  assert.equal(port.closed, 1);
+});
+
 test('a port that fails to open resolves null', async () => {
   const port = fakePort(() => [], { openFails: true });
   assert.equal(await helloUsbCard({ port, timeoutMs: 250 }), null);

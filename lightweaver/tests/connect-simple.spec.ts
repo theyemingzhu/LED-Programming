@@ -296,12 +296,87 @@ test('Check address keeps the other verified route when a card loses its most re
   expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
+test('a new worker can leave a slow Wi-Fi search for one exact address without pairing either card', async ({ page }) => {
+  const host = '192.168.8.24';
+  const cardId = 'lw-123411112222';
+  const other = 'lw-123411113333';
+  const { card } = createPracticeCard({
+    ...cardState('installed-different'), projectName: 'Reeds', stationIp: host, exactWrites: true, ownerNoTouch: true,
+  } as any, { timing: 'real', cardId, overrides: { spontaneousSilence: null, unsettledAfterRestart: null } });
+  await card.install(page, [host]);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let requested = false;
+  let answered = false;
+  await page.route('http://lightweaver.local/api/status', async route => {
+    requested = true;
+    await hold;
+    try {
+      await route.fulfill({ json: readyStatus(other) });
+    } finally {
+      answered = true;
+    }
+  });
+  try {
+    await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+    await expect.poll(() => requested).toBe(true);
+    await expect(dialog.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
+    const shortcut = dialog.getByRole('button', { name: 'Enter a known card IP' });
+    await expect(shortcut).toBeVisible({ timeout: 3_000 });
+    await shortcut.click();
+    const address = dialog.getByLabel('Card hostname');
+    await expect(address).toBeFocused();
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await address.fill(host);
+    expect(card.requests).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Find at this address' }).click();
+    await expect(dialog).toContainText(cardId);
+    release();
+    await expect.poll(() => answered).toBe(true);
+    await expect(dialog).not.toContainText(other);
+    await expect(dialog).toContainText(cardId);
+    await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeEnabled();
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+  } finally {
+    release();
+  }
+});
+
+test('a new worker can ignore the address shortcut and finish automatic discovery', async ({ page }) => {
+  const cardId = 'lw-123411114444';
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route('http://lightweaver.local/api/status', async route => {
+    await hold;
+    await route.fulfill({ json: readyStatus(cardId) });
+  });
+  try {
+    await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+    const shortcut = dialog.getByRole('button', { name: 'Enter a known card IP' });
+    await expect(shortcut).toBeVisible({ timeout: 3_000 });
+    release();
+    await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeEnabled();
+    await expect(dialog).toContainText(cardId);
+    await expect(shortcut).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  } finally {
+    release();
+  }
+});
+
 test('a clean worker can find a known IP in one submission after local-name discovery fails', async ({ page }) => {
   test.setTimeout(85_000);
   const host = '192.168.18.50';
   const cardId = 'lw-40402bad4f7c';
   const { card } = createPracticeCard({
-    ...cardState('installed-different'), projectName: 'Tree', exactWrites: true, ownerNoTouch: true,
+    ...cardState('installed-different'), projectName: 'Tree', stationIp: host, exactWrites: true, ownerNoTouch: true,
   } as any, { timing: 'real', cardId, overrides: { spontaneousSilence: null, unsettledAfterRestart: null } });
   await card.install(page, [host]);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });

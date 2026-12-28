@@ -49,7 +49,7 @@ function benchLine(outputs) {
  * @param {object|null} input.newVersion a version the owner sent for this card that it does not hold yet
  *                                   (lib/artworkSend.js newVersionForCard): { version, artworkName, publisher, maker, projectOpen }
  */
-export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch = null, signedIn = false, libraryReady = false, role = null, openProject, backup = null, account = null, newVersion = null } = {}) {
+export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch = null, signedIn = false, libraryReady = false, role = null, openProject, backup = null, backupPending = false, account = null, newVersion = null } = {}) {
   const open = openProject && text(openProject.id) && openProject.starterPending !== true
     ? { id: text(openProject.id), name: text(openProject.name) || 'Untitled Project', fingerprint: text(openProject.fingerprint).toLowerCase(), origin: openProject.origin || null, draftMoved: openProject.draftMoved === true }
     : null;
@@ -176,7 +176,12 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
   }
 
   // The card plays a project that is not the open one (or nothing is open).
-  const keep = open ? { id: 'keep-and-save', label: `Keep ${open.name} and save to card` } : null;
+  // A pending layout read is not an empty card. Connecting to a second
+  // installed piece also isn't a request to transfer the first card's copy.
+  const fromCard = origin?.kind === 'card-partial' ? origin.cardId : openProject?.installedCardId;
+  const anotherPiece = cardId && card?.cardId && fromCard && fromCard !== card.cardId;
+  const keep = open && !backupPending && !anotherPiece
+    ? { id: 'keep-and-save', label: `Keep ${open.name} and save to card` } : null;
   const hasBackup = Boolean(backup);
   const backupAction = { id: 'open-offline-backup', label: 'Open the offline copy' };
 

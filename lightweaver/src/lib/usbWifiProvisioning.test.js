@@ -36,12 +36,11 @@ test('new card recovery verifies an empty card and a different boot before offer
   await session.close();
 });
 
-test('one missing USB join status gets one read-only recheck, never another provision', async t => {
-  const requestTimeoutMs = 350;
+function serialClock(t, requestTimeoutMs) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   // The deadline starts before the first paced write. Let the fake streams
-  // finish each chunk before advancing the 20 ms pace or the 350 ms timeout.
-  async function onSerialClock(pending) {
+  // finish each chunk before advancing the 20 ms pace or the request timeout.
+  return async function onSerialClock(pending) {
     let settled = false;
     const finish = () => { settled = true; };
     pending.then(finish, finish);
@@ -51,7 +50,12 @@ test('one missing USB join status gets one read-only recheck, never another prov
       t.mock.timers.tick(10);
     }
     assert.fail('USB join did not settle within four request windows');
-  }
+  };
+}
+
+test('one missing USB join status gets one read-only recheck, never another provision', async t => {
+  const requestTimeoutMs = 350;
+  const onSerialClock = serialClock(t, requestTimeoutMs);
   for (const condition of ['ready', 'another boot', 'silent']) {
     let attemptId;
     let reads = 0;
@@ -580,7 +584,9 @@ test('a stale Windows handle can still claim connected after the new grant repla
   await session.close();
 });
 
-test('a factory reset can recover a missing provision reply by exact status, never sending credentials again', async () => {
+test('a factory reset can recover a missing provision reply by exact status, never sending credentials again', async t => {
+  const requestTimeoutMs = 250;
+  const onSerialClock = serialClock(t, requestTimeoutMs);
   for (const variation of ['confirmed', 'different-join', 'wrong-boot', 'unanswered']) {
     let attemptId;
     const port = fakePort(request => {
@@ -593,15 +599,16 @@ test('a factory reset can recover a missing provision reply by exact status, nev
         wifi: { stationIp: '192.168.42.73', transition: 'handoff-ready', handoffGeneration: 7 },
       });
     });
-    const session = await openUsbWifiSession({ port, expected: { ...expected, requireEmpty: true }, requestTimeoutMs: 250 });
-    const result = session.join({ ssid: 'Test', password: 'sample-only' }, { checkLostProvision: true });
-    if (variation === 'confirmed') {
-      assert.equal((await result).handoffGeneration, 7);
-    } else {
-      await assert.rejects(result, { code: { 'different-join': 'attempt_mismatch', 'wrong-boot': 'identity_mismatch', unanswered: 'timeout' }[variation] });
-    }
-    assert.deepEqual(port.writes.map(r => r.command), ['hello', 'provision', 'status']);
-    await session.close();
+    const session = await onSerialClock(openUsbWifiSession({ port, expected: { ...expected, requireEmpty: true }, requestTimeoutMs }));
+    try {
+      const result = onSerialClock(session.join({ ssid: 'Test', password: 'sample-only' }, { checkLostProvision: true }));
+      if (variation === 'confirmed') {
+        assert.equal((await result).handoffGeneration, 7);
+      } else {
+        await assert.rejects(result, { code: { 'different-join': 'attempt_mismatch', 'wrong-boot': 'identity_mismatch', unanswered: 'timeout' }[variation] });
+      }
+      assert.deepEqual(port.writes.map(r => r.command), ['hello', 'provision', 'status']);
+    } finally { await session.close(); }
   }
 });
 

@@ -54,7 +54,7 @@ export function useCardProjectLink() {
   const cardActions = useCardActions();
   const openCardProject = useOpenCardProject();
 
-  const [backup, setBackup] = useState(null);
+  const [backupRead, setBackupRead] = useState(null);
 
   const connected = isCardLinkConnected(cardLink);
   const readiness = cardLink?.readiness || null;
@@ -83,24 +83,34 @@ export function useCardProjectLink() {
     const now = studioFingerprintsForCard(serializeProject(), cardLink).map(value => String(value || '').toLowerCase());
     return !now.includes(recorded);
   }, [connected, projectId, installation, readiness?.projectFingerprint, cardId, serializeProject, cardLink]);
-  const bootKey = JSON.stringify([cardId, readiness?.bootId, readiness?.projectHead, cardLink?.disconnectGeneration]);
+  const bootKey = JSON.stringify([cardId, readiness?.bootId, installedId, readiness?.projectHead, cardLink?.disconnectGeneration]);
+  // An old result cannot describe the new card, even for the render before
+  // the effect runs. Only an actual empty list confirms there is no copy.
+  const backupPending = backupRead?.key !== bootKey;
+  const backup = backupPending ? null : backupRead.backup;
   // The offline layout copy, read once per card boot while connected.
   useEffect(() => {
     let live = true;
-    setBackup(null);
+    setBackupRead(null);
     let timer = null;
     // The card's transport can still be settling right after connect, so a
-    // miss is asked again a few times before the row settles on no backup.
+    // miss is asked again a few times. Silence still proves nothing.
     const attempt = tries => {
       readCardBackupResult(getCardLinkState()).then(found => {
-        if (!live || found === EMPTY_CARD_BACKUP) return;
-        if (found) { setBackup(found); return; }
+        if (!live) return;
+        if (found === EMPTY_CARD_BACKUP) { setBackupRead({ key: bootKey, backup: null }); return; }
+        if (found) {
+          if (found.projectId === installedId && (!readiness?.projectHead || found.head === readiness.projectHead)) {
+            setBackupRead({ key: bootKey, backup: found });
+          }
+          return;
+        }
         if (tries > 1) timer = setTimeout(() => attempt(tries - 1), 1500);
       });
     };
     if (connected && cardId) attempt(6);
     return () => { live = false; if (timer) clearTimeout(timer); };
-  }, [connected, bootKey]);
+  }, [connected, bootKey, installedId, readiness?.projectHead]);
   // Never merge an unrelated browser record into a cloud match. Factory-blank
   // cards get the separate read-only suggestion on Card Home.
   const memory = cardId ? readCardProjectMemory()[cardId] || null : null;
@@ -170,13 +180,14 @@ export function useCardProjectLink() {
       signedIn,
       libraryReady,
       role,
-      backup,
+      backup, backupPending,
       account: library?.session?.status === 'authenticated'
         ? { id: library.session.accountId || library.session.id || '', username: library.session.username || '' } : null,
       newVersion,
-      openProject: { id: projectId, name: projectName, fingerprint: openFingerprint, starterPending, origin: projectOrigin, draftMoved, partial },
+      openProject: { id: projectId, name: projectName, fingerprint: openFingerprint, starterPending, origin: projectOrigin,
+        installedCardId: installation?.cardId, draftMoved, partial },
     });
-  }, [archivedMatch, backup, blank, cardId, connected, draftMoved, installedId, library?.session, libraryMatch, libraryReady, newVersion, openFingerprint, partial, projectId, projectName, projectOrigin, readiness, role, signedIn, starterPending]);
+  }, [archivedMatch, backup, backupPending, blank, cardId, connected, draftMoved, installation?.cardId, installedId, library?.session, libraryMatch, libraryReady, newVersion, openFingerprint, partial, projectId, projectName, projectOrigin, readiness, role, signedIn, starterPending]);
 
   // Remember the library record beside the card, so another visit can find it.
   const staleCloudId = Boolean(libraryMatch && memory && cardId && memory.projectId === installedId
@@ -272,6 +283,8 @@ export function useCardProjectLink() {
         library?.signIn?.();
         return { ok: true };
       case 'keep-and-save':
+        if (link?.secondary?.id !== actionId || current.readiness?.projectHead !== readiness?.projectHead
+          || installedProjectIdFromCardStatus(current.readiness) !== installedId) return { ok: false, reason: 'card-project-mismatch' };
         window.location.hash = REPLACE_ROUTE;
         return { ok: true };
       case 'save-open':
@@ -310,7 +323,7 @@ export function useCardProjectLink() {
       default:
         return { ok: false, reason: 'unknown-action' };
     }
-  }, [backup, libraryMatch, library, link?.artworkId, makeFromStrips, partial, projectName, openCardProject, restoreArchived,
+  }, [backup, libraryMatch, library, link?.artworkId, link?.secondary?.id, readiness?.projectHead, makeFromStrips, partial, projectName, openCardProject, restoreArchived,
     cardId, cardLink?.card?.id, cardLink?.operationGeneration, readiness?.bootId, installedId, newVersion, openArtwork,
     projectLifecycle, readProjectLifecycle]);
 

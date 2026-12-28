@@ -620,7 +620,13 @@ test('staged light test restores the last Studio-confirmed look after a lost act
 
   await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').press('Enter');
-  await page.getByTestId('pattern-install-on-card').press('Enter');
+  // The checking-preview button is briefly disabled. Pressing Enter then
+  // leaves focus on Ocean and chooses the tile a second time.
+  const storeLook = page.getByTestId('pattern-install-on-card');
+  await expect(storeLook).toBeEnabled();
+  await storeLook.focus();
+  await expect(storeLook).toBeFocused();
+  await storeLook.press('Enter');
   await waitForOceanOnCard(card);
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
   const confirmedConfig = card.installedConfig();
@@ -949,6 +955,12 @@ test('installer invalidates signoff when the installed revision changes', async 
   await openInstallerGuide(page);
   // The stored signoff must now name a real installed revision that differs
   // from the one it was taken against, and must no longer read as ready.
+  // The guide renders the new revision before its effect replaces the
+  // stored signoff. Do not read revision zero between those two steps.
+  await expect.poll(() => page.evaluate(() => {
+    const record = JSON.parse(localStorage.getItem('lw_installer_signoff_v2') || 'null');
+    return record?.identity?.installedRevision ?? null;
+  })).not.toBe(revisionAtSignoff);
   const afterInstall = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_installer_signoff_v2') || 'null'));
   expect(Number.isInteger(afterInstall?.identity?.installedRevision)).toBe(true);
   expect(afterInstall?.identity?.installedRevision).not.toBe(revisionAtSignoff);

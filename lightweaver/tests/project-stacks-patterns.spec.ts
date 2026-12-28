@@ -52,6 +52,36 @@ const namedLook = (id: string, label: string) => ({
   },
 });
 
+test('a kept Ocean pattern still has the right name when the earlier Fire look stays in the library', async ({ page }, info) => {
+  const project = createDefaultProject();
+  project.id = 'kept-ocean-over-fire';
+  project.layout.starterPending = false;
+  const controller = project.devices.standaloneController;
+  const fire = { id: 'card-fire', label: 'Fire', defaultLook: { patternId: 'fire' }, sectionLooks: {} };
+  controller.looks = [fire, namedLook('sections', 'Current sections')];
+  controller.activeLookId = fire.id;
+  controller.defaultLook = { patternId: 'ocean' };
+  controller.playlist = ['ocean', 'fire', 'sections'].map(patternId => ({ type: 'pattern', patternId }));
+  project.layout.patchBoard.patches.forEach(patch => { patch.playback.patternId = 'ocean'; });
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('lw_autosave_v3')) localStorage.setItem('lw_autosave_v3', JSON.stringify(saved));
+  }, project);
+  await page.route(/^https?:\/\/(?:lightweaver\.local|192\.168\.|10\.)/, route => route.abort());
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  for (const step of ['open', 'reopen']) {
+    if (step === 'reopen') await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('stack-new')).toBeVisible();
+    await page.screenshot({ path: info.outputPath(step + '-ocean.png') });
+    await expect(page.getByTestId('pattern-preview-meta')).toContainText('Ocean');
+    await expect(page.locator('.pm-tune-pane > .sec-h .m')).toHaveText('Ocean');
+    await expect(page.locator('.pm-palmeta strong')).toHaveText('Ocean');
+    await expect(page.getByTestId('pattern-caption').locator('h2')).toHaveText('Ocean');
+    await expect(page.getByTestId('pattern-caption').locator('p')).toContainText('Blue and teal');
+  }
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
+  await expect(page.getByTestId('project-stack-card').filter({ hasText: 'Fire' })).toBeVisible();
+});
+
 test('stack body selects locally, preserves open drafts, and targets actions independently', async ({ page }) => {
   const first = namedLook('copper', 'Copper Dusk');
   const second = namedLook('blue', 'Blue Hour Along the Eastern Frame');

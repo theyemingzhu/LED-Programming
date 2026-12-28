@@ -8,7 +8,8 @@ import { helloUsbCard, usbHelloProblem } from './usbCardHello.js';
 import { connectHelloCardOverWifi, HELLO_WIFI_PENDING_MESSAGE, usbHelloNextStep } from './usbCardHelloFollowUp.js';
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
-import { freeUsbPort } from './usbPortHold.js';
+import { freeUsbPort, usbPortIsFree } from './usbPortHold.js';
+import { readCardEditIntent } from './cardEditIntent.js';
 import { lanProbesHeld } from './usbInspection.js';
 import { holdUsbWifiChange } from './usbWifiChangeEntry.js';
 
@@ -56,6 +57,36 @@ async function firstNetworkPermission() {
   } finally { clearTimeout(timer); }
 }
 
+// Only the first deliberate Find on native USB can reconcile a restart.
+// Opening a USB-UART bridge can itself reset the board. Never choose a
+// replacement port or interrupt an inspection that took over the cable.
+function nativeRestartCheck({ port, serial, original, hello, signal }) {
+  const location = globalThis.window?.location;
+  const route = new URLSearchParams(location?.hash?.slice(1));
+  if (!port || !['', 'card', 'welcome'].includes(route.get('screen') || '')
+    || !['', 'overview', 'setup'].includes(route.get('section') || '')
+    || ['task', 'next', 'intent', 'mode'].some(key => route.has(key)) || readCardEditIntent(location?.search)) return null;
+  const available = () => {
+    try {
+      const info = port.getInfo();
+      return info.usbVendorId === 0x303a && info.usbProductId === 0x1001
+        && port.connected !== false && usbPortIsFree(port);
+    } catch { return false; }
+  };
+  const granted = async () => available() && await singleGrantedEspPort(serial, { signal }) === port && available();
+  return {
+    original, granted,
+    async confirm(bootId, current) {
+      if (!await granted() || !current()) return false;
+      const fresh = await hello({ port, signal, replyTimeoutMs: 1600, requireOpen: true, singleRequest: true });
+      return current() && available() && fresh?.bootId === bootId && fresh.wifi?.transition === 'station'
+        && !wifiJoinPending(fresh.wifi) && fresh.wifi.stationIp === original.wifi.stationIp
+        && ['cardId', 'buildId', 'buildNumber', 'firmwareVersion', 'hasProject', 'projectId', 'projectName',
+          'projectRevision', 'projectFingerprint'].every(key => fresh[key] === original[key]);
+    },
+  };
+}
+
 // Only the untouched starter has this shortcut. A read-only hello identifies
 // the cable. The picker then checks the LAN id and boot before it can pair.
 // A silent or unknown device never triggers a bootloader reset or an install.
@@ -67,7 +98,7 @@ export async function findFirstCardOverUsb({
 } = {}) {
   const started = Date.now();
   const route = globalThis.window?.location?.href;
-  const generation = state()?.disconnectGeneration;
+  const { disconnectGeneration: generation, operationGeneration } = state() || {};
   const eligible = () => {
     const link = state();
     return !signal?.aborted && globalThis.window?.location?.href === route
@@ -83,7 +114,7 @@ export async function findFirstCardOverUsb({
   let station;
   let keepStation = false;
   const sameStation = () => !station || JSON.stringify(readFirstUsbStation({ state, forgot })) === JSON.stringify(station);
-  const checkWifi = async reply => {
+  const checkWifi = async (reply, port) => {
     if (wifiJoinPending(reply.wifi)) {
       keepStation = true;
       return explain(HELLO_WIFI_PENDING_MESSAGE);
@@ -99,6 +130,8 @@ export async function findFirstCardOverUsb({
     if (permission.state !== 'granted') onNetworkQuestion?.();
     const result = await connect(reply, { signal, firstUse: {
       current: () => current() && permission.state !== 'denied', permission,
+      restart: choose && port && state()?.operationGeneration === operationGeneration
+        ? nativeRestartCheck({ port, serial, original: reply, hello, signal }) : null,
     } });
     if (result?.ok) return 'connected';
     if (!current()) return 'cancelled';
@@ -155,7 +188,7 @@ export async function findFirstCardOverUsb({
         if (readFirstUsbStation({ state, forgot })) station = hint;
       } catch { /* still try this read without retaining an address */ }
     }
-    return await checkWifi(reply);
+    return await checkWifi(reply, port);
   } catch (error) {
     if (signal?.aborted || error?.name === 'NotFoundError') return 'cancelled';
     const problem = usbHelloProblem(error?.code);

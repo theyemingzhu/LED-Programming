@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deriveCardSessionView } from './cardSessionView.js';
 import { normalizeCardReadiness } from './cardReadiness.js';
 const link = {state:'connected-direct',card:{id:'lw-one'},expectedCard:{id:'lw-one'},readiness:{cardId:'lw-one',bootId:'boot1',runtimePhase:'ready',knownGoodProject:true,commandReady:true,outputReady:true,playbackReady:true,projectId:'art',projectRevision:1,projectFingerprint:'aaa'}};
@@ -9,6 +10,26 @@ test('missing fingerprints are unknown and readiness is not playing',()=>{const 
 test('explicit playlist evidence reports playing',()=>assert.equal(deriveCardSessionView({link:{...link,readiness:{...link.readiness,playlist:{playing:true,patternId:'sun'}}}}).playback.state,'playing'));
 
 const output = sourceClass => ({ ...link.readiness, currentPatternId: 'fire', lwOutput: { sourceClass } });
+
+test('the installed status line stays in place when the card reports the open title late', () => {
+  const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
+  const start = setup.indexOf('const cardOnly =');
+  const title = new Function('displaySession', 'installedHome', 'installedProjectOpen', 'rememberedInstalled',
+    'projectDisplayName', 'openProjectName', setup.slice(start, setup.indexOf('const studioCount =', start))
+      + '\nreturn separateTitle ? cardTitle : "";');
+  const project = { id: 'art', name: 'Mandala Test', fingerprint: 'bbb' };
+  const row = (name, { open = true, remembered = false, installed = true } = {}) => {
+    const session = deriveCardSessionView({ link, project, status: { ...link.readiness, projectName: name } });
+    assert.equal(session.draft.relationship, 'differs');
+    return title(session, installed, open, remembered, project.name, project.name);
+  };
+  assert.equal(row(''), 'Installed project');
+  assert.equal(row('Mandala Test'), 'Installed project');
+  assert.equal(row('Original Mandala'), 'Original Mandala');
+  assert.equal(row('Other', { open: false }), '');
+  assert.equal(row('Remembered', { remembered: true }), '');
+  assert.equal(row('Missing', { installed: false }), '');
+});
 
 test('saving reviews current installed output counts, never stale discovery counts', async () => {
   const { reviewCardOutputs } = await import('./cardSessionView.js');

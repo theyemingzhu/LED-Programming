@@ -420,6 +420,7 @@ export function PatternPreview({
   gammaEnabled = false, gammaValue = 2.2,
   hidden = {},
   compiledFn = null, onTick = null, onFrame = null, onPreviewError = null, overlayGrouping = null,
+  previewOwner = null, previewRetry = 0,
   blendPatternId = null, blendAmount = 0, blendCompiledFn = null, blendType = 'crossfade',
   symSettings = null, symOverlay = false, onSymChange = null, audioBands = null, onFps = null,
   palette: paletteProp = null,
@@ -460,6 +461,7 @@ export function PatternPreview({
   }, []);
   const canvasRef = useRef(null);
   const generationRef = useRef(0);
+  const lastRetry = useRef(previewRetry);
   const [previewError, setPreviewError] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const overlayTrails = useMemo(() => createOverlayTrails(), [overlayGrouping]);
@@ -602,7 +604,7 @@ export function PatternPreview({
     patternId, playing, speed, glow, dotSize, dotCeiling, bpm, resolvedParams, patternParamsById, paletteNorm, compactRibbon, carved,
     twinLines,
     activeFn, blendFn, blendAmount, blendType, blendPatternId,
-    usesCallbackRenderer,
+    usesCallbackRenderer, previewOwner, waiting,
     perStripFns, perStripPalettes, visibleStrips, normBounds, medianSpacing, pixelCount,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift,
     stripPhases: stripPhasesRef.current,
@@ -640,11 +642,12 @@ export function PatternPreview({
   useEffect(() => {
     generationRef.current++;
     setPreviewError(null);
-    setWaiting(false);
+    setWaiting(lastRetry.current !== previewRetry);
+    lastRetry.current = previewRetry;
     previousPixelsRef.current = null;
     staticRenderRef.current = 0;
     lastRenderRef.current = 0;
-  }, [patternId, blendPatternId, pixelCount, svgViewBox, motionSmoothing, usesCallbackRenderer, sourceIdentity]);
+  }, [patternId, blendPatternId, pixelCount, svgViewBox, motionSmoothing, usesCallbackRenderer, sourceIdentity, previewRetry]);
 
   // Single persistent RAF loop — never restarts, reads fresh propsRef each tick
   useEffect(() => {
@@ -652,8 +655,10 @@ export function PatternPreview({
     let paintedFn;
     let alive = true, busy = false, failedGeneration = null;
     const recovery = createPreviewRecovery();
-    let delayed = false, requested = 0;
-    const service = createPatternFrameService({ onWaiting: () => {
+    let delayed = false, requested = 0, visibility = 0;
+    const visibilityChanged = () => { visibility++; };
+    document.addEventListener('visibilitychange', visibilityChanged);
+    const service = createPatternFrameService({ animatedPreview: Boolean(previewOwner), onWaiting: () => {
       if (!alive || requested !== generationRef.current) return;
       delayed = true;
       setWaiting(true);
@@ -726,9 +731,11 @@ export function PatternPreview({
           // Existing externally provided render adapters retain their public
           // contract. They are a separate migration, never a failure fallback.
           paint(null);
-        } else if (!busy && failedGeneration !== generationRef.current) {
+        } else if (!busy && !document.hidden && failedGeneration !== generationRef.current) {
           busy = true;
           const generation = generationRef.current;
+          const visibleAtRequest = visibility;
+          delayed = false;
           requested = generation;
           renderIsolatedPixelFrame({
             t: renderTime, strips: p.visibleStrips, patternId: p.patternId,
@@ -744,8 +751,12 @@ export function PatternPreview({
             symmetry: p.symmetry || null, sidesMirrored: p.sidesMirrored,
           }, service).then(frame => {
             if (!alive || generation !== generationRef.current) return;
+            if (p.previewOwner && !recovery.fresh(generation, {
+              owner: p.previewOwner, currentOwner: propsRef.current.previewOwner, delayed,
+              hidden: document.hidden || visibility !== visibleAtRequest,
+            })) return;
             paint(frame);
-            if (delayed) { delayed = false; setWaiting(false); }
+            if (delayed || p.waiting) setWaiting(false);
             recovery.painted(generation);
           }).catch(error => {
             if (!alive || generation !== generationRef.current) return;
@@ -765,7 +776,12 @@ export function PatternPreview({
     };
     fpsRef.current.last = performance.now();
     rafRef.current = requestAnimationFrame(tick);
-    return () => { alive = false; cancelAnimationFrame(rafRef.current); service.dispose(); };
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      cancelAnimationFrame(rafRef.current);
+      service.dispose();
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Symmetry overlay dragging (hub = center, handle = rotate) ─────────────
