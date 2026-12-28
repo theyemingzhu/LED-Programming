@@ -7,8 +7,8 @@ import { normalizeCardHost } from './cardConnection.js';
 import { cardControlBinding, observeCardController, requestCardControl } from './cardController.js';
 import { classifyCardDeploymentResume, verifyCardWiringTestOutputs } from './cardDeployment.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
-import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from './cardLink.js';
-import { readCardStatusEnvelope, withCardReadRetry } from './cardPushClient.js';
+import { getCardLinkState, isCardTransportConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from './cardLink.js';
+import { CARD_SLOW_READ_MS, readCardStatusEnvelope, withCardReadRetry } from './cardPushClient.js';
 import { waitForCardOutputs } from './cardSetupDeploy.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
@@ -19,6 +19,83 @@ import { sameReplacementOutputs } from './stripReplacement.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 
 const changed = message => Object.assign(new Error(message), { reason: 'candidate-mismatch', requestSent: false });
+
+export const testOutputTimeout = 'The card did not answer while Studio checked the test outputs. Check outputs again or restore the working setup.';
+
+// A planned direct restart needs two matching replies, which the link can
+// also obtain itself. Its last fresh status already contains the output
+// evidence. Spend the former extra GET only on an interrupted read. The
+// person's later verdict still takes a new, independent reading.
+export async function settleSaveTrialBoot({ attempt, activationId, wiring, generation, selection, assertCurrent }, {
+  getLink = getCardLinkState, report = reportCardStatusEnvelope, readStatus = readCardStatusEnvelope,
+  getPairing = readPersistedCardIdentity, now = Date.now,
+} = {}) {
+  if (generation == null || !wiring?.bootedCandidate) return;
+  // The original bench firmware reports the boot allocation and driver
+  // separately, without advertising candidateRollback. Check the actual
+  // new allocation below, never infer it from the previous setup.
+  const previous = attempt.previousStatus;
+  if (!attempt.verifyTestOutputs && !(Number.isSafeInteger(previous?.pixelCapacity?.allocatedBoot)
+    && typeof previous.outputDriverReady === 'boolean' && Array.isArray(previous.outputs))) return;
+  const { host, prepared, bootBeforeTest } = attempt;
+  const mismatch = () => changed('The card or the active light test changed. Check the card again.');
+  if (!bootBeforeTest || !activationId || wiring.state !== 'testing' || !wiring.hasCandidate || !wiring.bootedCandidate
+    || !(wiring.remainingMs > 0) || classifyCardDeploymentResume({ ...prepared, activationId }, wiring) !== 'resume-confirmation') {
+    throw mismatch();
+  }
+  const check = () => {
+    assertCurrent?.(attempt);
+    const link = getLink();
+    const pairing = getPairing();
+    if (currentCardSwitch() || link.handoffCorrelation || link.host !== host || link.transport !== 'direct'
+      || link.operationGeneration !== generation || link.card?.id !== prepared.cardId
+      || (link.expectedCard?.id && link.expectedCard.id !== prepared.cardId)
+      || pairing?.id !== prepared.cardId || pairing.pickerSelectionId !== selection
+      || (!isCardTransportConnected(link) && link.state !== 'revalidating')) throw mismatch();
+    return link;
+  };
+  const until = now() + Math.min(3 * CARD_SLOW_READ_MS, wiring.remainingMs);
+  let interrupted = false;
+  let first, failedOutputs;
+  for (let read = 0; read < 3; read++) {
+    check();
+    const timeoutMs = Math.min(CARD_SLOW_READ_MS, until - now());
+    if (timeoutMs <= 0) throw changed(testOutputTimeout);
+    let status;
+    try {
+      status = await readStatus({ host, transport: 'direct', timeoutMs });
+    } catch (error) {
+      check();
+      if (error?.reason || error?.status || error?.delivery === 'rejected' || error?.name !== 'AbortError') throw error;
+      if (interrupted) throw changed(testOutputTimeout);
+      interrupted = true;
+      continue;
+    }
+    const before = check();
+    if (now() >= until) throw changed(testOutputTimeout);
+    if (!status?.projectId || status.projectId !== prepared.config.piece?.id || status.safeMode
+      || wifiJoinPending(status.wifi) || !(status.wiringProbation?.remainingMs > 0)
+      || (before.candidateBootId && before.candidateBootId !== status.bootId)
+      || (first && (first.bootId !== status.bootId || first.projectHead !== status.projectHead))) throw mismatch();
+    const verified = verifyCardWiringTestOutputs(prepared, status, bootBeforeTest);
+    if (!verified.ok) {
+      if (!['output-not-ready', 'output-allocation'].includes(verified.reason)) throw mismatch();
+      // Finish binding the exact boot for Restore, but never mask a failed
+      // output check with a later success while the link settles.
+      failedOutputs ||= status;
+    }
+    if (!isCardTransportConnected(before)) report({ host, status, transport: 'direct' });
+    const link = check();
+    if (isCardTransportConnected(link)) {
+      const binding = cardControlBinding(link);
+      if (!binding || link.validatedBootId !== status.bootId || cardControlBinding({ ...link, readiness: status }) !== binding) throw mismatch();
+      return failedOutputs || status;
+    }
+    if (first || link.candidateBootId !== status.bootId) throw mismatch();
+    first = status;
+  }
+  throw changed(testOutputTimeout);
+}
 
 // During a restart the candidate can be lit before the card reports its
 // confirmation phase. Wait on reads alone. The verdict still needs its

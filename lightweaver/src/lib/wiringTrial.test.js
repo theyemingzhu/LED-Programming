@@ -22,6 +22,137 @@ const trial = {
   activationId: wiring.activationId, outputs, testBoot: testing.bootId, testHead: testing.projectHead,
 };
 
+function saveRestart() {
+  const host = '192.168.42.73';
+  const link = { host, transport: 'direct', state: 'revalidating', card: { id: board.cardId },
+    operationGeneration: 8, validatedBootId: 'old', requiresStableRevalidation: true };
+  const pairing = { id: board.cardId, pickerSelectionId: 'first' };
+  const attempt = { host, bootBeforeTest: 'old', verifyTestOutputs: true, prepared: { ...trial.prepared,
+    config: { ...trial.prepared.config, piece: { id: 'piece' } } } };
+  const candidate = { attempt, activationId: wiring.activationId, wiring, generation: 8, selection: 'first' };
+  const reports = [];
+  const options = { getLink: () => link, getPairing: () => pairing, report: ({ status }) => {
+    reports.push(status);
+    if (!link.candidateBootId) link.candidateBootId = status.bootId;
+    else Object.assign(link, { state: 'connected-direct', validatedBootId: status.bootId, readiness: status,
+      requiresStableRevalidation: false, candidateBootId: '' });
+  } };
+  return { candidate, link, pairing, options, reports };
+}
+
+test('a single unanswered status read at restart still settles the test on two fresh replies, without a redundant output read', async () => {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  for (const interrupted of [1, 2, 0]) {
+    const { candidate, options, reports } = saveRestart();
+    let count = 0;
+    const result = await settleSaveTrialBoot(candidate, { ...options, readStatus: async ({ host, transport, timeoutMs }) => {
+      assert.equal(host, candidate.attempt.host);
+      assert.equal(transport, 'direct');
+      assert.ok(timeoutMs > 0 && timeoutMs <= 15000);
+      if (++count === interrupted) throw new DOMException('signal is aborted without reason', 'AbortError');
+      return { ...testing };
+    } });
+    assert.equal(count, interrupted ? 3 : 2);
+    assert.equal(reports.length, 2);
+    assert.notEqual(reports[0], reports[1]);
+    assert.equal(result, reports[1]);
+  }
+});
+
+test('build 2464 provides output evidence without candidateRollback and recovers after one interrupted status GET', async () => {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  const { candidate, options, reports } = saveRestart();
+  const previousStatus = { ...trial.before, pixelCapacity: { schemaLimit: 65535, allocatedBoot: 512 },
+    outputDriverReady: true, outputs: [{ id: 'bench-18', pin: 18, pixels: 256 }] };
+  candidate.attempt.previousStatus = previousStatus;
+  candidate.attempt.verifyTestOutputs = previousStatus.pixelCapacity.candidateRollback === true;
+  let reads = 0;
+  const readStatus = async () => {
+    if (++reads === 1) throw new DOMException('signal is aborted without reason', 'AbortError');
+    return { ...testing, pixelCapacity: previousStatus.pixelCapacity };
+  };
+  const status = await settleSaveTrialBoot(candidate, { ...options, readStatus });
+  assert.equal(reads, 3);
+  assert.equal(reports.length, 2);
+  assert.equal(status, reports[1]);
+  for (const unsupported of [{ generation: undefined }, { wiring: { ...wiring, bootedCandidate: false } },
+    { attempt: { ...candidate.attempt, previousStatus: {} } }]) {
+    assert.equal(await settleSaveTrialBoot({ ...candidate, ...unsupported }, { ...options, readStatus }), undefined);
+  }
+  assert.equal(reads, 3);
+});
+
+test('a settled link still needs one fresh matching output check and no additional GET', async () => {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  const { candidate, link, options, reports } = saveRestart();
+  Object.assign(link, { state: 'connected-direct', requiresStableRevalidation: false, validatedBootId: 'new',
+    readiness: { ...testing } });
+  let reads = 0;
+  const result = await settleSaveTrialBoot(candidate, { ...options, readStatus: async () => { reads++; return testing; } });
+  assert.equal(result, testing);
+  assert.equal(reads, 1);
+  assert.equal(reports.length, 0);
+});
+
+test('a failed output check stays failed during link recovery and keeps the card’s explanation for restore', async () => {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  const { candidate, options, reports } = saveRestart();
+  const failure = { ...testing, outputReady: false, outputInitialization: { ok: false, message: 'test candidate outputs did not initialize' } };
+  const result = await settleSaveTrialBoot(candidate, { ...options, readStatus: async () => reports.length ? testing : failure });
+  assert.equal(reports.length, 2);
+  assert.equal(result, failure);
+});
+
+test('the test stops on a refusal, a bad reply, a changed selection or the second interruption', async () => {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  const abort = () => { throw new DOMException('signal is aborted without reason', 'AbortError'); };
+  const denied = Object.assign(new Error('Refused'), { reason: 'readback', status: 403 });
+  for (const [response, expected, count = 1] of [
+    [abort, /did not answer/, 2],
+    [() => { throw denied; }, /Refused/],
+    [() => { throw Object.assign(new TypeError('Failed to fetch'), { reason: 'permission-denied' }); }, /Failed to fetch/],
+    [({ pairing }) => { pairing.pickerSelectionId = 'other'; abort(); }, /changed/],
+    [({ link }) => { link.host = '192.168.42.72'; abort(); }, /changed/],
+    [({ link }) => { link.operationGeneration++; return testing; }, /changed/],
+    [({ link }) => { link.candidateBootId = 'different'; return testing; }, /changed/],
+    [({ link }) => { link.transport = 'bridge'; return testing; }, /changed/],
+    ...[{ bootId: 'old' }, { projectId: 'another' }, { cardId: 'lw-111111111111' }, { projectRevision: 4 },
+      { wiringProbation: { active: false } }, { outputs: [] }].map(patch =>
+      [() => ({ ...testing, ...patch }), /changed|test outputs/]),
+  ]) {
+    const restart = saveRestart();
+    let reads = 0;
+    await assert.rejects(settleSaveTrialBoot(restart.candidate, { ...restart.options,
+      readStatus: async () => { reads++; return response(restart); } }), expected);
+    assert.equal(reads, count);
+    assert.equal(restart.reports.length, 0);
+  }
+  const { candidate, options } = saveRestart();
+  candidate.wiring = { ...wiring, activationId: 'some-other-test' };
+  await assert.rejects(settleSaveTrialBoot(candidate, { ...options, readStatus: () => assert.fail('wrong test') }), /changed/);
+});
+
+test('a later reply cannot change boot or project head or outlive the active trial', async () => {
+  const { settleSaveTrialBoot } = await import('./wiringTrial.js');
+  for (const wrong of [{ bootId: 'later' }, { projectHead: 'other' }]) {
+    const { candidate, options, reports } = saveRestart();
+    await assert.rejects(settleSaveTrialBoot(candidate, { ...options,
+      readStatus: async () => reports.length ? { ...testing, ...wrong } : testing }), /changed/);
+    assert.equal(reports.length, 1);
+  }
+  const { candidate, options } = saveRestart();
+  let now = 0;
+  const timeouts = [];
+  await assert.rejects(settleSaveTrialBoot(candidate, { ...options, now: () => now,
+    readStatus: async ({ timeoutMs }) => {
+      timeouts.push(timeoutMs);
+      now += timeoutMs;
+      if (timeouts.length === 1) throw new DOMException('aborted', 'AbortError');
+      return testing;
+    } }), /changed|did not answer/);
+  assert.deepEqual(timeouts, [15000, 10000]);
+});
+
 async function startingSaveTrial(t) {
   const { getSharedCardLink } = await import('./cardLink.js');
   const { cardControlBinding } = await import('./cardController.js');
