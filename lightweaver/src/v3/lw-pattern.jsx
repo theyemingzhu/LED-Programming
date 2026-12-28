@@ -115,7 +115,7 @@ import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCar
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { runtimePackageForCardOperation } from '../lib/testStrip.js';
 import { captureCardOwnLook, releasePatternPreview } from '../lib/patternPreviewRelease.js';
-import { decideLiveControlProjectAuthority, cardZoneRangesMatch, pushLivePreviewToCard, readBackLivePreview, flashSectionOnCard } from '../lib/cardLiveControl.js';
+import { decideLiveControlProjectAuthority, cardZoneRangesMatch, pushLivePreviewToCard, readBackLivePreview, readRestartedPreview, flashSectionOnCard } from '../lib/cardLiveControl.js';
 import { freshJourneyEvidence } from '../lib/cardJourneyEvidence.js';
 import { useCardJourneyEvidence } from '../hooks/useSetupJourney.js';
 import { cardSectionSummary } from '../lib/cardSectionSync.js';
@@ -2074,7 +2074,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               if (epoch === restartPickEpoch.current && !document.hidden) {
                 setRestartPick({
                   plan: check, look: nextLook, targetId: target.id, ranges: target.ranges,
-                  epoch, time: issuedAt, checkFirst: true,
+                  epoch, time: issuedAt, checkFirst: true, previewCheck, zone,
                 });
               }
               return;
@@ -2915,13 +2915,62 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         } });
         return;
       }
+      const checkedBoot = link.validatedBootId;
+      if (action === 'check' && checkedBoot !== restartPick.plan.bootId) {
+        // A new boot invalidates the old grant. It does not invalidate a
+        // read of the result of this exact tap. Never enter the send queue.
+        if (restartStatusRead.current) return;
+        const { plan, zone, previewCheck, targetId } = restartPick;
+        const sequence = livePreviewSeq.current;
+        const binding = firstRunLookKey(link);
+        const generation = getCardController(plan.cardId).generation;
+        const controller = new AbortController();
+        const current = () => {
+          const now = getCardLinkState();
+          const access = getCardController(plan.cardId);
+          const owner = now.readiness?.controller;
+          return !controller.signal.aborted && sequence === livePreviewSeq.current && !cardSwitchPending()
+            && !editorPaused(plan.cardId, plan.projectId) && decision() === 'check'
+            && Boolean(binding) && firstRunLookKey(now) === binding
+            && access.state === 'free' && !access.busy && access.generation === generation
+            && !owner?.active && !owner?.busy && owner?.generation === link.readiness.controller?.generation;
+        };
+        const authority = current() && bindRestartPreview(link, cardHost);
+        if (!authority) { setRestartPick(null); return; }
+        restartStatusRead.current = controller;
+        const previewLook = { ...restartPick.look, zone, syncZones: !zone };
+        const stillCurrent = () => current() && getActiveCardTransportAuthority(cardHost) === authority;
+        void readRestartedPreview(previewLook, {
+          host: cardHost, plan, authority, signal: controller.signal, previewStillCurrent: stillCurrent,
+          expectedCardId: plan.cardId, expectedBootId: checkedBoot, priorPatternId: link.readiness.currentPatternId,
+          pinTransport: true, autoDiscover: false, verifyBeforeResend: true,
+          ...(zone ? { expectedZoneRanges: restartPick.ranges || [] } : {}),
+        }).catch(() => null).then(receipt => {
+          if (restartStatusRead.current !== controller) return;
+          restartStatusRead.current = null;
+          setRestartPick(pick => pick === restartPick ? null : pick);
+          if (!receipt?.readBack || !stillCurrent()) return;
+          if (!zone) lastCardPlayingRef.current = previewLook.patternId;
+          latestPreviewDelivery.current = { sequence, browseClick: true, confirmedAt: performance.now() };
+          setCardMovedTo('');
+          setPreviewChecks(checks => {
+            if (checks[targetId] !== previewCheck) return checks;
+            const next = { ...checks };
+            delete next[targetId];
+            return next;
+          });
+          dispatchPreviewAction({ type: 'start', revision: sequence });
+          dispatchPreviewAction({ type: 'confirm', revision: sequence });
+          markCardLookConfirmed(previewLook);
+        });
+        return;
+      }
       setRestartPick(null);
       if (action === 'unavailable') {
         setStatusKind('err');
         setStatus('Studio could not verify playback. Check the card and select the pattern again.');
         return;
       }
-      const checkedBoot = link.validatedBootId;
       if (action === 'preview' || action === 'check' || action === 'claim') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
         browseClick: true, verifyBeforeResend: action === 'check', previousHost: restartPick.plan.host,
         // An unsent trusted tap can ask for the same editor's permission.
@@ -2930,7 +2979,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         afterRestart: () => decision() === action && getCardLinkState().validatedBootId === checkedBoot,
       });
     }, [restartPick, restoringCardConnection, cardLink, cardHost, active, projectId, projectLifecycle.generation, selectedTarget, look,
-      cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview, cancelRestartPick, placeCardId, untouchedStarter]);
+      cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview, cancelRestartPick, placeCardId, untouchedStarter, markCardLookConfirmed]);
     // A save can finish after the next pattern is already on screen.
     // Limit its confirmation to the exact draft that was sent.
     const [savedDraft, setSavedDraft] = useState(null);

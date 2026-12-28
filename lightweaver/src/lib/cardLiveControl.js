@@ -1643,6 +1643,33 @@ function restartPreviewCheck(host, options) {
   return { assertCurrent, conflicts };
 }
 
+// A restart retires the editor's grant. A timed-out command can still arrive
+// just after the first new status. Observe that exact tap, never resend it
+// or claim the new boot. Only the preceding complete look merits another GET.
+export async function readRestartedPreview(look, options) {
+  const { authority, plan, expectedBootId, expectedCardId, priorPatternId } = options;
+  if (!expectedCardId || expectedCardId !== plan?.cardId || authority?.cardId !== expectedCardId
+    || !plan.bootId || !expectedBootId || expectedBootId === plan.bootId || !plan.host || plan.host !== options.host
+    || !options.pinTransport || !options.previewStillCurrent || !options.verifyBeforeResend
+    || !['projectId', 'projectRevision', 'projectFingerprint', 'buildId', 'firmwareVersion']
+      .every(key => plan[key] === authority.readiness?.[key])) throw supersededPreviewError();
+  const check = restartPreviewCheck(plan.host, options);
+  if (!check) throw supersededPreviewError();
+  const requested = getCardPatternLiveId(look.patternId) || look.patternId;
+  const conflicts = check.conflicts;
+  check.conflicts = (reply, pattern) => conflicts(reply, pattern)
+    || (pattern !== requested && pattern !== priorPatternId)
+    || reply.controller?.active || reply.controller?.busy || reply.streaming;
+  for (const pause of [0, 450, 1100]) {
+    if (pause) await new Promise(resolve => setTimeout(resolve, pause));
+    check.assertCurrent();
+    const receipt = await readBackLivePreview(look, options, check);
+    check.assertCurrent();
+    if (receipt) return receipt;
+  }
+  return null;
+}
+
 async function sendLivePreviewToCard(look, options = {}) {
   const host = options.host || readStoredCardHost();
   if (options.verifyBeforeResend) {

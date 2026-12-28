@@ -28,16 +28,21 @@ The isolated release tests passed for direct single-window search, explicit
 page fallback, first pattern presses on a dark or older controller, USB
 inspection ownership, and a CH340 handshake during a wall-clock jump.
 
-Hold the pending release for an incorrect recovery record found when
-checking a first connection over USB. Of 87 additional browser checks, 82
-passed on first run. A dropped Wi-Fi reply unnecessarily opened USB once.
-One reload returned to setup. A verified card had a recovery copy pointing
-at the starter, even when playback opened. Three cases lost the first or
-latest pattern choice after an address change. Keep the full first-cable
-suite in the local release and hosted browser checks. Require the card,
-active project, recovery library and receipt to agree across quick reload.
-Leave originals untouched. Keep rejection, cancellation and stale pairing
-tests alongside the positive cases.
+Of 87 first-cable checks, 82 passed initially. The five failed cases passed
+after fixes for a dropped reply, a starter saved as the recovery copy and
+lost pattern choices at startup or in an open window. Seven focused cases
+passed on both the compiled browser build and development preview at
+4f825cbb. All 42 targeted desktop and mobile checks passed. Keep the 87
+in both the local release and hosted checks.
+
+A separate mid-restart tap reached a practice controller exactly once.
+Twice Studio still said “Previewing in Studio”. A new boot invalidates the
+old controller permission. Use read-only confirmation on the verified
+card, boot, project and zones. Never repeat a write to confirm it.
+
+Report progress per repair. Give the previous count, current count, what
+the worker can do, which build is public and the remaining physical check.
+Show first tries separately from recovery and practice results.
 
 After release, compare the returning and clean first starts, five target
 changes, installed project readback, then both, left, right and both.

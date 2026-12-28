@@ -4,7 +4,7 @@ import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
 import { CARD_TRANSPORTS } from './cardTransport.js';
 
-import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readBackLivePreview, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
+import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readBackLivePreview, readRestartedPreview, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
 
 test('a stuck control reply releases the preview queue for the next choice', async () => {
   const sent = [];
@@ -60,8 +60,8 @@ test('after silence read the pinned card before sending, and never write on a mi
   }
 });
 
-function restartVerification(read, { transport = CARD_TRANSPORTS.DIRECT } = {}) {
-  const look = { patternId: 'plasma', syncZones: true };
+function restartVerification(read, { transport = CARD_TRANSPORTS.DIRECT, afterReboot = false, section = false } = {}) {
+  const look = { patternId: 'plasma', syncZones: !section, ...(section && { zone: 'left' }) };
   const payload = buildLivePreviewControlPayload(look);
   const zone = Object.fromEntries(CUSTOMER_CONTROL_WIRE_FIELDS.map(f => [f.control, payload[f.wire]]));
   const paths = [];
@@ -69,19 +69,85 @@ function restartVerification(read, { transport = CARD_TRANSPORTS.DIRECT } = {}) 
   const authority = {
     connected: true, transport, host: '192.168.50.77', cardId: 'lw-pinned', bootId: 'boot-2',
     readiness: { cardId: 'lw-pinned', bootId: 'boot-2', projectId: 'tree', projectRevision: 8, projectFingerprint: 'leaves' },
-    async request(path, { signal, body }) {
+    async request(path, { signal, body, method = 'GET' }) {
       paths.push(path);
+      if (afterReboot) {
+        assert.equal(method, 'GET');
+        assert.equal(body, undefined);
+      }
       if (path === '/api/control') return { ok: true, cardId: this.cardId, appliedPatternId: body.patternId };
       return read({ attempt: paths.length, signal, controller, authority, zone });
     },
   };
-  const result = pushLivePreviewToCard(look, {
+  const verify = afterReboot ? readRestartedPreview : pushLivePreviewToCard;
+  const result = verify(look, {
+    ...(section && { expectedZoneRanges: [{ start: 0, count: 10 }] }),
+    ...(afterReboot && { plan: { ...authority.readiness, host: authority.host, bootId: 'boot-1', previousReading: { currentPatternId: 'fire' } },
+      expectedBootId: authority.bootId, priorPatternId: 'aurora' }),
     authority, host: authority.host, expectedCardId: authority.cardId,
     signal: controller.signal, previewReadMs: 40, latestOnly: false,
     pinTransport: true, autoDiscover: false, verifyBeforeResend: true, previewStillCurrent: () => !controller.signal.aborted,
   });
   return { result, paths };
 }
+
+test('new boot confirms a delayed first tap by reading only, even when the first GET still shows Aurora', async () => {
+  const { result, paths } = restartVerification(({ attempt, zone }) => ({
+    syncZones: true, zones: [attempt === 1 ? { ...zone, patternId: 'aurora' } : zone],
+  }), { afterReboot: true });
+  assert.equal((await result)?.appliedPatternId, 'plasma');
+  assert.deepEqual(paths, ['/api/zones', '/api/zones']);
+});
+
+test('new boot cannot acknowledge a missing, stale, disputed or partial result or repeat a command', async () => {
+  for (const reply of [
+    ({ zone }) => ({ zones: [{ ...zone, patternId: 'fire' }] }),
+    ({ zone }) => ({ zones: [zone], controller: { active: true } }),
+    ({ zone }) => ({ zones: [zone], controller: { busy: true } }),
+    ({ zone }) => ({ zones: [zone], streaming: true }),
+    ({ zone }) => ({ zones: [zone], bootId: 'boot-3' }),
+    ({ zone }) => ({ zones: [zone], cardId: 'lw-other' }),
+    ({ zone }) => ({ zones: [zone], projectRevision: 9 }),
+    ({ zone }) => ({ zones: [zone], syncZones: false }),
+    ({ zone }) => ({ zones: [zone, { ...zone, patternId: 'aurora' }] }),
+    ({ zone }) => ({ zones: [{ ...zone, speed: zone.speed + 0.1 }] }),
+    ({ zone, authority }) => { authority.readiness.projectId = 'other'; return { zones: [zone] }; },
+    ({ zone, authority }) => { authority.revoked = true; return { zones: [zone] }; },
+    ({ zone, controller }) => { controller.abort(); return { zones: [zone] }; },
+  ]) {
+    const { result, paths } = restartVerification(reply, { afterReboot: true });
+    await assert.rejects(result, error => ['superseded', 'preview-read-unavailable'].includes(error.reason));
+    assert.deepEqual(paths, ['/api/zones']);
+  }
+});
+
+test('new boot refuses a changed section or different route and never falls back to all', async () => {
+  const changed = restartVerification(({ zone }) => ({
+    syncZones: false, zones: [{ ...zone, id: 'left', ranges: [{ start: 1, count: 10 }] }],
+  }), { afterReboot: true, section: true });
+  await assert.rejects(changed.result, { reason: 'preview-read-unavailable' });
+  assert.deepEqual(changed.paths, ['/api/zones']);
+  const bridge = restartVerification(() => assert.fail('unexpected read'), { afterReboot: true, transport: CARD_TRANSPORTS.BRIDGE });
+  await assert.rejects(bridge.result, { reason: 'superseded' });
+  assert.deepEqual(bridge.paths, []);
+});
+
+test('new boot ends a bounded check on the unchanged old look without confirming or replaying', async () => {
+  const { result, paths } = restartVerification(({ zone }) => ({
+    zones: [{ ...zone, patternId: 'aurora' }],
+  }), { afterReboot: true });
+  assert.equal(await result, null);
+  assert.deepEqual(paths, ['/api/zones', '/api/zones', '/api/zones']);
+});
+
+test('new boot stops checking before a late second read when the choice is cancelled', async () => {
+  const { result, paths } = restartVerification(({ zone, controller }) => {
+    setTimeout(() => controller.abort(), 10);
+    return { zones: [{ ...zone, patternId: 'aurora' }] };
+  }, { afterReboot: true });
+  await assert.rejects(result, { reason: 'superseded' });
+  assert.deepEqual(paths, ['/api/zones']);
+});
 
 for (const failure of ['network', 'timeout', 'both reads lost']) {
   test('restart verification retries only the dropped zone GET once: ' + failure, async () => {
