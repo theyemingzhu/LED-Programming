@@ -39,12 +39,12 @@ import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 
 export const PHYSICAL_CARD_FLAG = 'LW_ALLOW_PHYSICAL_CARD';
 export const physicalCardAllowed = process.env[PHYSICAL_CARD_FLAG] === '1';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const LOG = path.resolve(here, '..', '..', 'test-results', 'network-guard.log');
 
 /** A path a guard self-test uses: refused like any other, but not counted as a fault. */
 export const GUARD_PROBE_PATH = '/__lw_network_guard_probe';
@@ -60,6 +60,20 @@ function guardPortFor(dir: string) {
   return 18_000 + (h % 1_000);
 }
 export const GUARD_PORT = Number(process.env.LW_NETWORK_GUARD_PORT || guardPortFor(here));
+
+// The runner imports this config before it starts workers. Share one ID with
+// those children, but never consume another port's log or a crashed run's log.
+// Keep the active log outside the output folder Playwright clears on startup.
+export function guardLogPath(root: string, port: number, env: Record<string, string | undefined>) {
+  let run = env.LW_NETWORK_GUARD_RUN_ID;
+  if (!run || !/^[0-9a-f-]{36}$/.test(run)) {
+    run = randomUUID();
+    env.LW_NETWORK_GUARD_RUN_ID = run;
+  }
+  return path.join(root, 'tests', 'test-results', `network-guard.log.${port}.${run}`);
+}
+const root = path.resolve(here, '..', '..');
+const LOG = guardLogPath(root, GUARD_PORT, process.env);
 
 const LOOPBACK = /^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?|[a-z0-9-]+\.localhost)$/i;
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)|\.local$|^[a-z0-9-]+$/i;
@@ -184,14 +198,16 @@ if (!physicalCardAllowed) {
 /** Global teardown: fail the run if anything tried to reach a private-network address. */
 export default async function guardGlobalTeardown() {
   if (physicalCardAllowed) return;
-  checkGuardLog(LOG);
+  checkGuardLog(LOG, path.join(root, 'test-results'));
 }
 
 /** Throws if `logPath` records a refused private-network request. Moves the log aside. */
-export function checkGuardLog(logPath: string) {
+export function checkGuardLog(logPath: string, archiveDir = path.dirname(logPath)) {
   if (!fs.existsSync(logPath)) return;
-  const lines = fs.readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean);
-  fs.renameSync(logPath, `${logPath}.${Date.now()}`);
+  fs.mkdirSync(archiveDir, { recursive: true });
+  const archived = path.join(archiveDir, `${path.basename(logPath)}.${Date.now()}`);
+  fs.renameSync(logPath, archived);
+  const lines = fs.readFileSync(archived, 'utf8').trim().split('\n').filter(Boolean);
   const field = (line: string, i: number) => line.split('\t')[i] || '';
   const isRead = (line: string) => /\b(GET|HEAD|OPTIONS)$/.test(field(line, 2));
   const privWrites = lines.filter(line => field(line, 1) === 'PRIVATE' && !isRead(line));

@@ -13,13 +13,28 @@ const groups = (changes = {}, checks = null, rest = {}) => pieceCheckGroups({ ar
 const row = (list, id) => list.flatMap(group => group.rows).find(item => item.id === id);
 const stored = results => ({ own: [], claimed: [], results: { a1: results } });
 
+test('a missing installation report asks for a check even when the card and project names match', () => {
+  const list = groups({ latestRevision: 121, projectTitle: 'Low Sun', installedRevision: null, publishedRevision: null,
+    seenAt: '2026-12-22T10:00:00.000Z' });
+  const looks = row(list, 'looks');
+  assert.equal(looks.done, false);
+  assert.equal(looks.action, 'card');
+  assert.equal(looks.title, 'Version on the card');
+  assert.equal(looks.detail, 'No installation has been reported for this piece.');
+  assert.equal(nextSentence(list), 'Next: check the version on the card');
+});
+
 test('the build checks tick themselves', () => {
   const built = groups();
   assert.equal(built[0].complete, true);
   assert.equal(row(built, 'lights').detail, '140 lights on 3 strips');
   assert.equal(row(groups({}, null, { summary: null }), 'lights').done, false);
   assert.equal(row(groups({}, null, { summary: { ...summary, gpios: [] } }), 'lights').done, false);
-  assert.equal(row(groups({ installedRevision: 3 }), 'looks').detail, 'The card has version 3. Version 4 is online.');
+  assert.equal(row(built, 'looks').detail, 'Version 4 reported installed. It matches the online project.');
+  assert.equal(row(groups({ installedRevision: 3 }), 'looks').detail, 'Version 3 reported installed. The online project is at version 4.');
+  assert.equal(row(groups({ installedRevision: 5 }), 'looks').detail, 'Version 5 reported installed. The online project is at version 4.');
+  assert.equal(row(groups({ latestRevision: null }), 'looks').detail, 'Version 4 reported installed.');
+  assert.equal(nextSentence(groups({ latestRevision: null })), 'Next: check the version on the card');
   assert.equal(row(groups({ installedRevision: null }), 'looks').done, false);
   assert.equal(row(groups({ buildNumber: 3300 }), 'update').done, false);
   assert.equal(row(groups({}, null, { release: null }), 'update').done, false);

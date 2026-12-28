@@ -28,8 +28,8 @@ test('a version is sendable when the library is ahead of what was sent', () => {
 });
 
 test('the list action is for owner and worker, when the artwork is not on the connected card', () => {
-  assert.deepEqual(sendActionFor(artwork(), { role: 'owner', connectedCardId: '' }), { version: 3, label: 'Send version 3' });
-  assert.deepEqual(sendActionFor(artwork(), { role: 'worker', connectedCardId: 'lw-000000000001' }), { version: 3, label: 'Send version 3' });
+  assert.deepEqual(sendActionFor(artwork(), { role: 'owner', connectedCardId: '' }), { version: 3, label: 'Send version 3 online' });
+  assert.deepEqual(sendActionFor(artwork(), { role: 'worker', connectedCardId: 'lw-000000000001' }), { version: 3, label: 'Send version 3 online' });
   assert.equal(sendActionFor(artwork(), { role: 'owner', connectedCardId: CARD }), null);
   assert.equal(sendActionFor(artwork(), { role: 'customer' }), null);
   assert.equal(sendActionFor(artwork({ publishedRevision: 3 }), { role: 'owner' }), null);
@@ -89,9 +89,9 @@ test('the report adds where the card was reached only when that is local', () =>
 test('the Send button names a different project without changing when a version can be sent', () => {
   const row = artwork({ name: 'Mandala', projectTitle: 'Tree' });
   const owner = { role: 'owner' };
-  assert.equal(sendActionFor(row, owner).label, 'Send Tree version 3');
-  assert.equal(sendActionFor(row, { role: 'worker', projectTitle: 'New Tree' }).label, 'Send New Tree version 3');
-  assert.equal(sendActionFor(row, { ...owner, projectTitle: 'Mandala' }).label, 'Send version 3');
+  assert.equal(sendActionFor(row, owner).label, 'Send Tree version 3 online');
+  assert.equal(sendActionFor(row, { role: 'worker', projectTitle: 'New Tree' }).label, 'Send New Tree version 3 online');
+  assert.equal(sendActionFor(row, { ...owner, projectTitle: 'Mandala' }).label, 'Send version 3 online');
   assert.equal(sendActionFor(row, { ...owner, connectedCardId: CARD }), null);
   assert.equal(sendActionFor(row, { role: 'customer' }), null);
 });

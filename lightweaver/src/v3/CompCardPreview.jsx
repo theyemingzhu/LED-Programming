@@ -15,7 +15,7 @@ import { captureCompPress, compReplayKey } from './compReplay.js';
 // A composition can span many zones. Stream the same frames as the artwork
 // instead of saving it or issuing a separate command for every layer.
 // It draws nothing: the top bar says what the piece is doing (PieceStatus.jsx).
-export function CompCardPreview({ frame, design, segments, compiled, cardLink, projectId, busy, permitted, blackout, holding, previewError, source, replayRef, replayScope }) {
+export function CompCardPreview({ frame, design, segments, compiled, cardLink, projectId, busy, permitted, blackout, holding, previewError, source, replayRef, replayScope, compAction }) {
   const [wanted, setWanted] = useState(false);
   const [replay, setReplay] = useState(null);
   const [problem, setProblem] = useState('');
@@ -49,9 +49,17 @@ export function CompCardPreview({ frame, design, segments, compiled, cardLink, p
     editorFollow: true, bootId: cardLink.validatedBootId || cardLink.readiness?.bootId,
     running, host: running ? cardLink.host : '', cardId, projectId, screen: 'pattern', source, immediateStop: true,
     toolPress: press, testActive: armed, onTestLost: () => setWanted(false),
-    getFrame: () => frame.current?.segments === segments ? reader?.(frame.current.pixels) : null,
+    getFrame: () => {
+      const pixels = frame.current?.segments === segments ? reader?.(frame.current.pixels) : null;
+      compAction?.current?.tag(pixels, segments);
+      return pixels;
+    },
   });
   const failure = liveStreamProblem(live);
+  useEffect(() => {
+    if (failure || (previewError && !previewError.waiting)) compAction?.current?.finish('failed', 'unconfirmed');
+    else if (blackout || control.state === 'other' || wiring.blocks) compAction?.current?.finish('blocked', 'not-ready');
+  }, [failure, blackout, control.state, wiring.blocks, previewError, compAction, design]);
   const stopped = useFollowStopped(design, () => setWanted(false));
   useImperativeHandle(replayRef, () => event => {
     if (!replayKey || held || stopped || owner || wanted || lightsHeld() || live?.state === 'stopping') return;

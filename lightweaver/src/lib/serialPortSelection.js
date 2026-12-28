@@ -1,4 +1,4 @@
-import { isCh340Port, serialPortCleanupState } from './flashConnection.js';
+import { blockSerialPort, isCh340Port, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
 export { isCh340Port };
 
 // A delayed Windows USB device list can take two seconds. Leave room for
@@ -56,6 +56,44 @@ export async function releaseUartLines(port) {
     await port.setSignals({ dataTerminalReady: false });
   })().catch(() => {});
   await Promise.race([release, new Promise(resolve => setTimeout(resolve, 300))]);
+}
+
+export function isNativeEspPort(port) {
+  try {
+    const info = port.getInfo();
+    return info.usbVendorId === 0x303a && info.usbProductId === 0x1001;
+  } catch { return false; }
+}
+
+// On Windows a combined release or close can drop DTR before RTS and reset
+// native USB Serial/JTAG. Only a verified session can opt into this sequence.
+export async function closeEspSerial(port, { signal, nativeReleaseCurrent, pendingMessage }) {
+  const native = typeof nativeReleaseCurrent === 'function' && isNativeEspPort(port);
+  const deadline = performance.now() + 300;
+  let expired = false;
+  const current = () => !expired && !signal?.aborted && port.connected !== false
+    && performance.now() < deadline && isNativeEspPort(port) && nativeReleaseCurrent();
+  const closing = Promise.resolve().then(async () => {
+    if (native && typeof port.setSignals === 'function') {
+      try {
+        if (current()) {
+          await port.setSignals({ requestToSend: false });
+          if (current()) await port.setSignals({ dataTerminalReady: false });
+        }
+      } catch { /* Do not touch DTR after an RTS failure. Still close. */ }
+    }
+    return port.close();
+  });
+  // A native line request cannot be cancelled. Reserve the port through the
+  // actual close even when the caller's deadline expires.
+  if (native) quarantineSerialPort(port, closing, pendingMessage);
+  const outcome = await Promise.race([
+    closing.then(() => 'closed', () => 'failed'), new Promise(resolve => setTimeout(() => resolve('pending'), 300)),
+  ]);
+  expired = outcome === 'pending';
+  if (!native && expired) quarantineSerialPort(port, closing, pendingMessage);
+  else if (!native && outcome === 'failed') blockSerialPort(port);
+  return { native, outcome };
 }
 
 // Sustained full-image readback on the Windows CH340 dropped bytes at

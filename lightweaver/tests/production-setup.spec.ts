@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { buildProductionJob, canonicalProductionJobBytes } from '../src/lib/productionJobPackage.js';
 import { fingerprintCommissioningProject } from '../src/lib/cardCommissioningFlow.js';
 import { buildCardRuntimePackageFromProject } from '../src/lib/cardRuntimeProject.js';
-import { testPort } from './testPort.mjs';
+import { testBaseURL, testPort } from './testPort.mjs';
+import { installHttpsStudio } from './harness/bridgeTransport';
 
 const signedRelease = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
 
@@ -1858,11 +1859,7 @@ test('an exact card already verified on station LAN reaches firmware evidence wi
 });
 
 test('read-only firmware preflight reuses one named card tab to escape a stale saved AP host', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   await serveJob(page);
   await page.addInitScript(({ expectedCardId }) => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => ({}) } });

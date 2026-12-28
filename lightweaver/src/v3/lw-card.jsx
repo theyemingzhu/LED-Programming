@@ -12,6 +12,7 @@ import { deriveCardAction } from '../lib/cardActionAuthority.js';
 import { rememberCardReturnIntent } from '../lib/cardReturnIntent.js';
 import { requestGrantedInspection } from '../lib/usbInspection.js';
 import { CardFacts } from '../components/card/CardFacts.jsx';
+import { CardActionTrail } from '../components/card/CardActionTrail.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
 import { IconHardware, IconLayout, IconRecovery, IconSupport } from '../components/card/CardIcons.jsx';
@@ -35,6 +36,7 @@ import { useSetupJourney, useCommissioningFlow } from '../hooks/useSetupJourney.
 import { ladderOwnsPrimary as deriveLadderOwnsPrimary, showFreshWorkerStart } from '../lib/setupJourneyInputs.js';
 import { cardRouteFromHash, consumeCardSectionNavigation, DEFAULT_CARD_SECTION } from './cardWorkspaceRoute.js';
 import { captureCardStatusRecheck, cardLinkReasonText, getCardLinkState, isCardLinkConnected } from '../lib/cardLink.js';
+import { completePopupEdit, pendingPopupEdit } from '../lib/cardBridge.js';
 import { loadProductionJobFromIndexEntry, loadProductionJobIndex } from '../lib/productionJobPackage.js';
 import { readCardProjectEvidence, readCardStatusEnvelope } from '../lib/cardPushClient.js';
 import { recoverCardLightsVerified, recoverySupportMode, requireExactReadyCardStatus } from '../lib/cardRecoverLights.js';
@@ -94,7 +96,7 @@ const SECTION_HEADINGS = Object.freeze({
 
 const SUPPORT_TOOLS = [
   ['recovery', 'Recovery', 'Check the card’s connection and status.'],
-  ['connection-log', 'Connection log', 'Read and copy recorded connection changes.'],
+  ['connection-log', 'Connection log', 'Copy a recent check or review connection changes.'],
   ['guide', 'GPIO & install guide', 'Wiring pins, installation steps, and bench signoff.'],
   ['technician', 'Technician firmware & logs', 'Manual firmware, offsets, erase controls, and serial output.'],
   ['json', 'Designer JSON', 'Inspect the exact configuration Studio would write.'],
@@ -602,7 +604,7 @@ function CardHomePanels({
   // status-envelope authorization all run there. This binding supplies the
   // component's props, refs, and state setters, so the harness-injected
   // handler contract (tests/card-workspace.spec.ts) is unchanged.
-  const loadMatchingCardProject = useCallback(async ({ probeOnly = false, selectionKey = '', autoIntent = '', probeSignature = '' } = {}) => {
+  const loadMatchingCardProject = useCallback(async ({ probeOnly = false, selectionKey = '', autoIntent = '', probeSignature = '', popup = null } = {}) => {
     await guardedResolutionRun({
       context: {
         ready,
@@ -637,7 +639,7 @@ function CardHomePanels({
         issueCardEditAuthorization,
         issueSignedProductionCardEditAuthorization,
         clearAbandonedCardEditIntent,
-        getCardEditIntent: cardEditIntent,
+        getCardEditIntent: popup ? () => popup.intent : cardEditIntent,
       },
       ui: {
         // A PROBE is Studio looking around by itself. Finding no matching
@@ -650,8 +652,14 @@ function CardHomePanels({
         // full, because then he asked and is owed an answer.
         report: probeOnly
           ? state => setMatchingProjectState(state.status === 'error' ? { status: 'idle', message: '' } : state)
-          : setMatchingProjectState,
-        openPatterns: () => { window.location.hash = '#screen=pattern'; },
+          : state => {
+            setMatchingProjectState(state);
+            if (popup && state.status !== 'loading') completePopupEdit(popup, getCardLinkState(), false);
+          },
+        openPatterns: () => {
+          if (popup) completePopupEdit(popup, getCardLinkState(), true);
+          else window.location.hash = '#screen=pattern';
+        },
       },
       flight: {
         inFlight: projectSwitchInFlightRef,
@@ -659,7 +667,8 @@ function CardHomePanels({
         probeSignature: cardProjectProbeRef,
       },
       requestProbe: requestCardProjectProbe,
-    }, { strategy: probeOnly ? 'probe' : 'resolved', selectionKey, autoIntent, probeSignature });
+    }, { strategy: probeOnly ? 'probe' : 'resolved', selectionKey, autoIntent, probeSignature,
+      isCurrent: popup ? () => pendingPopupEdit(getCardLinkState()) === popup : undefined });
   }, [
     activeCloudProjects,
     browserProjects,
@@ -693,7 +702,8 @@ function CardHomePanels({
     // again on our own initiative — that is the loop. It stays in the URL, so
     // the offer below still opens the right thing when the owner asks for it.
     const requestedIntent = cardEditIntent();
-    const autoIntent = isCardEditIntentAbandoned(requestedIntent) ? '' : requestedIntent;
+    const popup = pendingPopupEdit(getCardLinkState());
+    const autoIntent = popup?.intent || (isCardEditIntentAbandoned(requestedIntent) ? '' : requestedIntent);
     const signature = [
       normalizeCardHost(cardLink?.host || cardHost),
       cardLink?.card?.id,
@@ -715,9 +725,10 @@ function CardHomePanels({
       // abandoned intent folds back to '' here, so the ping-pong breaker in
       // cardEditIntent.js still holds.
       autoIntent,
+      popup?.sequence,
     ].join('|');
     if (cardProjectProbeRef.current === signature) return;
-    void loadMatchingCardProject({ probeOnly: !autoIntent, autoIntent, probeSignature: signature });
+    void loadMatchingCardProject({ probeOnly: !autoIntent, autoIntent, probeSignature: signature, popup });
   }, [activeCloudProjects, browserProjects, cardHost, cardLink, cardProjectProbeRevision, loadMatchingCardProject, projectGeneration, ready]);
   // F18: the run above refuses to resolve/authorize when the open project no
   // longer matches what the card reports EXACTLY — the common cause is a
@@ -1029,7 +1040,7 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
     case 'deployment':
       return <DeploymentCheckPanel />;
     case 'connection-log':
-      return <ConnectionLogPanel />;
+      return <div className="card-overview"><CardActionTrail /><ConnectionLogPanel /></div>;
     default:
       return (
         <nav className="card-support-groups" aria-label="Support tools">

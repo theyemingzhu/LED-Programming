@@ -895,7 +895,16 @@ for (const signedIn of [false, true]) {
     let failed = true;
     await page.route('**/api/account/session', route => failed ? route.abort('timedout') : route.fallback());
     const link = '#screen=pieces&plate=' + PLATE;
-    await page.goto('/' + link, { waitUntil: 'domcontentloaded' });
+    // A development build can still be loading modules at DOMContentLoaded.
+    // First require the failed request, then time Studio's response to it.
+    const [attempt] = await Promise.all([
+      page.waitForEvent('requestfailed', {
+        predicate: request => new URL(request.url()).pathname === '/api/account/session' && request.method() === 'GET',
+        timeout: 15_000,
+      }),
+      page.goto('/' + link, { waitUntil: 'domcontentloaded' }),
+    ]);
+    expect(attempt.failure()?.errorText).toMatch(/TIMED_OUT/i);
     const problem = page.getByTestId('pieces-session-problem');
     await expect(problem).toContainText('Could not check your sign-in', { timeout: 5000 });
     expect(new URL(page.url()).hash).toBe(link);
