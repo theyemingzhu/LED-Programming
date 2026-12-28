@@ -1063,6 +1063,71 @@ test('an accepted reboot stops the old renewal and stale replies cannot touch th
   assert.equal(c.sent.at(-1).bootId, 'restarted');
 });
 
+async function renameBeforeNextPoll({ existing = false, capable = false, body = {}, receipt = {}, generationDelta = 0,
+  delay = false, takeover = false, noHead = false, reselected = false } = {}) {
+  const shared = storage();
+  const c = bench({ storage: shared });
+  const before = { ...link(status(sky, {
+    projectName: 'Changed', projectRevision: 2, projectFingerprint: 'd'.repeat(64),
+    projectHead: noHead ? '' : existing ? head : 'd'.repeat(64), ...(capable ? {} : { capabilities: {}, controller: undefined }),
+  })), operationGeneration: 1 };
+  c.select(before);
+  assert.equal((await c.request(before, { screen: 'Patterns' })).ok, true);
+  const generation = c.get(sky).generation;
+  const config = { piece: { id: 'tree', name: 'From Patterns' }, projectRevision: 3, projectFingerprint: '7'.repeat(64) };
+  const next = '8'.repeat(64);
+  c.accepted(before, generation, '/api/config', config);
+  if (delay) for (let i = 0; i < 5; i++) { c.advance(5000); await c.renew(sky); }
+  const after = { ...before, readiness: { ...before.readiness, projectId: config.piece.id, projectName: config.piece.name,
+    projectRevision: 3, projectFingerprint: config.projectFingerprint, projectHead: next,
+    ...(capable ? { controller: { ...free, active: true, generation: 1, expiresInMs: 12000 } } : {}),
+  } };
+  if (takeover) {
+    const other = bench({ storage: shared, tabId: 'different tab' });
+    assert.equal((await other.request(after, { take: true })).ok, true);
+  }
+  // The backup read the fresh config directly. The shared link has not
+  // polled since revision 2, so both changes arrive in a single status.
+  const captured = reselected ? { ...before, operationGeneration: 2 } : before;
+  c.accepted(captured, generation + generationDelta, '/api/projects/commit', {
+    cardId: sky, bootId: before.validatedBootId, operationGeneration: captured.operationGeneration, projectId: 'tree',
+    expectedHead: existing ? head : config.projectFingerprint, contentHash: next, ...body,
+  }, { ok: true, head: next, capabilityHeadAdvanced: true, ...receipt });
+  if (delay) c.advance(5100);
+  assert.equal(c.canControl(after), false);
+  return { c, before, after, generation };
+}
+
+test('one poll can verify a confirmed rename and its exact confirmed offline copy without a second claim', async () => {
+  for (const options of [{}, { existing: true }, { capable: true }]) {
+    const { c, before, after, generation } = await renameBeforeNextPoll(options);
+    c.select(after);
+    assert.equal(c.canControl(after), true);
+    assert.equal(c.canControl(before), false);
+    assert.equal(c.get(sky).generation, generation);
+    assert.equal(c.get(sky).reason, 'tap');
+    assert.deepEqual(c.sent.map(row => row.action), options.capable ? ['claim'] : []);
+  }
+});
+
+test('a combined read cannot excuse a foreign head, stale grant, another project or changed boot', async () => {
+  for (const option of [
+    { body: { expectedHead: 'c'.repeat(64) } }, { body: { projectId: 'different' } },
+    { body: { cardId: spirit } }, { body: { bootId: 'restart' } }, { body: { operationGeneration: 2 } },
+    { receipt: { projectHead: 'b'.repeat(64) } }, { noHead: true, body: { expectedHead: '' } }, { reselected: true },
+    { receipt: { ok: false } }, { receipt: { head: 'a'.repeat(64) } }, { receipt: { capabilityHeadAdvanced: false } },
+    { change: { projectHead: 'b'.repeat(64) } }, { change: { projectRevision: 4 } }, { change: { projectId: 'other' } },
+    { change: { projectFingerprint: '4'.repeat(64) } }, { change: { bootId: 'other' } },
+    { delay: true }, { generationDelta: 1 }, { takeover: true },
+  ]) {
+    const { c, after } = await renameBeforeNextPoll(option);
+    const current = link({ ...after.readiness, ...option.change });
+    c.select(current);
+    assert.equal(c.canControl(current), false, JSON.stringify(option));
+    assert.deepEqual(c.sent, []);
+  }
+});
+
 test('only an accepted config or exact backup head advances the same controller, and old commands are fenced', async () => {
   const c = bench();
   const before = link();

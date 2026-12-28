@@ -348,12 +348,26 @@ export function createCardController({
       return;
     }
     const readiness = { ...target.status };
+    let config, until = now() + 30000;
     if (path === '/api/config' && body?.piece?.id && body.projectFingerprint && Number.isInteger(body.projectRevision)) {
-      readiness.projectId = body.piece.id;
-      readiness.projectRevision = body.projectRevision;
-      readiness.projectFingerprint = body.projectFingerprint;
-    } else if (path === '/api/projects/commit' && /^[a-f0-9]{64}$/.test(body?.contentHash)
-      && body.expectedHead === target.head) {
+      config = { projectId: body.piece.id, projectRevision: body.projectRevision, projectFingerprint: body.projectFingerprint };
+      Object.assign(readiness, config);
+    } else if (path === '/api/projects/commit' && /^[a-f0-9]{64}$/.test(body?.contentHash)) {
+      const pending = entry.expected;
+      if (pending?.config) {
+        // The offline copy can finish between polls. Join the two receipts
+        // only through the exact intermediate key the config could produce.
+        // The next status must still prove the whole result on this grant.
+        if (pending.until <= now() || body.cardId !== target.id || body.bootId !== target.bootId
+          || !Number.isSafeInteger(body.operationGeneration) || body.operationGeneration !== link.operationGeneration
+          || body.operationGeneration !== pending.operationGeneration || body.projectId !== pending.config.projectId
+          || !body.expectedHead || receipt?.ok !== true || receipt.head !== body.contentHash
+          || (receipt.projectHead !== undefined && receipt.projectHead !== receipt.head)
+          || receipt.capabilityHeadAdvanced !== true) return;
+        Object.assign(readiness, pending.config, { projectHead: body.expectedHead });
+        if (!pending.keys.has(targetOf({ ...link, readiness })?.key)) return;
+        until = pending.until;
+      } else if (body.expectedHead !== target.head) return;
       readiness.projectHead = body.contentHash;
     } else return;
     const keys = new Set([targetOf({ ...link, readiness })?.key]);
@@ -363,7 +377,7 @@ export function createCardController({
       keys.add(targetOf({ ...link, readiness: { ...readiness, projectHead: body.projectFingerprint } })?.key);
     }
     keys.delete(target.key);
-    if (keys.size) entry.expected = { keys, until: now() + 30000, config: path === '/api/config' };
+    if (keys.size) entry.expected = { keys, until, config, operationGeneration: link.operationGeneration };
   }
   function select(link) {
     const next = targetOf(link)?.id || '';
@@ -875,7 +889,7 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
   const accepted = (body, receipt) => {
     if (route === '/api/reboot') return registry().accepted(link, generation, route, body, receipt);
     if (route !== '/api/config' && route !== '/api/projects/commit') return;
-    try { registry().accepted(link, generation, route, typeof body === 'string' ? JSON.parse(body) : body); }
+    try { registry().accepted(link, generation, route, typeof body === 'string' ? JSON.parse(body) : body, receipt); }
     catch { /* An unreadable body cannot establish the next binding. */ }
   };
   return { generation, headers, verify, accepted, holdCommand: options => registry().holdCommand(link, generation, options),
