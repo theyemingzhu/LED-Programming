@@ -30,7 +30,8 @@ import { recoverCardLights } from '../lib/cardLiveControl.js';
 import { runtimeRecoveryExplanation } from '../lib/cardRecoveryReason.js';
 import { cardSwitchPending, subscribeCardSwitch } from '../lib/cardSwitch.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
-import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
+import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../lib/cardLink.js';
+import { activateCardTransport, getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { requestDiscoverySweep } from '../lib/stripDiscoverySweep.js';
 import { waitForCardRestart } from '../lib/cardDeployment.js';
 import { resolveCardProject } from '../lib/cardProjectResolver.js';
@@ -60,7 +61,7 @@ import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
-import { STUDIO_HARDWARE_OPERATION_EVENT } from '../lib/studioHardwareOperation.js';
+import { beginStudioHardwareOperation, STUDIO_HARDWARE_OPERATION_EVENT } from '../lib/studioHardwareOperation.js';
 import { useCardActions } from './CardActionsProvider.jsx';
 
 // The reconstruction itself moved to lib/cardProjectAdoption.js (the
@@ -834,6 +835,15 @@ export function SetupScreen({
     };
     setLedCountState({ busy: true, message: '' });
     const host = cardLink?.host || cardHost || '';
+    // A Wi-Fi refresh can hear this same chip at its station IP while the
+    // selected local name still works. Keep the route through the light check.
+    const selection = readPersistedCardIdentity()?.pickerSelectionId;
+    const previous = getActiveCardTransportAuthority(host);
+    const finishCount = cardLink?.transport === 'direct' ? beginStudioHardwareOperation('setup-led-count') : null;
+    let restartGeneration;
+    let authority;
+    const sameRestart = live => sameConnection(live) && live.operationGeneration === restartGeneration
+      && live.transport === 'direct' && !cardSwitchPending() && readPersistedCardIdentity()?.pickerSelectionId === selection;
     try {
       const written = await applySetupLedCount({
         host, pixels, pin, status: cardState.status, expectedSetup, stillCounting, applyCardParts,
@@ -845,32 +855,70 @@ export function SetupScreen({
       }
       // A length save can restart the card. Check the returning card and
       // outputs before sending a separate command to turn the strip on.
-      if (written.result?.rebooting || written.result?.requiresReboot) {
+      if ((written.result?.rebooting || written.result?.requiresReboot) && sameConnection(getCardLinkState())) {
         setLedCountState({ busy: true, message: 'Restarting the card…' });
         noteCardRestartPlanned();
+        restartGeneration = getCardLinkState().operationGeneration;
         try {
+          let firstBoot;
+          const matches = status => setupCountMatchesRestart(status, expectedSetup, written.runtimePackage);
           const restarted = await waitForCardRestart({
-            readStatus: () => readCardStatusEnvelope({ host, transport: cardLink?.transport }),
+            readStatus: async () => {
+              const status = await readCardStatusEnvelope({ host, transport: cardLink?.transport });
+              const live = getCardLinkState();
+              if (!finishCount || !status.commandReady || !matches(status) || !sameRestart(live)) return status;
+              // Let the link verify its normal pair of fresh answers, even
+              // when no background poll has yet heard the returning card.
+              firstBoot ||= status.bootId;
+              if (live.state === 'revalidating' && firstBoot === status.bootId
+                && (!live.candidateBootId || live.candidateBootId === status.bootId)) {
+                const next = reportCardStatusEnvelope({ host, transport: 'direct', status });
+                if (next.state === 'revalidating') return null;
+              }
+              return status;
+            },
             fromBootId: expectedSetup.bootId,
           });
-          if (!setupCountMatchesRestart(restarted, expectedSetup, written.runtimePackage)) {
+          if (!matches(restarted)) {
             throw new Error('Check the card and count before turning on the lights.');
+          }
+          if (finishCount) {
+            const live = getCardLinkState();
+            if (!sameRestart(live) || !isCardLinkConnected(live) || !matches(live.readiness)
+              || live.validatedBootId !== restarted.bootId || firstBoot !== restarted.bootId
+              || getActiveCardTransportAuthority(host) !== previous) {
+              throw new Error('Check the original card and count before turning on the lights.');
+            }
+            // An authority belongs to one boot. Replace only the selected
+            // route's old authority, without counting a reply twice.
+            if (previous) {
+              if (previous.cardId !== expectedSetup.cardId || previous.bootId !== expectedSetup.bootId) {
+                throw new Error('Check the original card before turning on the lights.');
+              }
+              authority = activateCardTransport({ connected: true, host, card: live.card, readiness: live.readiness }, {
+                expectedCardId: expectedSetup.cardId, expectedPersistedCardId: expectedSetup.cardId,
+                expectedPickerSelectionId: selection || '', transport: previous.transport, acknowledge: false,
+              });
+              if (!authority.connected) throw new Error('Reconnect the original card and check the count.');
+            }
           }
         } catch (restartError) {
           setLedCountState({ busy: false, message: `Studio couldn’t confirm the count after restart. ${restartError.message}` });
           setRecheckTick(tick => tick + 1);
           return;
-        } finally {
-          noteCardRestartSettled();
         }
       }
-      if (!sameConnection(getCardLinkState())) {
+      const live = getCardLinkState();
+      if (!sameConnection(live) || (restartGeneration != null && live.operationGeneration !== restartGeneration)) {
         setLedCountState({ busy: false, message: 'The card connection changed. Reconnect the original card and check the count.' });
         setRecheckTick(tick => tick + 1);
         return;
       }
       try {
-        await recoverCardLights({ patternId: 'warm-white', brightness: 0.55 }, cardConnectionOptionsFor(cardLink, host));
+        await recoverCardLights({ patternId: 'warm-white', brightness: 0.55 }, {
+          ...cardConnectionOptionsFor(cardLink, host), expectedCardId: expectedSetup.cardId, autoDiscover: false,
+          ...(authority ? { authority } : {}),
+        });
       } catch {
         setLedCountState({
           busy: false,
@@ -890,6 +938,12 @@ export function SetupScreen({
         busy: false,
         message: error?.message || 'Studio could not use that count.',
       });
+    } finally {
+      finishCount?.();
+      // Never settle a different operation that took over during the wait.
+      if (restartGeneration != null && getCardLinkState().operationGeneration === restartGeneration) {
+        noteCardRestartSettled();
+      }
     }
   };
 

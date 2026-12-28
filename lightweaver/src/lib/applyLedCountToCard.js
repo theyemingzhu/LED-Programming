@@ -270,6 +270,7 @@ export async function applyTypedLedCountToCard({
   expectedEvidence,
   expectedSetup,
   stillCounting,
+  canApply,
   pushConfig = pushConfigToCard,
   readEvidence = readCardStatusEnvelope,
   retry = {},
@@ -283,6 +284,7 @@ export async function applyTypedLedCountToCard({
   } catch {
     return { applied: false, reason: 'unreachable' };
   }
+  if (canApply && !canApply(evidence)) return { applied: false, reason: 'status-changed' };
   if (expectedSetup && (!sameSetup(expectedSetup, evidence) || (stillCounting && !stillCounting()))) {
     return { applied: false, reason: 'status-changed' };
   }
@@ -314,6 +316,7 @@ export async function applyTypedLedCountToCard({
       host,
       transport,
       ...(expectedSetup ? { expectedCardId: expectedSetup.cardId } : {}),
+      ...(canApply ? { canApply } : {}),
       reboot: 'if-needed',
       autoDiscover: false,
     });

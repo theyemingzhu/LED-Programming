@@ -38,13 +38,17 @@ export function CompCardPreview({ frame, design, segments, compiled, cardLink, p
   const powerHold = blackout ? 'lights-off' : power;
   // The transport can keep acknowledging its last picture even after the
   // renderer stopped. Release the stream until the preview can run again.
-  const held = Boolean(checking || control.busy || powerHold || paused || reason || busy || previewError);
+  // A repeated tile spends one press. While its renderer waits for a
+  // fresh frame, keep checking that grant without sending or asking again.
+  const waitingForReplay = Boolean(press && previewError?.waiting);
+  const held = Boolean(checking || control.busy || powerHold || paused || reason || busy || (previewError && !waitingForReplay));
   const blocked = viewer || held;
-  const running = wanted && !blocked && owner === 'patterns';
+  const armed = wanted && !blocked && owner === 'patterns';
+  const running = armed && !waitingForReplay;
   const live = useLiveFrameStream({
     editorFollow: true, bootId: cardLink.validatedBootId || cardLink.readiness?.bootId,
     running, host: running ? cardLink.host : '', cardId, projectId, screen: 'pattern', source, immediateStop: true,
-    toolPress: press, onTestLost: () => setWanted(false),
+    toolPress: press, testActive: armed, onTestLost: () => setWanted(false),
     getFrame: () => frame.current?.segments === segments ? reader?.(frame.current.pixels) : null,
   });
   const failure = liveStreamProblem(live);

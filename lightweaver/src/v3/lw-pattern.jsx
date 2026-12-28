@@ -25,6 +25,7 @@ import { PieceCaption, readStageView, writeStageView } from './PieceCaption.jsx'
 import { SetupJourneyChip } from '../components/SetupJourneyChip.jsx';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaultWarmPatternId } from './v3-data.js';
 import { useProject } from '../state/ProjectContext.jsx';
+import { isNewLayoutEmpty } from '../lib/projectModel.js';
 import { hasMod, isTypingTarget } from '../lib/shortcuts.js';
 import ListenToggle, { cardLacksCapability } from './ListenToggle.jsx';
 import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
@@ -214,6 +215,7 @@ import { claimEditor, editorLeads, editorMaySend, prepareEditorSave, useChecking
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
 import { patternStorageTarget } from '../lib/viewerSave.js';
+import { stillHoldsDesign } from '../lib/keepOnPiece.js';
 
 const SAVE_RESTART_NOTICE = 'Restarting the card…';
 
@@ -560,7 +562,30 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     return { needsBridge: !connected, directProbeReady: connected, localHandoff };
   }
 
-  function PatternScreen({ connected, cardLink, cardLifecycle, restoringCardConnection, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
+  // Mount neither the previous piece's preview nor its card controls while
+  // the new drawing is empty. Its first real strip starts a fresh editor.
+  function PatternScreen(props) {
+    const { currentProject, active, connected, go } = props;
+    if (!isNewLayoutEmpty(currentProject?.layout)) return <PatternEditor {...props} />;
+    return (
+      <div className="screen">
+        <div className="screen-scroll pm-new-layout" data-testid="patterns-empty">
+          <RoomSlot name="status" active={active}>
+            <strong className="pm-artwork-name" data-testid="patterns-artwork-name">{currentProject.name}</strong>
+          </RoomSlot>
+          <RoomSlot name="save" active={active}>
+            <SaveToCardButton connected={connected} disabled data-testid="pattern-install-on-card" />
+          </RoomSlot>
+          <h1 className="sr-only" tabIndex={-1}>Patterns</h1>
+          <h2>This layout has no lights yet</h2>
+          <p>Add a strip in Layout to preview patterns here.</p>
+          <button type="button" className="btn primary" onClick={() => go('layout')}>Open Layout</button>
+        </div>
+      </div>
+    );
+  }
+
+  function PatternEditor({ connected, cardLink, cardLifecycle, restoringCardConnection, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
     const switchingCard = Boolean(useCardTabs()?.switchingCard);
     const { workspaceAssets, session: cloudSession } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
@@ -3199,6 +3224,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           getCardWiringStatus({ host: safety.host || cardHost, transport: cardLink?.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }),
         ]), { onRetry: keepChecking });
         assertCardDeploymentPreflightIdentity(before, cardStatus);
+        if (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, before, cardStatus)) return;
         if ((wiringStatus.cardId && wiringStatus.cardId !== before.cardId)
           || (wiringStatus.buildId && wiringStatus.buildId !== before.buildId)) {
           throw new Error('The card changed during the wiring check. Nothing was sent.');
@@ -3253,6 +3279,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           response = await pushConfigToCard(packageForCard, {
             host: safety.host || cardHost,
             transport: cardLink?.transport,
+            canApply: byItself ? evidence => stillOurs()
+              && stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, evidence) : undefined,
             timeoutMs: 6000,
             reboot: 'if-needed',
             allowLayoutChange: undefined,
@@ -3812,6 +3840,20 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           setSelectedTargetId(ALL_SECTIONS_TARGET_ID);
           if (preview) scheduleBrowseLivePreview(normalizeSectionVisualLook(realLook.defaultLook), sectionTargets[0]);
         }
+        return;
+      }
+      // Keeping a whole pattern changes the installed default and sections,
+      // but preserves the named stack. Replaying that exact saved look must
+      // not draft it against the older stack and schedule another restart.
+      if (trustedTile && preview && active && !document.hidden && !switchingCard && !cardSwitchPending()
+        && !comp && !layersMode && !previewNeedsLab && REAL_PATTERN_BY_ID.has(p.id)
+        && target?.id === ALL_SECTIONS_TARGET_ID && pieceHasLook && pieceIsOurs
+        && !storing && !savingLayoutCopy && !saveRestarting && !holdPreviewSave && !appliedInPlace
+        && !hasUnsavedLookChanges && !Object.keys(draftLooks).length
+        && cardPlayingId === p.id && cardLink?.readiness?.currentPatternId === p.id
+        && standaloneController?.defaultLook?.patternId === p.id && look.patternId === p.id
+        && JSON.stringify(uniformSectionLook) === savedGlobalLookKey) {
+        scheduleBrowseLivePreview(look, target);
         return;
       }
       // A pattern choice edits the open stack's working copy. Keep its stable
@@ -4596,6 +4638,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               {/* Save to card sits in the top bar, in the place Layout has it. */}
               <RoomSlot name="save" active={active}>
                 <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook && cardSave.status !== 'failed'} needsSave={!keepsItself && !previewCue}
+                  separateCompDraft={Boolean(comp && !pieceIsOurs && !pieceHasLook && !holdPreviewSave && cardSave.status !== 'failed'
+                    && projectId && cardLink?.readiness?.projectId === projectId)}
                   allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
                   saving={storing} following={following} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
                 <SaveToCardButton

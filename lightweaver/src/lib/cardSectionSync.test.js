@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cardSectionSummary, ensureCardSectionsForPreview } from './cardSectionSync.js';
+import { cardSectionSummary, ensureCardSectionsForPreview, syncRuntimePackageToCard } from './cardSectionSync.js';
 import { deriveDraftDifference } from './cardDraftDifference.js';
 import { flashSectionOnCard, pushLivePreviewToCard } from './cardLiveControl.js';
 import { buildCardRuntimePackageFromProject } from './cardRuntimeProject.js';
@@ -116,6 +116,17 @@ test('a section preview sends exactly the installed wire id once and refuses a d
     await assert.rejects(preview, { reason: 'section-layout-mismatch' });
   }
   assert.equal(controls.length, 1);
+});
+
+test('quiet section sync passes its exact installation guard on to the config sender', async () => {
+  const canApply = evidence => evidence.projectRevision === 2;
+  await syncRuntimePackageToCard({
+    host: 'fixture.invalid', runtimePackage: { config: {} }, canApply,
+    pushConfig: async (_runtime, options) => {
+      assert.equal(options.canApply, canApply);
+      return { ok: true };
+    },
+  });
 });
 
 for (const transport of ['direct', 'bridge']) {

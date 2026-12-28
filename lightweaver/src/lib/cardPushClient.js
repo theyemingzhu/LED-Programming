@@ -1,4 +1,4 @@
-import { captureCardMutation, fetchCardMutation } from './cardTransport.js';
+import { CARD_RESTARTED_REASON, captureCardMutation, fetchCardMutation } from './cardTransport.js';
 // Client for pushing a runtime config from the designer to a live Lightweaver
 // card. Mirrors the firmware's /api/config POST endpoint.
 //
@@ -321,12 +321,22 @@ export const CARD_DID_NOT_ANSWER_MESSAGE = 'The card did not answer. Check it ha
 export const CARD_BUSY_WAIT_MS = 15000;
 export const CARD_BUSY_RETRY_MS = 1500;
 
-async function postConfigToHost(host, runtimePackage, options = {}) {
+// Quiet saves belong to the exact installed copy seen by the editor. An
+// identity check alone cannot rule out a newer revision of the same piece.
+function requireSaveInstallation(options, evidence) {
+  if (!options.canApply || (evidence && options.canApply(evidence))) return;
+  const error = new CardPushError('project-changed', 'Studio could not confirm the same version on the card. Check the card before saving again.');
+  error.delivery = 'not-sent';
+  throw error;
+}
+
+async function postConfigToHost(host, runtimePackage, options = {}, evidence) {
   const busyWaitMs = Number.isFinite(options.busyWaitMs) ? options.busyWaitMs : CARD_BUSY_WAIT_MS;
   const busyRetryMs = Number.isFinite(options.busyRetryMs) ? options.busyRetryMs : CARD_BUSY_RETRY_MS;
   const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const deadline = Date.now() + busyWaitMs;
   for (;;) {
+    requireSaveInstallation(options, evidence);
     try {
       return await postConfigToHostOnce(host, runtimePackage, options);
     } catch (error) {
@@ -643,6 +653,7 @@ async function resolveConfigRebootForCard(host, runtimePackage, options = {}) {
     await new Promise(resolve => setTimeout(resolve, options.readRetryMs ?? CARD_READ_RETRY.intervalMs));
     current = await readOnce();
   }
+  requireSaveInstallation(options, current);
   return rebootPlanFromCurrent(current, runtimePackage, options);
 }
 
@@ -703,7 +714,19 @@ export async function requestCardReboot(host, options = {}) {
     }, fetchImpl, binding);
     if (!response.ok) {
       const text = await response.text().catch(() => '');
-      throw new CardPushError('http', `card returned ${response.status}: ${text || 'reboot was rejected'}`, null, response.status);
+      const error = new CardPushError('http', `card returned ${response.status}: ${text || 'reboot was rejected'}`, null, response.status);
+      // The exact endpoint can reject an old boot before handling the
+      // reboot. Preserve that distinction without treating it as success.
+      if (binding.exactWritesRequired && response.status === 409 && !response.redirected) {
+        try {
+          const reply = JSON.parse(text);
+          const reasons = [reply?.reason, reply?.error].filter(value => value !== undefined);
+          if (reply?.ok === false && reasons.length && reasons.every(value => value === CARD_RESTARTED_REASON)
+            && (reply.code === undefined || reply.code === CARD_RESTARTED_REASON)
+            && (reply.cardId === undefined || reply.cardId === binding.cardId)) error.code = CARD_RESTARTED_REASON;
+        } catch { /* Keep unknown refusals as ordinary HTTP failures. */ }
+      }
+      throw error;
     }
   } finally {
     clearTimeout(timer);
@@ -779,6 +802,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
     host,
     flowId: options.commissioningFlowId,
   });
+  if (initialBridgeConfig || options.factoryBlank === true) requireSaveInstallation(options, null);
   // A factory-blank card has no known-good layout to protect or compare. The
   // exact final handoff envelope already proves card/version/build/boot and
   // grants one lifecycle-scoped config write. Keep that write atomic: no
@@ -810,12 +834,14 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
       exactIdentity = await withCardReadRetry(() => guardDirectCardMutation(host, {
         fetchImpl: options.fetchImpl,
         timeoutMs: Math.min(options.timeoutMs || 6000, saveReadMs(options)),
+        onVerified: evidence => requireSaveInstallation(options, evidence),
       }), {
         tries: options.readTries ?? CARD_READ_RETRY.tries,
         intervalMs: options.readRetryMs ?? CARD_READ_RETRY.intervalMs,
         shouldRetry: error => isCardSilenceError(error) && !isUnresolvedMdnsFailure(host, error),
       });
     } catch (cause) {
+      if (cause?.reason === 'project-changed') throw cause;
       const error = cause?.reason
         ? new CardPushError(cause.reason, cause.message, cause, cause.status)
         : normalizeConfigPushError(host, cause, transport);
@@ -936,6 +962,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
     preparedPayload,
   };
   if (useBridge) {
+    requireSaveInstallation(options, rebootPlan.current);
     try {
       return await bridgeRequest(
         'config',
@@ -953,9 +980,9 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
     }
   }
   try {
-    return await postConfigToHost(host, runtimePackage, pushOptions);
+    return await postConfigToHost(host, runtimePackage, pushOptions, rebootPlan.current);
   } catch (err) {
-    if (err?.delivery === 'rejected') throw err;
+    if (err?.delivery === 'rejected' || err?.reason === 'project-changed') throw err;
     if (options.autoDiscover !== false) {
       const found = await discoverCardStatus({
         preferredHost: host,
@@ -963,7 +990,11 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
       });
       if (found.connected && normalizeCardHost(found.host) !== normalizeCardHost(host)) {
         try {
-          await guardDirectCardMutation(found.host, { fetchImpl: options.fetchImpl, timeoutMs: Math.min(options.timeoutMs || 6000, 1500) });
+          requireSaveInstallation(options, found.status);
+          await guardDirectCardMutation(found.host, {
+            fetchImpl: options.fetchImpl, timeoutMs: Math.min(options.timeoutMs || 6000, 1500),
+            onVerified: evidence => requireSaveInstallation(options, evidence),
+          });
           const retryRebootPlan = await resolveConfigRebootForCard(found.host, runtimePackage, options);
           assertCardOutputCapacity(runtimePackage, retryRebootPlan.current);
           assertCardPixelAllocationCanBeTested(retryRebootPlan.current, runtimePackage);
@@ -992,8 +1023,10 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
             reboot: options.reboot === 'if-needed' ? retryRebootPlan.reboot : options.reboot,
             preparedPayload,
           };
-          return await postConfigToHost(found.host, runtimePackage, retryOptions);
+          return await postConfigToHost(found.host, runtimePackage, retryOptions, retryRebootPlan.current);
         } catch (retryErr) {
+          // Only the retry was stopped. The first reply may have been lost.
+          if (retryErr?.reason === 'project-changed') throw normalizeConfigPushError(host, err, transport);
           if (retryErr instanceof CardPushError) throw retryErr;
           throw normalizeConfigPushError(found.host, retryErr, transport);
         }

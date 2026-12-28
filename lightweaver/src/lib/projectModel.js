@@ -230,8 +230,16 @@ export function defaultStandaloneController(overrides = {}) {
   };
 }
 
-export function createDefaultProject() {
-  const defaultStrips = createDefaultCircleLayout();
+// New layout is an explicit request for an empty drawing. The first-run
+// practice project still has its two preview strips and their wiring.
+export function isNewLayoutEmpty(layout) {
+  return layout?.starterPending === true && layout.strips?.length === 0
+    && layout.patchBoard?.patches?.length === 0 && layout.wiring?.runs?.length === 0
+    && !layout.wiring.locked && !layout.svgText && !layout.layers?.length;
+}
+
+export function createDefaultProject({ emptyLayout = false } = {}) {
+  const defaultStrips = emptyLayout ? [] : createDefaultCircleLayout();
   return {
     version: PROJECT_VERSION,
     id: createProjectId(),
@@ -772,6 +780,7 @@ export function resolveStartupProject({
     || savedProject?.expressionScenes?.scenes?.length || (Array.isArray(savedController?.playlist)
       && savedController.playlist.length > 0 && !isImplicitDefaultPatternPlaylist(savedController.playlist));
   const projectHasWork = Boolean(savedArtwork) || savedProject?.layout?.starterPending === false || hasSavedContent
+    || isNewLayoutEmpty(project.layout)
     || (Array.isArray(project.layout?.strips) && project.layout.strips.length > 0
       && !isDefaultCircleLayout(project.layout.strips));
   // A legacy layout made only of generated default-circle strips is a

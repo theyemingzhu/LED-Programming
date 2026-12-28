@@ -47,7 +47,7 @@ import { isUncertainCardWriteFailure } from '../../../lib/cardTransientFailure.j
 import { captureCardMutation } from '../../../lib/cardTransport.js';
 import { prepareEditorSave } from '../../../lib/editorControl.js';
 import { cardControlBinding, controllerCapable, knownController } from '../../../lib/cardController.js';
-import { authorizeSaveTrial, waitForSaveTrial } from '../../../lib/wiringTrial.js';
+import { authorizeSaveTrial, settleSaveTrialBoot, testOutputTimeout, waitForSaveTrial } from '../../../lib/wiringTrial.js';
 import { readPersistedCardIdentity } from '../../../lib/cardIdentity.js';
 import { installedByThisBrowser } from '../../../lib/projectLifecycle.js';
 import { connectedCardConfigLimitBytes, preflightCardStorage } from '../../../lib/cardCapabilityEvidence.js';
@@ -339,9 +339,9 @@ export function CardPushControl({
     }
   };
 
-  const verifyWiringTestOutput = async attempt => {
-    if (!attempt.verifyTestOutputs) return;
-    const status = await readCardStatusEnvelope({
+  const verifyWiringTestOutput = async (attempt, settled) => {
+    if (!attempt.verifyTestOutputs && !settled) return;
+    const status = settled || await readCardStatusEnvelope({
       host: attempt.host, transport: getCardLinkState().transport, timeoutMs: CARD_SLOW_READ_MS,
     });
     const verification = verifyCardWiringTestOutputs(attempt.prepared, status, attempt.bootBeforeTest);
@@ -364,13 +364,14 @@ export function CardPushControl({
     return authorizeSaveTrial(wiringCandidate, fresh, wiring, restore);
   };
 
-  const showActiveWiringTest = async (attempt, activationId = wiringCandidate?.activationId) => {
+  const showActiveWiringTest = async (attempt, activationId = wiringCandidate?.activationId, restart) => {
     setWiringTestState('checking-outputs');
     try {
-      await settleLinkAfterTestRestart(attempt);
+      const settled = await settleSaveTrialBoot({ attempt, activationId, ...restart, assertCurrent: assertCurrentAttempt });
+      if (!settled) await settleLinkAfterTestRestart(attempt);
       attempt.testedBinding = cardControlBinding(getCardLinkState());
       attempt.testSelection = readPersistedCardIdentity()?.pickerSelectionId;
-      const status = await verifyWiringTestOutput(attempt) || getCardLinkState().readiness;
+      const status = await verifyWiringTestOutput(attempt, settled) || getCardLinkState().readiness;
       await waitForSaveTrial({ attempt, activationId }, status);
       assertCurrentAttempt(attempt);
       setWiringTestState('testing');
@@ -378,7 +379,8 @@ export function CardPushControl({
       setPushStatus('Testing the new wiring. Check that the lights are steady. The card will restore the working setup automatically if you do not confirm it.');
     } catch (error) {
       setWiringTestState('unverified');
-      setPushStatus(error.message || 'Studio could not verify the test outputs. Restore the working setup or check again.');
+      setPushStatus(error.name === 'AbortError' ? testOutputTimeout
+        : error.message || 'Studio could not verify the test outputs. Restore the working setup or check again.');
     }
   };
 
@@ -984,6 +986,7 @@ export function CardPushControl({
       assertCurrentAttempt(wiringCandidate.attempt);
       const { attempt } = wiringCandidate;
       const selected = getCardLinkState();
+      const selection = readPersistedCardIdentity()?.pickerSelectionId;
       const binding = cardControlBinding(selected);
       const testingStatus = await activateAndWaitForCardWiring(wiringCandidate.activationId, {
         host: attempt.host,
@@ -1007,7 +1010,7 @@ export function CardPushControl({
         expiresAt: Date.now() + (testingStatus.remainingMs || 90000),
         expiryChecks: 0,
       } : current);
-      await showActiveWiringTest(wiringCandidate.attempt);
+      await showActiveWiringTest(attempt, wiringCandidate.activationId, { wiring: testingStatus, generation: restartGeneration, selection });
     } catch (error) {
       setLightTestActivity('');
       const exactStaged = error.reason === 'activation-staged' && classifyCardDeploymentResume({
@@ -1071,7 +1074,7 @@ export function CardPushControl({
           checkWiringTarget = await checkSaveTrial(false, status);
         } catch (error) {
           setWiringTestState('unverified');
-          setPushStatus(error.message);
+          setPushStatus(error.name === 'AbortError' ? testOutputTimeout : error.message);
           return;
         }
         await confirmCardWiringCandidate(wiringCandidate.activationId, {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { webcrypto } from 'node:crypto';
 import { isUncertainCardWriteFailure } from './cardTransientFailure.js';
+import { stillHoldsDesign } from './keepOnPiece.js';
 import { classifyCardDeploymentResume, orchestrateCardDeploymentStart } from './cardDeployment.js';
 import {
   assertCardColorJourneySupport,
@@ -162,6 +163,90 @@ function response(body, ok = true) {
     text: async () => JSON.stringify(body),
   };
 }
+
+// Firmware 3500 names the project as piece.id here and projectId on status.
+// Keep the link at revision 7 so only the sender's own reads expose a change.
+for (const transport of ['direct', 'bridge']) test('quiet config checks the latest installation on ' + transport, async t => {
+  const originalWindow = globalThis.window;
+  globalThis.window = browserWithIdentity('https:');
+  t.after(() => { if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow; });
+  const info = {
+    app: 'Lightweaver', cardId: 'lw-aabbccddeeff', bootId: 'boot', buildId: 'build-123', buildNumber: 3500,
+    firmwareVersion: '1.9.1', piece: runtimePackage.config.piece, outputs: [{ pin: 16, pixels: 8 }],
+    projectRevision: 7, projectFingerprint: 'aa'.repeat(16),
+  };
+  const stale = { ...info, projectRevision: 8 };
+  const cases = [
+    ['changed revision', [stale]], ['changed after missed read', [null, stale]], ['missing', [null, null]],
+    ['changed boot', [{ ...info, bootId: 'later' }]], ['changed card', [{ ...info, cardId: 'lw-bbaaccddeeff' }]],
+    ['changed fingerprint', [{ ...info, projectFingerprint: 'bb'.repeat(16) }]],
+    ['ownership lost during look check', [info]], ['matching', [info]], ['manual', [stale]],
+    ['legacy', [{ ...info, projectRevision: 0, projectFingerprint: '' }]],
+  ];
+  if (transport === 'direct') cases.push(['changed before final read', [info]]);
+  for (const [name, replies] of cases) await t.test(name, async () => {
+    const release = name === 'legacy' ? replies[0] : info;
+    const record = { ...release, verified: true, studioFingerprint: info.projectFingerprint };
+    const link = { card: { id: info.cardId }, validatedBootId: info.bootId,
+      readiness: { ...release, projectId: info.piece.id } };
+    const reads = transport === 'direct' ? [name === 'changed before final read' ? stale : release, ...replies] : [...replies];
+    const calls = [];
+    let owned = true;
+    const answer = type => {
+      calls.push(type);
+      if (type === 'firmware-info') return reads.shift();
+      if (type === 'patterns') { if (name === 'ownership lost during look check') owned = false; return {}; }
+      if (type === 'config') return { ok: true, saved: true };
+      throw new Error('unexpected request ' + type);
+    };
+    const push = pushConfigToCard(runtimePackage, {
+      transport, host: 'fixture.invalid', autoDiscover: false, readTries: 2, readRetryMs: 1,
+      initialConfigAuthorityImpl: () => false,
+      canApply: name === 'manual' ? undefined : evidence => owned && stillHoldsDesign(link, record, info.piece.id, evidence),
+      bridgeRequestImpl: async type => answer(type),
+      fetchImpl: async url => response(answer(new URL(url).pathname.split('/').pop())),
+    });
+    if (['matching', 'manual', 'legacy'].includes(name)) {
+      assert.equal((await push).saved, true);
+      assert.deepEqual(calls, [...(transport === 'direct' ? ['firmware-info'] : []), 'firmware-info', 'patterns', 'config']);
+    } else {
+      await assert.rejects(push, { reason: 'project-changed', delivery: 'not-sent' });
+      assert.equal(calls.includes('config'), false);
+      if (name === 'changed before final read') assert.deepEqual(calls, ['firmware-info']);
+    }
+  });
+});
+
+test('quiet config never replays an uncertain write against a newer revision found on fallback', async t => {
+  const originalWindow = globalThis.window, originalFetch = globalThis.fetch;
+  globalThis.window = browserWithIdentity();
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
+  });
+  const info = { app: 'Lightweaver', cardId: 'lw-aabbccddeeff', bootId: 'boot', buildId: 'build-123',
+    piece: runtimePackage.config.piece, outputs: [{ pin: 16, pixels: 8 }], projectRevision: 7 };
+  let reads = 0, probes = 0, writes = 0;
+  globalThis.fetch = async () => { probes++; return response(info); };
+  const operation = pushConfigToCard(runtimePackage, {
+    transport: 'direct', host: 'fixture.invalid', canApply: status => status.projectRevision === 7,
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      if (path === '/api/firmware-info') return response(++reads === 4 ? { ...info, projectRevision: 8 } : info);
+      if (path === '/api/patterns') return response({});
+      if (path === '/api/config') {
+        if (++writes === 1) throw new TypeError('reply lost');
+        return response({ ok: true });
+      }
+      throw new Error('unexpected request');
+    },
+  });
+  // The original save may have landed. Do not clear its recovery receipt.
+  await assert.rejects(operation, error => error.reason === 'offline' && error.delivery !== 'not-sent');
+  assert.ok(probes > 0);
+  assert.equal(reads, 4);
+  assert.equal(writes, 1);
+});
 
 test('status preflight performs an uncached full status GET', async () => {
   let call;

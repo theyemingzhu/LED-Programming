@@ -70,6 +70,10 @@ function targetOf(link) {
   return { id, bootId, head, key, host, localOnly, transport: link.transport, status };
 }
 
+function firstSetup({ localOnly, status }) {
+  return !localOnly && (status.knownGoodProject === false || status.provisionalSetup === true);
+}
+
 function confirmedConfig({ status, id }) {
   return Boolean(status && status.ok !== false && !status.provisionalSetup
     && !status.wiringProbation?.active && !status.hasCandidate
@@ -386,9 +390,10 @@ export function createCardController({
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!valid(target, entry) || generation !== entry.snapshot.generation) return;
+    const confirmed = receipt?.ok === true && (receipt.cardId === undefined || receipt.cardId === target.id)
+      && (receipt.bootId === undefined || receipt.bootId === target.bootId);
     if (path === '/api/reboot') {
-      if (receipt?.ok !== true || (receipt.cardId !== undefined && receipt.cardId !== target.id)
-        || (receipt.bootId !== undefined && receipt.bootId !== target.bootId)) return;
+      if (!confirmed) return;
       // The card acknowledged this restart. Never release or renew on the
       // departing boot, even if a delayed status shows the new config on it.
       entry.restarting = true;
@@ -402,6 +407,13 @@ export function createCardController({
     if (path === '/api/config' && body?.piece?.id && body.projectFingerprint && Number.isInteger(body.projectRevision)) {
       config = { projectId: body.piece.id, projectRevision: body.projectRevision, projectFingerprint: body.projectFingerprint };
       Object.assign(readiness, config);
+      // The card can restart by itself before the reboot request answers.
+      // Defer heartbeats on this grant until it expires or the boot changes.
+      // A direct save can still request its reboot on the original route.
+      if (!target.localOnly && (!entry.activation || entry.activation.configPending) && confirmed && receipt.state !== 'staged'
+        && receipt.requiresConfirmation !== true && (receipt.requiresReboot === true || receipt.rebooting === true)) {
+        entry.activation = { rebootFrom: receipt.rebooting === true ? null : target };
+      }
     } else if (path === '/api/projects/commit' && /^[a-f0-9]{64}$/.test(body?.contentHash)) {
       const pending = entry.expected;
       if (pending?.config) {
@@ -478,12 +490,16 @@ export function createCardController({
     for (const entry of entries.values()) {
       const { target, wire, snapshot } = entry;
       const pending = entry.expected?.until > now() ? entry.expected : null;
-      if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && !entry.flight && !entry.activation
+      // A local heartbeat can be waiting for the browser lock at reload.
+      // It sends nothing, and stop() invalidates its callback before it can
+      // renew. Other operations and firmware renewals still need their reply.
+      const localRenewal = target.localOnly && entry.action === 'renew';
+      if (snapshot.state === 'owned' && !snapshot.busy && !entry.testing && (!entry.flight || localRenewal) && !entry.activation
         && !entry.commands && !(entry.interruptedUntil > now()) && !blocked(target.id, true) && entry.expires > now()
         && !wire?.busy && wire?.active && (!pending || (target.localOnly && pending.config))) {
         if (target.localOnly) {
           const owner = readLocal(target);
-          if (owner?.owner === tabId && owner.generation === wire.generation) {
+          if (owner?.owner === tabId && owner.generation === wire.generation && !owner.busy) {
             // Never replace the shared owner record without a lock. A newer
             // generation ignores this marker. At most one marker per card.
             const end = { owner: tabId, bootId: target.bootId, generation: wire.generation };
@@ -522,10 +538,16 @@ export function createCardController({
     const record = readLocal(target);
     return record?.owner === tabId && record.generation === entry.wire.generation;
   }
-  function canControl(link) {
+  function allowedDuringRestart(target, entry, route) {
+    const before = entry.activation?.rebootFrom;
+    return !entry.activation || (route === '/api/reboot' && before?.key === target.key
+      && before.host === target.host && before.transport === target.transport
+      && entry.target.host === target.host && entry.target.transport === target.transport);
+  }
+  function canControl(link, route) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
-    return !entry?.activation && valid(target, entry);
+    return valid(target, entry) && allowedDuringRestart(target, entry, route);
   }
   function resumeActivation(entry) {
     const due = entry.activation.due;
@@ -564,24 +586,34 @@ export function createCardController({
     const entry = entries.get(target?.id);
     if (!valid(target, entry) || generation !== entry.snapshot.generation
       || (entry.flight && entry.action === 'release')) throw failed('controller-changed');
+    const setup = config && firstSetup(target);
+    if (entry.activation || (setup && entry.flight)) throw failed('controller-busy');
     // Patterns can save without the installer wrapper. The same-tab write
     // lease is re-entrant and keeps other windows from taking a live save.
     const lease = config && globalThis.window
       ? getCardWriteLeaseRegistry().acquire({ cardId: target.id, operation: 'install-project' }) : null;
     if (lease && !lease.ok) throw failed('controller-busy');
+    // A first output setup can restart the card before the POST returns.
+    // An ordinary installed project's live save keeps its heartbeat.
+    const pending = setup && (entry.activation = { configPending: true });
     entry.commands = (entry.commands || 0) + 1;
-    return (interrupted = false) => {
+    return (interrupted = false, outcome) => {
       lease?.release();
       entry.commands -= 1;
       // A dropped save may still be writing. Later renewals cannot extend
       // this hold or transfer it to another grant.
       if (interrupted && entry.snapshot.generation === generation) entry.interruptedUntil = entry.expires;
+      if (pending && entry.activation === pending) {
+        if (interrupted && outcome?.ok !== true) pending.unknownAt = entry.target.status;
+        else resumeActivation(entry);
+      }
     };
   }
-  function headers(link, { layoutRead = false } = {}) {
+  function headers(link, { layoutRead = false, route } = {}) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!valid(target, entry)) throw failed(entry?.snapshot.state === 'other' ? 'controller-held' : 'controller-required');
+    if (!allowedDuringRestart(target, entry, route)) throw failed('controller-busy');
     // Opening a saved drawing checks the same grant as a write, but it
     // does not turn an idle return into an active edit.
     if (!target.localOnly || !layoutRead) {
@@ -941,7 +973,7 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
   const status = target.status;
   if (postBoot.has(route) && status.controller?.active === false && status.controller.busy === true) return null;
   if (!knownController(target.id)) observeCardController(link);
-  if (!canControlCard(link)) {
+  if (!registry().canControl(link, route)) {
     const intent = screen || manual.get(route);
     if (!intent) throw failed(getCardController(target.id).state === 'other' ? 'controller-held' : 'controller-required');
     const result = await requestCardControl(link, { screen: intent, signal, fetchImpl, save: true });
@@ -949,12 +981,13 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
   }
   const generation = cardControlGeneration(target.id);
   const activation = !target.localOnly && route === '/api/wiring/activate';
-  const renewing = activation && registry().renewing(target.id);
+  const setup = route === '/api/config' && firstSetup(target);
+  const renewing = (activation || setup) && registry().renewing(target.id);
   if (renewing) await renewing;
-  const headers = registry().headers(link, { layoutRead });
+  const headers = registry().headers(link, { layoutRead, route });
   const verify = current => {
     if (signal?.aborted || generation !== cardControlGeneration(target.id)
-      || cardControlBinding(current) !== target.key || !canControlCard(current)) throw failed('controller-changed');
+      || cardControlBinding(current) !== target.key || !registry().canControl(current, route)) throw failed('controller-changed');
   };
   verify(link);
   const accepted = (body, receipt) => {
@@ -975,7 +1008,7 @@ export function holdConfigCommand(proof) {
     const refused = ['not-sent', 'rejected'].includes(outcome?.delivery)
       || (outcome?.status >= 400 && outcome.status < 500) || (outcome?.ok === false && !outcome.status);
     const accepted = outcome?.ok === true && outcome.state !== 'staged' && !outcome.rebooting && !outcome.requiresReboot;
-    done(!refused && !accepted);
+    done(!refused && !accepted, outcome);
   };
 }
 

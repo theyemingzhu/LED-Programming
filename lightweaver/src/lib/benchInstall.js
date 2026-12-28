@@ -1,4 +1,4 @@
-import { captureCardMutation, fetchCardMutation } from './cardTransport.js';
+import { CARD_RESTARTED_REASON, captureCardMutation, fetchCardMutation } from './cardTransport.js';
 import { cardControlGeneration } from './cardController.js';
 // Installing the bench config — the ONE card write in the discovery flow, and
 // the wait that proves it actually landed.
@@ -424,16 +424,19 @@ export async function installBenchConfig({
       // The card already accepted the setup. A reboot request that got no
       // answer is a slow card, and firmware restarts on its own within 5 s
       // of an accepted save anyway — the ready-wait below is what decides.
-      // Saying "could not be set up" here was a failure about a write that
-      // landed (interruption test D7). A card that answered and refused still fails.
-      if (rebootError?.reason === 'binding-changed' && rebootError.requestSent === false
+      // The restart can also overtake the exact reboot POST. In that case
+      // only read back the new boot and setup. Never repeat either command.
+      const restarted = rebootError?.reason === 'http' && rebootError.status === 409
+        && rebootError.code === CARD_RESTARTED_REASON && writeBinding?.exactWritesRequired === true
+        && writeBinding.cardId === beforeInstall?.cardId && writeBinding.bootId === beforeInstall?.bootId;
+      if ((restarted || (rebootError?.reason === 'binding-changed' && rebootError.requestSent === false))
         && writeBinding && response.ok === true && beforeInstall?.cardId && beforeInstall.bootId
         && beforeInstall.firmwareVersion && beforeInstall.buildId && selectionCurrent?.()
         && waitOptions.expectedCard?.id === beforeInstall.cardId
         && config.piece?.id === BENCH_PROJECT_ID && config.provisional === true
         && config.projectFingerprint && Number.isInteger(config.projectRevision)) {
         restartProof = { before: beforeInstall, config, selectionCurrent };
-      } else if (!isTimedOutRead(rebootError)) throw rebootError;
+      } else if (rebootError?.status || !isTimedOutRead(rebootError)) throw rebootError;
     }
   }
 

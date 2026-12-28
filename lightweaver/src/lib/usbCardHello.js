@@ -22,6 +22,13 @@ export function usbHelloProblem(code) {
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+export function isNativeEspPort(port) {
+  try {
+    const info = port.getInfo();
+    return info.usbVendorId === 0x303a && info.usbProductId === 0x1001;
+  } catch { return false; }
+}
+
 function newId() { return globalThis.crypto.randomUUID(); }
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -75,7 +82,9 @@ function readIdentity(reply) {
  * slower flash-read inspection. With requireOpen, distinguish genuine silence
  * from a failed open, an interrupted check or an unverifiable reply.
  */
-export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false, singleRequest = false } = {}) {
+export async function helloUsbCard({
+  port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false, singleRequest = false, nativeReleaseCurrent,
+} = {}) {
   if (signal?.aborted) return null;
   if (!port?.open || serialPortCleanupState(port)) {
     if (requireOpen) throw usbOpenFailure(port || {});
@@ -83,13 +92,13 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
   }
   // The native open, CH340 retry and hello share one elapsed-time budget.
   const openDeadline = performance.now() + timeoutMs;
-  let reader, writer, closed = false, done = false;
+  let reader, writer, closed = false, done = false, cancelled = false;
   const ids = new Set();
   let problem = '', answer = null, sent = false;
   let settle;
   const result = new Promise(resolve => { settle = resolve; });
   const finish = value => { if (!done) { done = true; settle(value); } };
-  const cancel = () => { problem = ''; finish(null); };
+  const cancel = () => { cancelled = true; problem = ''; finish(null); };
   const interrupted = () => {
     if (closed || done) return;
     problem = INTERRUPTED;
@@ -105,12 +114,35 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     try { void writer?.abort().catch(() => {}); } catch { /* detached */ }
     try { reader?.releaseLock(); } catch { /* detached */ }
     try { writer?.releaseLock(); } catch { /* detached */ }
-    const closing = Promise.resolve().then(() => port.close());
+    const native = answer && typeof nativeReleaseCurrent === 'function' && isNativeEspPort(port);
+    const deadline = performance.now() + 300;
+    let expired = false;
+    const current = () => !expired && !cancelled && !signal?.aborted && port.connected !== false
+      && performance.now() < deadline && isNativeEspPort(port) && nativeReleaseCurrent(answer);
+    const closing = Promise.resolve().then(async () => {
+      // Windows can drop DTR first on close or a combined request, resetting
+      // USB Serial/JTAG. Only a verified first Find may release these lines.
+      if (native && typeof port.setSignals === 'function') {
+        try {
+          if (current()) {
+            await port.setSignals({ requestToSend: false });
+            if (current()) await port.setSignals({ dataTerminalReady: false });
+          }
+        } catch { /* Do not touch DTR after an RTS failure. Still close. */ }
+      }
+      return port.close();
+    });
+    // A native line request cannot be cancelled. Keep exclusive ownership
+    // through the actual close, even if the caller's 300 ms budget expires.
+    const pendingMessage = 'USB serial port is still closing after a card check. Retry after it clears.';
+    if (native) quarantineSerialPort(port, closing, pendingMessage);
     const outcome = await Promise.race([
       closing.then(() => 'closed', () => 'failed'), delay(300).then(() => 'pending'),
     ]);
-    if (outcome === 'pending') quarantineSerialPort(port, closing,
-      'USB serial port is still closing after a card check. Retry after it clears.');
+    if (native) {
+      expired = outcome === 'pending';
+      if (outcome !== 'closed' || cancelled || signal?.aborted || port.connected === false) answer = null;
+    } else if (outcome === 'pending') quarantineSerialPort(port, closing, pendingMessage);
     else if (outcome === 'failed') blockSerialPort(port);
   };
 

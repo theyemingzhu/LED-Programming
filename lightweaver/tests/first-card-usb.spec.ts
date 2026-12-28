@@ -457,9 +457,23 @@ test('one USB hello can survive a lost first GET and a station taking three seco
 
 // A browser can hold a local GET while the person reads its native question.
 // Model that pause on this cable alone. Never use a real network or chooser.
-for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Escape'] as const) {
+for (const answer of ['Allow after five seconds', 'Allow before a slow post-restart read', 'Block', 'Stop looking', 'Escape'] as const) {
   test('first USB network permission: ' + answer, async ({ page }) => {
-    const card = await installCable(page, false);
+    const restarting = answer === 'Allow before a slow post-restart read';
+    const card = restarting
+      ? await installCable(page, false, 'before-restart', 'native-restart')
+      : await installCable(page, false);
+    const closes: number[] = [];
+    if (restarting) {
+      card.state.stationIp = host;
+      await page.route('http://' + host + '/api/status*', async route => {
+        if (route.request().method() === 'GET' && closes.length < 2) {
+          closes.push(await page.evaluate(() => (window as any).__firstUsb.closes));
+          if (closes.length === 2) await new Promise(resolve => setTimeout(resolve, 3000));
+        }
+        await route.fallback();
+      });
+    }
     await page.addInitScript(host => {
       (window as any).__lwFrontDoor = 'on';
       const permission = Object.assign(new EventTarget(), { state: 'prompt' });
@@ -505,9 +519,13 @@ for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Esca
     if (answer === 'Stop looking') await page.getByRole('button', { name: answer }).click();
     if (answer === 'Escape') await find.press('Escape');
     await page.evaluate(state => (window as any).__answerQuestion(state), answer === 'Block' ? 'denied' : 'granted');
-    if (answer === 'Allow after five seconds') {
+    if (answer === 'Allow after five seconds' || restarting) {
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+      if (restarting) {
+        expect(closes).toEqual([1, 2]);
+        expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+      }
     } else {
       if (answer === 'Block') {
         await expect(page.getByTestId('first-run-usb-problem')).toContainText(/site settings/i);
@@ -519,7 +537,8 @@ for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Esca
       expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
     }
     expect(await page.evaluate(() => (window as any).__firstUsb))
-      .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+      .toEqual(restarting ? { chooser: 1, opens: 2, closes: 2, commands: ['hello', 'hello'] }
+        : { chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
     await finishHostedCheck(page, card);
   });
 }
@@ -1435,4 +1454,62 @@ test('checking the cable keeps keyboard focus and ignores repeated Enter until E
   await expect(find).toBeEnabled();
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+});
+
+test('first Find releases native RTS before DTR and verifies the same boot after close', async ({ page }) => {
+  const card = await installCable(page, true, 'boot-matrix-1', 'native-restart');
+  card.state.stationIp = host;
+  await allowLocalNetwork(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
+  await page.evaluate(async () => {
+    const [port] = await (navigator as any).serial.getPorts();
+    const close = port.close;
+    const log = (window as any).__nativeClose = { steps: [] as string[], reset: false };
+    let rts = true, dtr = true;
+    port.setSignals = async (signals: Record<string, boolean>) => {
+      log.steps.push(JSON.stringify(signals) + ' after ' + (window as any).__firstUsb.commands.length);
+      // A combined Windows request updates DTR first. Model the reset
+      // if DTR drops with RTS high, including on an unprepared close.
+      if (signals.dataTerminalReady === false) {
+        if (rts) log.reset = true;
+        dtr = false;
+      }
+      if (signals.requestToSend === false) {
+        await new Promise(resolve => setTimeout(resolve, 15));
+        rts = false;
+      }
+    };
+    port.close = async () => {
+      if (rts || dtr) log.reset = true;
+      log.steps.push('close');
+      await close();
+    };
+  });
+  // Only the first read models the reset at close. Later status polls can
+  // still be in flight when finishHostedCheck has unloaded the document.
+  let sawStatus = false;
+  await page.route('http://' + host + '/api/status*', async route => {
+    if (!sawStatus && route.request().method() === 'GET') {
+      sawStatus = true;
+      const reset = await page.evaluate(() => {
+        const log = (window as any).__nativeClose;
+        log.steps.push('GET');
+        return log.reset;
+      });
+      if (reset) card.state.bootId = 'reset-on-close';
+    }
+    return route.fallback();
+  });
+  await page.getByTestId('first-run-card-door').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__nativeClose.steps.includes('GET'))).toBe(true);
+  const log = await page.evaluate(() => (window as any).__nativeClose);
+  expect(log.steps.slice(0, 4)).toEqual(['{"requestToSend":false} after 1', '{"dataTerminalReady":false} after 1', 'close', 'GET']);
+  expect(log.reset).toBe(false);
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
 });

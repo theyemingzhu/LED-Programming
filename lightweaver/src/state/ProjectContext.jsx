@@ -6,6 +6,7 @@ import { samplePath } from '../lib/mapper.js';
 import { normalizeStripPixelCount, shouldRebuildStripPixels } from '../lib/stripPixels.js';
 import {
   createDefaultProject,
+  isNewLayoutEmpty,
   DEFAULT_SYM_SETTINGS,
   defaultStandaloneController,
   migrateProject,
@@ -942,7 +943,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     // Bring back custom patterns this browser lacks; existing ones are never replaced.
     restoreEmbeddedCustomPatterns(data.embeddedCustomPatterns);
     const { layout, pattern, show, live, devices } = data;
-    const shouldSeedDefaultLayout = !layout.svgText && !(layout.layers || []).length && !(layout.strips || []).length;
+    const shouldSeedDefaultLayout = !isNewLayoutEmpty(layout) && !layout.svgText && !(layout.layers || []).length && !(layout.strips || []).length;
     const sourceStrips = shouldSeedDefaultLayout ? defaults.layout.strips : (layout.strips || []);
     const restoredStrips = restoreStripPixels(sourceStrips);
     setProjectId(data.id || defaults.id);
@@ -1395,7 +1396,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     return result.ok ? { ...result, marker: replacementMarker } : result;
   }, [applyProject, dispatchProjectLifecycle, projectName, requestReplacementConfirmation]);
 
-  const replaceWithNewProject = useCallback(options => replaceProject(createDefaultProject(), options), [replaceProject]);
+  const replaceWithNewProject = useCallback(options => replaceProject(createDefaultProject({ emptyLayout: true }), options), [replaceProject]);
   const dismissQuarantine = useCallback(() => {
     clearAutosaveQuarantine();
     setAutosaveQuarantine(null);

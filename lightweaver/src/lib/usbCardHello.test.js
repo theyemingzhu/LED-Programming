@@ -36,6 +36,77 @@ function fakePort(reply, { openFails = false } = {}) {
 }
 const ok = (request, extra = {}) => ({ ...GOOD, protocol: 'lightweaver-usb-wifi', version: 1, id: request.id, command: 'hello', ...extra });
 
+function nativeCable(reply = request => [ok(request)]) {
+  const port = fakePort(reply);
+  const history = [];
+  port.getInfo = () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 });
+  port.setSignals = async lines => { history.push(lines); };
+  port.close = async () => { history.push('close'); port.closed++; port.readable = port.writable = null; };
+  return { port, history };
+}
+
+test('a first-use native hello releases RTS before DTR, never in a combined request or before identifying the cable', async () => {
+  const { port, history } = nativeCable();
+  port.setSignals = async lines => {
+    history.push(lines);
+    assert.deepEqual(port.writes.map(request => request.command), ['hello']);
+    await new Promise(resolve => setImmediate(resolve));
+    history.push('done');
+  };
+  assert.equal((await helloUsbCard({ port, nativeReleaseCurrent: () => true }))?.cardId, GOOD.cardId);
+  assert.deepEqual(history, [{ requestToSend: false }, 'done', { dataTerminalReady: false }, 'done', 'close']);
+  assert.equal(serialPortCleanupState(port), '');
+});
+
+test('native release is opt-in and never runs on unverified, removed or unrecognized ports', async () => {
+  for (const scenario of ['not opted in', 'invalid', 'silent', 'removed', 'wrong pid', 'changed']) {
+    const { port, history } = nativeCable(request => scenario === 'silent' ? []
+      : [ok(request, scenario === 'invalid' ? { bootId: '' } : {})]);
+    if (scenario === 'removed') port.connected = false;
+    if (scenario === 'wrong pid') port.getInfo = () => ({ usbVendorId: 0x303a, usbProductId: 1 });
+    await helloUsbCard({ port, timeoutMs: 150, nativeReleaseCurrent: scenario === 'not opted in' ? undefined : () => scenario !== 'changed' });
+    assert.deepEqual(history, ['close'], scenario);
+  }
+});
+
+test('a rejected, disconnected, cancelled or superseded RTS release never drops DTR', async () => {
+  for (const scenario of ['rejected', 'removed', 'cancelled', 'superseded']) {
+    const { port, history } = nativeCable();
+    let current = true;
+    const controller = new AbortController();
+    port.setSignals = async lines => {
+      history.push(lines);
+      if (scenario === 'rejected') throw new Error('no control lines');
+      if (scenario === 'removed') port.connected = false;
+      if (scenario === 'cancelled') controller.abort();
+      if (scenario === 'superseded') current = false;
+    };
+    await helloUsbCard({ port, signal: controller.signal, nativeReleaseCurrent: () => current });
+    assert.deepEqual(history, [{ requestToSend: false }, 'close'], scenario);
+  }
+});
+
+test('a late native release stays reserved and cannot act on the next owner', async () => {
+  const { port, history } = nativeCable();
+  let finish;
+  const stalled = new Promise(resolve => { finish = resolve; });
+  port.setSignals = async lines => { history.push(lines); await stalled; };
+  try {
+    assert.equal(await helloUsbCard({ port, nativeReleaseCurrent: () => true }), null);
+    assert.deepEqual(history, [{ requestToSend: false }]);
+    assert.equal(serialPortCleanupState(port), 'pending');
+    assert.equal(await helloUsbCard({ port }), null);
+    assert.equal(port.opened, 1);
+  } finally {
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.deepEqual(history, [{ requestToSend: false }, 'close']);
+  assert.equal(serialPortCleanupState(port), '');
+  assert.equal((await helloUsbCard({ port }))?.cardId, GOOD.cardId);
+  assert.deepEqual(history, [{ requestToSend: false }, 'close', 'close']);
+});
+
 test('cancelling a background hello releases the port and never sends another request', async () => {
   const controller = new AbortController();
   const port = fakePort(() => { controller.abort(); return []; });

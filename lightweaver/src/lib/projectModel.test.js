@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createDefaultProject, migrateProject, resolveStartupProject, toLegacyProject } from './projectModel.js';
+import { createDefaultProject, isNewLayoutEmpty, migrateProject, resolveStartupProject, toLegacyProject } from './projectModel.js';
 import { createDefaultPatchBoard } from './patchBoard.js';
 import { createDefaultCircleLayout } from './defaultCircleLayout.js';
 import { makeDefaultWiring } from './wiringModel.js';
@@ -10,6 +10,28 @@ import { addProjectStacksToPlaylist, getProjectStackReview } from './projectStac
 import { buildCardRuntimePackageFromProject } from './cardRuntimeProject.js';
 
 const jsonRoundTrip = value => JSON.parse(JSON.stringify(value));
+
+test('explicit New layout starts with no sample targets and stays empty until the first real strip', () => {
+  const project = createDefaultProject({ emptyLayout: true });
+  assert.equal(project.layout.strips.length, 0);
+  assert.equal(project.layout.starterPending, true, 'the first shape chooser remains available');
+  assert.deepEqual(project.layout.patchBoard.patches, []);
+  assert.deepEqual(project.layout.wiring.runs, []);
+  assert.deepEqual(project.layout.wiring.outputs[0].runIds, []);
+  assert.equal(isNewLayoutEmpty(project.layout), true);
+  const restored = resolveStartupProject({
+    savedProject: jsonRoundTrip({ ...project, name: 'Tomorrow' }),
+    legacyLayoutProject: { version: 2, strips: [{ id: 'old-strip', pathData: 'M0 0 L20 0', pixelCount: 20 }] },
+  });
+  assert.equal(restored.name, 'Tomorrow');
+  assert.equal(isNewLayoutEmpty(restored.layout), true);
+  const line = { id: 'first', pathData: 'M0 0 L30 0', pixelCount: 30 };
+  assert.equal(isNewLayoutEmpty({ ...restored.layout, strips: [line], starterPending: false }), false);
+  const practice = createDefaultProject();
+  assert.deepEqual(practice.layout.strips, createDefaultCircleLayout());
+  assert.equal(isNewLayoutEmpty(practice.layout), false);
+  assert.equal(isNewLayoutEmpty(migrateProject({ version: 2, strips: [] }).layout), false);
+});
 
 test('new projects start with one explicit physical data wire', () => {
   const project = createDefaultProject();

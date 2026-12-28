@@ -9,6 +9,9 @@ import { editorLeads, prepareEditorSave } from './editorControl.js';
 import { cardActionReducer, createCardActionState } from './cardAction.js';
 import { CARD_READ_RETRY, cardGaveNoAnswer, withCardReadRetry } from './cardPushClient.js';
 import { canOfferViewerSave, patternStorageTarget } from './viewerSave.js';
+import { reverifyInstallation } from './projectLifecycle.js';
+import { cardChangedSinceSeen } from './patternGate.js';
+import * as keep from './keepOnPiece.js';
 
 const id = 'lw-112233445566';
 const paired = { id, pickerSelectionId: 'picked' };
@@ -23,7 +26,7 @@ const args = { paired, link, cards, projectId, installation, control: { state: '
 
 // Run the actual Patterns preflight and its header slot with the previous
 // installation still verified. Stop before issuing any hardware command.
-async function interruptedSave(interruption, byItself = false) {
+async function interruptedSave(interruption, byItself = false, evidence = {}) {
   const source = readFileSync(new URL('../v3/lw-pattern.jsx', import.meta.url), 'utf8');
   const handler = source.slice(source.indexOf('const savePreviewToCard = async'), source.indexOf('const saveReceipt ='));
   const start = source.indexOf('<PieceStatus testId="pattern-install-on-card"');
@@ -32,8 +35,11 @@ async function interruptedSave(interruption, byItself = false) {
   const noop = () => {};
   let allowed = true, reads = 0, writes = 0, message = '';
   let cardSave = createCardActionState();
+  const record = evidence.record || installation;
+  const live = evidence.live || readiness;
   const deps = {
-    cardLink: link, cardHost: link.host, layoutHasLights: true, cardSwitchPending: () => false, installPreparing: false,
+    ...keep, patternStorageTarget,
+    cardLink: { ...link, readiness: live }, cardHost: link.host, layoutHasLights: true, cardSwitchPending: () => false, installPreparing: false,
     projectId, liveCardId: id, previewEditor: { current: { active: true, generation: 1, projectId } },
     setSavedDraft: noop, setInstallPreparing: noop, noteCardCheckHold: noop, noteCardCheckRelease: noop,
     staleCardConflict: false, lookLoss: null, lookKeepOutcome: null, compHoldingLights: {}, saveAnywayRef: {},
@@ -42,23 +48,25 @@ async function interruptedSave(interruption, byItself = false) {
       return interruption === 'before' ? null : () => allowed;
     },
     editingProjectOnly: false, currentPatternInstallAccess: () => 'ready', installIntentRef: {}, projectAuthorizationRef: {},
-    pendingSaveRef: {}, cancelRestartPick: noop, projectLifecycle: { installation, generation: 1, editedRevision: 0 },
+    pendingSaveRef: {}, cancelRestartPick: noop, projectLifecycle: { installation: record, generation: 1, editedRevision: 0 },
     draftLooks: {}, board: {}, standaloneController: {}, serializeProject: noop,
-    preparePatternSave: () => ({ prepared: { runtimePackage: {} } }), runtimePackageForCardOperation: noop,
+    preparePatternSave: () => ({ prepared: { runtimePackage: {}, config: {} } }), runtimePackageForCardOperation: noop,
     setHandoffUrl: noop, setStatusKind: noop, setStatus: value => { message = value; }, setSavingLayoutCopy: noop,
     prepareCardStoragePayload: noop, connectedCardConfigLimitBytes: noop, checkCardLayoutWriteSafety: async () => ({ ok: true }),
     withCardReadRetry: (read, options) => withCardReadRetry(read, { ...options, sleep: noop }), CARD_READ_RETRY, cardGaveNoAnswer,
-    readCardProjectEvidence: async () => { reads++; if (interruption === 'silent') throw new TypeError('offline'); return readiness; },
-    matchesCurrentCardProjectEvidence: () => true, structurallyInstalledRecord: () => installation, studioFingerprintsForCard: noop,
-    cardChangedSinceSeen: () => false, readCardStatusEnvelope: async () => readiness,
+    readCardProjectEvidence: async () => { reads++; if (interruption === 'silent') throw new TypeError('offline'); return evidence.before || live; },
+    matchesCurrentCardProjectEvidence: () => true, structurallyInstalledRecord: () => record, studioFingerprintsForCard: noop,
+    cardChangedSinceSeen, setStaleCardConflict: () => { message = 'conflict'; }, readCardStatusEnvelope: async () => evidence.status || live,
     getCardWiringStatus: async () => {
-      allowed = false;
+      allowed = interruption === 'ready';
       if (interruption === 'replacement') deps.previewEditor.current.generation++;
       return {};
     },
     assertCardDeploymentPreflightIdentity: noop,
-    cardConfigRequiresWiringTest: () => false, cardReadingRef: { current: readiness }, allowLookRemovalRef: {},
-    newSaveAttemptId: () => { writes++; }, dispatchCardSave: action => { cardSave = cardActionReducer(cardSave, action); },
+    cardConfigRequiresWiringTest: () => false, cardReadingRef: { current: live }, allowLookRemovalRef: {},
+    newSaveAttemptId: () => 'attempt', pendingDraftFingerprint: noop, writePendingCardSave: noop,
+    pushConfigToCard: async () => { writes++; throw Object.assign(new Error('mock stopped'), { status: 409 }); },
+    dispatchCardSave: action => { cardSave = cardActionReducer(cardSave, action); },
     React, PieceStatus: 'piece-status', SaveToCardButton: 'save-button', connected: true, pieceHasLook: true,
     hasUnsavedLookChanges: false, pieceIsOurs: true, holdPreviewSave: false, colorOrderOpen: false, switchingCard: false,
     comp: false, previewCue: false, following: 'viewing', storing: false, cardBlackedOut: false, currentSave: false,
@@ -116,6 +124,37 @@ test('a matching installation never makes the starter preview strips eligible fo
   assert.equal(patternStorageTarget({ ...target, projectId: 'other' }), false);
   assert.equal(patternStorageTarget({ ...target, cardId: 'other' }), false);
   assert.equal(patternStorageTarget({ ...target, readiness: { ...readiness, projectFingerprint: 'cd'.repeat(32) } }), false);
+});
+
+test('Patterns only schedules a quiet save after the restored receipt is reverified for this exact installation', () => {
+  const target = { cardId: id, projectId, layoutHasLights: true, readiness };
+  const restored = { installation: { ...installation, verified: false }, installedRevision: 0, editedRevision: 0 };
+  const check = current => reverifyInstallation(restored, { ...current, studioProjectId: projectId }).installation;
+  const newer = { ...readiness, projectRevision: 1 };
+  assert.equal(check(newer).verified, false);
+  assert.equal(patternStorageTarget({ ...target, installation: check(newer), readiness: newer }), false);
+  assert.equal(patternStorageTarget({ ...target, installation: restored.installation }), false);
+  assert.equal(patternStorageTarget({ ...target, installation: check(readiness) }), true);
+  for (const change of [{ projectRevision: 1 }, { projectRevision: undefined }, { cardId: 'lw-0123456789ab' },
+    { projectFingerprint: '' }, { projectFingerprint: null }, { projectFingerprint: 'invalid' }]) {
+    assert.equal(patternStorageTarget({ ...target, installation, readiness: { ...readiness, ...change } }), false);
+  }
+});
+
+test('Patterns rechecks quiet saves at the send boundary without blocking a deliberate draft save', async () => {
+  const newer = { ...readiness, projectRevision: 1 };
+  const restored = { ...installation, verified: false };
+  for (const evidence of [{ record: restored, live: newer }, { before: newer }, { status: newer },
+    { status: { ...readiness, bootId: 'new' } }, { before: { ...readiness, projectFingerprint: undefined } }]) {
+    const result = await interruptedSave('ready', true, evidence);
+    assert.equal(result.writes, 0);
+    assert.equal(result.message, '');
+  }
+  const conflict = await interruptedSave('ready', true, { before: { ...readiness, projectFingerprint: 'cd'.repeat(32) } });
+  assert.equal(conflict.message, 'conflict');
+  assert.equal(conflict.writes, 0);
+  assert.equal((await interruptedSave('ready', true)).writes, 1);
+  assert.equal((await interruptedSave('ready', false, { record: restored, live: newer })).writes, 1);
 });
 
 test('an idle exact installation offers an explicit save on Wi-Fi or through the card page without claiming', () => {
