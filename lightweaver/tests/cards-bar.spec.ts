@@ -1556,9 +1556,7 @@ async function watchCrossSave(page: Page) {
   });
 }
 
-test('a second Connect in the address picker opens the selected backup without offering the first project', async ({ page, baseURL }, info) => {
-  test.setTimeout(90_000);
-  const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+function installCardCopies(cards: Awaited<ReturnType<typeof studio>>['cards']) {
   for (const [card, source] of [[cards.tree, tree], [cards.mandala, mandala]] as const) {
     const envelope = createProjectEnvelope(
       layoutBackupFromProject(source, { owner: { accountId: 'owner', name: 'owner@example.test' }, at: 1 }),
@@ -1566,6 +1564,12 @@ test('a second Connect in the address picker opens the selected backup without o
     );
     card.state.projectStore = { projectId: envelope.projectId, head: envelope.contentHash, text: canonicalProjectJson(envelope) };
   }
+}
+
+test('a second Connect in the address picker opens the selected backup without offering the first project', async ({ page, baseURL }, info) => {
+  test.setTimeout(90_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+  installCardCopies(cards);
   await page.getByTestId('card-tabs-add').click();
   await page.getByTestId('card-tabs-find').click();
   const picker = page.getByRole('region', { name: 'Lightweaver cards' });
@@ -1699,6 +1703,126 @@ test('Find another card keeps Open in place and retains both guest tabs after a 
   await expect(tab(page, TREE_CARD)).toContainText('Tree');
   expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST'
     && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+for (const timing of ['while searching', 'after a lost check', 'without an offline backup'] as const) {
+  test(timing === 'without an offline backup'
+    ? 'Connect holds Tree apart until the worker opens Spirit without an offline backup'
+    : 'Connect opens a found Spirit in one press ' + timing, async ({ page, baseURL }, info) => {
+    test.setTimeout(90_000);
+    const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+    if (timing !== 'without an offline backup') installCardCopies(cards);
+    const add = async () => {
+      await page.getByTestId('card-tabs-add').click();
+      await page.getByTestId('card-tabs-find').click();
+    };
+    const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+    const row = (id: string) => picker.locator('[data-card-id="' + id + '"]');
+    const connect = (id: string) => row(id).getByRole('button', { name: /^Connect / });
+    const connected = (name: string) => expect(page.getByRole('heading', { name: name + ' is connected' })).toBeVisible({ timeout: 20_000 });
+    await add();
+    await picker.getByLabel('Card address').fill(TREE_HOST);
+    await picker.getByRole('button', { name: 'Check address' }).click();
+    await expect(row(TREE_CARD)).toContainText('Reachable');
+    await connect(TREE_CARD).click();
+    await connected('Tree');
+    await page.keyboard.press('Escape');
+    await add();
+    // Keep unrelated addresses unanswered after Spirit has already replied.
+    if (timing === 'while searching') {
+      await page.route(url => /^192\.168\.18\.(?:1\d\d|2[0-4]\d)$/.test(url.hostname), async route => {
+        await new Promise(resolve => setTimeout(resolve, 590));
+        await route.abort('connectionrefused');
+      });
+    }
+    await picker.getByRole('button', { name: 'Find cards', exact: true }).click();
+    await expect(row(MANDALA_CARD)).toContainText('Reachable', { timeout: 20_000 });
+    const target = connect(MANDALA_CARD);
+    let lost = 0;
+    if (timing === 'while searching') {
+      await expect(picker.getByRole('button', { name: /Finding cards/ })).toBeVisible();
+      expect(await target.isEnabled(), 'A verified result can be selected before the scan finishes').toBe(true);
+    } else {
+      await expect(picker).toContainText('2 cards found.', { timeout: 20_000 });
+      if (timing === 'after a lost check') await page.route(url => url.hostname === MANDALA_HOST && url.pathname === '/api/status', async route => {
+        expect(route.request().method()).toBe('GET');
+        lost++;
+        await route.abort('connectionreset');
+      }, { times: 1 });
+    }
+    await watchCrossSave(page);
+    await target.click();
+    if (timing === 'without an offline backup') {
+      await expect(row(MANDALA_CARD)).toContainText('Connected', { timeout: 15_000 });
+      await expect(page.getByText('Tree plays on another card.', { exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Open installed project', exact: true }).click();
+    }
+    await connected('Mandala');
+    await page.screenshot({ path: info.outputPath('spirit-after-one-press.png') });
+    expect(lost).toBe(timing === 'after a lost check' ? 1 : 0);
+    expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
+    await expect(tab(page, MANDALA_CARD)).toContainText('Mandala');
+    await expect(tab(page, TREE_CARD)).toContainText('Tree');
+    expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST'
+      && r.path !== '/api/owner/capability')).toEqual([]);
+  });
+}
+
+test('a Guest reload never shows Spirit as Tree while waiting for the installed name', async ({ page, baseURL }, info) => {
+  test.setTimeout(75_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, signedOut: true, hash: '#screen=card' });
+  // Copies may share the embedded project ID but have different names on the
+  // two cards. The browser's saved title is not evidence about either board.
+  Object.assign(cards.mandala.state, { projectId: tree.id, projectName: 'Mandala Test' });
+  await page.evaluate(({ card, host, project }) => {
+    localStorage.setItem('lw_project_library_v1', JSON.stringify({ version: 1, records: [
+      { id: 'saved-tree', name: project.name, createdAt: 1, updatedAt: 1, projectVersion: project.version, project },
+    ] }));
+    localStorage.setItem('lw_card_picker_card_v1:' + card, JSON.stringify({
+      id: card, cardName: 'Spirit', name: 'Mandala Test', projectId: project.id,
+      address: host, host, exactWrites: true, lastSeenAt: new Date().toISOString(),
+    }));
+  }, { card: MANDALA_CARD, host: MANDALA_HOST, project: tree });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let reading = false;
+  await page.route('http://' + MANDALA_HOST + '/api/status**', async route => {
+    reading = true;
+    await hold;
+    await route.fallback();
+  });
+  const spirit = tab(page, MANDALA_CARD);
+  const control = page.getByTestId('controller-menu');
+  const add = page.getByTestId('card-tabs-add');
+  const bounds = () => Promise.all([control, add].map(target => target.boundingBox()));
+  let before: Awaited<ReturnType<typeof bounds>> = [];
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 18_000 });
+    await expect.poll(() => reading).toBe(true);
+    await expect(spirit).toContainText('Spirit');
+    before = await bounds();
+    await page.screenshot({ path: info.outputPath('before-spirit-answers.png') });
+    expect.soft(await spirit.innerText(), 'never borrow a saved Tree title').not.toContain('Tree');
+    expect.soft(await spirit.locator('.ct-main').getAttribute('title')).not.toContain('Tree is on it');
+  } finally {
+    release();
+  }
+  await expect(spirit).toHaveAttribute('data-dot', 'on', { timeout: 18_000 });
+  await expect(spirit).toContainText('Mandala Test');
+  await expect(tab(page, TREE_CARD)).toContainText('Tree');
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
+  const after = await bounds();
+  await page.screenshot({ path: info.outputPath('after-spirit-answers.png') });
+  for (const [index, target] of [control, add].entries()) {
+    const original = before[index];
+    if (!original || !after[index]) throw Error('Missing card controls');
+    expect.soft(await target.evaluate((el, box) => el.contains(document.elementFromPoint(
+      box.x + box.width / 2, box.y + box.height / 2)), original), 'retain the original button ' + index).toBe(true);
+    expect.soft(Math.abs(original.x - after[index]!.x), 'movement of card control ' + index).toBeLessThanOrEqual(1);
+  }
+  expect([...configWrites(cards.mandala), ...configWrites(cards.tree)]).toEqual([]);
 });
 
 test('a clean signed-out switch never flashes a proposal to replace one recovered project with the other', async ({ page, baseURL }, info) => {

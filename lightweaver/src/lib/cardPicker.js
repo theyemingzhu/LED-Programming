@@ -16,7 +16,8 @@ import { resolveCardProject } from './cardProjectResolver.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { activeCardUpdateState } from './cardLifecycle.js';
-import { activateCardTransport, probeCardTransport, probeKnownStation, revokeActiveCardTransportAuthority } from './cardTransport.js';
+import { activateCardTransport, interruptedStatusRead, probeCardTransport, probeKnownStation, revokeActiveCardTransportAuthority } from './cardTransport.js';
+import { cardControlBinding } from './cardController.js';
 import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
@@ -244,6 +245,26 @@ async function probePickerCard(host, { expectedCardId = '', fetchImpl, signal, t
   });
 }
 
+// Keep the normal first deadline. A lost GET on a freshly chosen Wi-Fi
+// result gets one short recheck, never a replay after any HTTP response.
+async function probeWifiChoice({ id, host }, { signal, fetchImpl, current }) {
+  let answered = false;
+  const read = timeoutMs => probeCardTransport({
+    host, expectedCardId: id, signal, pinLocalHandoff: true, timeoutMs,
+    fetchImpl: async (url, init) => {
+      const response = await fetchImpl(url, init);
+      answered = true;
+      return response;
+    },
+  });
+  const first = await read();
+  if (answered || !interruptedStatusRead(first) || !current()) return first;
+  await new Promise(resolve => setTimeout(resolve, 220));
+  if (!current()) return first;
+  const second = await read(1800);
+  return !answered && interruptedStatusRead(second) ? { connected: false, reason: 'wifi-no-reply' } : second;
+}
+
 /** A picker row for a card another search met, or null when it is not one. */
 export function pickerCardFromStatus(host, status) {
   const readiness = classifyCardReadiness(status || {});
@@ -359,7 +380,12 @@ export async function searchPickerCards({
     found.set(card.id, merged);
     // A hostname reply can arrive first. Provide a new observation if a
     // directly verified station IP becomes available later in the search.
-    if (previous?.host !== merged.host || previous?.wifiPending !== merged.wifiPending) onCard(merged);
+    if (previous?.host !== merged.host || previous?.wifiPending !== merged.wifiPending) {
+      // This evidence belongs only to the live picker, never to a remembered row.
+      const binding = merged.host === host && merged.exactWrites && !merged.wifiPending
+        && cardControlBinding({ host, cardId: merged.id, readiness: probe.readiness });
+      onCard(merged, binding ? { id: merged.id, host, binding } : null);
+    }
   };
 
   for (const batch of batches([...candidates], SWEEP_CONCURRENCY)) {
@@ -601,7 +627,19 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
       && link.getState().operationGeneration === previousLink.operationGeneration
       && isCardLinkUserDisconnected(link.getState()) === disconnected && !cardIdentityForgotAfter(startedAt);
   };
-  let probe = connect && expectedBootId
+  const choice = connect && explicitReconnect && !expectedBootId && !firstUse && !controlsChoice && !reinstall && record.wifiChoice;
+  if (choice && (!choice.binding || choice.id !== id || choice.host !== host || !record.exactWrites
+    || record.incompatible || record.wifiPending)) return { ok: false, reason: 'connection-superseded' };
+  const stillListed = () => {
+    const current = storedRecord(browserStorage(), id);
+    return current?.host === host && current.lastSeenAt === record.lastSeenAt;
+  };
+  const stillChosen = () => !signal?.aborted && !disconnected && selectionUnchanged()
+    && !pickerSwitchBusy(link, previousPairing?.id, id) && stillListed()
+    && link.getState().disconnectGeneration === previousLink.disconnectGeneration;
+  if (choice && !stillListed()) return { ok: false, reason: 'connection-superseded' };
+  let probe = choice ? await probeWifiChoice(choice, { signal, fetchImpl, current: stillChosen })
+    : connect && expectedBootId
     ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal, permission: firstUse?.permission },
       () => selectionUnchanged() && !pickerSwitchBusy(link, previousPairing?.id, id))
     : await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
@@ -640,6 +678,9 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (wifiJoinPending(probe.readiness?.wifi)) {
     return { ok: false, reason: 'wifi-pending', card: discoveryRecord(probe, listProjectLibraryRecords()) };
   }
+  if (choice && choice.binding !== cardControlBinding({ host, cardId: id, readiness: probe.readiness })) {
+    return { ok: false, reason: 'card-project-mismatch' };
+  }
   if (!matchesPickerProject(probe.readiness, expectedProject)) return { ok: false, reason: 'card-project-mismatch' };
   if (reinstall && (probe.readiness.buildId !== reinstall.target.buildId
     || probe.readiness.firmwareVersion !== reinstall.target.firmwareVersion
@@ -655,7 +696,7 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (!connect) return { ok: true, card };
   if (!card.exactWrites) return { ok: false, reason: 'exact-writes-unavailable', card };
 
-  if (!selectionUnchanged()) return { ok: false, reason: 'connection-superseded' };
+  if (!selectionUnchanged() || (choice && !stillListed())) return { ok: false, reason: 'connection-superseded' };
   if (inspection) {
     if (pickerSwitchBusy(link, previousPairing?.id, id, inspection) || activeCardUpdateState(probe.readiness.firmwareUpdate)
       || (stationAddress(host) && probe.readiness.wifi?.stationIp !== host)

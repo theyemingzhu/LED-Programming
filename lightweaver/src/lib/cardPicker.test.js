@@ -166,6 +166,98 @@ for (const scenario of ['existing', 'forget', 'pending', 'wrong boot']) {
   });
 }
 
+async function foundWifiTarget(t) {
+  const storage = storageFixture(t);
+  globalThis.window.dispatchEvent = () => {};
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); resumeCardLink(); link.destroy(); });
+  const capabilities = { exactWrites: { version: 1 } };
+  const before = status(cardA, { projectId: 'tree', capabilities });
+  const next = status(cardB, { projectId: 'mandala', projectRevision: 7, projectFingerprint: 'a'.repeat(16),
+    projectHead: 'b'.repeat(64), capabilities });
+  assert.ok((await selectPickerCard({ id: cardA, host: hostA }, {
+    connect: true, explicitReconnect: true, fetchImpl: routeStatuses({ [hostA]: before }, []),
+  })).connected);
+  let selected;
+  await searchPickerCards({ hosts: [hostB], fetchImpl: routeStatuses({ [hostB]: next }, []), onCard(card, wifiChoice) {
+    rememberPickerCard(card);
+    selected = { ...card, wifiChoice };
+  } });
+  assert.equal(readPersistedCardIdentity().id, cardA);
+  assert.equal(readCardPickerRecords().find(card => card.id === cardB).wifiChoice, undefined);
+  const choose = (fetchImpl, signal) => selectPickerCard(selected, { connect: true, explicitReconnect: true, signal, fetchImpl });
+  return { storage, link, next, selected, choose };
+}
+
+test('a selected Wi-Fi result recovers a single dropped status at its exact address before switching', async t => {
+  const { choose, link, next } = await foundWifiTarget(t);
+  const reads = [];
+  const result = await choose(async (url, init) => {
+    reads.push([url, init.method, init.redirect]);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+    if (reads.length === 1) throw new TypeError('connection reset');
+    return Response.json(next);
+  });
+  assert.equal(result.connected, true, result.reason);
+  assert.deepEqual(reads, Array(2).fill(['http://' + hostB + '/api/status', 'GET', 'error']));
+  assert.equal(link.getState().card.id, cardB);
+  assert.equal(readPersistedCardIdentity().id, cardB);
+});
+
+test('a selected Wi-Fi result never retries a refusal, malformed reply, redirect or changed target', async t => {
+  const { choose, link, next } = await foundWifiTarget(t);
+  for (const [reason, respond] of [
+    ['wrong-card', () => Response.json({ ...next, cardId: cardC })],
+    ['direct-unavailable', () => new Response('refused', { status: 403 })],
+    ['direct-unavailable', () => new Response('{')],
+    ['direct-unavailable', () => ({ ok: true, json: async () => { throw new TypeError('malformed body'); } })],
+    ['identity-missing', () => ({ ok: true, redirected: true, json: async () => next })],
+    ['wifi-pending', () => Response.json({ ...next, wifi: { transitionPending: true } })],
+    ...[{ bootId: 'other' }, { projectId: 'another' }, { projectRevision: 8 }, { projectHead: '' },
+      { projectFingerprint: 'd'.repeat(16) }].map(patch => ['card-project-mismatch', () => Response.json({ ...next, ...patch })]),
+  ]) {
+    let reads = 0;
+    const result = await choose(async () => { reads++; return respond(); });
+    assert.equal(result.reason, reason);
+    assert.equal(reads, 1, reason);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+    assert.equal(link.getState().card.id, cardA);
+  }
+});
+
+for (const outcome of ['silent', 'new boot', 'new project', 'wrong card', 'cancelled', 'superseded', 'forgotten', 'late Forget', 'busy', 'disconnected']) {
+  test('a selected Wi-Fi result cannot switch after an interruption: ' + outcome, async t => {
+    const { choose, link, next } = await foundWifiTarget(t);
+    const controller = new AbortController();
+    let reads = 0;
+    const result = await choose(async (url, init) => {
+      reads++;
+      assert.equal(url, 'http://' + hostB + '/api/status');
+      assert.equal(init.method, 'GET');
+      assert.equal(init.redirect, 'error');
+      if (reads === 1) {
+        if (outcome === 'cancelled') controller.abort();
+        if (outcome === 'superseded') persistCardIdentity({ id: cardC, address: hostC });
+        if (outcome === 'forgotten') forgetPickerCard(cardB);
+        if (outcome === 'busy') t.after(beginStudioHardwareOperation('install-project'));
+        if (outcome === 'disconnected') disconnectCardLink();
+        throw new TypeError('connection reset');
+      }
+      if (outcome === 'silent') throw new TypeError('connection reset');
+      if (outcome === 'late Forget') forgetPickerCard(cardB);
+      if (outcome === 'new boot') return Response.json({ ...next, bootId: 'new-boot' });
+      if (outcome === 'new project') return Response.json({ ...next, projectRevision: 8 });
+      if (outcome === 'wrong card') return Response.json({ ...next, cardId: cardC });
+      return Response.json(next);
+    }, controller.signal);
+    assert.equal(result.ok, false, outcome);
+    assert.equal(reads, ['silent', 'new boot', 'new project', 'wrong card', 'late Forget'].includes(outcome) ? 2 : 1);
+    if (outcome === 'silent') assert.equal(result.reason, 'wifi-no-reply');
+    assert.notEqual(link.getState().card?.id, cardB);
+    assert.equal(readPersistedCardIdentity().id, outcome === 'superseded' ? cardC : cardA);
+  });
+}
+
 test('USB status recovery is limited to one lost reply on the selected cable', async t => {
   storageFixture(t);
   for (const scenario of ['silent', 'refusal', 'abort', 'invalid JSON', 'redirect', 'different boot', 'different card', 'ordinary search']) {

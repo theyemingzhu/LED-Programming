@@ -22,6 +22,32 @@ const cloudProjects = [
 const memory = { cloudProjects };
 const answer = (projectId, projectName = '') => ({ reachable: true, piece: { projectId, projectName } });
 
+test('a Guest reload never borrows another card’s project title or preview during the first check', () => {
+  const project = { id: 'p-tree', name: 'Tree', layout: { strips: [{ pixelCount: 12 }] } };
+  const local = { browserRecords: [{ id: 'saved-tree', name: project.name, project }] };
+  const record = { id: B, cardName: 'Spirit', name: 'Mandala Test', address: '192.168.42.73', projectId: project.id };
+  const live = { id: A, verified: true, dot: 'on', status: 'Connected', projectId: project.id, projectName: project.name };
+  const tabs = reply => deriveCardTabs({ records: [record], checking: true, live, memory: local,
+    answers: reply ? { [B]: reply } : {}, nameFor: row => row.cardName || 'Sky' });
+  const checking = tabs();
+  const spirit = checking.find(tab => tab.id === B);
+  assert.equal(checking.find(tab => tab.id === A).piece, 'Tree');
+  assert.equal(spirit.name, 'Spirit');
+  assert.equal(spirit.status, 'Checking');
+  assert.equal(spirit.piece, '');
+  assert.equal(spirit.saved, null);
+  assert.equal(spirit.empty, false);
+  const source = { card: { id: A }, validatedBootId: 'start', readiness: { cardId: A, bootId: 'start', projectId: project.id } };
+  const press = bar.waitForCardTab(spirit, source, 100);
+  const ready = tabs({ reachable: true, piece: { cardId: B, bootId: 'second', exact: true,
+    projectId: project.id, projectName: 'Mandala Test', host: record.address } });
+  const verified = ready.find(tab => tab.id === B);
+  assert.equal(verified.piece, 'Mandala Test');
+  assert.equal(bar.checkedCardTab(press, verified, source, 250), 'switch');
+  assert.equal(editedCardId({ project, tabs: ready, liveId: A }), A);
+  assert.equal(tabs({ reachable: false }).find(tab => tab.id === B).saved.item.id, 'saved-tree');
+});
+
 test('one early press on a known card waits only for its first check and switches to the exact piece', () => {
   const record = { id: B, address: '192.168.42.73', projectId: 'p-mandala', exactWrites: true };
   const source = { card: { id: A }, validatedBootId: 'start', operationGeneration: 7, disconnectGeneration: 2,

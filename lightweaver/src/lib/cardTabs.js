@@ -116,8 +116,10 @@ export function deriveCardTabs({ records = [], answers = {}, checking = false, l
       status: firstCheck ? 'Checking' : wifiPending ? 'Still joining Wi-Fi' : isLive ? live.status : answer?.reachable ? 'Connected' : 'Not connected',
       projectId,
       linkedOnly: Boolean(!empty && !named(record.projectTitle) && last?.linkedOnly),
-      piece: empty ? '' : installed || saved?.name || named(record.projectTitle) || last?.name || (legacy ? reported : ''),
-      saved: empty ? null : saved || (last?.item ? last : null),
+      // Two cards can share a project ID. Keep it for the queued press,
+      // but don't borrow the other copy's title or preview while checking.
+      piece: empty || firstCheck ? '' : installed || saved?.name || named(record.projectTitle) || last?.name || (legacy ? reported : ''),
+      saved: empty || firstCheck ? null : saved || (last?.item ? last : null),
       empty,
       answer: answer?.reachable ? answer.piece : null,
     };

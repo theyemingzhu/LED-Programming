@@ -9,6 +9,27 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Guest Wi-Fi connection and delayed labels · 28 Dec, 01:02 PST
+
+3514, Guest on Windows. Twice, Spirit appeared reachable in Find cards
+but Connect waited for the full sweep, then said “Could not verify this
+card. Find cards again or check its current address.” The two bottom
+tabs did switch to the right cards. On both reloads Spirit briefly showed
+Tree before Mandala Test. No project change. Keep the first-try failures.
+
+A fresh result can end the sweep. Only a missing reply to a fresh,
+explicitly selected identity at that address gets one more read. Refuse
+conflicting identities, expired results, rejections and superseded requests.
+No repeated writes. Delay the title until the first check and hold Control
+and + in place as names arrive. The isolated case with a shared project ID
+reproduced the wrong title. The real cause still needs a live retest.
+
+Focused checks passed, including a missing backup and a 78 px movement
+before the fix. Of 27 wider packaged checks, 24 ran clean. Three required
+a development module, so exercise the same saves through the menus. All
+three widths passed with isolated cards. Repeat against the source and
+retest both Windows profiles on the public revision before counting a pass.
+
 ### A second card in Guest Chrome · 28 Dec, 00:42 PST
 
 Studio 3514 lost Spirit after first pairing by address and opening
