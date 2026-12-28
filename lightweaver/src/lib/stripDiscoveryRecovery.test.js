@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { conflictsWithHeldRoute } from './cardConnection.js';
-import { createCardLink, captureCardStatusRecheck } from './cardLink.js';
+import { conflictsWithHeldRoute, discoverCardStatus, holdCountRestartRoute, VERIFIED_CARD_HEAD_START_MS } from './cardConnection.js';
+import { createCardLink, captureCardStatusRecheck, initialCardLinkState, reduceCardLink } from './cardLink.js';
 import { beginStudioHardwareOperation, hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import { countSetupMatches, discoveryTarget, sameCountSetup } from './stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, mayStartCounting, sameCountingRoute } from './stripDiscoveryRecovery.js';
@@ -34,6 +34,86 @@ test('a restart can replace a local name only with the same verified station add
       .map(change => ({ readiness: { ...selected.readiness, ...change } }))]) {
     assert.equal(sameCountingRoute({ ...selected, ...change }, route), false);
   }
+});
+
+test('an installer proof waiting for the shared boot pair keeps the slower station ahead of the setup hotspot', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const previous = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  const panel = readFileSync(new URL('../components/card/StripDiscoveryPanel.jsx', import.meta.url), 'utf8');
+  const install = panel.slice(panel.indexOf('const noteSetupPlayback ='), panel.indexOf('const countMatches ='));
+  const host = 'lightweaver.local';
+  const card = { id: cardId, hostname: host, address: '192.168.18.70', pickerSelectionId: 'selection' };
+  const observe = (state, address, readiness) => reduceCardLink(state,
+    { type: 'direct-status', connected: true, host: address, card, expectedCard: card, readiness });
+  const source = observe(initialCardLinkState(host), host, blank);
+  const status = { ...restored, outputs: [{ pin: 18, pixels: 256 }] };
+  const candidate = observe(source, host, { ...status, playbackReady: false, commandReady: false });
+  assert.equal(candidate.state, 'revalidating');
+  const hotspot = { connected: true, host: '192.168.4.1', status };
+  const protect = (cardLink, overrides = {}) => {
+    let mount;
+    const deps = {
+      cardId, cardLink, source, status, countingRoute, discoveryTarget, BENCH_PROJECT_ID: status.projectId,
+      resumeCheck: {}, countRequested: {}, pendingCountRestart: {}, setQuestionPause: () => {},
+      currentCardSwitch: () => false, subscribeCardSwitch: () => () => {}, getCardLinkState: () => cardLink,
+      lighting: true, beginStudioHardwareOperation, holdCountRestartRoute, testTarget: discoveryTarget(cardLink),
+      useLayoutEffect: effect => { mount = effect; }, ...overrides,
+    };
+    const code = 'let countSetup; const setCountSetup = value => { countSetup = value; };\n'
+      + install + '\nnoteSetupPlayback(status, source);';
+    new Function(...Object.keys(deps), code)(...Object.values(deps));
+    return mount?.();
+  };
+  const release = protect(candidate);
+  t.after(() => release?.());
+  const hosts = [];
+  const poll = discoverCardStatus({
+    preferredHost: host, expectedCard: card, activeLink: candidate, persist: false,
+    pinLiveRoute: hasStudioHardwareOperation(), timeoutMs: 12000,
+    fetchImpl: async url => {
+      const address = new URL(url).hostname;
+      hosts.push(address);
+      if (address !== hotspot.host) await new Promise(resolve => setTimeout(resolve, 8200));
+      return { ok: true, json: async () => ({ ...status }) };
+    },
+  });
+  t.mock.timers.tick(VERIFIED_CARD_HEAD_START_MS);
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(8200);
+  const found = await poll;
+  assert.equal(found.host, host, 'a setup hotspot won the second read');
+  assert.deepEqual(hosts, [host]);
+  assert.equal(conflictsWithHeldRoute(hotspot, candidate, card, host), true);
+  const verified = observe(candidate, found.host, found.status);
+  assert.equal(verified.validatedBootId, status.bootId);
+  assert.equal(verified.operationGeneration, candidate.operationGeneration);
+  release();
+  assert.equal(hasStudioHardwareOperation(), false);
+  assert.equal(conflictsWithHeldRoute(hotspot, candidate, card, host), false);
+  for (const changed of [
+    verified, { ...source, operationGeneration: source.operationGeneration + 1 },
+    { ...source, readiness: { ...blank, projectId: 'drawing' } },
+    ...[{ candidateBootId: 'different' }, { rivalBootId: 'other' }, { validatedBootId: 'prior' },
+      { expectedCard: { ...card, pickerSelectionId: 'new' } }, { transport: 'bridge' },
+      { operationGeneration: candidate.operationGeneration + 1 }, { card: { id: 'lw-d15c0ae00002' } },
+      { host: hotspot.host }, { handoffCorrelation: 'transfer' }].map(change => ({ ...candidate, ...change })),
+  ]) {
+    assert.equal(protect(changed), undefined);
+    assert.equal(hasStudioHardwareOperation(), false);
+  }
+  let switchCard;
+  const leave = protect(source, { subscribeCardSwitch: listener => { switchCard = listener; return () => {}; } });
+  assert.equal(hasStudioHardwareOperation(), true);
+  switchCard();
+  assert.equal(hasStudioHardwareOperation(), false);
+  leave();
+  const timeout = protect(candidate);
+  t.mock.timers.tick(12000);
+  assert.equal(hasStudioHardwareOperation(), false);
+  assert.equal(conflictsWithHeldRoute(hotspot, candidate, card, host), false);
+  timeout();
 });
 
 test('a just-paired but still starting count checks its own station before a background hotspot race', async t => {
@@ -140,24 +220,26 @@ test('a saved design and a permanent setup cannot be replaced by counting', () =
   assert.equal(mayStartCounting({ ...blank, runtimePhase: 'safe-mode', safeMode: true }), false);
 });
 
-test('a pending address poll cannot replace the verified route between clearing and installing the second strip', async t => {
+function countInstallFixture(t) {
   const previous = globalThis.window;
   globalThis.window = new EventTarget();
   t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
   const panel = readFileSync(new URL('../components/card/StripDiscoveryPanel.jsx', import.meta.url), 'utf8');
-  const start = panel.slice(panel.indexOf('const startDiscovery = async'), panel.indexOf('const extendBench = async'));
+  const start = panel.slice(panel.indexOf('const installingCount ='), panel.indexOf('const extendBench = async'));
   const roles = [{ pin: 18, role: 'strip', pixelCount: 26 }, { pin: 21, role: 'strip' }];
   const paired = { id: cardId };
   const host = 'lightweaver.local';
   const linkFor = readiness => ({ host, state: 'connected-direct', transport: 'direct', card: paired, expectedCard: paired,
     validatedBootId: readiness.bootId, readiness, operationGeneration: 2 });
-  const poll = { connected: true, host: '192.168.18.70', status: blank };
-  for (const switchCard of [false, true]) {
-    let link = linkFor(original);
-    const writes = [];
+  const mount = (link, overrides) => {
     const noop = () => {};
+    let leave, switchCard, changeLink;
     const deps = {
       cardId, measuredCardId: cardId, mountedRef: { current: true }, flowIdRef: {}, beginStudioHardwareOperation,
+      useRef: current => ({ current }), useLayoutEffect: effect => { leave = effect(); },
+      subscribeCardSwitch: callback => { switchCard = callback; return () => { switchCard = null; }; },
+      subscribeCardLink: callback => { changeLink = callback; return () => { changeLink = null; }; },
+      holdCountRestartRoute, countingRoute, sameCountSetup,
       portRoles: roles, selectablePortRoles: roles, PORT_ROLE_STRIP: 'strip', cardMaxOutputs: 4,
       DISCOVERY_BENCH_HEADROOM: 100, benchOutputOptions: {}, normalizePortRoles: list => list,
       newPinNeedsReplacement: () => false, countBridgeBlocker: noop, getCardBridgeState: () => ({}),
@@ -165,7 +247,118 @@ test('a pending address poll cannot replace the verified route between clearing 
       setPortRoles: noop, setBusy: noop, setFailure: noop, setFailureDetail: noop, setBenchNotice: noop,
       setStreamHealth: noop, setSession: noop, clearDiscoveryRun: noop, setInterruptedRun: noop,
       getCardLinkState: () => link, testTarget: discoveryTarget(link), discoveryTarget, currentCardSwitch: noop,
-      mayStartCounting, readPersistedCardIdentity: () => paired,
+      mayStartCounting, readPersistedCardIdentity: () => paired, readCardStatusEnvelope: async () => link.readiness,
+      ...overrides,
+    };
+    const run = new Function(...Object.keys(deps), start + '\nreturn startDiscovery;')(...Object.values(deps));
+    return { run, leave, switchCard: () => switchCard?.(), changeLink: () => changeLink?.() };
+  };
+  return { host, paired, linkFor, mount };
+}
+
+test('a poll started during the reboot cannot take the setup hotspot before the installer confirms the new boot', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { host, paired, linkFor, mount } = countInstallFixture(t);
+  const link = linkFor(blank);
+  let finish;
+  const view = mount(link, { installBenchConfig: () => new Promise(resolve => { finish = resolve; }) });
+  const install = view.run({ focusPin: 18 });
+  await new Promise(resolve => setImmediate(resolve));
+  const hosts = [];
+  const poll = discoverCardStatus({
+    preferredHost: host, expectedCard: paired, activeLink: link, timeoutMs: 12000, persist: false,
+    pinLiveRoute: hasStudioHardwareOperation(),
+    fetchImpl: async (url, { signal }) => {
+      const address = new URL(url).hostname;
+      hosts.push(address);
+      if (address === host) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('silent'))));
+      // A fallback has its own deadline, so can still win just after the first request times out.
+      await new Promise(resolve => setTimeout(resolve, 11700));
+      return { ok: true, json: async () => restored };
+    },
+  });
+  t.mock.timers.tick(VERIFIED_CARD_HEAD_START_MS);
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(11700);
+  const found = await poll;
+  finish();
+  await install;
+  assert.deepEqual(hosts, [host]);
+  assert.equal(found.connected, false);
+  assert.equal(hasStudioHardwareOperation(), false);
+});
+
+test('the first matching boot before installer readiness keeps only its selected station through confirmation', async t => {
+  const { host, paired, mount } = countInstallFixture(t);
+  const observe = (state, readiness) => reduceCardLink(state,
+    { type: 'direct-status', connected: true, host, card: paired, expectedCard: paired, readiness });
+  const source = observe(initialCardLinkState(host), blank);
+  const starting = { ...restored, commandReady: false, playbackReady: false };
+  const candidate = observe(source, starting);
+  const confirmed = observe(candidate, starting);
+  assert.equal(candidate.state, 'revalidating');
+  assert.equal(discoveryTarget(candidate), '');
+  const hotspot = { connected: true, host: '192.168.4.1', status: restored };
+  for (const next of [
+    confirmed, { ...candidate, candidateBootId: 'third-restart' }, { ...candidate, rivalBootId: 'other' },
+    { ...candidate, operationGeneration: candidate.operationGeneration + 1 },
+    { ...candidate, expectedCard: { ...paired, pickerSelectionId: 'new' } },
+    { ...candidate, host: hotspot.host }, { ...candidate, card: { id: 'lw-d15c0ae00002' } },
+    { ...confirmed, readiness: { ...starting, projectFingerprint: 'different' } },
+  ]) {
+    let live = source, finish;
+    const view = mount(source, { getCardLinkState: () => live,
+      buildBenchConfig: () => ({ config: { projectRevision: 1, projectFingerprint: restored.projectFingerprint } }),
+      installBenchConfig: () => new Promise(resolve => { finish = resolve; }) });
+    const running = view.run({ focusPin: 18 });
+    await new Promise(resolve => setImmediate(resolve));
+    try {
+      live = candidate;
+      view.changeLink();
+      assert.equal(hasStudioHardwareOperation(), true);
+      assert.equal(conflictsWithHeldRoute(hotspot, live, paired, host), true, 'hotspot could interrupt a pending boot');
+      live = next;
+      view.changeLink();
+      assert.equal(hasStudioHardwareOperation(), next === confirmed);
+      assert.equal(conflictsWithHeldRoute(hotspot, candidate, paired, host), false);
+    } finally {
+      finish();
+      await running;
+    }
+    assert.equal(hasStudioHardwareOperation(), false);
+  }
+});
+
+test('leaving, switching cards or a failed install releases the counting route without a second install', async t => {
+  const { linkFor, mount } = countInstallFixture(t);
+  for (const exit of ['leave', 'switchCard', 'refuse']) {
+    let finish, installs = 0;
+    const view = mount(linkFor(blank), { installBenchConfig: () => new Promise((_, reject) => {
+      installs++;
+      finish = () => reject(Error('interrupted'));
+    }) });
+    const install = view.run({ focusPin: 18 });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(hasStudioHardwareOperation(), true);
+    if (exit !== 'refuse') {
+      view[exit]();
+      assert.equal(hasStudioHardwareOperation(), false);
+    }
+    finish();
+    await install;
+    assert.equal(installs, 1);
+    assert.equal(hasStudioHardwareOperation(), false);
+  }
+});
+
+test('a pending address poll cannot replace the verified route between clearing and installing the second strip', async t => {
+  const { host, paired, linkFor, mount } = countInstallFixture(t);
+  const poll = { connected: true, host: '192.168.18.70', status: blank };
+  for (const switchCard of [false, true]) {
+    let link = linkFor(original);
+    const writes = [];
+    const { run } = mount(link, {
+      getCardLinkState: () => link,
       readCardStatusEnvelope: async () => {
         const fresh = link.readiness;
         if (fresh === blank) {
@@ -179,8 +372,7 @@ test('a pending address poll cannot replace the verified route between clearing 
         if (beforeInstall === original) throw Object.assign(new Error('staged'), { reason: 'staged-existing-project' });
       },
       clearCountingSetup: async () => { writes.push('clear'); link = linkFor(blank); },
-    };
-    const run = new Function(...Object.keys(deps), start + '\nreturn startDiscovery;')(...Object.values(deps));
+    });
     await run({ focusPin: 21 });
     assert.deepEqual(writes, [[host, 'first'], 'clear', ...(switchCard ? [] : [[host, 'third']])]);
     assert.equal(hasStudioHardwareOperation(), false);
