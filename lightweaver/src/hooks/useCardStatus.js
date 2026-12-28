@@ -10,7 +10,7 @@ import {
   restoredCardStatus,
 } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
-import { getCardLinkState, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
+import { getCardLinkState, getSharedCardLink, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
 import { lanProbesHeld } from '../lib/usbInspection.js';
 import { hasStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
 import { lightsHeld } from '../lib/lightsHold.js';
@@ -141,13 +141,20 @@ export function useCardStatus({
         // verified route one full read before racing the setup hotspot.
         // A miss frees the next poll to find a genuinely moved card.
         const previewHeld = () => lightsHeld() && !latestState.missCount;
+        const link = getSharedCardLink();
+        const activeLink = link.getState();
+        const preferredHost = readStoredCardHost();
+        const holdingRoute = hasStudioHardwareOperation();
         const result = await discoverCardStatus({
-          preferredHost: readStoredCardHost(),
+          preferredHost,
           expectedCard: readPersistedCardIdentity(),
-          activeLink: getCardLinkState(),
-          pinLiveRoute: hasStudioHardwareOperation() || previewHeld(),
+          activeLink,
+          pinLiveRoute: holdingRoute || previewHeld(),
           signal: controller.signal,
-          timeoutMs,
+          // Three independent 12s misses must not disconnect a counting card
+          // answering the same save's 15s keepalive at 13s.
+          timeoutMs: holdingRoute && activeLink.state === 'connected-direct' && preferredHost === activeLink.host
+            ? link.probeTimeout(timeoutMs) : timeoutMs,
           persist: false,
         });
         if (!active || controller.signal.aborted || generation !== requestGeneration.current || context !== contextKey()) return;

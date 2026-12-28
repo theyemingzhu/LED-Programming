@@ -281,13 +281,34 @@ const pointerStep = (page: Page) => page.evaluate(() => window.sessionStorage.ge
 const noSideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 async function ringAround(page: Page, testId: string) {
-  const ring = (await page.getByTestId('guide-pointer-ring').boundingBox())!;
-  const control = (await page.getByTestId(testId).boundingBox())!;
+  // The guide scrolls smoothly. Reading two locators in separate browser
+  // calls can compare different frames, even when the ring is in place.
+  const { ring, control, bubble } = await page.getByTestId(testId).evaluate(async target => {
+    const read = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    let previous = '';
+    let still = 0;
+    for (let frame = 0; frame < 120; frame++) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const boxes = {
+        ring: read(document.querySelector('[data-testid="guide-pointer-ring"]')!),
+        control: read(target),
+        bubble: read(document.querySelector('[data-testid="guide-pointer-bubble"]')!),
+      };
+      const key = JSON.stringify(boxes);
+      still = previous === key ? still + 1 : 0;
+      if (still >= 2) return boxes;
+      previous = key;
+    }
+    throw new Error('The guide and its target did not settle within 120 frames');
+  });
   // The ring is the control with a little room, never smaller than the part that is in view.
   expect(ring.x).toBeLessThanOrEqual(control.x + 1);
   expect(ring.y).toBeLessThanOrEqual(Math.max(control.y, 0) + 1);
   expect(ring.x + ring.width).toBeGreaterThanOrEqual(control.x + control.width - 1);
-  return { ring, control };
+  return { ring, control, bubble };
 }
 
 test('the welcome card shows once, at the top of the list: a drawing, two short lines, one button named for the first piece, and a quiet Not now', async ({ page }) => {
@@ -352,9 +373,8 @@ test('Play with the light lands on the piece with a pointer on the looks, then o
   await expect(pointer).toHaveAttribute('data-step', 'look', { timeout: 30000 });
   await expect(pointer).toHaveAttribute('data-ready', 'yes');
   await expect(page.getByTestId('guide-pointer-bubble')).toContainText('Tap a look.');
-  const { ring, control } = await ringAround(page, 'piece-look-grid');
+  const { ring, control, bubble } = await ringAround(page, 'piece-look-grid');
   // The bubble is beside the grid, never over it, and inside the screen.
-  const bubble = (await page.getByTestId('guide-pointer-bubble').boundingBox())!;
   expect(bubble.x).toBeGreaterThanOrEqual(0);
   expect(bubble.x + bubble.width).toBeLessThanOrEqual(390);
   expect(bubble.y + bubble.height <= control.y + 1 || bubble.y >= control.y + control.height - 1).toBe(true);

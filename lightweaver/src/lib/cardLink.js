@@ -1070,13 +1070,13 @@ export function createCardLink({
   // allows that long. Let the keepalive hear the same answers, rather than
   // claiming silence during a series of successful preflights. This changes
   // only a read deadline, never the missed-ping limit or the saved binding.
-  function probeTimeout() {
-    if (!saveProbe) return pingTimeoutMs;
+  function probeTimeout(fallback = pingTimeoutMs) {
+    if (!saveProbe) return fallback;
     if (saveProbe.until > Date.now() && isCardTransportConnected(state) && saveProbe.isCurrent()) {
-      return Math.max(pingTimeoutMs, saveProbe.readTimeoutMs);
+      return Math.max(fallback, saveProbe.readTimeoutMs);
     }
     saveProbe = null;
-    return pingTimeoutMs;
+    return fallback;
   }
 
   // Keepalive is suspended while the page is hidden. Browsers clamp timers in
@@ -1468,6 +1468,7 @@ export function createCardLink({
 
   return {
     getState: () => state,
+    probeTimeout,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

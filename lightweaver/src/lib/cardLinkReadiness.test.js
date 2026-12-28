@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { discoverCardStatus, reduceCardConnectionState } from './cardConnection.js';
 
 import {
   createCardLink,
@@ -55,12 +56,19 @@ function slowCountingSave(t) {
   const status = readyEnvelope({ projectId: 'lightweaver-bench-discovery-v1', projectRevision: 1,
     projectFingerprint: 'a'.repeat(16), provisionalSetup: true, playbackReady: true });
   const reads = [];
-  const link = createCardLink({ host, fetchImpl: (url, init) => {
+  const fetchImpl = (url, init) => {
     assert.equal(url, 'http://lightweaver.local/api/status');
     assert.equal(init.method || 'GET', 'GET');
     reads.push(init.signal);
-    return new Promise(resolve => setTimeout(() => resolve({ ok: true, json: async () => ({ ...status }) }), 13100));
-  } });
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve({ ok: true, json: async () => ({ ...status }) }), 13100);
+      init.signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(init.signal.reason);
+      }, { once: true });
+    });
+  };
+  const link = createCardLink({ host, fetchImpl });
   t.after(() => link.destroy());
   link.dispatch({ type: 'direct-status', connected: true, host, card, expectedCard: card, readiness: { ...status } });
   let current = true;
@@ -71,8 +79,44 @@ function slowCountingSave(t) {
       await new Promise(resolve => setImmediate(resolve));
     }
   };
-  return { link, reads, status, tick, revoke() { current = false; } };
+  return { link, reads, status, tick, fetchImpl, revoke() { current = false; } };
 }
+
+test('the local Studio status poll and the link keepalive both hear a 13s counting card', async t => {
+  const { link, status, tick, fetchImpl } = slowCountingSave(t);
+  const { host, expectedCard, operationGeneration } = link.getState();
+  let latest = { connected: true, host, status };
+  // The local Studio poll starts shortly after Save and retries at 2.5s
+  // after a miss. Its third miss would tear down the successful keepalive.
+  const poll = async () => {
+    const result = await discoverCardStatus({
+      preferredHost: host, expectedCard, activeLink: link.getState(), pinLiveRoute: true,
+      timeoutMs: link.probeTimeout(12000), persist: false, fetchImpl,
+    });
+    latest = reduceCardConnectionState(latest, result);
+    if (!latest.connected) link.dispatch({ type: 'direct-status', connected: false, host });
+    else setTimeout(poll, latest.reconnecting ? 2500 : 5000);
+  };
+  setTimeout(poll, 4500);
+  await tick(66000);
+  assert.equal(link.getState().state, 'connected-direct');
+  assert.equal(link.getState().operationGeneration, operationGeneration);
+  assert.equal(latest.missCount, 0);
+});
+
+test('a slow answer from another card still ends the local pairing immediately', async t => {
+  const { link, status, tick, fetchImpl } = slowCountingSave(t);
+  const { host, expectedCard } = link.getState();
+  const read = discoverCardStatus({
+    preferredHost: host, expectedCard, activeLink: link.getState(), pinLiveRoute: true,
+    timeoutMs: link.probeTimeout(12000), persist: false, fetchImpl,
+  });
+  status.cardId = 'lw-112233445566';
+  await tick(13200);
+  const verdict = reduceCardConnectionState({ connected: true, host }, await read);
+  assert.equal(verdict.reason, 'wrong-card');
+  assert.equal(verdict.connected, false);
+});
 
 test('a slow counting save keeps the verified link through five 13s preflight replies', async t => {
   const { link, reads, tick } = slowCountingSave(t);
@@ -101,6 +145,7 @@ for (const reason of ['released', 'invalidated']) {
     const { link, reads, tick, revoke } = slowCountingSave(t);
     if (reason === 'released') noteCardCheckRelease({ link });
     else revoke();
+    assert.equal(link.probeTimeout(12000), 12000);
     await tick(26100);
     assert.equal(reads[0].aborted, true);
     await tick(20000);

@@ -119,6 +119,8 @@ load timed out at five seconds and passed in 3.9 s on retry. Two blank-card
 checks passed, including a second card with no inherited install message.
 Only practice controllers were involved. Continue in PR #887.
 
+**Dec 27 17:55 PST · Sprint release continuation.** The 01:38 local session ended before the desktop checks finished. Candidate 30fd73c4 passed 6,357 checks and a build. GitHub run 52088526749 reported a save-progress gap over 600 ms in two Patterns journeys, with one failing all attempts. The 13.1 s practice save separately dropped a correct target after three 12 s background reads. Share the scoped read allowance during the verified save only. Compare the phone pointer and its target in one settled frame. Recheck these on the isolated preview before updating PR #887. No physical test, install or publication is inferred from these engineering results.
+
 ## Connected project playback — 2026-12-22
 
 Primary integrating codex/tree-playback. Play patterns opens installed controls
