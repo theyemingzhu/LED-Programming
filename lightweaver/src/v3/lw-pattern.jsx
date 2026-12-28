@@ -3087,13 +3087,25 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
       try {
         const stillOurs = await prepareEditorSave(cardLink, byItself);
-        if (!stillOurs) return;
+        if (!stillOurs) return reportStoppedSave(byItself);
         if (compHoldingLights.current) await suspendLights('save');
         await savePreviewToCardRun(byItself === true, stillOurs);
       } catch (error) {
+        if (!byItself) return reportStoppedSave(false, error.message);
         setStatusKind('err');
         setStatus(error.message);
       } finally { noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false; }
+    };
+    // A cancelled press must not settle on the previous install's badge.
+    // Never transfer that message to a different card or editor.
+    const reportStoppedSave = (byItself, refusal) => {
+      const editor = previewEditor.current;
+      if (byItself || !editor?.active || editor.projectId !== projectId || editor.generation !== projectLifecycle.generation
+        || cardSwitchPending() || (cardReadingRef.current?.cardId && cardReadingRef.current.cardId !== liveCardId)) return;
+      const message = refusal || 'Studio could not confirm control of this card. Nothing was sent. Check the card before saving again.';
+      dispatchCardSave({ type: 'fail', error: message });
+      setStatusKind('err');
+      setStatus(message);
     };
     const savePreviewToCardRun = async (byItself, stillOurs) => {
       if (editingProjectOnly) {
@@ -3190,7 +3202,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           return;
         }
         // The selected tab can change during the last wiring/status read.
-        if (!stillOurs() || (cardReadingRef.current?.cardId && cardReadingRef.current.cardId !== before.cardId)) return;
+        if (!stillOurs() || (cardReadingRef.current?.cardId && cardReadingRef.current.cardId !== before.cardId)) {
+          return reportStoppedSave(byItself);
+        }
         const exactPrepared = { ...prepared, cardId: before.cardId };
         // A save whose reply is lost (reload, closed tab, card back after the
         // restart wait) must still be recognised once the card holds it. Note
@@ -4538,12 +4552,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
               </RoomSlot>
               {/* Save to card sits in the top bar, in the place Layout has it. */}
               <RoomSlot name="save" active={active}>
-                <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook} needsSave={!keepsItself && !previewCue}
+                <PieceStatus testId="pattern-install-on-card" connected={connected} onPiece={pieceHasLook && cardSave.status !== 'failed'} needsSave={!keepsItself && !previewCue}
                   allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
                   saving={storing} following={following} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
                 <SaveToCardButton
                   connected={connected}
-                  onCard={!hasUnsavedLookChanges && pieceHasLook}
+                  onCard={!hasUnsavedLookChanges && pieceHasLook && cardSave.status !== 'failed'}
                   quiet={cardBlackedOut || editingProjectOnly}
                   aria-describedby={stackInstallBlockerIds?.length ? 'pattern-install-blockers' : undefined}
                   title={editingProjectOnly
