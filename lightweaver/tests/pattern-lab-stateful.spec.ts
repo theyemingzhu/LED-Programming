@@ -81,6 +81,9 @@ test('chooses and sculpts a living simulation through the simple Pattern Lab con
 });
 
 test('the real worker renders the deterministic bounded stateful generator pack', async ({ page }) => {
+  // At DOMContentLoaded the Studio splash is still fetching its module graph.
+  // Start the three-second worker checks once Pattern Lab itself is ready.
+  await expect(page.getByTestId('pattern-lab-screen')).toBeVisible();
   const result = await page.evaluate(async () => {
     const {
       PATTERN_LAB_WORKER_BUDGETS,
