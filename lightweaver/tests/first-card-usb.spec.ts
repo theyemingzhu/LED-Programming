@@ -1436,3 +1436,61 @@ test('checking the cable keeps keyboard focus and ignores repeated Enter until E
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
 });
+
+test('first Find releases native RTS before DTR and verifies the same boot after close', async ({ page }) => {
+  const card = await installCable(page, true, 'boot-matrix-1', 'native-restart');
+  card.state.stationIp = host;
+  await allowLocalNetwork(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
+  await page.evaluate(async () => {
+    const [port] = await (navigator as any).serial.getPorts();
+    const close = port.close;
+    const log = (window as any).__nativeClose = { steps: [] as string[], reset: false };
+    let rts = true, dtr = true;
+    port.setSignals = async (signals: Record<string, boolean>) => {
+      log.steps.push(JSON.stringify(signals) + ' after ' + (window as any).__firstUsb.commands.length);
+      // A combined Windows request updates DTR first. Model the reset
+      // if DTR drops with RTS high, including on an unprepared close.
+      if (signals.dataTerminalReady === false) {
+        if (rts) log.reset = true;
+        dtr = false;
+      }
+      if (signals.requestToSend === false) {
+        await new Promise(resolve => setTimeout(resolve, 15));
+        rts = false;
+      }
+    };
+    port.close = async () => {
+      if (rts || dtr) log.reset = true;
+      log.steps.push('close');
+      await close();
+    };
+  });
+  // Only the first read models the reset at close. Later status polls can
+  // still be in flight when finishHostedCheck has unloaded the document.
+  let sawStatus = false;
+  await page.route('http://' + host + '/api/status*', async route => {
+    if (!sawStatus && route.request().method() === 'GET') {
+      sawStatus = true;
+      const reset = await page.evaluate(() => {
+        const log = (window as any).__nativeClose;
+        log.steps.push('GET');
+        return log.reset;
+      });
+      if (reset) card.state.bootId = 'reset-on-close';
+    }
+    return route.fallback();
+  });
+  await page.getByTestId('first-run-card-door').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__nativeClose.steps.includes('GET'))).toBe(true);
+  const log = await page.evaluate(() => (window as any).__nativeClose);
+  expect(log.steps.slice(0, 4)).toEqual(['{"requestToSend":false} after 1', '{"dataTerminalReady":false} after 1', 'close', 'GET']);
+  expect(log.reset).toBe(false);
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12_000 });
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
+});

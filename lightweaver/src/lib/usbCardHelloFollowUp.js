@@ -170,6 +170,11 @@ export async function connectHelloCardOverWifi(hello, { select = selectPickerCar
   const problems = {
     'identity-missing': invalidReply,
     'restart-unverified': 'Studio could not verify the same card and project after the restart. Check the cable again.',
+    'restart-port-changed': 'Studio could not verify the same USB port after the restart. Check the cable again.',
+    'restart-usb-silent': 'No reply over USB after the restart. Wait for the card to start, then check the cable again.',
+    'restart-usb-mismatch': 'Studio could not verify the same card and project over USB after the restart. Check the cable again.',
+    'restart-wifi-lost': 'The card stopped answering over Wi-Fi after the USB check. Wait for it to reconnect, then check the cable again.',
+    'restart-wifi-mismatch': 'Studio could not verify the same card and project over Wi-Fi after the USB check. Check the cable again.',
     'restarted-again': 'The card restarted again after the USB check. Wait for it to finish starting, then check the cable again.',
     'invalid-status': invalidReply,
     'status-http': 'A device answered with an HTTP error. Studio could not check the card. Try again later.',

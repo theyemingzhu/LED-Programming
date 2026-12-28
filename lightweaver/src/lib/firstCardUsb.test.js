@@ -233,6 +233,7 @@ function restartingCable(t, change) {
   };
   const port = { connected: true, getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }) };
   const grants = [port], reads = [status, { ...status }], answers = [reply, { ...reply, bootId: status.bootId }];
+  const releases = [];
   let issue;
   const controller = new AbortController();
   const options = {
@@ -242,11 +243,12 @@ function restartingCable(t, change) {
       assert.equal(options.port, port);
       assert.equal(options.requireOpen, true);
       const next = answers.shift();
-      history.push('hello ' + next.bootId);
+      history.push('hello ' + (next?.bootId || 'silent'));
       if (!answers.length) {
         assert.equal(options.singleRequest, true);
         if (change === 'cancel') controller.abort();
       }
+      if (next && options.nativeReleaseCurrent?.(next)) releases.push(next.bootId);
       history.push('closed');
       return next;
     },
@@ -266,7 +268,7 @@ function restartingCable(t, change) {
     if (change === 'lost reply' && !reads.length) throw new TypeError('lost');
     return { ok: true, json: async () => next };
   });
-  return { options, port, answers, reads, history, issue: () => issue };
+  return { options, port, answers, reads, history, releases, issue: () => issue };
 }
 
 test('first Find refuses mismatched or unverified evidence before and after a native USB restart', async t => {
@@ -274,12 +276,12 @@ test('first Find refuses mismatched or unverified evidence before and after a na
     ['not explicit', 1, 1], ['installer', 1, 1], ['second port', 1, 1], ['revoked', 1, 1], ['UART', 1, 1],
     ['moved', 1, 1], ['different card', 1, 1], ['incomplete', 1, 1], ['different revision', 1, 1],
     ['pending', 1, 1], ['not ready', 1, 1], ['provisional', 1, 1], ['missing USB project', 1, 1],
-    ['same old boot', 2, 1], ['different cable', 2, 1], ['USB project changed', 2, 1],
+    ['same old boot', 2, 1], ['different cable', 2, 1], ['USB project changed', 2, 1], ['silent USB', 2, 1],
     ['USB firmware changed', 2, 1], ['USB address changed', 2, 1], ['cancel', 2, 1],
     ['restarted again', 2, 2], ['later head', 2, 2], ['later project', 2, 2], ['later address', 2, 2],
     ['removed', 2, 2], ['grant lost', 2, 2], ['lost reply', 2, 2], ['choice changed', 2, 2],
   ]) await t.test(change, async t => {
-    const { options, port, answers, reads, history, issue } = restartingCable(t, change);
+    const { options, port, answers, reads, history, releases, issue } = restartingCable(t, change);
     if (change === 'not explicit') options.choose = false;
     if (change === 'installer') globalThis.window.location.hash = '#screen=flash&mode=install';
     if (change === 'UART') port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
@@ -292,6 +294,7 @@ test('first Find refuses mismatched or unverified evidence before and after a na
     if (change === 'provisional') reads[0].provisionalSetup = true;
     if (change === 'missing USB project') delete answers[0].projectRevision;
     if (change === 'same old boot') answers[1].bootId = answers[0].bootId;
+    if (change === 'silent USB') answers[1] = null;
     if (change === 'different cable') answers[1].cardId = 'lw-112233445566';
     if (change === 'USB project changed') answers[1].projectId = 'other';
     if (change === 'USB firmware changed') answers[1].buildNumber++;
@@ -305,17 +308,25 @@ test('first Find refuses mismatched or unverified evidence before and after a na
     assert.equal(getActiveCardTransportAuthority(), null);
     assert.equal(history.filter(item => item.startsWith('hello')).length, allowedHellos);
     assert.equal(history.filter(item => item.startsWith('GET')).length, allowedReads);
+    if (['installer', 'not explicit'].includes(change)) assert.deepEqual(releases, []);
+    if (allowedHellos === 2 && allowedReads === 1) assert.deepEqual(releases, ['first']);
     if (change === 'restarted again') assert.match(issue().message, /restarted again/i);
     if (change === 'later head' || change === 'same old boot') assert.match(issue().message, /could not verify/i);
+    if (['revoked', 'second port', 'removed', 'grant lost'].includes(change)) assert.match(issue().message, /same USB port/i);
+    if (change === 'silent USB') assert.match(issue().message, /no reply over USB/i);
+    if (change === 'same old boot' || change === 'USB project changed') assert.match(issue().message, /over USB/i);
+    if (change === 'lost reply') assert.match(issue().message, /stopped answering over Wi-Fi/i);
+    if (change === 'later head' || change === 'later project') assert.match(issue().message, /over Wi-Fi/i);
   });
 });
 
 test('first Find can verify one restart only after the same granted native cable and a fresh post-close status agree', async t => {
-  const { options, history, issue } = restartingCable(t);
+  const { options, history, releases, issue } = restartingCable(t);
   const result = await findFirstCardOverUsb(options);
   assert.equal(result, 'connected', issue()?.message);
   const get = 'GET http://192.168.42.73/api/status';
   assert.deepEqual(history, ['hello first', 'closed', get, 'hello second', 'closed', get]);
+  assert.deepEqual(releases, ['first', 'second']);
   assert.equal(readPersistedCardIdentity().id, 'lw-001122aa4455');
   assert.equal(getCardLinkState().validatedBootId, 'second');
   assert.equal(getCardLinkState().readiness.projectId, 'garden');

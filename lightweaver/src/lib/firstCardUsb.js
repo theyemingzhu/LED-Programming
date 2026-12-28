@@ -4,7 +4,7 @@ import { cardIdentityForgotAfter, readPersistedCardIdentity } from './cardIdenti
 import { getCardLinkState, isCardLinkUserDisconnected } from './cardLink.js';
 import { singleGrantedEspPort, usbPermissionDenied, USB_PERMISSION_MESSAGE } from './serialPortSelection.js';
 import { serialPortCleanupState } from './flashConnection.js';
-import { helloUsbCard, usbHelloProblem } from './usbCardHello.js';
+import { helloUsbCard, isNativeEspPort, usbHelloProblem } from './usbCardHello.js';
 import { connectHelloCardOverWifi, HELLO_WIFI_PENDING_MESSAGE, usbHelloNextStep } from './usbCardHelloFollowUp.js';
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
@@ -57,32 +57,42 @@ async function firstNetworkPermission() {
   } finally { clearTimeout(timer); }
 }
 
+function firstFindRoute() {
+  const location = globalThis.window?.location;
+  const route = new URLSearchParams(location?.hash?.slice(1));
+  return ['', 'card', 'welcome'].includes(route.get('screen') || '')
+    && ['', 'overview', 'setup'].includes(route.get('section') || '')
+    && !['task', 'next', 'intent', 'mode'].some(key => route.has(key)) && !readCardEditIntent(location?.search);
+}
+
 // Only the first deliberate Find on native USB can reconcile a restart.
 // Opening a USB-UART bridge can itself reset the board. Never choose a
 // replacement port or interrupt an inspection that took over the cable.
 function nativeRestartCheck({ port, serial, original, hello, signal }) {
-  const location = globalThis.window?.location;
-  const route = new URLSearchParams(location?.hash?.slice(1));
-  if (!port || !['', 'card', 'welcome'].includes(route.get('screen') || '')
-    || !['', 'overview', 'setup'].includes(route.get('section') || '')
-    || ['task', 'next', 'intent', 'mode'].some(key => route.has(key)) || readCardEditIntent(location?.search)) return null;
+  if (!port || !firstFindRoute()) return null;
   const available = () => {
     try {
-      const info = port.getInfo();
-      return info.usbVendorId === 0x303a && info.usbProductId === 0x1001
-        && port.connected !== false && usbPortIsFree(port);
+      return isNativeEspPort(port) && port.connected !== false && usbPortIsFree(port);
     } catch { return false; }
   };
   const granted = async () => available() && await singleGrantedEspPort(serial, { signal }) === port && available();
   return {
     original, granted,
     async confirm(bootId, current) {
-      if (!await granted() || !current()) return false;
-      const fresh = await hello({ port, signal, replyTimeoutMs: 1600, requireOpen: true, singleRequest: true });
-      return current() && available() && fresh?.bootId === bootId && fresh.wifi?.transition === 'station'
+      if (!await granted()) return 'restart-port-changed';
+      if (!current()) return false;
+      const matches = fresh => fresh.bootId === bootId && fresh.wifi?.transition === 'station'
         && !wifiJoinPending(fresh.wifi) && fresh.wifi.stationIp === original.wifi.stationIp
         && ['cardId', 'buildId', 'buildNumber', 'firmwareVersion', 'hasProject', 'projectId', 'projectName',
           'projectRevision', 'projectFingerprint'].every(key => fresh[key] === original[key]);
+      const fresh = await hello({
+        port, signal, replyTimeoutMs: 1600, requireOpen: true, singleRequest: true,
+        nativeReleaseCurrent: identity => current() && matches(identity),
+      });
+      if (!current()) return false;
+      if (!available()) return 'restart-port-changed';
+      if (!fresh) return 'restart-usb-silent';
+      return matches(fresh) ? true : 'restart-usb-mismatch';
     },
   };
 }
@@ -171,7 +181,12 @@ export async function findFirstCardOverUsb({
     // Studio's own check at start may still hold it. That one gives way.
     if (!await freeUsbPort(port, { signal, waitMs: 3_000 })) return explain('This USB port is in use by this page. Reload the page, or choose another port.', true);
     if (!eligible()) return 'cancelled';
-    const reply = await hello({ port, replyTimeoutMs: 1600, requireOpen: true, signal });
+    const reply = await hello({
+      port, replyTimeoutMs: 1600, requireOpen: true, signal,
+      nativeReleaseCurrent: choose && firstFindRoute()
+        ? identity => eligible() && state()?.operationGeneration === operationGeneration && !hasPendingUsbFirmwareRecovery(identity.cardId)
+        : undefined,
+    });
     if (!eligible()) return 'cancelled';
     if (!reply?.cardId || !reply.bootId) {
       if (serialPortCleanupState(port)) return explain('The previous USB connection is still closing. Wait a moment or choose another port.', true);

@@ -736,15 +736,19 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
       || !original.projectFingerprint || !Number.isSafeInteger(original.projectRevision)
       || !bootId || typeof projectHead !== 'string' || !matches(probe.readiness) || !current()) return refused;
     const unverified = { ok: false, reason: 'restart-unverified' };
-    if (!await check.confirm(bootId, current) || !current()) return unverified;
+    const confirmed = await check.confirm(bootId, current);
+    if (!current()) return unverified;
+    if (confirmed !== true) return typeof confirmed === 'string' ? { ok: false, reason: confirmed } : unverified;
     // Closing the port can be the event that restarts a board. Verify it
     // independently after close, without retrying a lost reply or any write.
     probe = await probeCardTransport({ host, expectedCardId: id, fetchImpl, signal, pinLocalHandoff: true, timeoutMs: 1800 });
     if (!current()) return { ok: false, reason: 'connection-superseded' };
     if (probe.reason === 'wrong-card') return { ok: false, reason: 'wrong-card' };
-    if (!probe.connected) return unverified;
+    if (!probe.connected) return { ok: false, reason: interruptedStatusRead(probe) ? 'restart-wifi-lost' : 'restart-wifi-mismatch' };
     if (probe.readiness.bootId !== bootId) return { ok: false, reason: 'restarted-again' };
-    if (!matches(probe.readiness) || !await check.granted() || !current()) return unverified;
+    if (!matches(probe.readiness)) return { ok: false, reason: 'restart-wifi-mismatch' };
+    if (!await check.granted()) return { ok: false, reason: 'restart-port-changed' };
+    if (!current()) return unverified;
   }
   if (wifiJoinPending(probe.readiness?.wifi)) {
     return { ok: false, reason: 'wifi-pending', card: discoveryRecord(probe, listProjectLibraryRecords()) };
