@@ -711,7 +711,7 @@ input[type=number]::-webkit-outer-spin-button {
 }
 /* An unsaved dot already says it; the lifecycle dot steps aside but stays for assistive tech. */
 .crumb .proj-dirty ~ .proj-status:not(.proj-online-status) { width: 1px; height: 1px; overflow: hidden; background: none; margin: -1px; }
-/* The wordmark is the logo alone on every page: Home is one press away, the Menu button follows. */
+/* The wordmark is the logo alone on every page: Home is one press away, right after the Menu button. */
 .topbar .brand .name { display: none; }
 /* Recent projects: a small chevron after the project name. */
 .crumb .home-switcher-btn {
