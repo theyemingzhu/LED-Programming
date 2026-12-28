@@ -158,9 +158,9 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
     if (proof === 'changed revision') card.state.projectRevision++;
     if (proof === 'missing fingerprint') card.state.projectFingerprint = '';
     await reopen('ripple', proof === 'verified');
-    const beforeEdit = persistent().length;
-    await choose('plasma');
     if (proof !== 'verified') {
+      const beforeEdit = persistent().length;
+      await choose('plasma');
       await page.waitForTimeout(3_000);
       expect(persistent()).toHaveLength(beforeEdit);
       expect(configs()).toHaveLength(1);
@@ -168,10 +168,28 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
       await expect(save).not.toHaveAttribute('data-save-state', 'on-card');
       return;
     }
-    await verifiedSave('plasma', 2, afterSave);
-    await reopen('plasma', true);
-    expect(configs()).toHaveLength(2);
-    expect(posts().filter(r => /^\/api\/(wiring|update|wifi|control)\b/.test(r.path))).toEqual([]);
+    // A save stops the stream. Give this edit its full 9s frame budget
+    // before quiet save can start. The init script restores 900ms on reload.
+    await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 11_000; });
+    const firstRequest = card.requests.length;
+    const pickedAt = Date.now();
+    try {
+      await choose('plasma');
+      // choose waits for an accepted frame, not merely an attempted POST.
+      expect(configs().length, 'The new frame must arrive before the next config').toBe(1);
+      await verifiedSave('plasma', 2, afterSave);
+      await reopen('plasma', true);
+      expect(configs()).toHaveLength(2);
+      expect(posts().filter(r => /^\/api\/(wiring|update|wifi|control)\b/.test(r.path))).toEqual([]);
+    } catch (error) {
+      const paths = /^\/api\/(?:status|firmware-info|owner\/capability|controller|stream\/(?:lease|frame|stop)|config|reboot|control|zones)$/;
+      const order = card.requests.slice(firstRequest).filter(r => paths.test(r.path))
+        .map(r => `+${r.at - pickedAt}ms ${r.path}`);
+      await test.info().attach('Plasma preview and save order', {
+        contentType: 'text/plain', body: order.join('\n') || 'No matching requests',
+      });
+      throw error;
+    }
   });
 }
 
