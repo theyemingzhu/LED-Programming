@@ -72,9 +72,12 @@ export async function falseFailures(page: Page): Promise<string[]> {
  * Record whether "working" was visible throughout: samples every 100 ms and
  * keeps the longest stretch with neither a busy control nor a progress line.
  */
-export async function startWorkingWatch(page: Page, busySelector: string, workingPattern: string, donePattern = '') {
+export async function startWorkingWatch(page: Page, busySelector: string, workingPattern: string, donePattern: string | { saveSelector: string } = '') {
   await page.evaluate(({ selector, pattern, done }) => {
-    const doneRe = done ? new RegExp(done, 'i') : null;
+    const doneRe = typeof done === 'string' && done ? new RegExp(done, 'i') : null;
+    const saveSelector = typeof done === 'string' ? '' : done.saveSelector;
+    let pressed = !saveSelector;
+    let savingSeen = false;
     let doneSeen = false;
     const w = window as unknown as { __lwIdleGapMs?: number; __lwWorkingStop?: () => void; __lwWorkingSeen?: string[]; __lwIdleGapText?: string };
     w.__lwWorkingStop?.();
@@ -84,11 +87,21 @@ export async function startWorkingWatch(page: Page, busySelector: string, workin
     w.__lwIdleGapMs = 0;
     w.__lwIdleGapText = '';
     w.__lwWorkingSeen = [];
+    const onPress = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(saveSelector)) pressed = true;
+    };
+    if (saveSelector) document.addEventListener('click', onPress, true);
     const timer = setInterval(() => {
-      // Once the save's success is on screen the wait is over; nothing after
-      // it is "a wait with no sign of work".
-      if (doneSeen || (doneRe && doneRe.test(`${location.hash} ${document.body?.innerText || ''}`))) { doneSeen = true; idleSince = 0; return; }
+      if (!pressed || doneSeen) return;
       const busy = Boolean(document.querySelector(selector));
+      // Playwright may poll up to a second after the success appeared.
+      // Only this press's saving → on-card transition can end the wait.
+      const phase = saveSelector && document.querySelector(saveSelector)?.getAttribute('data-save-state');
+      if (busy && phase === 'saving') savingSeen = true;
+      if ((savingSeen && !busy && phase === 'on-card') || doneRe?.test(`${location.hash} ${document.body?.innerText || ''}`)) {
+        doneSeen = true;
+        return;
+      }
       const match = (document.body?.innerText || '').match(re);
       if (match && !w.__lwWorkingSeen!.includes(match[0])) w.__lwWorkingSeen!.push(match[0]);
       if (busy || match) { idleSince = 0; return; }
@@ -99,7 +112,10 @@ export async function startWorkingWatch(page: Page, busySelector: string, workin
       const gap = performance.now() - idleSince;
       if (gap > (w.__lwIdleGapMs || 0)) { w.__lwIdleGapMs = gap; w.__lwIdleGapText = idleText; }
     }, 100);
-    w.__lwWorkingStop = () => clearInterval(timer);
+    w.__lwWorkingStop = () => {
+      clearInterval(timer);
+      if (saveSelector) document.removeEventListener('click', onPress, true);
+    };
   }, { selector: busySelector, pattern: workingPattern, done: donePattern });
 }
 
