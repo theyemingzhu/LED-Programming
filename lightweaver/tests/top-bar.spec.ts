@@ -244,6 +244,11 @@ test('Layout adding its first layers by itself is not an edit: nothing is stored
   expect(stores()).toBe(3);
   expect(configWrites(card).every(write => (write.body as any).piece.id === card.state.projectId)).toBe(true);
   await expect(page.getByTestId('pattern-install-on-card')).toHaveAttribute('data-save-state', 'on-card');
+  // A confirmed receipt can land one render before a stale status drops
+  // this same window's control. Wait for the preview to follow again and
+  // verify that both the saved indicator and the actual title survive it.
+  await expect(page.getByTestId('piece-status')).toHaveAttribute('data-follow', 'follows', { timeout: 30_000 });
+  await expect(page.getByTestId('pattern-install-on-card')).toHaveAttribute('data-save-state', 'on-card');
   await shot(page, 'renamed-after-playing');
   const activeTitle = page.getByTestId('card-tabs').locator('[data-edited] .ct-piece');
   await expect(activeTitle).toHaveText('From Patterns');
