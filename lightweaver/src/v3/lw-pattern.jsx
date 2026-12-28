@@ -193,7 +193,8 @@ import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.js
 import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
 import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
 import { WHOLE_ROW, gridLayerRows, layerCell, patternRowOf } from '../lib/compGrid.js';
-import { activeGrouping, swatchOf } from '../lib/groupings.js';
+import { activeGrouping, groupingsForProject, swatchOf } from '../lib/groupings.js';
+import { columnLocked } from '../lib/compLock.js';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
@@ -647,6 +648,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const compId = layersMode ? openArrangement.id : null;
     const source = useMemo(() => compId ? compSource(arrangements, strips, swatchLabel) : '', [compId, arrangements, strips]);
     const compFrame = useRef(null);
+    const replayComp = useRef(null);
     const [previewRetry, setPreviewRetry] = useState(0);
     const compHoldingLights = useRef(false);
     const [compPreviewError, setCompPreviewError] = useState(null);
@@ -3912,7 +3914,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // A click on a tile fills the selected cell of the open comp: the same write
     // as dropping a swatch on that cell in the comps sheet. Anything that cannot
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
-    const pickTile = (p, trusted = false) => {
+    const pickTile = (p, event) => {
+      const trusted = event?.isTrusted === true;
       if (!p.mix && active && !document.hidden && !switchingCard && !cardSwitchPending() && canRetryPreviewTile({
         trusted, error: compPreviewError, id: p.id, selected: layersMode ? targetPatternId : selId,
         strips: visiblePatternPreviewSegments,
@@ -3923,7 +3926,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         return;
       }
       if (layersMode && targetRow && tileFitsCell(p)) {
-        updateArrangements(current => setCellLook(current, compId, openColumnId, patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true }));
+        const apply = current => setCellLook(current, compId, openColumnId,
+          patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true });
+        // Only a true no-op may audition the open comp. Bringing a covered
+        // row forward or turning one back on is still a real edit.
+        if (trusted && targetCell?.kind === 'look' && targetCell.swatchId === p.id && targetPatternId === p.id
+          && !columnLocked(openArrangement, openColumnId)
+          && JSON.stringify(groupingsForProject(apply(arrangements), strips)) === JSON.stringify(groupingsForProject(arrangements, strips))) {
+          replayComp.current?.(event);
+          return;
+        }
+        updateArrangements(apply);
         return;
       }
       if (!trusted || !tryStarterPattern(p)) selectCard(p, { trustedTile: trusted });
@@ -4831,6 +4844,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <CompCardPreview
                           key={JSON.stringify([projectId, cardLink.card?.id, cardLink.readiness?.bootId])}
                           frame={compFrame} design={comp} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
+                          replayRef={replayComp}
+                          replayScope={installGate.allowed && !editingProjectOnly && !handoffInvalid && !staleCardConflict && !lookLoss
+                            && !wiringUntested && !holdPreviewSave && !storing && !saveRestarting && !savingLayoutCopy && !colorOrderOpen
+                            && currentProject?.id === projectId && !currentProject.origin
+                            ? JSON.stringify([projectLifecycle.generation, projectLifecycle.editedRevision, compId, openColumnId]) : ''}
                           previewError={compPreviewError} source={source}
                           compiled={compiledWiring} cardLink={cardLink} projectId={projectId}
                           permitted={authorizedPatternCardAccess === 'ready'} blackout={cardBlackedOut}
@@ -5151,7 +5169,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           event.dataTransfer.setData(PATTERN_DRAG_TYPE, p.id);
                         }}
                         onDragEnd={() => setPatternDropTargetId('')}
-                        onClick={event => pickTile(p, event.isTrusted)}
+                        onClick={event => pickTile(p, event)}
                         title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
                         {/* Speed rides the LED window's top-right corner; the

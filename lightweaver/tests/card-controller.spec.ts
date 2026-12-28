@@ -268,6 +268,45 @@ test('a second tab cannot take an old card during the first tab’s pending save
   }
 });
 
+test('the same tile after a reload previews the unsent comp only after a new press', async ({ page }, info) => {
+  const { card, open } = board(true, { matchingStrip: true });
+  const cell = page.getByTestId('comp-cell-c1-whole');
+  const status = page.getByTestId('piece-status');
+  const writes = () => card.requests.filter(r => r.method === 'POST' && persisted(r.path));
+  await open(page);
+  await controls(page, 'free');
+  await pick(page, 'Plasma');
+  await controls(page, 'owned');
+  await expect.poll(() => card.frames.length, { timeout: 9_000 }).toBeGreaterThan(3);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(
+    JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}')?.layout?.groupings || {},
+  ).includes('plasma'))).toBe(true);
+  expect(writes()).toEqual([]);
+
+  // Reload cannot turn an unsaved draft into a write or a preview. After
+  // that, shorten the quiet period to expose an accidental new save.
+  await page.addInitScript(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 900; });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(menu(page)).toHaveAttribute('data-card-id', ID);
+  await controls(page, 'free');
+  await expect(cell).toHaveAttribute('data-swatch-id', 'plasma');
+  const start = card.frames.length;
+  await expect(status).toHaveAttribute('data-follow', 'viewing');
+  await expect(page.getByTestId('pattern-tile-plasma')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('reload-held.png') });
+  expect(card.frames.length).toBe(start);
+  await pick(page, 'Plasma');
+  await expect.poll(() => card.frames.length, { timeout: 9_000 }).toBeGreaterThan(start + 2);
+  await controls(page, 'owned');
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  const replaying = card.frames.length;
+  await page.waitForTimeout(1_800);
+  expect(card.frames.length).toBeGreaterThan(replaying);
+  await expect(cell).toHaveAttribute('data-swatch-id', 'plasma');
+  expect(writes()).toEqual([]);
+  await page.screenshot({ path: info.outputPath('same-tile-resumed.png') });
+});
+
 test('controller unavailable on an occupied card leaves Patterns and Layout as drafts with no takeover', async ({ page, browser }, info) => {
   const { open, card, guard } = board();
   const viewer = await independent(browser, info);
