@@ -13,6 +13,7 @@ import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { passivePatternAccessLoss, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
 import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from '../lib/restartPatternPreview.js';
+import { canRetryPreviewTile } from '../lib/previewRecovery.js';
 import { cardPickupKey } from '../lib/cardPickup.js';
 import { firstRunLookKey, playStarterPattern, starterPatternKey } from '../lib/firstRunLook.js';
 import { checkingFirstLights } from '../lib/firstInstallState.js';
@@ -646,6 +647,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const compId = layersMode ? openArrangement.id : null;
     const source = useMemo(() => compId ? compSource(arrangements, strips, swatchLabel) : '', [compId, arrangements, strips]);
     const compFrame = useRef(null);
+    const [previewRetry, setPreviewRetry] = useState(0);
     const compHoldingLights = useRef(false);
     const [compPreviewError, setCompPreviewError] = useState(null);
     const reportCompPreview = useCallback(error => {
@@ -1508,6 +1510,17 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : previewMode === 'piece'
       ? patternPreviewSegments
       : patternPreviewSegments.filter(segment => segment.id === lastPreviewTargetId);
+    // A late sample belongs to one screen, look and live connection only.
+    const previewOwner = useMemo(() => ({}), [active, connected, switchingCard, projectId,
+      projectLifecycle.generation, projectLifecycle.editedRevision, placeCardId, placeBootId,
+      placeGeneration, cardHost, control.generation, compId, arrangements, draftLooks, previewMode,
+      lastPreviewTargetId, previewRetry]);
+    React.useLayoutEffect(() => {
+      compFrame.current = null;
+      const clear = () => { compFrame.current = null; };
+      document.addEventListener('visibilitychange', clear);
+      return () => document.removeEventListener('visibilitychange', clear);
+    }, [previewOwner]);
     // A section whose own look reacts (a swatch with a reaction placed on it in
     // Layout) is heard too, not only an open comp.
     const sectionsReact = segmentsReactToSound(visiblePatternPreviewSegments);
@@ -3892,6 +3905,15 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // as dropping a swatch on that cell in the comps sheet. Anything that cannot
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
     const pickTile = (p, trusted = false) => {
+      if (!p.mix && active && !document.hidden && !switchingCard && !cardSwitchPending() && canRetryPreviewTile({
+        trusted, error: compPreviewError, id: p.id, selected: layersMode ? targetPatternId : selId,
+        strips: visiblePatternPreviewSegments,
+      })) {
+        // Repair the picture only. Never edit the cell, resend a command
+        // or claim a card just to restart a failed isolated renderer.
+        setPreviewRetry(value => value + 1);
+        return;
+      }
       if (layersMode && targetRow && tileFitsCell(p)) {
         updateArrangements(current => setCellLook(current, compId, openColumnId, patternRowOf(current.groupings.find(item => item.id === compId), targetRow.id), { swatchId: p.id }, { onTop: true }));
         return;
@@ -4750,6 +4772,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                       ) : visiblePatternPreviewSegments.length ? (
                         <PatternPreview
                           strips={visiblePatternPreviewSegments}
+                          previewOwner={previewOwner}
+                          previewRetry={previewRetry}
                           overlayGrouping={comp ? openArrangement : null}
                           twins={twins}
                           compactRibbon={previewMode === 'strip'}
@@ -4777,7 +4801,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           motionSmoothing="soft"
                           targetFps={30}
                           reactToSound={Boolean(comp) || sectionsReact}
-                          onPreviewError={comp ? reportCompPreview : null}
+                          onPreviewError={reportCompPreview}
                           onFrame={comp && active && connected && !switchingCard
                             ? pixels => { compFrame.current = { segments: visiblePatternPreviewSegments, pixels }; } : null}
                           ariaLabel={`${previewTargetName} animated LED preview`}

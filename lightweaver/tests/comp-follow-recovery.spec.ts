@@ -596,9 +596,19 @@ test('a 700ms first reply after adding a built-in layer succeeds, but a missing 
   await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
   await expect(status).toContainText('Preview stopped', { timeout: 5_000 });
   expect(await received()).toBe(1);
+
+  // Retrying the selected built-in should not require picking a different
+  // pattern, changing the composition or clicking a separate Live button.
+  const stopped = attempts();
+  await pick('Fire');
+  await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'plasma');
+  await expect(status).not.toContainText('Preview stopped', { timeout: 5_000 });
+  await follows();
+  await expect.poll(attempts).toBeGreaterThan(stopped + 3);
 });
 
-test('two delayed Plasma replies after painting do not kill a healthy 708-pixel preview', async ({ page }, info) => {
+for (const delayMs of [750, 1_400]) test(`two delayed Plasma replies after painting do not kill a healthy 708-pixel preview (${delayMs}ms)`, async ({ page }, info) => {
   // Only delay authentic pixel replies on the page side of the isolation
   // boundary. Neither the worker, its source nor the card ACKs are mocked.
   await page.addInitScript(() => {
@@ -616,7 +626,7 @@ test('two delayed Plasma replies after painting do not kill a healthy 708-pixel 
           setTimeout(() => {
             reply?.call(port, event);
             probe.delivered++;
-          }, 750);
+          }, probe.delayMs);
         });
       }
     };
@@ -626,7 +636,7 @@ test('two delayed Plasma replies after painting do not kill a healthy 708-pixel 
   await expect.poll(latest).toHaveLength(708);
   const first = latest();
   await expect.poll(latest).not.toEqual(first);
-  await page.evaluate(() => { (window as any).__plasmaProbe = { received: 0, delivered: 0 }; });
+  await page.evaluate(delayMs => { (window as any).__plasmaProbe = { received: 0, delivered: 0, delayMs }; }, delayMs);
   await expect.poll(() => page.evaluate(() => (window as any).__plasmaProbe.delivered), { timeout: 8_000 }).toBe(2);
   await page.screenshot({ path: info.outputPath('plasma-after-delayed-replies.png') });
   await expect(page.getByText('Pattern preview stopped:', { exact: false })).toHaveCount(0);
