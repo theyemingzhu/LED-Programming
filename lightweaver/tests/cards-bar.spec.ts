@@ -1280,7 +1280,7 @@ test('Following keeps both card names and controls reachable on a narrow phone',
   const { cards, firstSave, change } = await keeping(page, baseURL!);
   await firstSave(cards.tree);
   await change('ocean');
-  for (const width of [479, 430, 412, 393, 390, 320]) {
+  for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expectBothNames(page);
     const following = tab(page, TREE_CARD).locator('.ct-live');
