@@ -94,7 +94,8 @@ export function CardConnectionCenter({
   const [pairingBusy, setPairingBusy] = useState(false);
   const [directAttempt, setDirectAttempt] = useState(null);
   const [reviewCardId, setReviewCardId] = useState('');
-  const [directBusy, setDirectBusy] = useState(false);
+  const [directSearch, setDirectSearch] = useState(null);
+  const directBusy = Boolean(directSearch);
   const [connectProgress, setConnectProgress] = useState('');
   const connectRun = useRef(null);
   const [detailsMode, setDetailsMode] = useState('');
@@ -190,7 +191,7 @@ export function CardConnectionCenter({
     setReviewCardId(connectIntent === 'installer' && ['connected-direct', 'connected-bridge'].includes(openingLink.state)
       ? openingLink.card?.id || '' : '');
     setDirectAttempt(activeAuthority);
-    setDirectBusy(false);
+    setDirectSearch(null);
     setPairingBusy(false);
     setConnectProgress('');
     setDetailsMode('');
@@ -456,7 +457,7 @@ export function CardConnectionCenter({
     window.location.hash = 'screen=flash&mode=install';
   };
 
-  const connect = async (rawHost = '', { bridge = false, exactHost = bridge } = {}) => {
+  const connect = async (rawHost = '', { bridge = false, exactHost = bridge, firstWifiSearch = false } = {}) => {
     cancelUsbLookup();
     if (connectRun.current) return;
     setFailure('');
@@ -470,7 +471,7 @@ export function CardConnectionCenter({
       ? { cardId: readPersistedCardIdentity()?.id || '' }
       : null;
     connectRun.current = controller;
-    setDirectBusy(true);
+    setDirectSearch({ controller, firstWifiSearch });
     setDirectAttempt(null);
     try {
       const result = await findAndConnectCard({
@@ -479,7 +480,9 @@ export function CardConnectionCenter({
         exactHost,
         bridgeFirst: bridge,
         signal: controller.signal,
-        onProgress: setConnectProgress,
+        onProgress: progress => {
+          if (connectRun.current === controller && !controller.signal.aborted) setConnectProgress(progress);
+        },
       });
       if (controller.signal.aborted || result.reason === 'cancelled') return;
       if (!result.ok) {
@@ -499,7 +502,7 @@ export function CardConnectionCenter({
       if (connectRun.current === controller) {
         connectRun.current = null;
         setConnectProgress('');
-        setDirectBusy(false);
+        setDirectSearch(null);
       }
     }
   };
@@ -515,7 +518,7 @@ export function CardConnectionCenter({
       intent: 'working-card',
       evidence: { rememberedCard, ...flowEvidence },
     });
-    if (next.route !== 'setup-network') connect();
+    if (next.route !== 'setup-network') connect('', { firstWifiSearch: firstRunConnect });
   };
 
   const retryConnection = fallback => {
@@ -714,6 +717,26 @@ export function CardConnectionCenter({
     && directAttempt.connected === false
     && intent === 'working-card'
     && !directBusy;
+  const guestWifiSearch = intent === 'working-card'
+    && !hasKnownCard && !hasRememberedAddress && !link.discoveredCard?.id
+    && !link.handoffCorrelation && !hasSetupHost && !setupNetworkRequested;
+  const canEnterAddressEarly = directSearch?.firstWifiSearch && guestWifiSearch;
+  // Stopping a search to type the address is not a connection failure.
+  const enteringAddress = guestWifiSearch && findingAddress && !directAttempt && genericFirstRunVerdict;
+  const enterKnownAddress = () => {
+    if (canEnterAddressEarly) {
+      // Only interrupt the blind lookup that offered this button. A later
+      // exact probe, USB operation or pairing owns its own controller.
+      if (connectRun.current !== directSearch.controller) return;
+      connectRun.current = null;
+      directSearch.controller.abort();
+      setDirectSearch(null);
+      setConnectProgress('');
+      setHost('');
+    }
+    setDetailsMode('find');
+    if (findingAddress) hostField.current?.focus();
+  };
   // A successful id match is not "Card verified" when the next question is
   // the remembered firmware note (ui-repair B1). The direct-success panel
   // was hiding Keep the new firmware / Use this card.
@@ -727,7 +750,7 @@ export function CardConnectionCenter({
     || failedDirectRecovery
     || sameWifiFailure
   );
-  const showActionBody = !otherUsbCard && !usbInspection && !bridgeResult && !incompatibleFirmware
+  const showActionBody = !otherUsbCard && !usbInspection && !bridgeResult && !incompatibleFirmware && !enteringAddress
     && (firmwareNoteQuestion
       || (!firstRunConnect && !directAttempt?.connected && !directBusy && !failedDirectRecovery && !sameWifiFailure));
 
@@ -958,10 +981,6 @@ export function CardConnectionCenter({
               <>
                 <button type="button" className="btn primary" onClick={() => retryConnection(chooseWorkingCard)}>Try again</button>
                 <button type="button" className="btn" onClick={chooseFactoryBeacon}>Use Lightweaver setup Wi-Fi</button>
-                <button type="button" className="btn" onClick={() => {
-                  setDetailsMode('find');
-                  if (findingAddress) hostField.current?.focus();
-                }}>Enter a known card IP</button>
               </>
             ) : directAttempt?.connected ? (
               safeControlsReady
@@ -971,6 +990,9 @@ export function CardConnectionCenter({
               <button type="button" className="btn primary" onClick={() => retryConnection(connect)} disabled={directBusy}>
                 {directBusy ? 'Connecting…' : directAttempt ? 'Try again' : 'Connect this card'}
               </button>
+            )}
+            {(sameWifiFailure || canEnterAddressEarly) && (
+              <button type="button" className="btn" onClick={enterKnownAddress}>Enter a known card IP</button>
             )}
             {incompatibleFirmware && (
               <button type="button" className="btn primary" onClick={onOpenFirmwareUpdate || openInstall}>Install current firmware</button>
