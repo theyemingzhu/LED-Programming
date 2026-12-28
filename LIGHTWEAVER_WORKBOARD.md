@@ -9,6 +9,60 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-27
 
+### Switching and saving · 22:36 PST
+
+On public Studio 3513, Windows Chrome reopened both cards. Five first
+pattern presses reached the intended card. One preview ran uninterrupted.
+Only the larger card stored its two changes. All six group and solo
+actions reported the correct receipts. Both reported the group choice
+five minutes later. Those receipts do not verify the LEDs.
+
+Guest missed automatic Wi-Fi discovery twice. Cable discovery also
+stopped twice when the USB and Wi-Fi startup IDs differed. An explicit
+address check and Connect worked first time on each card. Opening the
+second one briefly offered to save the first project. A reload repeated
+the offer. Opening the offline copy recovered the correct project. Both
+bottom tabs then switched correctly but ended up with the same label
+even though Control listed the two different installed projects.
+
+This batch fixes the label, group status and delegation between windows
+in one browser. A newly reproduced handoff during a save now requires
+the viewer to read the current card before taking over. Repeating ten
+browser cases twice against the compiled repair passed 20 of 20. Keep
+the first failure and all browser retries in the release evidence.
+
+The next batch addresses recovery across one verified restart, first-use
+address entry, picker safety, interrupted previews, replay and save
+confirmation. Repeat Guest first discovery, the second connection,
+five saves, reload and group play on the relevant public builds. Do not
+attribute changes to a card until Studio shows its new state. The small
+test layout remains a substitute for missing original artwork. No
+physical restart or visual playback was observed.
+
+### Release and two follow-ups · 21:06 PST
+
+Shipped — Studio build 3513, firmware build 3500. PR #887 merged at
+c0bde7af on main. The tree matches 8d977ad5. Main Tests 52227177118
+and deploy 52227839259 passed. The primary started the release observer
+for c0bde7af846e5cc68adc70474b457581a621c145, PID 9684. The result in
+the common Git directory at `lightweaver-releases/active.json` confirms
+independent live proof. Main remained on the same commit at the check.
+
+GitHub 52223569197 passed the second-output setup check with no retry.
+Two other checks needed retries. A restarted counting setup migrated
+to an unapproved hotspot and paused with no frames for 15 seconds.
+The Windows diagnostic reproduced it. On an unchanged Patterns save
+after a five-second Wi-Fi interruption, the test returned to the installed
+state with no config write. Changing to Aurora and resaving Fire each
+produced one write and the correct startup look in follow-up tests.
+Keep both misses and their direct regressions in the next repair record.
+
+The display follow-up owns the verified tab name, keeping control after
+two matching save receipts, and current versus remembered group looks.
+A separate follow-up isolates counting after a restart (comps owner)
+and save confirmation after Wi-Fi loss (card owner). Primary owns
+integration and checks the real cards in Chrome after live proof.
+
 Keep releases to two or three related fixes. Use a separate release for a
 wrong destination or a risk of losing a design. Complete the release gate
 and verify the public build before counting a fix as shipped. Record first
