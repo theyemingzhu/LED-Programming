@@ -740,8 +740,9 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
     if (!current()) return unverified;
     if (confirmed !== true) return typeof confirmed === 'string' ? { ok: false, reason: confirmed } : unverified;
     // Closing the port can be the event that restarts a board. Verify it
-    // independently after close, without retrying a lost reply or any write.
-    probe = await probeCardTransport({ host, expectedCardId: id, fetchImpl, signal, pinLocalHandoff: true, timeoutMs: 1800 });
+    // independently after close. Give this one read the same settling window
+    // as the initial USB station check, without retrying a lost reply or write.
+    probe = await probeCardTransport({ host, expectedCardId: id, fetchImpl, signal, pinLocalHandoff: true, timeoutMs: 4500 });
     if (!current()) return { ok: false, reason: 'connection-superseded' };
     if (probe.reason === 'wrong-card') return { ok: false, reason: 'wrong-card' };
     if (!probe.connected) return { ok: false, reason: interruptedStatusRead(probe) ? 'restart-wifi-lost' : 'restart-wifi-mismatch' };

@@ -457,9 +457,23 @@ test('one USB hello can survive a lost first GET and a station taking three seco
 
 // A browser can hold a local GET while the person reads its native question.
 // Model that pause on this cable alone. Never use a real network or chooser.
-for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Escape'] as const) {
+for (const answer of ['Allow after five seconds', 'Allow before a slow post-restart read', 'Block', 'Stop looking', 'Escape'] as const) {
   test('first USB network permission: ' + answer, async ({ page }) => {
-    const card = await installCable(page, false);
+    const restarting = answer === 'Allow before a slow post-restart read';
+    const card = restarting
+      ? await installCable(page, false, 'before-restart', 'native-restart')
+      : await installCable(page, false);
+    const closes: number[] = [];
+    if (restarting) {
+      card.state.stationIp = host;
+      await page.route('http://' + host + '/api/status*', async route => {
+        if (route.request().method() === 'GET' && closes.length < 2) {
+          closes.push(await page.evaluate(() => (window as any).__firstUsb.closes));
+          if (closes.length === 2) await new Promise(resolve => setTimeout(resolve, 3000));
+        }
+        await route.fallback();
+      });
+    }
     await page.addInitScript(host => {
       (window as any).__lwFrontDoor = 'on';
       const permission = Object.assign(new EventTarget(), { state: 'prompt' });
@@ -505,9 +519,13 @@ for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Esca
     if (answer === 'Stop looking') await page.getByRole('button', { name: answer }).click();
     if (answer === 'Escape') await find.press('Escape');
     await page.evaluate(state => (window as any).__answerQuestion(state), answer === 'Block' ? 'denied' : 'granted');
-    if (answer === 'Allow after five seconds') {
+    if (answer === 'Allow after five seconds' || restarting) {
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+      if (restarting) {
+        expect(closes).toEqual([1, 2]);
+        expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+      }
     } else {
       if (answer === 'Block') {
         await expect(page.getByTestId('first-run-usb-problem')).toContainText(/site settings/i);
@@ -519,7 +537,8 @@ for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Esca
       expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
     }
     expect(await page.evaluate(() => (window as any).__firstUsb))
-      .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+      .toEqual(restarting ? { chooser: 1, opens: 2, closes: 2, commands: ['hello', 'hello'] }
+        : { chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
     await finishHostedCheck(page, card);
   });
 }

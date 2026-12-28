@@ -150,7 +150,7 @@ export async function findFirstCardOverUsb({
     if (result?.reason === 'network-prompt-timeout') {
       return explain('Still waiting for local network access. Choose Allow in your browser, then try again.');
     }
-    if (result?.message) return explain(result.message, result.reason === 'wrong-card');
+    if (result?.message) return explain(result.message, ['wrong-card', 'restart-port-changed'].includes(result.reason));
     return result?.reason === 'cancelled' ? 'cancelled' : 'options';
   };
   try {

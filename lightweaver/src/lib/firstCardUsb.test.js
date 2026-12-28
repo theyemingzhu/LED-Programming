@@ -3,9 +3,10 @@ import test from 'node:test';
 import { findFirstCardOverUsb } from './firstCardUsb.js';
 import * as guide from './firstCardUsb.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
-import { disconnectCardLink, getCardLinkState, resumeCardLink } from './cardLink.js';
+import { disconnectCardLink, getCardLinkState, getSharedCardLink, resumeCardLink } from './cardLink.js';
 import { getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
+import { clearCardActionTrail, readCardActionTrail } from './cardActionTrail.js';
 
 function bench() {
   const calls = [];
@@ -196,6 +197,9 @@ test('leaving the guide, forgetting a card or another pairing cancels a late USB
 });
 
 function guestTab(t) {
+  // The diagnostic trail belongs to the surrounding page, not the fake
+  // session-storage map used to count this test's transient station hints.
+  clearCardActionTrail();
   const original = globalThis.window;
   const entries = new Map();
   const sessionStorage = {
@@ -210,12 +214,13 @@ function guestTab(t) {
 
 // One real picker operation, with only Web Serial and the LAN read substituted.
 // USB may end on the old boot. A changed Wi-Fi reply alone proves no new cable.
-function restartingCable(t, change) {
+function restartingCable(t, change, finalRead) {
   guestTab(t);
   globalThis.window.localStorage = globalThis.window.sessionStorage;
   t.after(() => {
     revokeActiveCardTransportAuthority();
-    disconnectCardLink();
+    // Each case represents a new Guest, including after a successful pairing.
+    getSharedCardLink().dispatch({ type: 'user-disconnect', expectedCard: {} });
     resumeCardLink();
     resetCardWriteLeaseRegistryForTests();
   });
@@ -266,6 +271,7 @@ function restartingCable(t, change) {
     if (reads.length === 1 && change === 'choice changed') disconnectCardLink();
     const next = reads.shift();
     if (change === 'lost reply' && !reads.length) throw new TypeError('lost');
+    if (!reads.length && finalRead) await finalRead({ signal: init.signal, next, grants, controller });
     return { ok: true, json: async () => next };
   });
   return { options, port, answers, reads, history, releases, issue: () => issue };
@@ -330,6 +336,95 @@ test('first Find can verify one restart only after the same granted native cable
   assert.equal(readPersistedCardIdentity().id, 'lw-001122aa4455');
   assert.equal(getCardLinkState().validatedBootId, 'second');
   assert.equal(getCardLinkState().readiness.projectId, 'garden');
+});
+
+test('first Find records one USB action through the two boot proofs without copying addresses or names', async t => {
+  const { options } = restartingCable(t);
+  assert.equal(await findFirstCardOverUsb(options), 'connected');
+  const { recent } = readCardActionTrail();
+  assert.deepEqual(recent.map(row => row.step), ['start', 'port', 'identity', 'wifi', 'startup', 'return', 'verify', 'project', 'ok']);
+  assert.ok(recent.every(row => row.kind === 'usb' && row.click === recent[0].click));
+  const first = recent.find(row => row.step === 'identity');
+  const second = recent.find(row => row.step === 'return');
+  const checked = recent.find(row => row.step === 'project');
+  assert.equal(first.cardId, second.cardId);
+  assert.notEqual(first.bootId, second.bootId);
+  assert.equal(checked.bootId, second.bootId);
+  assert.equal(checked.revision, 4);
+  assert.equal(checked.transport, 'wifi');
+  assert.doesNotMatch(JSON.stringify(recent), /garden|192\.168|lw-001122aa4455|\bfirst\b|\bsecond\b/i);
+});
+
+test('a refused USB restart records the failed step without a project success or a freeform error', async t => {
+  const { options } = restartingCable(t, 'lost reply');
+  assert.equal(await findFirstCardOverUsb(options), 'options');
+  const { recent, frozen } = readCardActionTrail();
+  assert.equal(recent.at(-2)?.step, 'verify');
+  assert.equal(recent.at(-1)?.step, 'failed');
+  assert.equal(frozen.at(-1)?.code, 'restart-wifi-lost');
+  assert.ok(!recent.some(row => ['ok', 'project'].includes(row.step)));
+});
+
+test('a changed USB grant requires a fresh chooser before the worker can verify the cable again', async t => {
+  const { options, issue, port, answers, history } = restartingCable(t, 'revoked');
+  const replacement = { ...port };
+  let choices = 0;
+  options.serial.requestPort = async () => { choices++; return replacement; };
+  assert.equal(await findFirstCardOverUsb(options), 'options');
+  assert.equal(choices, 0);
+  assert.equal(issue().choosePort, true);
+  assert.equal(readPersistedCardIdentity(), null);
+  assert.equal(getActiveCardTransportAuthority(), null);
+  options.serial.getPorts = () => assert.fail('the explicit chooser must not reuse a replacement handle');
+  options.hello = async ({ port }) => {
+    assert.equal(port, replacement);
+    assert.equal(choices, 1);
+    return answers.shift();
+  };
+  assert.equal(await findFirstCardOverUsb({ ...options, chooseAnother: issue().choosePort }), 'connected');
+  assert.equal(history.filter(value => value.startsWith('GET')).length, 2);
+  assert.equal(getCardLinkState().validatedBootId, 'second');
+});
+
+test('a slow post-close USB restart check gets one bounded station read, never an automatic retry', async t => {
+  for (const change of ['same', 'new grant', 'third boot', 'project', 'superseded', 'cancelled', 'no answer']) await t.test(change, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let verifying;
+    const { options, history, issue } = restartingCable(t, '', ({ signal, next, grants, controller }) => {
+      verifying = signal;
+      if (change === 'new grant') grants[0] = { ...grants[0] };
+      if (change === 'third boot') next.bootId = 'third';
+      if (change === 'project') next.projectRevision++;
+      if (change === 'superseded') disconnectCardLink();
+      if (change === 'cancelled') controller.abort();
+      return new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        if (change !== 'no answer') setTimeout(resolve, 3000);
+      });
+    });
+    const run = findFirstCardOverUsb(options);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(verifying);
+    assert.equal(readPersistedCardIdentity(), null);
+    assert.equal(getActiveCardTransportAuthority(), null);
+    t.mock.timers.tick(change === 'no answer' ? 4500 : 3000);
+    const outcome = await run;
+    const get = 'GET http://192.168.42.73/api/status';
+    assert.deepEqual(history, ['hello first', 'closed', get, 'hello second', 'closed', get]);
+    if (change === 'same') {
+      assert.equal(outcome, 'connected');
+      assert.equal(getCardLinkState().validatedBootId, 'second');
+      assert.equal(readPersistedCardIdentity()?.id, 'lw-001122aa4455');
+    } else {
+      assert.notEqual(outcome, 'connected');
+      assert.equal(readPersistedCardIdentity(), null);
+      assert.equal(getActiveCardTransportAuthority(), null);
+      if (change === 'no answer') assert.equal(verifying.aborted, true);
+      if (change === 'new grant') assert.match(issue().message, /same USB port/);
+      if (change === 'third boot') assert.match(issue().message, /restarted again/);
+      if (change === 'project') assert.match(issue().message, /could not verify.*over Wi-Fi/);
+    }
+  });
 });
 
 test('a first USB network timeout can be retried in this tab without another cable open or credentials', async t => {
