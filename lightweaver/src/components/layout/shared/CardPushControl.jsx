@@ -978,16 +978,29 @@ export function CardPushControl({
     return withCardWriteOwnership('activate-wiring', wiringCandidate.attempt.host, () => withStudioHardwareOperation('activate-wiring', async () => {
     setWiringTestState('starting');
     setPushStatus('Restarting the card with the test wiring…');
-    // FS3: Card Home reads the card's silence during this restart as the
-    // light test, not a lost card. Wording only; the card link is untouched.
     setLightTestActivity('starting');
+    let restartGeneration;
     try {
       assertCurrentAttempt(wiringCandidate.attempt);
+      const { attempt } = wiringCandidate;
+      const selected = getCardLinkState();
+      const binding = cardControlBinding(selected);
       const testingStatus = await activateAndWaitForCardWiring(wiringCandidate.activationId, {
-        host: wiringCandidate.attempt.host,
-        transport: getCardLinkState().transport,
+        host: attempt.host,
+        transport: selected.transport,
         timeoutMs: CARD_RESTART_WAIT_MS,
         requestTimeoutMs: CARD_SLOW_READ_MS,
+        // Only after dispatch. A slow second boot read must not race the
+        // setup hotspot and move the link away from the trial's address.
+        onRestart() {
+          const current = getCardLinkState();
+          if (!binding || current.transport !== 'direct' || current.host !== attempt.host
+            || current.host !== selected.host || current.transport !== selected.transport
+            || current.operationGeneration !== selected.operationGeneration || cardControlBinding(current) !== binding
+            || current.card?.id !== attempt.prepared.cardId || current.validatedBootId !== attempt.bootBeforeTest) return;
+          noteCardRestartPlanned({ waitMs: CARD_RESTART_WAIT_MS });
+          restartGeneration = getCardLinkState().operationGeneration;
+        },
       });
       setWiringCandidate(current => current ? {
         ...current,
@@ -1002,6 +1015,8 @@ export function CardPushControl({
       }, error.response) === 'resume-activation';
       setWiringTestState(exactStaged ? 'staged' : 'activation-unverified');
       setPushStatus(error.message || 'Studio could not read the light test status. Check again before starting or confirming a test.');
+    } finally {
+      if (restartGeneration != null && getCardLinkState().operationGeneration === restartGeneration) noteCardRestartSettled();
     }
     }));
   };
