@@ -1997,6 +1997,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     // generation is already committed even if React has not yet rendered it.
     // Use the same live revision as replaceProject's discard check.
     const capturedMarker = projectMarker(readProjectLifecycle());
+    const activeEpoch = activeRemoteEpochRef.current;
     try {
       const match = options?.emptyCardProject;
       const read = options?.verifyBeforeApply ? client.readProject(id, { cardSwitch: true }) : client.readProject(id);
@@ -2011,10 +2012,14 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
           const beforeReplace = () => sessionCurrent() && operation === openOperationRef.current
             && isProjectLifecycleMarkerCurrent(capturedMarker) && options.canApply?.() === true;
           if (!beforeReplace()) return { ok: false, reason: 'superseded' };
-          // The browser association detaches the remote and retires this open
-          // operation. A non-match continues with the very same approved read.
-          const local = options.openInstalledCopy(remote, beforeReplace, sessionCurrent);
-          if (local) return await local;
+          // Only a settled document in this signed-in workspace can stay open
+          // across a change of output. Never infer it from a stored tab hint.
+          const online = activeEpoch === activeRemoteEpochRef.current && canUseWorkspaceAssets(sessionRef.current)
+            && !hasOnlineCardHandoffDraft() && acknowledgedMarkerRef.current
+            && markerKey(acknowledgedMarkerRef.current) === markerKey(capturedMarker)
+            ? { active: activeRemoteRef.current, projects: projectsByStateRef.current.active } : null;
+          const chosen = options.openInstalledCopy(remote, beforeReplace, sessionCurrent, online);
+          if (chosen) return await chosen;
         }
       }
       const changedDuringRead = !isProjectLifecycleMarkerCurrent(capturedMarker);

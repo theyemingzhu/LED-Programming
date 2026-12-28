@@ -185,6 +185,103 @@ test('old firmware names its browser-only limit and coordinates two tabs without
   expect(card.requests.filter(r => r.path === '/api/controller')).toEqual([]);
 });
 
+for (const travel of ['idle editor', 'private draft', 'pending save'] as const) test('a deliberate pattern press checks control in the same browser during ' + travel, async ({ page }, info) => {
+  const { open, card } = board(true, { matchingStrip: true });
+  const writes = () => card.requests.filter(r => r.method === 'POST' && persisted(r.path));
+  const frames = (sender: Page) => {
+    let count = 0;
+    sender.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/stream/frame')) count++;
+    });
+    return () => count;
+  };
+  const original = frames(page);
+  await open(page);
+  await pick(page, 'Ocean');
+  await controls(page, 'owned');
+  const save = page.getByTestId('pattern-install-on-card');
+  await expect(save).toHaveAttribute('data-save-state', 'differs');
+  await save.click();
+  await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+  await expect(save).not.toContainText('Saving layout');
+  const persistedCount = writes().length;
+  expect(card.state.projectFingerprint).toBeTruthy();
+  const other = await page.context().newPage();
+  const picked = frames(other);
+  await open(other);
+  await expect(other.getByRole('button', { name: 'On the card · Installed project', exact: true })).toBeVisible();
+  // After the verified save both tabs have the same installed evidence.
+  // Only the first operator has played anything in this new installation.
+  await page.bringToFront();
+  const before = original();
+  await pick(page, 'Ripple');
+  await controls(page, 'owned');
+  await expect.poll(original).toBeGreaterThan(before + 3);
+  await expect(menu(page)).toHaveAccessibleName(/Ripple/);
+  await other.bringToFront();
+  await controls(other, 'other');
+  expect(picked()).toBe(0);
+  if (travel === 'private draft') {
+    await openMenu(other);
+    await press(other, 'view');
+    await pick(other, 'Plasma');
+    // Observe longer than the maximum consent window so a delayed transfer
+    // cannot be mistaken for a protected draft.
+    await other.waitForTimeout(1_500);
+    await controls(other, 'view');
+    await controls(page, 'owned');
+    expect(picked()).toBe(0);
+    expect(writes()).toHaveLength(persistedCount);
+    return;
+  }
+  if (travel === 'pending save') {
+    await page.bringToFront();
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    let saving = 0;
+    await page.route(url => url.hostname === HOST && /^\/api\/(exact\/v1\/)?config$/.test(url.pathname), async route => {
+      if (route.request().method() === 'POST') { saving++; await wait; }
+      await route.fallback();
+    });
+    try {
+      await save.click();
+      await expect.poll(() => saving).toBe(1);
+      await other.bringToFront();
+      await pick(other, 'Plasma');
+      await other.waitForTimeout(1_500);
+      await controls(page, 'owned');
+      await controls(other, 'other');
+      expect(picked()).toBe(0);
+    } finally { release(); }
+    await expect(save).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+    expect(saving).toBe(1);
+    expect(picked()).toBe(0);
+    expect(card.requests.filter(r => r.path === '/api/controller')).toEqual([]);
+    return;
+  }
+  await pick(other, 'Plasma');
+  await controls(other, 'owned');
+  await controls(page, 'other');
+  await expect.poll(picked).toBeGreaterThan(3);
+  await expect(menu(other)).toHaveAccessibleName(/Plasma/);
+  const stopped = original();
+  await expect.poll(picked).toBeGreaterThan(6);
+  expect(original()).toBe(stopped);
+  await page.bringToFront();
+  await controls(page, 'other');
+  await pick(page, 'Forge');
+  await controls(page, 'owned');
+  await controls(other, 'other');
+  await expect.poll(original).toBeGreaterThan(stopped + 3);
+  await expect(menu(page)).toHaveAccessibleName(/Forge/);
+  const previous = picked();
+  await expect.poll(original).toBeGreaterThan(stopped + 6);
+  expect(picked()).toBe(previous);
+  expect(writes()).toHaveLength(persistedCount);
+  expect(card.requests.filter(r => r.path === '/api/controller')).toEqual([]);
+  await page.screenshot({ path: info.outputPath('pattern-handoff.png') });
+});
+
 test('a second tab cannot take an old card during the first tab’s pending save', async ({ page }, info) => {
   const { open, card } = board(true, { matchingStrip: true });
   const other = await page.context().newPage();

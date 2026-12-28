@@ -409,6 +409,8 @@ test('first Find holds a changed same-boot project until a fresh USB choice agre
 
 test('Card settings shows the first USB answer only on the verified pickup, never on a Wi-Fi-only reload', async ({ page }) => {
   const card = await installCable(page, false);
+  // A stale account or discovery label must not override an explicit on-card name.
+  Object.assign(card.state, { cardNameSupported: true, cardName: 'Boron' });
   await allowLocalNetwork(page);
   await installHttpsStudio(page, testBaseURL);
   await page.goto(STUDIO_ORIGIN + '/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
@@ -417,6 +419,9 @@ test('Card settings shows the first USB answer only on the verified pickup, neve
     if (!pickup) await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('card-playback-home')).toBeVisible({ timeout: 12000 });
     await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+    await expect(page.getByTestId('fact-card-name-value')).toHaveText('Boron');
+    await expect(page.locator('.ct-tab[data-card="' + cardId + '"] .ct-name')).toHaveText('Boron');
+    await expect(page.getByTestId('controller-menu')).toHaveAttribute('aria-label', /^Control of Boron/);
     await expect(page.getByTestId('find-card-where')).toHaveText(pickup
       ? 'This card is connected on Wi-Fi. The same card also answered on the USB cable.'
       : 'This card is connected on Wi-Fi. USB cable not checked yet.');
@@ -819,6 +824,14 @@ test('a slow saved address allows immediate USB choice and dismissal without cha
   const offer = page.getByTestId('usb-other-card');
   await expect(offer).toContainText('Matrix piece', { timeout: 8000 });
   await expect(offer).not.toContainText(/lw-/);
+  await expect(offer.getByRole('alert')).toContainText('The card on the cable is Tantalum');
+  await expect(offer).toContainText('Project on this card');
+  const idButton = offer.getByRole('button', { name: 'Card ID' });
+  await expect(idButton).toHaveAttribute('aria-expanded', 'false');
+  await idButton.click();
+  await expect(offer).toContainText(cardId);
+  await idButton.click();
+  await expect(offer).not.toContainText(/lw-/);
   await expect(page.getByTestId('install-checking-card')).toHaveCount(0);
   await expect(page.getByTestId('install-remembered-card-unreachable')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
@@ -936,7 +949,7 @@ for (const timing of ['during the chooser', 'after the USB reply']) {
     await expect(offer).toContainText('Matrix piece', { timeout: 6000 });
     if (timing === 'after the USB reply') await page.evaluate(() => (window as any).__endSavedSearch());
     await expectOriginalPairing(page);
-    const use = offer.getByRole('button', { name: 'Use Matrix piece' });
+    const use = offer.getByRole('button', { name: 'Use Tantalum' });
     await expect(use).toBeEnabled({ timeout: 2000 });
     await use.click();
     await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 5000 });
@@ -978,8 +991,8 @@ async function mismatchedCable(page: Page, surface: 'installer' | 'connect' = 'i
   await expect(offer).not.toContainText(/lw-/);
   await expect(page.getByText(/Join Lightweaver-EEFF/i)).toHaveCount(0);
   await expect(offer).toContainText('Matrix piece');
-  await expect(offer).toContainText('Matrix piece');
-  const use = offer.getByRole('button', { name: 'Use Matrix piece' });
+  await expect(offer).toContainText('Project on this card');
+  const use = offer.getByRole('button', { name: 'Use Tantalum' });
   await expect(use).toBeEnabled();
   expect(card.requests).toEqual([]);
   expect(await page.evaluate(() => (window as any).__firstUsb))

@@ -488,7 +488,7 @@ export function CardConnectionCenter({
         preferredHost: rawHost,
         exactHost,
         bridgeFirst: bridge,
-        offerCardId: firstWifiSearch && offerIdEntry,
+        offerCardId: firstWifiSearch && canSuggestCardId,
         signal: controller.signal,
         onProgress: progress => {
           if (connectRun.current === controller && !controller.signal.aborted) setConnectProgress(progress);
@@ -763,6 +763,7 @@ export function CardConnectionCenter({
     || sameWifiFailure
   );
   const showActionBody = !otherUsbCard && !usbInspection && !bridgeResult && !incompatibleFirmware && !enteringAddress
+    && !(directAttempt?.pickerAnswered && guestWifiSearch && genericFirstRunVerdict)
     && (firmwareNoteQuestion
       || (!firstRunConnect && !directAttempt?.connected && !directBusy && !failedDirectRecovery && !sameWifiFailure));
 
@@ -773,10 +774,14 @@ export function CardConnectionCenter({
     && intent !== 'blank-card' && intent !== 'factory-beacon';
   const otherBusy = pairingBusy || bridgeBusy || usbLocateBusy;
   const pickerBusy = directBusy || otherBusy;
-  const offerIdEntry = intro && pickerAvailable && !otherBusy && !findingAddress
+  // Both first-visit doors can stop after a silent, permission-granted
+  // round. Only the intro needs a button to reveal the ID field.
+  const canSuggestCardId = (intro || !connectIntent || connectIntent === 'connect-card')
+    && pickerAvailable && !otherBusy && !findingAddress
     && genericFirstRunVerdict && !hasKnownCard && !hasRememberedAddress && !link.discoveredCard?.id
     && (canEnterAddressEarly || firstRunConnect || (sameWifiFailure && directAttempt.reason === 'not-found'));
-  const suggestCardId = offerIdEntry && sameWifiFailure && directAttempt.suggestCardId === true;
+  const offerIdEntry = intro && canSuggestCardId;
+  const suggestCardId = canSuggestCardId && sameWifiFailure && directAttempt.suggestCardId === true;
   const knownIpOption = (sameWifiFailure || canEnterAddressEarly) && (
     <button type="button" className="btn" onClick={() => enterKnownAddress('find')}>Enter a known card IP</button>
   );
@@ -793,16 +798,27 @@ export function CardConnectionCenter({
     noProject: link.cardBlank === true,
   } : null;
   const focusPicker = showCardPicker && (connectIntent === 'manage-cards' || introPicker);
+  const missedWifiSearch = sameWifiFailure && directAttempt.reason === 'not-found';
+  const clearWifiMiss = () => {
+    if (missedWifiSearch) setFailure(current => current === directAttempt.message ? '' : current);
+  };
   const picker = showCardPicker && (
     <CardPicker
       activeCardId={isConnected ? link.card?.id : ''}
       defaultCard={exactCardId.test(pickerDefaultCard?.id || '') ? pickerDefaultCard : null}
       activeProject={activeProject}
-      onConnected={introPicker ? authority => {
-        setFailure('');
-        setDetailsMode('');
+      onFound={() => {
+        // A fresh picker reply supersedes a blind search, but does not
+        // connect a card or settle a mismatch with a remembered card.
+        if (!missedWifiSearch || !guestWifiSearch || introPicker || connectRun.current) return;
+        clearWifiMiss();
+        setDirectAttempt(current => current === directAttempt ? { pickerAnswered: true } : current);
+      }}
+      onConnected={authority => {
+        clearWifiMiss();
+        if (introPicker) setDetailsMode('');
         setDirectAttempt(authority);
-      } : setDirectAttempt}
+      }}
       unavailable={pickerBusy}
     />
   );

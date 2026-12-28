@@ -40,6 +40,7 @@ import { useWireTestOn } from '../components/layout/wire/wireToolsStore.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
 import { cardEditIntentForPattern } from '../lib/cardCustomerControlContract.js';
+import { syncCardEditIntent } from '../lib/cardEditIntent.js';
 import { CardTabs, UPDATE_MARK } from '../components/card/CardTabs.jsx';
 import { CardTabsProvider, useCardTabs } from './CardTabsContext.jsx';
 import { useSetupJourney } from '../hooks/useSetupJourney.js';
@@ -2626,6 +2627,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     setConnectPanelIntent('manage-cards');
   }, [reconnectFromCardControl]);
   const summaryCardId = cardLink.card?.id || cardLink.readiness?.cardId || '';
+  useEffect(() => {
+    syncCardEditIntent(getCardLinkState());
+  }, [summaryCardId, cardLink.state, cardLink.readiness?.projectId, cardLink.readiness?.piece?.id]);
   const openAdvancedPattern = useCallback(pattern => {
     const intent = cardEditIntentForPattern(pattern);
     if (!intent) return;
@@ -2635,9 +2639,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     url.searchParams.delete(alternateKey);
     url.searchParams.set(intentKey, id);
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    syncCardEditIntent(cardLink, { fresh: true });
     setCardControlOpen(false);
     openCardSection('overview');
-  }, [openCardSection]);
+  }, [cardLink, openCardSection]);
   const clearBridgeResult = useCallback(outcome => {
     clearStoredBridgeResult();
     bridgeResultAcceptedRef.current = false;

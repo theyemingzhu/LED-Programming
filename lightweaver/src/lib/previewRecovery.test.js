@@ -11,6 +11,70 @@ const frameDeadline = options => frameBudget(options).waitMs;
 const plasma = { deadlineMs: 500, dialect: 'modern', animatedPreview: true,
   sources: [getPatternById('plasma').code], descriptors: [['plasma', 0]] };
 
+for (const [patternId, count, startup] of [['ripple', 12, true], ['fire', 553, false]]) {
+  test(`an attached cold ${patternId} deadline recovers a fresh sample without a new worker`, async t => {
+    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+    const recovery = createPreviewRecovery();
+    if (!startup) recovery.painted(1, {}, { patternId: 'ripple' });
+    const generation = startup ? 1 : 2;
+    const owner = {};
+    const context = { owner, currentOwner: owner, hidden: false };
+    const look = { patternId, strips: [{ id: 'whole', patternId,
+      pts: Array.from({ length: count }, (_, i) => ({ x: i, y: i % 3, p: i / (count - 1) })) }] };
+    const budget = frameBudget({ ...plasma, sources: [getPatternById(patternId).code], descriptors: [[patternId, 0]] });
+    let timeout;
+    startFrameDeadline({ ...budget, ...(startup && { startupMs: 3000 }) }, error => { timeout = error; }, null, () => true);
+    t.mock.timers.tick(startup ? 2999 : 2199);
+    assert.equal(timeout, undefined);
+    t.mock.timers.tick(1);
+    assert.match(timeout.message, /deadline/);
+    assert.equal(recovery.takeRetry(generation, timeout, look, context), true);
+    const worker = { render() { assert.fail('a cold deadline must not silently start another worker'); } };
+    const fixed = recovery.rendererFor(generation, worker, owner);
+    const now = await renderIsolatedPixelFrame({ ...look, t: 4 }, fixed);
+    const later = await renderIsolatedPixelFrame({ ...look, t: 4.2 }, fixed);
+    assert.deepEqual(now, renderPixelFrame({ ...look, t: 4 }));
+    assert.deepEqual(later, renderPixelFrame({ ...look, t: 4.2 }));
+    assert.notDeepEqual(now, later);
+    assert.equal(recovery.takeRetry(generation, timeout, look, context), false);
+    assert.equal(recovery.rendererFor(generation + 1, worker, owner), worker);
+    assert.equal(recovery.rendererFor(generation, worker, {}), worker);
+  });
+}
+
+test('a cold fallback requires the actual attached deadline, exact look and unchanged visible owner', t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const owner = {}, service = {};
+  const visible = { owner, currentOwner: owner, hidden: false };
+  const look = { patternId: 'plasma' };
+  const deadline = (change = {}, attached = true, startupMs = 3000) => {
+    let expired;
+    startFrameDeadline({ ...frameBudget({ ...plasma, ...change }), startupMs }, error => { expired = error; }, null, () => attached);
+    t.mock.timers.tick(startupMs);
+    return expired;
+  };
+  const timeout = deadline();
+  for (const [error, sample = look, context = visible] of [
+    [new Error(timeout.message)], [new Error('Invalid pattern frame reply.')], [deadline({}, false)],
+    [deadline({ animatedPreview: false })], [deadline({ dialect: 'mapper' })], [deadline({}, true, 200)],
+    [deadline({ sources: ['return 0'] })], [deadline({ descriptors: [['user-pattern', 0]] })],
+    [timeout, look, { ...visible, hidden: true }], [timeout, look, { ...visible, currentOwner: {} }],
+    [timeout, look, {}], [timeout, { patternId: 'ripple' }], [timeout, { patternId: 'toString' }],
+    [timeout, { ...look, strips: [{ patternId: 'fire' }] }], [timeout, { ...look, blendPatternId: 'custom' }],
+    [deadline({ descriptors: [['lw2-forge', 0]], sources: [getPatternById('lw2-forge').code] }), { patternId: 'lw2-forge' }],
+  ]) {
+    const recovery = createPreviewRecovery();
+    assert.equal(recovery.takeRetry(1, error, sample, context), false);
+    assert.equal(recovery.rendererFor(1, service, owner), service);
+  }
+  const pattern = getPatternById('plasma');
+  const original = pattern.code;
+  try {
+    pattern.code = 'return [1, 0, 0]';
+    assert.equal(createPreviewRecovery().takeRetry(1, timeout, look, visible), false);
+  } finally { pattern.code = original; }
+});
+
 test('an attached Plasma comp that stalls twice keeps rendering current pixels without a third sandbox', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const recovery = createPreviewRecovery();

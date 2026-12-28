@@ -4,7 +4,7 @@ import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { FoundCard } from './FoundCard.jsx';
 import { UsbCard } from './UsbCard.jsx';
 import { NewCardLink } from './NewCard.jsx';
-import { giveCardWords } from '../../lib/cardWords.js';
+import { giveCardElements } from '../../lib/cardElements.js';
 import { missingSearchTarget, whereItLooked, wifiScanPending } from '../../lib/cardSearchStatus.js';
 import './find-card.css';
 
@@ -12,7 +12,7 @@ import './find-card.css';
 export function FindCardPanel({ find, label, buttonRef, pair = false, onLook, onStop, onOptions, onOpenHere = null, canUseUsb = false, stopLabel = 'Stop and open connection options', quiet = false, settingsHasNewCardLink = false }) {
   const { busy, pairing, found, chosen, targetPiece } = find;
   const cards = chosen && !found.some(card => card.id === chosen.card.id) ? [chosen.card] : found;
-  giveCardWords(cards.map(card => card.id));
+  giveCardElements(cards);
   const target = missingSearchTarget(find, cards);
   const working = Boolean(chosen?.busy);
   const ended = find.ended && !busy && !working;

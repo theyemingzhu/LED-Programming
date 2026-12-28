@@ -11,15 +11,14 @@ import { noteSeenCard, selectCardController } from '../lib/cardController.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { usePlaceLinks } from '../components/projects/usePlaceLinks.js';
-import { cardDisplayName } from '../lib/cardDisplayName.js';
-import { cardHomeNameVersion, subscribeCardHomeName } from '../lib/cardHomeName.js';
+import { cardTabNames } from '../lib/cardDisplayName.js';
+import { cardHomeNameVersion, deriveCardHomeName, subscribeCardHomeName } from '../lib/cardHomeName.js';
 import { canPushDirectlyToCard } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
 import { mergeAccountCards, readCardPickerRecords } from '../lib/cardPicker.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
-import { giveCardWords } from '../lib/cardWords.js';
 import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
 import { findPiece, pieceFromReads } from '../lib/placeSession.js';
@@ -146,7 +145,9 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [enabled, accountCards, artworks, liveId, connected, names, version]);
   const { answers, checking, look, left, reportJoined } = useOtherCards(records, connected ? liveId : '');
-  useEffect(() => { left(liveId, connected, readiness, link?.host); }, [left, liveId, connected, readiness, link?.host]);
+  // Carry the previous card's checked name into its tab before the first
+  // paint after a switch. The next Wi-Fi answer replaces this observation.
+  useLayoutEffect(() => { left(liveId, connected, readiness, link?.host); }, [left, liveId, connected, readiness, link?.host]);
 
   const memory = useMemo(() => ({ cloudProjects, artworks, accountCards, browserRecords: listProjectLibraryRecords() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,8 +169,10 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     : PROBLEM_STATES.has(state) || lifecycle?.label === 'Needs attention' || blackout ? 'problem' : 'on';
   const heldId = readiness ? String(readiness.projectId || '') : undefined;
   const heldName = String(readiness?.projectName || readiness?.piece?.name || '');
-  const verified = Boolean(connected && link.card?.id === liveId && readiness?.bootId
-    && readiness.bootId === link.validatedBootId && (!readiness.piece?.id || readiness.piece.id === heldId));
+  const verifiedCard = Boolean(connected && link.card?.id === liveId && readiness?.bootId
+    && readiness.bootId === link.validatedBootId);
+  const verified = verifiedCard && (!readiness.piece?.id || readiness.piece.id === heldId);
+  const liveName = verifiedCard ? deriveCardHomeName({ link }).ownName : '';
 
   const tabs = useMemo(() => {
     const ids = records.map(record => record.id);
@@ -177,15 +180,15 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     const met = [...accountCards].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).map(row => row.cardId);
     const all = [...met, ...ids, liveId].filter(Boolean);
     const numbers = numberCards(all);
-    const words = giveCardWords(all, { taken: [...records.map(record => record.label || record.cardName), ...accountCards.map(row => row.name)] });
+    const { words, nameFor } = cardTabNames({ records, accountCards, liveId, liveName, answers });
     return deriveCardTabs({
       records, answers, checking, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
       live: liveId ? { id: liveId, dot, wifiPending, verified, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
-      nameFor: record => cardDisplayName(record.id, undefined, { accountName: accountCards.find(row => row.cardId === record.id)?.name || '' }),
+      nameFor,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, checking, accountCards, artworks, memory, liveId, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
+  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({

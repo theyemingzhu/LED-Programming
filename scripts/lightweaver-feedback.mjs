@@ -42,6 +42,10 @@ export const quickCases = new Map([
     'Open the other piece from Guest, then return. Match the actual startup pattern, branch wiring and saved drafts.']],
   ['restart', ['slow-card-bridge', 'Recover lights through an 18 s restart', /cardLiveControl|cardRecoverLights/i,
     'Confirm one restart and one recovery on the new boot. Another editor must still stop the operation.']],
+  ['elements', ['cards-bar', 'after 118 card names the next two are Oxygen 2 and Neon 2', /cardElements|cardDisplayName|cardHomeName|element-names/i,
+    'Fill the first 118 names. Reopen both numbered cards and check the selected ID after reload.']],
+  ['press', ['card-controller', 'a deliberate pattern press checks control in the same browser during idle editor', /editorControl|cardController[.]pattern/i,
+    'Click in the other window. Verify the previous owner yields on the same installation and its late frames stop.']],
   ['popup', ['journey-open-studio', 'a verified open-studio bridge message applies', /[cC]ardBridge|[oO]pen[-S].*tudio/,
     'Check the source window, boot and saved project before the queued edit. Verify that leaving cancels it.']],
 ]);

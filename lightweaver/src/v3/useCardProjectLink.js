@@ -20,7 +20,7 @@ import { projectFromCardParts } from '../lib/cardPickup.js';
 import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
-import { cardWord } from '../lib/cardWords.js';
+import { cardElement } from '../lib/cardElements.js';
 import { LOAD_VERSION_ROUTE, NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 
@@ -37,10 +37,10 @@ function useLibrarySafely() {
   try { return useCloudLibrary(); } catch { return null; }
 }
 
-/** "Sky strips": the name for a project made from a card's strips. */
+/** Suggest a name only when making a new project from a card's strips. */
 export function nameForCardStrips(cardId) {
-  const word = cardWord(cardId);
-  if (word) return `${word} strips`;
+  const element = cardElement(cardId);
+  if (element) return `${element} strips`;
   const short = String(cardId || '').replace(/^lw-/, '').slice(0, 6);
   return short ? `Card ${short} strips` : 'Card strips';
 }

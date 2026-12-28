@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPatternFrameService } from '../../../lib/patternFrameIsolation.js';
 import { renderIsolatedPixelFrame } from '../../../lib/isolatedFrameEngine.js';
 import { CUSTOM_PATTERNS_EVENT, WORKSPACE_ASSETS_EVENT } from '../../../lib/customPatterns.js';
@@ -77,30 +77,44 @@ export function usePlayingLayoutFrame(inputs, { playing, lit, covered = null }) 
   const [waiting, setWaiting] = useState(false);
   const sourceRevision = usePatternSourceRevision();
   const ownerRef = useRef(null);
-  const identityRef = useRef(null);
+  // Only the first unlit picture is an opening still. Pause and turning
+  // Light off again must retain the ordinary single-picture limits.
+  const opening = useRef(true);
+  const identity = useMemo(() => ({
+    inputs, sourceRevision, animated: playing && lit, openingStill: opening.current && !lit && !playing,
+  }), [inputs, sourceRevision, playing, lit]);
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
+  const visibility = useRef(0);
   const timeRef = useRef(0);
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   useEffect(() => {
+    const changed = () => { visibility.current++; };
+    document.addEventListener('visibilitychange', changed);
     const owner = createLayoutFrameOwner({
       createService: createPatternFrameService,
+      isPreviewCurrent: (target, input) => target === identityRef.current && !document.hidden
+        && input.visibility === visibility.current && !coveredRef.current?.(),
       renderFrame: (request, service) => renderIsolatedLayoutFrame({ ...request, sound: sampleSound(globalThis.performance?.now?.() ?? Date.now()) }, service),
-      onFrame: store.publish, onError: setError, onWaiting: setWaiting,
+      onFrame: frame => {
+        if (frame.size) opening.current = false;
+        store.publish(frame);
+      },
+      onError: setError, onWaiting: setWaiting,
     });
     ownerRef.current = owner;
-    return () => { owner.dispose(); ownerRef.current = null; };
+    return () => { document.removeEventListener('visibilitychange', changed); owner.dispose(); ownerRef.current = null; };
   }, [store]);
   const requestRef = useRef(null);
   requestRef.current = () => ownerRef.current?.request(
-    { inputs, t: lit ? timeRef.current : STILL_PREVIEW_SECONDS, previewTime: timeRef.current }, identityRef.current,
+    { inputs, t: lit ? timeRef.current : STILL_PREVIEW_SECONDS, previewTime: timeRef.current, visibility: visibility.current }, identity,
   );
   useEffect(() => {
-    if (identityRef.current?.inputs !== inputs || identityRef.current?.sourceRevision !== sourceRevision) {
-      identityRef.current = { inputs, sourceRevision };
-    }
     // Also when play stops: the picture that stays is the one at the paused time.
+    if (!identity.openingStill) opening.current = false;
     requestRef.current();
-  }, [inputs, lit, playing, sourceRevision]);
+  }, [identity]);
   useEffect(() => {
     if (!playing) return undefined;
     let frame = 0;

@@ -93,7 +93,7 @@ import { playingAfterPlaceLook, watchPlaceLooks } from '../lib/placeLook.js';
 import { editorPaused, resumeEditor, useEditorPaused } from '../lib/installedLook.js';
 import { buildCardRuntimePackageFromProject } from '../lib/cardRuntimeProject.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
-import { markCardEditIntentAbandoned } from '../lib/cardEditIntent.js';
+import { cardEditTarget, cardEditTargetChanged, markCardEditIntentAbandoned, readCardEditIntent } from '../lib/cardEditIntent.js';
 import { openCardFlow } from '../lib/cardFlowEntry.js';
 import { deriveCardAccess } from '../lib/cardAccess.js';
 import { evaluateCardInstallGate, STAGED_WIRING_CONFLICT_MESSAGE } from '../lib/cardInstallGate.js';
@@ -213,8 +213,8 @@ import { SaveToCardButton } from '../components/topbar/SaveToCardButton.jsx';
 import { PieceStatus } from '../components/topbar/PieceStatus.jsx';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
-import { canControlCard, controllerLink, getCardController, knownController, noteControllerScreen } from '../lib/cardController.js';
-import { claimEditor, editorLeads, editorMaySend, prepareEditorSave, useCheckingLights, useEditorController } from '../lib/editorControl.js';
+import { canControlCard, controllerLink, getCardController, knownController, noteControllerScreen, requestCardControl } from '../lib/cardController.js';
+import { claimEditor, currentPatternPress, editorLeads, editorMaySend, prepareEditorSave, useCheckingLights, useEditorController } from '../lib/editorControl.js';
 import { compSource } from '../lib/whatPlays.js';
 import { swatchLabel } from '../components/layout/timeline/timelineColours.js';
 import { patternStorageTarget } from '../lib/viewerSave.js';
@@ -1205,6 +1205,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // ready. A refusal raised while access reads 'ready' (stale authority,
     // bridge not fresh) is about something else and must stay visible.
     const gateRaisedWhileUnreadyRef = useRef(false);
+    const gateTargetRef = useRef(null);
     const blockPatternCardEffect = useCallback((access = patternAccessRef.current) => {
       // Designing with no card at all is not a refused tap: there is nothing
       // to recover and nothing was meant to be sent. The preview stays in
@@ -1216,6 +1217,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         return;
       }
       gateRaisedWhileUnreadyRef.current = access !== 'ready';
+      gateTargetRef.current = cardEditTarget(link);
       invalidatePendingPreview();
       // A card that is not ready because a save just restarted it on purpose
       // is not a card to recover (interruption test D4,
@@ -1231,14 +1233,21 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // A "not ready" refusal describes the card at the moment of the tap. When
     // the card comes back by itself (a Wi-Fi blip, a restart), the refusal is
     // no longer true, so it steps down without the owner pressing anything.
-    // 'blank' and 'project' refusals are about what the card holds and stay.
+    // 'blank' and 'project' refusals stay with the card and project they describe.
     useEffect(() => {
-      if (!shouldClearRecoveryGate({ access: patternCardAccess, gate: patternCardGate, raisedWhileUnready: gateRaisedWhileUnreadyRef.current })) return;
+      if (!patternCardGate) return;
+      const target = cardEditTarget(cardLink);
+      const moved = cardEditTargetChanged(gateTargetRef.current, target);
+      // A direct link can be refused before the first status is available.
+      if (target && !moved && !gateTargetRef.current?.projectId) gateTargetRef.current = target;
+      if (!moved && !shouldClearRecoveryGate({ access: patternCardAccess, gate: patternCardGate, raisedWhileUnready: gateRaisedWhileUnreadyRef.current })) return;
       gateRaisedWhileUnreadyRef.current = false;
+      gateTargetRef.current = null;
       setPatternCardGate('');
+      if (moved && status !== patternGateMessage(patternCardGate)) return;
       setStatusKind('');
       setStatus('');
-    }, [patternCardAccess, patternCardGate]);
+    }, [patternCardAccess, patternCardGate, cardLink, status]);
 
     // Was: a scrollIntoView effect keyed on patternCardGateSeq, bringing the
     // in-flow refusal notice back into view on a repeated tap because the
@@ -2312,7 +2321,9 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // The card handoff (?editPattern / ?editLook) is claimed by the Patterns
       // the owner is looking at, never by one kept loaded behind another tab.
       if (!active || cardReturnConsumed.current || typeof window === 'undefined') return;
-      const popup = takePopupEdit(getCardLinkState());
+      const link = getCardLinkState();
+      const popup = takePopupEdit(link);
+      if (!popup && !readCardEditIntent(window.location.search, link)) return;
       const params = new URLSearchParams(window.location.search);
       const requestedPatternValue = popup?.editPattern ?? String(params.get('editPattern') || '').trim();
       const requestedLookValue = popup?.editLook ?? String(params.get('editLook') || '').trim();
@@ -4040,7 +4051,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // A click on a tile fills the selected cell of the open comp: the same write
     // as dropping a swatch on that cell in the comps sheet. Anything that cannot
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
-    const pickTile = (p, event) => {
+    const pickTile = (p, event, handoff = false) => {
       const trusted = event?.isTrusted === true;
       if (!p.mix && active && !document.hidden && !switchingCard && !cardSwitchPending() && canRetryPreviewTile({
         trusted, error: compPreviewError, id: p.id, selected: layersMode ? targetPatternId : selId,
@@ -4064,7 +4075,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           && !columnLocked(openArrangement, openColumnId)
           && JSON.stringify(groupingsForProject(apply(arrangements), strips)) === JSON.stringify(groupingsForProject(arrangements, strips))) {
           observe(null);
-          replayComp.current?.(event);
+          // A yielded editor already holds a provisional local grant. Only
+          // this explicit repeat can start it without making a new edit.
+          if (handoff) void claimEditor(placeCardId, projectId, 'pattern');
+          else replayComp.current?.(event);
           return;
         }
         observe(visiblePatternPreviewSegments);
@@ -4379,6 +4393,47 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     });
     // A whole-project save includes the other sections, too.
     const holdPreviewSave = preview.held || unchecked.length > 0;
+    const pendingTile = useRef(null);
+    React.useLayoutEffect(() => {
+      // In particular, an independently kept draft or recovered sample
+      // never offers a change of controller. Its ordinary editing path stays local.
+      pendingTile.current = active && connected && pieceIsOurs && authorizedPatternCardAccess === 'ready'
+        && currentProject?.id === projectId && !currentProject.origin && !switchingCard && !lightCheck
+        && !storing && !saveRestarting && !savingLayoutCopy && !wiringUntested && !holdPreviewSave
+        && !colorOrderOpen && !compPreviewError && !appliedInPlace && !pausedByLook && !previewNeedsLab
+        && !cardSave.conflictsDisabled && cardSave.status !== 'failed'
+        ? { pickTile, key: JSON.stringify([projectLifecycle.generation, projectLifecycle.editedRevision,
+          projectId, selectedTargetId, compId, openColumnId, targetRow?.id, activeLookId]) } : null;
+      return () => { pendingTile.current = null; };
+    });
+    const pressPatternTile = (p, event) => {
+      const key = pendingTile.current?.key;
+      if (!key || !event?.isTrusted || event.type !== 'click' || p.mix || !REAL_PATTERN_BY_ID.has(p.id)
+        || !control.localOnly || control.state !== 'other' || control.busy || control.recheck
+        || (layersMode ? !targetRow || !tileFitsCell(p) || columnLocked(openArrangement, openColumnId)
+          : comp || selectedTarget?.id !== ALL_SECTIONS_TARGET_ID)) return pickTile(p, event);
+      const samePress = currentPatternPress(cardLink, placeCardId, projectId);
+      const current = () => {
+        const paired = readPersistedCardIdentity();
+        return pendingTile.current?.key === key && !lightsHeld() && samePress()
+          && paired?.id === placeCardId && paired.pickerSelectionId === cardLink.expectedCard?.pickerSelectionId;
+      };
+      if (!current()) return pickTile(p, event);
+      void requestCardControl(cardLink, { patternChoice: {
+        event, installation: projectLifecycle.installation, projectId, paired: readPersistedCardIdentity(), current,
+      } }).then(result => {
+        if (!current()) return;
+        if (!result.ok) {
+          setStatusKind('err');
+          setStatus(result.message);
+          return;
+        }
+        const grant = getCardController(placeCardId);
+        if (grant.reason === 'handoff' && grant.generation === control.generation + 1 && canControlCard(cardLink)) {
+          pendingTile.current.pickTile(p, event, true);
+        }
+      });
+    };
     const keeping = useKeepOnPiece({
       active: active && !switchingCard && !colorOrderOpen, projectId, projectName, cardId: liveCardId,
       editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
@@ -5322,7 +5377,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                           event.dataTransfer.setData(PATTERN_DRAG_TYPE, p.id);
                         }}
                         onDragEnd={() => setPatternDropTargetId('')}
-                        onClick={event => pickTile(p, event)}
+                        onClick={event => pressPatternTile(p, event)}
                         title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
                         {/* Speed rides the LED window's top-right corner; the

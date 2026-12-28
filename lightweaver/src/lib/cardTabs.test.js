@@ -3,7 +3,7 @@ import test from 'node:test';
 import { applyCardTabPoll, cardTabRecords, deriveCardTabs, editedCardId, fitCardTabs, linkedCardGroups } from './cardTabs.js';
 import { describeFoundCard } from './cardMemory.js';
 import { numberCards } from './cardNumbers.js';
-import { cardWord, giveCardWords } from './cardWords.js';
+import { cardElement, giveCardElements } from './cardElements.js';
 import * as bar from './cardTabs.js';
 
 const A = 'lw-40402bad4f7c'; const B = 'lw-283e4e8fee68'; const C = 'lw-aabbccddeeff';
@@ -279,22 +279,29 @@ test('linked cards stand together in wall order', () => {
   assert.deepEqual(tabs.map(tab => [tab.id, tab.group, tab.groupStart, tab.groupEnd]), [[C, 0, true, false], [A, 0, false, true], [B, null, undefined, undefined].map(value => value ?? (value === null ? null : false))]);
 });
 
-test('tabs and More use the picker words before duplicate names without renaming cards', () => {
+test('duplicate typed names with different capitalization stay distinct without changing their spelling', () => {
+  const records = [{ id: A, label: 'Gallery' }, { id: B, label: 'GALLERY' }];
+  const tabs = deriveCardTabs({ records, words: { [A]: 'Oxygen', [B]: 'Neon' }, nameFor: row => row.label });
+  assert.equal(tabs.find(tab => tab.id === A).displayName, 'Oxygen · Gallery');
+  assert.equal(tabs.find(tab => tab.id === B).displayName, 'Neon · GALLERY');
+});
+
+test('tabs and More use the picker elements before duplicate names without renaming cards', () => {
   const storage = store();
-  // All three were born with the same word. Use the global assignment,
+  // All three share an element seed. Use the global assignment,
   // even when the bar starts with a different card from the picker.
   const ids = ['lw-001000111234', 'lw-001000221234', 'lw-001000331234'];
-  const words = giveCardWords(ids, { storage });
+  const words = giveCardElements(ids, { storage });
   const records = ids.map((id, i) => ({ id, label: i ? 'Gallery artwork' : 'Echo' }));
   const tabs = deriveCardTabs({
     records: [...records].reverse(), words, nameFor: record => record.label,
     live: { id: ids[2], dot: 'on', status: 'Connected', projectId: 'river', projectName: 'River Window' },
   });
   const { shown, hidden } = fitCardTabs(tabs, { width: 240, compact: true, keep: [ids[0]], connectedId: ids[2] });
-  assert.deepEqual(shown.map(tab => tab.displayName), ['Echo', cardWord(ids[2], storage) + ' · Gallery artwork']);
-  assert.deepEqual(hidden.map(tab => tab.displayName), [cardWord(ids[1], storage) + ' · Gallery artwork']);
-  assert.equal(shown[1].compactName, cardWord(ids[2], storage));
-  assert.equal(hidden[0].compactName, cardWord(ids[1], storage));
+  assert.deepEqual(shown.map(tab => tab.displayName), ['Echo', cardElement(ids[2], storage) + ' · Gallery artwork']);
+  assert.deepEqual(hidden.map(tab => tab.displayName), [cardElement(ids[1], storage) + ' · Gallery artwork']);
+  assert.equal(shown[1].compactName, cardElement(ids[2], storage));
+  assert.equal(hidden[0].compactName, cardElement(ids[1], storage));
   assert.equal(shown[1].name, 'Gallery artwork');
   assert.equal(shown[1].piece, 'River Window');
   const single = deriveCardTabs({ records: [records[1]], words, nameFor: record => record.label });

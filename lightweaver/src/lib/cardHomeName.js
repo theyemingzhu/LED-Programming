@@ -1,8 +1,8 @@
 // The card's name on Card Home: the title, the quiet "Playing:" line, and the
 // one in-row rename. One display rule (cardDisplayName.js): the card's own
-// name, then this browser's label, then the account's name, then its word ("Steel").
+// name, then this browser's label, then the account's name, then its element.
 // The project's name is never the card's name; it is the line beneath.
-import { cardDisplayName, unnamedCardName } from './cardDisplayName.js';
+import { explicitCardName, unnamedCardName } from './cardDisplayName.js';
 import {
   cardKnownToTakeName, cardNameWriteRoute, cardRenameNotice, writeCardName, writeCardNameViaBridge,
 } from './cardName.js';
@@ -33,11 +33,12 @@ export function deriveCardHomeName({ link, accountName = '', storage } = {}) {
   const takesName = Boolean(readiness) && supportsCardName(readiness);
   const reported = takesName && typeof readiness.cardName === 'string' ? readiness.cardName.trim() : '';
   const ownName = reported || saved.get(cardId) || '';
-  const title = cardId ? cardDisplayName(cardId, storage, { cardName: ownName, accountName }) : '';
+  const explicit = explicitCardName(cardId, storage, { cardName: ownName, accountName });
+  const title = explicit || unnamedCardName(cardId, storage);
   const projectRaw = typeof link?.card?.name === 'string' ? link.card.name.trim() : '';
   // The identity falls back to the product name when the card holds no project.
   const project = projectRaw && projectRaw !== 'Lightweaver' && projectRaw !== title ? projectRaw : '';
-  return { cardId, title, ownName, named: Boolean(cardId) && title !== unnamedCardName(cardId, storage), takesName, project };
+  return { cardId, title, ownName, named: Boolean(explicit), takesName, project };
 }
 
 /**

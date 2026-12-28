@@ -73,7 +73,7 @@ test('one rule names a card: its own name, then this browser, then the account, 
   assert.equal(cardDisplayName(id, store(label)), 'Mine');
   assert.equal(cardDisplayName(id, store(label), { cardName: 'Live name' }), 'Live name');
   assert.equal(cardDisplayName(id, store({}), { accountName: 'Theirs' }), 'Theirs');
-  assert.equal(cardDisplayName(id, store({})), 'Steel');
+  assert.equal(cardDisplayName(id, store({})), 'Rhodium');
   assert.equal(pickerCardName({ cardName: 'Hallway', label: 'Mine', name: 'Hall lotus' }), 'Hallway');
   assert.equal(pickerCardName({ cardName: '', label: 'Mine', name: 'Hall lotus' }), 'Mine');
   assert.equal(pickerCardName({ name: 'Hall lotus' }), 'Hall lotus');

@@ -198,10 +198,11 @@ export function CardTabs({
   const pencil = visibleEditedCardId(edited?.id, connected ? liveId : '', globalThis.location?.hash);
   const controllerWidth = !showController && !seen ? 0 : width < 540 ? 28 : 84;
   const room = width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130);
-  // Share space for both titles before either card answers so a late name
-  // cannot move Control or Add under a finger.
-  const pairSpace = tabs.length === 2 ? Math.max(0, (room - tabBaseWidth(tabs[0]) - tabBaseWidth(tabs[1])) / 2) : null;
-  const tabWidth = tab => tabBaseWidth(tab) + Math.min(144, pairSpace ?? (tab.piece || '').length * 6.5);
+  // Share the remaining space before any project titles arrive. A late
+  // answer must not move the other tabs, Control or Add under a finger.
+  const baseWidth = tabs.reduce((total, tab) => total + tabBaseWidth(tab), 0);
+  const titleSpace = Math.min(144, Math.max(0, room - baseWidth) / Math.max(1, tabs.length));
+  const tabWidth = tab => tabBaseWidth(tab) + titleSpace;
   const { shown, hidden } = fitCardTabs(tabs, {
     width: room, compact: width < 480, tabWidth,
     keep: [edited?.id, liveId], connectedId: connected ? liveId : '',

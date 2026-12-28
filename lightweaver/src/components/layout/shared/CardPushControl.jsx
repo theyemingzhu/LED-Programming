@@ -62,7 +62,7 @@ import { mergeCardLooksIntoController, readCardLooksController } from '../../../
 import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, isCardTransportConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { groupingsUseBankColours } from '../../../lib/groupings.js';
 import { LOOK_PALETTE_WAITS, cardPlaysLookPalettes } from '../../../lib/lookPalette.js';
-import { installRecordedMediaForRuntimePackage, mediaReceiptMatches } from '../../../lib/cardRecordedMedia.js';
+import { installRecordedMediaForRuntimePackage, mediaConfigGuard, mediaReceiptMatches } from '../../../lib/cardRecordedMedia.js';
 import { prepareCardDeploymentForComps } from '../../../lib/compOverlayCardSave.js';
 import { prepareCompOverlaysForSave, showCompSaveNotice } from '../../../v3/compOverlaySave.js';
 import { resolveShapeMapForProject } from '../../../lib/shapePatternNative.js';
@@ -649,6 +649,7 @@ export function CardPushControl({
               }
               assertCurrentAttempt(attempt);
               setPushStatus(`Sending revision ${attempt.revision} to ${cleanHost}...`);
+              let canApply;
               if (attempt.pkg?.mediaAssets?.length) {
                 const transport = getCardLinkState().transport;
                 const mediaReceipt = await installRecordedMediaForRuntimePackage(attempt.pkg, {
@@ -662,6 +663,7 @@ export function CardPushControl({
                 if (!mediaReceiptMatches(mediaReceipt, freshCard)) {
                   throw new CardPushError('target-changed', 'The card changed after recording upload. The project configuration was not sent.');
                 }
+                canApply = mediaConfigGuard(mediaReceipt, freshCard);
               }
               checkCountingTarget?.(getCardLinkState().readiness);
               configPushAttempted = true;
@@ -673,6 +675,7 @@ export function CardPushControl({
               return pushConfigToCard(attempt.pkg, { host: attempt.host, transport: getCardLinkState().transport,
                 timeoutMs: 15000,
                 readTimeoutMs: readMs,
+                canApply,
                 checkWiringTarget: checkCountingTarget,
                 allowLayoutChange: true, allowProjectChange: attempt.replaceProjectIntent === true,
                 allowLookRemoval: allowLookRemovalRef.current === true,

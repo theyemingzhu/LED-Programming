@@ -132,7 +132,7 @@ function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checkin
 }
 
 function cardEditIntent() {
-  return readCardEditIntent(window.location.search);
+  return readCardEditIntent(window.location.search, getCardLinkState());
 }
 
 // Card Home's evidence panels — formerly the whole "Card status" overview.

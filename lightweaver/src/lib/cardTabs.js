@@ -152,10 +152,13 @@ export function deriveCardTabs({ records = [], answers = {}, checking = false, l
   // Count names across the whole bar before any cards move into More.
   // Match the picker and keep the original name for editing and saving.
   const counts = new Map();
-  for (const tab of tabs) counts.set(tab.name, (counts.get(tab.name) || 0) + 1);
+  for (const tab of tabs) {
+    const key = tab.name.toLowerCase();
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
   for (const tab of tabs) {
     const word = words[tab.id.toLowerCase()];
-    const shared = word && word !== tab.name && counts.get(tab.name) > 1;
+    const shared = word && word.toLowerCase() !== tab.name.toLowerCase() && counts.get(tab.name.toLowerCase()) > 1;
     tab.compactName = shared ? word : tab.name;
     tab.displayName = shared ? `${word} · ${tab.name}` : tab.name;
   }

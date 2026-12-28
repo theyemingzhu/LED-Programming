@@ -11,7 +11,7 @@ const handlers = between('const connect = async', 'const retryConnection =')
   + between('const submitHost =', 'const launchBridge =')
   + between('const sameWifiFailure =', '// A successful id match');
 const actions = between('{firstRunConnect ? (\n              <>', '{incompatibleFirmware &&');
-const pickerView = between('const isConnected = link.state', 'const boardCardId = link.card');
+const pickerView = between('const showDirectConnect =', 'const boardCardId = link.card');
 const focused = between('{focusPicker && introPicker && (', '{!focusPicker && <>');
 const details = between('<summary>Connection details</summary>', '<form onSubmit={submitHost}>');
 const { code } = transformSync(`${pickerView}
@@ -26,6 +26,7 @@ function guest(overrides = {}, autoStart = true) {
     hasKnownCard: false, hasRememberedAddress: false, setupNetworkRequested: false, hasSetupHost: false,
     intro: false, installerSetup: false, connectIntent: '', __LIGHTWEAVER_BUILD_TARGET__: 'studio',
     otherUsbCard: null, usbInspection: null, bridgeResult: null, showSetupSteps: false, pairingBusy: false,
+    incompatibleFirmware: null, firmwareNoteQuestion: false, failedDirectRecovery: false,
     bridgeBusy: false, usbLocateBusy: false, CardPicker: 'CardPicker', exactCardId: /^lw-[a-f\d]{12}$/,
     chooseBlankCard() {}, chooseFactoryBeacon() {}, returnToIdEntry: { current: false },
     firstRunConnect: true, genericFirstRunVerdict: true, link: { state: 'disconnected' }, capabilities: {}, rememberedCard: null, flowEvidence: {},
@@ -38,10 +39,11 @@ function guest(overrides = {}, autoStart = true) {
   function render() {
     const deps = { ...state, findingAddress: state.detailsMode === 'find', directBusy: Boolean(state.directSearch) };
     for (const key of ['DirectSearch', 'DirectAttempt', 'ConnectProgress', 'Failure', 'Intent', 'DetailsMode', 'Host']) {
-      deps['set' + key] = value => { state[key[0].toLowerCase() + key.slice(1)] = value; };
+      const field = key[0].toLowerCase() + key.slice(1);
+      deps['set' + key] = value => { state[field] = typeof value === 'function' ? value(state[field]) : value; };
     }
     return new Function(...Object.keys(deps), handlers + code
-      + '\nreturn {chooseWorkingCard, submitHost, buttons, enteringAddress, focusPicker, picker, pickerControls, detailsControls};')(...Object.values(deps));
+      + '\nreturn {chooseWorkingCard, submitHost, buttons, enteringAddress, showDirectConnect, showActionBody, suggestCardId, focusPicker, picker, pickerControls, detailsControls};')(...Object.values(deps));
   }
   if (autoStart) {
     render().chooseWorkingCard();
@@ -53,6 +55,99 @@ function guest(overrides = {}, autoStart = true) {
 
 const intro = { intro: true, installerSetup: true, connectIntent: 'first-card' };
 const idButton = render => render().buttons().flat().find(button => button?.label === 'Enter card ID or address');
+
+test('an ordinary first Wi-Fi search can offer the existing ID field after a silent granted round', async () => {
+  for (const connectIntent of ['', 'connect-card']) {
+    const { requests, state, render, address } = guest({ connectIntent });
+    assert.equal(requests[0].offerCardId, true);
+    assert.equal(render().picker.unavailable, true);
+    assert.ok(address(), 'the exact IP shortcut still works during the pending round');
+    requests[0].resolve({ ok: false, reason: 'not-found', suggestCardId: true, message: '' });
+    await Promise.resolve();
+    assert.equal(render().suggestCardId, true);
+    assert.equal(render().picker.unavailable, false);
+    assert.equal(idButton(render), undefined, 'the ordinary panel already has a visible ID field');
+    assert.equal(state.failure, '');
+    assert.equal(requests.length, 1);
+    render().chooseWorkingCard();
+    assert.equal(requests[1].offerCardId, true, 'a deliberate Try again is still a clean lookup');
+  }
+});
+
+test('the ordinary ID hint does not shorten pairing, remembered targets or protected tasks', () => {
+  for (const change of [
+    { connectIntent: 'pair-card' }, { connectIntent: 'reconnect-card' }, { connectIntent: 'installer' },
+    { firstRunConnect: false }, { hasKnownCard: true }, { hasRememberedAddress: true },
+    { link: { discoveredCard: { id: 'lw-001122334f7c' } } }, { link: { handoffCorrelation: 'active' } },
+    { usbInspection: {} }, { bridgeBusy: true }, { showSetupSteps: true }, { genericFirstRunVerdict: false },
+  ]) assert.notEqual(guest(change).requests[0].offerCardId, true, JSON.stringify(change));
+});
+
+// Run the standard panel's actual Check address handler. Discovery is
+// read-only, and a remembered picker row by itself is not a fresh answer.
+async function checkAddress(picker, card, { aborted = false } = {}) {
+  const source = readFileSync(new URL('../components/card/CardPicker.jsx', import.meta.url), 'utf8');
+  const start = source.indexOf('function search(event');
+  const deps = {
+    ...picker, busy: false, reachable: new Map(), verified: '', accountCards: [],
+    typedPickerTarget: () => ({ host: 'lightweaver-4f7c.local' }),
+    run: (_, work) => work({ aborted }),
+    searchPickerCards: async ({ onCard }) => {
+      if (card) onCard(card);
+      return { cards: card ? [card] : [], reason: card ? '' : 'wrong-card' };
+    },
+    noteCard() {}, setMessage() {}, setReachable() {},
+  };
+  return new Function(...Object.keys(deps), source.slice(start, source.indexOf('function choose(card)', start))
+    + 'return search({preventDefault(){}}, "4f7c");')(...Object.values(deps));
+}
+
+test('a current address answer retires the ordinary Wi-Fi miss before Connect', async () => {
+  const { requests, state, render } = guest();
+  const card = { id: 'lw-001122334f7c' };
+  requests[0].resolve({ ok: false, reason: 'not-found', message: 'No reply', cardPageHost: 'lightweaver.local' });
+  await Promise.resolve();
+  assert.equal(render().showDirectConnect, true);
+  await checkAddress(render().picker, null);
+  await checkAddress(render().picker, card, { aborted: true });
+  assert.equal(render().showDirectConnect, true);
+  assert.equal(state.failure, 'No reply');
+  await checkAddress(render().picker, card);
+  assert.equal(render().showDirectConnect, false);
+  assert.equal(render().showActionBody, false, 'do not replace the miss with another generic retry prompt');
+  state.genericFirstRunVerdict = false;
+  assert.equal(render().showActionBody, true, 'a later specific diagnosis remains visible');
+  assert.equal(state.failure, '');
+  assert.equal(state.directAttempt?.cardPageHost, undefined);
+  assert.ok(!state.directAttempt?.connected, 'the answer confers no connection');
+  const authority = { connected: true, card };
+  render().picker.onConnected(authority);
+  assert.equal(state.directAttempt, authority);
+  assert.equal(state.failure, '');
+});
+
+test('Connect from a known row retires only the prior no-reply alert', async () => {
+  for (const independent of ['', 'Separate USB warning']) {
+    const { requests, state, render } = guest();
+    requests[0].resolve({ ok: false, reason: 'not-found', message: 'No reply' });
+    await Promise.resolve();
+    if (independent) state.failure = independent;
+    render().picker.onConnected({ connected: true });
+    assert.equal(state.failure, independent);
+  }
+});
+
+test('address lookup preserves active mismatches, permissions and independent warnings', async () => {
+  for (const reason of ['wrong-card', 'network-prompt', 'network-denied', 'not-found']) {
+    const { requests, state, render } = guest();
+    requests[0].resolve({ ok: false, reason, message: 'Diagnostic' });
+    await Promise.resolve();
+    if (reason === 'not-found') state.failure = 'Separate USB warning';
+    await checkAddress(render().picker, { id: 'lw-001122334f7c' });
+    if (reason !== 'not-found') assert.equal(state.directAttempt.reason, reason);
+    assert.equal(state.failure, reason === 'not-found' ? 'Separate USB warning' : 'Diagnostic');
+  }
+});
 
 test('Escape and clicks on the opening dialog do not close the underlying picker mid-switch', () => {
   const inside = {};

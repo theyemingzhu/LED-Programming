@@ -221,7 +221,7 @@ export function useOpenCardProject() {
         report({ status: 'error', message: 'Studio could not save the current project first, so nothing was replaced.' });
         return { ok: false, reason: saved?.reason || 'save-failed' };
       }
-      if (!starterCurrent && switchCheck && !await switchCheck.verifyTarget()) return { ok: false, reason: 'card-project-mismatch' };
+      if (!starterCurrent && switchCheck && !await switchCheck.verifyTarget({ offlineLayout: true })) return { ok: false, reason: 'card-project-mismatch' };
       const { cardBinding, ...layout } = found.project;
       const replacement = await replaceProject(recovery?.project || (asCopy
         ? {
