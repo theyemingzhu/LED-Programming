@@ -294,7 +294,7 @@ export function SetupScreen({
       // later distinguishes "still the adopted structure" from "rewired since".
       studioFingerprint: adopted ? studioFingerprintForCard(adopted, cardLink, status?.projectFingerprint || readiness.projectFingerprint) : '',
       verified: true,
-    });
+    }, { adoptedProject: adopted });
   };
 
   const applyCardParts = async (parts, status, { canApply }) => {
@@ -617,6 +617,7 @@ export function SetupScreen({
 
   const applyRecoveredCardParts = async (parts, status, { canApply }) => {
     if (!replaceProject || !status?.projectId) return { ok: false, reason: 'invalid' };
+    const before = getCardLinkState();
     const replacement = await replaceProject(recoveredProjectFromCardParts(parts, status), {
       confirmDiscard: () => true,
       canApply,
@@ -628,6 +629,14 @@ export function SetupScreen({
       reason: association.reason,
       message: 'The card copy opened, but saving is paused. Studio couldn’t confirm where to save it. Check browser storage and try again.',
     };
+    // The association may finish after a switch, a restart or an edit. The
+    // pre-replacement canApply guard no longer describes this workspace.
+    const active = getCardLinkState();
+    if (!isProjectLifecycleMarkerCurrent(replacement.marker) || replacement.project?.id !== status.projectId
+      || !isCardLinkConnected(active) || active.card?.id !== (status.cardId || before.card?.id)
+      || active.operationGeneration !== before.operationGeneration || active.disconnectGeneration !== before.disconnectGeneration
+      || !['cardId', 'bootId', 'projectId', 'projectRevision', 'projectFingerprint', 'projectHead']
+        .every(key => active.readiness?.[key] === before.readiness?.[key])) return { ok: false, reason: 'cancelled' };
     recordCardInstallation(status, replacement.marker, replacement.project);
     return { ok: true };
   };

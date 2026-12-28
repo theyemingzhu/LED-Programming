@@ -24,10 +24,20 @@ Fire choice had no visible acknowledgement on its first press. After
 reload the next press and an independent read both returned Fire on two
 cards. Physical output remains unobserved.
 
-Pending release checks cover preserving an active USB inspection when the
-clock moves, a direct single-window search, explicit page fallback and
-first pattern presses on a dark or older controller. Preserve the exact
-target, startup and project gates on every retry.
+The isolated release tests passed for direct single-window search, explicit
+page fallback, first pattern presses on a dark or older controller, USB
+inspection ownership, and a CH340 handshake during a wall-clock jump.
+
+Hold the pending release for an incorrect recovery record found when
+checking a first connection over USB. Of 87 additional browser checks, 82
+passed on first run. A dropped Wi-Fi reply unnecessarily opened USB once.
+One reload returned to setup. A verified card had a recovery copy pointing
+at the starter, even when playback opened. Three cases lost the first or
+latest pattern choice after an address change. Keep the full first-cable
+suite in the local release and hosted browser checks. Require the card,
+active project, recovery library and receipt to agree across quick reload.
+Leave originals untouched. Keep rejection, cancellation and stale pairing
+tests alongside the positive cases.
 
 After release, compare the returning and clean first starts, five target
 changes, installed project readback, then both, left, right and both.

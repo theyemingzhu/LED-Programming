@@ -136,6 +136,31 @@ test('a stalled port list still allows the chooser on the original Find click', 
   await finishHostedCheck(page, card);
 });
 
+// An installation receipt must already have the right recovery copy when
+// playback opens. Checking Connected alone missed the previous starter being
+// saved as the project to restore after an erase.
+async function expectAdoptedRecovery(page: Page) {
+  const expected = cardState('playing');
+  const copy = await page.evaluate(id => {
+    const read = (key: string) => JSON.parse(localStorage.getItem(key) || '{}');
+    const memory = read('lw_card_project_memory_v1')[id];
+    const record = read('lw_project_library_v1').records?.find((item: any) => item.id === memory?.libraryRecordId);
+    const saved = read('lw_autosave_v3');
+    return {
+      active: saved.id, starter: saved.layout?.starterPending === true,
+      remembered: memory?.projectId, library: record?.project?.id,
+      storedCard: saved.cardBinding?.cardId,
+      receipt: read('lw_project_lifecycle_v1').installation,
+    };
+  }, cardId);
+  expect(copy).toMatchObject({
+    active: expected.projectId, starter: false,
+    remembered: expected.projectId, library: expected.projectId,
+    storedCard: cardId,
+    receipt: { cardId, projectRevision: expected.projectRevision, projectFingerprint: expected.projectFingerprint },
+  });
+}
+
 for (const fault of ['lost', 'slow', 'list', 'busy'] as const) {
   for (const paired of [true, false]) {
     const symptom = { lost: 'lost USB reply', slow: 'slow Windows port open', list: 'slow port list', busy: 'briefly busy Windows port' }[fault];
@@ -163,9 +188,11 @@ for (const fault of ['lost', 'slow', 'list', 'busy'] as const) {
       // Wait for the connected screen to use this route. The footer can
       // change while the card is still returning the first project reads.
       await expect(page.getByTestId('card-playback-home')).toBeVisible();
+      if (paired && fault === 'list') await expectAdoptedRecovery(page);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
       await expect(page.getByTestId('card-playback-home')).toBeVisible();
+      if (paired && fault === 'list') await expectAdoptedRecovery(page);
       expect(await page.evaluate(() => (window as any).__firstUsb))
         .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
       expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);

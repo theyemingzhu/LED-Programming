@@ -1208,12 +1208,16 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   // must not clobber the record the boot effect just read. (Declared after
   // `serializeProject` because its deps reference it.)
   const lifecycleRecordWriteReadyRef = useRef(false);
+  const pickupRecoveryRef = useRef(null);
   useEffect(() => {
     if (!lifecycleRecordWriteReadyRef.current) {
       lifecycleRecordWriteReadyRef.current = true;
       return;
     }
     if (!autosaveEnabled || onlineHandoffRef.current || cardDraft?.cardId) return;
+    // Never place a verified receipt beside the preceding project's recovery
+    // copies if storage was full or a different tab replaced them.
+    if (pickupRecoveryRef.current?.pending && pickupRecoveryRef.current.generation === projectLifecycle.generation) return;
     // The current structural fingerprint is supplied lazily: it is what lets a
     // verified installation record survive look edits into the persisted
     // record (structurallyInstalledRecord's condition), and it is only
@@ -1224,17 +1228,26 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     ));
   }, [autosaveEnabled, cardDraft, projectLifecycle, serializeProject]);
 
-  const saveBrowserRecovery = useCallback(expectedCopies => {
-    const project = serializeProject();
+  const saveBrowserRecovery = useCallback((expectedCopies, project = serializeProject()) => {
     if (onlineHandoffRef.current) return writeOnlineCardHandoffDraft(project);
     if (cardDraft?.cardId) {
       return !hasUnsavedChanges(projectLifecycleRef.current)
         || writeCardStudioDraft(cardDraft.cardId, repositoryHeadRef.current, project);
     }
-    return writeRestorableProjectJsonWithBackup(LS_AUTOSAVE_KEY, LS_AUTOSAVE_BACKUP_KEY, project, {
-      expectedCopies,
+    const current = projectLifecycleRef.current;
+    // A delayed automatic flush is still part of the same pickup until the
+    // first edit. Recheck both copies even after the first write succeeded.
+    const pickup = pickupRecoveryRef.current;
+    const guarded = pickup?.generation === current.generation && (pickup.pending || pickup.revision === current.editedRevision);
+    if (guarded && pickup.id !== project.id) return false;
+    const saved = writeRestorableProjectJsonWithBackup(LS_AUTOSAVE_KEY, LS_AUTOSAVE_BACKUP_KEY, project, {
+      expectedCopies: guarded && expectedCopies === undefined ? recoveryBaselineRef.current : expectedCopies,
       onMirrored: text => { recoveryBaselineRef.current = { primary: text, backup: text }; },
     });
+    if (saved && guarded && pickup.pending) {
+      pickup.pending = !writeProjectLifecycleRecord(lifecycleRecordFromState(current, () => studioFingerprintsForCard(project)));
+    }
+    return saved;
   }, [cardDraft, serializeProject]);
 
   const prepareOnlineCardHandoff = useCallback(() => {
@@ -1423,7 +1436,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     if (result === before || !currentInstallation(result)?.verified) return result;
     try {
       if (installation?.cardId && installation.verified !== false) {
-        const project = options.project || serializeProject();
+        const adopted = options.adoptedProject;
+        let project = adopted || options.project || serializeProject();
         const binding = normalizeCardBinding({
           cardId: installation.cardId,
           projectRevision: installation.projectRevision,
@@ -1431,10 +1445,21 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
         });
         // Not an edit: the binding rides along with the install it records.
         // Skipped when it already says the same, so it never churns autosave.
-        if (binding && !options.project && (cardBinding?.cardId !== binding.cardId
+        if (binding && !options.project && (adopted || cardBinding?.cardId !== binding.cardId
           || cardBinding?.projectRevision !== binding.projectRevision)) {
           commitBaseline();
           setCardBinding(binding);
+        }
+        if (adopted && binding) {
+          // Until the next render, serializeProject still reads the starter.
+          // Keep the accepted replacement and its receipt together on reload.
+          project = { ...adopted, cardBinding: binding };
+          if (autosaveEnabled && !onlineHandoffRef.current && !cardDraft?.cardId) {
+            clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+            pickupRecoveryRef.current = { generation: result.generation, revision: result.editedRevision, id: project.id, pending: true };
+            saveBrowserRecovery(recoveryBaselineRef.current, project);
+          }
         }
         rememberCardProject(installation.cardId, {
           projectId: project.id,
@@ -1449,7 +1474,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       }
     } catch { /* the notes are a convenience; the install already succeeded */ }
     return result;
-  }, [serializeProject, cardBinding]);
+  }, [serializeProject, cardBinding, autosaveEnabled, cardDraft, saveBrowserRecovery]);
   // Reads the live lifecycle (not the render snapshot), so a caller that has
   // just replaced the project can record the installation against the
   // generation/revision that replacement actually produced.
