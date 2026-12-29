@@ -102,6 +102,7 @@ export async function withInstalledLook(piece, write, {
   const previous = pauses.get(piece.cardId);
   const pause = { projectId: piece.projectId };
   changePause(piece.cardId, pause);
+  let keepPaused = false;
   try {
     if (release) {
       const stillFree = await release;
@@ -112,10 +113,21 @@ export async function withInstalledLook(piece, write, {
         || !canYield(now, piece) || now.operationGeneration !== link.operationGeneration) {
         throw Object.assign(new Error('The card or its project changed. Check the connection and try again.'), { reason: 'preview-changed' });
       }
+      // Stop releases our lease only. A different source may already be
+      // playing. Neither a pattern command nor a resumed preview may cover it.
+      const streaming = status.streaming === true || status.studioStream === true;
+      const reportsStreaming = piece.reportsStreaming || piece.firmwareBuild >= 3500
+        || [link.readiness, status].some(report => report.buildNumber >= 3500 || report.capabilities?.studioStreamPriority === 1);
+      if (streaming || (reportsStreaming && status.streaming !== false)) {
+        keepPaused = true;
+        const message = streaming ? 'A live stream is driving this card. Stop it at its source, then try again.'
+          : 'Studio could not confirm the preview stopped. Check the card again.';
+        throw Object.assign(new Error(message), { reason: streaming ? 'stream-active' : 'preview-stop', requestSent: false });
+      }
     }
     return await write();
   } catch (error) {
-    if (error?.reason !== 'installed-look-uncertain' && pauses.get(piece.cardId) === pause) changePause(piece.cardId, previous);
+    if (!keepPaused && error?.reason !== 'installed-look-uncertain' && pauses.get(piece.cardId) === pause) changePause(piece.cardId, previous);
     throw error;
   }
 }
