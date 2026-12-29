@@ -1,0 +1,27 @@
+.card-check-dialog {
+  margin: auto;
+  background: var(--bg-panel);
+  color: var(--text-hi);
+  border: 0;
+  border-radius: var(--r-md);
+  padding: 0;
+  inline-size: min(43rem, calc(100vw - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  overscroll-behavior: contain;
+}
+.card-check-dialog::backdrop { background: color-mix(in srgb, var(--bg-canvas) 55%, transparent); }
+.card-check-dialog .card-support-panel { grid-template-columns: minmax(0, 1fr); }
+.card-check-dialog textarea.set-json { inline-size: 100%; min-block-size: 7rem; max-block-size: 28dvh; box-sizing: border-box; }
+.check-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.check-current { overflow-wrap: anywhere; }
+.check-timing {
+  background: var(--bg-elev);
+  border-radius: var(--r-md);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.check-timing dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
+.check-timing dt { font-size: var(--text-caption); color: var(--text-mid); }
+.check-timing dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }

@@ -54,6 +54,47 @@ test('a card that already reports streaming is not refused (nothing is read)', a
   await assert.doesNotReject(() => session.start(['#111111']));
 });
 
+test('frame counters separate long replies, unanswered requests, timeouts and HTTP errors without recording payloads', async () => {
+  const { session, streams, clock } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  onHealth({ delivered: true });
+  const before = session.deliveryStats();
+  clock.tick(1800);
+  onHealth({ delivered: true });
+  onHealth({ delivered: false, lastError: Object.assign(new Error('private detail'), { name: 'TimeoutError' }) });
+  onHealth({ delivered: false, lastError: { reason: 'http-frame-failed', status: 503 } });
+  onHealth({ delivered: false, lastError: new TypeError('private address') });
+  clock.tick(2200);
+  onHealth({ delivered: true });
+  assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2,
+    slowSends: 0, lateStarts: 0 });
+  assert.equal(before.accepted, 1);
+  await session.stop();
+  onHealth({ delivered: true });
+  assert.equal(session.deliveryStats().accepted, 3);
+});
+
+test('separate a long send from a late start without blaming the network for a gap', async () => {
+  const { session, streams, clock } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  onHealth({ delivered: true, sendMs: 20 });
+  const first = session.deliveryStats();
+  for (const duration of [1800, 50, 1000]) {
+    clock.tick(2000);
+    onHealth({ delivered: true, sendMs: duration });
+  }
+  // A fast reply after a failed send does not prove the pump was idle.
+  onHealth({ delivered: false, lastError: new TypeError('private') });
+  clock.tick(2000);
+  onHealth({ delivered: true, sendMs: 10 });
+  assert.deepEqual([first.slowSends, first.lateStarts], [0, 0]);
+  const { gaps, slowSends, lateStarts } = session.deliveryStats();
+  assert.deepEqual({ gaps, slowSends, lateStarts }, { gaps: 4, slowSends: 1, lateStarts: 1 });
+  await session.stop();
+});
+
 test('a delivered report sets delivered', async () => {
   const { session, streams } = setup();
   await session.start(['#111111']);

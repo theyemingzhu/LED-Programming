@@ -733,7 +733,7 @@ test('one lost permission reply does not restart a healthy preview before its qu
   expect(writes()).toBe(2);
 });
 
-test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }) => {
+test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }, info) => {
   const { card, follows, status, pick, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
   const quietMs = 12_000;
   const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
@@ -743,11 +743,26 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
   await follows();
   // The nominal save time falls inside a gap in replies on the same live stream.
-  await page.waitForTimeout(9_500);
+  const chip = page.getByTestId('installed-project-chip');
+  await expect(chip).toHaveText('Save pending');
+  const inspecting = Date.now();
+  const tools = page.getByRole('button', { name: 'Card tools', exact: true });
+  await tools.click();
+  await page.getByRole('menuitem', { name: 'Recent check' }).click();
+  const check = page.getByRole('dialog', { name: 'Recent check' });
+  await expect(check.getByTestId('check-current')).toContainText(card.state.cardId);
+  const streaming = card.frames.length;
+  await expect.poll(() => card.frames.length).toBeGreaterThan(streaming);
+  await check.getByRole('button', { name: 'Close' }).click();
+  await expect(chip).toHaveText('Save pending');
+  await page.waitForTimeout(Math.max(0, 9_500 - (Date.now() - inspecting)));
   delayFrames(true);
   const started = Date.now();
   try {
     await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 4_000 });
+    await expect.soft(chip).toHaveText('Save waits for card', { timeout: 700 });
+    await expect.soft(status).toContainText('Waiting for the card', { timeout: 600 });
+    await expect.soft(status).not.toContainText('Reconnecting', { timeout: 200 });
     await page.waitForTimeout(Math.max(0, 2_900 - (Date.now() - started)));
     expect(writes(), 'nothing is written while delivery is uncertain').toHaveLength(1);
   } finally {
@@ -756,12 +771,30 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   const released = Date.now();
   const before = card.frames.length;
   await follows();
+  await expect(chip).toHaveText('Save pending');
   await expect.poll(() => card.frames.length).toBeGreaterThan(before);
   await expect.poll(() => writes().length, { timeout: 8_000 }).toBe(2);
   expect(Date.now() - released).toBeGreaterThanOrEqual(3_000);
   expect(JSON.stringify(writes()[1].body)).toContain('aurora');
   await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 30000 });
+  await tools.click();
+  await page.getByRole('menuitem', { name: 'Recent check' }).click({ timeout: 3000 });
+  await expect(check).toBeVisible();
+  await expect(check.getByTestId('save-timing')).toContainText('Selection to verification');
+  await expect(check.getByTestId('save-timing')).toContainText('Paused');
+  await expect(check.getByTestId('save-timing')).toContainText('Aurora');
+  await expect(check.getByTestId('save-timing')).toContainText('First frame');
+  await expect(check.getByTestId('save-timing')).toContainText('Final preview');
+  await expect(check.getByTestId('save-timing')).toContainText(/\b[1-9]\d* long gap/);
+  await expect(check.getByTestId('card-action-text')).not.toHaveValue(new RegExp(card.state.cardId));
+  await expect(check.getByRole('button', { name: 'Clear recent check' })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('recent-save.png') });
+  await page.keyboard.press('Escape');
+  await expect(check).toHaveCount(0);
+  await expect(tools).toBeFocused();
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
   await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('save-timing')).toContainText('Selection to verification');
   const recent = page.getByTestId('card-action-text');
   await expect(recent).toBeVisible();
   const receipts = (await recent.inputValue()).split('\n');
@@ -772,6 +805,7 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   expect(history).toContain('Save paused while waiting for a frame to reach the card');
   expect(history).toContain('Save countdown resumed after the frame arrived');
   expect(history).toContain('Save countdown reached its deadline');
+  expect(history).toMatch(/Save countdown reached its deadline · [0-9]+\.[0-9] s paused/);
   expect(history).not.toContain(card.state.cardId);
   expect(writes()).toHaveLength(2);
 });

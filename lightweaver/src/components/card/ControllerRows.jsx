@@ -23,6 +23,26 @@ function age(ms) {
   return Math.floor(ms / 60000) + ' min ago';
 }
 
+function duration(ms, round) {
+  if (ms < 1000) return 'under 1s';
+  const seconds = round(ms / 1000);
+  return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's';
+}
+
+function StatusSamples({ readings }) {
+  if (!readings) return null;
+  const { count, spanMs, longestMs, missed, bootChanges, reconnects } = readings;
+  return (
+    <div data-testid="status-samples">
+      This tab · {count} status {count === 1 ? 'reading' : 'readings in ' + duration(spanMs, Math.floor)}
+      {count > 1 && ' · Longest gap ' + duration(longestMs, Math.ceil)}
+      {missed > 0 && ' · ' + missed + (missed === 1 ? ' missed lookup' : ' missed lookups')}
+      {reconnects > 0 && ' · ' + reconnects + (reconnects === 1 ? ' reconnect' : ' reconnects')}
+      {bootChanges > 0 && ' · ' + bootChanges + (bootChanges === 1 ? ' boot change' : ' boot changes')}
+    </div>
+  );
+}
+
 export function ControllerRow({ row, name, selected = false, disabled = false, keepHeight = false, onControl, children }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
@@ -60,10 +80,14 @@ export function ControllerRow({ row, name, selected = false, disabled = false, k
           onClick={changeControl}>Take control</button>}
       </div>
       <div>{row.id}{row.revision != null && ' · Revision ' + row.revision}</div>
+      {!row.stale && (row.bootLabel || row.buildNumber) && <div>
+        {[row.buildNumber && 'Firmware build ' + row.buildNumber, row.bootLabel && 'Boot ' + row.bootLabel].filter(Boolean).join(' · ')}
+      </div>}
       {row.project && !row.stale && row.project !== title && <div>Installed · {row.project}</div>}
       {children || <strong>{row.stale ? 'Last known · ' : ''}{result}</strong>}
       <div>{row.stale ? 'Stale · Last reply ' : row.transport + ' · Checked '}{age(row.ageMs)}
         {row.localOnly && !selected ? ' · This browser only' : ''}{row.busy ? ' · Save or test in progress' : ''}</div>
+      {onControl && <StatusSamples readings={row.readings} />}
       {message && <div role="status">{message}</div>}
     </div>
   );

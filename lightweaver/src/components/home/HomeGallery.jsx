@@ -3,7 +3,7 @@ import { HomeCard } from './HomeCard.jsx';
 
 // The project cards, as a grid of big pictures or as compact rows.
 export function HomeGallery({
-  items, view, now, connectedCardId, customer = false, isActive, openingKey, openErrors,
+  items, view, now, customer = false, isActive, openingKey, openErrors,
   renaming, onRenameChange, onSaveRename, onCancelRename,
   menuFor, onOpen, emptyText, emptyAction,
 }) {
@@ -26,8 +26,7 @@ export function HomeGallery({
           now={now}
           customer={customer}
           active={isActive(item)}
-          onCard={Boolean(connectedCardId) && item.source === 'online'
-            && String(item.boundCardId || '').toLowerCase() === connectedCardId.toLowerCase()}
+          onCard={item.onCard}
           opening={openingKey === item.key}
           error={openErrors?.[item.key]}
           renaming={renaming}

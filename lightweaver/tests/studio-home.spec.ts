@@ -319,6 +319,10 @@ test('the switcher names both copies of one project and opens the selected file'
   await expect(menu).toHaveCount(0);
   await page.getByTestId('topbar-brand').click();
   await expect(home(page).getByRole('button', { name: 'Save to ' + original, exact: true })).toBeVisible();
+  const open = home(page).getByTestId('projects-current');
+  await expect(open.getByTestId('projects-association')).toHaveText('Opened from file');
+  await expect(open).not.toContainText('New project');
+  await expect(open).not.toContainText('Not saved yet');
 });
 
 test('Save a copy to computer remembers the file, and Save to the file writes back to it', async ({ page }) => {
@@ -326,6 +330,9 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('topbar-brand').click();
   const projectFile = home(page).getByRole('region', { name: 'Project file' });
+  const current = home(page).getByTestId('projects-current');
+  await expect(current).toContainText('New project');
+  await expect(current.getByTestId('projects-association')).toHaveText('Not saved yet');
   await expect(projectFile.getByRole('button', { name: /^Save to / })).toHaveCount(0);
   await projectFile.getByRole('button', { name: 'Save a copy to computer…' }).click();
   // Like Save project, a written copy closes Home; open it again to see the file.
@@ -333,6 +340,7 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
   await page.getByTestId('topbar-brand').click();
 
   const saveToFile = projectFile.getByRole('button', { name: /^Save to .*\.lw\.json$/ });
+  await expect(current.getByTestId('projects-association')).toHaveText('Exported as a project file');
   await expect(saveToFile).toBeVisible();
   const fileName = ((await saveToFile.textContent()) || '').replace(/^Save to /, '').trim();
   const first = JSON.parse(await readOpfs(page, fileName));
@@ -345,11 +353,18 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
   await expect(row.getByRole('button', { name: 'Open Untitled Project' })).toBeVisible();
 
   // Rename the open project, then write it back to the same file.
+  await home(page).getByRole('button', { name: 'Open file…' }).click();
+  await expect(home(page)).toHaveCount(0);
+  await page.getByTestId('topbar-brand').click();
+  await expect(current.getByTestId('projects-association')).toHaveText('Opened from file');
   await page.keyboard.press('Escape');
   await page.getByTestId('project-name-edit').click();
   await page.getByTestId('project-name-input').fill('Renamed Piece');
   await page.keyboard.press('Enter');
   await page.getByTestId('topbar-brand').click();
+  await expect(current.getByTestId('projects-current-dirty')).toBeVisible();
+  await expect(current).toContainText('Unsaved changes');
+  await expect(current.getByTestId('projects-association')).toHaveText('Opened from file');
   await home(page).getByRole('region', { name: 'Project file' }).getByRole('button', { name: `Save to ${fileName}` }).click();
   // A File snapshot acquired while its writer closes may be invalidated
   // before .text() reads it. Verify the acknowledgement, then the file.

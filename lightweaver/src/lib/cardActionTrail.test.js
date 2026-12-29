@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCardActionTrail, formatCardActionTrail } from './cardActionTrail.js';
+import { createCardActionTrail, formatCardActionTrail, frameCountDelta, recentSaveTiming } from './cardActionTrail.js';
 
 function bench() {
   let at = 1700000000000, raw = '';
@@ -45,6 +45,192 @@ test('save timer notes follow one accepted edit, stay bounded and stop at a new 
   t.clear();
   t.timer(last, 'frame-wait');
   assert.deepEqual(t.read().recent, []);
+});
+
+test('a long save keeps the start and the latest clock reset through repeated short frame waits', () => {
+  const b = bench(), t = b.trail;
+  const id = t.begin('pattern', { screen: 'pattern' });
+  t.finish(id, 'ok', { code: 'frame-accepted' });
+  b.advance(500);
+  t.timer(id, 'timer-set');
+  b.advance(90_000);
+  t.timer(id, 'new-stream');
+  b.advance(20_000);
+  t.timer(id, 'stream-reset');
+  // A second publication while the connection is down adds no information
+  // about what caused the previous countdown to end.
+  b.advance(500);
+  t.timer(id, 'no-deadline');
+  b.advance(2000);
+  t.timer(id, 'timer-set');
+  for (let i = 0; i < 15; i++) {
+    b.advance(6000);
+    t.timer(id, 'frame-wait');
+    b.advance(1800);
+    t.timer(id, 'frame-resume');
+  }
+  t.timer(id, 'timer-due', 27_000);
+  const notes = b.load().read().recent.filter(e => e.step === 'timer');
+  assert.equal(notes.length, 12);
+  assert.equal(notes[0].elapsed, 500);
+  assert.ok(notes.some(e => e.saveReason === 'stream-reset' && e.elapsed === 110_500));
+  assert.ok(notes.some(e => e.saveReason === 'timer-set' && e.elapsed === 113_000));
+  assert.deepEqual(notes.slice(-3).map(e => e.saveReason), ['frame-wait', 'frame-resume', 'timer-due']);
+  assert.match(formatCardActionTrail(b.load().read()), /Save countdown reached its deadline · 27\.0 s paused/);
+});
+
+test('timer durations are bounded numbers on the deadline only', () => {
+  for (const pausedMs of [-1, 30_001, NaN, 'private', {}, 0]) {
+    const b = bench(), t = b.trail;
+    const id = t.begin('pattern', { screen: 'pattern' });
+    t.finish(id, 'ok', { code: 'frame-accepted' });
+    t.timer(id, 'timer-set', 2000);
+    t.timer(id, 'timer-due', pausedMs);
+    assert.doesNotMatch(b.raw(), /pausedMs|private/);
+    const saved = t.read();
+    saved.recent.at(-1).pausedMs = pausedMs;
+    assert.doesNotMatch(formatCardActionTrail(saved), /s paused|private/);
+  }
+});
+
+function quietSave({ changed = {}, outcome = 'ok', delay = 0, manual = false, otherPress = false, copy = true, counts } = {}) {
+  const b = bench(), t = b.trail;
+  const target = { screen: 'pattern', transport: 'direct', cardId: 'private-card', bootId: 'before', projectId: 'private-project', revision: 3 };
+  const pattern = t.begin('pattern', { ...target, patternId: 'aurora' });
+  b.advance(450);
+  t.finish(pattern, 'ok', { code: 'frame-accepted' });
+  t.timer(pattern, 'timer-set');
+  b.advance(145476);
+  t.timer(pattern, 'timer-due', 25_476, counts);
+  if (otherPress) t.finish(t.begin('switch'), 'ok');
+  b.advance(delay);
+  const save = t.begin('save', { ...target, code: manual ? 'manual-save' : 'quiet-save', ...changed });
+  b.advance(8844);
+  if (outcome === 'ok') {
+    const receipt = { ...target, ...changed, code: 'stored', bootId: 'after', revision: 4 };
+    t.note(save, 'verified', receipt);
+    const layout = t.finish(save, 'ok', receipt);
+    b.advance(2623);
+    if (copy) layout.finish({ ok: true, verifiedHead: 'f'.repeat(64) });
+  } else t.finish(save, outcome, { code: 'unconfirmed' });
+  return b.load().read();
+}
+
+test('a quiet save reports from selection through layout verification, without exposing the actual target', () => {
+  const log = quietSave();
+  const timing = recentSaveTiming(log);
+  assert.equal(timing.totalMs, 157393);
+  assert.equal(timing.firstFrameMs, 450);
+  assert.equal(timing.untilWriteMs, 145926);
+  assert.equal(timing.pausedMs, 25476);
+  assert.equal(timing.playbackMs, 8844);
+  assert.equal(timing.completionMs, 11467);
+  assert.equal(timing.patternId, 'aurora');
+  assert.equal(timing.result, 'Playback saved. Offline layout verified.');
+  assert.doesNotMatch(JSON.stringify(timing), /private-|before|after/);
+  assert.match(formatCardActionTrail(log), /Selection to verification · 157\.4 s/);
+  assert.equal(recentSaveTiming(quietSave({ copy: false })).result, 'Playback saved. Offline layout unconfirmed.');
+  assert.equal(recentSaveTiming(quietSave({ outcome: 'blocked' })).result, 'Save blocked. Storage unconfirmed.');
+  assert.equal(recentSaveTiming(quietSave({ outcome: 'failed' })).playbackMs, null);
+});
+
+test('starting a preview is distinct from a countdown restart, with the actual time limit on the latter', () => {
+  const log = quietSave();
+  const note = log.recent.find(e => e.saveReason === 'timer-set');
+  note.saveReason = 'preview-ready';
+  assert.equal(recentSaveTiming(log).reset, undefined);
+  assert.match(formatCardActionTrail(log), /first preview/i);
+  for (const [cause, message] of [['frame-limit', /5 seconds/], ['renderer-limit', /10 seconds/], ['pause-limit', /30 seconds/]]) {
+    note.saveReason = cause;
+    assert.match(recentSaveTiming(log).reset, message);
+    assert.match(formatCardActionTrail(log), message);
+  }
+});
+
+test('only count activity since this edit, discard counters from a restarted stream', () => {
+  const initial = { accepted: 13, missed: 6, timeouts: 2, httpErrors: 1, gaps: 3 };
+  const end = { accepted: 23, missed: 8, timeouts: 2, httpErrors: 2, gaps: 4 };
+  assert.deepEqual(frameCountDelta(initial, end), { accepted: 10, missed: 2, timeouts: 0, httpErrors: 1, gaps: 1 });
+  assert.equal(frameCountDelta(end, initial), undefined);
+  assert.equal(frameCountDelta(initial, null), undefined);
+  assert.equal(frameCountDelta(undefined, end), undefined);
+});
+
+test('time spent sending and before sending is reported only for measured gaps on this edit', () => {
+  const before = { accepted: 54, missed: 3, timeouts: 1, httpErrors: 1, gaps: 8, slowSends: 2, lateStarts: 4 };
+  const after = { ...before, accepted: 103, gaps: 12, slowSends: 3, lateStarts: 6 };
+  const counts = frameCountDelta(before, after);
+  assert.equal(counts.slowSends, 1);
+  assert.equal(counts.lateStarts, 2);
+  const report = formatCardActionTrail(quietSave({ counts }));
+  assert.match(report, /4 long gaps · 1 during send · 2 before send · 1 undetermined/);
+  for (const invalid of [{ slowSends: -1 }, { slowSends: 'private' }, { lateStarts: 7 }, { lateStarts: null }]) {
+    const report = formatCardActionTrail(quietSave({ counts: { ...counts, ...invalid } }));
+    assert.doesNotMatch(report, /during send|before send|private/);
+  }
+});
+
+test('the final preview records only bounded, consistent totals, including on reload', () => {
+  const counts = { accepted: 1031, missed: 9, timeouts: 7, httpErrors: 1, gaps: 8 };
+  const log = quietSave({ counts: { ...counts, message: 'private', id: 'local' } });
+  assert.deepEqual(recentSaveTiming(log).counts, counts);
+  const report = formatCardActionTrail(log);
+  assert.match(report, /1031 frames accepted · 9 unconfirmed · 7 timed out · 1 HTTP error · 8 long gaps/);
+  assert.doesNotMatch(report, /private|local/);
+  for (const invalid of [{ missed: -1 }, { httpErrors: 3 }, { timeouts: '7' }, { accepted: 3.2 },
+    { accepted: 5_000_000 }, { gaps: 1400 }, { gaps: Infinity }]) {
+    const bad = { ...counts, ...invalid };
+    assert.equal(recentSaveTiming(quietSave({ counts: bad })).counts, undefined);
+    log.recent.find(e => e.saveReason === 'timer-due').counts = bad;
+    assert.doesNotMatch(formatCardActionTrail(log), /frames accepted/);
+  }
+});
+
+test('never join a manual, stale or incomplete save to a previous pattern, even with the same name', () => {
+  for (const changed of [{ cardId: 'other' }, { bootId: 'other' }, { revision: 4 }, { projectId: 'other' },
+    { transport: 'bridge' }, { screen: 'layout' }]) assert.equal(recentSaveTiming(quietSave({ changed })), null);
+  for (const options of [{ delay: 3000 }, { otherPress: true }, { manual: true }]) assert.equal(recentSaveTiming(quietSave(options)), null);
+  const log = quietSave();
+  log.recent.at(-1).cardId = '77777777';
+  assert.equal(recentSaveTiming(log), null);
+  const incomplete = quietSave();
+  incomplete.recent.shift();
+  assert.equal(recentSaveTiming(incomplete), null);
+});
+
+test('retain the first incomplete offline copy even after a later success, another problem and reload', () => {
+  const b = bench(), t = b.trail;
+  const commit = () => t.finish(t.begin('save', { screen: 'pattern' }), 'ok', { code: 'stored' });
+  const first = commit();
+  assert.equal(t.read().firstIssue, undefined, 'the copy is still pending');
+  first.check.stage = 'readback';
+  first.check.issue = 'refused';
+  first.finish({ ok: false });
+  assert.equal(t.read().firstIssue?.layoutResult, 'refused');
+  assert.equal(t.read().frozen.at(-1).click, 1);
+  commit().finish({ ok: true, verifiedHead: 'a'.repeat(64) });
+  b.advance(31_000);
+  t.finish(t.begin('usb'), 'failed', { code: 'no-reply' });
+  const after = b.load().read();
+  assert.equal(after.firstIssue.click, 1);
+  assert.equal(after.frozen.at(-1).click, 3);
+  assert.match(formatCardActionTrail(after), /First issue in this tab.*Playback saved. Offline layout · request refused · reading the copy back/);
+  assert.equal(quietSave().firstIssue, undefined);
+});
+
+test('preserve the Studio build of each action on reload and reject forged version strings', () => {
+  const b = bench();
+  const earlier = createCardActionTrail({ storage: b.storage, studioBuild: 3501 });
+  earlier.finish(earlier.begin('switch'), 'blocked', { code: 'wrong-card' });
+  const later = createCardActionTrail({ storage: b.storage, studioBuild: 3502 });
+  later.finish(later.begin('usb'), 'ok', { code: 'opened' });
+  const all = later.read();
+  assert.equal(all.firstIssue?.studioBuild, 3501);
+  assert.equal(all.recent.at(-1).studioBuild, 3502);
+  assert.match(formatCardActionTrail(all), /Studio 3501.*wrong-card/);
+  assert.match(formatCardActionTrail(all), /Studio 3502.*opened/);
+  for (const e of [...all.recent, ...all.frozen, all.firstIssue]) e.studioBuild = 'private-data';
+  assert.doesNotMatch(formatCardActionTrail(all), /private-data/);
 });
 
 test('a frozen failure keeps the previous 30 seconds, including another action and the full duration of a slow save', () => {
@@ -166,6 +352,26 @@ test('a reply from a new boot never inherits the old project or revision', () =>
   assert.equal(t.read().recent.at(-1).revision, undefined);
   t.finish(t.begin('restore', before), 'blocked', { cardId: 'lw-111111111111', code: 'wrong-card' });
   assert.equal(t.read().recent.at(-1).bootId, undefined);
+});
+
+test('keep the first failed action in this tab after a recovery, later failure and reload', () => {
+  const b = bench();
+  const t = b.trail;
+  t.finish(t.begin('usb'), 'cancelled');
+  t.finish(t.begin('usb'), 'failed', { code: 'no-port', message: 'private SSID' });
+  t.finish(t.begin('usb'), 'ok', { code: 'opened' });
+  for (let i = 0; i < 100; i++) t.finish(t.begin('pattern'), 'ok');
+  t.finish(t.begin('group'), 'blocked', { code: 'no-reply' });
+  const next = b.load();
+  const view = next.read();
+  assert.equal(view.firstIssue?.click, 2);
+  assert.equal(view.frozen.at(-1).click, 104);
+  assert.match(formatCardActionTrail(view), /First issue in this tab.*#2.*no-port/);
+  view.firstIssue.code = 'private SSID';
+  assert.doesNotMatch(formatCardActionTrail(view) + b.raw(), /private SSID/);
+  assert.equal(next.read().firstIssue.code, 'no-port');
+  next.clear();
+  assert.equal(b.load().read().firstIssue, undefined);
 });
 
 test('the failure snapshot survives rotation and reload, and clear removes both records', () => {

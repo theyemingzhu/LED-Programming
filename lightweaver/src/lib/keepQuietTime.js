@@ -24,14 +24,18 @@ export function quietDeliveryCurrent(clock, delivery) {
 
 // Describe the clock's actual transition, separate from eligibility or the
 // visible follow label. Unchanged publications produce no log traffic.
-export function quietTimerReason(previous, next, state, due) {
+export function quietTimerReason(previous, next, state, due, delivery) {
   if (!next) {
+    if (state === 'reconnecting' && previous?.stream && previous.stream === delivery?.stream
+      && delivery.delivered === false && delivery.ageMs > MAX_FRAME_GAP_MS) return 'frame-limit';
     if (previous && state === 'reconnecting') return 'stream-reset';
     return due ? 'no-deadline' : previous ? 'timer-ended' : '';
   }
   if (previous === next) return '';
   if (next.pausedAt != null) return next.lastFrameAt != null ? 'frame-wait' : 'renderer-wait';
   if (!previous) return 'timer-set';
+  if (next.restartReason) return next.restartReason;
+  if (next.scope === previous.scope && !previous.following && previous.pausedAt == null && next.following) return 'preview-ready';
   if (previous.scope === next.scope && previous.pausedAt != null && next.spent > 0) {
     return previous.lastFrameAt != null ? 'frame-resume' : 'renderer-resume';
   }
@@ -75,6 +79,7 @@ export function nextKeepQuietTime(previous, { scope, who, state, waiting, due, n
   const ordinary = (!who && !state) || (scope.screen === 'layout' && who === 'wiring'
     && (state === '' || state === 'starting' || state === 'follows'));
   if (!due || waiting || (!following && !warming && !ordinary)) return null;
+  let restartReason;
   if (paused && following) {
     // A sleeping computer may suspend the timer clock. Check the actual
     // acknowledgement timestamps as well before inheriting a deadline.
@@ -86,7 +91,12 @@ export function nextKeepQuietTime(previous, { scope, who, state, waiting, due, n
       const remaining = Math.max(same.remaining, gap ? FRESH_MS : Math.min(quietMs, FRESH_MS));
       return { scope, following, spent, stream, resumedAt: gap ? delivery.ackAt : null, deadline: now + remaining };
     }
+    // Explain a real reset, never infer a timeout across two sessions.
+    if (resumed && now >= same.pausedAt) {
+      if (elapsed > (gap ? MAX_FRAME_GAP_MS : MAX_WAIT_MS)) restartReason = gap ? 'frame-limit' : 'renderer-limit';
+      else if (spent > MAX_PAUSED_MS) restartReason = 'pause-limit';
+    }
   }
   if (!paused && same?.following === following && same.stream === stream) return same;
-  return { scope, following, stream, spent: 0, deadline: now + quietMs };
+  return { scope, following, stream, spent: 0, deadline: now + quietMs, ...(restartReason && { restartReason }) };
 }

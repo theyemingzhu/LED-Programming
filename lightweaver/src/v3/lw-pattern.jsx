@@ -215,6 +215,7 @@ import { STUDIO_ROUTE_EVENT } from '../lib/studioRoute.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
 import { SaveToCardButton } from '../components/topbar/SaveToCardButton.jsx';
 import { PieceStatus } from '../components/topbar/PieceStatus.jsx';
+import { CardCheckDialog } from '../components/card/CardActionTrail.jsx';
 import { useWiringNeedsTest } from '../lib/followState.js';
 import { useKeepOnPiece } from '../hooks/useKeepOnPiece.js';
 import { canControlCard, controllerLink, getCardController, knownController, noteControllerScreen, requestCardControl } from '../lib/cardController.js';
@@ -793,6 +794,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       return () => cancelAnimationFrame(frame);
     }, [expandedStackId, libraryTab, revealLookPreview]);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [checkOpen, setCheckOpen] = useState(false);
+    useEffect(() => { if (!active) setCheckOpen(false); }, [active]);
     const menuButtonRef = useRef(null);
     const menuRef = useRef(null);
     const [colorOrderOpen, setColorOrderOpen] = useState(false);
@@ -4604,6 +4607,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const saveStatus = !active || switchingCard || !connected || !liveCardId || !projectId
       || cardLink?.readiness?.cardId !== liveCardId || cardLink.readiness.projectId !== projectId ? ''
       : storing && savingHere ? 'Saving changes…'
+      : pieceIsOurs && keeping.waitingFor === 'card' ? 'Save waits for card'
+      : pieceIsOurs && keeping.waitingFor === 'preview' ? 'Save waits for preview'
       : pieceIsOurs && keeping.waiting ? 'Save pending'
       : pieceIsOurs && hasChangedAssignments ? 'Not saved yet' : '';
     const keepsItself = layoutHasLights && !holdPreviewSave && cardSave.status !== 'failed' && (pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed));
@@ -4922,6 +4927,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const cardToolsBusy = cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue);
     return (
       <div className="screen">
+        {active && checkOpen && <CardCheckDialog link={connected && !switchingCard ? cardLink : null} onClose={() => {
+          setCheckOpen(false);
+          requestAnimationFrame(() => menuButtonRef.current?.focus({ preventScroll: true }));
+        }} />}
         <div className="screen-scroll" ref={workspaceScrollRef}>
           <div className="pm pm-workspace pm-studio" data-section-scale={sectionScale} data-library={libraryTab} data-layers={layersMode ? 'true' : undefined}>
             <span className="sr-only" role="status">{sectionFixFeedback?.projectId === projectId ? sectionFixFeedback.message : ''}</span>
@@ -4955,7 +4964,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   separateCompDraft={Boolean(comp && !pieceIsOurs && !pieceHasLook && !holdPreviewSave && cardSave.status !== 'failed'
                     && projectId && cardLink?.readiness?.projectId === projectId)}
                   allowViewerSave={pieceIsOurs && !holdPreviewSave && !colorOrderOpen && !switchingCard && !(comp && compPreviewError)}
-                  saving={storing} following={following} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
+                  saving={storing} following={following} frameDelayed={keeping.frameDelayed} onKeepNow={previewCue ? null : () => savePreviewToCard()}>
                 <SaveToCardButton
                   connected={connected}
                   onCard={!hasUnsavedLookChanges && pieceHasLook && cardSave.status !== 'failed'}
@@ -5037,6 +5046,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         <div className="pm-menu-sep" />
                         <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); copyConfig(); }}>{I.copy}Copy setup</button>
                         <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); downloadConfig(); }}>{I.download}Download setup</button>
+                        <div className="pm-menu-sep" />
+                        <button role="menuitem" className="pm-menu-item" onClick={() => { setMenuOpen(false); setCheckOpen(true); }}>Recent check</button>
                       </div>
                     </>
                   }

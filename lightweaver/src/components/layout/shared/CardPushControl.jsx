@@ -1314,7 +1314,10 @@ export function CardPushControl({
           data-tooltip="Send this verified project to the card, replacing its active project after card verification."
         >
           <span className={`la-card-push-dot${connected ? ' on' : ' off'}`}/>
-          <span className="la-card-push-label">{pushing ? 'Saving…' : actionLabel}<small>{connected ? 'Ready' : 'Connect first'}</small></span>
+          <span className="la-card-push-label">
+            {pushing ? 'Saving…' : actionLabel}
+            {!pushing && <small>{connected ? 'Ready' : 'Connect first'}</small>}
+          </span>
         </button>
         {connected && !pushing && (
           <button type="button" className="btn la-card-wall-btn" data-testid="layout-check-wall"

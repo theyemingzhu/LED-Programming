@@ -164,6 +164,7 @@ for (const lastSeen of [false, true]) {
     const lights = page.getByTestId('setup-identity-lights');
     const label = lastSeen ? 'Review last seen lights' : 'Review recorded lights';
     await expect(lights).toHaveAccessibleName(new RegExp(`Lights .*41 on GPIO 18.*${label}`));
+    await expect(lights.locator('strong')).toHaveText(lastSeen ? 'Last seen: 41 on GPIO 18' : 'Recorded · 41 on GPIO 18');
     if (lastSeen) await expect(lights).toContainText('Last seen configuration · reconnecting');
     await lights.press('Enter');
     const review = page.getByTestId('setup-lights-review');

@@ -7,7 +7,7 @@
 // pairs or writes, and it never raises the browser's permission question.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { currentCardSwitch, subscribeCardSwitch } from '../lib/cardSwitch.js';
-import { noteSeenCard, selectCardController } from '../lib/cardController.js';
+import { noteCardConnection, noteSeenCard, selectCardController } from '../lib/cardController.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { usePlaceLinks } from '../components/projects/usePlaceLinks.js';
@@ -16,12 +16,12 @@ import { cardHomeNameVersion, deriveCardHomeName, subscribeCardHomeName } from '
 import { canPushDirectlyToCard } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
-import { mergeAccountCards, readCardPickerRecords } from '../lib/cardPicker.js';
+import { mergeAccountCards, pickerCardFromStatus, readCardPickerRecords } from '../lib/cardPicker.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
 import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
-import { findPiece, pieceFromReads } from '../lib/placeSession.js';
+import { readCardTab, pieceFromReads } from '../lib/placeSession.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
 
 export const CARD_LOOK_MS = 30000;
@@ -87,9 +87,12 @@ function useOtherCards(cards, liveId) {
     }
     if (mine !== round.current) return;
     await Promise.all(others.map(async card => {
-      const piece = await findPiece({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hostsOf(card) } });
+      const checkedAt = Date.now();
+      const { piece, status } = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hostsOf(card) } });
       if (mine !== round.current || card.id === liveRef.current) return;
-      setAnswers(now => applyCardTabPoll(now, card, tabAnswer(piece)));
+      const station = piece.reachable && piece.exact && piece.bootId ? pickerCardFromStatus(piece.host, status) : null;
+      const poll = { checkedAt, bootId: piece.bootId, station, missed: !piece.reachable };
+      setAnswers(now => applyCardTabPoll(now, card, { ...tabAnswer(piece), poll }));
     }));
     if (mine === round.current) setChecking(false);
   }, []);
@@ -145,6 +148,7 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   const connected = isCardTransportConnected(link) && !wifiPending;
   useLayoutEffect(() => {
     selectCardController(connected && enabled && !opening ? link : null);
+    if (enabled && !opening) noteCardConnection(link);
   }, [connected, enabled, opening, link]);
   useLayoutEffect(() => () => selectCardController(null), []);
 
@@ -180,6 +184,10 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   const verifiedCard = Boolean(connected && link.card?.id === liveId && readiness?.bootId
     && readiness.bootId === link.validatedBootId);
   const verified = verifiedCard && (!readiness.piece?.id || readiness.piece.id === heldId);
+  const restarting = Boolean(!connected && liveId && link?.card?.id === liveId
+    && (!link.expectedCard?.id || link.expectedCard.id === liveId)
+    && link.state === 'revalidating' && ['card-restarting', 'card-restarted'].includes(link.reason)
+    && link.plannedRestartUntil > Date.now());
   const { ownName: liveName = '', cardNameCleared: liveNameCleared = false } = verifiedCard ? deriveCardHomeName({ link }) : {};
 
   const tabs = useMemo(() => {
@@ -192,11 +200,11 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
     return deriveCardTabs({
       records, answers, checking, numbers, words, memory,
       groups: linkedCardGroups(JSON.parse(linkKey), artworks),
-      live: liveId ? { id: liveId, dot, wifiPending, verified, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
+      live: liveId ? { id: liveId, dot, wifiPending, verified, restarting, status: connected ? 'Connected' : dot === 'busy' ? 'Connecting' : 'Not connected', ...(heldId === undefined ? {} : { projectId: heldId, projectName: heldName }) } : null,
       nameFor,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, liveNameCleared, connected, wifiPending, dot, heldId, heldName, verified, linkKey, names]);
+  }, [records, answers, checking, accountCards, artworks, memory, liveId, liveName, liveNameCleared, connected, wifiPending, dot, heldId, heldName, verified, restarting, linkKey, names]);
 
   const remoteId = cloud?.activeRemoteProject?.id || '';
   const editedId = useMemo(() => editedCardId({

@@ -1018,12 +1018,14 @@ export function createCardFrameStream({
     if (truncationNotice) truncationNoticeAt = now();
   }
 
-  function emitHealth(frameTag) {
+  function emitHealth(frameTag, sentAt) {
     if (typeof onHealth !== 'function') return;
     try {
       onHealth({
         active,
         ...(frameTag !== undefined ? { frameTag } : {}),
+        ...(sentAt !== undefined && !consecutiveFailures && lastDeliveredAt >= sentAt
+          ? { sendMs: lastDeliveredAt - sentAt } : {}),
         delivered: consecutiveFailures === 0,
         consecutiveFailures,
         failingForMs: failingSince ? now() - failingSince : 0,
@@ -1082,6 +1084,7 @@ export function createCardFrameStream({
       && (!frameTag?.valid || frameTag.valid())
       && (!ownership || ownership.isOwner());
     const send = (async () => {
+      const sentAt = now();
       try {
         const result = await wire.sendFrame(frame, seg, { isCurrent, physicalOrder });
         // A newer same-host stream may claim ownership while this send is in
@@ -1115,7 +1118,7 @@ export function createCardFrameStream({
       } catch (error) {
         if (isCurrent()) noteFailure(error);
       }
-      if (isCurrent()) emitHealth(frameTag);
+      if (isCurrent()) emitHealth(frameTag, sentAt);
     })();
     inflightPromise = send;
     try {

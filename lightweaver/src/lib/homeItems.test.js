@@ -13,7 +13,7 @@ const record = (id, name, updatedAt, svg = '') => ({
 
 function sample() {
   return buildHomeItems({
-    onlineProjects: [{ id: 'o1', title: 'Moon', summary: summary(90), updatedAt: '2026-12-10T00:00:00Z', boundCardId: 'LW-AA' }],
+    onlineProjects: [{ id: 'o1', title: 'Moon', summary: summary(90), updatedAt: '2026-12-10T00:00:00Z', boundCardId: 'LW-AA', embeddedProjectId: 'moon' }],
     archivedProjects: [{ id: 'o2', title: 'Old', summary: summary(5), updatedAt: '2026-01-01T00:00:00Z', archived: true }],
     browserRecords: [record('d1', 'Wave', Date.parse('2026-12-12T00:00:00Z'), '<svg/>')],
     fileEntries: [{ key: 'f1', fileName: 'tree.lw.json', projectName: 'Tree', summary: summary(300), savedAt: Date.parse('2026-12-01T00:00:00Z') }],
@@ -158,8 +158,42 @@ test('filters by page, query, filter, artwork and card', () => {
   assert.deepEqual(filterHomeItems(items, { page: 'recent', filter: 'files' }).map(i => i.id), ['f1']);
   assert.deepEqual(filterHomeItems(items, { page: 'recent', filter: 'online' }).map(i => i.id), ['o1']);
   assert.deepEqual(filterHomeItems(items, { page: 'recent', hasArtwork: true }).map(i => i.id), ['d1']);
-  assert.deepEqual(filterHomeItems(items, { page: 'recent', onCard: true, connectedCardId: 'lw-aa' }).map(i => i.id), ['o1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'recent', onCard: true, connectedCardId: 'lw-aa',
+    readiness: { cardId: 'lw-aa', projectId: 'moon' } }).map(i => i.id), ['o1']);
   assert.deepEqual(filterHomeItems(items, { page: 'recent', onCard: true }).map(i => i.id), []);
+});
+
+test('swapping projects on one card moves the installed badge and filter together', () => {
+  const saved = { title: 'Moon', boundCardId: 'LW-AA' };
+  const items = buildHomeItems({ onlineProjects: [
+    { ...saved, id: 'first', embeddedProjectId: 'piece-A' },
+    { ...saved, id: 'copy', embeddedProjectId: 'piece-B' },
+    { ...saved, id: 'other', embeddedProjectId: 'piece-B', boundCardId: 'lw-bb' },
+    { ...saved, id: 'piece-B' },
+  ] });
+  const connected = { connectedCardId: 'lw-aa', readiness: { cardId: 'lw-aa', projectId: 'piece-B' } };
+  const ids = rows => rows.map(row => row.id);
+  for (const page of ['recent', 'online']) {
+    const shown = opts => filterHomeItems(items, { ...connected, page, ...opts });
+    assert.deepEqual(ids(shown({ onCard: true })), ['copy']);
+    assert.deepEqual(ids(shown({}).filter(row => row.onCard)), ['copy']);
+    assert.deepEqual(ids(shown({ onCard: true, readiness: { cardId: 'lw-aa', piece: { id: 'piece-A' } } })), ['first']);
+    for (const override of [
+      { connectedCardId: '' }, { readiness: undefined }, { readiness: { cardId: 'lw-aa' } },
+      { readiness: { cardId: 'lw-bb', projectId: 'piece-B' } },
+      { readiness: { cardId: 'lw-aa', projectId: 'piece-b' } },
+    ]) assert.deepEqual(shown({ ...override, onCard: true }), []);
+  }
+  assert.equal(items.some(item => item.onCard), false);
+  const previouslyShown = filterHomeItems(items, connected);
+  assert.equal(filterHomeItems(previouslyShown).some(item => item.onCard), false);
+  const ambiguous = buildHomeItems({ onlineProjects: [
+    { ...saved, id: 'a', embeddedProjectId: 'piece-B' },
+    { ...saved, id: 'b', title: 'Sun', embeddedProjectId: 'piece-B' },
+  ] });
+  const searched = { ...connected, query: 'sun' };
+  assert.deepEqual(ids(filterHomeItems(ambiguous, searched)), ['b']);
+  assert.deepEqual(filterHomeItems(ambiguous, { ...searched, onCard: true }), []);
 });
 
 test('sorts by recent, name and LEDs', () => {

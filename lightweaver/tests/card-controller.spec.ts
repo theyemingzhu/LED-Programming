@@ -439,7 +439,7 @@ for (const width of [1331, 390]) test('a matching card title never moves the USB
     await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 12_000 });
     await expect(page.getByTestId('card-draft-difference')).toContainText('Studio can’t confirm that these copies match.');
     await expect(page.getByTestId('setup-card-project-title')).toContainText(name || 'Installed project');
-    await expect(page.getByTestId('find-card-where')).toContainText('This card is connected on Wi-Fi. USB cable not checked yet.');
+    await expect(page.getByTestId('find-card-where')).toContainText('This card is connected on Wi-Fi. No USB check for this connection.');
     const cable = page.getByTestId('find-usb-card');
     await expect(cable).toBeVisible();
     await cable.scrollIntoViewIfNeeded();
