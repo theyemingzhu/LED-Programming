@@ -117,11 +117,17 @@ export function sortHomeItems(items, sort = 'recent') {
 
 export function recentHomeItems(items, n = 5) {
   const recent = sortHomeItems(items.filter(item => !item.archived), 'recent').slice(0, Math.max(0, n));
-  // Saved copies can share a project title. Distinguish only the files
-  // shown together in the switcher, without renaming either project.
-  return recent.map(item => {
-    if (item.source !== 'file' || !recent.some(other =>
-      other.source === 'file' && other.key !== item.key && other.title === item.title)) return item;
+  return distinguishFileCopies(recent);
+}
+
+// Show the basename only for files whose titles collide in this view.
+export function distinguishFileCopies(items) {
+  const counts = new Map();
+  for (const { source, title } of items) {
+    if (source === 'file') counts.set(title, (counts.get(title) || 0) + 1);
+  }
+  return items.map(item => {
+    if (item.source !== 'file' || counts.get(item.title) < 2) return item;
     const name = String(item.raw?.fileName || '').split(/[\\/]/).pop();
     if (!name) return item;
     return { ...item, label: item.raw.projectName && item.title !== name ? `${item.title} · ${name}` : name };

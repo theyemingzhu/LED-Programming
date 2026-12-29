@@ -1423,8 +1423,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const projectFileOpeningRef = useRef(false);
   const [projectFileOpening, setProjectFileOpening] = useState(false);
   // A file can share its project ID with a browser copy or another backup.
-  // Remember the successful open, without marking any edits as saved.
-  const [openedFileGeneration, setOpenedFileGeneration] = useState(null);
+  // Anchor the file to this document, even if two backups share an ID
+  // or another tab makes a different file the most recent one.
+  const [projectFileLink, setProjectFileLink] = useState(null);
+  const currentFile = projectFileLink?.generation === projectLifecycle.generation ? projectFileLink : null;
   const showWorkspaceEvent = useCallback((message, options = {}) => {
     workspaceEventIdRef.current += 1;
     setWorkspaceEvent({ id: workspaceEventIdRef.current, message, kind: options.kind || 'success', persistent: options.persistent === true, review: options.review === true, source: options.source || '' });
@@ -3293,6 +3295,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const marker = copyOf ? null : state.marker;
     const partialCardCopy = projectCopyKind(project) === 'card-partial';
     let pickedFileName;
+    let pickedKey;
     const remember = async text => pickAndWriteNewProjectFile({
       suggestedName: canonicalProjectFileName(project.name),
       text,
@@ -3312,6 +3315,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
             const picked = await remember(JSON.stringify(payload, null, 2));
             if (picked.ok) {
               pickedFileName = picked.fileName;
+              pickedKey = picked.entry?.key;
               return true;
             }
             if (picked.reason === 'cancelled') return false;
@@ -3323,7 +3327,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         showWorkspaceEvent('No backup file was saved.', { kind: 'info' });
         return;
       }
-      if (marker && isProjectLifecycleMarkerCurrent(marker)) markProjectPersisted('file', marker);
+      if (marker && isProjectLifecycleMarkerCurrent(marker)) {
+        markProjectPersisted('file', marker);
+        if (pickedFileName) setProjectFileLink({ generation: marker.generation, key: pickedKey });
+      }
       const filename = pickedFileName || canonicalProjectFileName(project.name);
       showWorkspaceEvent(partialCardCopy
         ? `Partial card copy saved: ${filename} (no artwork)`
@@ -3339,12 +3346,20 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Save the open project back to the file Home remembers for it.
   const saveToRememberedFile = useCallback(async entry => {
     const { project, marker } = latestProjectSaveStateRef.current;
+    if (!entry?.key || entry.key !== currentFile?.key || entry.projectId !== project.id || currentFile.generation !== marker.generation) {
+      showWorkspaceEvent('The open file changed. Choose where to save a copy.', { kind: 'error' });
+      return;
+    }
     try {
       const text = JSON.stringify(await makePortableProject(project), null, 2);
-      const result = await writeRememberedProjectFile(entry.key, text);
+      const result = await writeRememberedProjectFile(entry.key, text, { projectId: project.id });
       if (result.ok) {
         if (isProjectLifecycleMarkerCurrent(marker)) markProjectPersisted('file', marker);
         showWorkspaceEvent(`Saved to ${entry.fileName}`);
+        return;
+      }
+      if (result.reason === 'changed') {
+        showWorkspaceEvent('This file now belongs to a different project or was removed. Choose where to save a copy.', { kind: 'error', persistent: true });
         return;
       }
       if (result.reason === 'missing') {
@@ -3358,7 +3373,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     } catch (error) {
       showWorkspaceEvent(`Could not save to ${entry.fileName}. ${error?.message || 'Try again.'}`, { kind: 'error', persistent: true });
     }
-  }, [isProjectLifecycleMarkerCurrent, markProjectPersisted, saveCopyToComputer, showWorkspaceEvent]);
+  }, [currentFile, isProjectLifecycleMarkerCurrent, markProjectPersisted, saveCopyToComputer, showWorkspaceEvent]);
 
   // Home is part of the URL: `home=<page>` on top of the current screen.
   // Opening is a step Back can undo; closing from the screen takes that step
@@ -3552,17 +3567,19 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       const result = await importProjectFromPickedFile(file, { replaceProject, ...projectImportCleanup });
       outcome = result;
       if (result.ok) {
-        setOpenedFileGeneration(result.marker?.generation ?? null);
+        const link = { generation: result.marker?.generation, opened: true };
+        setProjectFileLink(link);
         closeHomeInPlace();
         if (handle) {
           const opened = result.project;
           try {
-            await rememberProjectFile(handle, {
+            const entry = await rememberProjectFile(handle, {
               projectId: opened?.id,
               projectName: opened?.name,
               summary: (() => { try { return projectSummary(opened); } catch { return null; } })(),
               openedAt: Date.now(),
             });
+            if (entry) setProjectFileLink(previous => previous === link ? { ...link, key: entry.key } : previous);
           } catch { /* the project is open; only the shortcut to its file is missing */ }
         }
         if (result.missingRecordingNotice) {
@@ -4221,7 +4238,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           onOpenCardHome={openCardHomeFromHome}
           onLibraryMutated={refreshBrowserAssociationSnapshot}
           openingFile={projectFileOpening}
-          openedFromFile={openedFileGeneration === projectLifecycle.generation}
+          openedFromFile={currentFile?.opened}
+          currentFileKey={currentFile?.key}
           googleOutcome={googleOutcome}
         />
       )}
