@@ -3393,7 +3393,14 @@ test('Guest Connect in Patterns follows the checked layout from untouched strips
   await connect(TREE_HOST, TREE_CARD);
   // No "Open the offline copy" or additional tab selection to finish a switch.
   for (const phase of ['connected', 'reload']) {
-    if (phase === 'reload') await page.reload({ waitUntil: 'domcontentloaded' });
+    if (phase === 'reload') {
+      // Check before startup can repair a stale recovery copy from the card.
+      await page.addInitScript(() => {
+        if (window === window.top) (window as any).__recoveredId = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id;
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      expect(await page.evaluate(() => (window as any).__recoveredId)).toBe(tree.id);
+    }
     await expect(page.getByTestId('pattern-project-preview')).toBeVisible({ timeout: 16000 });
     await page.screenshot({ path: info.outputPath('guest-strips-' + phase + '.png') });
     await expect(title).toHaveText('Tree');
@@ -3401,8 +3408,12 @@ test('Guest Connect in Patterns follows the checked layout from untouched strips
     await expect(tab(page, MANDALA_CARD)).toBeVisible();
     await expect(page.getByText(/Open (Hardware|Card) and verify that this exact Studio project/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Save to (Spirit|Mandala)/ })).toHaveCount(0);
-    expect(await openId(page)).toBe(tree.id);
-    if (phase === 'connected') expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
+    // The recovery write is debounced. Keep watching for cross-card actions
+    // while it settles, with no extra interaction or retry of Connect.
+    if (phase === 'connected') {
+      await expect.poll(() => openId(page)).toBe(tree.id);
+      expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
+    } else expect(await openId(page)).toBe(tree.id);
     expect(changes()).toEqual([]);
   }
 });
