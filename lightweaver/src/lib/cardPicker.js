@@ -381,7 +381,11 @@ export function pickerCardFromStatus(host, status) {
 // confirm it. Discovery may display the card but must not select it.
 function discoveryRecord(probe, browserProjects) {
   const row = recordFromProbe(probe, browserProjects);
-  return row && wifiJoinPending(probe.readiness.wifi) ? { ...row, wifiPending: true, exactWrites: false } : row;
+  if (!row) return null;
+  if (wifiJoinPending(probe.readiness.wifi)) return { ...row, wifiPending: true, exactWrites: false };
+  // A replacement must still match the boot that answered this search.
+  // pickerRecord deliberately drops this when remembering an address.
+  return row.exactWrites ? { ...row, bootId: cleanText(probe.readiness.bootId, 96) } : row;
 }
 
 function recordFromProbe(probe, browserProjects) {

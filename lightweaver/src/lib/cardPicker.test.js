@@ -868,6 +868,22 @@ test('manual address verification sends only fresh reads and leaves the active c
   assert.deepEqual(requests.map(({ init }) => init.method), ['GET', 'GET']);
 });
 
+test('a live Wi-Fi choice keeps the answering boot only until it is remembered', async t => {
+  const storage = storageFixture(t);
+  const reply = status(cardA, { capabilities: { exactWrites: { version: 1 } } });
+  const seen = [];
+  const result = await searchPickerCards({
+    hosts: [hostA], fetchImpl: routeStatuses({ [hostA]: reply }, []),
+    onCard: card => seen.push(card),
+  });
+  for (const card of [seen[0], result.cards[0], pickerCardFromStatus(hostA, reply)]) {
+    assert.equal(card.bootId, reply.bootId);
+    assert.equal(rememberPickerCard(card), true);
+    assert.equal(JSON.parse(storage.getItem('lw_card_picker_card_v1:' + cardA)).bootId, undefined);
+    assert.equal(readCardPickerRecords()[0].bootId, undefined);
+  }
+});
+
 test('discovery distinguishes an unfinished Wi-Fi join without acknowledging it or selecting it', async t => {
   storageFixture(t);
   const requests = [];
