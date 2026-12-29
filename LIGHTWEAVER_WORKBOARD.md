@@ -9,6 +9,26 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### First attempts on two real cards · 28 Dec, 17:23 PST · active
+
+Studio 3520, firmware 1.9.1 build 3500. R814–952. All five switches reached
+the chosen card. Oxygen stored Ocean and Plasma. Neon accepted Aurora and
+Ocean but stayed pending for 448 and 300 seconds. Neither had a recorded save.
+A deliberate manual save stored Fire. The fifth choice on Oxygen stored Fire
+but failed to confirm the offline layout. Ocean saved on retry. Keep both
+failures open until a fresh real switch, two minutes idle and a clean reopen
+all work on the first attempt.
+
+Studio 3521 Guest R953–965. The exported Tree opened without an account.
+Card showed a partial recorded count and the full 708-position drawing.
+The TEST preview stopped while editing its name. No card was connected.
+
+Release includes the setup and save changes with element names. Isolated
+browser checks covered a first install, edits during the save, four delayed
+or refused replies, comp hover and picture comparisons. Recheck in regular
+Chrome with no heavy tests running. A physical power cycle, two controlled
+Windows starts and LED observation remain unverified. Never erase Oxygen.
+
 ### Group results and narrow recovery · 28 Dec, 16:14 PST · active
 
 R774–801, Studio 3520. Four first presses and four fresh reads matched.
