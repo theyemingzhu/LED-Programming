@@ -1265,6 +1265,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const commissioningActiveRef = useRef(commissioningActive);
   const installRouteRef = useRef('#screen=card&section=install');
   const [connectionCenterOpen, setConnectionCenterOpen] = useState(false);
+  const connectionCenterOpenRef = useRef(connectionCenterOpen);
+  connectionCenterOpenRef.current = connectionCenterOpen;
   const [updatePromptDismissed, setUpdatePromptDismissed] = useState({ cardId: '', build: null });
   // A direct invitation needs only the account. Don't touch a remembered
   // network or granted USB port while the Owner or recipient is signing in.
@@ -2042,6 +2044,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   useEffect(() => {
     if (!directCardControl) return;
     reportDirectCardStatus({
+      // Opening or closing the dialog alone must not replay an old poll.
+      backgroundWhileChoosing: connectionCenterOpenRef.current,
       connected: cardStatus.connected,
       // "checking" here means searching-while-not-connected: a disconnected
       // re-probe shows "Looking for the card…" again, while a routine poll on

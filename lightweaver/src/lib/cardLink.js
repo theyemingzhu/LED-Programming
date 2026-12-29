@@ -90,6 +90,7 @@ export function initialCardLinkState(host = '') {
     activity: 'idle',
     directDiscoveryRevision: 0,
     directDiscoveryBootId: '',
+    directDiscoveryExact: false,
     readiness: null,
     cardBlank: null,
     expectedCard: null,
@@ -915,6 +916,7 @@ export function reduceCardLink(prev = initialCardLinkState(), event = {}, {
             state: 'disconnected', reason: 'found-unpaired', transport: 'direct', host, missedPings: 0,
             discoveredCard: event.card,
             card: null,
+            directDiscoveryExact: event.exactHost === true,
             directDiscoveryRevision: (prev.directDiscoveryRevision || 0) + 1,
             directDiscoveryBootId: event.readiness?.bootId || '',
           };
@@ -2057,9 +2059,16 @@ export function reportDirectCardStatus({
   detectedStatus = null,
   reason = '',
   allowAdopt = false,
+  exactHost = false,
+  backgroundWhileChoosing = false,
 } = {}) {
   const link = getSharedCardLink();
-  if (isCardLinkUserDisconnected(link.getState())) return;
+  const current = link.getState();
+  if (isCardLinkUserDisconnected(current)) return;
+  // The HTTP poll searches default names independently of the dialog's
+  // address lookup. Its next result must not swap the card under Connect.
+  const keepOffer = backgroundWhileChoosing && !allowAdopt && current.transport === 'direct'
+    && current.reason === 'found-unpaired' && current.directDiscoveryExact && current.discoveredCard?.id;
   if (connected) {
     const identity = card?.id ? card : normalizeCardIdentity(status || card || {}, host);
     const acknowledgedAt = new Date().toISOString();
@@ -2076,6 +2085,7 @@ export function reportDirectCardStatus({
       && classifyCardReadiness(status, { expectedCard: activeFlow.expectedCard }).connected
       ? activeFlow.expectedCard : null;
     const expectedCard = rememberedCard || commissioningCard || null;
+    if (keepOffer && !expectedCard?.id) return;
     const comparison = expectedCard?.id ? compareCardIdentity(expectedCard, identity) : { ok: true };
     if (identity.id && comparison.ok && rememberedCard?.id) {
       rememberCardHost(host);
@@ -2084,7 +2094,7 @@ export function reportDirectCardStatus({
     const blank = classifiedCardBlank(status, identity.id);
     link.dispatch({
       type: 'direct-status', connected: true, host, card: identity, expectedCard,
-      acknowledgedAt, allowAdopt, blank, readiness: status,
+      acknowledgedAt, allowAdopt, exactHost, blank, readiness: status,
     });
     // The local status poll may establish the link before Studio bootstrap.
     // The verified address also belongs in the pairing used on the next load.
@@ -2097,6 +2107,7 @@ export function reportDirectCardStatus({
     }
     return;
   }
+  if (keepOffer && !readPersistedCardIdentity()?.id) return;
   if (detectedStatus) {
     const discoveredCard = normalizeCardIdentity(detectedStatus, host);
     const expectedCard = readPersistedCardIdentity() || null;
