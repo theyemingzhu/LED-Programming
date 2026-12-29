@@ -3,7 +3,7 @@
 //
 // What this is not: it is not the shared card link. Studio's own connection
 // stays one card (cardLink.js, cardTransport.js). This module holds no state
-// between calls, opens no socket and runs nothing on a timer. A person pressed
+// between calls, opens no socket and does no periodic polling. A person pressed
 // Look again or a control; each press is one round of requests.
 //
 // The card never contacts the internet and neither does this module: every
@@ -32,13 +32,14 @@ import { reportsEmptyCardName } from './cardNameRules.js';
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { studioWindowId } from './studioStreamIdentity.js';
-import { withControllerHeaders } from './cardController.js';
-import { currentPlaceSummary, reservePlaceControls, roomReadback, withPlaceDispatch } from './placeController.js';
+import { getCardController, withControllerHeaders } from './cardController.js';
+import { currentPlaceSummary, reservePlaceControls, roomMismatch, roomReadback, withPlaceDispatch } from './placeController.js';
 import { noteCardAction } from './cardActionTrail.js';
 import { actionTarget } from './editorTrail.js';
 import { availableLivePatterns, checkLivePatterns, livePatternCandidate, sameLiveProject } from './placeLivePatterns.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
+const RELOAD_STREAM_MS = 6000 + 150; // HTTP stream lease plus one card loop and scheduling margin.
 export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
 export const MAX_CLOCK_MS = 4294967295;
 export const PLAYLIST_VERBS = Object.freeze(['play', 'pause']);
@@ -107,7 +108,7 @@ async function readJson(fetchImpl, url, init, timeoutMs) {
   try {
     const response = await fetchImpl(url, {
       ...init,
-      signal: controller.signal,
+      signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
       cache: 'no-store',
       credentials: 'omit',
       targetAddressSpace: 'local',
@@ -239,7 +240,7 @@ async function readPieceAt(artwork, host, { fetchImpl, timeoutMs }) {
   if (text(status?.cardId) !== text(artwork.cardId)) {
     throw Object.assign(new Error('another card'), { reason: 'wrong-card' });
   }
-  return pieceFromReads(artwork, host, status, patterns, zones);
+  return { piece: pieceFromReads(artwork, host, status, patterns, zones), status, patterns, zones };
 }
 
 // The first host that answers as the right card. Hosts are asked together, so
@@ -257,16 +258,20 @@ function firstPiece(attempts) {
       if (--left === 0) resolve({ failed: reason });
     };
     for (const attempt of attempts) {
-      attempt.then(piece => piece.reachable ? resolve(piece) : unavailable(piece), unavailable);
+      attempt.then(read => read.piece.reachable ? resolve(read) : unavailable(read.piece), unavailable);
     }
   });
 }
 
-export async function findPiece(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+async function readArtwork(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
   const hosts = candidateHosts(artwork, { cards, connected, found });
   const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
   if (answer && !answer.failed) return answer;
-  return notFound(artwork, answer?.failed || 'not-found');
+  return { piece: notFound(artwork, answer?.failed || 'not-found') };
+}
+
+export async function findPiece(artwork, options) {
+  return (await readArtwork(artwork, options)).piece;
 }
 
 // The card's last crash records, or null. Asked only when its last crash was a
@@ -285,8 +290,56 @@ export async function checkPlaceInventory(pieces, { linked, fetchImpl = globalTh
   return liveGroup ? pieces.map(piece => group.includes(piece) ? { ...piece, liveGroup } : piece) : pieces;
 }
 
+// Reload can close the previous editor before it stops its HTTP stream.
+// Its six-second lease can outlive the page. Wait only for the
+// remainder on the first scan. An anonymous stream never proves ownership.
+async function checkReloadStream(artworks, pieces, reads, options) {
+  const { initialDiscovery, connected, linked, editorFollowing, fetchImpl = globalThis.fetch } = options;
+  const group = linked ? pieces.filter(piece => linked.includes(piece.artworkId)) : pieces;
+  const index = pieces.findIndex(piece => piece.cardId === connected.cardId);
+  const piece = pieces[index];
+  if (!piece?.exact || !piece.bootId || !piece.projectId || !group.includes(piece) || group.length < 2
+    || group.some(other => !other.reachable || (other !== piece && other.stream))) return;
+  const { status, patterns, zones } = reads[index];
+  if (status.streaming !== true || status.frameSource !== 'studio' || status.studioStream === false
+    || (status.streamWindow && status.streamWindow !== studioWindowId())
+    || status.controller?.busy || status.controller?.active) return;
+  const navigation = globalThis.performance?.getEntriesByType?.('navigation')?.[0];
+  if ((navigation?.type ?? globalThis.navigation?.activation?.navigationType) !== 'reload') return;
+  const age = navigation ? performance.now() : globalThis.document?.timeline?.currentTime;
+  if (!Number.isFinite(age) || age < 0 || age >= RELOAD_STREAM_MS) return;
+  const signal = AbortSignal.any([options.signal, options.assignment].filter(Boolean));
+  const current = () => {
+    const owner = getCardController(piece.cardId);
+    return !signal.aborted && !globalThis.document?.hidden && initialDiscovery()
+      && options.current?.() !== false && editorFollowing?.(piece.cardId) === false
+      && owner.state === 'free' && !owner.busy;
+  };
+  if (!current()) return;
+  await new Promise(resolve => {
+    const timer = setTimeout(done, RELOAD_STREAM_MS - age);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+  });
+  if (!current()) return;
+  // No stop, claim or command. The later user press still independently
+  // verifies every target and the active source before reserving the room.
+  const fresh = await readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status',
+    { redirect: 'error', signal }, Math.min(options.timeoutMs ?? PLACE_TIMEOUT_MS, PLACE_TIMEOUT_MS)).catch(() => null);
+  if (current() && !roomMismatch(piece, fresh) && fresh.streaming === false && fresh.frameSource === 'internal'
+    && !fresh.studioStream && !fresh.controller?.active && !fresh.controller?.busy) {
+    pieces[index] = pieceFromReads(artworks[index], piece.host, fresh, patterns, zones);
+  }
+}
+
 export async function findPlace(artworks, options = {}) {
-  const pieces = await Promise.all(artworks.map(artwork => findPiece(artwork, options)));
+  const reads = await Promise.all(artworks.map(artwork => readArtwork(artwork, options)));
+  const pieces = reads.map(read => read.piece);
+  if (options.initialDiscovery && options.connected?.cardId) await checkReloadStream(artworks, pieces, reads, options);
   return checkPlaceInventory(pieces, options);
 }
 
@@ -469,7 +522,8 @@ export async function reservePlace(pieces, options = {}) {
           && options.withLook && options.editorFollowing?.(piece.cardId)) return;
         return 'stream-active';
       }
-      if (liveChoice && status.streaming !== false) return 'unconfirmed';
+      // A missing field cannot establish that a previously reported stream ended.
+      if ((liveChoice || piece.reportsStreaming) && status.streaming !== false) return 'unconfirmed';
     },
     read: async piece => {
       const status = await readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);

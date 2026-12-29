@@ -120,7 +120,9 @@ export function usePlaceSession({
     if (!live.current || mine !== generation.current) return;
     if (asked === 'prompt') setSentence(BROWSER_ASK_SENTENCE);
     const found = await findPlace(artworks, {
-      ...optionsRef.current, linked, ...(asked === 'prompt' && { timeoutMs: PLACE_ASK_TIMEOUT_MS }),
+      ...round(), linked, ...(asked === 'prompt' && { timeoutMs: PLACE_ASK_TIMEOUT_MS }),
+      initialDiscovery: () => !piecesRef.current && optionsRef.current.connected?.cardId === connected?.cardId
+        && optionsRef.current.connected?.host === connected?.host,
     });
     if (!live.current || mine !== generation.current) return;
     found.forEach(noteSeenCard);

@@ -122,6 +122,132 @@ function liveRoom(number = 0) {
   return { cards, calls, fetchImpl, read: () => findPlace(cards.map(item => item.artwork), { fetchImpl }) };
 }
 
+function reloadRoom(number) {
+  const room = liveRoom(number);
+  const card = room.cards[1];
+  for (const item of room.cards) item.patterns.patterns.push({ id: 'evening', label: 'Evening' });
+  Object.assign(card.status, { streaming: true, frameSource: 'studio' });
+  const abort = new AbortController();
+  const options = { fetchImpl: room.fetchImpl, signal: abort.signal, guardControllers: true,
+    initialDiscovery: () => true, editorFollowing: () => false,
+    connected: { cardId: card.status.cardId, host: card.host } };
+  return { ...room, card, abort, options,
+    discover: () => findPlace(room.cards.map(item => item.artwork), options),
+    reads: () => room.calls.filter(call => call.host === card.host && call.pathname === '/api/status').length,
+    posts: () => room.calls.filter(call => call.init.method === 'POST') };
+}
+
+test('reload discovery checks an anonymous Studio lease once before offering the linked cards', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(performance, 'getEntriesByType', () => [{ type: 'reload' }]);
+  t.mock.method(performance, 'now', () => 4000);
+  const room = reloadRoom('c');
+  let offered = false;
+  const ready = room.discover().then(pieces => { offered = true; return pieces; });
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(1999);
+  assert.equal(room.reads(), 1);
+  assert.equal(offered, false);
+  Object.assign(room.card.status, { streaming: false, frameSource: 'internal' });
+  t.mock.timers.tick(251);
+  const pieces = await ready;
+  assert.equal(room.reads(), 2);
+  assert.equal(pieces[1].stream, undefined);
+  assert.deepEqual(room.posts(), []);
+  const sent = await sendToAll(pieces, { kind: 'look', name: 'Evening' }, room.options);
+  assert.equal(sent.summary.verified, 2, JSON.stringify(sent.results));
+  assert.ok(room.reads() >= 3, 'the press must still check the target again');
+  assert.equal(room.posts().filter(call => call.pathname.endsWith('/control')).length, 2);
+});
+
+test('reload discovery uses the new document age when navigation entries are unavailable', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(performance, 'getEntriesByType', () => []);
+  t.mock.method(performance, 'now', () => 27049);
+  const before = { navigation: globalThis.navigation, document: globalThis.document };
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  globalThis.navigation = { activation: { navigationType: 'reload' } };
+  globalThis.document = { timeline: { currentTime: 746.6 } };
+  const room = reloadRoom('d');
+  delete room.card.status.controller;
+  delete room.card.status.capabilities.controllerLease;
+  const ready = room.discover();
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(5200);
+  assert.equal(room.reads(), 1);
+  Object.assign(room.card.status, { streaming: false, frameSource: 'internal' });
+  t.mock.timers.tick(300);
+  assert.equal((await ready)[1].stream, undefined);
+  assert.equal(room.reads(), 2);
+  assert.deepEqual(room.posts(), []);
+});
+
+test('reload discovery skips normal, foreign, busy, unrelated and later checks', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let type, age;
+  t.mock.method(performance, 'getEntriesByType', () => [{ type }]);
+  t.mock.method(performance, 'now', () => age);
+  for (const setup of [
+    () => { type = 'navigate'; }, () => { age = 6500; },
+    ({ card }) => { card.status.streaming = false; },
+    ({ card }) => { card.status.frameSource = 'artnet'; },
+    ({ card }) => { card.status.streamWindow = 'other-window'; },
+    ({ card }) => { card.status.controller.busy = true; },
+    ({ card }) => { card.status.controller.active = true; },
+    ({ card }) => { delete card.status.capabilities.exactWrites; },
+    ({ options }) => { options.connected = null; },
+    ({ options }) => { options.initialDiscovery = () => false; },
+    ({ options }) => { options.editorFollowing = () => true; },
+    ({ options }) => { options.linked = ['piece-2']; },
+  ]) {
+    const room = reloadRoom('e');
+    type = 'reload';
+    age = 4000;
+    setup(room);
+    await room.discover();
+    assert.equal(room.reads(), 1);
+    assert.deepEqual(room.posts(), []);
+  }
+});
+
+test('reload discovery never clears a stream on cancelled, changed, incomplete or continuing replies', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(performance, 'getEntriesByType', () => [{ type: 'reload' }]);
+  t.mock.method(performance, 'now', () => 4000);
+  for (const change of ['cancel', 'selection', 'failed', { bootId: 'new' }, { cardId: 'other' },
+    { projectRevision: 2 }, { streaming: undefined }, { streaming: true, frameSource: 'studio' },
+    { streaming: true, frameSource: 'artnet' }]) {
+    const room = reloadRoom('f');
+    let active = true;
+    room.options.current = () => active;
+    room.options.fetchImpl = async (url, init) => {
+      const response = await room.fetchImpl(url, init);
+      if (change === 'failed' && room.reads() >= 2) throw new Error('lost read');
+      return response;
+    };
+    const ready = room.discover();
+    await new Promise(resolve => setImmediate(resolve));
+    if (change === 'cancel') room.abort.abort();
+    if (change === 'selection') active = false;
+    if (typeof change === 'object') Object.assign(room.card.status, { streaming: false, frameSource: 'internal' }, change);
+    t.mock.timers.tick(2200);
+    const pieces = await ready;
+    assert.equal(pieces[1].stream, 'Studio stream');
+    assert.equal(room.reads(), ['cancel', 'selection'].includes(change) ? 1 : 2);
+    assert.deepEqual(room.posts(), []);
+    if (typeof change === 'object' && 'streaming' in change) {
+      const blocked = await sendToAll(pieces, { kind: 'look', name: 'Evening' }, room.options);
+      assert.equal(blocked.results[1].reason, change.streaming ? 'stream-active' : 'unconfirmed');
+      assert.deepEqual(room.posts(), []);
+    }
+  }
+});
+
 test('a complete disjoint group offers verified built-ins for live play without adding installed looks', async () => {
   const { read, calls } = liveRoom();
   const pieces = await read();
