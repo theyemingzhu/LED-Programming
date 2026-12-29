@@ -1031,9 +1031,7 @@ export function CardConnectionCenter({
             {firstRunConnect ? (
               <>
                 <button type="button" className={!intro || capabilities.canWebSerialInstall ? 'btn primary' : 'btn'} onClick={chooseBlankCard}>Inspect card over USB</button>
-                <button type="button" className="btn" onClick={chooseFactoryBeacon}>Use Lightweaver setup Wi-Fi</button>
-                <button type="button" className={intro && !capabilities.canWebSerialInstall ? 'btn primary' : 'btn'} onClick={chooseWorkingCard}>Find card already on Wi-Fi</button>
-                {!intro && <p className="card-connection-choice-note">Use a Wi-Fi option when USB is unavailable or the card is already broadcasting a Lightweaver network.</p>}
+                {offerIdEntry && <p id="connect-card-id-hint" className="card-connection-choice-note">Already on Wi-Fi? Enter the full card ID, its last four characters or the card’s IP address.</p>}
               </>
             ) : sameWifiFailure ? (
               <>
@@ -1050,8 +1048,17 @@ export function CardConnectionCenter({
               </button>
             )}
             {offerIdEntry ? (
-              <button type="button" className={suggestCardId ? 'btn primary' : 'btn'} id="connect-card-id" data-testid="connect-card-id" onClick={() => enterKnownAddress('card-id')}>Enter card ID or address</button>
+              <button type="button" className={suggestCardId ? 'btn primary' : 'btn'} id="connect-card-id" data-testid="connect-card-id"
+                aria-describedby={firstRunConnect ? 'connect-card-id-hint' : undefined}
+                onClick={() => enterKnownAddress('card-id')}>Enter card ID or address</button>
             ) : knownIpOption}
+            {firstRunConnect && (
+              <>
+                <button type="button" className="btn" onClick={chooseFactoryBeacon}>Use Lightweaver setup Wi-Fi</button>
+                <button type="button" className={intro && !capabilities.canWebSerialInstall ? 'btn primary' : 'btn'} onClick={chooseWorkingCard}>Find card already on Wi-Fi</button>
+                {!intro && <p className="card-connection-choice-note">Use a Wi-Fi option when USB is unavailable or the card is already broadcasting a Lightweaver network.</p>}
+              </>
+            )}
             {incompatibleFirmware && (
               <button type="button" className="btn primary" onClick={onOpenFirmwareUpdate || openInstall}>Install current firmware</button>
             )}
