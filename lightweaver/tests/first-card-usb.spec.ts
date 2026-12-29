@@ -454,7 +454,7 @@ test('Card settings shows the first USB answer only on the verified pickup, neve
     await expect(page.getByTestId('controller-menu')).toHaveAttribute('aria-label', /^Control of Boron/);
     await expect(page.getByTestId('find-card-where')).toHaveText(pickup
       ? 'This card is connected on Wi-Fi. The same card also answered on the USB cable.'
-      : 'This card is connected on Wi-Fi. USB cable not checked yet.');
+      : 'This card is connected on Wi-Fi. No USB check for this connection.');
     expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual(pickup
       ? { chooser: 1, opens: 1, closes: 1, commands: ['hello'] }
       : { chooser: 0, opens: 0, closes: 0, commands: [] });

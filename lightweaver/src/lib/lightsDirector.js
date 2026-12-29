@@ -673,7 +673,9 @@ export function createLightsDirector({
       || driver.validate?.() !== true) return null;
     const ageMs = now() - acknowledged.ackAt;
     if (ageMs < 0 || (snapshot.delivered ? ageMs > LEAN_STALL_MS : !(snapshot.stalledMs > 0))) return null;
-    return { stream: current.delivery, ackAt: acknowledged.ackAt, ageMs, delivered: snapshot.delivered };
+    const counts = session?.deliveryStats?.();
+    return { stream: current.delivery, ackAt: acknowledged.ackAt, ageMs, delivered: snapshot.delivered,
+      ...(counts && { counts }) };
   }
 
   // An installed look may take over the open design, never a wiring test

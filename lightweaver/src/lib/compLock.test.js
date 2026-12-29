@@ -25,6 +25,23 @@ test('New locks the comp you like and carries on in an open copy', () => {
   assert.deepEqual(normalizeGroupings(JSON.parse(JSON.stringify(groupingsForProject(again.state, STRIPS))), STRIPS), again.state, 'the lock is saved');
 });
 
+test('playing the locked whole-piece look again after saving TEST selects it without adding a comp', () => {
+  const original = playWholeLook(fresh(), 'g1', { swatchId: 'aurora' });
+  const { state, keptId, columnId } = keepComp(original, 'g1');
+  const testLook = write(state, s => playWholeLook(s, 'g1', { swatchId: 'forge' }));
+  const saved = normalizeGroupings(JSON.parse(JSON.stringify(groupingsForProject(testLook, STRIPS))), STRIPS);
+  const selected = write(saved, s => selectColumn(s, 'g1', keptId));
+  assert.deepEqual(g(selected).columns.map(c => c.id), [keptId, columnId]);
+  assert.equal(activeColumnId(g(selected)), keptId);
+  assert.equal(columnLocked(g(selected), keptId), true);
+  assert.equal(g(selected).whole.look.swatchId, 'aurora');
+  assert.equal(g(write(selected, s => selectColumn(s, 'g1', columnId))).whole.look.swatchId, 'forge');
+  const edited = write(selected, s => playWholeLook(s, 'g1', { swatchId: 'ocean' }));
+  assert.equal(g(edited).columns.length, 3, 'a real edit still needs a separate copy');
+  assert.equal(g(edited).whole.look.swatchId, 'ocean');
+  assert.equal(g(edited).columns.find(c => c.id === keptId).whole.look.swatchId, 'aurora');
+});
+
 test('a change to the open copy leaves the locked comp alone', () => {
   const { state, keptId, columnId } = keepComp(fresh(), 'g1');
   const next = write(state, s => setLayerLook(s, 'g1', 'l1', { swatchId: 'ocean' }));

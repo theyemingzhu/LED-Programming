@@ -520,7 +520,7 @@ test('a connected exact card holding an unmatched project gets a load action, no
 
 test('a saved match reaches its adoption branch once the exact card is connected', () => {
   const journey = deriveSetupJourney({
-    cardLink: connectedCard(READY_STATUS),
+    cardLink: connectedCard({ ...READY_STATUS, led: { pixels: 41 } }),
     cardLifecycle: { state: 'project-mismatch', setupTaskId: 'load-matching-project' },
     project: { id: 'lotus-gate', name: 'Lotus Gate' },
     resolution: { savedProjectMatch: true, playbackAccess: 'ready', provisionalSetup: false },
@@ -528,6 +528,7 @@ test('a saved match reaches its adoption branch once the exact card is connected
 
   assert.equal(journey.diagnosis.state, 'saved-match');
   assert.equal(journey.taskId, 'load-matching-project');
+  assert.deepEqual(missingPhases(journey).map(phase => phase.id), ['verify']);
 });
 
 test('an installed exact match still resolves ahead of the unmatched-project branch', () => {

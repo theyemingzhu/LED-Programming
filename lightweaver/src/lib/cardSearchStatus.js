@@ -37,9 +37,45 @@ export function wifiScanPending(find, card) {
   return Boolean(card.usb?.onWifi && !card.wifiPending && (find.busy || find.checkingUsbWifi));
 }
 
+// A tab check started before the cable answered cannot settle that check.
+// A fresh verified station is a discovery result only. Opening or replacing
+// the project still checks the selected card and its installed version.
+export function laterStation(card, poll) {
+  const station = poll?.station;
+  const hello = card.usb?.hello;
+  if (!card.usb?.onWifi || card.wifiPending || !station?.host || !station.exactWrites
+    || station.incompatible || station.wifiPending || !(poll.checkedAt > card.checkedAt)
+    || !poll.bootId || poll.bootId !== hello?.bootId || station.id !== card.id
+    || Boolean(station.noProject) !== Boolean(card.noProject) || station.projectId !== card.projectId) return null;
+  if (card.projectId && ((hello.projectRevision != null && station.projectRevision !== hello.projectRevision)
+    || (hello.projectFingerprint && station.projectFingerprint !== hello.projectFingerprint))) return null;
+  // The picker checks this boot again at selection, even before the next poll.
+  return { ...station, bootId: poll.bootId };
+}
+
+export function replacementTarget(card) {
+  if (card.noProject) return { projectId: '', bootId: card.bootId };
+  return card.projectId ? card : undefined;
+}
+
+// A newer background read may invalidate a choice. It must never silently
+// redirect a replacement to the installation it just discovered.
+export function searchRowStatus(card, poll) {
+  if (card.usb || card.wifiPending || card.incompatible || !(poll?.checkedAt > Date.parse(card.lastSeenAt))) return card;
+  if (poll.missed) return { ...card, missed: true };
+  const fresh = poll.station;
+  if (!fresh?.exactWrites || fresh.wifiPending || fresh.incompatible || fresh.id !== card.id
+    || (card.bootId && card.bootId !== poll.bootId)
+    || Boolean(fresh.noProject) !== Boolean(card.noProject) || fresh.projectId !== card.projectId
+    || fresh.projectRevision !== card.projectRevision || fresh.projectFingerprint !== card.projectFingerprint) {
+    return { ...card, changed: true };
+  }
+  return card;
+}
+
 /** Where Studio looked and what it met there, so neither place is left unsaid. */
 export function whereItLooked(find, cards, canUseUsb) {
-  const wifiIds = new Set(cards.filter(card => !card.usb && !card.wifiPending).map(card => card.id));
+  const wifiIds = new Set(cards.filter(card => !card.usb && !card.wifiPending && !card.missed).map(card => card.id));
   if (find.liveId) wifiIds.add(find.liveId);
   const onWifi = wifiIds.size;
   const onUsb = find.cableIds.length;
@@ -58,6 +94,7 @@ export function whereItLooked(find, cards, canUseUsb) {
   if (activeOnly && !onUsb && !find.cableState && find.setupUsbId === find.liveId) {
     return `${wifi}. USB checked during setup.`;
   }
+  if (activeOnly && !onUsb && !find.cableState) return `${wifi}. No USB check for this connection.`;
   if (overlap && onUsb === 1) {
     const [id] = find.cableIds;
     const name = onWifi === 1 ? 'The same card' : cardDisplayName(id, undefined, { cardName: cards.find(card => card.id === id)?.cardName });

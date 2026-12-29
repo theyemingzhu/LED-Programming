@@ -123,6 +123,19 @@ function liveRoom(number = 0) {
   return { cards, calls, fetchImpl, read: () => findPlace(cards.map(item => item.artwork), { fetchImpl }) };
 }
 
+test('a tab poll reads only status on alternate routes and looks from the one matching card', async () => {
+  const { cards, calls, fetchImpl } = liveRoom(2);
+  const [first, other] = cards;
+  const result = await session.readCardTab(first.artwork, { fetchImpl,
+    found: { [first.status.cardId]: [other.host, first.host] } });
+  assert.equal(result.status.cardId, first.status.cardId);
+  assert.equal(result.piece.host, first.host);
+  assert.equal(result.piece.looks[0].name, first.patterns.patterns[0].label);
+  assert.deepEqual(calls.filter(c => c.host === other.host).map(c => c.pathname), ['/api/status']);
+  assert.deepEqual(calls.filter(c => c.host === first.host).map(c => c.pathname), ['/api/status', '/api/patterns']);
+  assert.ok(calls.every(c => !c.init.method || c.init.method === 'GET'));
+});
+
 function reloadRoom(number) {
   const room = liveRoom(number);
   const card = room.cards[1];

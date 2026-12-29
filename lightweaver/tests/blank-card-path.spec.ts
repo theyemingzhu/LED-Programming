@@ -457,7 +457,15 @@ test('a card Studio cannot reach stops the list at that line, with the ordinary 
   await page.getByTestId('usb-wifi-password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
   const steps = page.getByTestId('piece-progress');
+  await expect(steps.locator('[data-step="wifi"]')).toHaveAttribute('data-state', 'done');
+  await expect(steps.locator('[data-step="load"]')).toHaveAttribute('data-state', 'now');
+  // USB confirmed the join. The local connection is still being checked.
+  const footer = page.getByTestId('card-tabs');
+  await expect.soft(footer).not.toContainText('No Wi-Fi link', { timeout: 1500 });
+  await expect.soft(footer).toContainText('Checking Wi-Fi', { timeout: 1500 });
   await expect(steps.locator('[data-step="load"]')).toHaveAttribute('data-state', 'stopped', { timeout: 90000 });
+  await expect(footer).not.toContainText('Checking Wi-Fi');
+  await expect(footer).toContainText('No Wi-Fi link');
   await expect(steps).toContainText(`Studio cannot reach it at ${BOARDS[0].host}`);
   await expect(steps.locator('[data-step="lights"]')).toHaveAttribute('data-state', 'later');
   expect(library.artworks.size).toBe(0);

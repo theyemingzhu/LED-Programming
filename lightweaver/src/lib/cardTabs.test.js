@@ -211,6 +211,25 @@ test('a tab says what its card plays, from the card first and memory second', ()
   assert.deepEqual(tabs.map(tab => [tab.id, tab.piece, tab.dot, tab.empty]), [[A, 'Tree', 'on', false], [B, 'Mandala', 'on', false], [C, '', 'off', true]]);
 });
 
+test('a planned restart never advertises the old project, including a different unnamed replacement', () => {
+  const records = [{ id: A, projectId: 'p-tree', projectTitle: 'Tree' }, { id: B, projectId: 'p-mandala', projectTitle: 'Mandala' }];
+  const forCard = live => deriveCardTabs({ records, memory, live: { id: B, ...live } });
+  const target = live => forCard(live).find(tab => tab.id === B);
+  const during = { restarting: true, verified: false, dot: 'off' };
+  const checking = target(during);
+  assert.equal(forCard(during).find(tab => tab.id === A).piece, 'Tree');
+  assert.equal(checking.piece, '');
+  assert.equal(checking.saved, null);
+  assert.equal(checking.empty, false);
+  assert.equal(checking.dot, 'busy');
+  assert.equal(checking.status, 'Restarting card');
+  const returned = { verified: true, dot: 'on', projectId: 'new-install' };
+  assert.equal(target(returned).piece, '');
+  assert.equal(target({ ...returned, projectName: 'New project copy' }).piece, 'New project copy');
+  assert.equal(target({ ...returned, projectId: 'p-mandala' }).piece, 'Mandala');
+  assert.equal(target({ ...returned, projectId: '' }).empty, true);
+});
+
 test('an installed rename changes only the reporting tab, even when two cards hold the same project', () => {
   const records = [A, B].map(id => ({ id, projectId: 'p-tree', projectTitle: 'Earlier' }));
   const live = { id: A, dot: 'on', projectId: 'p-tree', projectName: 'From Patterns', verified: true };

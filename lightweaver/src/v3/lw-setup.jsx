@@ -552,7 +552,12 @@ export function SetupScreen({
   // check. Keep the existing install slot in place through its restart.
   const firstSaveApplies = useFirstSaveApplies();
   const firstSaveOpen = installIntentOpen && Boolean(installAction) && firstSaveApplies;
-  const showVerifyOnly = testing || firstSaveOpen;
+  const firstSave = useSyncExternalStore(subscribeFirstInstallState, getFirstInstallState, getFirstInstallState);
+  const checkUntil = journey.currentPhaseId === 'connect' && !testing && !firstSaveOpen && !onVerifyFirmware && !pairingInDialog
+    ? saveCheckUntil({ taskId: journey.taskId, lifecycle: cardLifecycle?.state, link: cardLink, firstSave }) : 0;
+  // A planned restart is part of the pending save. Keep its single install
+  // control mounted and give the worker one step until verification ends.
+  const showVerifyOnly = testing || firstSaveOpen || Boolean(checkUntil && installIntentOpen && installAction);
   const shownPhase = showVerifyOnly ? 'verify' : journey.currentPhaseId;
   useEffect(() => {
     const previous = previousPhaseRef.current;
@@ -1144,6 +1149,15 @@ export function SetupScreen({
     : find.chosen?.card || (blankCard && find.describe(blankCard).piece ? blankCard : null);
   const canUseUsb = typeof navigator !== 'undefined' && Boolean(navigator.serial);
   const renderActiveTask = phase => {
+    if (saveDeadline && phase.id === shownPhase) {
+      return (
+        <p className="lw-setup-task" role="status" data-testid="setup-active-task">
+          {cardLink.reason === 'card-restarting'
+            ? 'The card is restarting to apply the change. Studio will check the saved project automatically.'
+            : 'Studio is checking the saved project on this card. Keep this page open.'}
+        </p>
+      );
+    }
     if (phase.status === 'upcoming') {
       return <p className="lw-setup-task" data-testid="setup-active-task">Finish the earlier steps first.</p>;
     }
@@ -1166,15 +1180,6 @@ export function SetupScreen({
       }
       const blocker = journey.blockers[0]?.id;
       const taskId = journey.taskId;
-      if (saveDeadline) {
-        return (
-          <p className="lw-setup-task" role="status" data-testid="setup-active-task">
-            {cardLink.reason === 'card-restarting'
-              ? 'The card is restarting to apply the change. Studio will check the saved project automatically.'
-              : 'Studio is checking the saved project on this card. Keep this page open.'}
-          </p>
-        );
-      }
       if (pairingInDialog && taskId === 'pair-card') {
         return <p className="lw-setup-task" role="status">Confirm this card in the open connection panel.</p>;
       }
@@ -1459,9 +1464,7 @@ export function SetupScreen({
   const knownEdit = cardSavePending && installedProjectOpen && exactTransport && !provisionalSetup
     && !openingInstalled && !offerSavedProject;
   const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview && !chooseSavedProject && !reviewingInstall;
-  const firstSave = useSyncExternalStore(subscribeFirstInstallState, getFirstInstallState, getFirstInstallState);
-  const saveDeadline = showSetupPhases && shownPhase === 'connect' && !onVerifyFirmware && !pairingInDialog
-    ? saveCheckUntil({ taskId: journey.taskId, lifecycle: cardLifecycle?.state, link: cardLink, firstSave }) : 0;
+  const saveDeadline = showSetupPhases ? checkUntil : 0;
   // A silent card might not cause another render. Always give the
   // reconnect action back when automatic verification times out.
   const [, refreshDeadline] = useState(0);
@@ -1546,7 +1549,7 @@ export function SetupScreen({
                   >
                     <span className="lw-setup-phase-marker" aria-hidden="true">{SETUP_CHAIN_IDS.indexOf(phase.id) + 1}</span>
                     <div className="lw-setup-phase-body">
-                      <h2>{current && phase.id === 'connect' && saveDeadline ? 'Checking the save'
+                      <h2>{current && saveDeadline ? 'Checking the save'
                         : current && phase.id === 'connect' && onVerifyFirmware ? 'Check running firmware' : phase.title}</h2>
                       {!current && <p className="lw-sr">{phase.detail}</p>}
                       {current && renderActiveTask(phase)}
@@ -1607,8 +1610,9 @@ export function SetupScreen({
         const colorConfirmed = readCardCommissioningVerification({ standaloneController: currentProject?.devices?.standaloneController }).colorConfirmed;
         const strips = Array.isArray(currentProject?.layout?.strips) ? currentProject.layout.strips : [];
         const drawn = currentProject?.layout?.starterPending === false && strips.length > 0;
+        const lightsSource = offlineReview && !lastSeenOutputs.length ? 'Recorded · ' : rememberedInstalled ? 'Last seen: ' : '';
         const lightsValue = shownEvidence.count > 0
-          ? `${rememberedInstalled ? 'Last seen: ' : ''}${shownEvidence.count} on ${pins.length ? pins.map(formatGpio).join(', ') : `${shownEvidence.outputs.length} output${shownEvidence.outputs.length === 1 ? '' : 's'}`}`
+          ? `${lightsSource}${shownEvidence.count} on ${pins.length ? pins.map(formatGpio).join(', ') : `${shownEvidence.outputs.length} output${shownEvidence.outputs.length === 1 ? '' : 's'}`}`
           : showCardLights ? 'Not reported by card' : 'Not counted yet';
         const lightsHint = showCardLights ? rememberedInstalled ? 'Last seen configuration · reconnecting' : 'Configured on the card · physical checks kept separately' : evidence.count > 0
           ? `${colorConfirmed ? `${led.colorOrder} confirmed` : 'Color order not confirmed'} · ${drawn ? `${strips.length} strip${strips.length === 1 ? '' : 's'} drawn` : 'not drawn'}`

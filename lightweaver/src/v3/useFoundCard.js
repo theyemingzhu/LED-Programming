@@ -19,6 +19,7 @@ import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/
 import { interruptedStatusRead, probeCardTransport, probeKnownStation } from '../lib/cardTransport.js';
 import { suspendLights } from '../lib/lightsHold.js';
 import { savedPiece } from '../lib/cardMemory.js';
+import { replacementTarget } from '../lib/cardSearchStatus.js';
 import { matchesPickerProject, rememberPickerCard, selectPickerCard, wifiJoinPending } from '../lib/cardPicker.js';
 import { buildHomeItems, sortHomeItems } from '../lib/homeItems.js';
 import { lifecycleLabel } from '../lib/projectLifecycle.js';
@@ -336,7 +337,7 @@ export function useFoundCard() {
   // the switch lock and rollback until the backup, save and read have finished.
   const prepare = useCallback((card, options, action) => {
     const generation = readProjectLifecycle?.().generation;
-    const expectedProject = options?.expectedProject || (card.noProject ? { projectId: '' } : card.projectId ? card : undefined);
+    const expectedProject = options?.expectedProject || replacementTarget(card);
     return openOnCard(card, async (_selected, check) => {
       const canApply = () => mounted.current && generation === readProjectLifecycle?.().generation && check.current();
       if (!canApply()) return CHANGED_TARGET;
@@ -375,7 +376,7 @@ export function useFoundCard() {
   }, [cardActions, saveOpenWork]);
 
   return {
-    memory, pieces, starter, project, remoteId: cloud?.activeRemoteProject?.id || '',
+    memory, pieces, starter, project, tabs: cards?.tabs, remoteId: cloud?.activeRemoteProject?.id || '',
     saveOpenWork, openItem: item => cardActions?.openPieceItem?.(item),
     openPiece, putPiece, newPiece, newLayout,
   };

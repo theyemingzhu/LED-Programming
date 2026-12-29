@@ -16,7 +16,8 @@ function openDesign(project) {
 
 /**
  * One card that answered, or a wiped one that was recognised, with what can be
- * done about it. It names pieces and the card’s word, never ids.
+ * done about it. Keep IDs out of discovery and identify the destination
+ * explicitly when the worker is about to replace a project.
  */
 export function FoundCard({ card, find, onUpdate }) {
   const [step, setStep] = useState('choices');
@@ -25,6 +26,7 @@ export function FoundCard({ card, find, onUpdate }) {
   const name = (empty ? piece?.item?.title : piece?.name) || '';
   const mine = find.chosen?.card.id === card.id ? find.chosen : null;
   const busy = Boolean(mine?.busy);
+  const destination = <p data-testid="found-card-destination">Destination · <strong>{cardDisplayName(card.id, undefined, { cardName: card.cardName })}</strong> · {card.id}</p>;
   const openFound = () => find.act(card, 'openPiece', { foundProject: true });
   const items = [
     ...(find.starter ? [] : [openDesign(find.project)]),
@@ -50,9 +52,14 @@ export function FoundCard({ card, find, onUpdate }) {
     );
   } else if (busy) {
     body = <CardLoadingStatus>{BUSY[mine.action]}</CardLoadingStatus>;
+  } else if (card.missed) {
+    body = <p role="status">The last Wi-Fi check got no reply. Look for the card again before changing its project.</p>;
+  } else if (card.changed) {
+    body = <p role="status">The card or its project changed. Look for the card again to check what is installed.</p>;
   } else if (mine?.reason === 'no-copy') {
     body = (
       <>
+        {destination}
         <p role="alert">Studio has no saved copy of {name || 'the piece on this card'}. Open it first to keep it. If you replace it now, it is gone.</p>
         <div className="found-card-actions">
           <button type="button" className="btn primary" onClick={openFound}>Open {name || 'it'} first</button>
@@ -65,6 +72,7 @@ export function FoundCard({ card, find, onUpdate }) {
   } else if (step === 'confirm' && picked) {
     body = (
       <>
+        {destination}
         <div className="found-card-swap">
           <ProjectPreview summary={picked.summary} />
           <p>{empty ? 'The card is empty, so nothing is lost.' : saved
@@ -98,7 +106,7 @@ export function FoundCard({ card, find, onUpdate }) {
     <section className="found-card" data-testid="found-card" aria-label={title}>
       <ProjectPreview summary={piece?.summary} />
       <div className="found-card-body">
-        <h3>{title} <span className="found-card-where">{cardDisplayName(card.id, undefined, { cardName: card.cardName })} · {card.wifiPending ? 'Joining Wi-Fi' : 'On Wi-Fi'}</span></h3>
+        <h3>{title} <span className="found-card-where">{cardDisplayName(card.id, undefined, { cardName: card.cardName })} · {card.wifiPending ? 'Joining Wi-Fi' : card.missed ? 'Last seen on Wi-Fi' : 'On Wi-Fi'}</span></h3>
         {mine?.message && !busy && <p className="card-connection-failure" role="alert">{mine.message}</p>}
         {body}
       </div>
