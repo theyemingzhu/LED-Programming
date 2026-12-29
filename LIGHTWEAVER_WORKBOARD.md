@@ -9,6 +9,22 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Two independent discovery routes and continued saves · 28 Dec, 17:56 PST · active
+
+The old Find another card screen could throw before either USB or Wi-Fi
+started. Both browser reproductions failed, then passed with the same
+selectors in 9.5 s and 3 s. An interrupted preview saved its first offline
+layout after two matching reads and an empty project list. A separate
+lost renewal kept its stream and produced one automatic configuration
+save. Returning to an old window left a named rival in control until an
+explicit takeover. All are guarded engineering results, pending release.
+
+Tree in Guest R966–968 reopened TEST after a stopped preview and one
+reload. Preserve the original. Next required real check is five changes,
+five stored looks, matching backup and clean reopen. Do not infer the
+cause of an existing offline copy failure from a first-install repair.
+The two cards last reported Ocean on Oxygen and Fire on Neon.
+
 ### First attempts on two real cards · 28 Dec, 17:23 PST · active
 
 Studio 3520, firmware 1.9.1 build 3500. R814–952. All five switches reached

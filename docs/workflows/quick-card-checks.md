@@ -9,6 +9,31 @@ Use one test preview, the normal network guard and the installed Playwright
 browser. These checks run with practice cards and no automatic retries.
 They cannot verify which LEDs lit up, the real USB port, or the live release.
 
+## Diagnose long waits before repeating the whole workflow
+
+From `lightweaver/`, this command isolates a lost permission reply or a
+window taking back a live pattern. It advances a controlled clock across
+the expiry boundary and checks the holder, the stream and the save.
+Follow the result with the implicated browser route below.
+
+```sh
+node --test --test-concurrency=1 --test-name-pattern="lost 40 s renewal|missed renewal|different profile taking|only the old named stream|rival frame report|delayed owner read" src/lib/lightsDirector.test.js src/lib/cardController.stream.test.js src/lib/cardController.test.js src/lib/lightsDirectorSession.test.js
+```
+
+| Failure | First browser reproduction in `lightweaver/tests/` |
+| --- | --- |
+| No card offered on either route | `cards-bar.spec.ts` Guest opens the offline piece, and `find-card-one-screen.spec.ts` a protected card explains why USB cannot interrupt controller-held |
+| Preview shown, backup missing | `journey-direct-preview.spec.ts` delivered without zone reads |
+| Preview restarts before saving | `comp-follow-recovery.spec.ts` one lost permission reply |
+| A background editor sends again | `card-controller.spec.ts` a named stream in another browser |
+
+For a batch, group failures by the first missing event. Check the same
+cause against each failed route. Record the build, project, browser and
+timing profile for each result. Deduplicate only identical cases in the
+same mode. Retain the first failure, retry and outcome separately.
+Compare elapsed time from the first failure to a verified release and
+a fresh device check. Timing the unit check alone cannot measure that.
+
 ## Pick the smallest useful check
 
 Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
