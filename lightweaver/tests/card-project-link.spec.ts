@@ -9,7 +9,7 @@ import { openCardHome } from './harness/cardHomeSetup';
 import { openProjectsPanel } from './harness/projectActions';
 import { useOwnerLayout } from './harness/ownerLayout';
 import { LibraryFixture, portable } from './harness/libraryFixture';
-import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
+import { MATRIX_CARD_ID, MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { migrateProject } from '../src/lib/projectModel.js';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
@@ -291,6 +291,25 @@ async function openMatchingProject(page: any, library: LibraryFixture, afterInst
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   return card;
 }
+
+test('only the installed project gets the card badge when two projects were saved to the same card', async ({ page }) => {
+  const library = new LibraryFixture('owner');
+  for (const [title, id] of [['Innerstellar', MATRIX_PROJECT_ID], ['Earlier copy', 'lwproj-earlier']]) {
+    const doc = { ...portable(title, id), cardBinding: { cardId: MATRIX_CARD_ID, projectRevision: 4, at: 10 } };
+    library.seed(title, { revisions: [doc] });
+  }
+  await openMatchingProject(page, library);
+  await expect(page.getByTestId('setup-card-project-title').locator('strong')).toHaveText('Matrix piece');
+  const panel = await openProjectsPanel(page);
+  const rows = panel.getByTestId('cloud-project-row');
+  await expect(rows).toHaveCount(2);
+  const installed = rows.filter({ hasText: 'On this card' });
+  await expect(installed).toHaveCount(1);
+  await expect(installed).toContainText('Innerstellar');
+  await panel.getByRole('checkbox', { name: 'On this card' }).check();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Innerstellar');
+});
 
 test('signed in, project not in the library: one click saves it online under the card\'s project id', async ({ page }) => {
   const library = new LibraryFixture('owner');
