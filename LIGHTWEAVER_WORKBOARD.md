@@ -9,6 +9,24 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Wi-Fi, then USB, then switch · 28 Dec, 22:58 PST · active
+
+After Chrome quit, the first regular start of Studio 3526 found both cards.
+Oxygen (Tree, 4f7c) and Neon (Mandala Test, ee68) each reported firmware
+1.9.1 build 3500. Two COM4 inspections of connected Neon succeeded. Both
+times switching to Oxygen and opening Card settings offered “Put Mandala
+Test on the Wi-Fi”. No setup pressed. Private captures R1248 and R1261.
+
+The permanent two-card regression showed the wrong offer on 1f17cc0a
+and none on ec9cca1f. The new branch also labels local files of the same
+title in the project switcher. Recheck after release from a regular
+Chrome start. The separate Guest USB to Wi-Fi check starts with no pairing.
+
+In the local group check, both attempts to send Aurora after a five-minute
+clock jump returned “2 discovered · 0 available · 0 accepted · 0 verified”.
+Both rows said “No one has control”. Investigate when the first group
+command reports completion. Do not retry this case until repaired.
+
 ### Returning from solo control · 28 Dec, 22:49 PST · active
 
 On Studio 3526 the group view showed “0 accepted · 0 verified” on
