@@ -612,6 +612,7 @@ function statusBody(state: CardSimulator['state']) {
       // Opt-in: firmware 1.4.0's file store, and the pattern bank a card plays.
       ...(state.configFileStore ? { configFileStore: 1 } : {}),
       ...(state.patternBank ? { patternBank: state.patternBank } : {}),
+      ...((state as { supportsWarmFade?: boolean }).supportsWarmFade ? { warmFade: 1 } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
       ...(state.sharedClock ? { sharedClock: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
@@ -915,6 +916,8 @@ export function createCardSimulator(
     restartAfterSaveMs?: number;
     /** Model an empty layout repository and enforce its exact expected head. */
     independentLayoutHead?: boolean;
+    /** On a planned return apply the saved startup look, including a combo. */
+    resumeStartupOnSave?: boolean;
     /**
      * The same restart for /api/wiring/activate: the card answers the
      * activation, then reboots into the candidate and is silent for this many
@@ -1103,6 +1106,7 @@ export function createCardSimulator(
     // The lights go dark for the restart, and the card boots under a new id.
     state.bootId = `boot-matrix-restart-${restartGeneration}`;
     state.stateRevision += 1;
+    if (options.resumeStartupOnSave && state.installedStartupPatternId) applyPlaylistPatternById(state.installedStartupPatternId);
     setTimeout(() => { for (const wake of [...silenceWaiters]) wake(); }, ms + 5);
   }
   function scheduleSaveRestart() {
