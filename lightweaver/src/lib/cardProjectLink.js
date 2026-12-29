@@ -6,6 +6,7 @@
 // install action) only render this; none of them re-derive it.
 
 import { isBenchProjectEvidence } from './benchConfig.js';
+import { hasRealArtwork, projectCopyKind } from './projectCopyLabel.js';
 
 export const CARD_LINK_STATES = Object.freeze([
   'new-version', 'matches', 'different-in-library', 'different-not-in-library',
@@ -16,6 +17,36 @@ export const CARD_LINK_STATES = Object.freeze([
 const FINGERPRINT = /^[a-f0-9]{16,64}$/;
 const wellFormed = value => FINGERPRINT.test(String(value || '').trim().toLowerCase());
 const text = value => String(value ?? '').trim();
+
+// The card names the installed project, not which of several drawings to
+// open. Access to the library and a single unambiguous record are required.
+export function libraryVersionForPartial(library, cardId, project) {
+  const session = library?.session;
+  if (session?.status !== 'authenticated' || !['owner', 'worker'].includes(session.role)
+    || session.mustChangePassword || session.projectListUnavailable || !library.librarySettled
+    || library.restoringOnlineProject || library.differentDraftAccount || library.firstSave?.pending
+    || !library.syncState?.online || library.syncState.conflict
+    || !cardId || !project?.id || projectCopyKind(project) !== 'card-partial'
+    || project.origin.cardId !== cardId || (project.cardBinding && project.cardBinding.cardId !== cardId)) return null;
+  const matches = library.activeProjects?.filter(item => item.embeddedProjectId === project.id) || [];
+  const record = matches[0];
+  if (matches.length !== 1 || !record.id || library.activeRemoteProject?.id
+    || !Number.isSafeInteger(record.revision) || record.revision < 1 || record.archived || record.draftOfProjectId
+    || record.summary?.partial === true || (record.boundCardId && record.boundCardId !== cardId)
+    || library.archivedProjects?.some(item => item.id === record.id)) return null;
+  return record;
+}
+
+export function verifyLibraryVersion(record, remote, cardId) {
+  const project = remote?.document;
+  return Boolean(record && project?.id && remote.id === record.id && remote.revision === record.revision
+    && !remote.archived && !remote.draftOfProjectId && !remote.missingRecordingNotice
+    && remote.embeddedProjectId === record.embeddedProjectId && project.id === record.embeddedProjectId
+    && remote.createdBy === record.createdBy && remote.boundCardId === record.boundCardId
+    && (!record.boundCardId || record.boundCardId === cardId)
+    && (record.boundCardId ? project.cardBinding?.cardId === cardId : !project.cardBinding)
+    && (!record.summary?.art || hasRealArtwork(project)) && projectCopyKind(project) !== 'card-partial');
+}
 
 function benchLine(outputs) {
   const used = Array.isArray(outputs) ? outputs.filter(output => Number(output?.pixels) > 0) : [];
@@ -135,6 +166,16 @@ export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch
         editsPending,
         changesNotOnCard: true,
         ...(libraryReady && !libraryMatch && !archivedMatch && role !== 'customer' ? { notInLibrary: true } : {}),
+      };
+    }
+    if (openProject.partial && open.origin?.cardId === card.cardId && card.cardId
+      && signedIn && libraryReady && ['owner', 'worker'].includes(role) && libraryMatch?.canOpenVersion) {
+      return {
+        state: 'matches',
+        line: 'The library version may differ. Opening it leaves the card unchanged.',
+        primary: { id: 'open-library-version', label: 'Open library version' },
+        secondary: null,
+        editsPending,
       };
     }
     // The card and the open project agree, but the account's library has no
