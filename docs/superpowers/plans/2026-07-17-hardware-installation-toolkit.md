@@ -1,3 +1,12 @@
+---
+title: "Old plan for the installation toolkit"
+kg:
+  id: led:hardware-installation
+  type: document
+  status: archived
+  audience: public
+---
+
 # Hardware Installation Toolkit Implementation Plan
 
 > **Superseded 2026-07-18:** Layout → Wire now owns commissioning, physical LED tests, color-order confirmation, assembly mapping, and the install gate. Do not build parallel versions from this plan. Continue only the non-duplicative Card infrastructure in [`2026-07-18-reusable-card-infrastructure.md`](2026-07-18-reusable-card-infrastructure.md).

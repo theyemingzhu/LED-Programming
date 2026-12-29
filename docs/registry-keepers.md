@@ -4,7 +4,7 @@ kg:
   id: led:registry-keepers
   type: document
   status: active
-  audience: private
+  audience: public
   relations:
     depends_on: ["art:part:piece", "art:part:plate", "art:part:keeper", "art:part:account"]
 ---
