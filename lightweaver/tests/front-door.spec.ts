@@ -599,6 +599,32 @@ for (const width of [320, 1280]) {
   });
 }
 
+test('the first frame of Save project keeps an early keyboard choice on Save online', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.clock.install();
+  const fixture = await strangerAt(page, '', { email: true });
+  await page.getByTestId('front-door-studio').click();
+  await page.getByTestId('topbar-brand').click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+  await expect(projects.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  // Separate focus from Enter by a frame, as can happen on a busy phone.
+  await page.clock.pauseAt(new Date(Date.now() + 10_000));
+  await projects.getByRole('button', { name: 'Save project', exact: true }).press('Enter');
+  const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+  const online = save.getByRole('button', { name: 'Save online', exact: true });
+  await online.focus();
+  await expect(online).toBeFocused();
+  await page.clock.runFor(34);
+  await expect(online).toBeFocused({ timeout: 1000 });
+  await page.clock.resume();
+  await page.keyboard.press('Enter');
+  await expect(save.getByRole('button', { name: 'Continue with Google' })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(save).toBeHidden();
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
 test('guest project pages fit without sideways scrolling and remain reachable after resizing', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 650 });
   const fixture = await strangerAt(page, '', { email: true });
