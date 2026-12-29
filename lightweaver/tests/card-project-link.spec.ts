@@ -408,6 +408,7 @@ for (const fromMenu of [false, true]) test(fromMenu
   const saved = library.seed('Matrix piece', { revisions: [project] });
   const before = structuredClone(saved.document);
   const spec = cardState('installed-match');
+  const original = structuredClone(spec);
   const partial = structuredClone(project);
   partial.layout.svgText = '';
   const config = prepareCardDeployment({
@@ -418,6 +419,7 @@ for (const fromMenu of [false, true]) test(fromMenu
   spec.projectFingerprint = config.projectFingerprint;
   spec.pin = config.led.outputs[0].pin;
   spec.pixels = config.led.pixels;
+  expect(cardState('installed-match'), 'later tests must start from the original card').toEqual(original);
   const card = createCardSimulator(spec, { initialOutputs: config.led.outputs });
   partial.origin = { kind: 'card-partial', cardId: card.state.cardId, at: Date.now() };
   await library.install(page);
