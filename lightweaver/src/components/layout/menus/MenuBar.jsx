@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 import { handleMenuKey } from '../../../lib/menuNav.js';
 import { searchMenus } from '../../../lib/menuSearch.js';
+import { publishMenus } from '../../find/findStore.js';
 import './menu-bar.css';
 
 // One menu button in the header that opens File, Edit, Object, Select, View, Window, Help
@@ -21,6 +22,7 @@ export function keysFor(item) {
 export function MenuBar({ menus, pending = false }) {
   const [open, setOpen] = useState(false);
   const [subId, setSubId] = useState(null);
+  useEffect(() => { publishMenus(menus); }); // the Find box runs these same commands
   const barRef = useRef(null);
   const rootRef = useRef(null);
   const subRef = useRef(null);

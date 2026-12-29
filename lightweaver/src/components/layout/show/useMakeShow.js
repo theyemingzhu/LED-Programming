@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { readArtwork } from '../../../lib/artworkReading.js';
 import { applyShow, planShow } from '../../../lib/showComposer.js';
-import { normalizeGroupings } from '../../../lib/groupings.js';
+import { groupingsAreEmpty, normalizeGroupings } from '../../../lib/groupings.js';
 import { columnsOf } from '../../../lib/compColumns.js';
 import { isImplicitDefaultPatternPlaylist, normalizeCardPlaylist } from '../../../lib/cardPlaylist.js';
 import { controllerWithPlaylist, controllerWithPlaylistControls } from '../../../lib/playlistWrite.js';
 import { normalizeSavedLooks } from '../../../lib/sectionLookModel.js';
+import { SHOW_MOODS } from '../../../lib/showMoods.js';
 import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
 
 export const MAKE_SHOW_EVENT = 'lw:make-show';
@@ -15,20 +16,20 @@ export const openMakeShow = () => window.dispatchEvent(new Event(MAKE_SHOW_EVENT
 
 /**
  * Making a show from the artwork: what is on screen (`stage`: null, 'offer',
- * 'choose' or 'trying') and the writes. A show is written as ordinary
+ * 'arriving', 'choose' or 'trying') and the writes. A show is written as ordinary
  * arrangement, comps and Moments; the project as it was is held until Keep, so
  * Put back returns both the arrangements and the Timeline.
  */
 export function useMakeShow({ onShown }) {
   const {
-    strips, allStrips, layers, layoutGroupings, updateLayoutGroupings, standaloneController, setStandaloneController, compiledWiring, flushProjectAutosave, projectId,
+    strips, allStrips, layoutLayers: layers, layoutGroupings, updateLayoutGroupings, standaloneController, setStandaloneController, compiledWiring, flushProjectAutosave, projectId,
   } = useProject();
   const { limits } = useCardTableLimits();
   const [stage, setStage] = useState(null);
   const [trying, setTrying] = useState(null); // { name, comps, moments, plan, minutes, choice }
   const [played, setPlayed] = useState(0);
   const before = useRef(null); // { groupings, playlist, controls } as they were
-  const wanted = stage === 'offer' || stage === 'choose';
+  const wanted = stage === 'offer' || stage === 'choose' || stage === 'arriving';
   const reading = useMemo(() => (wanted ? readArtwork(strips, layers) : null), [wanted, strips, layers]);
   const implicit = isImplicitDefaultPatternPlaylist(standaloneController?.playlist);
   const existing = trying || implicit ? 0 : (standaloneController?.playlist || []).length;
@@ -45,11 +46,12 @@ export function useMakeShow({ onShown }) {
   // Once the show is in the project and on the Timeline, play it from the start.
   useEffect(() => {
     if (!played) return;
-    window.dispatchEvent(new Event(TIMELINE_PLAY_EVENT));
+    // A drawing that lands is met in bloom, not at the dim opening of the show.
+    window.dispatchEvent(new CustomEvent(TIMELINE_PLAY_EVENT, { detail: { at: trying?.first ? 2 : 0 } }));
     flushProjectAutosave?.();
   }, [played]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const write = useCallback(({ plan, minutes, choice }) => {
+  const write = useCallback(({ plan, minutes, choice, first = false }) => {
     const base = before.current || {
       groupings: layoutGroupings, playlist: standaloneController?.playlist, controls: standaloneController?.controls,
     };
@@ -63,11 +65,29 @@ export function useMakeShow({ onShown }) {
     before.current = base;
     updateLayoutGroupings(made.state);
     const grouping = made.state.groupings.find(item => item.id === made.groupingId);
-    setTrying({ name: grouping.name, comps: columnsOf(grouping).length, moments: made.playlist.length, plan, minutes, choice });
+    setTrying({ name: grouping.name, comps: columnsOf(grouping).length, moments: made.playlist.length, plan, minutes, choice, first });
     setStage('trying');
     onShown?.();
     setPlayed(count => count + 1);
   }, [layoutGroupings, standaloneController, compiledWiring, strips, limits, setStandaloneController, updateLayoutGroupings, onShown]);
+
+  // A drawing that has just landed lights up by itself: the first show, on the recommended
+  // reading. It waits for the layers Layout makes on its own, so "No show" goes back to those.
+  const parts = reading?.readings.find(item => item.id === reading.recommended)?.parts;
+  const showMood = useCallback((moodId, from) => write({
+    plan: planShow({ parts: from.parts, moodId, seed: 0 }), minutes: from.minutes, first: true,
+    choice: { readingId: from.readingId, moodId, lengthId: from.lengthId, seed: 0 },
+  }), [write]);
+  useEffect(() => {
+    if (stage !== 'arriving' || !parts) return undefined;
+    const start = () => showMood(SHOW_MOODS[0].id, { parts, minutes: 15, lengthId: 'quarter', readingId: reading.recommended });
+    const timer = setTimeout(start, groupingsAreEmpty(layoutGroupings) ? 800 : 0);
+    return () => clearTimeout(timer);
+  }, [stage, parts, layoutGroupings]); // eslint-disable-line react-hooks/exhaustive-deps
+  const step = by => {
+    const at = SHOW_MOODS.findIndex(mood => mood.id === trying.choice.moodId);
+    showMood(SHOW_MOODS[(at + by + SHOW_MOODS.length) % SHOW_MOODS.length].id, { ...trying.choice, parts: trying.plan.parts, minutes: trying.minutes });
+  };
 
   const another = () => {
     const seed = trying.choice.seed + 1;
@@ -84,7 +104,7 @@ export function useMakeShow({ onShown }) {
   };
   return {
     stage, reading, trying, existing, strips, art: allStrips,
-    offer: () => setStage('offer'), dismiss: () => setStage(null), choose: () => setStage('choose'),
+    offer: () => setStage('offer'), arrive: () => setStage('arriving'), step, dismiss: () => setStage(null), choose: () => setStage('choose'),
     closeChooser: useCallback(() => setStage(trying ? 'trying' : null), [trying]),
     use: write, another, putBack, keep: finish,
   };

@@ -55,6 +55,7 @@ import { cardWaitSentences } from './cardWaits.js';
 import {
   armTake, cancelTake, registerPerformHost, stopTake, tickTake, tidyLastTake, undoTake, usePerform,
 } from './performStore.js';
+import { atRealPace, easeFrame, GLANCE_MS, glanceRate } from '../../../lib/timelineGlance.js';
 import { shownTwins } from '../../../lib/stripTwins.js';
 import { nextTakeFadeMs, takeCountLabel, takeCounts } from '../../../lib/performTake.js';
 import { isCompsGridOpen, setCompsGridOpen, useCompsGridOpen } from '../comps/compsGridStore.js';
@@ -85,7 +86,7 @@ const noLayersSentence = (moment, arrangements) => {
  * row; open it draws the playlist in time. While engaged (playing, scrubbed or
  * a Moment selected) the canvas shows the timeline's picture at the playhead.
  */
-export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnCard = false }) {
+export function TimelineBar({ state, onOpenChange = null, shown = null, liveCard, installedOnCard = false }) {
   const store = useTimelineStore();
   const { timeline, arrangements, timing } = store;
   const { strips, compiledWiring } = useProject();
@@ -137,6 +138,13 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
   }, []);
   useEffect(() => { remember(OPEN_KEY, open ? '1' : '0'); }, [open]);
   useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
+  // On a phone the drawer's tab is what opens and closes it. What was open at the start stays open.
+  const drawn = useRef(false);
+  useEffect(() => {
+    if (shown === null) return;
+    if (drawn.current || shown) setOpen(shown);
+    drawn.current = true;
+  }, [shown]);
   // One grid at a time: opening the Timeline folds the Comps sheet, and the sheet folds the Timeline.
   const sheetOpen = useCompsGridOpen();
   useEffect(() => { if (open) setCompsGridOpen(false); }, [open]);
@@ -156,7 +164,10 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
   // --- the selected Moment, the clock, the zoom -----------------------------
   const selected = moments.find(moment => moment.id === selectedId) || null;
   const loop = loopOne && selected ? { startMs: selected.startMs, endMs: selected.startMs + selected.lengthMs } : null;
-  const clock = useTimelineClock({ totalMs: timeline.lengthMs, end: end === 'hold' ? 'hold' : 'repeat', loop });
+  // The whole show in 20 seconds (lib/timelineGlance.js): from the start to the end, once.
+  const [glance, setGlance] = useState(null); // when it began, or null
+  const glancing = glance != null;
+  const clock = useTimelineClock({ totalMs: timeline.lengthMs, end: glancing || end === 'hold' ? 'hold' : 'repeat', loop: glancing ? null : loop, rate: glancing ? glanceRate(timeline.lengthMs, moments.length) : 1 });
   const shownMs = displayTime(clock.tMs, timeline.lengthMs, end === 'hold' ? 'hold' : 'repeat');
 
   const viewWidth = Math.max(120, width - GUTTER_PX - 2);
@@ -177,7 +188,7 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
     setEngaged(true);
     state.enableLightPreview?.();
   }, [state]);
-  const disengage = useCallback(() => { setEngaged(false); clock.pause(); }, [clock]);
+  const disengage = useCallback(() => { setEngaged(false); setGlance(null); clock.pause(); }, [clock]);
 
   // --- perform and record (performStore.js) -----------------------------------
   const perform = usePerform();
@@ -205,8 +216,18 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
   }, [recording]);
   const onRecord = () => { if (perform.phase === 'idle') armTake(); else if (perform.phase === 'armed') cancelTake(); else stopTake(); };
   const tlState = useMemo(() => (engaged && hasMoments ? timelineStateAt(moments, clock.tMs, { end: end === 'hold' ? 'hold' : 'repeat' }) : null), [engaged, hasMoments, moments, clock.tMs, end]);
-  const plan = useMemo(() => timelinePreviewPlan(moments, tlState, clock.tMs), [moments, tlState, clock.tMs]);
-  const { frame, error, retry } = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder, savedLooks: store.savedLooks });
+  const plan = useMemo(() => {
+    const shown = timelinePreviewPlan(moments, tlState, clock.tMs);
+    return glance == null ? shown : atRealPace(shown, (performance.now() - glance) / 1000);
+  }, [moments, tlState, clock.tMs, glance]);
+  const { frame: sharpFrame, error, retry } = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder, savedLooks: store.savedLooks });
+  const eased = useRef({ frame: null, at: 0 });
+  const frame = useMemo(() => {
+    const at = performance.now();
+    const next = glancing ? easeFrame(eased.current.frame, sharpFrame, at - eased.current.at) : sharpFrame;
+    eased.current = { frame: next, at };
+    return next;
+  }, [sharpFrame, glancing]);
   const playingMoment = tlState ? moments[tlState.index] : null;
   const label = playingMoment ? momentName(playingMoment, arrangements) : '';
   useEffect(() => { publishTimelineFrame({ engaged: engaged && hasMoments, frame, error, retry, label }); }, [engaged, hasMoments, frame, error, retry, label]);
@@ -225,6 +246,7 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
     setSelectedChangeId(null);
     setJoinId(null);
     if (moment) {
+      setGlance(null);
       clock.seek(atMs === undefined ? moment.startMs : atMs);
       engage();
     }
@@ -232,9 +254,32 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
   // A selected Moment that no longer exists lets go.
   useEffect(() => { if (selectedId && !moments.some(moment => moment.id === selectedId)) setSelectedId(null); }, [moments, selectedId]);
 
+  // Stopped where it feels wrong: that Moment is selected, at that spot, with the Timeline open to change it.
+  const stopGlance = () => {
+    const at = Math.min(clock.timeRef.current, Math.max(0, timeline.lengthMs - 1));
+    const moment = moments.find(item => at >= item.startMs && at < item.startMs + item.lengthMs);
+    setGlance(null);
+    clock.pause();
+    setOpen(true);
+    if (moment) select(moment.id, at);
+  };
+  const startGlance = () => {
+    if (recording || !hasMoments) return;
+    if (glancing) { stopGlance(); return; }
+    setSelectedId(null); setSelectedChangeId(null); setJoinId(null);
+    clock.seek(0);
+    setGlance(performance.now());
+    engage();
+    clock.play();
+  };
+  // Seen to its end: back at the start, ready to play.
+  const glanced = glancing && !clock.playing && clock.tMs >= timeline.lengthMs;
+  useEffect(() => { if (glanced) { setGlance(null); clock.seek(0); } }, [glanced]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const play = () => {
     if (recording) { stopTake(); return; }
     if (!hasMoments) return;
+    if (glancing) { stopGlance(); return; }
     if (!clock.playing) {
       if (!selected) setSelectedId(moments[0].id);
       // Only Play can request an idle card. Visiting, seeking, and an
@@ -249,6 +294,7 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
   };
   const scrub = ms => {
     if (recording) return;
+    if (glancing) { setGlance(null); clock.pause(); }
     clock.seek(ms);
     engage();
     const index = moments.findIndex(moment => ms >= moment.startMs && ms < moment.startMs + moment.lengthMs);
@@ -267,11 +313,11 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
     return () => window.removeEventListener(TIMELINE_RELEASE_EVENT, release);
   }, []);
 
-  // A show just made from the artwork plays from its start (show/useMakeShow.js).
+  // A show just made from the artwork plays from its start, or from the Moment asked for (show/useMakeShow.js).
   const playFromStart = useRef(null);
-  playFromStart.current = () => { if (recording || !hasMoments) return; setSelectedId(moments[0].id); setSelectedChangeId(null); clock.seek(0); engage(); clock.play(); };
+  playFromStart.current = (at = 0) => { if (recording || !hasMoments) return; const moment = moments[at] || moments[0]; setSelectedId(moment.id); setSelectedChangeId(null); clock.seek(moment.startMs); engage(); clock.play(); };
   useEffect(() => {
-    const start = () => playFromStart.current?.();
+    const start = event => playFromStart.current?.(event.detail?.at);
     window.addEventListener(TIMELINE_PLAY_EVENT, start);
     return () => window.removeEventListener(TIMELINE_PLAY_EVENT, start);
   }, []);
@@ -520,7 +566,7 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
            onPointerDown={startResize} onKeyDown={onResizeKey} onDoubleClick={() => { if (open) keepHeight(null); }}/>
       <TimelineHeader
         open={open} onToggle={toggleOpen} engaged={engaged && hasMoments} onLeave={disengage}
-        playing={clock.playing} onPlay={play}
+        playing={clock.playing} onPlay={play} glancing={glancing} onGlance={timeline.lengthMs > GLANCE_MS ? startGlance : null}
         onPrev={() => { const t = previousMomentTime(moments, shownMs); scrub(t); }}
         onNext={() => scrub(nextMomentTime(moments, shownMs))}
         displayMs={shownMs} totalMs={timeline.lengthMs}
@@ -591,7 +637,7 @@ export function TimelineBar({ state, onOpenChange = null, liveCard, installedOnC
       )}
       {menu?.kind === 'more' && (
         <TimelineMoreMenu at={menu} onClose={() => setMenu(open => (open?.kind === 'more' ? null : open))}
-                          loopOne={loopOne} onLoop={toggleLoop} end={end} onEnd={store.setEnd} hasMoments={hasMoments} recording={recording}
+                          onGlance={timeline.lengthMs > GLANCE_MS ? startGlance : null} loopOne={loopOne} onLoop={toggleLoop} end={end} onEnd={store.setEnd} hasMoments={hasMoments} recording={recording}
                           engaged={engaged && hasMoments} onLeave={disengage} cardWaits={cardSentences.length} cardLabel={cardLabel}
                           onCue={() => setMenu({ ...menu, kind: 'cue' })} onCard={() => setMenu({ ...menu, kind: 'card' })} onMake={() => setMaking(true)}
                           perform={{ fadeMs: timing.fadeMs, onFade: nextFade, canTidy: Boolean(perform.last?.takeIds?.length), onTidy: tidyLastTake, canUndo: perform.undo.length > 0, onUndo: undoTake }}/>

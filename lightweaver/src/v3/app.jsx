@@ -145,6 +145,7 @@ import {
   writeTestStrip,
   TEST_STRIP_CHANGED_EVENT,
 } from '../lib/testStrip.js';
+import { FindButton } from '../components/find/FindButton.jsx';
 import { MenuBar } from '../components/layout/menus/MenuBar.jsx';
 import { appMenus, useLayoutMenusActive } from '../components/layout/menus/appMenus.js';
 import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from '../components/Tweaks.jsx';
@@ -674,6 +675,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{quietOnline ? <span className="sr-only">{onlineStatus.label}</span> : onlineStatus.label}</span>
       )}</nav>
+      {!customerHome && <FindButton/>}
       {/* The Layout screen puts its preview controls here (a portal). */}
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {/* The card: its name, then Live and Save to card, which Layout and Patterns each put in the slot. */}

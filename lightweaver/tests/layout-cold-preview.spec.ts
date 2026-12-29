@@ -83,8 +83,9 @@ for (const slowStill of [false, true]) test(slowStill
     await expect(page.getByTestId('layout-preview-error')).toHaveCount(0);
     if (slowStill) {
       await expect(page.getByTestId('layers-panel')).toBeVisible();
-      await expect(page.getByTestId('layout-preview-play')).toHaveAttribute('aria-pressed', 'false');
-      await expect(page.getByTestId('layout-light')).toHaveAttribute('aria-pressed', 'false');
+      // Coming from Patterns the piece stays lit and playing; opened by itself it starts as it was left.
+      await expect(page.getByTestId('layout-preview-play')).toHaveAttribute('aria-pressed', String(!reload));
+      await expect(page.getByTestId('layout-light')).toHaveAttribute('aria-pressed', String(!reload));
       await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
       await expect(page.getByTestId('timeline')).toHaveAttribute('data-engaged', 'false');
       await expect(page.getByTestId('timeline-moment-aurora')).toBeVisible();

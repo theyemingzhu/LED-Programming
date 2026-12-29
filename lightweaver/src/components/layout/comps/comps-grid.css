@@ -20,6 +20,8 @@
 /* On the Timeline: the clips mark, quiet. Amber is kept for the comp that is playing. */
 .cg-used { flex: none; display: grid; color: var(--text-faint); }
 [data-fit="tiny"] .cg-chip-box:not(.is-playing) .cg-used { display: none; }
+.cg-chip-pic { flex: none; align-self: stretch; aspect-ratio: 1; margin-block: 1px; border-radius: var(--r-sm); overflow: hidden; background: color-mix(in oklch, black 92%, white); }
+.cg-chip-pic > * { display: block; inline-size: 100%; block-size: 100%; }
 .cg-spine { flex: none; align-self: stretch; display: flex; flex-direction: column; gap: 0; width: var(--comp-spine-w); margin: var(--space-1) 0; overflow: hidden; border-radius: var(--r-sm); }
 .cg-spine i { flex: 1 1 0; min-height: var(--comp-stripe-min); background: var(--bg-elev-2); }
 .cg-spine i.is-quiet { background: var(--border-soft); }
@@ -65,8 +67,9 @@
 .la-bottom > .tl { grid-area: auto; flex: none; }
 
 /* All view: every comp as its own board over the canvas. */
-.cg-all { position: absolute; inset: 0; z-index: 6; overflow: auto; background: var(--bg-canvas); padding: var(--space-4) var(--space-6); display: grid; gap: var(--space-4) var(--space-6); grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: stretch; }
-.cg-board { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--all-board-min-h); padding: 0; border: 0; background: none; color: var(--text-hi); font: inherit; cursor: pointer; }
+.cg-all { position: absolute; inset: 0; z-index: 6; overflow: auto; background: var(--bg-canvas); padding: var(--space-4) var(--space-6); display: grid; gap: var(--space-4) var(--space-6); align-content: stretch; }
+.cg-board { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--all-board-min-h); padding: 0; border: 0; background: none; color: var(--text-hi); font: inherit; cursor: pointer; border-radius: var(--r-lg); transition: background-color var(--dur-fast, 120ms); }
+.cg-board:hover { background: color-mix(in oklch, white 5%, transparent); }
 .cg-board-art { flex: 1 1 auto; align-self: stretch; min-height: 0; border-radius: var(--r-lg); }
 .cg-board:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 .cg-board-name { display: flex; gap: var(--space-2); font-weight: 500; }

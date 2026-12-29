@@ -33,7 +33,7 @@
   /* Discovery notices render inside the light check. The expanded phone
      sheet reserves a separate area for these global notices. */
   z-index: 1300;
-  width: min(420px, calc(100vw - var(--lw-rail) - 28px));
+  width: min(480px, calc(100vw - var(--lw-rail) - 28px));
   display: flex;
   /* Plain `column`, with the newest notice rendered LAST, so the newest sits
      nearest the status bar and older ones ride up above it. New information
@@ -133,6 +133,10 @@ body:has(> .ct-control-panel) .lw-notice-layer { z-index: 44; }
   font-weight: 600;
 }
 .lw-notice-copy span { color: var(--text-mid); }
+/* Short: the words after the title stay on one line until "More" is pressed. */
+.lw-notice.is-short .lw-notice-copy span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lw-notice-more { justify-self: start; padding: 0; border: 0; background: none; color: var(--text-lo); font: inherit; font-size: var(--text-caption); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.lw-notice-more:hover { color: var(--text-hi); }
 
 .lw-notice-actions {
   margin-left: auto;

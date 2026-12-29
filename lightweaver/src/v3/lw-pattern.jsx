@@ -194,7 +194,9 @@ import { CompShelf, compPreviewSegments, openComp, playingComps } from './lw-pat
 import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
 import { IdeasPanel, PatternTabs, YoursShelf } from './patterns-tabs.jsx';
 import { createGpioColors } from '../components/layout/shared/gpioColors.js';
+import { AllCompsBoards } from '../components/layout/comps/AllCompsBoards.jsx';
 import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.jsx';
+import { useMediaMatch } from '../lib/useMediaMatch.js';
 import { useRowSelection } from '../components/layout/comps/rowSelectionStore.js';
 import { carryLooks, ownSwatchIdOf, playOnRows, readAdjust, rowsInWords, shortSwatchName } from '../lib/adjust.js';
 import { activeColumnId, columnView, columnsOf } from '../lib/compColumns.js';
@@ -205,6 +207,9 @@ import { editorGroupings } from '../lib/editorGroupings.js';
 import { legacyInspectorDefault } from '../lib/layoutSideTab.js';
 import { writeLayoutMode } from '../lib/layoutMode.js';
 import { keepPieceLit } from '../lib/litPiece.js';
+import { BeforeHold } from '../components/ui/BeforeHold.jsx';
+import { FIND_PATTERN_EVENT } from '../components/find/findStore.js';
+import { fitParts } from '../lib/fitParts.js';
 import { PieceTouch } from './PieceTouch.jsx';
 import { layerChips } from '../components/layout/timeline/layerChips.js';
 import './patterns-workspace.css';
@@ -287,6 +292,8 @@ function writeSectionDisplayOrder(projectId, ids) {
 // How fast a pattern is, in words.
 const SPEED_WORDS = { SLOW: 'Slow', MED: 'Medium', FAST: 'Fast' };
 // Mockup geometry id -> live symSettings.
+// Problems the owner has read and put away, until the page is loaded again.
+const putAwayIssues = new Set();
 const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.4 4.1 1.2 6L12 16.8 6.6 19.4l1.2-6L3.4 9.3l6-.7z" /></svg>;
   const PLUS_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
   const GEOMETRY_SETTINGS = {
@@ -680,6 +687,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // Ideas plays on the rows of a comp, so opening it leaves a section edit.
     const paneTab = roomTab === 'ideas' ? roomTab : '';
     const layersMode = layerRows.length > 0 && (!editingLayoutSection || Boolean(paneTab));
+    const onPhone = useMediaMatch('(max-width: 760px)');
     // A piece with no comp yet offers its rows here, as Layout does; the first change makes the comp.
     const offersComp = Boolean(paneTab) && !layersMode && strips.length > 0;
     useEffect(() => {
@@ -4256,6 +4264,20 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
 
     // The pattern in the large picture, and the one before or after it in the library.
     const playingId = layersMode ? targetPatternId : selId;
+    // A pattern picked in the Find box plays like a click on its tile.
+    const findPick = useRef(null);
+    findPick.current = event => {
+      const tile = active ? ALL.find(p => p.id === event.detail?.id) : null;
+      if (!tile) return;
+      event.detail.handled = true;
+      pickTile(tile);
+    };
+    useEffect(() => {
+      const picked = event => findPick.current(event);
+      window.addEventListener(FIND_PATTERN_EVENT, picked);
+      return () => window.removeEventListener(FIND_PATTERN_EVENT, picked);
+    }, []);
+
     const stepPattern = by => {
       const at = filtered.findIndex(p => p.id === playingId);
       pickTile(filtered[at < 0 ? 0 : (at + by + filtered.length) % filtered.length]);
@@ -4734,21 +4756,40 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         dismissNoticeKey('hardware-configuration-warning');
         return undefined;
       }
-      const tooManyParts = compiledWiring?.errors?.length > 0 && compiledWiring.errors.every(error => error.code === 'zone-limit');
+      const partsProblem = runtimeBuild.error?.code === 'arrangement-zone-limit' ? runtimeBuild.error
+        : compiledWiring?.errors?.length > 0 && compiledWiring.errors.every(error => error.code === 'zone-limit') ? compiledWiring.errors[0] : null;
+      const tooManyParts = Boolean(partsProblem);
+      const oldCard = runtimeBuild.error?.code === 'arrangement-set-unsupported';
+      // Only when it matters: what a card can hold is no problem until there is a card, and a
+      // message that was put away stays away until the problem is another one.
+      const issueKey = `${projectId}|${hardwareConfigurationIssue}`;
+      if ((oldCard && !connected) || putAwayIssues.has(issueKey)) {
+        dismissNoticeKey('hardware-configuration-warning');
+        return undefined;
+      }
+      const fit = tooManyParts ? fitParts(arrangements, compId, partsProblem.over) : null;
+      const openLayers = () => { writeLayoutMode(projectId, 'arrange'); window.location.hash = '#screen=layout'; };
       publishNotice({
         key: 'hardware-configuration-warning',
         testId: 'hardware-configuration-warning',
-        tone: 'error',
-        title: tooManyParts ? 'Too many parts for one card.' : 'Hardware setup needs attention.',
-        body: tooManyParts ? hardwareConfigurationIssue : `${hardwareConfigurationIssue} Patterns are still available, but Lightweaver will not send an unsafe setup to the card.`,
+        tone: tooManyParts || oldCard ? 'info' : 'error',
+        title: tooManyParts ? 'Too many parts for one card.' : oldCard ? 'This card needs an update for your timeline.' : 'Hardware setup needs attention.',
+        body: fit ? `${hardwareConfigurationIssue.split('. ')[0]}. The fix puts one pattern on ${fit.layers.join(' and ')} again.`
+          : tooManyParts || oldCard ? hardwareConfigurationIssue : `${hardwareConfigurationIssue} Patterns are still available, but Lightweaver will not send an unsafe setup to the card.`,
         source: 'pattern-hardware',
-        action: tooManyParts
-          ? { label: 'Open the layers', onSelect: () => { writeLayoutMode(projectId, 'arrange'); window.location.hash = '#screen=layout'; } }
+        onDismiss: () => putAwayIssues.add(issueKey),
+        action: fit ? { label: 'Fix it', testId: 'fix-parts', onSelect: () => {
+          updateArrangements(fit.state);
+          publishNotice({ key: 'hardware-fixed', testId: 'hardware-fixed', tone: 'info', title: `Fixed. One pattern again on ${fit.layers.join(' and ')}.`, source: 'pattern-hardware',
+            action: { label: 'Undo', onSelect: () => { undoLayout(); dismissNoticeKey('hardware-fixed'); } } });
+        } }
+          : tooManyParts ? { label: 'Open the layers', onSelect: openLayers }
+          : oldCard ? { label: 'Update the card', onSelect: () => { window.location.hash = '#screen=flash'; } }
           : { label: 'Fix wiring', onSelect: () => { window.location.hash = '#screen=layout&mode=draw'; } },
       });
       // It speaks about this page's save, so it leaves with the page.
       return () => dismissNoticeKey('hardware-configuration-warning');
-    }, [active, hardwareConfigurationIssue, stackInstallBlockerIds, compiledWiring, projectId]);
+    }, [active, hardwareConfigurationIssue, stackInstallBlockerIds, compiledWiring, projectId, connected, arrangements, compId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
       if (!isPatternRecoveryConfirmFlow) {
@@ -5241,6 +5282,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         />
                       )}
                     </div>
+                    {/* Every comp side by side, playing: click the one you like, double-click to go back to it alone. */}
+                    {layersMode && libraryTab === 'stacks' && !shiftPicture && <AllCompsBoards strips={strips} viewBox={viewBox} onOpen={() => setLibraryTab('patterns')}/>}
                     {!shiftPicture && previewFocusId && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 &&
                       <div className="pm-piece-focus">Focus · {targetLabel(selectedTarget)}</div>}
                   </div>
@@ -5249,6 +5292,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     text={tryingId ? `On ${targetPlace}. Click to keep it; move away to go back.` : (REAL_PATTERN_BY_ID.get(layersMode ? playingId : captionPatternId) || customPatternById.get(layersMode ? playingId : captionPatternId))?.desc}
                     view={stageView} onView={view => setStageView(writeStageView(view))}
                     onStep={filtered.length > 1 ? stepPattern : null}
+                    before={layersMode ? <BeforeHold className="pl-icon-btn"/> : null}
                   />}
                 </div>
 
@@ -5398,7 +5442,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors, offered: offeredRows }} showTarget pinOpen={!onPhone} onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
                 </div>
 
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>

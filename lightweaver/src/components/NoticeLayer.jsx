@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   MAX_VISIBLE_NOTICES,
   dismissNotice,
@@ -22,9 +22,20 @@ import {
 
 function NoticeCard({ notice }) {
   const dismissible = noticeIsDismissible(notice);
+  // One quiet line: what is wrong, and the button that puts it right. The rest
+  // of the words wait behind "More" when they do not fit beside it.
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const words = useRef(null);
+  const short = Boolean(notice.title && notice.body);
+  useLayoutEffect(() => {
+    const node = words.current;
+    if (!node || !short || open) return;
+    setCut(node.scrollWidth > node.clientWidth + 1);
+  }, [short, open, notice.body, notice.actions.length]);
   return (
     <div
-      className={`lw-notice is-${notice.tone}`}
+      className={`lw-notice is-${notice.tone}${short && !open ? ' is-short' : ''}`}
       data-testid={notice.testId || undefined}
       data-notice-tone={notice.tone}
       data-notice-source={notice.source || undefined}
@@ -40,7 +51,8 @@ function NoticeCard({ notice }) {
       <div className="lw-notice-main">
         <div className="lw-notice-copy">
           {notice.title && <strong>{notice.title}</strong>}
-          {notice.body && <span>{notice.body}</span>}
+          {notice.body && <span ref={words}>{notice.body}</span>}
+          {short && (cut || open) && <button type="button" className="lw-notice-more" data-testid="notice-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Less' : 'More'}</button>}
         </div>
         {notice.actions.length > 0 && (
           <div className="lw-notice-actions">
