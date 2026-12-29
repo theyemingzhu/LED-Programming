@@ -102,8 +102,16 @@ function useOtherCards(cards, liveId) {
   useEffect(() => {
     setChecking(true);
     const first = setTimeout(look, 400);
-    const timer = setInterval(look, CARD_LOOK_MS);
-    const onFront = () => { if (document.visibilityState === 'visible') void look(); };
+    let timer = setInterval(look, CARD_LOOK_MS);
+    const onFront = () => {
+      if (document.visibilityState !== 'visible') return;
+      // A foreground check replaces the next scheduled check. Keep the
+      // immediate fresh read, even if an older answer is still on its way.
+      clearTimeout(first);
+      clearInterval(timer);
+      timer = setInterval(look, CARD_LOOK_MS);
+      void look();
+    };
     document.addEventListener('visibilitychange', onFront);
     return () => { round.current += 1; clearTimeout(first); clearInterval(timer); document.removeEventListener('visibilitychange', onFront); };
   }, [key, look]);
