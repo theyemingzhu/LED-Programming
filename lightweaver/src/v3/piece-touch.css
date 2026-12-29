@@ -1,0 +1,6 @@
+/* The piece on Patterns takes clicks (PieceTouch.jsx). */
+.pt-stage { position: absolute; inset: 0; }
+.pt-stage.is-over { cursor: pointer; }
+.pt-frames { position: absolute; inset: 0; width: 100%; block-size: 100%; overflow: visible; pointer-events: none; }
+.pt-frames path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pt-frames .pt-frame-edge { fill: var(--strip-frame); }
