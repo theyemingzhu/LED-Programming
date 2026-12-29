@@ -47,8 +47,9 @@
 @media (max-width: 640px) {
   .ptn-flow-row:has(> .ptn-row-open) { position: relative; }
   .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choice[aria-pressed="false"] { display: none; }
-  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choices { border-color: transparent; pointer-events: none; }
-  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choice[aria-pressed="true"] { background: none; }
+  /* Three fixed columns in every row: the name, a line, the chosen icon in its own tile, then its name in words. */
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choices { align-self: stretch; align-items: center; overflow: visible; padding-left: var(--space-3); border: 0; border-left: 1px solid var(--border-soft); border-radius: 0; pointer-events: none; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choice[aria-pressed="true"] { width: var(--control-h); height: var(--control-h-sm); border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-hi); }
   .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-now { text-align: left; }
   .ptn-row-open::after { content: ""; position: absolute; inset: 0; }
   .ptn-flow-row:has(> .ptn-row-open) .ptn-sound-tools { position: relative; z-index: 1; }
@@ -57,9 +58,20 @@
   .ptn-flow-row:has(> .ptn-row-open) { min-height: var(--control-h-touch); padding-inline: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev); }
   .ptn-flow-row:has(> .ptn-row-open):active { background: var(--bg-elev-2); }
   .ptn-flow-row:has(> .ptn-row-open)::after { content: ""; flex: none; order: 9; width: var(--space-2); height: var(--space-2); margin-left: var(--space-1); border: solid var(--text-mid); border-width: 0 calc(var(--space-1) / 2) calc(var(--space-1) / 2) 0; transform: rotate(-45deg); }
-  .ptn-flow-row:has(> .ptn-row-open) .ptn-row-open { color: var(--text-hi); font-size: var(--text-control); font-weight: 600; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-row-open { width: calc(var(--adj-label-w, calc(var(--space-12) + var(--space-6))) - var(--space-2)); margin-right: 0; color: var(--text-mid); font-size: var(--text-control); font-weight: 600; text-align: left; }
   .ptn-flow-row:has(> .ptn-row-open) .ptn-row-open svg { display: none; }
-  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-now { color: var(--text-mid); font-size: var(--text-control); }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-now { color: var(--text-hi); font-size: var(--text-control); }
+  /* The Adjust panel's other rows wear the same box and the same columns, so the whole panel reads as one list. */
+  .adj.adj { gap: var(--space-1); --adj-label-w: calc(var(--space-12) + var(--space-6)); }
+  .adj .adj-slider, .adj.adj .ptn-colours, .adj .adj-top { min-height: var(--control-h-touch); padding-inline: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev); column-gap: var(--space-3); }
+  .adj .adj-slider-label, .adj .ptn-colours-label, .adj .adj-top > span:first-child { display: flex; align-items: center; align-self: stretch; border-right: 1px solid var(--border-soft); color: var(--text-mid); font-size: var(--text-control); font-weight: 600; }
+  .adj.adj .adj-row .ptn-row-open { width: auto; font-size: var(--text-control); font-weight: 600; color: var(--text-mid); }
+  .adj .adj-row .ptn-row-open svg { display: none; }
+  .adj .adj-slider-value, .adj .ptn-colours-now { font-size: var(--text-control); }
+  .adj .adj-top { grid-template-columns: var(--adj-label-w) minmax(0, 1fr) auto; }
+  .adj .adj-top span:last-child { font-size: var(--text-control); text-align: left; }
+  .adj .adj-top::after, .adj .ptn-colours:has(.ptn-row-open)::after { content: ""; width: var(--space-2); height: var(--space-2); margin-left: var(--space-1); border: solid var(--text-mid); border-width: 0 calc(var(--space-1) / 2) calc(var(--space-1) / 2) 0; transform: rotate(-45deg); }
+  .adj .ptn-colours:has(.ptn-row-open) { grid-template-columns: var(--adj-label-w) minmax(0, 1fr) auto auto; }
   .choice-sheet-back { position: fixed; inset: 0; z-index: 1200; background: color-mix(in oklch, var(--light-well) 55%, transparent); animation: choice-dim var(--dur-out) var(--ease-out); }
   .choice-tray.is-sheet { left: 0; right: 0; bottom: 0; width: auto; max-height: 78vh; border-width: 1px 0 0; border-radius: calc(var(--r-lg) * 3) calc(var(--r-lg) * 3) 0 0; padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); animation: choice-rise var(--dur-out) var(--ease-out); }
   .choice-tray.is-sheet::before { content: ""; justify-self: center; width: var(--space-8); border-top: var(--space-1) solid var(--border); border-radius: var(--r-lg); }
