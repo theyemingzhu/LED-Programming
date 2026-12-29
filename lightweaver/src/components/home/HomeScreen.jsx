@@ -91,6 +91,7 @@ export function HomeScreen({
   onOpenCardHome,
   onLibraryMutated,
   openingFile,
+  openedFromFile = false,
   googleOutcome,
 }) {
   const {
@@ -220,6 +221,7 @@ export function HomeScreen({
     : null;
   const fileEntry = files.find(entry => entry.projectId === project.id) || null;
   const savedInBrowser = browserRecord && !projectHasUnsavedChanges && projectLifecycleLabel === 'Saved in browser';
+  const lifecycleStatus = openedFromFile && projectLifecycleLabel === 'New project' ? '' : projectLifecycleLabel;
   // Only the first Card screen asks for this shortcut. Leave Recent intact
   // whenever it has work to open, a draft, or a recovery warning to show.
   const emptyStart = openingSavedWork && page === 'recent' && !items.length
@@ -541,14 +543,16 @@ export function HomeScreen({
               {projectHasUnsavedChanges && (
                 <span className="proj-dirty" data-testid="projects-current-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" />
               )}
-              {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
+              {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && lifecycleStatus && <span className="proj-status">{lifecycleStatus}</span>}
             </div>
             <span className="home-open-now-association" data-testid="projects-association">
               {library.differentDraftAccount ? 'Automatic online saving is off. This project is open in this browser.' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,
-                persistedDestination: projectLifecycle?.persistedDestination,
+                openedFromFile,
+                persistedDestination: projectLifecycle.persistence?.revision === projectLifecycle.editedRevision
+                  ? projectLifecycle.persistence?.destination : null,
               })}
             </span>
           </div>

@@ -1420,6 +1420,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const fileInputRef = useRef(null);
   const projectFileOpeningRef = useRef(false);
   const [projectFileOpening, setProjectFileOpening] = useState(false);
+  // A file can share its project ID with a browser copy or another backup.
+  // Remember the successful open, without marking any edits as saved.
+  const [openedFileGeneration, setOpenedFileGeneration] = useState(null);
   const showWorkspaceEvent = useCallback((message, options = {}) => {
     workspaceEventIdRef.current += 1;
     setWorkspaceEvent({ id: workspaceEventIdRef.current, message, kind: options.kind || 'success', persistent: options.persistent === true, review: options.review === true, source: options.source || '' });
@@ -3547,6 +3550,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       const result = await importProjectFromPickedFile(file, { replaceProject, ...projectImportCleanup });
       outcome = result;
       if (result.ok) {
+        setOpenedFileGeneration(result.marker?.generation ?? null);
         closeHomeInPlace();
         if (handle) {
           const opened = result.project;
@@ -4215,6 +4219,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           onOpenCardHome={openCardHomeFromHome}
           onLibraryMutated={refreshBrowserAssociationSnapshot}
           openingFile={projectFileOpening}
+          openedFromFile={openedFileGeneration === projectLifecycle.generation}
           googleOutcome={googleOutcome}
         />
       )}
