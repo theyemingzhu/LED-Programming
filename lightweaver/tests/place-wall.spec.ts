@@ -92,6 +92,29 @@ for (const role of ['owner', 'worker'] as const) test('unpublished assigned artw
   expect(cards.map(card => controls(card).length)).toEqual([0, 0]);
 });
 
+test('returning to All after a successful solo change shows status until the next group command', async ({ page }) => {
+  const { cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });
+  const view = await openPanel(page);
+  const summary = view.getByTestId('place-control-summary');
+  const play = (name: string) => view.getByTestId('wall-looks').getByRole('button', { name, exact: true }).click();
+  const sent = () => cards.map(card => controls(card).filter(r => r.body.patternId).map(r => r.body.patternId));
+  await play('Ocean');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  await view.getByRole('button', { name: 'Look again' }).click();
+  await expect(summary).toHaveText('2 discovered · 2 available · Status only');
+  await choice(view, '2, Right, Mandala').click();
+  await play('Aurora');
+  await expect(view.getByTestId('place-sentence')).toContainText('Changed on Mandala');
+  expect(sent()).toEqual([['ocean'], ['ocean', 'aurora']]);
+  await choice(view, 'All').click();
+  await expect(summary).toHaveText('2 discovered · 2 available · Status only');
+  expect(cards.map(card => card.state.currentId)).toEqual(['ocean', 'aurora']);
+  expect(sent()).toEqual([['ocean'], ['ocean', 'aurora']]);
+  await play('Plasma');
+  await expect(summary).toContainText('2 accepted · 2 verified');
+  expect(sent()).toEqual([['ocean', 'plasma'], ['ocean', 'aurora', 'plasma']]);
+});
+
 for (const surface of ['panel', 'wall'] as const) {
   test('a group refresh shows status, keeps the playing look and sends nothing in the ' + surface, async ({ page }) => {
     const { place, cards } = await wallFixture(page, 'owner', { made: TREE_AND_MANDALA, sharedClock: true });

@@ -9,6 +9,24 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Returning from solo control · 28 Dec, 22:49 PST · active
+
+On Studio 3526 the group view showed “0 accepted · 0 verified” on
+returning to All after a successful solo command. No command had gone
+to the group. The browser test reproduced this after the first refresh
+fix. The new check covers the solo change, switching back without sending
+anything, and the next command to both. All 15 focused browser cases
+and 140 source checks passed locally. Real refusal counts still show.
+
+On both physical cards Blink returned a separate confirmation. Releasing
+Mandala left Tree in the same window. Take control restored Mandala.
+After a full Chrome quit and normal launch both IDs were verified on
+firmware 1.9.1 build 3500. No one witnessed LED output or power return.
+Windows remained running. A separate defect repeated twice when
+switching back to Tree after a successful Mandala cable read. Tree
+settings offered Wi-Fi setup for the already connected Mandala.
+Preserve both cards and resolve this offer without reprovisioning.
+
 ### Returning to a linked pair · 28 Dec, 22:30 PST · active
 
 On Studio 3526, firmware 1.9.1 build 3500, regular Chrome found both
