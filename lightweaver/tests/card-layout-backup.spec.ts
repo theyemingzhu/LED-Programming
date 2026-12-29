@@ -413,6 +413,18 @@ for (const [mode, name] of [
     expect(checks).toHaveLength(mode === 'lost' || mode === 'stalled' ? 2 : 1);
     expect(commits() - beforeCommits).toBe(1);
     if (mode === 'refused') {
+      await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+      const log = page.getByTestId('card-action-text');
+      await expect(log).toBeVisible();
+      const receipts = (await log.inputValue()).split('\n');
+      const stored = receipts.filter(line => line.includes(' · save · ok · ') && line.endsWith(' · stored')).at(-1);
+      const number = stored?.match(/#\d+ ·/)?.[0];
+      expect(number).toBeTruthy();
+      const copy = receipts.filter(line => number && line.includes(number) && line.includes(' · save · layout · '));
+      expect(copy).toHaveLength(1);
+      expect(copy[0]).toContain('Playback saved. Offline layout · request refused · reading the copy back');
+      for (const secret of [MATRIX_CARD_ID, MATRIX_PROJECT_ID, firstBoot, committedHead]) expect(copy[0]).not.toContain(secret);
+      expect(commits() - beforeCommits).toBe(1);
       expect(writes()).toBe(before + 1);
       return;
     }

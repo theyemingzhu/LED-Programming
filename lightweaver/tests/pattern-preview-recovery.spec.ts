@@ -56,6 +56,50 @@ for (const [patternId, size, stall] of [['ripple', 12, 'ready'], ['fire', 553, '
   });
 }
 
+test('a late startup from the previous connection cannot stop the current Aurora opening', async ({ page }) => {
+  await page.evaluate(async () => {
+    const React = (await import('/node_modules/.vite/deps/react.js')).default;
+    const client = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const { PatternPreview } = await import('/src/v3/PatternPreview.jsx');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;width:540px;height:380px';
+    document.body.replaceChildren(host);
+    const root = (client.createRoot || client.default.createRoot)(host);
+    const opening = {};
+    const patternId = 'aurora';
+    const pts = Array.from({ length: 12 }, (_, i) => ({ i, x: i, y: 0, p: i / 11 }));
+    const strips = [{ id: 'one', patternId, pts }];
+    let frames = 0, starts = 0;
+    const render = (current: boolean) => root.render(React.createElement(PatternPreview, {
+      patternId, playing: true, strips, previewOwner: { opening }, compactRibbon: true,
+      onFrame: (pixels: unknown[]) => {
+        if (!current) host.dataset.obsolete = 'yes';
+        else if (pixels.length === 12) host.dataset.painted = String(++frames);
+      },
+    }));
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super();
+        this.port1.addEventListener('message', event => {
+          if (event.data?.ready !== true) return;
+          host.dataset.starts = String(++starts);
+          if (starts === 1) {
+            event.stopImmediatePropagation();
+            render(true);
+          }
+        });
+      }
+    };
+    render(false);
+  });
+  const host = page.locator('[data-starts]');
+  await expect(host).toBeVisible();
+  await expect.poll(async () => Number(await host.getAttribute('data-painted')), { timeout: 8500 }).toBeGreaterThan(3);
+  await expect(host).toHaveAttribute('data-starts', '2');
+  expect(await host.getAttribute('data-obsolete')).toBeNull();
+  await expect(page.getByText(/Pattern preview stopped/)).toHaveCount(0);
+});
+
 async function playingPreview(page: Page, mode: 'forge' | 'built-in' | 'custom strip' | 'custom blend' | 'unknown strip') {
   await page.evaluate(async mode => {
     const React = (await import('/node_modules/.vite/deps/react.js')).default;

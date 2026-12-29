@@ -11,6 +11,19 @@ test('explicit playlist evidence reports playing',()=>assert.equal(deriveCardSes
 
 const output = sourceClass => ({ ...link.readiness, currentPatternId: 'fire', lwOutput: { sourceClass } });
 
+test('matching playback from the card is still missing the original drawing', () => {
+  const project = { id: 'art', revision: 1, fingerprint: 'aaa', origin: { kind: 'card-partial', cardId: 'lw-one' },
+    layout: { strips: [{ name: 'Strip 1', pathData: 'M 80 100 L 600 100' }] } };
+  const view = deriveCardSessionView({ link, project });
+  assert.equal(view.draft.relationship, 'matches');
+  assert.equal(view.capabilities.installedControl, true);
+  assert.equal(view.differenceCopy, 'Playback matches. This copy lacks the original artwork.');
+  assert.equal(view.draft.partial, true);
+  const complete = deriveCardSessionView({ link, project: { ...project, layout: { svgText: '<svg/>' } } });
+  assert.equal(complete.differenceCopy, 'Studio and the card match.');
+  assert.equal(deriveCardSessionView({ link, project: { ...project, fingerprint: 'bbb' } }).draft.relationship, 'differs');
+});
+
 test('the installed status line stays in place when the card reports the open title late', () => {
   const setup = readFileSync(new URL('../v3/lw-setup.jsx', import.meta.url), 'utf8');
   const start = setup.indexOf('const cardOnly =');

@@ -81,10 +81,19 @@ export function canRetryPreviewTile({ trusted, error, selected, id, strips }) {
     && shippedPreview({ patternId: strips?.[0]?.patternId, strips });
 }
 
+// A deliberately different selection needs a clean canvas and error state,
+// even if its stock artwork has identical dimensions and source. Never use
+// selection changes to restart an unchanged custom or unsupported program.
+export function stockPreviewKey(strips, selection) {
+  const ids = previewIds({ patternId: strips?.[0]?.patternId, strips });
+  return fixedPreviewFor(ids) ? JSON.stringify(selection) : null;
+}
+
 // Retry a lost worker once. A second attached timeout for a previously
 // painted stock look can switch to fixed math instead of retrying again.
 export function createPreviewRecovery({ now = () => performance.now() } = {}) {
   let paintedGeneration = null, retriedGeneration = null, recoveredFrames = 0;
+  let supersededOpening = null;
   let paintedOwner = null, paintedIds = [];
   let lateGeneration = null, lateOwner = null, lateReplies = 0;
   const recentDelays = [];
@@ -143,11 +152,21 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
     takeRetry(generation, error, options, frame) {
       if (fixedGeneration === generation || !shippedPreview(options)) return false;
       if (paintedGeneration !== generation || (frame?.owner && frame.owner !== paintedOwner)) {
-        // Nothing from this owner has painted yet. Never retry the worker.
         // Only an actual attached deadline for this visible stock request
         // may switch the next sample to the fixed, byte-checked kernels.
         const ids = attachedTimeouts.get(error);
-        if (!ids || !frame?.owner || frame.currentOwner !== frame.owner || frame.hidden !== false) return false;
+        if (!ids || !frame?.owner || frame.hidden !== false) return false;
+        if (frame.currentOwner !== frame.owner) {
+          // The connection settled before the first frame. The obsolete
+          // request can neither paint nor stop this same opening view. Let
+          // its new owner sample in isolation once, without inheriting fixed
+          // pixels or any approval to run source on the page.
+          if (frame.layoutPreview || paintedGeneration === generation || supersededOpening === generation
+            || !frame.owner.opening || frame.owner.opening !== frame.currentOwner?.opening
+            || !sameIds(previewIds(options), ids) || !fixedPreviewFor(ids)) return false;
+          supersededOpening = generation;
+          return true;
+        }
         return useFixed(generation, options, ids, null, frame.owner, frame.layoutPreview === true);
       }
       if (retriedGeneration === generation) {

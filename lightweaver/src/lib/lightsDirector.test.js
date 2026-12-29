@@ -78,6 +78,48 @@ const claimOf = (director, id, frame, extra = {}) => director.claim({
 const editorTarget = { host: 'card.local', cardId: 'c1', projectId: 'p1', bootId: 'boot-1' };
 const editorClaim = { ...editorTarget, livePreview: true, editorFollow: true };
 
+test('only an accepted, exact Patterns session can prove a short gap and its return', async () => {
+  const { director, sessions, clock } = setup({ undelivered: true });
+  let allowed = true;
+  director.setFrontScreen('pattern');
+  const target = { ...editorTarget, controllerGeneration: 8 };
+  const claim = claimOf(director, 'editor', '#abba11', { ...editorClaim, ...target,
+    screen: 'pattern', source: 'By GPIO · Aurora', validate: () => allowed });
+  await director.whenSettled();
+  const proof = (patch = {}) => director.patternDelivery({ ...target, ...patch });
+  assert.equal(proof(), null);
+  const ack = session => session.emit({ state: 'live', delivered: true, frameTag: session.tag });
+  ack(sessions[0]);
+  const first = proof();
+  assert.ok(first.stream && first.delivered);
+  for (const changed of [{ host: 'else.local' }, { bootId: 'b2' }, { cardId: 'c2' },
+    { projectId: 'p2' }, { controllerGeneration: 9 }]) assert.equal(proof(changed), null);
+  allowed = false;
+  assert.equal(proof(), null);
+  allowed = true;
+  await clock.advance(1600);
+  assert.equal(proof(), null, 'old receipt before the stall callback');
+  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 1600 });
+  assert.deepEqual(proof(), { stream: first.stream, delivered: false, ageMs: 1600, ackAt: 0 });
+  ack(sessions[0]);
+  assert.equal(proof().stream, first.stream);
+  assert.equal(proof().ackAt, 1600);
+  claim.setSource('Another look');
+  claim.setSource('By GPIO · Aurora');
+  assert.equal(proof(), null, 'round trip through another source');
+  await clock.advance(60);
+  ack(sessions[0]);
+  const second = proof();
+  assert.notEqual(second.stream, first.stream);
+  sessions[0].emit({ state: 'error', error: new Error('lost'), permissionRefused: true });
+  assert.equal(proof(), null);
+  await clock.advance(100);
+  ack(sessions[1]);
+  assert.notEqual(proof().stream, second.stream, 'same claim after reopening the stream');
+  claim.release();
+  assert.equal(proof(), null);
+});
+
 test('losing the foreground grant during handoff never asks for new frame permission', async () => {
   let current = true;
   const { director, sessions, log } = setup({ director: {

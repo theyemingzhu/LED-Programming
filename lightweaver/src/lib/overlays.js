@@ -142,6 +142,15 @@ export const overlaysOf = grouping => (Array.isArray(grouping?.overlays) ? group
 export const visibleOverlays = grouping => overlaysOf(grouping).filter(overlay => !overlay.hidden);
 export const hasVisibleOverlays = grouping => visibleOverlays(grouping).length > 0;
 
+// The drawer and Hold to see before temporarily change only the drawing.
+// Outside a comparison useOverlayCanvas returns the exact same list for both.
+export function layoutOverlayFrames({ placed, showing, previewTrails, ...options }) {
+  return {
+    playing: placed.length ? mixOverlays({ ...options, overlays: placed }) : null,
+    preview: showing === placed ? null : mixOverlays({ ...options, overlays: showing, trails: previewTrails }),
+  };
+}
+
 // Every overlay id in the record, rows of comp columns included (a row no
 // column shows right now still owns its id).
 const recordOverlayIds = state => new Set((state?.groupings || []).flatMap(grouping => [

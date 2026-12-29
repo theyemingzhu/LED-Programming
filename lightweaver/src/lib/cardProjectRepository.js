@@ -87,7 +87,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       const result = await authority.request(`/api/projects/read?id=${queryId(projectId)}`, { headers: ownerHeaders(authority, capability), signal });
       return result ? validateProjectEnvelope(result.envelope || result) : null;
     },
-    async save(envelope, expectedHead = null, { signal } = {}) {
+    async save(envelope, expectedHead = null, { signal, layoutCheck } = {}) {
       const capability = requireCapability(authority);
       if ((authority.ownerCapabilityExpectedHead || null) !== (expectedHead || null)) {
         throw new Error('Owner capability is bound to a different project head. Pair again before saving.');
@@ -99,6 +99,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       const valid = validateProjectEnvelope(envelope);
       const bytes = new TextEncoder().encode(canonicalProjectJson(valid));
       const transferHash = sha256Canonical(valid);
+      if (layoutCheck) layoutCheck.stage = 'preflight';
       const preflight = await authority.request('/api/projects/preflight', {
         method: 'POST', signal,
         body: {
@@ -118,6 +119,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       if (signal?.aborted) throw abortError();
       const requestedChunk = Number(preflight?.chunkSize) || maxChunkBytes;
       const chunkSize = Math.max(1, Math.min(maxChunkBytes, requestedChunk));
+      if (layoutCheck) layoutCheck.stage = 'begin';
       const begun = await authority.request('/api/projects/begin', {
         method: 'POST', signal,
         body: {
@@ -131,6 +133,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
         }, headers,
       });
       if (begun?.ok === false) throw new Error(begun.error || 'The card did not start the project upload.');
+      if (layoutCheck) layoutCheck.stage = 'chunk';
       for (let offset = 0, index = 0; offset < bytes.byteLength; offset += chunkSize, index++) {
         if (signal?.aborted) throw abortError();
         const chunk = bytes.slice(offset, Math.min(bytes.byteLength, offset + chunkSize));
@@ -141,6 +144,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
         });
       }
       if (signal?.aborted) throw abortError();
+      if (layoutCheck) layoutCheck.stage = 'commit';
       const committed = await authority.request('/api/projects/commit', {
         method: 'POST', signal,
         headers,
@@ -170,6 +174,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
         ? AbortSignal.timeout(READ_MS) : null;
       // Never repeat a write or renew a permission. Recheck the same grant
       // across the short wait and the response, using the original deadline.
+      if (layoutCheck) layoutCheck.stage = 'readback';
       const readback = await retryWhileTransient(async retry => {
         if (retry && (!sameCommit() || (deadline && remaining() < READ_MS))) {
           throw new Error('Card changed before the layout could be verified.');

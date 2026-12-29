@@ -15,7 +15,7 @@ import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { awaitingPatternSave, passivePatternAccessLoss, splitPatternCardNotice, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
 import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from '../lib/restartPatternPreview.js';
-import { canRetryPreviewTile } from '../lib/previewRecovery.js';
+import { canRetryPreviewTile, stockPreviewKey } from '../lib/previewRecovery.js';
 import { cardPickupKey } from '../lib/cardPickup.js';
 import { firstRunLookKey, playStarterPattern, starterPatternKey } from '../lib/firstRunLook.js';
 import { checkingFirstLights } from '../lib/firstInstallState.js';
@@ -1572,8 +1572,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       : previewMode === 'piece'
       ? patternPreviewSegments
       : patternPreviewSegments.filter(segment => segment.id === lastPreviewTargetId);
+    // Keep an opening view stable through connection checks. A new selected
+    // document, card or comp must not inherit the previous canvas or error.
+    const previewKey = projectId ? stockPreviewKey(visiblePatternPreviewSegments, [projectId, projectLifecycle.generation,
+      placeCardId || cardTabs?.edited?.id || cardLink?.expectedCard?.id, compId, openColumnId]) : null;
+    const opening = useMemo(() => active && !switchingCard && previewKey ? {} : null,
+      [active, switchingCard, previewKey, projectLifecycle.editedRevision, previewRetry]);
     // A late sample belongs to one screen, look and live connection only.
-    const previewOwner = useMemo(() => ({}), [active, connected, switchingCard, projectId,
+    const previewOwner = useMemo(() => ({ opening }), [opening, active, connected, switchingCard, projectId,
       projectLifecycle.generation, projectLifecycle.editedRevision, placeCardId, placeBootId,
       placeGeneration, cardHost, control.generation, compId, arrangements, draftLooks, previewMode,
       lastPreviewTargetId, previewRetry]);
@@ -3213,7 +3219,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
       try {
         const stillOurs = await prepareEditorSave(cardLink, byItself);
-        if (!stillOurs) return reportStoppedSave(byItself);
+        if (!stillOurs) {
+          if (byItself) finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'control-unverified' });
+          return reportStoppedSave(byItself);
+        }
         if (compHoldingLights.current) await suspendLights('save');
         await savePreviewToCardRun(byItself === true, stillOurs, saveAction);
       } catch (error) {
@@ -3308,7 +3317,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           getCardWiringStatus({ host: safety.host || cardHost, transport: cardLink?.transport, timeoutMs: CARD_READ_RETRY.timeoutMs }),
         ]), { onRetry: keepChecking });
         assertCardDeploymentPreflightIdentity(before, cardStatus);
-        if (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, before, cardStatus)) return;
+        if (byItself && !stillHoldsDesign(cardLink, projectLifecycle.installation, projectId, before, cardStatus)) {
+          finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'copy-unverified' });
+          return;
+        }
         if ((wiringStatus.cardId && wiringStatus.cardId !== before.cardId)
           || (wiringStatus.buildId && wiringStatus.buildId !== before.buildId)) {
           throw new Error('The card changed during the wiring check. Nothing was sent.');
@@ -3318,7 +3330,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         );
         if (wiringStatus.hasCandidate || wiringNeedsTest) {
           // A store nobody pressed never takes the owner to another page.
-          if (byItself) return;
+          if (byItself) {
+            finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'wiring-check' });
+            return;
+          }
           // The Card status installer owns staging, activation, the timed real-
           // light test, and confirmation. Patterns has no authority to confirm
           // a changed physical section layout or re-post an existing candidate.
@@ -3444,7 +3459,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           dispatchCardSave({ type: 'reset' });
           return;
         }
-        storedByCard(saveAction, verification.cardId, exactPrepared.config, evidence?.bootId);
+        const layoutReport = storedByCard(saveAction, verification.cardId, exactPrepared.config, evidence?.bootId);
         dispatchCardSave({ type: 'confirm' });
         setSavingLayoutCopy(true);
         const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
@@ -3495,6 +3510,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // A new browser opens the card's layout copy. Keep it in sync with
         // the exact draft just verified, even if another edit is in progress.
         const backup = await saveCardBackupAfterInstall({
+          layoutCheck: layoutReport?.check,
           host: safety.host || cardHost, prepared: exactPrepared, previousStatus: cardStatus, session: cloudSession,
           sameBootSave: response.rebooting ? null : {
             link: cardLink, evidence,
@@ -3506,6 +3522,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             devices: { ...snapshot.devices, standaloneController: nextController },
           },
         }).catch(() => ({ ok: false, reason: 'failed' }));
+        layoutReport?.finish(backup);
         setSavedDraft({ id: projectId, generation: requestedGeneration, revision: requestedRevision });
         const plan = restartingSave.current;
         if (plan && evidence?.bootId && evidence.bootId !== plan.bootId) {
@@ -4435,6 +4452,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       });
     };
     const keeping = useKeepOnPiece({
+      compAction,
       active: active && !switchingCard && !colorOrderOpen, projectId, projectName, cardId: liveCardId,
       editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
       loadKey: `${projectLifecycle.generation}|${scratchScope}`,
@@ -5000,6 +5018,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                         </div>
                       ) : visiblePatternPreviewSegments.length ? (
                         <PatternPreview
+                          key={previewKey}
                           strips={visiblePatternPreviewSegments}
                           previewOwner={previewOwner}
                           previewRetry={previewRetry}

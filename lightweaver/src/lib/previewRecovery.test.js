@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getPatternById, isShippedPreviewSource, listPatterns } from './patternRegistry.js';
-import { canRetryPreviewTile, createPreviewRecovery, frameBudget, startFrameDeadline } from './previewRecovery.js';
+import { canRetryPreviewTile, createPreviewRecovery, frameBudget, startFrameDeadline, stockPreviewKey } from './previewRecovery.js';
 import { renderIsolatedPixelFrame } from './isolatedFrameEngine.js';
 import { renderPixelFrame } from './frameEngine.js';
 import { compile, evalPixel } from './patterns.js';
@@ -10,6 +10,88 @@ const frameDeadline = options => frameBudget(options).waitMs;
 
 const plasma = { deadlineMs: 500, dialect: 'modern', animatedPreview: true,
   sources: [getPatternById('plasma').code], descriptors: [['plasma', 0]] };
+
+for (const startup of [true, false]) {
+  test(`a stale Aurora ${startup ? 'startup' : 'pixel'} deadline cannot stop the first sample after connection settles`, async t => {
+    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+    const recovery = createPreviewRecovery(), opening = {}, owner = { opening }, connected = { opening };
+    const options = { patternId: 'aurora', strips: [{ id: 'strip', patternId: 'aurora',
+      pts: Array.from({ length: 12 }, (_, i) => ({ x: i, y: i % 3, p: i / 11 })) }] };
+    let attempts = 0, expired;
+    const isolated = {
+      render(job) {
+        assert.equal(job.samples.length, 12);
+        if (++attempts === 2) return new Uint8Array(36).fill(123);
+        return new Promise((_, reject) => {
+          const budget = frameBudget({ ...plasma, ...job });
+          if (startup) budget.startupMs = 3000;
+          startFrameDeadline(budget, error => { expired = error; reject(error); }, null, () => true);
+        });
+      },
+    };
+    const first = renderIsolatedPixelFrame({ ...options, t: 0 }, recovery.rendererFor(1, isolated, owner));
+    const stale = { owner, currentOwner: connected, hidden: false };
+    assert.equal(recovery.fresh(1, stale), false, 'an old reply must never paint on the new connection');
+    t.mock.timers.tick(startup ? 2999 : 2199);
+    assert.equal(expired, undefined);
+    t.mock.timers.tick(1);
+    await assert.rejects(first, /deadline/);
+    assert.equal(recovery.takeRetry(1, expired, options, stale), true);
+    const next = recovery.rendererFor(1, isolated, connected);
+    assert.equal(next, isolated, 'no fallback authorization may cross the change of owner');
+    assert.equal(recovery.takeRetry(1, expired, options, stale), false, 'no unbounded restarts');
+    const { pixels } = await renderIsolatedPixelFrame({ ...options, t: 3.5 }, next);
+    assert.equal(attempts, 2);
+    assert.equal(pixels.length, 12);
+    assert.deepEqual(pixels[0], { r: 123, g: 123, b: 123 });
+    assert.equal(recovery.fresh(1, { owner: connected, currentOwner: connected, hidden: false }), true);
+  });
+}
+
+test('settling never grants a new sample to a hidden, changed or untrusted opening or a detached worker', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const opening = {};
+  const stale = { owner: { opening }, currentOwner: { opening }, hidden: false };
+  const timeout = (id = 'plasma', attached = true) => {
+    let error;
+    const budget = frameBudget({ ...plasma, descriptors: [[id, 0]], sources: [getPatternById(id)?.code || 'while(true){}'] });
+    startFrameDeadline({ ...budget, startupMs: 3000 }, reason => { error = reason; }, null, () => attached);
+    t.mock.timers.tick(3000);
+    return error;
+  };
+  const error = timeout();
+  for (const [reason, look, change] of [
+    [new Error(error.message)], [timeout('plasma', false)], [timeout('custom')], [timeout('lw2-forge'), { patternId: 'lw2-forge' }],
+    [error, { patternId: 'fire' }], [error, { strips: [{ patternId: 'custom' }] }],
+    [error, {}, { hidden: true }], [error, {}, { currentOwner: { opening: {} } }],
+    [error, {}, { owner: {} }], [error, {}, { layoutPreview: true }],
+  ]) {
+    const recovery = createPreviewRecovery();
+    assert.equal(recovery.takeRetry(1, reason, { patternId: 'plasma', ...look }, { ...stale, ...change }), false);
+    assert.equal(recovery.rendererFor(1, null, stale.currentOwner), null);
+  }
+});
+
+test('identical Aurora artwork gets a clean view on a different document, card or comp only for exact stock', () => {
+  const strips = [{ patternId: 'aurora' }];
+  const selection = ['project', 2, 'card', 'group', 'comp'];
+  const key = stockPreviewKey(strips, selection);
+  assert.ok(key);
+  assert.equal(stockPreviewKey(structuredClone(strips), [...selection]), key);
+  selection.forEach((value, i) => {
+    const other = [...selection];
+    other[i] = String(value) + '-changed';
+    assert.notEqual(stockPreviewKey(strips, other), key);
+  });
+  for (const id of ['custom', 'lw2-forge', 'toString']) {
+    assert.equal(stockPreviewKey([...strips, { patternId: id }], selection), null);
+  }
+  const entry = getPatternById('aurora'), source = entry.code;
+  try {
+    entry.code = 'while (true) {}';
+    assert.equal(stockPreviewKey(strips, selection), null);
+  } finally { entry.code = source; }
+});
 
 for (const [patternId, count, startup] of [['ripple', 12, true], ['fire', 553, false]]) {
   test(`an attached cold ${patternId} deadline recovers a fresh sample without a new worker`, async t => {

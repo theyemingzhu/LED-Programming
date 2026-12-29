@@ -2,6 +2,7 @@ import { deriveCardLifecycle } from './cardLifecycle.js';
 import { sanitizeProjectId } from './projectIdentity.js';
 import { lifecycleLabel } from './projectLifecycle.js';
 import { cardLooksUnreadable } from './cardLookReadState.js';
+import { projectCopyKind } from './projectCopyLabel.js';
 
 // A direct or bridge ping can carry the raw firmware field. The Card page
 // may still hold a different source from earlier in this very same boot.
@@ -56,6 +57,8 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
   // L1: never "matches" while this card's look list could not be read whole.
   else if (life.exactProject && !cardLooksUnreadable(r.cardId || link.card?.id)) relationship = 'matches';
   else if (id && cardId && id !== cardId || fp && cardFp && fp !== cardFp) relationship = 'differs';
+  // An exact playback match says nothing about the artwork in this document.
+  const partial = projectCopyKind(project) === 'card-partial';
   const changedDomains = life.state === 'length-mismatch' ? ['wiring'] : [];
   const installationState = r.safeMode ? 'recovery' : r.provisionalSetup ? 'provisional'
     : link.cardBlank === true ? 'empty' : r.knownGoodProject === true ? 'installed' : 'unknown';
@@ -83,13 +86,14 @@ export function deriveCardSessionView({ link = {}, project = null, lifecycle = n
     connection: { state: current ? 'Connected' : freshness === 'stale' ? 'Reconnecting · last seen' : life.connectionLabel, reason: life.reason },
     installation: { state: installationState, projectId: cardId, name: reportedTitle || 'Installed project', outputs: r.outputs || freshStatus?.outputs || [], revision: r.projectRevision, fingerprint: cardFp, wiringDigest: r.wiringDigest || '' },
     playback: playbackOf(r, freshStatus, verifiedPlayback),
-    draft: { relationship, changedDomains },
+    draft: { relationship, changedDomains, partial },
     checks: { count: 'unknown', colour: 'unknown', direction: 'unknown', source: 'No card-bound physical confirmation reported' },
     capabilities: { installedControl, draftEdit: installedControl && relationship === 'matches', projectReadback: current },
     summaryCode,
     primaryAction: installedControl ? 'Control installed project' : life.label,
     differenceCopy: untouchedStarter || !current ? '' : relationship === 'matches'
-      ? namesDiffer ? 'The project names differ.' : 'Studio and the card match.'
+      ? namesDiffer ? 'The project names differ.'
+        : partial ? 'Playback matches. This copy lacks the original artwork.' : 'Studio and the card match.'
       : relationship === 'differs'
       ? changedDomains.includes('wiring') ? 'The light counts in Studio and on the card differ.' : 'The project in Studio differs from the one on the card.'
       : 'Studio can’t confirm that these copies match.',

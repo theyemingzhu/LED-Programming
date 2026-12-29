@@ -88,6 +88,16 @@ function chipText(relationship, overrides = {}) {
   return renderToStaticMarkup(React.createElement(Slot)).replace(/<[^>]*>/g, '');
 }
 
+test('the installed chip identifies strip-only playback without hiding a pending save or a mismatch', () => {
+  const partial = {
+    deriveCardSessionView: () => ({ capabilities: { installedControl: true }, draft: { relationship: 'matches', partial: true } }),
+    keeping: {}, hasChangedAssignments: false,
+  };
+  assert.equal(chipText('matches', partial), 'On the card · Partial copy');
+  assert.equal(chipText('matches', { ...partial, keeping: { waiting: true } }), 'Save pending');
+  assert.equal(chipText('matches', { ...partial, cardLifecycle: { projectIdRelationship: 'different' } }), 'Card holds another project');
+});
+
 test('both whole-piece and section previews show the pending save instead of a separate draft or an installed look', () => {
   assert.deepEqual([chipText('differs'), chipText('matches')], ['Save pending', 'Save pending']);
   assert.equal(chipText('differs', { storing: true, keeping: {} }), 'Saving changes…');

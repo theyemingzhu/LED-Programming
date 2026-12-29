@@ -38,8 +38,9 @@ export function readCardBackupResult(cardLink, verifiedAuthority = null) {
   if (backupRead?.key === key) return backupRead.read;
   const authority = verifiedAuthority || getActiveCardTransportAuthority(cardLink.host);
   if (!authority || authority.cardId !== cardId || authority.bootId !== bootId) return Promise.resolve(null);
-  const read = readCardLayoutBackup({ authority, emptyResult: EMPTY_CARD_BACKUP });
-  backupRead = { key, read };
+  const check = {};
+  const read = readCardLayoutBackup({ authority, emptyResult: EMPTY_CARD_BACKUP, layoutCheck: check, layoutLink: cardLink });
+  backupRead = { key, read, check };
   read.then(value => { if (!value && backupRead?.read === read) backupRead = null; });
   return read;
 }
@@ -81,11 +82,16 @@ export function forgetCardBackupReads() { backupRead = null; }
 export async function saveCardBackupAfterInstall(options) {
   const result = await saveInstalledLayoutBackup({
     ...options,
-    read: async ({ authority, card, emptyResult }) => {
-      const previous = await readCardBackupResult({
+    read: async ({ authority, card, emptyResult, layoutCheck }) => {
+      const reading = readCardBackupResult({
         host: authority.host, card: { id: card.cardId }, readiness: card,
+        operationGeneration: authority.operationGeneration,
         disconnectGeneration: getCardLinkState().disconnectGeneration,
       }, authority);
+      // Capture this exact shared read before a failure evicts it.
+      const check = backupRead?.read === reading ? backupRead.check : null;
+      const previous = await reading;
+      if (!previous && layoutCheck && check) Object.assign(layoutCheck, check);
       return previous === EMPTY_CARD_BACKUP ? emptyResult : previous;
     },
   });
