@@ -44,6 +44,9 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   // 'silent' requires an open port. 'unopened' carries separate recovery advice.
   const [cableState, setCableState] = useState('');
   const run = useRef(null);
+  // A stopped scan, failed scan or Wi-Fi drop must not turn Look again
+  // into a fresh, disconnected Find that opens previously granted ports.
+  const wifiSearchOnly = useRef(false);
   // Reading a cable is quick and ends by itself. It outlives a stopped search,
   // so a card on USB is still listed when the person goes another way.
   const cable = useRef(null);
@@ -82,7 +85,25 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     run.current = null;
     setState(IDLE);
   }, []);
-  const reset = useCallback(() => { stop(); cable.current?.abort(); firstCable?.retire?.(); setFound([]); setChosen(null); setUsbNote(''); setCableAnswers([]); setCableState(''); }, [stop, firstCable]);
+  const retireCable = useCallback(() => {
+    cable.current?.abort();
+    cable.current = null;
+    // A different card may now be on the same cable. Require a fresh hello.
+    firstCable?.retire?.();
+    setFound(list => list.filter(card => !card.usb && !card.wifiPending));
+    setUsbNote('');
+    setUsbReload(false);
+    setUsbWifiSignal(null);
+    setCableAnswers([]);
+    setCableState('');
+  }, [firstCable]);
+  const reset = useCallback(() => {
+    stop();
+    wifiSearchOnly.current = false;
+    retireCable();
+    setFound([]);
+    setChosen(null);
+  }, [stop, retireCable]);
 
   const showUsbCards = async (rows, signal) => {
     if (signal.aborted) return;
@@ -124,14 +145,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     return checkStations([card], cable.current.signal);
   };
   const beginCableCheck = () => {
-    cable.current?.abort();
-    // A different card may now be on the same cable. Require a fresh hello.
-    firstCable?.retire?.();
-    setFound(list => list.filter(card => !card.usb && !card.wifiPending));
-    setCableAnswers([]);
-    setCableState('');
-    setUsbNote('');
-    setUsbReload(false);
+    retireCable();
     const controller = new AbortController();
     cable.current = controller;
     return controller;
@@ -241,7 +255,12 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     setChosen(null);
     setUsbNote('');
     setState({ ...IDLE, busy: true, pairing: pair, listing });
-    if (!pair && !cardPage && !wifiOnlyId) lookOnCables();
+    // Opening even a previously granted port can restart a playing card.
+    // Find another and its repeat search Wi-Fi only. A worker can still
+    // choose a specific cable without interrupting the Wi-Fi search.
+    if (listing || liveId) wifiSearchOnly.current = true;
+    if (wifiSearchOnly.current) retireCable();
+    else if (!pair && !cardPage) lookOnCables();
     else cable.current?.abort();
     const onProgress = message => { if (current()) setState(value => ({ ...value, message })); };
     const end = result => {

@@ -329,7 +329,7 @@ async function cable(page: Page, { granted = true, old = false, silent = false, 
   // The station answers on the address reported by the USB test port.
   Object.assign(card.state, { bootId: 'boot-cable', stationIp: sameAsTree ? '192.168.18.70' : '192.168.18.201' });
   await page.addInitScript(({ spec, cardId, granted, old, silent, held, project, sameAsTree, holdChooser, handoff }) => {
-    const log = (window as any).__cable = { chooser: 0, sent: [] as any[] };
+    const log = (window as any).__cable = { chooser: 0, opens: 0, sent: [] as any[] };
     let sink: ReadableStreamDefaultController<Uint8Array>;
     let joined = false;
     let attempt = '';
@@ -337,6 +337,7 @@ async function cable(page: Page, { granted = true, old = false, silent = false, 
       connected: true, readable: null, writable: null,
       getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
       open: async () => {
+        log.opens++;
         // One cable, one user, in every window of this browser.
         if ((window as any).__cable.denied) throw new DOMException('Permission denied', 'NotAllowedError');
         if ((window as any).__cable.pendingOpen) return new Promise<void>(resolve => { (window as any).__cable.finishOpen = resolve; });
@@ -428,26 +429,58 @@ test('a USB reply for the active Wi-Fi card never asks another tab to repair tha
   expect([...writes(treeCard), ...writes(ring)].filter(r => /config|wiring|projects/.test(r.path))).toEqual([]);
 });
 
-test('with one card connected, the next one on the cable is still one press away', async ({ page, baseURL }) => {
+test('Find another card and its repeat leave a granted cable closed until a USB choice', async ({ page, baseURL }) => {
+  test.setTimeout(100_000);
+  const ring = await cable(page);
+  ring.state.stationIp = '192.168.18.22';
+  const { card } = await studio(page, baseURL!, {
+    beforeOpen: async () => { await ring.install(page, ['192.168.18.22', 'lightweaver-ee68.local']); },
+  });
+  const treeTab = page.locator('.ct-tab[data-card="' + TREE_CARD + '"]');
+  await expect(page.getByRole('heading', { name: 'Mandala is connected' })).toBeVisible({ timeout: 25_000 });
+  await expect(treeTab).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
+  await treeTab.locator('.ct-main').click();
+  await expect(page.getByRole('heading', { name: 'Tree is connected' })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+  const panel = page.getByTestId('find-another-card');
+  const cableLog = () => page.evaluate(() => {
+    const { chooser, opens, sent } = (window as any).__cable;
+    return { chooser, opens, commands: sent.map((entry: any) => entry.command) };
+  });
+  const before = await cableLog();
+  await page.evaluate(() => {
+    (window as any).__cable.reportedWifi = { transition: 'station', stationIp: '192.168.18.22', transitionPending: false };
+  });
+  for (const pass of ['first', 'again']) {
+    await panel.getByTestId('setup-connect-card').click();
+    await expect(panel.getByRole('button', { name: 'Open Mandala' })).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 35_000 });
+    expect(await cableLog(), pass).toEqual(before);
+    await expect(panel.getByTestId('find-card-where')).toHaveText('2 cards on Wi-Fi. USB cable not checked yet.');
+    await expect(panel.getByRole('button', { name: 'Put another piece on this card' })).toBeEnabled();
+  }
+  await panel.getByTestId('find-usb-card').click();
+  await expect(panel.getByTestId('find-card-where')).toContainText('also answered on the USB cable');
+  expect(await cableLog()).toEqual({ chooser: before.chooser + 1, opens: before.opens + 1, commands: [...before.commands, 'hello'] });
+  await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText('Tree');
+  expect([...changes(card), ...changes(ring)]).toEqual([]);
+});
+
+test('with one card connected, the USB choice is always one press away', async ({ page, baseURL }) => {
   const usb = await cable(page);
   await page.exposeFunction('__cardJoined', () => usb.install(page, ['192.168.18.201']));
   await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70', signedIn: true });
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
   await expect(page.getByTestId('find-card-where')).toHaveText('1 card on Wi-Fi. 1 card on a USB cable.', { timeout: 10_000 });
   await expect(page.getByTestId('usb-card')).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 10_000 });
   await expect(page.getByTestId('found-card')).toHaveCount(0);
   await shot(page, 'usb-while-connected');
 });
 
-test('a remembered USB card leaves a way to choose a second cable without disconnecting Sky', async ({ page, baseURL }) => {
-  await cable(page);
-  const { card } = await studio(page, baseURL!, connectedTree);
-  await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
-  const found = page.getByTestId('usb-card');
-  const where = page.getByTestId('find-card-where');
-  await expect(found).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 12_000 });
-  // Chrome initially grants only Mandala. Lotus uses the same adapter model.
-  await page.evaluate(async () => {
+async function addLotusCable(page: Page, granted: boolean) {
+  // Lotus uses the same adapter model as Mandala.
+  await page.evaluate(async granted => {
     const serial = (navigator as any).serial;
     const [first] = await serial.getPorts();
     const log = (window as any).__lotus = { selections: 0, messages: [] as string[] };
@@ -472,32 +505,61 @@ test('a remembered USB card leaves a way to choose a second cable without discon
       close: async () => { second.readable = second.writable = null; },
     };
     serial.requestPort = async () => { log.selections++; return second; };
-    serial.getPorts = async () => log.selections ? [first, second] : [first];
-  });
+    serial.getPorts = async () => granted || log.selections ? [first, second] : [first];
+  }, granted);
+}
+
+test('a remembered USB card leaves a way to choose a second cable without disconnecting Sky', async ({ page, baseURL }) => {
+  await cable(page);
+  const { card } = await studio(page, baseURL!, connectedTree);
+  await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
+  const found = page.getByTestId('usb-card');
+  const where = page.getByTestId('find-card-where');
+  await expect(found).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 12_000 });
+  await addLotusCable(page, false);
   await shot(page, 'usb-second-port');
   const inspect = page.getByTestId('find-usb-card');
   await expect(inspect).toBeVisible({ timeout: 3500 });
   await expect(inspect).toHaveAccessibleName(/another.*USB|USB.*another|different.*USB|choose.*USB/i);
   await inspect.click();
   await expect(found.filter({ hasText: 'Found Lotus' })).toBeVisible({ timeout: 10_000 });
-  // A fresh passive search should use both grants, without another picker.
+  const second = await page.evaluate(() => (window as any).__lotus);
+  const first = await page.evaluate(() => (window as any).__cable.opens);
+  expect(second.selections).toBe(1);
+  expect(second.messages).toEqual(['hello']);
   await page.getByTestId('find-another-card').getByTestId('setup-connect-card').click({ timeout: 25_000 });
+  await expect(page.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 35_000 });
+  await expect(where).toHaveText('1 card on Wi-Fi. USB cable not checked yet.');
+  await expect(found).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__lotus)).toEqual(second);
+  expect(await page.evaluate(() => (window as any).__cable.opens)).toBe(first);
+  expect(changes(card)).toEqual([]);
+});
+
+test('the initial disconnected Find still checks both granted cables and locks both during setup', async ({ page, baseURL }) => {
+  await cable(page);
+  const { card } = await studio(page, baseURL!);
+  const found = page.getByTestId('usb-card');
+  const where = page.getByTestId('find-card-where');
+  const inspect = page.getByTestId('find-usb-card');
+  await addLotusCable(page, true);
+  await page.getByTestId('setup-connect-card').click({ timeout: 25_000 });
   await expect(where).toContainText(/1 card on Wi-Fi.*2 cards on (?:a )?USB/i, { timeout: 16_000 });
   await expect(found).toHaveCount(2);
   await expect(found.filter({ hasText: 'Found Lotus' })).toHaveCount(1);
   await expect(found.filter({ hasText: 'Found Mandala' })).toHaveCount(1);
   await shot(page, 'usb-both-ports');
   const second = await page.evaluate(() => (window as any).__lotus);
-  expect(second.selections).toBe(1);
-  expect(second.messages.length).toBeGreaterThanOrEqual(2);
-  expect(second.messages.every((command: string) => command === 'hello')).toBe(true);
+  expect(second.selections).toBe(0);
+  expect(second.messages).toEqual(['hello']);
   expect(await page.evaluate(() => (window as any).__cable.sent.every((s: any) => s.command === 'hello'))).toBe(true);
   const lotus = found.filter({ hasText: 'Found Lotus' }).getByTestId('usb-card-wifi-start');
   const mandalaRow = found.filter({ hasText: 'Found Mandala' });
   await mandalaRow.getByTestId('usb-card-wifi-start').click();
   await expect(mandalaRow.getByRole('combobox')).toHaveValue('Art Studio');
   await expect(lotus).toBeDisabled();
-  await expect(page.getByTestId('find-another-card').getByTestId('setup-connect-card')).toBeDisabled();
+  await expect(page.getByTestId('setup-connect-card')).toBeDisabled();
   if (await inspect.isVisible()) await expect(inspect).toBeDisabled();
   await mandalaRow.getByRole('button', { name: 'Back' }).click();
   await expect(lotus).toBeEnabled();
@@ -512,6 +574,7 @@ test('the same Sky on Wi-Fi and USB is counted once and the successful cable che
   await cable(page, { sameAsTree: true });
   const { card } = await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70' });
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
   await expect.poll(() => page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toContain('hello');
   await expect(page.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 45_000 });
   await shot(page, 'usb-same-card');
@@ -523,29 +586,32 @@ test('the same Sky on Wi-Fi and USB is counted once and the successful cable che
 
 for (const manual of [true, false]) for (const problem of ['incomplete', 'interrupted'] as const) test('a USB check that is ' + problem + ' is different from a silent card, and a fresh choice recovers ' + (manual ? 'after the chooser' : 'after an automatic check'), async ({ page, baseURL }) => {
   await cable(page);
-  const { card } = await studio(page, baseURL!, connectedTree);
+  const { card } = await studio(page, baseURL!, manual ? connectedTree : {});
   const breakRead = () => page.evaluate(problem => { (window as any).__cable.broken = problem; }, problem);
-  await expect(page.getByTestId('playback-find-another')).toBeVisible({ timeout: 25_000 });
+  const start = page.getByTestId(manual ? 'playback-find-another' : 'setup-connect-card');
+  await expect(start).toBeVisible({ timeout: 25_000 });
   if (!manual) await breakRead();
-  await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await start.click({ timeout: 30_000 });
   const choose = page.getByTestId('find-usb-card');
   const where = page.getByTestId('find-card-where');
   const note = page.getByTestId('find-usb-note');
   const usb = page.getByTestId('usb-card');
   if (manual) {
+    await choose.click();
     await expect(usb).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 12_000 });
     await breakRead();
     await choose.click();
   }
   await expect(where).toHaveText(/1 card on Wi-Fi\. (?:USB cable check incomplete|The card on the USB cable did not answer)\./, { timeout: 14_000 });
   await shot(page, (manual ? 'usb-read-' : 'usb-auto-read-') + problem);
-  expect(await page.evaluate(() => (window as any).__cable.chooser)).toBe(manual ? 1 : 0);
+  expect(await page.evaluate(() => (window as any).__cable.chooser)).toBe(manual ? 2 : 0);
   await expect.soft(where).toHaveText('1 card on Wi-Fi. USB cable check incomplete.', { timeout: 1500 });
   await expect.soft(note).toContainText(problem === 'incomplete' ? /repl(ied|y)|answered/i : /interrupted|stopped|lost|disconnect/i, { timeout: 1500 });
-  await expect(page.getByTestId('find-another-card')).not.toContainText('Private driver failure text');
+  const panel = manual ? page.getByTestId('find-another-card') : page.locator('.find-card');
+  await expect(panel).not.toContainText('Private driver failure text');
   await expect(usb).toHaveCount(0);
   // Keep the ordinary Settings link separate from advice about the failed read.
-  await expect(page.getByTestId('find-another-card')).not.toContainText(/socket marked COM|Set up a new card/, { timeout: 1600 });
+  await expect(panel).not.toContainText(/socket marked COM|Set up a new card/, { timeout: 1600 });
   await page.evaluate(() => { delete (window as any).__cable.broken; });
   await choose.click();
   await expect(usb).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 12_000 });
@@ -559,6 +625,7 @@ test('a fresh USB check replaces the previous success while Sky stays on Wi-Fi',
   await cable(page, { sameAsTree: true });
   const { card } = await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70' });
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
   const where = page.getByTestId('find-card-where');
   const currentSearch = page.getByTestId('find-another-card');
   const choose = page.getByTestId('find-usb-card');
@@ -618,6 +685,7 @@ test('a new USB reply beside live Sky cannot end with No other card answered', a
   await cable(page);
   await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70' });
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
   await expect(page.getByTestId('usb-card')).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 10_000 });
   await expect(page.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 45_000 });
   await shot(page, 'usb-after-wifi-search');
@@ -683,6 +751,7 @@ test('a fresh tab reply after Find missed the station retires the USB setup offe
     };
   });
   await page.getByTestId('playback-find-another').click();
+  await page.getByTestId('find-usb-card').click();
   const panel = page.getByTestId('find-another-card');
   await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByTestId('usb-card')).toContainText('Mandala');
@@ -780,6 +849,7 @@ test('a new search after reload cannot call a pending USB join connected or sile
     };
   });
   await page.getByTestId('playback-find-another').click();
+  await page.getByTestId('find-usb-card').click();
   const panel = page.getByTestId('find-another-card');
   const wifi = panel.getByTestId('found-card').filter({ hasText: 'Found Mandala' });
   await expect.poll(() => usb.requests.some(entry => entry.path === '/api/status')).toBe(true);
@@ -820,6 +890,7 @@ test('a second search cannot interrupt a USB join between receiving the address 
   });
   const { card } = await studio(page, baseURL!, connectedTree);
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
   const plugged = page.getByTestId('usb-card');
   await plugged.getByTestId('usb-card-wifi-start').click();
   await plugged.getByRole('combobox').selectOption('Cafe', { timeout: 8000 });
@@ -864,6 +935,7 @@ for (const conflict of ['other card', 'build', 'version', 'address', 'restart', 
     await page.exposeFunction('__cardJoined', () => usb.install(page, ['192.168.18.201']));
     const { card } = await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70' });
     await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+    await page.getByTestId('find-usb-card').click();
     const plugged = page.getByTestId('usb-card');
     await plugged.getByTestId('usb-card-wifi-start').click();
     await plugged.getByRole('combobox').selectOption('Cafe', { timeout: 8000 });
@@ -909,6 +981,7 @@ for (const [blockedCommand, busyReason, hint] of [
     const usb = await cable(page);
     const { card } = await studio(page, baseURL!, connectedTree);
     await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+    await page.getByTestId('find-usb-card').click();
     const plugged = page.getByTestId('usb-card');
     await expect(plugged).toHaveAccessibleName('Found Mandala on the USB cable', { timeout: 12_000 });
     await page.evaluate(({ blockedCommand, busyReason }) => Object.assign((window as any).__cable, {
@@ -963,6 +1036,7 @@ test('a changed USB identity between scan and join discards the form without sen
   await cable(page);
   await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70' });
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
   const plugged = page.getByTestId('usb-card');
   await plugged.getByTestId('usb-card-wifi-start').click();
   await plugged.getByLabel('Password').fill('test-draft');
@@ -972,6 +1046,7 @@ test('a changed USB identity between scan and join discards the form without sen
   await expect(plugged).toHaveCount(0, { timeout: 1500 });
   await expect(page.getByTestId('usb-card-wifi')).toHaveCount(0);
   await page.getByTestId('setup-connect-card').click();
+  await page.getByTestId('find-usb-card').click();
   await expect(page.getByTestId('find-card-where')).toHaveText(/1 card on Wi-Fi.*same card.*USB/i);
   expect(await page.evaluate(() => (window as any).__cable.sent.some((request: any) => request.command === 'provision'))).toBe(false);
 });
@@ -982,6 +1057,7 @@ test('a fresh search cannot inherit an old handoff after the USB card has change
   await page.exposeFunction('__cardJoined', () => usb.install(page, ['192.168.18.201']));
   await studio(page, baseURL!, { paired: TREE_CARD, pairedAddress: '192.168.18.70' });
   await page.getByTestId('playback-find-another').click({ timeout: 30_000 });
+  await page.getByTestId('find-usb-card').click();
   const plugged = page.getByTestId('usb-card');
   await plugged.getByTestId('usb-card-wifi-start').click();
   await plugged.getByRole('combobox').selectOption('Cafe');
@@ -997,6 +1073,7 @@ test('a fresh search cannot inherit an old handoff after the USB card has change
     await expect(page.getByTestId('playback-find-another')).toBeVisible({ timeout: 25_000 });
     await page.evaluate(id => { (window as any).__cable.replacementId = id; }, TREE_CARD);
     await page.getByTestId('playback-find-another').click();
+    await page.getByTestId('find-usb-card').click();
     await expect(page.getByTestId('find-card-where')).toContainText('The same card also answered');
   } finally {
     release();
@@ -2079,8 +2156,8 @@ test('a card on the cable that says nothing is named as such, never as no card',
 
 for (const reason of ['in use', 'denied', 'opening'] as const) test('the automatic USB check distinguishes a port that never opened from a silent board: ' + reason, async ({ page, baseURL }) => {
   await cable(page);
-  await studio(page, baseURL!, connectedTree);
-  await expect(page.getByTestId('playback-find-another')).toBeVisible({ timeout: 25_000 });
+  await studio(page, baseURL!);
+  await expect(page.getByTestId('setup-connect-card')).toBeVisible({ timeout: 25_000 });
   await page.evaluate(reason => {
     const cable = (window as any).__cable;
     if (reason === 'in use') localStorage.setItem('test_cable_held', '1');
@@ -2088,8 +2165,8 @@ for (const reason of ['in use', 'denied', 'opening'] as const) test('the automat
     else cable.pendingOpen = true;
     cable.sent.length = 0;
   }, reason);
-  await page.getByTestId('playback-find-another').click();
-  const panel = page.getByTestId('find-another-card');
+  await page.getByTestId('setup-connect-card').click();
+  const panel = page.locator('.find-card');
   const where = page.getByTestId('find-card-where');
   const description = reason === 'denied' ? /permission|allow.*USB/i
     : reason === 'opening' ? /still opening|did not open|open.*time|taking too long|could not open/i

@@ -7,7 +7,7 @@ import { isCardLinkConnected } from '../lib/cardConnectionFlow.js';
 import { cardForProject, lastPieceForCard } from '../lib/cardMemory.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
-import { cardSearchMessage, mergeFoundCard, searchRowStatus, whereItLooked, wifiScanPending } from '../lib/cardSearchStatus.js';
+import { NO_ANSWER, NO_OTHER, cardSearchMessage, mergeFoundCard, searchRowStatus, whereItLooked, wifiScanPending } from '../lib/cardSearchStatus.js';
 
 const sky = 'lw-010203040501', spirit = 'lw-010203040502';
 const project = { id: 'mandala', name: 'Tree', cardBinding: { cardId: sky } };
@@ -17,7 +17,7 @@ const status = { app: 'Lightweaver', provisioningContractVersion: 1, cardId: spi
   runtimePhase: 'ready', commandReady: true, knownGoodProject: true, outputReady: true, playbackReady: true };
 
 // Render just the search hook. No effect runs and no transport is available.
-const bindings = { ...React, isCardLinkConnected, cardForProject, lastPieceForCard, cardSearchMessage, searchRowStatus,
+const bindings = { ...React, NO_ANSWER, NO_OTHER, isCardLinkConnected, cardForProject, lastPieceForCard, cardSearchMessage, searchRowStatus,
   wifiJoinPending, isBenchProjectEvidence, readPersistedCardIdentity: () => paired,
   useFoundCard: () => ({ project, memory: { accountCards: [] } }) };
 const source = readFileSync(new URL('./useFindCard.js', import.meta.url), 'utf8')
@@ -44,6 +44,12 @@ function cablePanel(overrides = {}) {
   let index;
   const hooks = {
     mergeFoundCard, wifiScanPending,
+    // Abort controllers outlive a render just like the search rows.
+    useRef(initial) {
+      const slot = index++;
+      if (slot >= slots.length) slots.push({ current: initial });
+      return slots[slot];
+    },
     useState(initial) {
       const slot = index++;
       if (slot >= slots.length) slots.push(initial);
@@ -102,7 +108,7 @@ test('a fresh cable check keeps a pending handoff distinct and refuses to use a 
   assert.equal(result.usbStarted(result.found[0], new AbortController()), false);
 });
 
-test('Find another card starts both searches after a Wi-Fi-only connection and retires any previous cable check', async () => {
+test('Find another card retires cable evidence and uses Wi-Fi alone, including Look again', async () => {
   for (const hasCable of [false, true]) {
     const calls = [];
     // Card Home passes an empty string before any USB setup or identification.
@@ -113,11 +119,90 @@ test('Find another card starts both searches after a Wi-Fi-only connection and r
       searchPickerCards: async () => { calls.push('wifi'); return { cards: [] }; },
     });
     await offer.look({ others: true });
-    assert.deepEqual(calls, hasCable ? ['retire', 'usb', 'wifi'] : ['usb', 'wifi']);
+    assert.deepEqual(calls, hasCable ? ['retire', 'wifi'] : ['wifi']);
+    calls.length = 0;
+    await offer.look({ others: true });
+    assert.deepEqual(calls, hasCable ? ['retire', 'wifi'] : ['wifi']);
     calls.length = 0;
     offer.reset();
     assert.deepEqual(calls, hasCable ? ['retire'] : []);
   }
+});
+
+test('a new search cannot reuse a cable answer or a late station check', async () => {
+  const calls = [];
+  let release;
+  const { select } = cablePanel({
+    stopQuietCardSearch() {},
+    readUsbCards: async () => { calls.push('usb'); return []; },
+    searchPickerCards: async ({ sweep, onCard }) => {
+      if (!sweep) await new Promise(resolve => { release = () => { onCard({ id: spirit, exactWrites: true }); resolve(); }; });
+      return { cards: [] };
+    },
+  });
+  const pending = select(sky, 1).lookOnUsb();
+  await new Promise(resolve => setImmediate(resolve));
+  const checked = select(sky, 1);
+  assert.deepEqual(checked.cableIds, [spirit]);
+  assert.equal(checked.checkingUsbWifi, true);
+  await checked.look({ others: true });
+  release();
+  await pending;
+  const after = select(sky, 1);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(after.found, []);
+  assert.deepEqual(after.cableIds, []);
+  assert.equal(after.checkingUsbWifi, false);
+  assert.equal(after.cableState, '');
+});
+
+test('a connected switch and a repeat after losing the live connection do not open cables', async () => {
+  const calls = [];
+  const { select } = cablePanel({
+    stopQuietCardSearch() {},
+    readUsbCards: async () => { calls.push('usb'); return []; },
+    searchPickerCards: async () => { calls.push('list'); return { cards: [] }; },
+    directReach: async () => ({ state: 'allowed' }),
+    findCardById: async () => { calls.push('wifi'); return { ok: false, reason: 'not-found' }; },
+  });
+  await select(spirit, 1).look();
+  await select(spirit, 1).look({ others: true });
+  const disconnected = () => select(spirit, 1, { state: 'disconnected' });
+  assert.equal(disconnected().message, NO_OTHER);
+  await disconnected().look();
+  assert.equal(disconnected().message, NO_ANSWER);
+  await disconnected().look();
+  assert.deepEqual(calls, ['wifi', 'list', 'wifi', 'wifi']);
+});
+
+test('neither a failed nor a stopped list search grants permission to open a cable', async () => {
+  const calls = [];
+  const { select } = cablePanel({
+    stopQuietCardSearch() {},
+    readUsbCards: async () => { calls.push('usb'); return []; },
+    searchPickerCards: async () => { throw new Error('scan interrupted'); },
+    directReach: async () => ({ state: 'allowed' }),
+    findCardById: async () => { calls.push('wifi'); return { ok: false, reason: 'not-found' }; },
+  });
+  await select(spirit, 1).look({ others: true });
+  const disconnected = () => select(spirit, 1, { state: 'disconnected' });
+  assert.match(disconnected().message, /finish connecting/);
+  await disconnected().look();
+  disconnected().stop();
+  await disconnected().look();
+  assert.deepEqual(calls, ['wifi', 'wifi']);
+});
+
+test('a disconnected first Find can still discover a remembered cable', async () => {
+  const calls = [];
+  const offer = find({}, { state: 'disconnected' }, '', {
+    stopQuietCardSearch() {},
+    readUsbCards: async () => { calls.push('usb'); return []; },
+    directReach: async () => ({ state: 'allowed' }),
+    findCardById: async () => { calls.push('wifi'); return { ok: false, reason: 'not-found' }; },
+  });
+  await offer.look();
+  assert.deepEqual(calls, ['usb', 'wifi']);
 });
 
 test('a fresh answer from the selected card outweighs an older binding for the find offer only', () => {
