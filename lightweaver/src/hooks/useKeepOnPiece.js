@@ -7,7 +7,8 @@ import { getFollow, useFollow } from '../lib/followState.js';
 import { getCardController } from '../lib/cardController.js';
 import { getCardLinkState } from '../lib/cardLink.js';
 import { subscribeCardSwitch } from '../lib/cardSwitch.js';
-import { keepQuietTarget, nextKeepQuietTime } from '../lib/keepQuietTime.js';
+import { getLightsDirector } from '../lib/lightsDirector.js';
+import { keepQuietTarget, nextKeepQuietTime, quietDeliveryCurrent } from '../lib/keepQuietTime.js';
 
 const quietMs = () => Number(window.__LW_KEEP_QUIET_MS_FOR_TEST__) || KEEP_QUIET_MS;
 // Shared by Layout and Patterns in this window, never by another window or
@@ -86,8 +87,8 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     && keepIsDue({ pending, owed, projectId, held, saving, tries, follow: status.state,
       generation: controller.generation, editGeneration: marker.generation });
   const due = active && !paused && !rendererWaiting && eligible(control, follow);
-  // Only the renderer can pause the clock. An unrelated hold, a new edit or
-  // a different attempt retires the entire scope, even during a renderer wait.
+  // An unrelated hold, a new edit or a different attempt retires the
+  // entire scope, even while waiting for a picture or its acknowledgement.
   const clock = useRef(null);
   const target = active && !paused && eligible(control, {}) && keepQuietTarget(getCardLinkState(), cardId, projectId);
   const route = globalThis.location?.hash;
@@ -102,6 +103,12 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       return route === globalThis.location?.hash && target === keepQuietTarget(link, cardId, projectId)
         && !editorPaused(cardId, projectId) && editorMaySend(cardId, projectId, screen, control.generation, link);
     };
+    const deliveryFor = status => {
+      if (screen !== 'pattern' || status.who !== 'patterns' || status.detail) return null;
+      const link = getCardLinkState();
+      return getLightsDirector().patternDelivery({ cardId, projectId, host: link.host,
+        bootId: link.validatedBootId, controllerGeneration: control.generation });
+    };
     const schedule = () => {
       clearTimeout(timer);
       if (!current()) { clock.current = null; return; }
@@ -110,7 +117,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
       const status = getFollow();
       const { who, state } = status;
       const now = performance.now();
-      const next = nextKeepQuietTime(clock.current, { scope, who, state, waiting: rendererWaiting,
+      const next = nextKeepQuietTime(clock.current, { scope, who, state, delivery: deliveryFor(status), waiting: rendererWaiting,
         due: !rendererWaiting && eligible(getCardController(cardId), status), now, quietMs: quietMs() });
       clock.current = next;
       if (next?.deadline == null) return;
@@ -120,6 +127,7 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
         if (saveRef.current?.scope !== scope || clock.current !== next || !current()
           || latest.who !== who || latest.state !== state || !eligible(getCardController(cardId), latest)) return;
         clock.current = null;
+        if (!quietDeliveryCurrent(next, deliveryFor(latest))) { schedule(); return; }
         setTries(count => count + 1);
         saveRef.current.save();
       }, Math.ceil(next.deadline - now));

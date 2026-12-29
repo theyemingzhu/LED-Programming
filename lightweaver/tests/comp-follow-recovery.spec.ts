@@ -648,6 +648,35 @@ for (const delayMs of [750, 1_400]) test(`two delayed Plasma replies after paint
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(0);
 });
 
+test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }) => {
+  const { card, follows, status, pick, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const quietMs = 12_000;
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  expect(writes()).toHaveLength(1);
+  await page.evaluate(ms => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms; }, quietMs);
+  await pick('Aurora');
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
+  await follows();
+  // The nominal save time falls inside a gap in replies on the same live stream.
+  await page.waitForTimeout(9_500);
+  delayFrames(true);
+  const started = Date.now();
+  try {
+    await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 4_000 });
+    await page.waitForTimeout(Math.max(0, 2_900 - (Date.now() - started)));
+    expect(writes(), 'nothing is written while delivery is uncertain').toHaveLength(1);
+  } finally {
+    delayFrames(false);
+  }
+  const released = Date.now();
+  const before = card.frames.length;
+  await follows();
+  await expect.poll(() => card.frames.length).toBeGreaterThan(before);
+  await expect.poll(() => writes().length, { timeout: 8_000 }).toBe(2);
+  expect(Date.now() - released).toBeGreaterThanOrEqual(3_000);
+  expect(JSON.stringify(writes()[1].body)).toContain('aurora');
+});
+
 for (const screen of ['Patterns', 'Layout']) test(screen + ' stopped preview holds the quiet save until rendering resumes', async ({ page }, info) => {
   test.setTimeout(defaultTimingName() === 'real' ? 210_000 : 115_000);
   const { card, follows, status, marker, pick, attempts } = await tree(page, undefined, { wholePlasma: true, firstSave: true });

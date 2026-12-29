@@ -1,4 +1,4 @@
-import { createLeanLightsSession } from './lightsDirectorSession.js';
+import { createLeanLightsSession, LEAN_STALL_MS } from './lightsDirectorSession.js';
 import { pressForFrame } from './editorTrail.js';
 import { lightsHeld, registerLightsHolder } from './lightsHold.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
@@ -136,6 +136,9 @@ export function createLightsDirector({
   }
   function acknowledge(token, tag) {
     const tick = now();
+    // A new session, claim or picture source must earn its own receipt,
+    // even when the driver name and the card did not change.
+    if (token.delivery?.turn !== turn) token.delivery = { turn };
     const changed = !picture || acknowledged.cardId !== token.cardId || acknowledged.bootId !== token.bootId
       || acknowledged.projectId !== token.projectId || picture.length !== tag.pixels.length
       || picture.some((pixel, index) => pixel !== tag.pixels[index]);
@@ -626,6 +629,23 @@ export function createLightsDirector({
       && snapshot.state === 'live' && snapshot.delivered === true);
   }
 
+  // Read only. A delayed frame in a still-live Patterns session can pause
+  // a quiet save. A closed or replaced connection cannot lend it time.
+  function patternDelivery({ host, cardId, bootId, projectId, controllerGeneration }) {
+    const driver = claims.get(snapshot.driver);
+    if (!cardId || !bootId || !projectId || !Number.isSafeInteger(controllerGeneration)
+      || !driver?.livePreview || !driver.editorFollow || driver.level !== LIGHTS_LEVEL.screen
+      || frontScreen !== 'pattern' || pickWinner() !== driver || parked || current?.stopping
+      || snapshot.state !== 'live' || current?.delivery?.turn !== turn || sessionKey !== keyOf(driver)
+      || driver.host !== host || driver.cardId !== cardId || driver.bootId !== bootId
+      || driver.projectId !== projectId || driver.controllerGeneration !== controllerGeneration
+      || acknowledged?.screen !== 'pattern' || !driver.source || acknowledged.source !== driver.source
+      || driver.validate?.() !== true) return null;
+    const ageMs = now() - acknowledged.ackAt;
+    if (ageMs < 0 || (snapshot.delivered ? ageMs > LEAN_STALL_MS : !(snapshot.stalledMs > 0))) return null;
+    return { stream: current.delivery, ackAt: acknowledged.ackAt, ageMs, delivered: snapshot.delivered };
+  }
+
   // An installed look may take over the open design, never a wiring test
   // or another tool. A command for a different piece leaves this session alone.
   function releaseEditorForLook({ host, cardId, projectId, bootId }) {
@@ -748,6 +768,7 @@ export function createLightsDirector({
     getFrontScreen: () => frontScreen,
     getState: () => snapshot,
     frameEvidence: id => id && acknowledged?.cardId === id ? acknowledged : null,
+    patternDelivery,
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

@@ -10,25 +10,48 @@ export function keepQuietTarget(link, cardId, projectId) {
 }
 
 const MAX_WAIT_MS = 10_000;
+const MAX_FRAME_GAP_MS = 5_000;
 const MAX_PAUSED_MS = 30_000;
 const FRESH_MS = 3_000;
 
+// The director checks freshness and current authority at read time. After
+// borrowing time from a brief delivery gap, check the same stream again
+// at the deadline, including at least one later accepted picture.
+export function quietDeliveryCurrent(clock, delivery) {
+  return clock.resumedAt == null || Boolean(delivery?.delivered && delivery.stream === clock.stream
+    && delivery.ackAt > clock.resumedAt);
+}
+
 // One clock per mounted editor. A scope belongs to a single authorized
-// edit and attempt. Only a renderer waiting for the next picture can pause
-// it. A paused clock has no deadline and must never schedule a write.
-export function nextKeepQuietTime(previous, { scope, who, state, waiting, due, now, quietMs }) {
+// edit and attempt. A paused clock has no deadline and cannot write.
+export function nextKeepQuietTime(previous, { scope, who, state, waiting, due, now, quietMs, delivery }) {
   if (!scope) return null;
   const source = scope.screen === 'pattern' ? 'patterns' : 'arrange';
   const same = previous?.scope === scope ? previous : null;
   const following = who === source && state === 'follows';
   const warming = who === source && (state === '' || state === 'starting');
   const stalled = who === source && (state === 'preview-waiting' || (waiting && (following || warming)));
+  const stream = following && delivery?.delivered ? delivery.stream : null;
+  const paused = same?.pausedAt != null;
+  const gap = same?.lastFrameAt != null;
+
+  // 'Reconnecting' also describes a closed connection. Only an exact
+  // live session can prove this is a short delay after a confirmed frame.
+  // Exclude the entire gap, including time before the warning appeared.
+  if (state === 'reconnecting') {
+    if (!due || waiting || source !== 'patterns' || who !== source || !same?.stream
+      || delivery?.stream !== same.stream || delivery.delivered !== false
+      || !(delivery.ageMs > 0 && delivery.ageMs <= MAX_FRAME_GAP_MS)) return null;
+    if (paused) return gap && same.lastFrameAt === delivery.ackAt ? same : null;
+    const pausedAt = now - delivery.ageMs;
+    return { scope, following, stream: same.stream, lastFrameAt: delivery.ackAt, pausedAt,
+      spent: same.spent, remaining: Math.min(quietMs, same.deadline - pausedAt) };
+  }
 
   // The renderer releases its stream, then starts a new one. Count neither
   // the interruption nor its warmup as quiet time.
-  const paused = same?.pausedAt != null;
   if (stalled || (paused && warming)) {
-    if (!same?.following) return null;
+    if (gap || !same?.following) return null;
     return paused ? same : { scope, following: true, pausedAt: now, spent: same.spent, remaining: same.deadline - now };
   }
   // Wiring edits can already save through Layout. They have their own
@@ -37,13 +60,17 @@ export function nextKeepQuietTime(previous, { scope, who, state, waiting, due, n
     && (state === '' || state === 'starting' || state === 'follows'));
   if (!due || waiting || (!following && !warming && !ordinary)) return null;
   if (paused && following) {
-    const elapsed = now - same.pausedAt;
+    // A sleeping computer may suspend the timer clock. Check the actual
+    // acknowledgement timestamps as well before inheriting a deadline.
+    const frameGap = gap ? delivery?.ackAt - same.lastFrameAt : 0;
+    const elapsed = Math.max(now - same.pausedAt, frameGap);
     const spent = same.spent + elapsed;
-    if (elapsed >= 0 && elapsed <= MAX_WAIT_MS && spent <= MAX_PAUSED_MS) {
-      const remaining = Math.max(same.remaining, Math.min(quietMs, FRESH_MS));
-      return { scope, following, spent, deadline: now + remaining };
+    const resumed = !gap || (stream === same.stream && frameGap > 0);
+    if (resumed && now >= same.pausedAt && elapsed <= (gap ? MAX_FRAME_GAP_MS : MAX_WAIT_MS) && spent <= MAX_PAUSED_MS) {
+      const remaining = Math.max(same.remaining, gap ? FRESH_MS : Math.min(quietMs, FRESH_MS));
+      return { scope, following, spent, stream, resumedAt: gap ? delivery.ackAt : null, deadline: now + remaining };
     }
   }
-  if (!paused && same?.following === following) return same;
-  return { scope, following, spent: 0, deadline: now + quietMs };
+  if (!paused && same?.following === following && same.stream === stream) return same;
+  return { scope, following, stream, spent: 0, deadline: now + quietMs };
 }
