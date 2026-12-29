@@ -252,6 +252,14 @@ test('one click fills every selected strip, and the selection and its speed are 
   await strip(page, 'strip-5').click();
   await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
   await expect(page.getByTestId('comp-label-p17')).toHaveAttribute('aria-selected', 'true');
+
+  // Chosen on Patterns for a pattern, a row does not narrow what Wiring checks.
+  await page.getByTestId('comp-strip-strip-4').click();
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).toHaveText('Low left');
+  await page.getByTestId('mode-wiring').click();
+  await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+  await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).not.toHaveText('Low left');
 });
 
 test('a strip whose pattern is under another one says so, and brings its own to the front', async ({ page }) => {
