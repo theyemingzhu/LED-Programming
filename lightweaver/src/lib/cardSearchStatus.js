@@ -50,6 +50,9 @@ export function whereItLooked(find, cards, canUseUsb) {
   const activeOnly = find.liveId && onWifi === 1 && !find.busy && !find.listing && !find.ended;
   const wifi = activeOnly ? 'This card is connected on Wi-Fi'
     : onWifi ? `${count(onWifi)} on Wi-Fi` : find.busy || find.checkingUsbWifi ? 'Looking on Wi-Fi' : find.cut ? 'Wi-Fi search stopped' : 'No card found on Wi-Fi';
+  if (activeOnly && !onUsb && !find.cableState && find.inspectedUsbId === find.liveId) {
+    return `${wifi}. USB checked earlier.`;
+  }
   if (!canUseUsb) return `${wifi}.`;
   if (find.cableState === 'silent') return `${wifi}. ${USB_NO_REPLY}`;
   if (activeOnly && !onUsb && !find.cableState && find.setupUsbId === find.liveId) {

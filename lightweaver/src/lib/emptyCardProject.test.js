@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyCardProjectOffer, needsCardBindingSave, verifyEmptyCardProject } from './emptyCardProject.js';
+import { markInstalled, markPersisted } from './projectLifecycle.js';
 
 const id = 'lw-123456abcdef';
 const other = 'lw-554433abcdef'; // same last four digits
@@ -85,4 +86,32 @@ test('a verified install requests one binding save only for the matching shared 
   assert.equal(needsCardBindingSave(original, doc, life, { ...session, role: 'customer' }), false);
   assert.equal(needsCardBindingSave(original, { ...doc, layout: {} }, life, session), false);
   assert.equal(needsCardBindingSave(original, doc, { ...life, editedRevision: 1 }, session), false);
+});
+
+test('a second installation at revision one can save the confirmed playback once despite the same card binding', () => {
+  const bound = { ...record, boundCardRevision: 1 };
+  const binding = { ...doc.cardBinding, projectRevision: 1 };
+  const plasma = { ...doc, cardBinding: binding, devices: { standaloneController: { defaultLook: { patternId: 'plasma' } } } };
+  const life = markInstalled({ generation: 3, editedRevision: 1 }, {
+    ...binding, generation: 3, revision: 1, projectFingerprint: 'a'.repeat(64),
+  });
+  const { installation } = life;
+  const pending = (receipt, state = life, project = plasma, target = bound, account = session) =>
+    needsCardBindingSave(target, project, state, account, binding, receipt);
+  // The earlier online acknowledgement includes the selection, but still
+  // contains Ocean in the installed controller and section settings.
+  assert.equal(pending(installation), true);
+  assert.equal(pending(installation, markPersisted(life, 'cloud', 1)), true, 'an older response has the same revision');
+  assert.equal(pending(null), false, 'acknowledged, or observed without an active install');
+  assert.equal(pending({ ...installation }), false, 'a different receipt cannot replay this save');
+  assert.equal(pending(installation, { ...life, editedRevision: 2 }), false);
+  assert.equal(pending(installation, life, { ...plasma, layout: {} }), false);
+  const partial = { ...plasma, layout: {}, origin: { kind: 'card-partial' } };
+  assert.equal(pending(installation, life, partial, { ...bound, summary: { art: false } }), false);
+  assert.equal(pending(installation, life, plasma, { ...bound, embeddedProjectId: 'other' }), false);
+  assert.equal(pending(installation, life, plasma, bound, { ...session, role: 'customer' }), false);
+  for (const change of [{ verified: false }, { cardId: other }, { witnessedByCard: true }]) {
+    const rejected = { ...installation, ...change };
+    assert.equal(pending(rejected, { ...life, installation: rejected }), false);
+  }
 });

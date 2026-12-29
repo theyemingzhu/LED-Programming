@@ -134,7 +134,7 @@ const DIRECT_CONNECT_WAITING_COPY = 'This exact card answered, but Studio is sti
 // label map the footer chip and identity row already use, so a future state
 // automatically gets a real sentence instead of silently falling into the
 // waiting copy.
-export function directConnectVerdictCopy(state, lifecycle) {
+export function directConnectVerdictCopy(state, lifecycle, studioDraft) {
   if (state === 'ready') return DIRECT_CONNECT_READY_COPY;
   if (state === 'project-mismatch') {
     const { projectIdRelationship, projectRevisionDiffers } = lifecycle || {};
@@ -145,6 +145,11 @@ export function directConnectVerdictCopy(state, lifecycle) {
         : projectIdRelationship === 'same'
           ? 'Studio has not matched the open project to the copy on this card.'
           : 'Studio could not confirm which project this card holds.';
+    // An untouched starter can share the installed ID. Keep that evidence,
+    // but never suggest replacing the card's copy with a blank starter.
+    if (studioDraft?.starterPending === true && studioDraft.projectLifecycleLabel === 'New project') {
+      return projectIdRelationship === 'same' ? evidence : 'Continue in Setup to check the project on this card.';
+    }
     return `${evidence} Use the card's copy, or save this one to the card.`;
   }
   if (!state || DIRECT_CONNECT_WAITING_STATES.has(state)) return DIRECT_CONNECT_WAITING_COPY;

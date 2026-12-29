@@ -7,7 +7,7 @@ import { getCardController, observeCardController } from './cardController.js';
 import { getSharedCardLink } from './cardLink.js';
 import { editorLeads, prepareEditorSave } from './editorControl.js';
 import { cardActionReducer, createCardActionState } from './cardAction.js';
-import { CARD_READ_RETRY, cardGaveNoAnswer, withCardReadRetry } from './cardPushClient.js';
+import { CARD_READ_RETRY, cardConfigRequiresWiringTest, cardGaveNoAnswer, withCardReadRetry } from './cardPushClient.js';
 import { canOfferViewerSave, patternStorageTarget } from './viewerSave.js';
 import { reverifyInstallation } from './projectLifecycle.js';
 import { cardChangedSinceSeen } from './patternGate.js';
@@ -36,6 +36,8 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   const { code } = transformSync(`const render = () => (${slot})`, { loader: 'jsx' });
   const noop = () => {};
   let allowed = true, reads = 0, sends = 0, writes = 0, message = '';
+  const notices = [];
+  let tone = '';
   let cardSave = createCardActionState();
   const record = evidence.record || installation;
   const live = evidence.live || readiness;
@@ -43,6 +45,8 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   const quietEdit = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
   const currentQuietEdit = { current: quietEdit };
   let latestLifecycle = projectLifecycle;
+  const captures = [];
+  const remembered = [];
   const deps = {
     ...keep, patternStorageTarget,
     beginEditorSave, storedByCard, finishCardAction, noteCardAction,
@@ -55,13 +59,19 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
       return interruption === 'before' ? null : () => allowed;
     },
     editingProjectOnly: false, currentPatternInstallAccess: () => 'ready', installIntentRef: {}, projectAuthorizationRef: {},
-    pendingSaveRef: {}, cancelRestartPick: noop, projectLifecycle, quietEdit, currentQuietEdit,
+    pendingSaveRef: {}, cancelRestartPick: noop, projectLifecycle, quietEdit, currentQuietEdit, quietWiringNotice: {},
+    capturePatternInstall: targetId => {
+      captures.push([targetId, latestLifecycle.generation, latestLifecycle.editedRevision]);
+      return installed => remembered.push(installed);
+    },
     isProjectLifecycleMarkerCurrent: marker => Number.isSafeInteger(marker?.generation)
       && marker.generation === latestLifecycle.generation && Number.isSafeInteger(marker?.revision)
       && marker.revision === latestLifecycle.editedRevision,
     draftLooks: {}, board: {}, standaloneController: {}, serializeProject: noop,
-    preparePatternSave: () => ({ prepared: { runtimePackage: {}, config: {} } }), runtimePackageForCardOperation: noop,
-    setHandoffUrl: noop, setStatusKind: noop, setStatus: value => { message = value; }, setSavingLayoutCopy: noop,
+    preparePatternSave: () => ({ prepared: { runtimePackage: evidence.target || {}, config: {} } }), runtimePackageForCardOperation: value => value,
+    setHandoffUrl: noop, setStatusKind: value => { tone = value; }, setSavingLayoutCopy: noop,
+    setStatus: value => { message = value; if (value) notices.push({ tone, message }); },
+    window: { location: { hash: '#screen=pattern' } },
     prepareCardStoragePayload: noop, connectedCardConfigLimitBytes: noop, checkCardLayoutWriteSafety: async () => ({ ok: true }),
     withCardReadRetry: (read, options) => withCardReadRetry(read, { ...options, sleep: noop }), CARD_READ_RETRY, cardGaveNoAnswer,
     readCardProjectEvidence: async () => { reads++; if (interruption === 'silent') throw new TypeError('offline'); return evidence.before || live; },
@@ -72,10 +82,11 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
       if (interruption === 'replacement') deps.previewEditor.current.generation++;
       if (evidence.change === 'comp') currentQuietEdit.current = { ...quietEdit };
       if (evidence.change === 'revision') latestLifecycle = { ...projectLifecycle, editedRevision: 1 };
-      return {};
+      if (evidence.change === 'card') deps.cardReadingRef.current = { ...live, cardId: 'lw-0123456789ab' };
+      return evidence.wiring || {};
     },
     assertCardDeploymentPreflightIdentity: noop,
-    cardConfigRequiresWiringTest: () => false, cardReadingRef: { current: live }, allowLookRemovalRef: {},
+    cardConfigRequiresWiringTest, cardReadingRef: { current: live }, allowLookRemovalRef: {},
     newSaveAttemptId: () => 'attempt', pendingDraftFingerprint: noop, writePendingCardSave: noop,
     pushConfigToCard: async (_, { canApply }) => {
       sends++;
@@ -94,9 +105,14 @@ async function interruptedSave(interruption, byItself = false, evidence = {}) {
   };
   const save = new Function(...Object.keys(deps), handler + '\nreturn savePreviewToCard;')(...Object.values(deps));
   await save({ byItself });
+  if (evidence.retry) await save({ byItself });
+  const attempts = ['before', 'refused'].includes(interruption) ? 0 : evidence.retry ? 2 : 1;
+  assert.deepEqual(captures, Array(attempts).fill([projectId, quietEdit.generation, quietEdit.revision]));
+  // Even the mock send stops without a verified install. Nothing may sync.
+  assert.deepEqual(remembered, []);
   const slotDeps = { ...deps, savePreviewToCard: save, cardSave, keepsItself: cardSave.status !== 'failed' };
   const props = new Function(...Object.keys(slotDeps), code + '\nreturn render().props;')(...Object.values(slotDeps));
-  return { reads, sends, writes, message, cardSave, props };
+  return { reads, sends, writes, message, cardSave, props, notices, route: deps.window.location.hash };
 }
 
 test('Patterns cannot confirm a failed save with the previous installation after all reads time out', async () => {
@@ -186,6 +202,32 @@ test('a changed quiet edit stops the save during wiring or at the final sender c
     assert.equal(result.cardSave.status, 'idle', change);
     assert.equal(result.message, '', change);
   }
+});
+
+test('quiet wiring blocks explain the light test once without opening it or saving', async () => {
+  const outputs = [{ id: 'out1', pin: 16, pixels: 12 }];
+  const target = { led: { outputs } };
+  for (const wiring of [{ hasCandidate: true, outputs }, { outputs: [{ ...outputs[0], pin: 17 }] }]) {
+    const result = await interruptedSave('ready', true, { wiring, target, retry: true });
+    assert.equal(result.reads, 2);
+    assert.equal(result.sends, 0);
+    assert.equal(result.writes, 0);
+    assert.equal(result.route, '#screen=pattern');
+    assert.equal(result.cardSave.status, 'idle');
+    assert.equal(result.notices.length, 1);
+    assert.equal(result.notices[0].tone, 'info');
+    assert.match(result.notices[0].message, /not saved.*wiring.*light test/i);
+    assert.doesNotMatch(result.notices[0].message, /opening|save to card/i);
+  }
+  for (const change of ['comp', 'revision', 'card', 'lost-control']) {
+    const result = await interruptedSave(change === 'lost-control' ? 'wiring' : 'ready', true,
+      { change, target, wiring: { hasCandidate: true, outputs } });
+    assert.deepEqual(result.notices, [], change);
+    assert.equal(result.sends, 0);
+  }
+  const manual = await interruptedSave('ready', false, { target, wiring: { hasCandidate: true, outputs } });
+  assert.match(manual.route, /screen=card&section=setup&task=install-project.*resume=candidate/);
+  assert.equal(manual.sends, 0);
 });
 
 test('an idle exact installation offers an explicit save on Wi-Fi or through the card page without claiming', () => {

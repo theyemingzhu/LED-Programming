@@ -224,6 +224,14 @@ function relearnedExpectedCard(expectedCard, classified) {
   };
 }
 
+// A stored pairing can predate a firmware update. Once the card itself has
+// answered, though, its build cannot change during that boot. Keep the first
+// live answer for saves even when a later poll updates the pairing or host.
+function firmwareForBoot(previous, { cardId, bootId, buildId }) {
+  return previous?.cardId === cardId && previous.bootId === bootId
+    ? previous : { cardId, bootId, buildId };
+}
+
 function applyStatusEnvelope(prev, event, transport, host) {
   let rememberedCard = event.expectedCard || prev.expectedCard || null;
   if (prev.expectedCard?.exactWritesRequired && rememberedCard?.id === prev.expectedCard.id) {
@@ -357,6 +365,7 @@ function applyStatusEnvelope(prev, event, transport, host) {
     readiness,
     cardBlank: blank,
     validatedBootId: incomingBootId,
+    bootFirmware: firmwareForBoot(prev.bootFirmware, classified),
     retiredBootId: sameCard ? (bootChanged ? prev.validatedBootId : prev.retiredBootId) : '',
     candidateBootId: '',
     rivalBootId: '',
@@ -436,6 +445,7 @@ export function reduceCardLink(prev = initialCardLinkState(), event = {}, {
     case 'user-disconnect':
       return clearedLiveEvidence(prev, {
         state: 'disconnected', reason: 'disconnected-by-user', transport: '',
+        bootFirmware: null,
         card: null, discoveredCard: null, bridgeLifecycle: null, bridgeWindowMayRemain: false,
         expectedCard: event.expectedCard || prev.expectedCard,
         missedPings: 0, disconnectGeneration: (prev.disconnectGeneration || 0) + 1,
@@ -629,6 +639,7 @@ export function reduceCardLink(prev = initialCardLinkState(), event = {}, {
           discoveredCard: null, readiness: status,
           cardBlank: typeof classified.blank === 'boolean' ? classified.blank : null,
           validatedBootId: classified.bootId, candidateBootId: '', rivalBootId: '',
+          bootFirmware: firmwareForBoot(prev.bootFirmware, classified),
           requiresStableRevalidation: false,
           acknowledgedAt: event.acknowledgedAt || new Date().toISOString(),
           activity: 'idle', bridgeLifecycle: lifecycle,
@@ -885,6 +896,7 @@ export function reduceCardLink(prev = initialCardLinkState(), event = {}, {
       if (prev.handoffCorrelation || !event.expectedCard?.exactWritesRequired) return prev;
       return clearedLiveEvidence(prev, {
         state: 'connecting', reason: '', transport: 'direct', host,
+        bootFirmware: null,
         expectedCard: event.expectedCard, card: null, discoveredCard: null,
         directDiscoveryBootId: '', bridgeLifecycle: null, bridgeWindowMayRemain: false,
         missedPings: 0, plannedRestartUntil: 0, checkHoldUntil: 0,

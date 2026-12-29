@@ -3,7 +3,7 @@
 //
 // What this is not: it is not the shared card link. Studio's own connection
 // stays one card (cardLink.js, cardTransport.js). This module holds no state
-// between calls, opens no socket and runs nothing on a timer. A person pressed
+// between calls, opens no socket and does no periodic polling. A person pressed
 // Look again or a control; each press is one round of requests.
 //
 // The card never contacts the internet and neither does this module: every
@@ -31,12 +31,15 @@ import { cardNameFromId } from './cardDiscoveryHints.js';
 import { reportsEmptyCardName } from './cardNameRules.js';
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
-import { withControllerHeaders } from './cardController.js';
-import { currentPlaceSummary, reservePlaceControls, roomReadback, withPlaceDispatch } from './placeController.js';
+import { studioWindowId } from './studioStreamIdentity.js';
+import { getCardController, withControllerHeaders } from './cardController.js';
+import { currentPlaceSummary, reservePlaceControls, roomMismatch, roomReadback, withPlaceDispatch } from './placeController.js';
 import { noteCardAction } from './cardActionTrail.js';
 import { actionTarget } from './editorTrail.js';
+import { availableLivePatterns, checkLivePatterns, livePatternCandidate, sameLiveProject } from './placeLivePatterns.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
+const RELOAD_STREAM_MS = 6000 + 150; // HTTP stream lease plus one card loop and scheduling margin.
 export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
 export const MAX_CLOCK_MS = 4294967295;
 export const PLAYLIST_VERBS = Object.freeze(['play', 'pause']);
@@ -105,7 +108,7 @@ async function readJson(fetchImpl, url, init, timeoutMs) {
   try {
     const response = await fetchImpl(url, {
       ...init,
-      signal: controller.signal,
+      signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
       cache: 'no-store',
       credentials: 'omit',
       targetAddressSpace: 'local',
@@ -163,6 +166,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     lookLimit: Number(status?.limits?.looks) || 32,
     lastCrashReason: text(status?.lastCrash?.reason),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
+    ...(status?.cardId === artwork.cardId && livePatternCandidate(status, patterns, zones)
+      && { firmwareVersion: status.firmwareVersion }),
     buildId: text(status?.buildId),
     projectId: text(status?.projectId) || text(status?.piece?.id),
     projectRevision: status?.projectRevision ?? null,
@@ -172,6 +177,7 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     looks,
     currentLookId: lookIds[0] || '',
     ...(new Set(lookIds).size > 1 && { lookConflict: true }),
+    ...(typeof status?.streaming === 'boolean' && { reportsStreaming: true }),
     ...(status?.streaming === true && { stream: studio ? 'Studio stream' : 'Live stream' }),
     brightness: zone ? unit(zone.brightness) : null,
     mixedBrightness,
@@ -234,7 +240,7 @@ async function readPieceAt(artwork, host, { fetchImpl, timeoutMs }) {
   if (text(status?.cardId) !== text(artwork.cardId)) {
     throw Object.assign(new Error('another card'), { reason: 'wrong-card' });
   }
-  return pieceFromReads(artwork, host, status, patterns, zones);
+  return { piece: pieceFromReads(artwork, host, status, patterns, zones), status, patterns, zones };
 }
 
 // The first host that answers as the right card. Hosts are asked together, so
@@ -252,16 +258,20 @@ function firstPiece(attempts) {
       if (--left === 0) resolve({ failed: reason });
     };
     for (const attempt of attempts) {
-      attempt.then(piece => piece.reachable ? resolve(piece) : unavailable(piece), unavailable);
+      attempt.then(read => read.piece.reachable ? resolve(read) : unavailable(read.piece), unavailable);
     }
   });
 }
 
-export async function findPiece(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+async function readArtwork(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
   const hosts = candidateHosts(artwork, { cards, connected, found });
   const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
   if (answer && !answer.failed) return answer;
-  return notFound(artwork, answer?.failed || 'not-found');
+  return { piece: notFound(artwork, answer?.failed || 'not-found') };
+}
+
+export async function findPiece(artwork, options) {
+  return (await readArtwork(artwork, options)).piece;
 }
 
 // The card's last crash records, or null. Asked only when its last crash was a
@@ -270,9 +280,67 @@ export async function readCrashLog(piece, { fetchImpl = globalThis.fetch, timeou
   try { return await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/crash-log`, {}, timeoutMs); } catch { return null; }
 }
 
-// Find every piece of a place at once. One round, nothing kept.
-export function findPlace(artworks, options = {}) {
-  return Promise.all(artworks.map(artwork => findPiece(artwork, options)));
+// Keep the ordinary three reads for single cards and shared installed looks.
+// Only a complete group without a shared look needs an independent count.
+export async function checkPlaceInventory(pieces, { linked, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+  const group = linked ? pieces.filter(piece => linked.includes(piece.artworkId)) : pieces;
+  if ((linked && group.length !== linked.length) || lookChoices(group).some(choice => choice.onAll)) return pieces;
+  const liveGroup = await checkLivePatterns(group, piece =>
+    readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/firmware-info', { redirect: 'error' }, timeoutMs));
+  return liveGroup ? pieces.map(piece => group.includes(piece) ? { ...piece, liveGroup } : piece) : pieces;
+}
+
+// Reload can close the previous editor before it stops its HTTP stream.
+// Its six-second lease can outlive the page. Wait only for the
+// remainder on the first scan. An anonymous stream never proves ownership.
+async function checkReloadStream(artworks, pieces, reads, options) {
+  const { initialDiscovery, connected, linked, editorFollowing, fetchImpl = globalThis.fetch } = options;
+  const group = linked ? pieces.filter(piece => linked.includes(piece.artworkId)) : pieces;
+  const index = pieces.findIndex(piece => piece.cardId === connected.cardId);
+  const piece = pieces[index];
+  if (!piece?.exact || !piece.bootId || !piece.projectId || !group.includes(piece) || group.length < 2
+    || group.some(other => !other.reachable || (other !== piece && other.stream))) return;
+  const { status, patterns, zones } = reads[index];
+  if (status.streaming !== true || status.frameSource !== 'studio' || status.studioStream === false
+    || (status.streamWindow && status.streamWindow !== studioWindowId())
+    || status.controller?.busy || status.controller?.active) return;
+  const navigation = globalThis.performance?.getEntriesByType?.('navigation')?.[0];
+  if ((navigation?.type ?? globalThis.navigation?.activation?.navigationType) !== 'reload') return;
+  const age = navigation ? performance.now() : globalThis.document?.timeline?.currentTime;
+  if (!Number.isFinite(age) || age < 0 || age >= RELOAD_STREAM_MS) return;
+  const signal = AbortSignal.any([options.signal, options.assignment].filter(Boolean));
+  const current = () => {
+    const owner = getCardController(piece.cardId);
+    return !signal.aborted && !globalThis.document?.hidden && initialDiscovery()
+      && options.current?.() !== false && editorFollowing?.(piece.cardId) === false
+      && owner.state === 'free' && !owner.busy;
+  };
+  if (!current()) return;
+  await new Promise(resolve => {
+    const timer = setTimeout(done, RELOAD_STREAM_MS - age);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+  });
+  if (!current()) return;
+  // No stop, claim or command. The later user press still independently
+  // verifies every target and the active source before reserving the room.
+  const fresh = await readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status',
+    { redirect: 'error', signal }, Math.min(options.timeoutMs ?? PLACE_TIMEOUT_MS, PLACE_TIMEOUT_MS)).catch(() => null);
+  if (current() && !roomMismatch(piece, fresh) && fresh.streaming === false && fresh.frameSource === 'internal'
+    && !fresh.studioStream && !fresh.controller?.active && !fresh.controller?.busy) {
+    pieces[index] = pieceFromReads(artworks[index], piece.host, fresh, patterns, zones);
+  }
+}
+
+export async function findPlace(artworks, options = {}) {
+  const reads = await Promise.all(artworks.map(artwork => readArtwork(artwork, options)));
+  const pieces = reads.map(read => read.piece);
+  if (options.initialDiscovery && options.connected?.cardId) await checkReloadStream(artworks, pieces, reads, options);
+  return checkPlaceInventory(pieces, options);
 }
 
 // ---- looks matched by name ----
@@ -296,7 +364,8 @@ export function lookChoices(pieces) {
     const missing = reachable.filter(piece => !entry.have.has(piece.artworkId)).map(piece => piece.name);
     return { key, name: entry.name, onAll: missing.length === 0, missing };
   });
-  return [...choices.filter(choice => choice.onAll), ...choices.filter(choice => !choice.onAll)];
+  const common = choices.filter(choice => choice.onAll);
+  return [...(common.length ? common : availableLivePatterns(pieces)), ...choices.filter(choice => !choice.onAll)];
 }
 
 export function lookChoiceLabel(choice) {
@@ -323,6 +392,9 @@ function joinNames(names) {
 // Brightness never goes above the ceiling the piece reports.
 export function controlBody(piece, action) {
   if (action?.kind === 'look') {
+    if (action.livePatternId) {
+      return piece.liveGroup?.choices.includes(action) ? { patternId: action.livePatternId, syncZones: true } : null;
+    }
     const id = lookIdFor(piece, action.name);
     return id ? { patternId: id, syncZones: true } : null;
   }
@@ -366,7 +438,7 @@ export function boundControlRequest(piece, body) {
 
 // A write may have landed even if the reply was cut off. Never retry it here,
 // guess that it worked, or let a reply from another card confirm this one.
-export async function checkControlReply(response, piece, body) {
+export async function checkControlReply(response, piece, body, liveChoice) {
   const reject = reason => { throw Object.assign(new Error(reason), { reason }); };
   let ack;
   try { ack = await response.json(); } catch { reject('unconfirmed'); }
@@ -378,9 +450,11 @@ export async function checkControlReply(response, piece, body) {
   if (ack.bootId !== undefined && piece.bootId && ack.bootId !== piece.bootId) reject('card-restarted');
   if (ack.streamKept === true || ack.affectedOutputCount === 0) reject('unconfirmed');
   if (body.patternId) {
-    // The card echoes accepted requests in patternId and confirmedLook.
-    // Only appliedPatternId says which look the whole piece actually plays.
+    // appliedPatternId confirms the selection, even under an external stream.
     if (piece.exact && (ack.cardId !== piece.cardId || ack.appliedPatternId !== body.patternId)) reject('unconfirmed');
+    if (liveChoice && (liveChoice.livePatternId !== body.patternId || !Number.isSafeInteger(ack.affectedOutputCount)
+      || ack.affectedOutputCount < 1 || ack.confirmedLook?.patternId !== body.patternId
+      || ack.confirmedLook.zone !== '' || ack.confirmedLook.syncZones !== true)) reject('unconfirmed');
     const ids = [ack.patternId, ack.appliedPatternId, ack.confirmedLook?.patternId];
     if (ids.some(id => id !== undefined && id !== body.patternId) || ack.blackout === true) reject('unconfirmed');
   }
@@ -415,12 +489,12 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
   try {
     const proof = reservation.verify(piece);
     const init = withControllerHeaders(request.init, proof);
-    end = proof?.holdCommand?.();
+    end = proof?.holdCommand?.({ groupClock: body.clockMs !== undefined });
     sent();
     const response = await fetchImpl(request.url, { ...init, signal: controller.signal });
-    const ack = await checkControlReply(response, piece, body);
-    if (reservation.lateReceipt?.(piece, body, ack, onLateReceipt)) return;
-    reservation.verify(piece);
+    const ack = await checkControlReply(response, piece, body, reservation.liveChoice);
+    if (!onLateReceipt || !reservation.lateReceiptAllowed?.(piece, body, ack)) reservation.verify(piece);
+    return { ack, proof };
   } catch (error) {
     if (controller.signal.aborted) throw Object.assign(new Error('timeout'), { reason: 'timeout' });
     throw error;
@@ -430,12 +504,36 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
   }
 }
 
-export function reservePlace(pieces, options = {}) {
-  const { fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = options;
-  return reservePlaceControls(pieces, {
+export async function reservePlace(pieces, options = {}) {
+  const { fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS, liveChoice } = options;
+  const reservation = await reservePlaceControls(pieces, {
     ...options,
-    read: piece => readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs),
+    ...(liveChoice && {
+      guardControllers: true, allowPartial: false, excluded: null,
+      ready: piece => availableLivePatterns(pieces).includes(liveChoice) && (!options.ready || options.ready(piece)),
+    }),
+    checkSource: (piece, status) => {
+      if (!liveChoice && !options.selectingLook?.(piece)) return;
+      if (status.streaming === true) {
+        // The ordinary editor handoff still has to release this exact piece.
+        // Never send a look underneath another window, Art-Net or WLED.
+        if (status.frameSource === 'studio' && status.studioStream !== false
+          && (!status.streamWindow || status.streamWindow === studioWindowId())
+          && options.withLook && options.editorFollowing?.(piece.cardId)) return;
+        return 'stream-active';
+      }
+      // A missing field cannot establish that a previously reported stream ended.
+      if ((liveChoice || piece.reportsStreaming) && status.streaming !== false) return 'unconfirmed';
+    },
+    read: async piece => {
+      const status = await readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);
+      if (liveChoice && !sameLiveProject(piece, status, liveChoice)) {
+        throw Object.assign(new Error('Check the group again.'), { reason: 'preview-changed' });
+      }
+      return status;
+    },
   });
+  return liveChoice ? { ...reservation, liveChoice } : reservation;
 }
 
 // The default is all or none before dispatch. Once sent, each acknowledgement
@@ -448,12 +546,14 @@ export async function sendToAll(pieces, action, {
   timeoutMs = PLACE_TIMEOUT_MS,
   now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   prepareLook = null, actionId = null,
-  withLook = null,
+  withLook = null, editorFollowing,
   allowPartial = false, guardControllers = false, signal, assignment, current, reservation: held, excluded, onLateReceipt,
 } = {}) {
   const read = piece => readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);
   const reservation = held || await reservePlace(pieces, {
     ready: piece => Boolean(controlBody(piece, action)), timeoutMs, fetchImpl, allowPartial, guardControllers, signal, assignment, current, excluded,
+    liveChoice: action?.livePatternId ? action : null, withLook, editorFollowing,
+    selectingLook: piece => Boolean(controlBody(piece, action)?.patternId),
   });
   const sentAt = [];
   const accepted = new Set();
@@ -462,6 +562,7 @@ export async function sendToAll(pieces, action, {
     const refusal = reservation.failures.get(piece.artworkId);
     if (refusal) return refusal;
     if (reservation.stopped) return { status: 'ready' };
+    if (action?.livePatternId && reservation.liveChoice !== action) return { status: 'skipped' };
     reservation.verify(piece);
     const body = controlBody(piece, action);
     if (!body) return { status: 'skipped' };
@@ -477,20 +578,32 @@ export async function sendToAll(pieces, action, {
     }
     let sent = false;
     let uncertain;
+    let receipt;
+    // Firmware 3500 reports the installed look's own ID in both fields,
+    // even when its zones use distinct patterns. Older replies may lack
+    // the stream contract entirely and retain their original checks.
+    const checkOutput = Boolean(piece.exact && body.patternId && (action?.livePatternId
+      || piece.reportsStreaming || piece.capabilities?.studioStreamPriority || piece.firmwareBuild >= 3500));
+    const checkPlayback = async () => {
+      try {
+        const fresh = await read(piece);
+        const proof = receipt?.proof || reservation.verify(piece);
+        if (action?.livePatternId && !sameLiveProject(piece, fresh, action)) return 'unknown';
+        return roomReadback(piece, body, fresh, proof, checkOutput);
+      } catch { return 'unknown'; }
+    };
     const write = async () => {
       try {
-        await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt,
+        receipt = await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt,
           sent: () => { sent = true; sentAt.push(now()); mark('sent'); } });
       } catch (error) {
         if (!sent || !reservation.live() || !['unconfirmed', 'timeout', undefined].includes(error.reason)) throw error;
-        let readback = 'unknown';
-        try {
-          const fresh = await read(piece);
-          readback = roomReadback(piece, body, fresh, reservation.verify(piece));
-        } catch { /* No reliable report. */ }
-        uncertain = { status: 'failed', reason: error.reason || 'failed', readback };
+        const readback = await checkPlayback();
+        uncertain = { status: 'failed', reason: readback === 'stream-active' ? readback : error.reason || 'failed', readback };
         mark(readback === 'matches' ? 'verified' : 'checking',
           readback === 'matches' ? 'readback-match' : readback === 'different' ? 'readback-conflict' : 'unconfirmed');
+        // Returning to the editor must not restart a preview over a new stream.
+        if (readback === 'stream-active') throw Object.assign(new Error(readback), { reason: 'installed-look-uncertain' });
         if (readback !== 'matches') throw error;
         if (body.patternId) uncertain.reportedLookId = body.patternId;
       }
@@ -502,6 +615,11 @@ export async function sendToAll(pieces, action, {
       if (uncertain) return uncertain;
       throw error;
     }
+    // The underlying look may have changed underneath a new stream. Confirm
+    // output before publishing even to a piece the user just switched away from.
+    const readback = !uncertain && checkOutput ? await checkPlayback() : null;
+    if (receipt && onLateReceipt && (!checkOutput || readback === 'matches')
+      && reservation.lateReceiptAllowed?.(piece, body, receipt.ack)) onLateReceipt(piece);
     reservation.verify(piece);
     if (uncertain) {
       // The editor must stay paused if the card now plays the intended
@@ -511,6 +629,10 @@ export async function sendToAll(pieces, action, {
     }
     accepted.add(piece.cardId);
     mark('reply', 'command-accepted');
+    if (checkOutput && readback !== 'matches') {
+      mark('checking', readback === 'different' ? 'readback-conflict' : 'unconfirmed');
+      return { status: 'failed', reason: readback === 'stream-active' ? readback : 'unconfirmed', readback };
+    }
     reservation.accepted?.(piece, action);
     if (piece.exact && body.patternId) verified.add(piece.cardId);
     try { confirm?.(); } catch { /* The card already confirmed the change. */ }
@@ -555,6 +677,7 @@ export function pieceCheckHint(reason) {
   if (reason === 'binding-changed') return 'the installed project changed, Look again';
   if (reason === 'wifi-pending') return 'still joining Wi-Fi';
   if (reason === 'lights-busy') return 'stop the other lights tool, then Look again';
+  if (reason === 'stream-active') return 'live stream active, Look again';
   if (reason === 'preview-stop') return 'check the preview, then Look again';
   if (reason === 'preview-changed') return 'check the card and project, then Look again';
   return '';
@@ -576,6 +699,7 @@ export function controlFailureSentence(result) {
   if (reason === 'wifi-pending') return `${name} is still joining Wi-Fi.`;
   if (reason === 'unconfirmed') return `${name} did not confirm the change.`;
   if (reason === 'lights-busy') return `Stop the light test or other lights tool on ${name} first.`;
+  if (reason === 'stream-active') return `A live stream is driving ${name}. Stop it at its source, then Look again.`;
   if (reason === 'preview-stop') return `Could not stop the preview on ${name}. Check the connection and try again.`;
   if (reason === 'preview-changed') return `The card or project for ${name} changed. Look again before sending another change.`;
   if (reason === 'wrong-card') return `A different card answered for ${name}. Look again before sending another change.`;

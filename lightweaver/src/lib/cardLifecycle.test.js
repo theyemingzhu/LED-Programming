@@ -455,6 +455,34 @@ test('F25: confirming/verifying keep the waiting copy; project-mismatch does not
   assert.equal(directConnectVerdictCopy('ready'), DIRECT_CONNECT_READY_COPY);
 });
 
+test('first connection offers the card project without suggesting a save over it from an untouched starter', () => {
+  const lifecycle = deriveCardLifecycle({ link: READY_LINK, project: { id: 'untitled-project', revision: 0 } });
+  assert.equal(lifecycle.state, 'project-mismatch');
+  assert.equal(lifecycle.exactProject, false);
+  const copy = draft => directConnectVerdictCopy(lifecycle.state, lifecycle, draft);
+  const starter = { starterPending: true, projectLifecycleLabel: 'New project' };
+  assert.equal(copy(starter), 'Continue in Setup to check the project on this card.');
+  for (const change of [{ starterPending: false }, { projectLifecycleLabel: 'Unsaved changes' },
+    { projectLifecycleLabel: 'Unsaved work kept from last time' }, { projectLifecycleLabel: 'Saved in browser' },
+    { projectLifecycleLabel: undefined }]) {
+    assert.match(copy({ ...starter, ...change }), /holds a different project from the one open/);
+  }
+  assert.equal(directConnectVerdictCopy('wrong-card', lifecycle, starter), directConnectVerdictCopy('wrong-card', lifecycle));
+});
+
+test('F25: a pristine starter still shows same-project evidence without offering to overwrite the card', () => {
+  const starter = { starterPending: true, projectLifecycleLabel: 'New project' };
+  for (const [revision, expected] of [
+    [0, 'This card holds the same project at a different revision.'],
+    [7, 'Studio has not matched the open project to the copy on this card.'],
+  ]) {
+    const project = { id: 'piece-a', revision, fingerprint: 'b'.repeat(64) };
+    const lifecycle = deriveCardLifecycle({ link: READY_LINK, project });
+    assert.equal(lifecycle.state, 'project-mismatch');
+    assert.equal(directConnectVerdictCopy(lifecycle.state, lifecycle, starter), expected);
+  }
+});
+
 test('direct-connect copy distinguishes a different project from drift in the same project', () => {
   const cases = [
     [{ id: 'another-piece', revision: 6 }, /holds a different project from the one open/],

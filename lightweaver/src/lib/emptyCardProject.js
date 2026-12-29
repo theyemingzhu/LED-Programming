@@ -8,7 +8,7 @@ import { hasRealArtwork, projectCopyKind } from './projectCopyLabel.js';
 // The link still needs one ordinary, version-checked save to the same record.
 // Observing a card, restoring a browser note or opening a buyer's copy must
 // never cause a new online revision by itself.
-export function needsCardBindingSave(remote, document, lifecycle, account, acknowledgedBinding) {
+export function needsCardBindingSave(remote, document, lifecycle, account, acknowledgedBinding, pendingPlayback) {
   const binding = document?.cardBinding;
   if (!binding || !remote?.id || remote.archived || remote.draftOfProjectId || remote.missingRecordingNotice
     || account?.status !== 'authenticated' || !['owner', 'worker'].includes(account.role)
@@ -17,6 +17,9 @@ export function needsCardBindingSave(remote, document, lifecycle, account, ackno
   const installation = installedByThisBrowser(lifecycle);
   if (!installation?.verified || installation.cardId !== binding.cardId
     || installation.projectRevision !== binding.projectRevision) return false;
+  // Reopening the drawing starts its edit count over. Even the same binding
+  // can have new playback committed after the selection was saved online.
+  if (pendingPlayback === installation) return true;
   if (binding.cardId === remote.boundCardId && binding.projectRevision === remote.boundCardRevision) return false;
   return binding.cardId !== acknowledgedBinding?.cardId || binding.projectRevision !== acknowledgedBinding?.projectRevision;
 }

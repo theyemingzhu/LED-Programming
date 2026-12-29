@@ -412,6 +412,19 @@ test('Tests workflow runs only the bounded browser smoke and targeted card check
   }
 });
 
+test('browser journeys keep first failures from either pass even when the retry works', async () => {
+  for (const file of ['branch-tests.yml', 'test.yml']) {
+    const yaml = await readFile(resolve(repoRoot, '.github/workflows', file), 'utf8');
+    const job = yaml.split('\n  browser_journeys:')[1].split('\n  browser_windowless:')[0];
+    assert.ok(job.includes('--output="test-results/${pass#--}"'), file + ' must keep the two result folders separate');
+    assert.ok(job.includes("if: success() && hashFiles('lightweaver/test-results/**/trace.zip') != ''"),
+      file + ' must retain the failed attempt after a passing retry');
+    assert.match(job, /name: browser-retry-.*matrix\.shard.*github\.run_attempt/);
+    assert.match(job, /path: \|\s+lightweaver\/test-results\/\*\*\/trace\.zip\s+lightweaver\/test-results\/\*\*\/error-context\.md/);
+    assert.match(job, /if: failure\(\)[\s\S]*name: browser-failure-[\s\S]*path: lightweaver\/test-results\//);
+  }
+});
+
 test('deployment checklist describes the exhaustive launch check as weekly', async () => {
   const checklist = await readFile(resolve(repoRoot, 'docs/deployment-checklist.md'), 'utf8');
   assert.doesNotMatch(checklist, /nightly(?:\/manual)? `Exhaustive launch check`|runs nightly/);

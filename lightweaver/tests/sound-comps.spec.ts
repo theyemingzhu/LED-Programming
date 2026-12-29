@@ -1,5 +1,6 @@
 import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect } from '@playwright/test';
+import { waitForSavedRings } from './helpers/saved-rings';
 import type { Page } from '@playwright/test';
 
 // A comp that reacts to sound reacts outside Layout too: its tile and playlist
@@ -24,7 +25,7 @@ async function seedTwoComps(page: Page) {
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
   await expect(page.getByTestId('mode-arrange')).toBeVisible();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await waitForSavedRings(page);
   const seeded = await page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const ids = project.layout.strips.map((strip: any) => strip.id);

@@ -1,6 +1,7 @@
 // A Layout comp shows in Play's Saved looks and can be added from there.
 // It writes the same { type: 'comp', groupingId } entry Layout and Looks write.
 import { test, expect } from '@playwright/test';
+import { waitForSavedRings } from './helpers/saved-rings';
 import type { Page } from '@playwright/test';
 
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
@@ -15,7 +16,7 @@ async function seedWings(page: Page) {
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
   await expect(page.getByTestId('mode-arrange')).toBeVisible();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await waitForSavedRings(page);
   await page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const ids = project.layout.strips.map((strip: any) => strip.id);

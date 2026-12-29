@@ -38,7 +38,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   const occupied = () => choosing.current || usbSession.current || acting.current;
   // A Wi-Fi row replaces a USB row for the same id. Keep the cable evidence
   // separately, including when the card is already the connected one.
-  const [searchCableIds, setCableIds] = useState([]);
+  const [cableAnswers, setCableAnswers] = useState([]);
   const [usbWifiSignal, setUsbWifiSignal] = useState(null);
   const checkingUsbWifi = Boolean(usbWifiSignal && !usbWifiSignal.aborted);
   // 'silent' requires an open port. 'unopened' carries separate recovery advice.
@@ -56,7 +56,10 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   const paired = readPersistedCardIdentity();
   const pairedId = paired?.id || cardLink?.expectedCard?.id || cardLink?.card?.id || '';
   const liveId = isCardLinkConnected(cardLink) ? cardLink.card?.id || '' : '';
-  const cableIds = firstCable?.id === liveId ? [liveId] : searchCableIds;
+  const connection = liveId && JSON.stringify([liveId, cardLink.validatedBootId, cardLink.operationGeneration,
+    cardLink.disconnectGeneration, cardLink.expectedCard?.pickerSelectionId]);
+  const cableIds = firstCable?.id === liveId ? [liveId] : cableAnswers
+    .filter(answer => !answer.connection || answer.connection === connection).map(answer => answer.id);
   const designCardId = starter ? '' : cardForProject(project, { ...memory, remoteId, prefer: liveId || pairedId });
   // A design can be on two cards. A fresh answer from this one outweighs
   // its older association for the switch offer only, never for a save.
@@ -79,22 +82,33 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     run.current = null;
     setState(IDLE);
   }, []);
-  const reset = useCallback(() => { stop(); cable.current?.abort(); firstCable?.retire?.(); setFound([]); setChosen(null); setUsbNote(''); setCableIds([]); setCableState(''); }, [stop, firstCable]);
+  const reset = useCallback(() => { stop(); cable.current?.abort(); firstCable?.retire?.(); setFound([]); setChosen(null); setUsbNote(''); setCableAnswers([]); setCableState(''); }, [stop, firstCable]);
 
   const showUsbCards = async (rows, signal) => {
     if (signal.aborted) return;
-    setCableIds([...new Set(rows.map(row => row.id))]);
-    for (const row of rows) addCard(wifiJoinPending(row.usb.hello.wifi) ? { ...row, wifiPending: true } : row);
+    // A cable answer from the card already connected is evidence for that
+    // connection only. Never park a hidden setup offer behind its tab.
+    const answers = new Map();
+    const others = [];
+    for (const row of rows) {
+      const pending = wifiJoinPending(row.usb.hello.wifi);
+      const selected = row.id === liveId && !pending;
+      answers.set(row.id, { id: row.id, connection: selected ? connection : '' });
+      if (selected) continue;
+      others.push(row);
+      addCard(pending ? { ...row, wifiPending: true } : row);
+    }
+    setCableAnswers([...answers.values()]);
     // One that says it is on a Wi-Fi may be on this one: then it is an
     // ordinary card, found at the address it gave.
-    const hosts = rows.filter(row => row.usb.onWifi).map(row => row.usb.hello.wifi.stationIp);
+    const hosts = others.filter(row => row.usb.onWifi).map(row => row.usb.hello.wifi.stationIp);
     if (!hosts.length) return;
     // This check can outlast the full scan, or run on its own after a cable
     // was chosen. A cancelled lookup must not unlock a newer one.
     setUsbWifiSignal(signal);
     try {
       await searchPickerCards({ hosts, signal, onCard: card => {
-        if (!signal.aborted && rows.some(row => row.id === card.id)) addCard({ ...card, incompatible: card.incompatible || !card.exactWrites });
+        if (!signal.aborted && others.some(row => row.id === card.id)) addCard({ ...card, incompatible: card.incompatible || !card.exactWrites });
       } });
     } catch { /* The cable row still offers Wi-Fi recovery. */ }
     finally { setUsbWifiSignal(active => active === signal ? null : active); }
@@ -104,7 +118,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     // A different card may now be on the same cable. Require a fresh hello.
     firstCable?.retire?.();
     setFound(list => list.filter(card => !card.usb && !card.wifiPending));
-    setCableIds([]);
+    setCableAnswers([]);
     setCableState('');
     setUsbNote('');
     setUsbReload(false);
@@ -170,7 +184,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     // Retire the old cable row and its form. The replacement must be found
     // in its own right before it can be offered any Wi-Fi details.
     setFound(list => list.filter(item => item.usb !== card.usb));
-    setCableIds(ids => ids.filter(id => id !== card.id));
+    setCableAnswers(answers => answers.filter(answer => answer.id !== card.id));
     setCableState('changed');
     setUsbNote(message);
   };
@@ -280,7 +294,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     // The open design plays on another card than the one connected now.
     connected: Boolean(liveId),
     elsewhere: Boolean(liveId && designCardId && designCardId !== liveId && !installedHere),
-    usbNote, usbReload: usbReload && Boolean(usbNote), cableIds, setupUsbId: firstCable?.setupId,
+    usbNote, usbReload: usbReload && Boolean(usbNote), cableIds, setupUsbId: firstCable?.setupId, inspectedUsbId: firstCable?.inspectedId,
     usbBusy, usbWorking, cableState: usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, usbChanged, joinWifi,
     look, stop, reset, act, clearChosen: () => setChosen(null),
   };

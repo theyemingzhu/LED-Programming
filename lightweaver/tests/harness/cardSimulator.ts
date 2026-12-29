@@ -241,6 +241,7 @@ export type CardSimulator = {
      * the canonical envelope JSON the card streams back on read.
      */
     projectStore: { projectId: string; head: string; text: string } | null;
+    independentLayoutHead: boolean;
   };
   /** `hosts` replaces the default card hosts, so several practice cards can share one page. */
   install(page: Page, hosts?: string[]): Promise<void>;
@@ -255,6 +256,8 @@ export type CardSimulator = {
   mediaFiles: Map<string, { bytes: number; sha256: string }>;
   /** Raw pixel-array frames received over the frame-stream WebSocket (see `frames` above). */
   frames: string[][];
+  /** Same watchdog as status, sampled without adding a delayed bridge request. */
+  previewIsLive(): boolean;
   lastFrameHost(): string | null;
   /** HTTP frame lease requests taken (windowId/screen present only when the card has studioStreamPriority). */
   readonly httpLeaseLog: Array<Record<string, unknown>>;
@@ -357,9 +360,10 @@ export type CardSimulator = {
   /**
    * The real card's save rule at runtime: every accepted save restarts the
    * card, silent for `ms` (real: ~14000). 0 turns it off. Same as
-   * `options.restartAfterSaveMs`.
+   * `options.restartAfterSaveMs`. Optionally model a config that has been
+   * committed but is still waiting for the reboot, as on build 3500.
    */
-  setRestartSilence(ms: number): void;
+  setRestartSilence(ms: number, pendingMs?: number): void;
 
   // ── Timed playlist (F2/F26 contract) ─────────────────────────────────────
   /**
@@ -584,7 +588,9 @@ function statusBody(state: CardSimulator['state']) {
     projectId: state.projectId,
     projectRevision: state.projectRevision,
     projectFingerprint: state.projectFingerprint,
-    projectHead: state.projectStore?.head || state.projectFingerprint || '',
+    // On current firmware the layout repository is independent of playback.
+    // Older scenarios model a card exposing playback as the first head.
+    projectHead: state.projectStore?.head || (state.independentLayoutHead ? '' : state.projectFingerprint) || '',
     ...(state.controllerGuard && { controller: state.controllerGuard.status(state) }),
     productionJobId: '',
     productionJobDigest: '',
@@ -609,6 +615,7 @@ function statusBody(state: CardSimulator['state']) {
       // Opt-in: firmware 1.4.0's file store, and the pattern bank a card plays.
       ...(state.configFileStore ? { configFileStore: 1 } : {}),
       ...(state.patternBank ? { patternBank: state.patternBank } : {}),
+      ...((state as { supportsWarmFade?: boolean }).supportsWarmFade ? { warmFade: 1 } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
       ...(state.sharedClock ? { sharedClock: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
@@ -910,6 +917,10 @@ export function createCardSimulator(
      * real card (firmware 1.2.4): about 14 s. Unset keeps today's instant card.
      */
     restartAfterSaveMs?: number;
+    /** Model an empty layout repository and enforce its exact expected head. */
+    independentLayoutHead?: boolean;
+    /** On a planned return apply the saved startup look, including a combo. */
+    resumeStartupOnSave?: boolean;
     /**
      * The same restart for /api/wiring/activate: the card answers the
      * activation, then reboots into the candidate and is silent for this many
@@ -967,6 +978,7 @@ export function createCardSimulator(
     // `/api/zones` stops reporting the same fixed numbers forever.
     zoneControls: new Map<string, ZoneControlValues>(),
     projectStore: null as { projectId: string; head: string; text: string } | null,
+    independentLayoutHead: options.independentLayoutHead === true,
     // Wiring the card is holding but has not adopted — the candidate slot.
     stagedPixels: undefined as number | undefined,
     stagedPin: undefined as number | undefined,
@@ -1042,14 +1054,30 @@ export function createCardSimulator(
   const frames: string[][] = [];
   const openFrameSockets = new Set<{ close(options?: { code?: number; reason?: string }): Promise<void> | void }>();
   let lastFrameHost: string | null = null;
-  let httpLease: { id: string; windowId: string; screen: string } | null = null;
+  // LightweaverHttpFrameStream.h renews this lease on each accepted frame.
+  // A page reload does not release it. A card restart does.
+  const httpLeaseMs = 6000;
+  let httpLease: { id: string; windowId: string; screen: string; boot: string; until: number } | null = null;
   let httpLeaseCount = 0;
   let httpStreaming = false;
+  function expireHttpStream() {
+    if (httpLease && (httpLease.boot !== state.bootId || Date.now() > httpLease.until)) {
+      httpLease = null;
+      httpStreaming = false;
+    }
+  }
+  // LightweaverFrameSourcePolicy.h applies a 2 s watchdog to WebSocket
+  // frames. The separate HTTP lease can keep its own stream alive longer.
+  let socketFrame: { at: number; bootId: string } | null = null;
+  function previewIsLive() {
+    expireHttpStream();
+    return Boolean(httpStreaming
+      || (socketFrame && socketFrame.bootId === state.bootId && Date.now() - socketFrame.at < 2000));
+  }
   const httpLeaseLog: Array<Record<string, unknown>> = [];
   const previewPlayback = options.previewPlayback && {
     syncZones: options.previewPlayback.syncZones,
     zones: options.previewPlayback.zones.map(zone => ({ ...zone })),
-    streaming: false,
   };
   if (previewPlayback) {
     state.zoneIds = previewPlayback.zones.map(zone => zone.id);
@@ -1082,6 +1110,11 @@ export function createCardSimulator(
   // Planned post-save restart (options.restartAfterSaveMs).
   let restartPendingTimer: ReturnType<typeof setTimeout> | null = null;
   let restartAfterSaveMs = Number(options.restartAfterSaveMs) || 0;
+  let savePendingMs = 0;
+  function pendingRestartStatus() {
+    return savePendingMs && restartPendingTimer
+      ? { runtimePhase: 'recovering', commandReady: false, playbackReady: false } : {};
+  }
   let restartingUntil = 0;
   let restartGeneration = 0;
   const delayedAnswers: { path: string | null; ms: number; times: number }[] = [];
@@ -1097,13 +1130,14 @@ export function createCardSimulator(
     // The lights go dark for the restart, and the card boots under a new id.
     state.bootId = `boot-matrix-restart-${restartGeneration}`;
     state.stateRevision += 1;
+    if (options.resumeStartupOnSave && state.installedStartupPatternId) applyPlaylistPatternById(state.installedStartupPatternId);
     setTimeout(() => { for (const wake of [...silenceWaiters]) wake(); }, ms + 5);
   }
   function scheduleSaveRestart() {
     if (!restartAfterSaveMs || restartPendingTimer || quietNow()) return;
     // Firmware: delay(250) then ESP.restart() on /api/reboot, or its own 5 s
     // fallback. 300 ms keeps the reply to the save itself deliverable.
-    restartPendingTimer = setTimeout(() => { restartPendingTimer = null; beginPlannedRestart(); }, 300);
+    restartPendingTimer = setTimeout(() => { restartPendingTimer = null; beginPlannedRestart(); }, savePendingMs || 300);
   }
   /** Hang until the quiet window ends; true when the caller should drop the request. */
   async function waitOutQuiet(): Promise<boolean> {
@@ -1510,6 +1544,7 @@ export function createCardSimulator(
 
   // Direct requests and the bridge relay share this card state.
   function respond(method: string, path: string, body: unknown): { body: unknown; status: number } {
+    expireHttpStream();
     const ok = (value: unknown) => ({ body: value, status: 200 });
     const payload = (body || {}) as Record<string, unknown>;
     const refusal = refusals.get(path);
@@ -1542,7 +1577,7 @@ export function createCardSimulator(
       case '/api/projects/preflight': {
         const total = Number(payload.totalBytes) || 0;
         if (!total || total > PROJECT_MAX_BYTES) return ok({ ok: false, reason: 'quota-exceeded', message: 'complete project exceeds card capacity' });
-        if (state.projectStore && String(payload.expectedHead || '') !== state.projectStore.head) return ok({ ok: false, reason: 'head-conflict', message: 'stale expected head' });
+        if ((state.projectStore || state.independentLayoutHead) && String(payload.expectedHead || '') !== (state.projectStore?.head || '')) return ok({ ok: false, reason: 'head-conflict', message: 'stale expected head' });
         return ok({ ok: true, chunkSize: 2048 });
       }
       case '/api/projects/begin': {
@@ -1581,26 +1616,30 @@ export function createCardSimulator(
       case '/api/stream/lease': {
         const priority = Boolean((state as { studioStreamPriority?: boolean }).studioStreamPriority);
         const lease = { id: `lease-${++httpLeaseCount}`, windowId: priority ? String(payload.windowId || '') : '', screen: priority ? String(payload.screen || '') : '' };
-        httpLease = lease;
-        if (previewPlayback) previewPlayback.streaming = true;
+        if (httpLease && httpLease.windowId !== lease.windowId) httpStreaming = false;
+        httpLease = { ...lease, boot: state.bootId, until: Date.now() + httpLeaseMs };
         httpLeaseLog.push({ ...payload, capability: undefined });
-        return ok({ ok: true, leaseId: lease.id, expiresInMs: 6000, nextSequence: 1 });
+        return ok({ ok: true, leaseId: lease.id, expiresInMs: httpLeaseMs, nextSequence: 1 });
       }
       case '/api/stream/frame': {
         if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
-        if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; if (previewPlayback) previewPlayback.streaming = true; }
+        if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; }
+        httpLease.until = Date.now() + httpLeaseMs;
         httpStreaming = true;
-        return ok({ ok: true, expiresInMs: 6000, nextSequence: Number(payload.sequence || 0) + 1 });
+        return ok({ ok: true, expiresInMs: httpLeaseMs, nextSequence: Number(payload.sequence || 0) + 1 });
       }
       case '/api/stream/stop':
-        if (httpLease && String(payload.leaseId || '') === httpLease.id) { httpLease = null; httpStreaming = false; }
-        if (previewPlayback) previewPlayback.streaming = false;
+        if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
+        httpLease = null;
+        httpStreaming = false;
         return ok({ ok: true });
       case '/api/crash-log':
         return ok({ total: 0, records: [], ...((state as { crashLog?: object }).crashLog || {}) });
-      case '/api/status':
+      case '/api/status': {
+        const live = previewIsLive();
         return ok({
           ...statusBody(state),
+          ...pendingRestartStatus(),
           ...(httpStreaming ? { streaming: true, frameSource: 'studio' } : {}),
           ...((state as { studioStreamPriority?: boolean }).studioStreamPriority ? {
             studioStream: httpStreaming,
@@ -1608,14 +1647,16 @@ export function createCardSimulator(
             streamScreen: httpLease?.screen || '',
           } : {}),
           ...(previewPlayback ? {
-            streaming: previewPlayback.streaming || httpStreaming,
-            frameSource: previewPlayback.streaming || httpStreaming ? 'studio' : 'internal',
-            lwOutput: { ...(statusBody(state) as { lwOutput: object }).lwOutput, sourceClass: previewPlayback.streaming ? 'external' : 'local' },
+            streaming: live,
+            frameSource: live ? 'studio' : 'internal',
+            lwOutput: { ...(statusBody(state) as { lwOutput: object }).lwOutput, sourceClass: live ? 'external' : 'local' },
           } : {}),
         });
+      }
       case '/api/firmware-info':
         return ok({
           ...statusBody(state),
+          ...pendingRestartStatus(),
           // The real card's firmware-info carries these two at top level
           // (fixtures/real-card-bench-2026-11-21/firmware-info.json); the
           // count write compares them with /api/status before it sends.
@@ -1754,7 +1795,7 @@ export function createCardSimulator(
           state.stateRevision += 1;
         }
         if (previewPlayback) {
-          if (payload.cancelStream) previewPlayback.streaming = false;
+          if (payload.cancelStream) socketFrame = null;
           if (typeof payload.syncZones === 'boolean') previewPlayback.syncZones = payload.syncZones;
           const id = typeof payload.patternId === 'string' ? payload.patternId : '';
           const installed = options.previewPlayback?.installedLook;
@@ -2208,7 +2249,7 @@ export function createCardSimulator(
       const count = Math.max(0, Math.min(2048, Number(projectQuery.get('count') || 0) | 0, Math.max(0, state.pixels - start)));
       const frame = Buffer.alloc(20 + count * 3);
       frame.write('LWF1', 0, 'ascii');
-      frame[4] = (previewPlayback?.streaming ? 1 : 0) | (state.currentId === 'blackout' ? 2 : 0);
+      frame[4] = (previewIsLive() ? 1 : 0) | (state.currentId === 'blackout' ? 2 : 0);
       frame[5] = Math.max(0, state.currentIndex || 0) & 0xff;
       frame[6] = 0;
       frame[7] = 255;
@@ -2223,7 +2264,7 @@ export function createCardSimulator(
       ? state.controllerGuard.handle(state, path, body, request.headers(), () => respond(method, path, body), () => {
         httpLease = null;
         httpStreaming = false;
-        if (previewPlayback) previewPlayback.streaming = false;
+        socketFrame = null;
       })
       : respond(method, path, body);
 
@@ -2275,6 +2316,7 @@ export function createCardSimulator(
     unhandled,
     mediaFiles,
     frames,
+    previewIsLive,
     lastFrameHost: () => lastFrameHost,
     playingId: () => state.currentId,
     refuse(path, refusal) {
@@ -2306,7 +2348,10 @@ export function createCardSimulator(
     silenceFor(ms) { silentUntil = Math.max(silentUntil, Date.now() + ms); },
     answerAfter(path, ms, times = 1) { delayedAnswers.push({ path, ms, times }); },
     isRestarting() { return Date.now() < restartingUntil || restartPendingTimer !== null; },
-    setRestartSilence(ms) { restartAfterSaveMs = Math.max(0, Number(ms) || 0); },
+    setRestartSilence(ms, pendingMs = 0) {
+      restartAfterSaveMs = Math.max(0, Number(ms) || 0);
+      savePendingMs = Math.max(0, Number(pendingMs) || 0);
+    },
     truncateNext(path, times = 1) { truncations.set(path, times); },
     cutAfterNextReply() { cutAfterReply = true; },
     goOffline() { offline = true; },
@@ -2369,17 +2414,17 @@ export function createCardSimulator(
     get httpLeaseLog() { return httpLeaseLog; },
     /** Another Studio window (maybe on another device) takes the lease. */
     takeLeaseAs(windowId: string, screen = '') {
-      httpLease = { id: `lease-${++httpLeaseCount}`, windowId, screen };
+      httpLease = { id: `lease-${++httpLeaseCount}`, windowId, screen, boot: state.bootId, until: Date.now() + httpLeaseMs };
       httpStreaming = true;
     },
     dropFrameSockets(restarted = false) {
+      socketFrame = null;
       // A reboot also discards the in-memory HTTP lease. A late frame from
       // before the restart cannot count as the new stream coming back.
       if (restarted) {
         httpLease = null;
         httpStreaming = false;
       }
-      if (previewPlayback) previewPlayback.streaming = false;
       for (const socket of [...openFrameSockets]) { try { void socket.close({ code: 1006, reason: 'card restarted' }); } catch { /* already closed */ } }
       openFrameSockets.clear();
     },
@@ -2413,7 +2458,7 @@ export function createCardSimulator(
               if (Array.isArray(pixels)) {
                 frames.push(pixels);
                 lastFrameHost = host;
-                if (previewPlayback) previewPlayback.streaming = true;
+                if (previewPlayback) socketFrame = { at: Date.now(), bootId: state.bootId };
               }
             } catch { /* not a frame chunk this simulator understands — ignored, not fatal */ }
           });

@@ -78,8 +78,17 @@ test('Kaleidoscope calibration: a card restart says reconnecting, then the frame
   // No Connect button while the director is reconnecting by itself.
   await expect(page.getByRole('button', { name: 'Connect card for live preview' })).toHaveCount(0);
   await expect(page.locator('.la-kaleidoscope-status')).toHaveText('Preview live', { timeout: 90_000 });
+  // Sample the watchdog at the first live label. A bridge read may take
+  // another 9.7 s and can land in a separate reconnect during startup.
   expect(card.frames.length).toBeGreaterThan(before);
-  expect(await status()).toMatchObject({ streaming: true });
+  expect(card.previewIsLive()).toBe(true);
+  const resumed = card.frames.length;
+  // Also require fresh frames and independent readback together, with no click.
+  await expect.poll(async () => {
+    const readback = await status();
+    return readback?.streaming === true && card.frames.length > resumed
+      && card.previewIsLive() && await page.locator('.la-kaleidoscope-status').textContent() === 'Preview live';
+  }, { timeout: 45_000 }).toBe(true);
 });
 
 test('Kaleidoscope calibration: leaving Layout sends one stop and the card keeps its look', async ({ page }) => {

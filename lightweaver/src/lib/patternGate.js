@@ -15,9 +15,25 @@ export function splitPatternCardNotice(cards, link, projectId) {
 // For a change observed by the link watcher only. A deliberate disconnect
 // (including a failed card switch) cancels pending work without reporting a
 // tap the owner never made. Real command refusals bypass this watcher.
-export function passivePatternAccessLoss({ previousAccess, access, transitionalBridgeCheck, explicitReadinessLoss, switchingCard, userDisconnected }) {
+export function passivePatternAccessLoss({ previousAccess, access, transitionalBridgeCheck, explicitReadinessLoss, switchingCard, userDisconnected, saving }) {
   if (previousAccess !== 'ready' || access === 'ready' || (transitionalBridgeCheck && !explicitReadinessLoss)) return '';
-  return switchingCard || userDisconnected ? 'invalidate' : 'warn';
+  if (switchingCard || userDisconnected) return 'invalidate';
+  // Firmware publishes the new config with playback paused before Studio
+  // gets the reboot reply. Retire old previews, but leave this exact
+  // transition to the save's independent restart verification.
+  const live = saving?.link?.readiness;
+  if (access === 'recovery' && live?.runtimePhase === 'recovering'
+    && ['connected-direct', 'connected-bridge'].includes(saving.link.state) && !saving.link.handoffCorrelation
+    && saving.link.expectedCard?.id === live.cardId && live.knownGoodProject === true && !live.provisionalSetup
+    && live.outputReady === true && live.commandReady === false && live.playbackReady === false
+    && live.ok !== false && !live.errorCode && !live.safeMode && live.configValid !== false
+    && !live.wifi?.transitionPending && !live.wiringProbation?.active && !live.hasCandidate
+    && awaitingPatternSave(saving.save, saving)
+    && live.projectRevision === saving.save.receipt.projectRevision
+    && live.projectFingerprint === saving.save.receipt.projectFingerprint) {
+    return 'invalidate';
+  }
+  return 'warn';
 }
 
 // A status poll and this window's verified installation can arrive in

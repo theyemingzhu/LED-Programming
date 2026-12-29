@@ -103,13 +103,12 @@ jobs:
     # The smoke set grew past 30 min on GitHub runners (27.0, 28.6, then
     # two cancels at 30:00 on f0feaa9f). Raised to 45 on 2026-11-22.
     timeout-minutes: 45
-    # The chain in ci:browser-smoke is dealt out over three parallel jobs
-    # (scripts/run-chain-part.mjs), so the slowest lane no longer sets the pace.
-    name: browser smoke (${{ matrix.part }}/5)
+    # Keep the long layer, live lighting and fresh install suites on separate runners.
+    name: browser smoke (${{ matrix.part }}/3)
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3]
     env:
       LW_BROWSER_FAIL_FAST: 'true'
     steps:
@@ -128,7 +127,7 @@ jobs:
       - run: node scripts/ensure-rollup-native.mjs
         working-directory: lightweaver
       - name: Run zone-identity and card-section node specs
-        if: matrix.part == 5
+        if: matrix.part == 3
         working-directory: lightweaver
         run: npm run ci:pr-lane-node-specs
       # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
@@ -138,7 +137,7 @@ jobs:
         working-directory: lightweaver
       - name: Run critical-workflow browser smoke
         working-directory: lightweaver
-        run: npm run ci:browser-smoke:part -- ${{ matrix.part }}/5
+        run: npm run ci:browser-smoke:part -- ${{ matrix.part }}/3
       - name: Upload failed browser traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -152,15 +151,14 @@ jobs:
     needs: classify
     if: needs.classify.outputs.browser == 'true'
     runs-on: ubuntu-24.04
-    # Eight test-level shards (--fully-parallel only changes how the suite is
-    # dealt out; each shard still runs one worker) keep the ~35-minute journey
-    # suite near five minutes. File-level shards left one shard with 55 tests.
+    # These journeys took most of the browser time in #904. Assign ten of
+    # the same thirteen runners here. Each shard still runs one worker.
     timeout-minutes: 30
-    name: browser smoke (journeys ${{ matrix.shard }}/8)
+    name: browser smoke (journeys ${{ matrix.shard }}/10)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       LW_BROWSER_FAIL_FAST: 'true'
     steps:
@@ -185,7 +183,7 @@ jobs:
         working-directory: lightweaver
       # Two passes over the same shard number: the Real-timing specs (long
       # waits by design) sort next to each other, so a single pass dealt them
-      # all to one shard. Dealing them separately gives every shard ~1/8 of
+      # all to one shard. Dealing them separately gives every shard ~1/10 of
       # each. Together the passes still run every journey test exactly once.
       - name: Run journey browser smoke
         working-directory: lightweaver
@@ -193,8 +191,19 @@ jobs:
           LW_REAL_TIMING_SPECS: 'slow-card-|step3-activate|https-direct-reconnect|find-card-one-screen'
         run: |
           for pass in --grep-invert --grep; do
-            npm run ci:browser-smoke-journeys -- --fully-parallel --shard ${{ matrix.shard }}/8 "$pass" "$LW_REAL_TIMING_SPECS"
+            # Playwright clears its output directory on each invocation.
+            npm run ci:browser-smoke-journeys -- --fully-parallel --shard ${{ matrix.shard }}/10 "$pass" "$LW_REAL_TIMING_SPECS" --output="test-results/${pass#--}"
           done
+      - name: Keep first failures after a successful retry
+        if: success() && hashFiles('lightweaver/test-results/**/trace.zip') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-retry-${{ matrix.shard }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            lightweaver/test-results/**/trace.zip
+            lightweaver/test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload failed browser traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

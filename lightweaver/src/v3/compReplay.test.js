@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { columnLocked } from '../lib/compLock.js';
-import { groupingsForProject, normalizeGroupings, playWholeLook } from '../lib/groupings.js';
+import { WHOLE_PIECE, groupingsForProject, layerRef, normalizeGroupings, playWholeLook } from '../lib/groupings.js';
 import { ownSwatchIdOf, playOnRows } from '../lib/adjust.js';
 import { captureCompPress, compReplayKey } from './compReplay.js';
 import { selectedTestTarget } from '../lib/lightTestSession.js';
@@ -18,7 +18,7 @@ function pick(id, event) {
   const arrangements = playWholeLook(normalizeGroupings({ groupings: [{ id: 'g1', layers: [
     { id: 'p16', name: 'Output 16', children: [{ stripId: 's16' }] },
   ] }] }, strips), 'g1', { swatchId: 'plasma' });
-  const targetRefs = ['layer:whole'];
+  const targetRefs = [layerRef(WHOLE_PIECE)];
   const targetSwatchId = ownSwatchIdOf(arrangements.groupings[0], targetRefs[0]);
   assert.equal(targetSwatchId, 'plasma');
   const actions = [];
@@ -28,6 +28,7 @@ function pick(id, event) {
     layersMode: true, active: true, switchingCard: false, document: { hidden: false }, cardSwitchPending: () => false,
     canRetryPreviewTile: () => false, compPreviewError: null, visiblePatternPreviewSegments: [],
     targetSwatchId, targetRefs, targetPatternId: 'plasma', tileFitsCell: () => true,
+    WHOLE_PIECE, layerRef, targetName: 'Whole piece', targetRow: { id: targetRefs.join(' ') },
     groupingsForProject, playOnRows, columnLocked,
     updateArrangements: change => actions.push(change(arrangements).groupings[0].whole.look.swatchId),
     replayComp: { current: () => actions.push('temporary preview') },

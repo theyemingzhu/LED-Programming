@@ -366,6 +366,35 @@ async function cable(page: Page, { granted = true, old = false, silent = false, 
   return card;
 }
 
+test('a USB reply for the active Wi-Fi card never asks another tab to repair that card', async ({ page, baseURL }) => {
+  const ring = await cable(page, { granted: false });
+  ring.state.stationIp = '192.168.18.22';
+  const { card: treeCard } = await studio(page, baseURL!, {
+    beforeOpen: async () => { await ring.install(page, ['192.168.18.22', 'lightweaver-ee68.local']); },
+  });
+  const tab = (id: string) => page.locator('.ct-tab[data-card="' + id + '"]');
+  const settings = async (id: string, name: string) => {
+    await expect(tab(id)).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
+    await tab(id).locator('.ct-main').click();
+    await expect(page.getByRole('heading', { name: name + ' is connected' })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+    await expect(page.getByTestId('setup-project-name-edit').locator('strong')).toHaveText(name);
+  };
+  await settings(MANDALA_CARD, 'Mandala');
+  // The known Wi-Fi connection works, but the alternate address in the cable reply does not.
+  await page.evaluate(() => {
+    (window as any).__cable.reportedWifi = { transition: 'station', transitionPending: false, stationIp: '192.168.18.201', handoffGeneration: 3 };
+  });
+  await page.getByRole('button', { name: 'It is on a USB cable' }).click();
+  await expect(page.getByTestId('find-card-where')).toContainText('The same card also answered on the USB cable.');
+  await settings(TREE_CARD, 'Tree');
+  await expect(tab(MANDALA_CARD)).toHaveAttribute('data-dot', 'on');
+  await expect(page.getByTestId('usb-card').filter({ hasText: 'Mandala' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Put Mandala on the Wi-Fi' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toEqual(['hello']);
+  expect([...writes(treeCard), ...writes(ring)].filter(r => /config|wiring|projects/.test(r.path))).toEqual([]);
+});
+
 test('with one card connected, the next one on the cable is still one press away', async ({ page, baseURL }) => {
   const usb = await cable(page);
   await page.exposeFunction('__cardJoined', () => usb.install(page, ['192.168.18.201']));

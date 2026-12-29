@@ -56,6 +56,19 @@ function guest(overrides = {}, autoStart = true) {
 const intro = { intro: true, installerSetup: true, connectIntent: 'first-card' };
 const idButton = render => render().buttons().flat().find(button => button?.label === 'Enter card ID or address');
 
+test('a new Guest can identify a Wi-Fi card before waiting for discovery, with USB still first', () => {
+  const { render, requests } = guest({ ...intro, capabilities: { canWebSerialInstall: true } }, false);
+  const actions = render().buttons().flat().filter(item => item?.label);
+  const entry = idButton(render);
+  assert.equal(actions[0].label, 'Inspect card over USB');
+  assert.match(actions[1].label, /full card ID, its last four characters or the card’s IP address/);
+  assert.equal(entry['aria-describedby'], actions[1].id);
+  assert.equal(actions[2].label, entry.label);
+  assert.ok(actions.slice(3).some(item => item.label === 'Find card already on Wi-Fi'));
+  assert.ok(actions.slice(3).some(item => item.label === 'Use Lightweaver setup Wi-Fi'));
+  assert.deepEqual(requests, []);
+});
+
 test('an ordinary first Wi-Fi search can offer the existing ID field after a silent granted round', async () => {
   for (const connectIntent of ['', 'connect-card']) {
     const { requests, state, render, address } = guest({ connectIntent });

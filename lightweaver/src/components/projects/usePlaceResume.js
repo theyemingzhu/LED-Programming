@@ -57,7 +57,7 @@ export function usePlaceResume(session, { memory, artworks, linkedIds, target, o
 
   const note = (who, action) => {
     setTouched(true);
-    if (!latest.current.memory) return;
+    if (action.livePatternId || !latest.current.memory) return;
     const job = waiting.current?.members === members ? waiting.current
       : { members, whos: new Set(), group: false, cleared: false, unread: new Set(), looks: {} };
     job.whos.add(who);

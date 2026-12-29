@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { discoverCardStatus, redundantSaveRoute } from './cardConnection.js';
-import { cardControlBinding, canControlCard, getCardController, selectCardController } from './cardController.js';
+import { cardControlBinding, canControlCard, getCardController, requestCardControl, selectCardController } from './cardController.js';
 import { getSharedCardLink, initialCardLinkState, noteCardCheckHold, noteCardCheckRelease, reduceCardLink } from './cardLink.js';
 import { readCardProjectEvidence, readCardStatusEnvelope, withCardReadRetry } from './cardPushClient.js';
 import { beginCardSwitch } from './cardSwitch.js';
@@ -15,6 +15,61 @@ const localStorage = {
   setItem: (key, value) => records.set(key, value),
   removeItem: key => records.delete(key),
 };
+
+test('a poll cannot retarget Save to a different firmware build on the same running card', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected network request'));
+  const shared = getSharedCardLink();
+  const previous = globalThis.window;
+  globalThis.window = { localStorage };
+  t.after(() => {
+    records.clear();
+    resetCardWriteLeaseRegistryForTests();
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+  const id = 'lw-112233445588';
+  const initial = 'b'.repeat(40);
+  const changed = 'f'.repeat(40);
+  const host = 'lightweaver.local';
+  const paired = { id, firmwareVersion: '1.9.1', buildId: 'a'.repeat(40) };
+  const poll = (link, buildId, bootId = 'boot-1', address = host) => reduceCardLink(link, {
+    type: 'direct-status', connected: true, host: address,
+    card: { ...paired, buildId }, expectedCard: link.expectedCard || paired,
+    readiness: {
+      ok: true, app: 'Lightweaver', cardId: id, bootId, buildId, firmwareVersion: paired.firmwareVersion,
+      buildNumber: 3500, provisioningContractVersion: 1, projectId: 'tree', projectRevision: 7,
+      projectFingerprint: 'b'.repeat(16), projectHead: 'c'.repeat(64), knownGoodProject: true,
+      runtimePhase: 'ready', configValid: true, outputReady: true, commandReady: true,
+    },
+  });
+  const first = poll(initialCardLinkState(host), initial);
+  assert.equal(first.expectedCard.buildId, initial, 'a stale stored build is updated at first contact');
+  let live = poll(first, changed);
+  t.mock.method(shared, 'getState', () => live);
+  for (const address of [host, '192.168.4.1']) {
+    live = poll(live, changed, 'boot-1', address);
+    selectCardController(live);
+    assert.equal(live.state, 'connected-direct', 'the paired card is still reachable');
+    assert.equal(live.expectedCard.buildId, changed, 'the link still displays the live build');
+    await assert.rejects(prepareEditorSave(live), /different firmware build/i);
+    assert.equal(getCardController(id).state, 'free', 'no claim for the refused press');
+  }
+  assert.equal((await requestCardControl(live, { editor: true, screen: 'Patterns' })).ok, true);
+  assert.equal(canControlCard(live), true);
+  assert.equal(await prepareEditorSave(live, true), null, 'an existing preview grant cannot authorize a quiet save');
+  const conflict = live;
+  live = poll(live, changed, 'boot-2');
+  assert.equal(live.state, 'revalidating');
+  assert.equal(await prepareEditorSave(live), null);
+  live = poll(live, changed, 'boot-2');
+  selectCardController(live);
+  assert.equal((await prepareEditorSave(live))(), true, 'an upgrade on a verified new boot can save');
+  const disconnected = reduceCardLink(conflict, { type: 'user-disconnect' });
+  live = poll(reduceCardLink(disconnected, { type: 'user-reconnect' }), changed);
+  selectCardController(live);
+  assert.equal((await prepareEditorSave(live))(), true, 'deliberate reconnect and a fresh answer restore saves');
+});
 
 // The status poll and Save both lose their first read. The poll can discover
 // another address while the save waits to retry on its original route.

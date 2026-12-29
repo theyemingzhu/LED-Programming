@@ -1336,10 +1336,10 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   });
   const firstFind = useRef(null);
   const [firstCable, setFirstCable] = useState(null);
-  const [setupUsbId, setSetupUsbId] = useState('');
-  const setupId = connectedSetupUsbId(cardLink, setupUsbId);
-  useEffect(() => { if (route.section === 'install') setSetupUsbId(''); }, [route.section]);
-  useEffect(() => { setSetupUsbId(''); }, [cardLink?.disconnectGeneration]);
+  const [usbCheck, setUsbCheck] = useState(null);
+  const checkedId = connectedSetupUsbId(cardLink, usbCheck?.id);
+  useEffect(() => { if (route.section === 'install') setUsbCheck(null); }, [route.section]);
+  useEffect(() => { setUsbCheck(null); }, [cardLink?.disconnectGeneration]);
   const firstCableId = connectedUsbIdentity(cardLink, firstCable)?.id;
   useEffect(() => {
     if (!firstCable) return;
@@ -1408,7 +1408,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     let selectedPort = null;
     onFirstFindSelection?.(null);
     setFirstCable(null);
-    setSetupUsbId('');
+    setUsbCheck(null);
     const outcome = await findFirstCardOverUsb({
       choose, retryStation, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
       onSelectedPort: port => { selectedPort = port; },
@@ -1647,7 +1647,12 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
           wifiCheck={{ station: retryStation, problem: firstFindIssue, retry: () => findStarter(false, retryStation) }}
           connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         findAnother={findAnother}
-        firstCable={(firstCableId || setupUsbId) && { id: firstCableId, setupId, retire: () => { setFirstCable(null); setSetupUsbId(''); } }}
+        firstCable={(firstCableId || usbCheck) && {
+          id: firstCableId,
+          setupId: usbCheck?.kind === 'setup' ? checkedId : '',
+          inspectedId: usbCheck?.kind === 'inspection' ? checkedId : '',
+          retire: () => { setFirstCable(null); setUsbCheck(null); },
+        }}
         settingsHasNewCardLink={settingsHasNewCardLink}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
@@ -1729,7 +1734,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       key={`${verificationEntry}:${cardRoute.get('intent') === 'new-card'}`}
       newCard={cardRoute.get('intent') === 'new-card'}
       onOpenCardSettings={openConnectedSettings}
-      onUsbSetupChecked={setSetupUsbId}
+      onUsbSetupChecked={(id, kind = 'setup') => setUsbCheck(id ? { id, kind } : null)}
       onTitle={setInstallTitle}
       onVerificationRegion={onVerificationRegion}
       embedded

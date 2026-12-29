@@ -618,6 +618,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const queuedRef = useRef(false);
   const acknowledgedMarkerRef = useRef(null);
   const acknowledgedBindingRef = useRef(null);
+  const pendingPlaybackRef = useRef(null);
+  const renderedPlaybackRef = useRef(null);
   const retryRef = useRef(null);
   const mountedRef = useRef(true);
   const openOperationRef = useRef(0);
@@ -646,10 +648,17 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   lifecycleRef.current = projectLifecycle;
   documentRef.current = serializeProject();
-  const bindingPending = needsCardBindingSave(activeRemoteProject, documentRef.current, projectLifecycle, session, acknowledgedBindingRef.current);
+  // Pair the receipt with the rendered document. An earlier save in flight
+  // can have the same revision and binding, but cannot acknowledge this one.
+  renderedPlaybackRef.current = pendingPlaybackRef.current;
+  const bindingPending = needsCardBindingSave(
+    activeRemoteProject, documentRef.current, pendingPlaybackRef.current ? readProjectLifecycle() : projectLifecycle,
+    session, acknowledgedBindingRef.current, pendingPlaybackRef.current,
+  );
   const hasPendingBinding = useCallback(() => needsCardBindingSave(
-    activeRemoteRef.current, documentRef.current, lifecycleRef.current, sessionRef.current, acknowledgedBindingRef.current,
-  ), []);
+    activeRemoteRef.current, documentRef.current, pendingPlaybackRef.current ? readProjectLifecycle() : lifecycleRef.current,
+    sessionRef.current, acknowledgedBindingRef.current, pendingPlaybackRef.current,
+  ), [readProjectLifecycle]);
   activeRemoteRef.current = activeRemoteProject;
   sessionRef.current = session;
   conflictRef.current = conflict;
@@ -657,6 +666,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   const beginAuthTransition = useCallback(() => {
     authEpochRef.current += 1;
+    pendingPlaybackRef.current = null;
     if (mountedRef.current) setLibrarySettled(false);
     return authEpochRef.current;
   }, []);
@@ -680,6 +690,27 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       && token.studioAdmin === (sessionRef.current.studioAdmin === true)
       && token.principal === authenticatedPrincipal(sessionRef.current),
   ), []);
+
+  // Only an explicit pattern installation may request this follow-up. A
+  // passive read, a different editor or opening another copy cannot do so.
+  const capturePatternInstall = useCallback(projectId => {
+    const auth = captureAuthenticatedSession();
+    const epoch = activeRemoteEpochRef.current;
+    const remote = activeRemoteRef.current;
+    const before = readProjectLifecycle();
+    if (!auth || !remote?.id || remote.embeddedProjectId !== projectId
+      || documentRef.current.id !== projectId || conflictRef.current) return null;
+    return installed => {
+      if (authenticatedSessionIsCurrent(auth) && !conflictRef.current
+        && epoch === activeRemoteEpochRef.current && remote.id === activeRemoteRef.current?.id
+        && documentRef.current.id === projectId && installed?.generation === before.generation
+        && installed.editedRevision === before.editedRevision && installed.installedRevision === before.editedRevision
+        && installed.installation?.verified && installed.installation !== before.installation
+        && installed.installation === readProjectLifecycle().installation) {
+        pendingPlaybackRef.current = installed.installation;
+      }
+    };
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, readProjectLifecycle]);
 
   const authEpochIsCurrent = useCallback(epoch => (
     mountedRef.current && epoch === authEpochRef.current
@@ -720,6 +751,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       clearTimeout(retryRef.current);
     }
     activeRemoteEpochRef.current += 1;
+    pendingPlaybackRef.current = null;
     activeRemoteRef.current = project;
     setActiveRemoteProject(project);
     const counts = savedTwinCounts(project);
@@ -1592,6 +1624,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       remoteId: remote.id,
       baseRevision: remote.revision,
       activeRemoteEpoch: activeRemoteEpochRef.current,
+      playback: renderedPlaybackRef.current,
       marker: projectMarker(lifecycleRef.current),
       document: structuredClone(documentRef.current),
       requestId: mutationRequestId(),
@@ -1636,6 +1669,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       writeActiveRemoteAssociation(acknowledged, operation.document, sessionRef.current);
       acknowledgedMarkerRef.current = operation.marker;
       acknowledgedBindingRef.current = operation.document.cardBinding || null;
+      if (operation.playback === pendingPlaybackRef.current) pendingPlaybackRef.current = null;
       setProjectsByState(current => ({
         active: current.active.map(item => item.id === acknowledged.id ? acknowledged : item),
         archived: current.archived.map(item => item.id === acknowledged.id ? acknowledged : item),
@@ -1740,6 +1774,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       remoteId: remote.id,
       baseRevision: remote.revision,
       activeRemoteEpoch: activeRemoteEpochRef.current,
+      playback: renderedPlaybackRef.current,
       marker: currentMarker,
       document: structuredClone(documentRef.current),
       requestId: mutationRequestId(),
@@ -2162,6 +2197,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       remoteId: remote.id,
       baseRevision: remote.revision,
       activeRemoteEpoch: activeRemoteEpochRef.current,
+      playback: renderedPlaybackRef.current,
       marker,
       document: structuredClone(documentRef.current),
       requestId: mutationRequestId(),
@@ -2976,6 +3012,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     readCardProjectCandidate,
     openMatchingCardProject,
     saveNow,
+    capturePatternInstall,
     settleOnlineSave,
     openArtworkReadOnly,
     readArtworkPicture,
@@ -3004,7 +3041,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     listAccessLinks, createAccessLink, cancelAccessLink,
     detachProject, loadSession, openMatchingCardProject, openProject, listedProjects, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
-    differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, readArtworkPicture, readArtworkProject, saveAccountCard, forgetAccountCard, renameAccountCard,
+    differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, capturePatternInstall, settleOnlineSave, openArtworkReadOnly, readArtworkPicture, readArtworkProject, saveAccountCard, forgetAccountCard, renameAccountCard,
     session, setAccountRole, setAccountStatus, signIn, stageOnlineHandoffAssociation, syncState, unarchiveProject, unassignProject, workspaceAssets,
   ]);
 

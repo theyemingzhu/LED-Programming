@@ -11,6 +11,7 @@ import { getNormBounds, normalizedPatternPoint } from './frameEngine.js';
 import { clockPlan, clockProblems, clockSentence } from './placeClock.js';
 import { RIPPLE_STEP_MS } from './placeRipple.js';
 import { normalizeProjectRenderStrips } from './renderGeometry.js';
+import { activeLivePattern } from './placeLivePatterns.js';
 
 const text = value => String(value ?? '').trim();
 const listOf = value => (Array.isArray(value) ? value : []);
@@ -222,7 +223,7 @@ export function wallSentence(results, play = 'one') {
 // The look every piece that was found plays now, or null when they differ.
 export function sharedLook(pieces) {
   const names = listOf(pieces).filter(piece => piece?.reachable)
-    .map(piece => text(listOf(piece.looks).find(look => look.id === piece.currentLookId)?.name));
+    .map(piece => text(activeLivePattern(piece)?.name || listOf(piece.looks).find(look => look.id === piece.currentLookId)?.name));
   if (!names.length || !names[0]) return null;
   return names.every(name => name.toLowerCase() === names[0].toLowerCase()) ? names[0] : null;
 }

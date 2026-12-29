@@ -3,7 +3,7 @@
 // member for control after every candidate has answered the read-only check.
 import {
   canControlCard, cardControlBinding, controllerForCommand, controllerLink, controllerRows, deferPatternHandoff, getCardController,
-  knownController, noteControllerScreen, observeCardController, releaseCardControl, requestCardControl,
+  knownController, noteControllerScreen, observeCardController, releaseCardControl, requestCardControl, watchGroupRejoinRoute,
 } from './cardController.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
@@ -51,6 +51,17 @@ export function placeMemberAvailable(piece, rows = controllerRows()) {
     : !piece.controller?.busy && !piece.controller?.active;
 }
 
+export function groupControlSummary(report, reachable, pending) {
+  // The look can arrive before its shared clock. Keep the final receipt
+  // pending until the whole press has settled on both cards.
+  if (report?.summary) return pending ? { ...report.summary, pending } : report.summary;
+  const rows = reachable.length ? controllerRows() : [];
+  // Choice changes retire the previous receipt. Missing evidence for the
+  // new selection is a status check, not a zero-result command.
+  return { discovered: reachable.length, accepted: 0, verified: 0, statusOnly: report?.statusOnly ?? true, pending,
+    available: reachable.filter(piece => placeMemberAvailable(piece, rows)).length };
+}
+
 // Only revise availability for members whose control changed. An earlier
 // refusal for a missing look, wrong identity or unreachable card still stands.
 export function currentPlaceSummary(summary, controls) {
@@ -88,6 +99,7 @@ export async function withPlaceDispatch(reservation, send) {
 
 export async function reservePlaceControls(pieces, {
   ready = () => true, fetchImpl, read, signal, assignment, current = () => true, allowPartial = false, guardControllers = false, excluded, rejoin,
+  checkSource,
 } = {}) {
   const checked = new Map();
   const claimed = [];
@@ -124,9 +136,13 @@ export async function reservePlaceControls(pieces, {
       return;
     }
     if (!live()) return failed(piece, 'selection-changed');
+    const parkedHost = rejoin && controllerLink(piece.cardId)?.host;
+    const requestedHost = piece.host;
+    const alternate = parkedHost && parkedHost !== requestedHost ? watchGroupRejoinRoute(linkFor(piece, piece)) : null;
     const sameRelease = () => {
       const previous = controllerLink(piece.cardId);
-      return pieces.length === 1 && rejoin.id === piece.cardId && previous?.host === piece.host
+      return pieces.length === 1 && rejoin.id === piece.cardId && previous && previous.host === parkedHost
+        && piece.host === requestedHost && (parkedHost === requestedHost || alternate?.())
         && cardControlBinding(previous) === cardControlBinding(linkFor(piece, piece))
         && getCardController(piece.cardId).generation === rejoin.generation;
     };
@@ -157,6 +173,8 @@ export async function reservePlaceControls(pieces, {
       if (!canControlCard(link) && owner.state !== 'free' && !canRejoin) {
         return failed(piece, owner.label ? 'controller-held' : 'controller-required', { label: owner.label, screen: owner.screen });
       }
+      const blockedSource = checkSource?.(piece, status);
+      if (blockedSource) return failed(piece, blockedSource);
       checked.set(piece.cardId, link);
     } catch (error) { failed(piece, error.reason || 'unreachable'); }
   };
@@ -199,12 +217,11 @@ export async function reservePlaceControls(pieces, {
   };
   // A positive receipt may update the original member after selection moves.
   // It never authorizes another send, a clock, a save or editor adoption.
-  const lateReceipt = (piece, body, ack, notify) => {
-    if (live() || signal?.aborted || assignment?.aborted || !notify || !piece.exact || ack?.cardId !== piece.cardId
+  const lateReceiptAllowed = (piece, body, ack) => {
+    if (live() || signal?.aborted || assignment?.aborted || !piece.exact || ack?.cardId !== piece.cardId
       || !verifyMember(piece)) return false;
-    if (body.patternId ? ack.appliedPatternId !== body.patternId
-      : typeof body.blackout !== 'boolean' || ack.blackout !== body.blackout) return false;
-    return notify(piece) === true;
+    return body.patternId ? ack.appliedPatternId === body.patternId
+      : typeof body.blackout === 'boolean' && ack.blackout === body.blackout;
   };
   for (const piece of pieces) {
     if (failures.has(piece.artworkId)) continue;
@@ -231,20 +248,22 @@ export async function reservePlaceControls(pieces, {
     if (!failure) return piece.reachable;
     failure.cardId = piece.cardId;
     return piece.reachable && (failure.status === 'skipped'
-      || controllerRefusals.includes(failure.reason) || failure.reason === 'selection-changed');
+      || controllerRefusals.includes(failure.reason) || failure.reason === 'selection-changed' || failure.reason === 'stream-active');
   }).length;
   const controls = pieces.flatMap(piece => {
     const failure = failures.get(piece.artworkId);
     if (failure && !controllerRefusals.includes(failure.reason)) return [];
     return [{ piece, owner: getCardController(piece.cardId), included: !failure }];
   });
-  return { failures, stopped, verify, accepted, live, lateReceipt, discovered, available: pieces.length - failures.size, controls };
+  return { failures, stopped, verify, accepted, live, lateReceiptAllowed, discovered, available: pieces.length - failures.size, controls };
 }
 
-export function roomReadback(piece, body, status, proof) {
+export function roomReadback(piece, body, status, proof, checkOutput = false) {
   if (roomMismatch(piece, status)) return 'unknown';
   if (piece.capabilities?.controllerLease && (!status.controller?.active || status.controller.busy
     || String(status.controller.generation) !== proof?.headers?.['X-Lightweaver-Controller-Generation'])) return 'unknown';
+  if (body.patternId && status.streaming === true) return 'stream-active';
+  if (checkOutput && (status.streaming !== false || !status.currentPatternId || !status.currentLookId)) return 'unknown';
   const look = status.currentLookId || status.currentPatternId;
   if (body.patternId && look) {
     if (!piece.exact || !piece.projectId || status.streaming || status.blackout || status.safeMode

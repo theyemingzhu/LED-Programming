@@ -1,10 +1,10 @@
 import { test, expect, Page } from '@playwright/test';
+import { waitForSavedRings } from './helpers/saved-rings';
 
 // A double-click on a swatch opens its options straight away, with no click before it.
 // The first click of the pair focuses or picks the swatch; nothing it fills in (the
 // preview strip, the Adjust rows) may shrink the grid or scroll it, or the second click
 // lands beside the swatch and the options never open.
-const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
 
 async function openLayout(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -14,7 +14,7 @@ async function openLayout(page: Page) {
   const picker = page.getByTestId('layout-primitive-picker');
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await waitForSavedRings(page);
   // A fresh load of the saved project, as after a page reload: the Timeline bar is up and the side column is short.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('timeline')).toBeVisible();

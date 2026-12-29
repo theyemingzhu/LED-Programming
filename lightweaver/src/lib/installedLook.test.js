@@ -169,6 +169,48 @@ test('a stopped editor requires a fresh match of the same card, boot and project
   assert.equal(writes, 1);
 });
 
+test('a fresh stream after releasing the editor blocks the look and keeps that editor paused', async () => {
+  for (const source of [
+    { streaming: true, frameSource: 'artnet' },
+    { streaming: true, frameSource: 'wled-realtime' },
+    { streaming: true, frameSource: 'studio', studioStream: true, streamWindow: 'other' },
+    { studioStream: true },
+  ]) {
+    const calls = [];
+    await assert.rejects(withInstalledLook(piece, () => calls.push('write'), {
+      ...options,
+      director: { releaseEditorForLook: async () => { calls.push('release'); return () => true; } },
+      readStatus: async () => { calls.push('status'); return { ...piece, ...source }; },
+    }), { reason: 'stream-active', requestSent: false });
+    assert.deepEqual(calls, ['release', 'status']);
+    assert.ok(paused());
+    edit();
+  }
+});
+
+test('the release check requires a clear streaming report only where the card supports it', async () => {
+  let writes = 0;
+  const run = (target, readiness, status) => withInstalledLook(target, () => ++writes, {
+    getLink: () => ({ ...link, readiness: { ...piece, ...readiness } }),
+    director: { releaseEditorForLook: async () => () => true },
+    readStatus: async () => ({ ...piece, ...status }),
+  });
+  for (const [target, readiness, status] of [
+    [{ ...piece, reportsStreaming: true }, {}, {}],
+    [piece, { buildNumber: 3500 }, {}],
+    [piece, {}, { capabilities: { studioStreamPriority: 1 } }],
+  ]) {
+    await assert.rejects(run(target, readiness, status), { reason: 'preview-stop', requestSent: false });
+    assert.ok(paused());
+    edit();
+  }
+  assert.equal(writes, 0);
+  await run(piece, { buildNumber: 3500 }, { streaming: false, studioStream: false, frameSource: 'internal' });
+  edit();
+  await run(piece, {}, {});
+  assert.equal(writes, 2);
+});
+
 test('a changed selection, claim or edit while the preview is stopping cancels the old write', async () => {
   let writes = 0;
   for (const change of ['edit', 'claim', 'selection']) {

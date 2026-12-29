@@ -21,6 +21,16 @@ function percent(value) {
   return Math.round(Number(value || 0) * 100);
 }
 
+function patternOptionLabel(patterns, index) {
+  const { label } = patterns[index];
+  if (!patterns.some((other, i) => i !== index && other.label === label)) return label;
+  // Use the card's saved order, independent of the extra playing-now row.
+  // Keep the name first for type-ahead and leave saved names like "Fire · 1" alone.
+  let position = String(index + 1);
+  while (patterns.some(other => other.label === `${label} · ${position}`)) position = '0' + position;
+  return `${label} · ${position}`;
+}
+
 export function CardControlDrawer({ open, link, lifecycle = null, host, onClose, onAdvanced, onReconnect, onManageCards }) {
   const panelRef = useRef(null);
   const restoreFocusRef = useRef(null);
@@ -261,7 +271,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
               <button type="button" onClick={() => cyclePattern(-1)} disabled={mutationDisabled} aria-label="Previous pattern">Previous</button>
               <select aria-label="Pattern" data-testid="card-control-pattern" value={view.unsavedPatternId ? '' : view.activePatternId} disabled={mutationDisabled} onChange={event => { if (event.target.value) runControl({ patternId: event.target.value }); }}>
                 {view.unsavedPatternId && <option value="">{view.unsavedPatternLabel} · playing now, not saved</option>}
-                {view.patterns.map(pattern => <option key={pattern.id} value={pattern.id}>{pattern.label}</option>)}
+                {view.patterns.map((pattern, index) => <option key={pattern.id} value={pattern.id}>{patternOptionLabel(view.patterns, index)}</option>)}
               </select>
               <button type="button" onClick={() => cyclePattern(1)} disabled={mutationDisabled} aria-label="Next pattern">Next</button>
             </div>

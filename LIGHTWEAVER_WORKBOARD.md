@@ -7,7 +7,187 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
-## Studio and card control — active, 2026-12-28
+## Studio and card control — active, 2026-12-29
+
+### First failures hidden by retries · 29 Dec, 00:09 PST · active
+
+Shipped — Studio build 3528, firmware build 3500 (#905, phone layout).
+The last real pair check used Studio 3526. On #904 revision 7e6df13b
+the practice pair stored all five looks, reopened both projects and
+played All in 12.4 minutes. All 24 GitHub jobs finished green, but
+three tests needed retries. Do not use a green total as first-try proof.
+
+On the same boot, a new build reported just before Save caused both
+configuration and control writes in three of three practice cases.
+85fb7c74 remembers the first live build for that boot. All six browser
+rechecks blocked the unsafe save. A fresh verified boot can still save.
+The new regression also checks the visible recovery message.
+
+The Arrange timeout came from editing the two-strip starter before Rings
+had saved. Check all three strips and the end of starter mode first.
+The Card summary test also reported a match once. The old test did not
+record the two counts. Require 44 vs 41, the actual wording and no write.
+Keep failed traces for both browser passes even when the retry works.
+
+After publication, start regular Chrome on the public site. Inspect
+Neon over COM4, switch to Oxygen and check that only Tree is offered.
+Then try Guest, five quiet saves and linked control. No further erase.
+
+### Interrupted linked playback · 28 Dec, 23:13 PST · active
+
+The first linked receipt appeared while clock requests were still in
+flight. Waiting for both fixed the five-minute idle check four times.
+Sleeping during the requests also left two unclaimed rows with no
+Take control. Restoring the buttons exposed a second refusal on the
+same cards when the scan returned a local name instead of the numeric
+address. “Control of Tree changed. Look again.” appeared twice.
+
+The local repair holds the original binding, checks the newly seen route
+and requires a deliberate rejoin after an interrupted group clock. No
+replay or takeover. On 26a63069 the three fresh interrupt cases and
+all 15 adjacent group cases passed. These were private practice cards.
+Real pair still needs the published USB switch and linked recovery tests.
+No power cycle, Windows restart or room observation is claimed.
+
+### Wi-Fi, then USB, then switch · 28 Dec, 22:58 PST · active
+
+After Chrome quit, the first regular start of Studio 3526 found both cards.
+Oxygen (Tree, 4f7c) and Neon (Mandala Test, ee68) each reported firmware
+1.9.1 build 3500. Two COM4 inspections of connected Neon succeeded. Both
+times switching to Oxygen and opening Card settings offered “Put Mandala
+Test on the Wi-Fi”. No setup pressed. Private captures R1248 and R1261.
+
+The permanent two-card regression showed the wrong offer on 1f17cc0a
+and none on ec9cca1f. The new branch also labels local files of the same
+title in the project switcher. Recheck after release from a regular
+Chrome start. The separate Guest USB to Wi-Fi check starts with no pairing.
+
+In the local group check, both attempts to send Aurora after a five-minute
+clock jump returned “2 discovered · 0 available · 0 accepted · 0 verified”.
+Both rows said “No one has control”. Investigate when the first group
+command reports completion. Do not retry this case until repaired.
+
+### Returning from solo control · 28 Dec, 22:49 PST · active
+
+On Studio 3526 the group view showed “0 accepted · 0 verified” on
+returning to All after a successful solo command. No command had gone
+to the group. The browser test reproduced this after the first refresh
+fix. The new check covers the solo change, switching back without sending
+anything, and the next command to both. All 15 focused browser cases
+and 140 source checks passed locally. Real refusal counts still show.
+
+On both physical cards Blink returned a separate confirmation. Releasing
+Mandala left Tree in the same window. Take control restored Mandala.
+After a full Chrome quit and normal launch both IDs were verified on
+firmware 1.9.1 build 3500. No one witnessed LED output or power return.
+Windows remained running. A separate defect repeated twice when
+switching back to Tree after a successful Mandala cable read. Tree
+settings offered Wi-Fi setup for the already connected Mandala.
+Preserve both cards and resolve this offer without reprovisioning.
+
+### Returning to a linked pair · 28 Dec, 22:30 PST · active
+
+On Studio 3526, firmware 1.9.1 build 3500, regular Chrome found both
+controllers on the first open. Tree on Oxygen reported Plasma. Mandala
+Test on Neon reported Aurora. All Fire, Tree Ocean, Mandala Aurora and
+All Fire returned the right results on all four first presses. After
+310 seconds a new Wi-Fi check still read Fire on both. After closing
+the tab for about two minutes, both reported Fire and neither displayed
+the old window as controller. The scope shown was “This browser only”.
+The full wall showed both pieces. The small panel made Mandala very hard
+to see. These are card replies, without an observer in the room.
+
+Refresh cleared an earlier successful command and displayed a misleading
+zero count. The new panel and wall checks catch it. Use “Status only”
+for a check with no command. Preserve actual refusals and incomplete
+replies. Both checks confirm a refresh sends no second pattern. Fourteen
+focused browser checks passed with the change. This is separate from
+the real USB, Guest and automatic save retests after #904.
+
+### Switching and linked playback · 28 Dec, 22:03 PST · active
+
+Shipped — Studio build 3526, firmware build 3500. In the integrated browser
+checks a row selected in one project caused the next project to gain a new
+composition. In #904 the row stays inside the open document. The short
+rehearsal again saved all five looks, reopened both projects and changed
+both practice cards. Studio now distinguishes repeated saved names by
+position and keeps earlier USB inspection separate from current access.
+
+Check All immediately after reload as well as after a quiet save. The two
+paths differ. In the failing practice run All met a live HTTP stream 4.5 s
+after the last frame. A socket idles out after 2 s, an HTTP lease after 6 s.
+A separate test caught a write after another computer had taken control
+during Stop. Rechecking the source prevented the write. Keep the editor
+paused if a different writer is active. No new firmware required.
+
+For a reload with one just-released editor, the first linked search
+waits for the remaining HTTP lease and reads the same card again.
+The next press still checks the complete group before sending. A
+separate signed-out USB practice test reached Card settings on the same
+Wi-Fi address with one read-only hello. Retest on public Chrome before
+crediting those results to hardware. No new erase or power changes.
+
+### USB to Wi-Fi · 28 Dec, 21:34 PST · active
+
+Studio 3525 in Guest, firmware 1.9.1 build 3500. Inspect card over USB
+identified the configured card and its installed project twice, including
+after a reload. Both times the summary said “Not checked yet” and the
+Wi-Fi check failed. Entering the address reported by the cable in the
+separate Card screen worked immediately. Studio verified the same card
+and opened the installed project. No reset, install or Wi-Fi change.
+
+In #904 the standalone inspection keeps the valid USB firmware reading
+separate from Wi-Fi authority. The first status request can time out
+before a second, slower reply. Test a lost request plus a three-second
+reply as well as HTTP and malformed replies. All three reproduced the
+generic error before the repair. The exact hardware cause remains open.
+Retest an unpaired Guest through the manual installer and a second
+independent launch, then confirm the five real saves and linked patterns.
+
+### First use and save receipts · 28 Dec, 21:02 PST · active
+
+Studio 3524, firmware 1.9.1 build 3500. On the first returning Chrome open
+both Wi-Fi cards connected. Tree accepted Plasma in 239 ms and Mandala Test
+accepted Aurora in 530 ms. Both verified playback and the offline layout
+after saving. Both incorrectly showed “That tap was not sent to the card.”
+while restarting. No recovery press was needed. Guest search failed twice
+after Allow. A new visitor may know only the last four characters of the
+card ID. Show how to use them before waiting for the generic names.
+
+In #904 the short library check now holds the reboot reply, polls while
+the old boot reports the accepted save and watches for a transient refusal.
+It caught the warning in 29 seconds. The repair completed two saves and
+reopened the correct look. The earlier 12-minute rehearsal verified five
+saves and group play but missed this warning. Check for a competing stream
+after a group command as well as before it. Next, repeat with a fresh Guest
+and five changes on the real pair after public release. Keep the original
+Tree file separate from its playback copy. No visual result is available.
+
+### Group after separate saves · 28 Dec, 20:33 PST · active
+
+PR #898 merged at `2d7fe651`. Hardware retest is still open.
+On the next branch, `codex/verified-playback-on-return`, five practice
+changes with the normal quiet interval saved once each. Their offline
+copies and both reopens matched. All together found two cards, but their
+saved looks had no name in common. The follow-up now offers live patterns
+only when both report compatible built-ins and complete, matching details.
+A short five-save repeat reached Warm Fade on both with no extra save.
+A separate incomplete-list check sent nothing. Confirm this on the
+published client before relying on it. The signed firmware is unchanged.
+
+### Same edit number on two visits · 28 Dec, 20:25 PST · active
+
+After Ocean, leave Tree and return to save Plasma. On two practice runs
+the card and backup held Plasma. Studio said “Saved online” but reopened
+Ocean. The second visit reused edit number 1. Use
+`node scripts/lightweaver-dev.mjs quick library` for the focused case.
+The correction on `codex/verified-playback-on-return` passed with both
+normal and delayed library replies. All five short practice saves, their
+readbacks and both reopens passed. All found both controllers but offered
+no common look when the two saved lists were disjoint. Keep group testing
+separate from installation. A genuine wiring change also blocked a save
+silently. The correction explains the light test without sending or
+opening setup. No new physical or optical result is implied by these checks.
 
 ### Pattern changed during a pending save · 28 Dec, 19:23 PST · active
 

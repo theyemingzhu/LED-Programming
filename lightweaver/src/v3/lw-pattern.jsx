@@ -195,7 +195,7 @@ import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
 import { IdeasPanel, PatternTabs, YoursShelf } from './patterns-tabs.jsx';
 import { createGpioColors } from '../components/layout/shared/gpioColors.js';
 import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.jsx';
-import { setRowSelection, useRowSelection } from '../components/layout/comps/rowSelectionStore.js';
+import { useRowSelection } from '../components/layout/comps/rowSelectionStore.js';
 import { carryLooks, ownSwatchIdOf, playOnRows, readAdjust, rowsInWords, shortSwatchName } from '../lib/adjust.js';
 import { activeColumnId, columnView, columnsOf } from '../lib/compColumns.js';
 import { WHOLE_ROW, gridLayerRows } from '../lib/compGrid.js';
@@ -595,7 +595,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
   function PatternEditor({ connected, cardLink, cardLifecycle, restoringCardConnection, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
     const cardTabs = useCardTabs();
     const switchingCard = Boolean(cardTabs?.switchingCard);
-    const { workspaceAssets, session: cloudSession } = useCloudLibrary();
+    const { workspaceAssets, session: cloudSession, capturePatternInstall } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
     // zones report a blackout — read here so the hero status line can say so
     // and the existing Recover lights button (data-testid="recover-lights",
@@ -653,7 +653,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // the page then shows the rows Layout offers, and the first pattern makes the comp.
     // Once an owner has had Layout open the two pages stay on those rows, so what is
     // chosen on one is what the other shows.
-    const rowSelection = useRowSelection();
+    const [rowSelection, setRowSelection] = useRowSelection(projectId, projectLifecycle.generation);
     const [ownerLayout] = useState(() => !legacyInspectorDefault(import.meta.env));
     const carriesRows = Boolean(rowSelection && ((rowSelection.picked && rowSelection.refs.length) || (ownerLayout && rowSelection.by === 'layout')));
     const offeredRows = useMemo(() => (carriesRows ? { gpioColors: wiring?.outputs ? createGpioColors(wiring, strips) : null, layers } : null), [carriesRows, wiring, strips, layers]);
@@ -678,7 +678,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const offersComp = Boolean(paneTab) && !layersMode && strips.length > 0;
     useEffect(() => {
       if (active && offersComp && openArrangement) setRowSelection({ groupingId: openArrangement.id, refs: [layerRef(WHOLE_PIECE)], by: 'patterns' });
-    }, [active, offersComp, openArrangement?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [active, offersComp, openArrangement?.id, projectId, projectLifecycle.generation]); // eslint-disable-line react-hooks/exhaustive-deps
     // Comp edits use the same history on both pages. Layout's canvas handles
     // these shortcuts only while Layout is open.
     useEffect(() => {
@@ -1384,11 +1384,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         || linkState === 'revalidating'
         || linkState === 'reconnecting-bridge'
         || (linkState === 'connected-bridge' && !cardLink?.readiness);
-      const explicitReadinessLoss = Boolean(cardLink?.readiness)
-        && classifyCardReadiness(cardLink.readiness, { expectedCard: cardLink?.expectedCard || null }).playbackAccess !== 'ready';
+      const readiness = cardLink?.readiness && classifyCardReadiness(cardLink.readiness, { expectedCard: cardLink.expectedCard || null });
       const loss = passivePatternAccessLoss({
-        previousAccess, access: patternCardAccess, transitionalBridgeCheck, explicitReadinessLoss,
+        previousAccess, access: patternCardAccess, transitionalBridgeCheck, explicitReadinessLoss: Boolean(readiness) && readiness.playbackAccess !== 'ready',
         switchingCard: switchingCard || cardSwitchPending(), userDisconnected: isCardLinkUserDisconnected(cardLink),
+        saving: cardSave.status === 'pending' && activeSave && readiness?.reason === 'runtime-not-ready'
+          ? { save: activeSave, link: cardLink, projectId, lifecycle: projectLifecycle, drafts: draftLooks } : null,
       });
       if (loss) {
         previousPatternAuthorityKeyRef.current = patternPreviewAuthorityKey;
@@ -1410,7 +1411,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         invalidatePendingPreview();
       }
       if (patternCardAccess !== 'ready' && !transitionalBridgeCheck) setHandoffUrl('');
-    }, [blockPatternCardEffect, cardLink?.expectedCard, cardLink?.readiness, cardLink?.reason, cardLink?.state, invalidatePendingPreview, patternCardAccess, patternPreviewAuthorityKey, switchingCard]);
+    }, [blockPatternCardEffect, cardLink, invalidatePendingPreview, patternCardAccess, patternPreviewAuthorityKey, switchingCard,
+      activeSave, cardSave.status, projectId, projectLifecycle, draftLooks]);
 
     // Warm default so first load reads warm (Lava Lamp-like) like the mockup,
     // unless a real saved default look exists.
@@ -3269,6 +3271,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     } : null, [active, projectId, projectLifecycle.generation, projectLifecycle.editedRevision,
       compId, openColumnId, activeLookId, draftLooks]);
     const currentQuietEdit = useRef(null);
+    const quietWiringNotice = useRef(null);
     React.useLayoutEffect(() => {
       currentQuietEdit.current = quietEdit;
       return () => { currentQuietEdit.current = null; };
@@ -3340,6 +3343,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       try {
         const requestedRevision = projectLifecycle.editedRevision;
         const requestedGeneration = projectLifecycle.generation;
+        const rememberPlayback = capturePatternInstall?.(projectId);
         const requestedDraftLooks = { ...draftLooks };
         const requestedBoard = board;
         const requestedController = standaloneController;
@@ -3404,6 +3408,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           // A store nobody pressed never takes the owner to another page.
           if (byItself) {
             finishCardAction(saveAction, 'blocked', { code: 'not-ready', saveReason: 'wiring-check' });
+            // A retry of this same edit must not repeat the notice or open the test.
+            const shown = quietWiringNotice.current;
+            if (editCurrent() && stillOurs() && cardReadingRef.current?.cardId === before.cardId
+              && (shown?.edit !== quietEdit || shown.cardId !== before.cardId)) {
+              quietWiringNotice.current = { edit: quietEdit, cardId: before.cardId };
+              setStatusKind('info');
+              setStatus('Not saved to the card. Use the save button to review the wiring and start a light test.');
+            }
             return;
           }
           // The Card status installer owns staging, activation, the timed real-
@@ -3548,10 +3560,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         const layoutReport = storedByCard(saveAction, verification.cardId, exactPrepared.config, evidence?.bootId);
         dispatchCardSave({ type: 'confirm' });
         setSavingLayoutCopy(true);
-        const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
-          && JSON.stringify(latestBoardRef.current) !== JSON.stringify(nextBoard);
-        const commitController = JSON.stringify(latestControllerRef.current) === JSON.stringify(requestedController)
-          && JSON.stringify(latestControllerRef.current) !== JSON.stringify(nextController);
+        const sameBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard);
+        const sameController = JSON.stringify(latestControllerRef.current) === JSON.stringify(requestedController);
+        const commitBoard = sameBoard && JSON.stringify(requestedBoard) !== JSON.stringify(nextBoard);
+        const commitController = sameController && JSON.stringify(requestedController) !== JSON.stringify(nextController);
         if (commitBoard || commitController) {
           commitProjectStateWithoutEdit(() => {
             if (commitBoard) setPatchBoard(nextBoard);
@@ -3564,13 +3576,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             || JSON.stringify(currentLook) !== JSON.stringify(requestedDraftLooks[targetId])
           )),
         ));
-        markProjectInstalled({
+        const installed = markProjectInstalled({
           revision: requestedRevision,
           generation: requestedGeneration,
           cardId: verification.cardId,
           projectRevision: exactPrepared.config.projectRevision,
           projectFingerprint: exactPrepared.config.projectFingerprint,
         });
+        if ((commitBoard || commitController) && sameBoard && sameController && editCurrent()) {
+          rememberPlayback?.(installed);
+        }
         markCardLookConfirmed({
           ...nextLook,
           zone: selectedTarget?.kind === 'section' ? selectedTarget.zoneId || selectedTarget.id : '',
@@ -5328,7 +5343,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
                 </div>
 
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>

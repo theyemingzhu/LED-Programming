@@ -8,6 +8,7 @@ import { EMPTY_OWNER_SET, ownerLooks } from './ownerSet.js';
 import { resolvePreviewPatternId } from './patternPiecePreview.js';
 import { normalizeProjectRenderStrips } from './renderGeometry.js';
 import { physicalStrips, shownTwins } from './stripTwins.js';
+import { activeLivePattern } from './placeLivePatterns.js';
 
 // From a piece's project: { strips, pxPerMm, count, looks: Map(look id -> pattern id) }.
 export function pieceDrawing(project) {
@@ -28,6 +29,7 @@ export function pieceDrawing(project) {
 // How to draw one look of a piece: { patternId, palette }, or null.
 export function lookPicture(piece, look, drawing = null) {
   if (!look) return null;
+  if (look.livePatternId) return drawPattern(look.livePatternId, piece?.capabilities);
   const zones = [...new Set(look.patternIds || [])];
   if (zones.length > 1) return null; // parts of the piece play different patterns
   for (const id of [drawing?.looks.get(look.id), zones[0], look.id]) {
@@ -38,7 +40,7 @@ export function lookPicture(piece, look, drawing = null) {
   return null;
 }
 
-export const currentLook = piece => piece?.looks?.find(look => look.id === piece.currentLookId) || null;
+export const currentLook = piece => activeLivePattern(piece) || piece?.looks?.find(look => look.id === piece.currentLookId) || null;
 
 const compiled = new Map();
 function patternOf(patternId) {

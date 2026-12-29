@@ -1580,7 +1580,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
         <div className="la-bottom" data-testid="layout-bottom">
           <div className="ovm-place" ref={setDrawerSlot}/>
-          {layersMode === 'arrange' && <CompsGrid state={state}/>}
+          {layersMode === 'arrange' && <CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={state}/>}
           <TimelineBar state={state} onOpenChange={onTimelineOpen} liveCard={liveCard} installedOnCard={installedOnCard}/>
         </div>
 
@@ -1638,7 +1638,7 @@ export function LayoutScreen({ connected, cardHost, cardLink, cardLifecycle, onC
         {phone && sideSwitch}
         <div className="la-mode-content is-draw" id="layout-inspector-content">
           {!(showLayers && !specsOpen) && <FollowArtwork state={state} liveFrameRef={liveFrameRef}/>}
-          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
+          {showLayers && !specsOpen && <LayersPanel key={`${projectId}:${projectLifecycle.generation}`} state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} exploreSlot={exploreSlot} drawerSlot={drawerSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
                                                  build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked} onMakeFilm={FilmStudio ? () => showWindow('film', true) : null}/> } : null}

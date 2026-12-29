@@ -5,6 +5,7 @@
 import { keepBrightness } from './pieceResume.js';
 import { lookIdFor } from './placeSession.js';
 import { sharedLook } from './placeSet.js';
+import { activeLivePattern } from './placeLivePatterns.js';
 
 const SAME = 0.02;
 const near = (a, b) => Math.abs(a - b) <= SAME;
@@ -52,6 +53,8 @@ export function pieceLookLine(piece) {
   if (piece.blackout) return 'off';
   const look = !piece.lookConflict && piece.looks.find(item => item.id === piece.currentLookId)?.name;
   if (piece.stream) return look ? `${piece.stream} · card look ${look}` : piece.stream;
+  const live = !piece.lookConflict && activeLivePattern(piece);
+  if (live) return `${live.name} · Live only`;
   return look || (piece.lookConflict ? 'Look not confirmed' : 'its own look');
 }
 
@@ -62,6 +65,13 @@ export function groupLookReport(heard) {
     : uncertain.length === 1 ? `${uncertain[0].name} · ${pieceLookLine(uncertain[0])}`
     : uncertain.every(piece => piece.stream) ? `${uncertain.length} pieces report live streams.` : 'Some looks are not confirmed.';
   return { playing, line };
+}
+
+export function groupControlLine(summary) {
+  const counts = `${summary.discovered} discovered · ${summary.available} available`;
+  if (summary.pending) return counts;
+  if (summary.statusOnly) return `${counts} · Status only`;
+  return `${counts} · ${summary.historical ? 'Last command · ' : ''}${summary.accepted} accepted · ${summary.verified} verified`;
 }
 
 // The library remembers names, not card-specific IDs. Don't claim a change

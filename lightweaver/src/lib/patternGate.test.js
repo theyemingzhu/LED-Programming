@@ -2,6 +2,52 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { passivePatternAccessLoss, shouldClearRecoveryGate } from './patternGate.js';
 import * as patternGate from './patternGate.js';
+import { deriveCardAccess } from './cardAccess.js';
+import { initialCardLinkState, reduceCardLink } from './cardLink.js';
+
+test('a poll between the exact config save and reboot reply invalidates previews without inventing a refused tap', () => {
+  const card = { id: 'lw-112233445566', pickerSelectionId: 'tree' };
+  const before = {
+    app: 'Lightweaver', provisioningContractVersion: 1, cardId: card.id, bootId: 'boot-1',
+    firmwareVersion: '1.9.1', buildId: 'a'.repeat(40), projectId: 'tree', projectRevision: 1,
+    projectFingerprint: '1'.repeat(64), runtimePhase: 'ready', knownGoodProject: true, outputReady: true,
+    commandReady: true, playbackReady: true, configValid: true, ok: true,
+  };
+  const start = reduceCardLink(initialCardLinkState('tree.local'), {
+    type: 'direct-status', connected: true, card, expectedCard: card, readiness: before,
+  });
+  // handleConfigPost applies the config and marks the restart pending
+  // before Studio can receive the /reboot acknowledgement.
+  const status = { ...before, projectFingerprint: '2'.repeat(64), projectRevision: 2,
+    runtimePhase: 'recovering', commandReady: false, playbackReady: false };
+  const link = reduceCardLink(start, { type: 'direct-ping-ok', readiness: status });
+  const receipt = { cardId: card.id, projectId: 'tree', generation: 4, projectRevision: 2, projectFingerprint: status.projectFingerprint };
+  const drafts = { all: { patternId: 'plasma' } };
+  const save = { receipt, link: start, before, drafts };
+  const saving = { save, link, projectId: 'tree', drafts, lifecycle: { generation: 4, editedRevision: 2 } };
+  const loss = { previousAccess: deriveCardAccess(start).playback, access: deriveCardAccess(link).playback, explicitReadinessLoss: true };
+  assert.equal(loss.previousAccess, 'ready');
+  assert.equal(loss.access, 'recovery');
+  assert.equal(link.plannedRestartUntil, 0);
+  assert.equal(passivePatternAccessLoss({ ...loss, saving }), 'invalidate');
+  assert.equal(passivePatternAccessLoss(loss), 'warn');
+  const check = patch => passivePatternAccessLoss({ ...loss, saving: { ...saving, ...patch } });
+  // Reopening a project can reuse the revision. The new fingerprint
+  // still distinguishes this save from the earlier installation.
+  assert.equal(check({ save: { ...save, before: { ...before, projectRevision: 2 } } }), 'invalidate');
+  assert.equal(check({ drafts: { ...drafts } }), 'warn');
+  assert.equal(check({ lifecycle: { ...saving.lifecycle, editedRevision: 3 } }), 'warn');
+  assert.equal(check({ link: { ...link, state: 'disconnected' } }), 'warn');
+  assert.equal(check({ link: { ...link, expectedCard: null } }), 'warn');
+  assert.equal(check({ link: { ...link, operationGeneration: link.operationGeneration + 1 } }), 'warn');
+  assert.equal(check({ link: { ...link, expectedCard: { ...card, pickerSelectionId: 'another' } } }), 'warn');
+  for (const change of [{ cardId: 'lw-000011112222' }, { projectId: 'other' }, { bootId: 'other' },
+    { projectRevision: 3 }, { projectFingerprint: before.projectFingerprint }, { projectFingerprint: '' },
+    { ok: false }, { safeMode: true }, { outputReady: false }, { wifi: { transitionPending: true } }, { provisionalSetup: true },
+    { wiringProbation: { active: true } }, { runtimePhase: 'starting' }]) {
+    assert.equal(check({ link: { ...link, readiness: { ...status, ...change } } }), 'warn', JSON.stringify(change));
+  }
+});
 
 test('only a matching Patterns save may defer its own project change warning while two receipts arrive', () => {
   const before = {

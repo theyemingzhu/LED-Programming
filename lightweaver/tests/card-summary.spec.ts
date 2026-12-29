@@ -168,10 +168,27 @@ test('with an older build and a differing project, the project gets the primary 
 });
 
 test('Card keeps the specific project difference without a contradictory all-clear', async ({ page }) => {
-  const card = await matchingCard(page, onRelease);
+  // Specify the two counts independently of the timing of the first autosave.
+  const card = createCardSimulator({ ...cardState('installed-match'), ...onRelease, pixels: 41 }, { cardId: CARD_ID });
+  const draft = createDefaultProject();
+  draft.id = card.state.projectId;
+  draft.name = card.state.projectName;
+  draft.layout.starterPending = false;
+  expect(draft.layout.strips.map(strip => strip.pixelCount)).toEqual([27, 17]);
+  await card.install(page);
+  await page.addInitScript(project => {
+    if (window === window.top) localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+  }, draft);
   await openAt(page, card, '#screen=card');
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('card-draft-difference')).toContainText(/pixel count|light count|number of lights/i, { timeout: 40000 });
+  await expect(page.getByTestId('card-draft-difference')).toContainText('44 in Studio · 41 on the card');
+  expect(card.state.pixels).toBe(41);
+  expect(await page.evaluate(() => {
+    const copy = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    return copy.layout.strips.map((strip: { pixelCount: number }) => strip.pixelCount);
+  })).toEqual([27, 17]);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
   await expect(page.getByTestId('card-health-line')).toHaveCount(0);
   await expect(page.getByText('Project matches', { exact: true })).toHaveCount(0);
   await expect(page.getByTestId('card-detected-state')).toHaveCount(0);

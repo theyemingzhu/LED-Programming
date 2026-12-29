@@ -18,6 +18,7 @@ const LABEL = 'lw_controller_label_v1';
 const TTL = 15000;
 const PERIOD = 5000;
 const PATTERN_WINDOW = 1200;
+const SIGHTING_MS = 35000;
 const ID = /^lw-[a-f0-9]{12}$/;
 const EMPTY = Object.freeze({ state: 'free', generation: 0, localOnly: true, label: '', screen: '',
   source: '', message: '', reason: '', lastActionAt: 0, busy: false });
@@ -298,10 +299,17 @@ export function createCardController({
       : entry.expiresAway === entry.expires;
     if (entry.snapshot.state === 'owned' && idle && entry.expires <= now()
       && previous?.owner === tabId && previous.generation === entry.wire?.generation && previous.expiresAt <= now()
-      && !previous.busy && !entry.testing && !entry.commands && !entry.flight && !entry.expected
+      && !previous.busy && !entry.testing && !entry.flight && !entry.expected
       && !blocked(entry.target.id, true)) {
-      stop(entry, 'lost');
-      entry.parked = false;
+      if (!entry.commands) {
+        stop(entry, 'lost');
+        entry.parked = false;
+      } else if (entry.commands === 1 && entry.groupClock?.signal === entry.groupSignal
+        && entry.groupSignal?.aborted === false) {
+        // The clock was still on the wire when this local grant expired.
+        // Keep it parked. Only its own completion may offer an explicit rejoin.
+        entry.groupClock.expired = { generation: previous.generation, expiresAt: previous.expiresAt };
+      }
     }
     const info = saved ? { ...saved, active: true, expiresInMs: saved.expiresAt - now(), recheck: needsLocalRead(entry.target, saved) }
       : { generation: previous?.generation ?? entry.wire?.generation ?? 0, active: false, busy: false };
@@ -311,7 +319,7 @@ export function createCardController({
     const prior = seen.get(target.id);
     if (prior?.bootId === target.bootId && wireInfo(wire) && prior.wire && later(prior.wire.generation, wire.generation)) return;
     const status = target.status;
-    seen.set(target.id, { id: target.id, key: target.key, bootId: target.bootId, localOnly: target.localOnly,
+    seen.set(target.id, { id: target.id, key: target.key, host: target.host, bootId: target.bootId, localOnly: target.localOnly,
       confirmedConfig: target.localOnly && confirmedConfig(target),
       at: now(), revision: Number.isSafeInteger(status.projectRevision) ? status.projectRevision : null,
       project: (status.projectId || status.piece?.id) && !status.provisionalSetup && status.knownGoodProject !== false
@@ -330,6 +338,22 @@ export function createCardController({
     const target = targetOf({ host: piece.host, cardId: piece.cardId, readiness: piece });
     if (target) record(target);
   }
+  // A room scan can find the parked card by its local name instead of its IP.
+  // Pin that exact sighting across the extra status read. Discovery alone
+  // neither moves the controller nor grants control.
+  function watchRejoinRoute(link) {
+    const target = targetOf(link);
+    const entry = target && entries.get(target.id);
+    const item = target && seen.get(target.id);
+    if (!entry || !item || item.host !== target.host || item.key !== target.key
+      || item.localOnly !== target.localOnly || entry.target.localOnly !== target.localOnly
+      || entry.target.key !== target.key || entry.target.transport !== 'direct' || target.transport !== 'direct'
+      || !supportsExactCardWrites(entry.target.status) || !supportsExactCardWrites(target.status)) return null;
+    const parked = entry.target;
+    return () => !retired && entries.get(target.id) === entry && entry.target === parked
+      && entry.parked && entry.snapshot.rejoinable && seen.get(target.id) === item
+      && !item.missed && now() - item.at <= SIGHTING_MS;
+  }
   function rows() {
     return Array.from(seen.values(), item => {
       const entry = entries.get(item.id);
@@ -338,7 +362,7 @@ export function createCardController({
       const wire = item.localOnly ? local : item.wire;
       const own = same && valid(entry.target, entry) && wire?.active === true && wire.generation === entry.wire.generation;
       const ageMs = Math.max(0, now() - item.at);
-      const stale = !!item.missed || ageMs > 35000 || (!item.localOnly && (!wire
+      const stale = !!item.missed || ageMs > SIGHTING_MS || (!item.localOnly && (!wire
         || (wire.active && !wire.busy && ageMs >= wire.expiresInMs)));
       const useEntry = same && (own || !wire || wire.generation === entry.wire?.generation);
       const owner = useEntry ? entry.snapshot : wire?.active ? wire : {};
@@ -705,7 +729,7 @@ export function createCardController({
   }
   // A group command is shorter than an installation, but a pagehide can
   // still land between sending it and receiving its acknowledgement.
-  function holdCommand(link, generation, { config = false } = {}) {
+  function holdCommand(link, generation, { config = false, groupClock = false } = {}) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
     if (!valid(target, entry) || generation !== entry.snapshot.generation
@@ -720,10 +744,25 @@ export function createCardController({
     // A first output setup can restart the card before the POST returns.
     // An ordinary installed project's live save keeps its heartbeat.
     const pending = setup && (entry.activation = { configPending: true });
+    const clock = groupClock && !config && target.localOnly && Number(target.status.capabilities?.sharedClock) >= 1
+      && !entry.commands && entry.groupSignal?.aborted === false
+      ? (entry.groupClock = { signal: entry.groupSignal }) : null;
     entry.commands = (entry.commands || 0) + 1;
     return (interrupted = false, outcome) => {
       lease?.release();
       entry.commands -= 1;
+      if (clock && entry.groupClock === clock) {
+        entry.groupClock = null;
+        const last = clock.expired && localRecord(target);
+        if (last?.active && !last.busy && last.owner === tabId && last.generation === clock.expired.generation
+          && last.expiresAt === clock.expired.expiresAt && last.expiresAt <= now()
+          && !interrupted && !retired && !clock.signal.aborted && entries.get(target.id) === entry
+          && entry.target.key === target.key && entry.target.host === target.host && entry.target.transport === target.transport
+          && entry.snapshot.reason === 'lost' && entry.snapshot.generation === generation + 1
+          && !entry.commands && !entry.flight && !entry.snapshot.busy && !blocked(target.id, true)) {
+          publish(entry, { rejoinable: true });
+        }
+      }
       // A dropped save may still be writing. Later renewals cannot extend
       // this hold or transfer it to another grant.
       if (interrupted && entry.snapshot.generation === generation) entry.interruptedUntil = entry.expires;
@@ -1158,7 +1197,7 @@ export function createCardController({
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
   return { select, observe, request, get, subscribe, canControl, watchEditorStream, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
-    sight, rows, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
+    sight, rows, watchRejoinRoute, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
 }
@@ -1170,6 +1209,7 @@ export const selectCardController = link => registry().select(link);
 export const getCardController = id => registry().get(id);
 export const subscribeCardControllers = listener => registry().subscribe(listener);
 export const noteSeenCard = piece => registry().sight(piece);
+export const watchGroupRejoinRoute = link => registry().watchRejoinRoute(link);
 export const controllerRows = () => registry().rows();
 export const controllerListVersion = () => registry().version();
 export const hasControllerRows = () => registry().hasRows();

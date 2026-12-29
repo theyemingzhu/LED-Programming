@@ -7,7 +7,7 @@ import { isCardLinkConnected } from '../lib/cardConnectionFlow.js';
 import { cardForProject, lastPieceForCard } from '../lib/cardMemory.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
-import { cardSearchMessage } from '../lib/cardSearchStatus.js';
+import { cardSearchMessage, mergeFoundCard, whereItLooked, wifiScanPending } from '../lib/cardSearchStatus.js';
 
 const sky = 'lw-010203040501', spirit = 'lw-010203040502';
 const project = { id: 'mandala', name: 'Tree', cardBinding: { cardId: sky } };
@@ -34,6 +34,73 @@ function find(readiness = {}, link = {}, firstCable, overrides = {}) {
   renderToStaticMarkup(React.createElement(ReadOffer));
   return result;
 }
+
+function cablePanel(overrides = {}) {
+  const hello = { cardId: spirit, bootId: 'boot', wifi: { stationIp: '192.168.42.73', transition: 'station' } };
+  const card = { id: spirit, usb: { hello, onWifi: true, canJoin: true } };
+  // Retain the mounted search panel's state across a tab change. Only the
+  // active hostname answers. The USB-reported station address stays silent.
+  const slots = [];
+  let index;
+  const hooks = {
+    mergeFoundCard, wifiScanPending,
+    useState(initial) {
+      const slot = index++;
+      if (slot >= slots.length) slots.push(initial);
+      return [slots[slot], change => { slots[slot] = typeof change === 'function' ? change(slots[slot]) : change; }];
+    },
+    chooseUsbCard: async () => ({ ok: true, card }),
+    searchPickerCards: async () => ({ cards: [] }),
+    ...overrides,
+  };
+  function select(id, generation, link = {}) {
+    index = 0;
+    return find({ cardId: id }, { card: { id }, expectedCard: { id }, host: id + '.local',
+      operationGeneration: generation, ...link }, null, hooks);
+  }
+  return { select, card };
+}
+
+test('a selected card also answering on USB cannot become a Wi-Fi setup offer when another card is selected', async () => {
+  const { select, card } = cablePanel();
+  await select(spirit, 1).lookOnUsb();
+  const here = select(spirit, 1);
+  assert.equal(whereItLooked(here, here.found, true), 'This card is connected on Wi-Fi. The same card also answered on the USB cable.');
+  assert.deepEqual(here.found, []);
+  const other = select(sky, 2);
+  assert.deepEqual(other.found, [], 'a tab change is not a failed Wi-Fi search for the previous card');
+  assert.deepEqual(other.cableIds, []);
+  assert.deepEqual(select(spirit, 3).cableIds, [], 'a new connection needs a new cable check');
+  await select(sky, 4).lookOnUsb();
+  const fresh = select(sky, 4);
+  assert.deepEqual(fresh.found, [card], 'a deliberate fresh check can still find a different cable-only card');
+  assert.deepEqual(fresh.cableIds, [spirit]);
+});
+
+test('a late matching USB answer stays with the original connection, not the newly selected card', async () => {
+  let finish;
+  const { select, card } = cablePanel({ chooseUsbCard: () => new Promise(resolve => { finish = resolve; }) });
+  const checking = select(spirit, 1).lookOnUsb();
+  select(sky, 2);
+  finish({ ok: true, card });
+  await checking;
+  for (const result of [select(sky, 2), select(spirit, 3), select(spirit, 1, { validatedBootId: 'another' }),
+    select(spirit, 1, { disconnectGeneration: 1 }), select(spirit, 1, { expectedCard: paired })]) {
+    assert.deepEqual(result.found, []);
+    assert.deepEqual(result.cableIds, []);
+  }
+});
+
+test('a fresh cable check keeps a pending handoff distinct and refuses to use a different station reply', async () => {
+  const { select, card } = cablePanel({
+    searchPickerCards: async ({ onCard }) => onCard({ id: 'lw-987654320502', exactWrites: true }),
+  });
+  card.usb.hello.wifi.transitionPending = true;
+  await select(sky, 1).lookOnUsb();
+  const result = select(sky, 1);
+  assert.deepEqual(result.found, [{ ...card, wifiPending: true }]);
+  assert.equal(result.usbStarted(result.found[0], new AbortController()), false);
+});
 
 test('Find another card starts both searches after a Wi-Fi-only connection and retires any previous cable check', async () => {
   for (const hasCable of [false, true]) {

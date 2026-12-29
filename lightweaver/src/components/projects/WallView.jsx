@@ -9,7 +9,7 @@ import { PlaceControllers } from '../card/ControllerRows.jsx';
 import { moveCard } from '../../lib/linkPieces.js';
 import { SEARCH_BUTTON_LABEL } from '../../lib/placeSearch.js';
 import { controlFailureSentence, lookChoices, pieceCheckHint } from '../../lib/placeSession.js';
-import { groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
+import { groupControlLine, groupLookReport, pieceLookLine } from '../../lib/placePlaying.js';
 import { ALL_PIECES, dropIndex, foundSentence, pieceSpot, positionChanges, spotLabel } from '../../lib/placeSet.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { WallBoard } from './WallBoard.jsx';
@@ -203,7 +203,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
             <>
               <PlayToggle pieces={heard} name={forWhom} disabled={sending} onSend={send} />
               <WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={controlSummary.historical ? '' : playing} disabled={sending}
-                label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} />
+                label={all ? undefined : `Looks of ${forWhom}`} onPick={send} />
               <label className="wall-brightness">
                 <span>Brightness</span>
                 <input ref={sliderRef} type="range" className="lw" min="0" max="100" step="1" aria-label={all ? 'Brightness on all' : `Brightness of ${forWhom}`} disabled={sending}
@@ -214,7 +214,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
           )}
           <div className="wall-said">
             {all && pieces && !finding && controlSummary && <span className="place-panel-line" data-testid="place-control-summary">
-              {controlSummary.discovered} discovered · {controlSummary.available} available · {controlSummary.historical && 'Last command · '}{controlSummary.accepted} accepted · {controlSummary.verified} verified<br />
+              {groupControlLine(controlSummary)}<br />
             </span>}
             {all && runAvailable && <button type="button" className="btn" disabled={sending || searching}
               data-testid="place-run-available" onClick={() => void runAvailable()}>Play on available pieces</button>}

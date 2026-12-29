@@ -20,6 +20,8 @@ export const quickCases = new Map([
     'Install a separate draft once, reload after a second writer advances the revision, then edit. No second configuration or restart is allowed.']],
   ['latest', ['comp-replay-wait', 'switching comps during a quiet wiring check', /quietEdit|quietSnapshot|comp-replay-wait/i,
     'Hold the wiring reply. Change Aurora to Ocean before sending. Check one Ocean write after a fresh quiet interval and the startup pattern on the new boot.']],
+  ['library', ['cards-bar', 'two visits with the same edit number keep the last installed look online', /CloudLibraryContext|emptyCardProject/i,
+    'Save Ocean and Plasma on separate visits. Compare the online startup look, first playlist entry and every section against the card backup. Switch away and reopen.']],
   ['native', ['fresh-install-usb-wifi', 'native post-flash USB close: missed read', /serialPortSelection|usbWifiProvisioning|usbCardHello|fresh-install-usb-wifi/i,
     'Drop the first status reply. Verify one firmware write, one Wi-Fi submission and one handoff to the same boot.']],
   ['install', ['fresh-install-usb-wifi', 'reload after a lost USB provision reply', /[pP]rovision|[fF]resh[-A-Za-z]*[iI]nstall|[uU]sbWifi/,
