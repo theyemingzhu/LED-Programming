@@ -431,6 +431,14 @@ test('deployment checklist describes the exhaustive launch check as weekly', asy
   assert.match(checklist, /weekly\/manual `Exhaustive launch check`/);
 });
 
+test('the exhaustive check keeps the first practice browser failure with its lane and attempt', async () => {
+  const workflow = await readFile(resolve(repoRoot, '.github/workflows/exhaustive.yml'), 'utf8');
+  assert.match(workflow, /if: \$\{\{ !cancelled\(\) && hashFiles\('lightweaver\/test-results\/\*\*\/error-context\.md'\) != '' \}\}/);
+  assert.match(workflow, /uses: actions\/upload-artifact@[0-9a-f]{40}/);
+  assert.match(workflow, /name: launch-context-\$\{\{ matrix\.lane \}\}-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow, /path: lightweaver\/test-results\/\*\*\/error-context\.md\s+retention-days: 7/);
+});
+
 test('exhaustive workflow retains every launch check on independent runners and Linux Rollup repair', async () => {
   const workflow = await readFile(resolve(repoRoot, '.github/workflows/exhaustive.yml'), 'utf8');
   assert.match(workflow, /npm ci --prefix lightweaver[\s\S]*node lightweaver\/scripts\/ensure-rollup-native\.mjs/);

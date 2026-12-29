@@ -47,3 +47,12 @@ jobs:
       - name: Run this part of the exhaustive launch gate
         working-directory: lightweaver
         run: npm run launch:check:part -- ${{ matrix.lane }}
+      # Keep the practice screen behind a timeout, including the original
+      # attempt. A failing command ends the lane before another can clear it.
+      - name: Keep practice browser failure context
+        if: ${{ !cancelled() && hashFiles('lightweaver/test-results/**/error-context.md') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: launch-context-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: lightweaver/test-results/**/error-context.md
+          retention-days: 7
