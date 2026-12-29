@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// Motion (Flow, Feel, Sound) is its own dock panel beside Swatches, and the selected strip never covers its lights
+// Adjust (the settings of what is selected) is its own dock panel beside Swatches, and the selected strip never covers its lights
 // while the pointer is away from the canvas (in a side panel or the timeline).
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -18,10 +18,10 @@ const column = (page: any) => page.locator('.dock > .dock-panel:not([data-floati
 const overCanvas = (page: any) => page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } });
 const overPanel = (page: any) => page.getByTestId('pattern-swatches').hover();
 
-test('Motion is a dock panel of its own below Swatches, with Feel and Sound for the picked swatch', async ({ page }) => {
+test('Adjust is a dock panel of its own below Swatches, with Feel and Sound for the picked swatch', async ({ page }) => {
   await openArrangeWithLine(page);
   expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
-  await expect(page.getByTestId('dock-tab-motion')).toHaveText('Motion');
+  await expect(page.getByTestId('dock-tab-motion')).toHaveText('Adjust');
   // Not a tab of the Swatches frame: both are on screen at once.
   await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveText(['Swatches', 'Overlays']);
   const swatches = (await page.getByTestId('dock-panel-swatches').boundingBox())!;
@@ -45,7 +45,7 @@ test('Motion is a dock panel of its own below Swatches, with Feel and Sound for 
   await expect(page.getByTestId('motion-panel')).toHaveCount(0);
 });
 
-test('a saved v5 arrangement that does not know Motion gains it after Overlays', async ({ page }) => {
+test('a saved v5 arrangement that does not know Adjust gains it after Overlays', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => {
     localStorage.clear();

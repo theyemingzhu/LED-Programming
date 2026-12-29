@@ -366,7 +366,9 @@ test('the retired Mapper address opens Layout', () => {
 
 test('the browser tab names the page, page first', () => {
   assert.equal(studioPageTitle({ view: 'layout' }), 'Layout · Lightweaver');
-  assert.equal(studioPageTitle({ view: 'show' }), 'Sound · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'show' }), 'Live show · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'pattern', tab: 'ideas' }), 'Ideas · Lightweaver');
+  assert.equal(studioPageTitle({ view: 'pattern', tab: 'stacks' }), 'Patterns · Lightweaver');
   assert.equal(studioPageTitle({ view: 'card', section: 'setup' }), 'Card · Lightweaver');
   assert.equal(studioPageTitle({ view: 'card', section: 'boards' }), 'Board Manager · Lightweaver');
   assert.equal(studioPageTitle({ view: 'layout', home: 'recent' }), 'Projects · Lightweaver');

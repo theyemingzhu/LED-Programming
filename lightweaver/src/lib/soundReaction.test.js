@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   REACTIONS, DEFAULT_REACTION, isReactionId, normalizeReact, reactRecipe, reactBytes, reactFromBytes, sameReact,
   createSoundState, reactionEffect, testSoundLevels, TEST_SOUNDS, indexReactions, cardPlaysReactions, cardPlaysMotion, motionStyleOf,
-  SOUND_REACTIONS_UPDATE_MESSAGE,
+  SOUND_REACTIONS_UPDATE_MESSAGE, reactAtStrength, reactStrength, reactStyle,
 } from './soundReaction.js';
 
 const r6 = value => {
@@ -172,4 +172,13 @@ describe('golden numbers shared with the firmware', () => {
     if (process.env.UPDATE_GOLDEN) writeFileSync(path, `${JSON.stringify(golden, null, 2)}\n`);
     assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), golden);
   });
+});
+
+it('how strongly: full strength is the plain reaction, softer keeps its style and lifts the quiet level', () => {
+  assert.equal(reactAtStrength('pulse', 100), 'pulse');
+  const soft = normalizeReact(reactAtStrength('pulse', 50));
+  assert.equal(reactStyle(soft), 'pulse');
+  assert.equal(reactStrength(soft), 50);
+  assert.ok(reactBytes(soft)[0] > reactBytes('pulse')[0]);
+  assert.deepEqual(normalizeReact(JSON.parse(JSON.stringify(soft))), soft);
 });

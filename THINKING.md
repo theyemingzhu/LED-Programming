@@ -1599,6 +1599,55 @@ Contract: `docs/cards-bar.md`.
 **Open:** not tried with real cards. Numbers are kept per browser, so two computers can
 number the same cards differently until the cards are named.
 
+## 2026-12-29 - One Adjust panel, and one selection for Layout and Patterns
+
+**Topic:** Adrian could drop a pattern on a strip but could not find where to slow it down
+or recolor it, and the selection died between the two pages. He picked "Yes, build it" on a
+drawing of one Adjust panel.
+
+**Decision:** `AdjustRows` is the only place that edits what a selection plays, drawn by both
+pages on the same record (`lib/adjust.js`). What is selected is one store
+(`rowSelectionStore`). A change goes to "only these" by default, which makes a private copy
+when another row plays the same pattern; "every Ocean" is one press away. One click on a
+pattern fills everything selected. A project with no comp yet shows the same rows on both
+pages, and a pattern tried on Patterns becomes its first comp on the way to Layout.
+
+**Rejected, with reasons:**
+- **Changing the pattern everywhere by default.** It is what Patterns did before, silently:
+  slowing one strip slowed others the person was not looking at.
+- **A second sliders panel for strips.** Two places for one speed is what he could not follow.
+- **Keeping the panel's height by shrinking the swatches on a short screen.** Below that no
+  swatch can be clicked. Layers gives way instead.
+
+**Open:** sliding a pattern along its lights ("shift") does not exist anywhere yet. It looks
+like it needs card software, so it waits for a question to Adrian.
+
+## 2026-12-29 (later) - Choose on the left, change on the right
+
+**Topic:** Adrian on the Patterns page: "Right now we have library design lab and sound.
+None of these are fully functional and I don't understand how they all work together."
+Four tabs on the left panel were agreed first. An hour later Adrian said yes to a better
+drawing, which this follows.
+
+**Decision:** The left panel only chooses: Library, with what you made on top ("Yours"),
+and Ideas, six relatives of what plays now. The right panel only changes: the Colors, Sound
+and On top rows of Adjust open beside the panel, as Flow and Feel do, and what plays is
+kept under a name. All of it is
+the one list of swatches, so what is kept here is in Layout too. The full Lab, the look
+designer and the live show are still whole screens, opened from the row they belong to.
+Code: `lib/ideas.js`, `lib/rework.js`, `AdjustTrays.jsx`, `v3/patterns-tabs.jsx`.
+
+**Rejected, with reasons:**
+- **Design, Lab and Sound as tabs of the left panel.** Each changed what plays, so the
+  page had two places to change one thing.
+- **A "made by you" mark on a swatch.** A swatch with its own name or its own design is
+  already one you made.
+- **Adding a layer to a library pattern itself.** Its design is fixed. The first change
+  makes a new version in its colors and the row says so before.
+
+**Open:** an idea you try and leave without keeping stays in Yours until you delete it.
+The strength of a sound reaction is not known to the parked card part.
+
 ## 2026-12-29 - Flow, Feel and Sound open into picture cards
 
 **Topic:** Adrian did not know what the icons in the Flow, Feel and Sound rows mean. "Great

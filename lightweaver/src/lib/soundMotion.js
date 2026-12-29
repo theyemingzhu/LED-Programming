@@ -248,6 +248,11 @@ export function motionAt(style, motion, place) {
 
 export const NEUTRAL_LIGHT = 0.7;
 
+/** What one light does at less than full strength (0..1): the same movement, nearer to the look itself. */
+export const softerMotion = (at, strength) => (strength >= 1 ? at : {
+  light: NEUTRAL_LIGHT + (at.light - NEUTRAL_LIGHT) * strength, hue: Math.round(at.hue * strength), rich: at.rich * strength, spark: at.spark * strength,
+});
+
 // A light's value (0..255) after `light`: dimmed under 0.7, lifted toward the
 // look's own brightest light above it.
 export function motionValue(value, light, ceiling) {

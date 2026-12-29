@@ -45,9 +45,7 @@ test('Pattern Lab is a lazy Studio route reachable from the rail and from Patter
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
 
   const patterns = page.getByRole('button', { name: 'Patterns', exact: true });
-  const lab = page.getByTestId('room-tab-lab');
   await expect(patterns).toBeVisible();
-  await expect(lab).toBeVisible();
   await expect(patterns).toHaveAttribute('aria-current', 'page');
 
   await page.getByTestId('open-pattern-lab').click();
@@ -59,7 +57,7 @@ test('Pattern Lab is a lazy Studio route reachable from the rail and from Patter
   if (await isMobileDrawerViewport(page)) await expect(title).toBeHidden();
   else await expect(title).toBeVisible();
   // Lab is a tab of the Looks room: the tab follows the screen, the room stays.
-  await expect(lab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('room-tab-lab')).toHaveAttribute('aria-selected', 'true');
   await expect(patterns).toHaveAttribute('aria-current', 'page');
   // Phones keep the page switch in the rail, wider windows in the header.
   const activePage = page.locator('.room-switch-item[aria-current="page"], .rail-item[aria-current="page"]');

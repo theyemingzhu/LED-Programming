@@ -461,8 +461,6 @@ function candidateFromParent(rng, parent, { strength, wild, locks }) {
   return assemble({ palette, shape, motion, seed });
 }
 
-const tasteOk = recipe => Boolean(recipe) && paletteIsTasteful(recipe.palette);
-
 /**
  * `count` named recipes: [{ id, name, recipe, family, archetype }].
  * parent        a recipe to make relatives of, or null for a varied first wall
@@ -482,6 +480,8 @@ export function exploreWall({ parent = null, seed = 1, wildness = 0.4, locks = {
   const items = [];
   const names = new Set(takenNames);
   const ids = new Set(source ? [builtPatternId(source)] : []);
+  // Locked colors are the owner's own: they are kept, whatever they are.
+  const tasteOk = recipe => Boolean(recipe) && (Boolean(source && held.colour) || paletteIsTasteful(recipe.palette));
   const allLocked = held.colour && held.motion && held.shape;
   for (let index = 0; index < count; index += 1) {
     let chosen = null;
