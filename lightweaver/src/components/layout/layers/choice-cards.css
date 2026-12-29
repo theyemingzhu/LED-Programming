@@ -51,6 +51,13 @@
   .ptn-row-open::after { content: ""; position: absolute; inset: 0; }
   .ptn-flow-row:has(> .ptn-row-open) .ptn-sound-tools { position: relative; z-index: 1; }
   .ptn-row-open { height: var(--control-h-touch); }
+  /* On a phone each setting is its own boxed row: name, what is chosen, and an arrow that says it opens. */
+  .ptn-flow-row:has(> .ptn-row-open) { min-height: var(--control-h-touch); padding-inline: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev); }
+  .ptn-flow-row:has(> .ptn-row-open):active { background: var(--bg-elev-2); }
+  .ptn-flow-row:has(> .ptn-row-open)::after { content: ""; flex: none; order: 9; width: var(--space-2); height: var(--space-2); margin-left: var(--space-1); border: solid var(--text-mid); border-width: 0 calc(var(--space-1) / 2) calc(var(--space-1) / 2) 0; transform: rotate(-45deg); }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-row-open { color: var(--text-hi); font-size: var(--text-control); font-weight: 600; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-row-open svg { display: none; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-now { color: var(--text-mid); font-size: var(--text-control); }
   .choice-sheet-back { position: fixed; inset: 0; z-index: 1200; background: color-mix(in oklch, var(--light-well) 55%, transparent); animation: choice-dim var(--dur-out) var(--ease-out); }
   .choice-tray.is-sheet { left: 0; right: 0; bottom: 0; width: auto; max-height: 78vh; border-width: 1px 0 0; border-radius: calc(var(--r-lg) * 3) calc(var(--r-lg) * 3) 0 0; padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); animation: choice-rise var(--dur-out) var(--ease-out); }
   .choice-tray.is-sheet::before { content: ""; justify-self: center; width: var(--space-8); border-top: var(--space-1) solid var(--border); border-radius: var(--r-lg); }
