@@ -129,7 +129,6 @@
 .la .la-zoom .lw-zoom-menu .lw-zoom-readout { align-self: stretch; height: auto; padding-inline: var(--space-2); }
 
 /* Motion's foot sits at the bottom of its panel like every other panel's, not halfway down. */
-.dock-panel[data-sized] .motion-body > .motion-foot { margin-top: auto; }
 
 /* Empty canvas: one sentence and one note, in the same quiet voice as the
    panels' empty hints, drawn with tokens so light and dark both read. */

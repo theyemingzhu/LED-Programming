@@ -2,7 +2,7 @@ import { test, expect, Page } from '@playwright/test';
 
 // A double-click on a swatch opens its options straight away, with no click before it.
 // The first click of the pair focuses or picks the swatch; nothing it fills in (the
-// preview strip, the Motion rows) may shrink the grid or scroll it, or the second click
+// preview strip, the Adjust rows) may shrink the grid or scroll it, or the second click
 // lands beside the swatch and the options never open.
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
 

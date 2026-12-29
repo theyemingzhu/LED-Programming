@@ -1776,6 +1776,8 @@ input[type=range].lw.pm-huerange::-moz-range-thumb { background: var(--pm-hue-th
   .room-shell { grid-column: 1 / -1; grid-row: 3 / 4; margin-bottom: var(--lw-notice-stack-h, 0px); }
   .room-header { padding: var(--space-1) var(--space-2) 0; gap: var(--space-2); overflow-x: visible; flex-wrap: wrap; flex: 0 0 auto; }
   .room-shell .room-header .room-slots { flex: 1 1 100%; justify-content: flex-end; }
+  /* Patterns' own page has its tabs on its panel and its tools beside the comp, so here the bar is empty. */
+  .room-header:not(:has(.room-tab, .room-slot > *)) { display: none; }
   .room-tab { padding: 0 var(--space-2); white-space: nowrap; }
 }
 /* A room pane adds no box: the screen inside lays out as if it were the

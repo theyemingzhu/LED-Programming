@@ -1,6 +1,7 @@
 import '../paint-live.css';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { addBuiltSwatch, customSwatches, playLayerLook, playStripLook, swatchOf } from '../../../lib/groupings.js';
+import { playOnRows } from '../../../lib/adjust.js';
 import { starterRecipe } from '../../../lib/patternBuilder.js';
 import { photoRecipe } from '../../../lib/photoPalette.js';
 import { PhotoPalette } from './PhotoPalette.jsx';
@@ -195,6 +196,7 @@ export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel
 //   { kind: 'layer', layer, path, parentName }
 //   { kind: 'strip-in-layer', stripId, stripName, layerId, layerName, look, mirrorSource }
 //   { kind: 'loose-strip', stripId, stripName, look, mirrorSource: null }
+//   { kind: 'rows', refs, name, look }     several rows: one click fills them all; look when they all have the same
 // Every layer and look in a target is RESOLVED (look.swatchId, patternId, speed...).
 // A strip takes a pattern of its own (look). A strip inside a mirror layer cannot:
 // mirrorSource is the layer it shows, and picking a pattern applies to that layer.
@@ -209,16 +211,6 @@ export function swatchEntry(groupings, swatchId) {
   const shown = found.palette ? { ...pattern, pal: found.palette.stops } : pattern;
   return { ...found, pattern: shown, label: found.custom ? found.name : pattern.label };
 }
-// What Feel and Sound edit: the selected layer's or strip's swatch, else the one focused while nothing is selected.
-export function editingSwatchOf(groupings, target, focusId) {
-  const isStrip = target.kind === 'strip-in-layer' || target.kind === 'loose-strip';
-  const mirrorSource = isStrip ? target.mirrorSource || null : null;
-  const layer = target.kind === 'layer' ? target.layer : mirrorSource;
-  const look = layer ? layer.look || null : isStrip ? target.look || null : null;
-  const canPick = target.kind === 'layer' ? !target.layer.mirrorOf : isStrip;
-  if (canPick) return look ? swatchEntry(groupings, look.swatchId) : null;
-  return target.kind === 'none' && focusId ? swatchEntry(groupings, focusId) : null;
-}
 
 // A swatch can be dragged onto a row; the Layers panel owns that drag.
 // groupings is the whole record: it holds the swatches. onEditSwatch(swatchId)
@@ -226,8 +218,8 @@ export function editingSwatchOf(groupings, target, focusId) {
 //
 // The placed look (the Overlays panel, below) has its own component, OverlaysPanel.
 //
-// Flow, Feel and Sound live in the Motion panel (MotionPanel.jsx); it edits the swatch this panel focuses.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, onExplore = null, beforeNew = null, onGalleryAll = null, focusId: focusIdProp, onFocusId = null }) {
+// Speed, colors, Flow, Feel and Sound live in the Adjust panel (MotionPanel.jsx), which also edits the swatch this panel focuses.
+export function PatternPanel({ groupings, groupingId, target, playingId = '', update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, onExplore = null, beforeNew = null, onGalleryAll = null, focusId: focusIdProp, onFocusId = null }) {
   // What "Gallery pace for all" did, shown until the next pick.
   const [paceNote, setPaceNote] = useState('');
   // The dock holds the fold; outside a dock it is remembered under its old key.
@@ -244,7 +236,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   };
   useEffect(() => () => window.clearTimeout(restTimer.current), []);
   // The swatch focused by a click while nothing is selected: the name bar shows it and Feel and Sound edit it.
-  // The dock's Motion panel edits it too, so the Layers panel can hold it (focusId and onFocusId).
+  // The dock's Adjust panel edits it too, so the Layers panel can hold it (focusId and onFocusId).
   const [ownFocusId, setOwnFocusId] = useState(null);
   const focusId = focusIdProp === undefined ? ownFocusId : focusIdProp;
   const setFocusId = onFocusId || setOwnFocusId;
@@ -299,9 +291,17 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const layer = target.kind === 'layer' ? target.layer : mirrorSource;
   // The strip being edited, when it can hold a pattern of its own.
   const stripId = isStrip && !mirrorSource ? target.stripId : null;
-  const look = layer ? layer.look || null : isStrip ? target.look || null : null;
+  // Several rows at once: every one takes the pattern.
+  const rowRefs = target.kind === 'rows' ? target.refs : null;
+  const look = layer ? layer.look || null : isStrip || rowRefs ? target.look || null : null;
   const mirrors = target.kind === 'layer' && Boolean(target.layer.mirrorOf);
-  const canPick = target.kind === 'layer' ? !mirrors : isStrip;
+  const canPick = target.kind === 'layer' ? !mirrors : isStrip || Boolean(rowRefs);
+  // The swatch (or null) on what is selected.
+  const putOn = (state, swatchId) => {
+    if (rowRefs) return playOnRows(state, groupingId, rowRefs, swatchId);
+    if (layer) return playLayerLook(state, groupingId, layer.id, swatchId);
+    return stripId ? playStripLook(state, groupingId, stripId, swatchId) : state;
+  };
 
   // The selected swatch is kept in sight: when the view changes or another swatch becomes the
   // selected one, the box scrolls just enough to show it, under the pinned recent row.
@@ -318,7 +318,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   }, [view, selectedSwatchId, hidden, collapsed]);
 
   // A hover left behind by a swatch that went away must not stick.
-  const hoverKey = layer?.id || stripId || '';
+  const hoverKey = layer?.id || stripId || rowRefs?.join() || '';
   useEffect(() => { setHoverId(null); }, [hoverKey]);
   // A selection takes over from a focused swatch; the focus is not kept for later.
   useEffect(() => { if (target.kind !== 'none') setFocusId(null); }, [target.kind]);
@@ -330,8 +330,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
       if (target.kind === 'none') setFocusId(current => (current === swatchId ? null : swatchId));
       return;
     }
-    if (layer) update(current => playLayerLook(current, groupingId, layer.id, swatchId));
-    else if (stripId) update(current => playStripLook(current, groupingId, stripId, swatchId));
+    update(current => putOn(current, swatchId));
     onPicked?.(swatchId);
   };
 
@@ -357,10 +356,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     if (!made.swatchId) return;
     update(current => {
       const kept = keepSwatchId(addBuiltSwatch(current, recipe, 'My pattern'), made.swatchId);
-      if (!canPick) return kept.state;
-      if (layer) return playLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
-      if (stripId) return playStripLook(kept.state, groupingId, stripId, kept.swatchId);
-      return kept.state;
+      return canPick ? putOn(kept.state, kept.swatchId) : kept.state;
     });
     if (canPick) onPicked?.(made.swatchId);
     onEditSwatch?.(made.swatchId);
@@ -382,9 +378,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     if (!made) return;
     update(current => {
       const kept = keepSwatchId(addBuiltSwatch(current, photoRecipe(colours), 'From a photo'), made.swatchId);
-      if (layer) return playLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
-      if (stripId) return playStripLook(kept.state, groupingId, stripId, kept.swatchId);
-      return kept.state;
+      return putOn(kept.state, kept.swatchId);
     });
     onPicked?.(made.swatchId);
   };
@@ -396,15 +390,17 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const focused = target.kind === 'none' && focusId ? entryOf(focusId) : null;
   // What Feel and Sound edit: the selected layer's or strip's swatch, else the focused one.
   const editing = canPick ? own : focused;
-  const shown = hovered || own || focused;
+  // Rows with no pattern of their own still play one: the layer's, the group's or the piece's.
+  const under = canPick && !own && playingId ? entryOf(playingId) : null;
+  const shown = hovered || own || focused || under;
   // Trying a swatch: while one is rested on, the canvas plays it in place of the selected layer's or strip's own.
   // Nothing is written; Escape, leaving, pressing, or a different selection puts the real look back.
   const restEntry = rest ? entryOf(rest.id) : null;
-  const trialKind = layer ? 'layer' : stripId ? 'strip' : null;
-  const trialTarget = layer ? layer.id : stripId;
+  const trialKind = rowRefs ? 'rows' : layer ? 'layer' : stripId ? 'strip' : null;
+  const trialTarget = rowRefs ? rowRefs.join() : layer ? layer.id : stripId;
   useEffect(() => {
     if (restEntry && trialKind && trialTarget && canPick && restEntry.id !== look?.swatchId) {
-      setSwatchTrial({ groupingId, kind: trialKind, targetId: trialTarget, swatchId: restEntry.id });
+      setSwatchTrial({ groupingId, kind: trialKind, targetId: trialTarget, swatchId: restEntry.id, ...(rowRefs ? { refs: rowRefs } : {}) });
     } else clearSwatchTrial();
   }, [restEntry?.id, trialKind, trialTarget, canPick, groupingId, look?.swatchId]);
   useEffect(() => () => clearSwatchTrial(), []);
@@ -429,16 +425,16 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   }, []);
   const clearOwn = () => {
     if (!canPick) return;
-    if (layer) update(current => playLayerLook(current, groupingId, layer.id, null));
-    else if (stripId) update(current => playStripLook(current, groupingId, stripId, null));
+    update(current => putOn(current, null));
   };
-  const targetName = target.kind === 'layer' ? target.path : isStrip ? target.stripName : '';
+  const targetName = target.kind === 'layer' ? target.path : isStrip ? target.stripName : rowRefs ? target.name : '';
 
   let nameLine = '';
   if (hovered) nameLine = hovered.label;
   else if (layer && own) nameLine = layer.lookOn === false ? `${own.label} (effect off)` : own.label;
   else if (own) nameLine = own.label;
   else if (focused) nameLine = focused.label;
+  else if (under) nameLine = under.label;
 
   const duration = Math.min(40, Math.max(0.6, 8 / Math.max(0.05, shown?.speed ?? 1)));
   // The bar wears the colours the lights show, hue and saturation already in them.

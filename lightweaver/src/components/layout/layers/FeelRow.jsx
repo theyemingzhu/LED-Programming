@@ -19,13 +19,13 @@ const FeelIcon = {
   evolve: svg(<path d="M1.500 8c.700-2 1.400-2 2.100 0s1.100 2.600 2.200 0 1.800-3.400 3.400 0 2.700 4 4.800-1.500"/>),
 };
 
-export function FeelRow({ swatch, update, bare = false, children = null }) {
+export function FeelRow({ swatch, update, bare = false, onEdit = null, mixed = false, children = null }) {
   const [open, toggle, trayId, close] = useChoiceTray();
   if (!swatch) return null;
-  const current = swatch.feel || 'still';
+  const current = mixed ? '' : swatch.feel || 'still';
   const choose = feel => {
     if (feel === current) return;
-    update(state => updateSwatch(state, swatch.id, { feel }));
+    if (onEdit) onEdit({ feel }); else update(state => updateSwatch(state, swatch.id, { feel }));
   };
   return (
     <div className={bare ? 'ptn-feel ptn-feel-bare' : 'ptn-flow ptn-feel'} data-testid="feel-row" role="group" aria-label="Feel">
@@ -40,7 +40,7 @@ export function FeelRow({ swatch, update, bare = false, children = null }) {
             </button>
           ))}
         </div>
-        <span className="ptn-flow-now" data-testid="feel-now">{FEELS.find(feel => feel.id === current)?.name || ''}</span>
+        <span className="ptn-flow-now" data-testid="feel-now">{mixed ? 'Mixed' : FEELS.find(feel => feel.id === current)?.name || ''}</span>
       </div>
       {open && (
         <ChoiceTray id={trayId} kind="feel" onClose={close} question="Does it also change slowly, all by itself?"

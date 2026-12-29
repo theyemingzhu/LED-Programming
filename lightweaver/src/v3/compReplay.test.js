@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { columnLocked } from '../lib/compLock.js';
 import { groupingsForProject, normalizeGroupings, playWholeLook } from '../lib/groupings.js';
-import { layerCell, patternRowOf, WHOLE_ROW } from '../lib/compGrid.js';
-import { columnView, setCellLook } from '../lib/compColumns.js';
+import { ownSwatchIdOf, playOnRows } from '../lib/adjust.js';
 import { captureCompPress, compReplayKey } from './compReplay.js';
 import { selectedTestTarget } from '../lib/lightTestSession.js';
 import { beginToolPlayback } from '../components/layout/hooks/layoutToolPress.js';
@@ -19,17 +18,17 @@ function pick(id, event) {
   const arrangements = playWholeLook(normalizeGroupings({ groupings: [{ id: 'g1', layers: [
     { id: 'p16', name: 'Output 16', children: [{ stripId: 's16' }] },
   ] }] }, strips), 'g1', { swatchId: 'plasma' });
-  const view = columnView(arrangements, 'g1', 'c1');
-  const targetCell = layerCell(view, WHOLE_ROW);
-  assert.equal(targetCell.swatchId, 'plasma');
+  const targetRefs = ['layer:whole'];
+  const targetSwatchId = ownSwatchIdOf(arrangements.groupings[0], targetRefs[0]);
+  assert.equal(targetSwatchId, 'plasma');
   const actions = [];
   const deps = {
     beginCompAction, compAction: {}, cardLink: link, projectId, pieceIsOurs: true, pieceHasLook: true,
     arrangements, strips, openArrangement: arrangements.groupings[0], compId: 'g1', openColumnId: 'c1',
     layersMode: true, active: true, switchingCard: false, document: { hidden: false }, cardSwitchPending: () => false,
     canRetryPreviewTile: () => false, compPreviewError: null, visiblePatternPreviewSegments: [],
-    targetCell, targetPatternId: 'plasma', targetRow: WHOLE_ROW, tileFitsCell: () => true,
-    groupingsForProject, setCellLook, patternRowOf, columnLocked,
+    targetSwatchId, targetRefs, targetPatternId: 'plasma', tileFitsCell: () => true,
+    groupingsForProject, playOnRows, columnLocked,
     updateArrangements: change => actions.push(change(arrangements).groupings[0].whole.look.swatchId),
     replayComp: { current: () => actions.push('temporary preview') },
   };
