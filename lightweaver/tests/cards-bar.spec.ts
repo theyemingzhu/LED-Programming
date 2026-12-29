@@ -2462,8 +2462,7 @@ async function emptyGuestPicker(page: Page, baseURL: string) {
   return { picker, address, check, row, changes, cards };
 }
 
-test('Check address gives the worker time to allow the local network before timing the card', async ({ page, baseURL }, info) => {
-  const { picker, address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+async function holdFirstNetworkPermission(page: Page, host: string) {
   // Pause just this one practice-card GET as a native question would.
   await page.evaluate(host => {
     const permission = Object.assign(new EventTarget(), { state: 'prompt' });
@@ -2491,7 +2490,36 @@ test('Check address gives the worker time to allow the local network before timi
       }
       return original(input, init);
     };
-  }, MANDALA_HOST);
+  }, host);
+}
+
+test('Guest Find cards keeps the first request alive through a slow Allow without pairing', async ({ page, baseURL }, info) => {
+  const { picker, row, changes, cards } = await emptyGuestPicker(page, baseURL!);
+  const shared = 'lightweaver.local';
+  await cards.mandala.install(page, [shared]);
+  await holdFirstNetworkPermission(page, shared);
+  await picker.getByRole('button', { name: 'Find cards' }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__addressRead.requests)).toBe(1);
+  try {
+    // Cross the normal four-second deadline while Chrome is deciding.
+    await page.waitForTimeout(5_200);
+    await page.screenshot({ path: info.outputPath('pending-find-permission.png') });
+    await expect(picker).toContainText('Waiting for local network access. Choose Allow in your browser.', { timeout: 1_500 });
+    expect(await page.evaluate(() => (window as any).__addressRead.aborts)).toBe(0);
+  } finally {
+    await page.evaluate(() => (window as any).__addressRead.answer());
+  }
+  await expect(row(MANDALA_CARD)).toContainText('Reachable', { timeout: 8_000 });
+  await expect(row(MANDALA_CARD).getByRole('button', { name: /^Connect / })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__addressRead.requests)).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  expect(changes()).toEqual([]);
+  await page.screenshot({ path: info.outputPath('after-find-permission.png') });
+});
+
+test('Check address gives the worker time to allow the local network before timing the card', async ({ page, baseURL }, info) => {
+  const { picker, address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+  await holdFirstNetworkPermission(page, MANDALA_HOST);
   await address.fill(MANDALA_HOST);
   await check.click();
   await expect.poll(() => page.evaluate(() => (window as any).__addressRead.requests)).toBe(1);

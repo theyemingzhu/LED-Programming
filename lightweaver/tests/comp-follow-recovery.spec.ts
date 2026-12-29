@@ -1111,6 +1111,41 @@ for (const path of ['direct', 'after Test lights', 'after stopped preview and Te
   });
 }
 
+test('Wiring requires fresh answers after an interrupted color check recovers', async ({ page }, info) => {
+  const { card, follows, status, delayFrames } = await tree(page);
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await page.getByTestId('mode-wiring').click();
+  await follows();
+  const toggle = page.getByTestId('wire-colors-check');
+  const yes = page.getByTestId('wire-colors-yes');
+  const retry = page.getByTestId('wire-colors-retry');
+  await toggle.click();
+  await expect(yes).toBeEnabled();
+  const start = card.requests.length;
+  const first = card.frames.length;
+  delayFrames(true);
+  try {
+    await expect(yes).toHaveCount(0, { timeout: 4_000 });
+    await expect(page.getByTestId('wire-colors')).toContainText('Color check interrupted.');
+  } finally {
+    delayFrames(false);
+  }
+  await expect.poll(() => card.frames.length).toBeGreaterThan(first);
+  await expect(retry).toBeEnabled();
+  await expect(yes).toHaveCount(0);
+  await expect(page.getByTestId('wire-colors-no')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('ask-colors-again.png') });
+  await retry.click();
+  await expect(yes).toBeEnabled();
+  await expect(retry).toHaveCount(0);
+  await expect(status).toHaveAttribute('data-follow', 'light-test');
+  await expect.poll(() => new Set(latestPicture(card.frames))).toEqual(new Set(['400000', '004000', '000040']));
+  expect(card.requests.slice(start).filter(r => r.method === 'POST'
+    && ['/api/control', '/api/config', '/api/stream/stop'].includes(r.path))).toEqual([]);
+  await toggle.click();
+  await follows();
+});
+
 test('Wiring Check colors on GPIO 16 leaves the other three strips dark in the preview and the stream', async ({ page }, info) => {
   test.setTimeout(95_000);
   const { card, follows, status } = await tree(page);

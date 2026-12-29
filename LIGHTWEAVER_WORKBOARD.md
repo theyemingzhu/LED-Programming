@@ -9,6 +9,28 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Save and restart under load · 28 Dec, 18:39 PST · active
+
+PR #898, codex/card-elements-and-active-controls. The first integrated
+checks at db90acff completed 22 jobs. GitHub spent 1,403 seconds fetching
+the repository on cloud shard 1. That job hit its 30 minute limit. No
+release claim. The full local record keeps first misses even after a retry.
+
+In the separate recovery branch a practice Guest search found the card
+after a delayed Allow. An interrupted color check required another look
+before accepting answers. Both failed on the earlier build and passed with
+the changes. A stale project version on a renewal was reproduced in a
+controller unit test. Confirm the linked swap and the separate layout copy.
+Use the checked-in browser test settings, including VITE_LW_TEST_SERVER,
+when sharing the isolated preview. Production omits the test LED markers.
+
+R969–989 in Guest on Studio 3521. The disconnected TEST preview stopped
+again after reload. Forge started it. GPIO 16 showed Ocean in front. Hide,
+show, clear and undo worked in the copy. No card writes. Next real route
+is still five quiet saves on both cards, then reopen and compare. The last
+confirmed playback was Ocean on Oxygen and Fire on Neon. Steel was offline.
+Do not erase, update or reset Oxygen. Never infer visible output from a reply.
+
 ### Two independent discovery routes and continued saves · 28 Dec, 17:56 PST · active
 
 The old Find another card screen could throw before either USB or Wi-Fi
