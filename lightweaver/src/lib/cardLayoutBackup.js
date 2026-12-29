@@ -51,6 +51,18 @@ function failureReasonOf(result) {
   return result?.reason || 'failed';
 }
 
+// Keep only the final operation's cause. A failed read can be shared by the
+// opening screen and a save. Never retain the error, response or request.
+export function noteLayoutIssue(check, error, signal) {
+  if (!check || check.issue) return;
+  const status = error?.status;
+  if ([408, 504].includes(status)) check.issue = 'timeout';
+  else if (Number.isInteger(status) && status >= 400 && status < 500) check.issue = 'refused';
+  else if (error?.name === 'TimeoutError' || ((!error || error.name === 'AbortError') && signal?.reason?.name === 'TimeoutError')
+    || ['timeout', 'bridge-timeout'].includes(error?.reason)) check.issue = 'timeout';
+  else if (error?.name === 'AbortError') check.issue = 'interrupted';
+}
+
 /**
  * Write the backup to the card's project store, as a quiet second stage after
  * a verified install. Resolves { ok, reason?, bytes }; never throws.
@@ -59,7 +71,7 @@ function failureReasonOf(result) {
  */
 export async function writeCardLayoutBackup({
   authority, project, owner = null, expectedHead, signal, card, commissioningProof = 'owner-confirmed-physical-control',
-  saveSource = saveProjectToCardFromGesture, now = Date.now,
+  saveSource = saveProjectToCardFromGesture, now = Date.now, layoutCheck,
 } = {}) {
   let bytes = 0;
   try {
@@ -82,7 +94,7 @@ export async function writeCardLayoutBackup({
     bytes = new TextEncoder().encode(canonicalProjectJson(envelope)).byteLength;
     if (bytes > CARD_PROJECT_MAX_BYTES) return { ok: false, reason: 'too-big', bytes };
     const result = await saveSource({
-      authority, envelope, expectedHead: head || null, commissioningProof, signal, reuseLayoutPermission: true,
+      authority, envelope, expectedHead: head || null, commissioningProof, signal, reuseLayoutPermission: true, layoutCheck,
     });
     if (result?.ok) {
       // The repository returns this envelope only after verifying the
@@ -91,8 +103,10 @@ export async function writeCardLayoutBackup({
       const verified = copy?.projectId === envelope.projectId && copy?.contentHash === envelope.contentHash;
       return { ok: true, bytes, ...(verified ? { verifiedHead: copy.contentHash } : {}) };
     }
+    noteLayoutIssue(layoutCheck, result?.error, signal);
     return { ok: false, reason: failureReasonOf(result), bytes };
-  } catch {
+  } catch (error) {
+    noteLayoutIssue(layoutCheck, error, signal);
     return { ok: false, reason: 'failed', bytes };
   }
 }
@@ -105,40 +119,54 @@ export async function writeCardLayoutBackup({
  */
 export async function readCardLayoutBackup({
   authority, card, commissioningProof = 'owner-confirmed-physical-control', repositoryFactory = createCardProjectRepository,
-  emptyResult = null,
+  emptyResult = null, layoutCheck, layoutLink,
 } = {}) {
+  let signal;
   try {
     if (!authority) return null;
     // A first save can keep the same boot and transport. Its permission
     // must name the layout head just reported by the installed project.
     if ((card?.cardId && card.cardId !== authority.cardId) || (card?.bootId && card.bootId !== authority.bootId)) return null;
-    const head = card?.projectHead;
+    const binding = !card && layoutLink ? authority.layoutReadBinding?.(layoutLink) : null;
+    const head = binding?.head ?? card?.projectHead;
+    let grant;
+    const current = () => !binding || (binding.readCurrent() && grant && grant === authority.ownerCapability);
     if (!String(authority.ownerCapability || '').trim()
       || (typeof head === 'string' && (authority.ownerCapabilityExpectedHead || '') !== head)) {
       if (cardNeedsTouch(card || authority) || !authority.issueOwnerCapability) return null;
-      await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: head, signal: AbortSignal.timeout(3000),
-        ...(card ? { controllerIntent: 'Save to card' } : { layoutRead: true }) });
+      if (layoutCheck) layoutCheck.stage = 'permission';
+      signal = AbortSignal.timeout(3000);
+      grant = await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: head, signal,
+        ...(card ? { controllerIntent: 'Save to card' } : { layoutRead: true, readCurrent: binding?.readCurrent }) });
     }
     const repository = repositoryFactory({ authority });
     // A lost layout GET used to look like an empty store to the first screen.
     // Keep the one shared opening in flight while that GET gets a second
     // chance. A new permission or a write is never part of the retry.
-    const readPart = get => retryWhileTransient(async () => {
-      if (authority.revoked) throw new Error('Card selection changed.');
-      try { return await get(); }
+    const readPart = (timeout, get) => retryWhileTransient(async () => {
+      if (authority.revoked || !current()) throw new Error('Card selection changed.');
+      signal = AbortSignal.timeout(timeout);
+      try { return await get(signal); }
       catch (error) {
         // A refusal can mention a network. Its status is authoritative.
-        if ([401, 403, 404, 409].includes(error?.status)) return null;
+        if ([401, 403, 404, 409].includes(error?.status)) {
+          noteLayoutIssue(layoutCheck, error);
+          return null;
+        }
         throw error;
       }
     }, { attempts: 2, delayMs: 150 });
-    const listed = await readPart(() => repository.list({ strict: true, signal: AbortSignal.timeout(3000) }));
-    if (Array.isArray(listed) && !listed.length) return emptyResult;
+    if (layoutCheck) layoutCheck.stage = 'list';
+    const listed = await readPart(3000, signal => repository.list({ strict: true, signal }));
+    if (!current()) return null;
+    if (binding?.checkEmpty) return Array.isArray(listed) && !listed.length ? emptyResult : null;
+    if (Array.isArray(listed) && !listed.length) return binding ? null : emptyResult;
     const entry = listed?.[0];
-    if (!entry?.projectId) return null;
-    const envelope = validateProjectEnvelope(await readPart(() =>
-      repository.read(entry.projectId, { signal: AbortSignal.timeout(6000) })));
-    if (!envelope?.project || envelope.projectId !== entry.projectId
+    if (!entry?.projectId || (binding && (entry.head !== head || entry.projectId !== binding.projectId))) return null;
+    if (layoutCheck) layoutCheck.stage = 'previous';
+    const envelope = validateProjectEnvelope(await readPart(6000, signal =>
+      repository.read(entry.projectId, { signal })));
+    if (!current() || !envelope?.project || envelope.projectId !== entry.projectId
       || (entry.head && entry.head !== envelope.contentHash)) return null;
     const marker = envelope.project.backup;
     return {
@@ -148,7 +176,8 @@ export async function readCardLayoutBackup({
       owner: marker?.kind === LAYOUT_BACKUP_KIND ? (marker.owner || null) : null,
       project: envelope.project,
     };
-  } catch {
+  } catch (error) {
+    noteLayoutIssue(layoutCheck, error, signal);
     return null;
   }
 }

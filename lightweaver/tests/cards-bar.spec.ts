@@ -47,12 +47,14 @@ const mandala = piece('Mandala', 402, 'ring');
 async function studio(page: Page, baseURL: string, {
   linked = false, extra = 0, mandalaOn = true, mandalaSaved = true, mandalaRemembered = true,
   realTiming = false, hash = '#screen=layout', installedTogether = false, cleanWorker = false,
+  sharedProject = null as typeof tree | null, sharedRingRevision = 0,
   spiritJoining = false, trackWiring = false, signedOut = false, installedMandala = '', mandalaDocument = mandala,
-  mixedHints = false, sameSuffix = false,
+  mixedHints = false, sameSuffix = false, sameElement = false,
 } = {}) {
   await page.context().route(url => isPrivateHost(url.hostname) && !isLoopbackHost(url.hostname), route => route.abort('connectionrefused'));
   const make = (project: typeof tree, cardId: string) => createPracticeCard({
-    ...cardState('installed-different'), projectId: project.id, projectName: project.name, exactWrites: true, ownerNoTouch: true,
+    ...cardState('installed-different'), projectId: (sharedProject ?? project).id, projectName: (sharedProject ?? project).name, exactWrites: true, ownerNoTouch: true,
+    ...(sharedRingRevision ? { pin: 16, pixels: 44 } : {}),
     ...(signedOut ? { pixels: cardId === TREE_CARD ? 553 : 12, cardNameSupported: true, cardName: cardId === TREE_CARD ? 'Sky' : 'Spirit' } : {}),
   } as any, {
     timing: realTiming ? 'real' : 'fast', cardId, previewPlayback: { syncZones: false, zones: [] },
@@ -61,17 +63,27 @@ async function studio(page: Page, baseURL: string, {
     ...(trackWiring && cardId === MANDALA_CARD ? { initialOutputs: [{
       id: 'out1', pin: 18, pixels: 41, segments: [{ id: 'run-strip-1', count: 41, direction: 'forward' }],
     }] } : {}),
+    ...(sharedRingRevision && sharedProject ? { initialOutputs: [{
+      id: 'out1', pin: 16, pixels: 44, segments: sharedProject.layout.strips.map(strip => ({
+        id: 'run-' + strip.id, count: strip.pixelCount, direction: 'forward' as const,
+      })),
+    }] } : {}),
     overrides: { spontaneousSilence: null, unsettledAfterRestart: null },
   }).card;
   const cards = { tree: make(tree, TREE_CARD), mandala: make(mandala, sameSuffix ? 'lw-00000000ee68' : MANDALA_CARD) };
   // Two real cards never share a start-up id.
   cards.mandala.state.bootId = 'boot-mandala-1';
+  if (sharedProject) Object.assign(cards.tree.state, { projectFingerprint: cardProjectFingerprint(sharedProject), projectRevision: 5 });
+  if (sharedRingRevision && sharedProject) {
+    cards.mandala.state.projectRevision = sharedRingRevision;
+    for (const card of Object.values(cards)) Object.assign(card.state, { ledType: sharedProject.devices.standaloneController.led.type });
+  }
   if (installedMandala) cards.mandala.state.projectFingerprint = installedMandala;
   if (spiritJoining) Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 7 });
   await installHttpsStudio(page, baseURL, { reuseModules: true });
   const library = new LibraryFixture(signedOut ? null : cleanWorker ? 'worker' : 'owner');
   await library.install(page);
-  for (const [id, document] of [['c-tree', tree], ['c-mandala', mandalaDocument]] as const) {
+  for (const [id, document] of [['c-tree', sharedProject ?? tree], ['c-mandala', mandalaDocument]] as const) {
     if (id === 'c-mandala' && !mandalaSaved) continue;
     library.projects.set(id, {
       id, title: document.name, document: structuredClone(document), archived: false, revision: 1,
@@ -82,10 +94,13 @@ async function studio(page: Page, baseURL: string, {
   }
   const row = (id: string, project: typeof tree | null, address: string, created: number) => ({
     cardId: id, name: null, hostname: `lightweaver-${id.slice(-4)}.local`, address, firmwareVersion: '1.9.1', buildNumber: 3500,
-    projectId: project?.id || null, projectTitle: project?.name || null, lastSeenAt: '2026-12-25T10:00:00.000Z', createdAt: `2026-12-01T10:00:${String(created).padStart(2, '0')}.000Z`,
+    projectId: project?.id || null, projectTitle: project?.name || null, lastSeenAt: '2026-12-25T10:00:00.000Z', createdAt: new Date(Date.UTC(2026, 11, 1, 10, 0, created)).toISOString(),
   });
-  library.accountCards = [row(TREE_CARD, tree, TREE_HOST, 1), ...(mandalaRemembered ? [row(MANDALA_CARD, mandala, MANDALA_HOST, 2)] : []),
-    ...Array.from({ length: extra }, (_, index) => row(`lw-0000000000${10 + index}`, null, `192.168.18.${100 + index}`, 3 + index))];
+  library.accountCards = [row(TREE_CARD, sharedProject ?? tree, TREE_HOST, 1), ...(mandalaRemembered ? [row(MANDALA_CARD, sharedProject ?? mandala, MANDALA_HOST, 2)] : []),
+    ...Array.from({ length: extra }, (_, index) => {
+      const id = sameElement ? `lw-ff${index.toString(16).padStart(6, '0')}4f7c` : `lw-0000000000${10 + index}`;
+      return row(id, null, `192.168.18.${100 + index}`, 3 + index);
+    })];
   if (mixedHints) {
     // Sky moved. Its artwork has the good route. Spirit has only its full
     // card ID. Its four-letter network name is a hint, never an identity.
@@ -148,17 +163,17 @@ for (const [width, other] of [[390, 'available'], [1280, 'missing'], [390, 'join
     await expect.poll(() => cards.tree.requests.some(r => r.path === '/api/status')).toBe(true);
     await page.waitForTimeout(4_000);
     await page.screenshot({ path: info.outputPath('first-visit-' + other + '.png') });
-    await expect.soft(start).toContainText(/Sky/, { timeout: 1_000 });
+    await expect.soft(start).toContainText(/Oxygen/, { timeout: 1_000 });
     await expect.soft(start).toContainText(/Tree/, { timeout: 1_000 });
-    if (other === 'available') await expect.soft(start).toContainText(/Spirit.*Mandala|Mandala.*Spirit/, { timeout: 1_000 });
-    else await expect.soft(start).not.toContainText(/Spirit|Mandala/);
+    if (other === 'available') await expect.soft(start).toContainText(/Neon.*Mandala|Mandala.*Neon/, { timeout: 1_000 });
+    else await expect.soft(start).not.toContainText(/Neon|Mandala/);
     await expect.soft(start).not.toContainText('Connect your card', { timeout: 1_000 });
     await expect(start.getByTestId('first-run-card-door')).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
     const commands = [cards.tree, cards.mandala].flatMap(c => c.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability'));
     expect(commands).toHaveLength(0);
     expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
-    const choose = start.getByRole('button', { name: other === 'available' ? /Spirit.*Mandala|Mandala.*Spirit/ : /Sky.*Tree|Tree.*Sky/ });
+    const choose = start.getByRole('button', { name: other === 'available' ? /Neon.*Mandala|Mandala.*Neon/ : /Oxygen.*Tree|Tree.*Oxygen/ });
     await expect(choose).toBeInViewport({ timeout: 2_000 });
     await choose.click();
     const chosen = other === 'available' ? MANDALA_CARD : TREE_CARD;
@@ -175,13 +190,13 @@ test('first visit rechecks a card that dropped off Wi-Fi and still lets a worker
     cleanWorker: true, hash: '', realTiming: true, linked: true, installedTogether: true,
   });
   const start = page.getByTestId('first-run-guide');
-  const spirit = start.getByRole('button', { name: /Spirit.*Mandala|Mandala.*Spirit/ });
-  const sky = start.getByRole('button', { name: /Sky.*Tree|Tree.*Sky/ });
+  const spirit = start.getByRole('button', { name: /Neon.*Mandala|Mandala.*Neon/ });
+  const sky = start.getByRole('button', { name: /Oxygen.*Tree|Tree.*Oxygen/ });
   await expect(spirit).toBeEnabled();
   await expect(sky).toBeEnabled();
   cards.mandala.goOffline();
   await spirit.click();
-  await expect(page.getByRole('alert').filter({ hasText: /Spirit|Mandala|card|connect/i }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: /Neon|Mandala|card|connect/i }).first()).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: info.outputPath('first-visit-lost.png') });
   expect(await openId(page)).not.toBe(mandala.id);
   expect(cards.mandala.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toEqual([]);
@@ -197,9 +212,9 @@ test('a different full ID at the default Spirit address cannot be selected as Ma
   });
   await expect.poll(() => cards.mandala.requests.some(r => r.path === '/api/status'), { timeout: 25_000 }).toBe(true);
   const guide = page.getByTestId('first-run-guide');
-  const choose = guide.getByRole('button', { name: /Sky.*Tree|Tree.*Sky/ });
+  const choose = guide.getByRole('button', { name: /Oxygen.*Tree|Tree.*Oxygen/ });
   await expect(choose).toBeEnabled();
-  await expect(guide.getByRole('button', { name: /Spirit.*Mandala|Mandala.*Spirit/ })).toHaveCount(0);
+  await expect(guide.getByRole('button', { name: /Neon.*Mandala|Mandala.*Neon/ })).toHaveCount(0);
   await expect(tab(page, MANDALA_CARD)).not.toHaveAttribute('data-dot', 'on');
   expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
   await choose.click();
@@ -225,13 +240,13 @@ for (const mixedHints of [false, true]) test(mixedHints
   await expect.poll(() => Promise.all(linked()), { timeout: 25_000 }).toEqual(['on', 'on']);
   await page.waitForTimeout(1_000);
   await page.screenshot({ path: info.outputPath('fresh-worker-both.png') });
-  await expect.soft(page.getByTestId('first-run-guide')).toContainText(/Spirit.*Mandala|Mandala.*Spirit/, { timeout: 1_500 });
+  await expect.soft(page.getByTestId('first-run-guide')).toContainText(/Neon.*Mandala|Mandala.*Neon/, { timeout: 1_500 });
   expect(playing()).toEqual([[], []]);
   expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
   expect([cards.tree, cards.mandala].flatMap(c => c.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability'))).toEqual([]);
   for (const [id, project, pattern] of [[MANDALA_CARD, mandala, 'plasma'], [TREE_CARD, tree, 'fire']] as const) {
     if (mixedHints && id === MANDALA_CARD) {
-      await page.getByTestId('first-run-guide').getByRole('button', { name: /Spirit.*Mandala|Mandala.*Spirit/ }).click();
+      await page.getByTestId('first-run-guide').getByRole('button', { name: /Neon.*Mandala|Mandala.*Neon/ }).click();
     } else await press(page, id);
     await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 14_000 });
     await expect.poll(() => openId(page)).toBe(project.id);
@@ -258,13 +273,13 @@ for (const mixedHints of [false, true]) test(mixedHints
 
 test('two cards: each has a tab, the edited one is marked, and Edit switches without writing to either', async ({ page, baseURL }) => {
   const { cards } = await studio(page, baseURL!);
-  await expect(tab(page, TREE_CARD)).toContainText('Sky');
+  await expect(tab(page, TREE_CARD)).toContainText('Oxygen');
   await expect(tab(page, TREE_CARD)).toContainText('Tree');
   await expect(tab(page, TREE_CARD)).toHaveAttribute('data-edited', 'true');
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
-  await expect(tab(page, MANDALA_CARD)).toContainText('Spirit');
+  await expect(tab(page, MANDALA_CARD)).toContainText('Neon');
   await expect(tab(page, MANDALA_CARD)).not.toHaveAttribute('data-edited', 'true');
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   await expect(page.getByTestId('topbar-card-chip')).toHaveCount(0);
   await shot(page, '1-two-cards');
 
@@ -277,7 +292,7 @@ test('two cards: each has a tab, the edited one is marked, and Edit switches wit
   await press(page, MANDALA_CARD);
   await expect(menu(page)).toHaveCount(0);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
   await expect.poll(() => openId(page)).toBe(mandala.id);
   await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on');
   await expect(tab(page, TREE_CARD)).not.toHaveAttribute('data-edited', 'true');
@@ -310,7 +325,7 @@ test('a card tab opens the one installed browser copy over a same-ID online draf
   const original = structuredClone(library.projects.get('c-mandala'));
   await press(page, MANDALA_CARD);
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 30_000 });
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
   await expect.poll(() => openId(page)).toBe(mandala.id);
   const openLook = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}')
     .devices?.standaloneController?.defaultLook?.patternId);
@@ -335,7 +350,7 @@ test('a pending Wi-Fi join cannot take live controls from Sky after a reload', a
   await press(page, MANDALA_CARD);
   await expect.soft(menu(page)).toContainText(/wi-fi|not finished|still joining|check again/i, { timeout: 6000 });
   await shot(page, '30-pending-wifi-chosen');
-  await expect.soft(page.getByTestId('project-on-card')).toHaveText('on Sky', { timeout: 1200 });
+  await expect.soft(page.getByTestId('project-on-card')).toHaveText('on Oxygen', { timeout: 1200 });
   expect.soft(await openId(page)).toBe(tree.id);
   expect(cards.mandala.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toHaveLength(0);
   await expect.soft(menu(page)).toContainText('still joining Wi-Fi', { timeout: 1500 });
@@ -349,10 +364,10 @@ test('a pending Wi-Fi join cannot take live controls from Sky after a reload', a
   }, { times: 1 });
   await retry.click({ timeout: 5000 });
   await expect(spirit).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   await page.keyboard.press('Escape');
   await press(page, MANDALA_CARD);
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit', { timeout: 15_000 });
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Neon', { timeout: 15_000 });
   await expect.poll(() => openId(page)).toBe(mandala.id);
   expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
 });
@@ -384,7 +399,7 @@ test('five switches from Patterns send each look only to the chosen card, with n
     const started = Date.now();
     await press(page, id);
     await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 15_000 });
-    await expect(page.getByTestId('project-on-card')).toHaveText(spirit ? 'on Spirit' : 'on Sky');
+    await expect(page.getByTestId('project-on-card')).toHaveText(spirit ? 'on Neon' : 'on Oxygen');
     await expect.poll(() => openId(page)).toBe(spirit ? mandala.id : tree.id);
     const changed = Date.now();
     await page.getByTestId('pattern-tile-' + pattern).click({ timeout: 8_000 });
@@ -395,7 +410,7 @@ test('five switches from Patterns send each look only to the chosen card, with n
     const clicked = await page.evaluate(() => (window as any).__lastPracticeTabClick as number);
     expect(clicked).toBeGreaterThanOrEqual(started);
     expect(clicked).toBeLessThanOrEqual(changed);
-    timings.push([spirit ? 'Spirit' : 'Sky', pattern, changed - started, confirmed - changed,
+    timings.push([spirit ? 'Neon' : 'Oxygen', pattern, changed - started, confirmed - changed,
       clicked - started, changed - clicked].join(','));
     expect.soft(changed - started, `${who} switch, including ${clicked - started}ms before click`).toBeLessThan(8_000);
     expect.soft(confirmed - changed, `${who} confirmation of ${pattern}`).toBeLessThan(8_000);
@@ -605,7 +620,7 @@ for (const missing of ['Tree', 'Mandala']) {
     await panel.getByRole('button', { name: 'Close', exact: true }).click();
     await projects.getByRole('button', { name: 'Close Projects' }).click();
     await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true');
-    await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+    await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
     const status = page.getByTestId('physical-preview-status');
     if (spiritHeard) {
       await expect(status).toContainText(/fire/i, { timeout: 4_000 });
@@ -717,12 +732,12 @@ for (const waitForSave of [true, false]) test('after two Spirit restarts and bro
     await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
     await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
     await press(page, MANDALA_CARD);
-    await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit', { timeout: 15_000 });
+    await expect(page.getByTestId('project-on-card')).toHaveText('on Neon', { timeout: 15_000 });
     await page.getByTestId('pattern-tile-' + spiritLook).click();
     await cards.mandala.waitForPlaying(spiritLook, 8_000);
     expect(cards.tree.state.currentId).toBe(oldSky);
     await press(page, TREE_CARD);
-    await expect(page.getByTestId('project-on-card')).toHaveText('on Sky', { timeout: 15_000 });
+    await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen', { timeout: 15_000 });
     await page.getByTestId('pattern-tile-' + skyLook).click();
     await cards.tree.waitForPlaying(skyLook, 8_000);
     if (waitForSave) await expect(page.getByTestId('project-online-status')).toHaveText('Saved online', { timeout: 15_000 });
@@ -757,7 +772,7 @@ test('putting the open layout on another card names both and waits for the secon
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   await openMenu(page, MANDALA_CARD);
   await page.getByTestId('card-menu-put').click();
-  await expect(page.getByTestId('card-menu-confirm')).toContainText('Spirit will play Tree instead of Mandala. Mandala stays saved');
+  await expect(page.getByTestId('card-menu-confirm')).toContainText('Neon will play Tree instead of Mandala. Mandala stays saved');
   await shot(page, '4-swap');
   expect(configWrites(cards.mandala)).toEqual([]);
   await page.getByRole('button', { name: 'Keep Mandala' }).click();
@@ -768,7 +783,7 @@ test('putting the open layout on another card names both and waits for the secon
   await expect.poll(() => configWrites(cards.mandala).length, { timeout: 40_000 }).toBeGreaterThan(0);
   // Other lights on the same card: the card asks for its light check, on its own page.
   await expect(page.getByRole('button', { name: 'The lights look correct' })).toBeVisible({ timeout: 40_000 });
-  await expect(page.getByRole('heading', { name: 'Spirit', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Neon', level: 1 })).toBeVisible();
   await shot(page, '9-light-check');
   expect(configWrites(cards.tree)).toEqual([]);
 });
@@ -779,7 +794,7 @@ test('if Spirit changes after the put prompt, cancelling the failed swap cannot 
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   await openMenu(page, MANDALA_CARD);
   await page.getByTestId('card-menu-put').click();
-  await expect(page.getByTestId('card-menu-confirm')).toContainText('Spirit will play Tree instead of Mandala');
+  await expect(page.getByTestId('card-menu-confirm')).toContainText('Neon will play Tree instead of Mandala');
   Object.assign(cards.mandala.state, {
     projectId: 'lwproj-unexpected', projectName: 'Another design', projectFingerprint: 'd'.repeat(64),
     projectRevision: 3, bootId: 'after-another-install',
@@ -794,7 +809,7 @@ test('if Spirit changes after the put prompt, cancelling the failed swap cannot 
   expect(configWrites(cards.tree)).toEqual([]);
   expect(configWrites(cards.mandala)).toEqual([]);
   expect(cards.mandala.requests.filter(r => r.method === 'POST' && r.path === '/api/control').map(r => r.body?.patternId)).toEqual([]);
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   await cards.tree.waitForPlaying('plasma', 8_000);
 });
 
@@ -806,7 +821,7 @@ test('a background search must not take Spirit back to Sky during the wiring res
   await expect(spirit).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   await openMenu(page, MANDALA_CARD);
   await page.getByTestId('card-menu-put').click();
-  await expect(page.getByTestId('card-menu-confirm')).toContainText('Spirit will play Tree instead of Mandala');
+  await expect(page.getByTestId('card-menu-confirm')).toContainText('Neon will play Tree instead of Mandala');
   let afterActivation: number | undefined;
   let readings = 0;
   // Make the five-second discovery timer expire between the two status
@@ -832,7 +847,7 @@ test('a background search must not take Spirit back to Sky during the wiring res
   await expect(page.getByTestId('wiring-test-confirm')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(1400);
   await page.screenshot({ path: info.outputPath('wiring-restart-target.png') });
-  await expect(page.getByRole('heading', { name: 'Spirit', level: 1 })).toBeVisible({ timeout: 2200 });
+  await expect(page.getByRole('heading', { name: 'Neon', level: 1 })).toBeVisible({ timeout: 2200 });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(MANDALA_CARD);
   // An active Tree preview must release its lease on the way out. Once
   // Spirit restarts, even a late startup search may no longer write to Sky.
@@ -875,7 +890,7 @@ test('Spirit can take Tree, return to Mandala through Choose another, then recon
     await expect(check.or(refused).first()).toBeVisible({ timeout: 45_000 });
     if (await refused.isVisible()) await page.screenshot({ path: info.outputPath('refused-' + timing.replace(' ', '-') + '.png') });
     await expect(check).toBeVisible({ timeout: 1500 });
-    await expect(page.getByRole('heading', { name: 'Spirit', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Neon', level: 1 })).toBeVisible();
     await check.click();
     await expect(page.getByText('Installed on card', { exact: true })
       .or(page.getByRole('button', { name: 'On the card · Installed project' })).first()).toBeVisible({ timeout: 45_000 });
@@ -889,7 +904,7 @@ test('Spirit can take Tree, return to Mandala through Choose another, then recon
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
   await openMenu(page, MANDALA_CARD);
   await page.getByTestId('card-menu-put').click();
-  await expect(page.getByTestId('card-menu-confirm')).toContainText('Spirit will play Tree instead of Mandala');
+  await expect(page.getByTestId('card-menu-confirm')).toContainText('Neon will play Tree instead of Mandala');
   expect(configWrites(cards.mandala)).toEqual([]);
   await installed(tree);
   if (timing === 'after backup' || timing === 'foreign backup') await waitForCopy(tree);
@@ -900,7 +915,7 @@ test('Spirit can take Tree, return to Mandala through Choose another, then recon
   await tab(page, MANDALA_CARD).locator('.ct-main').click({ timeout: 8_000 });
   await page.getByTestId('card-menu-choose').click({ timeout: 8_000 });
   await page.getByTestId('piece-picker').getByRole('button', { name: /Mandala/ }).click();
-  await expect(page.getByTestId('card-menu-confirm')).toContainText('Spirit will play Mandala instead of Tree');
+  await expect(page.getByTestId('card-menu-confirm')).toContainText('Neon will play Mandala instead of Tree');
   expect(configWrites(cards.mandala)).toHaveLength(afterFirst);
   if (timing === 'during backup') {
     try {
@@ -962,7 +977,7 @@ test('a manually linked offline Spirit stays on the bar without taking control f
     linked: true, mandalaOn: false, mandalaRemembered: false, mandalaSaved: false, realTiming: true,
   });
   await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'off', { timeout: 8_000 });
-  await expect(tab(page, MANDALA_CARD)).toContainText('Spirit');
+  await expect(tab(page, MANDALA_CARD)).toContainText('Neon');
   await expect(tab(page, MANDALA_CARD).locator('.ct-main')).not.toHaveAttribute('title', /(?:Mandala|Tree) is on it/);
   await expect(tab(page, MANDALA_CARD)).not.toHaveAttribute('data-edited', 'true');
   await press(page, MANDALA_CARD);
@@ -976,6 +991,33 @@ test('a manually linked offline Spirit stays on the bar without taking control f
   expect(configWrites(cards.mandala)).toEqual([]);
 });
 
+test('a second card with a verified blank name keeps its browser label in the tab and picker after a blank restart', async ({ page, baseURL }) => {
+  test.setTimeout(80_000);
+  const { cards } = await studio(page, baseURL!, { extra: 1 });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await page.evaluate(({ id, host }) => {
+    localStorage.setItem('lw_card_picker_card_v1:' + id, JSON.stringify({
+      id, address: host, host, exactWrites: true, cardName: 'Spirit'
+    }));
+    localStorage.setItem('lw_card_picker_label_v1:' + id, 'Sodium');
+  }, { id: MANDALA_CARD, host: MANDALA_HOST });
+  Object.assign(cards.mandala.state, { bootId: 'boot-mandala-2', cardNameSupported: true, cardName: '' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(tab(page, TREE_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on', { timeout: 25_000 });
+  await expect.soft(tab(page, MANDALA_CARD).locator('.ct-name')).toHaveText('Sodium', { timeout: 3_000 });
+  await expect(tab(page, TREE_CARD).locator('.ct-name')).toHaveText('Oxygen');
+  const offline = 'lw-000000000010';
+  await expect(tab(page, offline)).toHaveAttribute('data-dot', 'off', { timeout: 20_000 });
+  await press(page, offline);
+  await page.getByTestId('card-menu-connect').click({ timeout: 6500 });
+  const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+  const row = picker.locator('[data-card-id="' + MANDALA_CARD + '"]');
+  await expect(row.locator('.card-picker__facts strong')).toHaveText('Sodium', { timeout: 7500 });
+  expect(configWrites(cards.tree)).toEqual([]);
+  expect(configWrites(cards.mandala)).toEqual([]);
+});
+
 test('a card is renamed from its menu, also one Studio is not linked to, and the other names stay', async ({ page, baseURL }) => {
   await studio(page, baseURL!);
   await openMenu(page, MANDALA_CARD);
@@ -983,7 +1025,7 @@ test('a card is renamed from its menu, also one Studio is not linked to, and the
   await page.getByTestId('card-menu-name').fill('Hall');
   await page.getByTestId('card-menu-name').press('Enter');
   await expect(tab(page, MANDALA_CARD)).toContainText('Hall');
-  await expect(tab(page, TREE_CARD)).toContainText('Sky');
+  await expect(tab(page, TREE_CARD)).toContainText('Oxygen');
 });
 
 test('a card with no power is gray, says what to do, and its layout can still be edited', async ({ page, baseURL }) => {
@@ -1013,7 +1055,31 @@ test('linked cards share one frame, and more cards than fit wait behind one butt
   }
   await page.getByTestId('card-tabs-more').click();
   await page.getByRole('dialog', { name: 'More cards' }).getByRole('button').last().click();
-  await expect(menu(page)).toContainText('Compass');
+  await expect(menu(page)).toContainText('Rhenium');
+  await expect(menu(page)).toContainText('lw-000000000025');
+});
+
+test('after 118 card names the next two are Oxygen 2 and Neon 2 across reload and selection', async ({ page, baseURL }) => {
+  test.setTimeout(75_000);
+  const { cards } = await studio(page, baseURL!, { extra: 118, sameElement: true });
+  const more = page.getByTestId('card-tabs-more');
+  const list = page.getByRole('dialog', { name: 'More cards' });
+  for (const [name, id] of [['Oxygen 2', 'lw-ff0000744f7c'], ['Neon 2', 'lw-ff0000754f7c']] as const) {
+    if (name === 'Neon 2') await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(tab(page, TREE_CARD).locator('.ct-name')).toHaveText('Oxygen');
+    await expect(tab(page, MANDALA_CARD).locator('.ct-name')).toHaveText('Neon');
+    await more.click();
+    const all = page.locator('.ct-tab .ct-name, .ct-list strong');
+    await expect(all).toHaveCount(120);
+    const names = await all.allTextContents();
+    expect(new Set(names).size).toBe(120);
+    expect(names.filter(value => / \d+$/.test(value)).sort()).toEqual(['Neon 2', 'Oxygen 2']);
+    await list.getByText(name, { exact: true }).click();
+    await expect(menu(page)).toContainText(name);
+    await expect(menu(page)).toContainText(id);
+    expect(configWrites(cards.tree)).toHaveLength(0);
+    expect(configWrites(cards.mandala)).toHaveLength(0);
+  }
 });
 
 test('the + offers a new card and a new layout, and the connected card is left alone', async ({ page, baseURL }) => {
@@ -1154,7 +1220,7 @@ for (const pendingRenewal of [false, true]) test(pendingRenewal
     expect(writes()).toEqual([0, 0]);
     await edited(MANDALA_CARD);
     await expect.poll(() => openId(page)).toBe(mandala.id);
-    await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+    await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
     expect(writes()).toEqual([0, 0]);
   });
   await test.step('Establish the installation and change Spirit only', async () => {
@@ -1423,7 +1489,7 @@ for (const changed of ['card', 'library']) test('the selected Mandala must still
   try {
     await press(page, MANDALA_CARD);
     await library.delayedReadStarted;
-    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Spirit…');
+    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Neon…');
     if (changed === 'card') {
       cards.mandala.reboot();
       Object.assign(cards.mandala.state, { projectId: 'lwproj-other', projectName: 'Other' });
@@ -1436,7 +1502,7 @@ for (const changed of ['card', 'library']) test('the selected Mandala must still
   await expect(page.getByTestId('card-opening')).toHaveCount(0);
   await expect(menu(page)).toBeVisible({ timeout: 2500 });
   await expect.poll(() => openId(page)).toBe(tree.id);
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   expect(cards.mandala.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toEqual([]);
   expect(configWrites(cards.mandala)).toEqual([]);
 });
@@ -1449,7 +1515,7 @@ for (const change of ['project', 'revision', 'restart']) test('a failed switch m
   try {
     await press(page, MANDALA_CARD);
     await library.delayedReadStarted;
-    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Spirit…');
+    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Neon…');
     // The next document fails its identity check while another worker
     // changes what is installed on the previous card, at its same address.
     library.projects.get('c-mandala')!.document = structuredClone(tree);
@@ -1607,20 +1673,20 @@ for (const width of [390, 820, 1440]) test('Layout names the edited card and sav
     return linkToCard(card);
   }, { id: MANDALA_CARD, host: MANDALA_HOST });
   expect(connected.ok).toBe(true);
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   await expect(tab(page, MANDALA_CARD).getByTestId('card-project-chip')).toBeVisible();
   const save = page.getByTestId('layout-check-and-install').first();
   await expect(save).toBeEnabled();
   await shot(page, '25-save-button-' + width);
-  await expect.soft(save).toHaveAccessibleName('Save to Sky', { timeout: 2000 });
-  if (width < 600) await expect.soft(save).toHaveText('Save to Sky', { timeout: 1000 });
-  await expect(save).toHaveAttribute('title', /Save to Sky/);
-  await expect(save).not.toHaveAttribute('title', /connected card|Spirit/);
+  await expect.soft(save).toHaveAccessibleName('Save to Oxygen', { timeout: 2000 });
+  if (width < 600) await expect.soft(save).toHaveText('Save to Oxygen', { timeout: 1000 });
+  await expect(save).toHaveAttribute('title', /Save to Oxygen/);
+  await expect(save).not.toHaveAttribute('title', /connected card|Neon/);
   await expect(save).toBeInViewport({ ratio: 0.95 });
   if (width < 600) expect(await save.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await save.click();
   try {
-    await expect(page.getByRole('heading', { name: 'Sky', level: 1 })).toBeVisible({ timeout: 14_000 });
+    await expect(page.getByRole('heading', { name: 'Oxygen', level: 1 })).toBeVisible({ timeout: 14_000 });
     await expect(page.getByRole('button', { name: 'The lights look correct' })).toBeVisible({ timeout: 30_000 });
     expect(configWrites(cards.tree).length).toBeGreaterThan(0);
   } finally {
@@ -1639,8 +1705,8 @@ test('a replacement and a save distinguish both cards with the same nickname', a
     await expect(tab(page, id)).toContainText('Gallery artwork');
     await page.keyboard.press('Escape');
   }
-  await expect(tab(page, TREE_CARD).locator('.ct-name')).toContainText('Sky');
-  await expect(tab(page, MANDALA_CARD).locator('.ct-name')).toContainText('Spirit');
+  await expect(tab(page, TREE_CARD).locator('.ct-name')).toContainText('Oxygen');
+  await expect(tab(page, MANDALA_CARD).locator('.ct-name')).toContainText('Neon');
   const result = await page.evaluate(async card => {
     const { linkToCard } = await import('/src/v3/useFoundCard.js');
     return linkToCard(card);
@@ -1648,15 +1714,15 @@ test('a replacement and a save distinguish both cards with the same nickname', a
   expect(result.ok).toBe(true);
   await expect(tab(page, MANDALA_CARD).getByTestId('card-project-chip')).toBeVisible();
   await shot(page, '27-alias-edit');
-  await expect.soft(page.getByTestId('project-on-card')).toContainText('Sky', { timeout: 1500 });
-  await expect.soft(page.getByTestId('layout-check-and-install').first()).toHaveAccessibleName(/Save to Sky/, { timeout: 1500 });
-  await expect(page.getByTestId('layout-check-and-install').first()).toHaveAttribute('title', /Sky.*Gallery artwork/);
+  await expect.soft(page.getByTestId('project-on-card')).toContainText('Oxygen', { timeout: 1500 });
+  await expect.soft(page.getByTestId('layout-check-and-install').first()).toHaveAccessibleName(/Save to Oxygen/, { timeout: 1500 });
+  await expect(page.getByTestId('layout-check-and-install').first()).toHaveAttribute('title', /Oxygen.*Gallery artwork/);
   await tab(page, MANDALA_CARD).locator('.ct-main').click({ button: 'right' });
-  await expect.soft(page.getByTestId('card-summary-name')).toContainText('Spirit', { timeout: 1500 });
+  await expect.soft(page.getByTestId('card-summary-name')).toContainText('Neon', { timeout: 1500 });
   await page.getByTestId('card-menu-put').click();
   await expect(menu(page)).toContainText(/will play Tree instead of Mandala/);
   await shot(page, '28-alias-put');
-  await expect(page.getByTestId('card-menu-confirm')).toContainText(/Spirit.*will play Tree instead of Mandala/, { timeout: 1500 });
+  await expect(page.getByTestId('card-menu-confirm')).toContainText(/Neon.*will play Tree instead of Mandala/, { timeout: 1500 });
   await menu(page).getByRole('button', { name: 'Keep Mandala' }).click();
   await page.getByTestId('card-menu-rename').click();
   await expect(page.getByTestId('card-menu-name')).toHaveValue('Gallery artwork');
@@ -1676,7 +1742,7 @@ for (const change of ['rename', 'new layout', 'card changed', 'newer revision', 
   }, { id: MANDALA_CARD, host: MANDALA_HOST });
   expect(connected.ok).toBe(true);
   const save = page.getByTestId('layout-check-and-install').first();
-  await expect(save).toHaveText('Save to Sky');
+  await expect(save).toHaveText('Save to Oxygen');
   let release!: () => void;
   let paused = false;
   const barrier = new Promise<void>(resolve => { release = resolve; });
@@ -1688,7 +1754,7 @@ for (const change of ['rename', 'new layout', 'card changed', 'newer revision', 
   try {
     await save.click();
     await expect.poll(() => paused).toBe(true);
-    await expect(save).toContainText('Connecting Sky');
+    await expect(save).toContainText('Connecting Oxygen');
     if (change === 'rename') {
       await page.getByTestId('project-name-edit').click();
       await page.getByTestId('project-name-input').fill('Different edit');
@@ -1710,7 +1776,7 @@ for (const change of ['rename', 'new layout', 'card changed', 'newer revision', 
   }
   if (change === 'none') {
     await expect(page.getByRole('button', { name: 'The lights look correct' })).toBeVisible({ timeout: 35_000 });
-    await expect(page.getByRole('heading', { name: 'Sky', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Oxygen', level: 1 })).toBeVisible();
   } else {
     await page.waitForTimeout(2400);
     expect(new URL(page.url()).hash).toContain('screen=layout');
@@ -1824,6 +1890,73 @@ for (const openMenuInstead of [false, true]) test('a remembered card opens on th
   if (openMenuInstead) await expect(menu(page)).toBeVisible();
   expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST'
     && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('a pending Fire edit stays with Oxygen after opening Neon', async ({ page, baseURL }, info) => {
+  const { cards } = await studio(page, baseURL!, {
+    realTiming: true, hash: '?editPattern=fire#screen=pattern',
+  });
+  const notice = page.getByTestId('pattern-gate-notice');
+  await expect(notice).toContainText('That tap was not sent to the card.');
+  expect(new URL(page.url()).searchParams.get('editPattern')).toBe('fire');
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on');
+  await press(page, MANDALA_CARD);
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 20_000 });
+  await expect.poll(() => openId(page)).toBe(mandala.id);
+  await expect(page).not.toHaveURL(/editPattern=|editLook=/);
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByTestId('pattern-tile-ripple')).toBeVisible();
+  await expect(page.getByText(/Opened Fire from the card/)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('different-card-no-old-edit.png') });
+  for (const card of [cards.tree, cards.mandala]) {
+    expect(configWrites(card)).toEqual([]);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toEqual([]);
+  }
+});
+
+test('Guest opens the offline piece even if the card needs 2.2 seconds to answer after the transfer', async ({ page, baseURL }, info) => {
+  test.setTimeout(80_000);
+  const { cards } = await studio(page, baseURL!, { realTiming: true, cleanWorker: true, signedOut: true, hash: '#screen=card&section=setup' });
+  for (const card of [cards.mandala, cards.tree]) Object.assign(card.state, { firmwareVersion: '1.9.1', buildNumber: 3500 });
+  installCardCopies(cards);
+  await page.getByTestId('card-tabs-add').click();
+  await page.getByTestId('card-tabs-find').click();
+  const picker = page.getByRole('region', { name: 'Lightweaver cards' });
+  await picker.getByLabel('Card address').fill(TREE_HOST);
+  await picker.getByRole('button', { name: 'Check address' }).click();
+  await picker.locator('[data-card-id="' + TREE_CARD + '"]').getByRole('button', { name: /^Connect / }).click();
+  const connected = (name: string) => expect(page.getByRole('heading', { name: name + ' is connected' })).toBeVisible({ timeout: 20_000 });
+  await connected('Tree');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('playback-find-another').click();
+  const panel = page.getByTestId('find-another-card');
+  const open = panel.getByRole('button', { name: 'Open Mandala', exact: true });
+  await expect(open).toBeVisible({ timeout: 20_000 });
+  let copied = false, checks = 0;
+  await page.route(url => url.hostname === MANDALA_HOST && url.pathname === '/api/projects/read', async route => {
+    if (route.request().method() === 'GET') copied = true;
+    await route.fallback();
+  });
+  await page.route(url => url.hostname === MANDALA_HOST && url.pathname === '/api/status', async route => {
+    if (copied && route.request().method() === 'GET') {
+      checks++;
+      // Both verification reads exceed the usual short probe. Only the
+      // second one has the extra time to prove this card is still current.
+      await new Promise(resolve => setTimeout(resolve, 2200));
+    }
+    await route.fallback();
+  });
+  await watchCrossSave(page);
+  await open.click();
+  await connected('Mandala');
+  expect(copied).toBe(true);
+  expect(checks).toBeGreaterThanOrEqual(2);
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true');
+  await expect(tab(page, TREE_CARD)).toContainText('Tree');
+  expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
+  expect([...cards.tree.requests, ...cards.mandala.requests].filter(r => r.method === 'POST'
+    && r.path !== '/api/owner/capability')).toEqual([]);
+  await page.screenshot({ path: info.outputPath('slow-reply-verified.png') });
 });
 
 test('Find another card keeps Open in place and retains both guest tabs after a first pairing by IP', async ({ page, baseURL }, info) => {
@@ -2048,7 +2181,7 @@ test('opening Mandala after Tree never offers to keep Tree or replace its projec
   try {
     await press(page, MANDALA_CARD);
     await library.delayedReadStarted;
-    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Spirit…');
+    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Neon…');
     await page.screenshot({ path: info.outputPath('opening-no-old-actions.png') });
     for (const id of ['setup-journey', 'card-project-link-primary', 'card-project-link-secondary', 'replace-card-project', 'setup-install-slot']) {
       await expect(page.locator('[data-testid="' + id + '"]:visible')).toHaveCount(0, { timeout: 400 });
@@ -2070,26 +2203,26 @@ test('a stalled Mandala project read gives the controls back and a late answer c
   try {
     await press(page, MANDALA_CARD);
     await library.delayedReadStarted;
-    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Spirit…');
+    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Neon…');
     // A request that never returns must not lock the modal indefinitely.
     // Releasing the read below must not be necessary to end the switch.
     await expect(page.getByTestId('card-opening')).toHaveCount(0, { timeout: 38_000 });
     await expect(menu(page)).toContainText(/timed out|taking too long|did not open|did not finish/i);
-    await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
+    await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   } finally {
     await shot(page, '17-slow-read');
     library.releaseRead();
   }
   await page.waitForTimeout(1500);
   await expect.poll(() => openId(page)).toBe(tree.id);
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Sky');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Oxygen');
   await page.keyboard.press('Escape');
   await page.getByTestId('pattern-tile-plasma').click();
   await cards.tree.waitForPlaying('plasma', 8_000);
   expect(cards.mandala.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toEqual([]);
   expect([...configWrites(cards.mandala), ...configWrites(cards.tree)]).toEqual([]);
   await press(page, MANDALA_CARD);
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
   await expect.poll(() => openId(page)).toBe(mandala.id);
 });
 
@@ -2101,7 +2234,7 @@ for (const change of ['changes the installed revision', 'starts another Wi-Fi jo
   try {
     await press(page, MANDALA_CARD);
     await library.delayedReadStarted;
-    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Spirit…');
+    await expect(page.getByTestId('card-opening')).toHaveText('Opening Mandala on Neon…');
     if (change === 'starts another Wi-Fi join') {
       Object.assign(cards.mandala.state, { stationIp: MANDALA_HOST, wifiHandoffGeneration: 9 });
     } else {
@@ -2113,7 +2246,7 @@ for (const change of ['changes the installed revision', 'starts another Wi-Fi jo
   await expect(page.getByTestId('card-opening')).toHaveCount(0);
   await shot(page, change === 'starts another Wi-Fi join' ? '31-late-wifi-join' : '18-target-revision');
   await expect.soft(menu(page)).toBeVisible({ timeout: 2500 });
-  await expect.soft(page.getByTestId('project-on-card')).toHaveText('on Sky', { timeout: 2500 });
+  await expect.soft(page.getByTestId('project-on-card')).toHaveText('on Oxygen', { timeout: 2500 });
   await page.keyboard.press('Escape');
   await page.getByTestId('pattern-tile-plasma').click();
   await page.waitForTimeout(1800);
@@ -2274,8 +2407,8 @@ test('a clean worker can cancel USB and select a verified Wi-Fi project without 
     cleanWorker: true, hash: '', realTiming: true, linked: true, installedTogether: true,
   });
   const choice = page.getByTestId('first-run-guide');
-  const spirit = choice.getByRole('button', { name: /Mandala.*Spirit/ });
-  const sky = choice.getByRole('button', { name: /Tree.*Sky/ });
+  const spirit = choice.getByRole('button', { name: /Mandala.*Neon/ });
+  const sky = choice.getByRole('button', { name: /Tree.*Oxygen/ });
   await expect(spirit).toBeEnabled({ timeout: 18_000 });
   await expect(sky).toBeEnabled();
   const another = choice.getByRole('button', { name: 'Find another card' });
@@ -2302,7 +2435,7 @@ test('a clean worker can leave the Wi-Fi choices and still reach saved work with
     cleanWorker: true, hash: '', realTiming: true, linked: true, installedTogether: true,
   });
   const choice = page.getByTestId('first-run-guide');
-  await expect(choice.getByRole('button', { name: /Mandala.*Spirit/ })).toBeEnabled({ timeout: 18_000 });
+  await expect(choice.getByRole('button', { name: /Mandala.*Neon/ })).toBeEnabled({ timeout: 18_000 });
   await choice.getByRole('button', { name: 'Not now' }).click();
   await expect(choice).toBeHidden();
   const open = page.getByRole('button', { name: 'Open saved work', exact: true });
@@ -2329,8 +2462,7 @@ async function emptyGuestPicker(page: Page, baseURL: string) {
   return { picker, address, check, row, changes, cards };
 }
 
-test('Check address gives the worker time to allow the local network before timing the card', async ({ page, baseURL }, info) => {
-  const { picker, address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+async function holdFirstNetworkPermission(page: Page, host: string) {
   // Pause just this one practice-card GET as a native question would.
   await page.evaluate(host => {
     const permission = Object.assign(new EventTarget(), { state: 'prompt' });
@@ -2358,7 +2490,36 @@ test('Check address gives the worker time to allow the local network before timi
       }
       return original(input, init);
     };
-  }, MANDALA_HOST);
+  }, host);
+}
+
+test('Guest Find cards keeps the first request alive through a slow Allow without pairing', async ({ page, baseURL }, info) => {
+  const { picker, row, changes, cards } = await emptyGuestPicker(page, baseURL!);
+  const shared = 'lightweaver.local';
+  await cards.mandala.install(page, [shared]);
+  await holdFirstNetworkPermission(page, shared);
+  await picker.getByRole('button', { name: 'Find cards' }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__addressRead.requests)).toBe(1);
+  try {
+    // Cross the normal four-second deadline while Chrome is deciding.
+    await page.waitForTimeout(5_200);
+    await page.screenshot({ path: info.outputPath('pending-find-permission.png') });
+    await expect(picker).toContainText('Waiting for local network access. Choose Allow in your browser.', { timeout: 1_500 });
+    expect(await page.evaluate(() => (window as any).__addressRead.aborts)).toBe(0);
+  } finally {
+    await page.evaluate(() => (window as any).__addressRead.answer());
+  }
+  await expect(row(MANDALA_CARD)).toContainText('Reachable', { timeout: 8_000 });
+  await expect(row(MANDALA_CARD).getByRole('button', { name: /^Connect / })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__addressRead.requests)).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  expect(changes()).toEqual([]);
+  await page.screenshot({ path: info.outputPath('after-find-permission.png') });
+});
+
+test('Check address gives the worker time to allow the local network before timing the card', async ({ page, baseURL }, info) => {
+  const { picker, address, check, row, changes } = await emptyGuestPicker(page, baseURL!);
+  await holdFirstNetworkPermission(page, MANDALA_HOST);
   await address.fill(MANDALA_HOST);
   await check.click();
   await expect.poll(() => page.evaluate(() => (window as any).__addressRead.requests)).toBe(1);
@@ -2861,4 +3022,193 @@ test('Guest Connect in Patterns follows the checked layout from untouched strips
     if (phase === 'connected') expect(await page.evaluate(() => (window as any).__stopCheckingCrossSave())).toEqual([]);
     expect(changes()).toEqual([]);
   }
+});
+
+test('switching cards keeps the active online project and its newer composition over an older installed browser copy', async ({ page, baseURL }) => {
+  const older = createDefaultProject();
+  older.id = tree.id;
+  older.name = tree.name;
+  older.layout.starterPending = false;
+  older.devices.standaloneController.defaultLook.patternId = 'ocean';
+  const shared = structuredClone(older);
+  shared.devices.standaloneController.defaultLook.patternId = 'aurora';
+  shared.layout.groupings = {
+    version: 3, activeId: 'g1', swatches: {},
+    groupings: [{ id: 'g1', name: 'Original', stripLooks: {}, layers: [{
+      id: 'p1', name: 'Ring', mirrorOf: null, look: { swatchId: 'fire' },
+      children: shared.layout.strips.map(strip => ({ stripId: strip.id })),
+    }] }],
+  };
+  const installedMandala = cardProjectFingerprint(older);
+  expect(installedMandala).toMatch(/^[a-f0-9]{16,64}$/);
+  expect(cardProjectFingerprint(shared)).toMatch(/^[a-f0-9]{16,64}$/);
+  expect(cardProjectFingerprint(shared)).not.toBe(installedMandala);
+  const { cards, library } = await studio(page, baseURL!, {
+    cleanWorker: true, hash: '', realTiming: true, sharedProject: shared, mandalaSaved: false, installedMandala,
+  });
+  const active = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_cloud_active_project_v1') || 'null'));
+  const installed = () => [cards.tree, cards.mandala].map(c => [c.state.projectId, c.state.projectRevision, c.state.projectFingerprint]);
+  const before = installed();
+  for (const id of [TREE_CARD, MANDALA_CARD]) await expect(tab(page, id)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await press(page, TREE_CARD);
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', TREE_CARD);
+  await expect.poll(active).toMatchObject({ id: 'c-tree', projectId: shared.id, principal: 'worker:worker:ready' });
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  await page.getByTestId('comp-add').click();
+  await page.keyboard.type('Winter');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('comp-name-c2')).toHaveText('Winter');
+  const online = () => library.projects.get('c-tree')!.document.layout.groupings;
+  await expect.poll(() => online()?.groupings[0].columns?.[1]?.name).toBe('Winter');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  const association = await active();
+  const design = structuredClone(online());
+
+  // Spirit's exact older installation exists locally. It is valid recovery
+  // evidence, but switching the output must not replace this open document.
+  await page.evaluate(project => {
+    const local = JSON.parse(localStorage.getItem('lw_project_library_v1') || '{"version":1,"records":[]}');
+    local.records.push({ id: 'spirit-installed', name: project.name, createdAt: 1, updatedAt: 1, projectVersion: project.version, project });
+    localStorage.setItem('lw_project_library_v1', JSON.stringify(local));
+  }, older);
+  await press(page, MANDALA_CARD);
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-edited', 'true', { timeout: 20_000 });
+  await expect(tab(page, MANDALA_CARD)).toHaveAttribute('data-dot', 'on');
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', MANDALA_CARD);
+  await expect(page.getByTestId('card-opening')).toHaveCount(0);
+  expect(await active()).toMatchObject({ id: 'c-tree', projectId: shared.id, principal: association.principal });
+  await expect(page.getByTestId('comp-name-c2')).toHaveText('Winter');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.groupings)).toEqual(design);
+  expect(online()).toEqual(design);
+  expect([...library.projects.keys()]).toEqual(['c-tree']);
+  expect(installed()).toEqual(before);
+  expect(cards.mandala.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+});
+
+for (const start of ['unsaved', 'saved', 'control only'] as const) test(
+  'quick return to the shared composition keeps the other card’s edit off this card until a new press' +
+    (start === 'unsaved' ? '' : ' (' + start + ')'), async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
+  const shared = createDefaultProject();
+  shared.id = tree.id;
+  shared.name = tree.name;
+  shared.layout.starterPending = false;
+  shared.layout.symmetryOfferDismissed = true;
+  shared.layout.wiring.locked = true;
+  shared.layout.wiring.verified = true;
+  shared.devices.standaloneController.defaultLook.patternId = 'fire';
+  shared.layout.groupings = {
+    version: 3, activeId: 'g1', swatches: {},
+    groupings: [{ id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {}, whole: { look: { swatchId: 'fire' } }, layers: [{
+      id: 'p16', name: 'GPIO 16', mirrorOf: null, look: null, children: shared.layout.strips.map(strip => ({ stripId: strip.id })),
+    }] }],
+  };
+  const older = structuredClone(shared);
+  older.devices.standaloneController.defaultLook.patternId = 'aurora';
+  older.layout.groupings.groupings[0].whole.look.swatchId = 'aurora';
+  const installedMandala = cardProjectFingerprint(older);
+  expect(installedMandala).toMatch(/^[a-f0-9]{16,64}$/);
+  expect(installedMandala).not.toBe(cardProjectFingerprint(shared));
+  await page.addInitScript(ms => {
+    localStorage.setItem('lw_layout_owner_mode', '1');
+    (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms;
+  }, start === 'saved' ? 2500 : 600_000);
+  const { cards, library } = await studio(page, baseURL!, {
+    cleanWorker: true, hash: '', sharedProject: shared, mandalaSaved: false, sharedRingRevision: 4, installedMandala,
+  });
+  const whole = page.getByTestId('layer-effect-whole');
+  const status = page.getByTestId('piece-status');
+  const grant = () => page.evaluate(id => JSON.parse(localStorage.getItem('lw_card_controller_v1:' + id) || '{}'), TREE_CARD);
+  const markers = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_keep_on_piece_edits_v1') || '[]'));
+  const configs = () => configWrites(cards.tree).filter((request: any) => request.path === '/api/config');
+  const select = async (id: string) => {
+    await press(page, id);
+    await expect(tab(page, id)).toHaveAttribute('data-edited', 'true', { timeout: 15_000 });
+    await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id);
+    await expect(page.getByTestId('card-opening')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_cloud_active_project_v1') || 'null')))
+      .toMatchObject({ id: 'c-tree', projectId: shared.id, principal: 'worker:worker:ready' });
+  };
+  const edit = async (id: string) => {
+    await page.getByTestId('layers-whole-piece').click();
+    await page.getByTestId('pattern-swatch-' + id).click();
+    await expect(whole).toHaveAttribute('data-pattern', id);
+    await expect(status).toHaveAttribute('data-follow', 'follows', { timeout: 15_000 });
+  };
+  for (const id of [TREE_CARD, MANDALA_CARD]) await expect(tab(page, id)).toHaveAttribute('data-dot', 'on', { timeout: 20_000 });
+  await select(TREE_CARD);
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Layout', exact: true }).click();
+  await page.getByTestId('mode-arrange').click();
+  await expect(whole).toHaveAttribute('data-pattern', 'fire');
+  await expect(page.getByTestId('layout-check-and-install')).toHaveAttribute('data-save-state', 'on-card');
+  if (start === 'control only') {
+    const controls = page.getByTestId('controller-menu');
+    await controls.click();
+    await page.getByTestId('controller-claim').click();
+    await expect(controls).toHaveAttribute('data-state', 'owned');
+    await page.getByTestId('controller-panel').getByRole('button', { name: 'Close' }).click();
+    await expect(status).toHaveAttribute('data-follow', 'follows');
+  } else {
+    await edit('ocean');
+    await expect.poll(markers).toHaveLength(1);
+  }
+  await expect.poll(() => cards.tree.frames.length).toBeGreaterThan(1);
+  if (start === 'saved') {
+    await expect.poll(() => configs().length, { timeout: 32_000 }).toBe(1);
+    expect(JSON.stringify(configs()[0].body)).toContain('ocean');
+    await expect.poll(markers, { timeout: 32_000 }).toEqual([]);
+    await expect(page.getByTestId('layout-check-and-install')).toHaveAttribute('data-save-state', 'on-card');
+    await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 600_000; });
+  }
+  if (start !== 'unsaved') expect(await markers()).toEqual([]);
+  const firstWrites = configWrites(cards.tree);
+  if (start !== 'saved') expect(firstWrites).toEqual([]);
+  const generation = (await grant()).generation;
+  expect(generation).toBeGreaterThan(0);
+  await select(MANDALA_CARD);
+  await expect(whole).toHaveAttribute('data-pattern', start === 'control only' ? 'fire' : 'ocean');
+  await edit('ripple');
+  await expect.poll(() => cards.mandala.frames.length).toBeGreaterThan(1);
+  const expectedMarkers = start === 'unsaved' ? [TREE_CARD, MANDALA_CARD] : [MANDALA_CARD];
+  await expect.poll(markers).toHaveLength(expectedMarkers.length);
+  const unsaved = await markers();
+  expect(unsaved.map((item: any) => item.cardId).sort()).toEqual(expectedMarkers.sort());
+
+  // A still has its original grant. A passive return must neither stream B's
+  // latest edit nor spend A's outstanding save on that shared picture.
+  const before = cards.tree.frames.length;
+  const quietMs = 2500;
+  await page.evaluate(ms => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms; }, quietMs);
+  await select(TREE_CARD);
+  await expect(whole).toHaveAttribute('data-pattern', 'ripple');
+  await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-state', 'owned');
+  expect((await grant()).generation).toBe(generation);
+  expect((await grant()).expiresAt).toBeGreaterThan(Date.now());
+  expect([...library.projects.keys()]).toEqual(['c-tree']);
+  await expect.poll(() => library.projects.get('c-tree')!.document.layout.groupings.groupings[0].whole.look.swatchId).toBe('ripple');
+  await page.waitForTimeout(quietMs + 1600);
+  expect(cards.tree.frames).toHaveLength(before);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual(firstWrites);
+  expect(await markers()).toEqual(unsaved);
+  if (start !== 'unsaved') return;
+  await expect(status).toHaveAttribute('data-follow', 'paused');
+
+  // A deliberate repeat auditions this picture on A without authorizing
+  // storage. A genuine subsequent change must still save on A alone.
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'ripple');
+  await expect(status).toHaveAttribute('data-follow', 'paused');
+  expect(cards.tree.frames).toHaveLength(before);
+  await page.getByTestId('pattern-tile-ripple').click();
+  await expect.poll(() => cards.tree.frames.length, { timeout: 10_000 }).toBeGreaterThan(before + 2);
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  await page.waitForTimeout(quietMs + 1200);
+  expect([...configWrites(cards.tree), ...configWrites(cards.mandala)]).toEqual([]);
+  expect(await markers()).toEqual(unsaved);
+  await page.getByTestId('pattern-tile-plasma').click();
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'plasma');
+  await expect.poll(() => configs().length, { timeout: 25_000 }).toBe(1);
+  expect(JSON.stringify(configs()[0].body)).toContain('plasma');
+  expect(configWrites(cards.mandala)).toEqual([]);
 });

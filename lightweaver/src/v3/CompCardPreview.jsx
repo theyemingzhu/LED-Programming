@@ -4,11 +4,11 @@ import { compFrameReader } from '../lib/layoutLiveFrame.js';
 import { wiringGuardFor } from '../lib/cardWiringMatch.js';
 import { liveStreamProblem, lightsStateOf } from '../lib/lightsStateLine.js';
 import { followOf, usePublishFollow } from '../lib/followState.js';
-import { useEditorPaused } from '../lib/installedLook.js';
+import { resumeSharedPreview, useEditorPaused } from '../lib/installedLook.js';
 import { useFollowRetry } from '../components/layout/hooks/useFollowRetry.js';
 import { useFollowPower } from '../components/layout/hooks/useFollowPower.js';
 import { useFollowStopped } from '../components/layout/hooks/useFollowStopped.js';
-import { editorLeads, useCheckingLights, useEditorController } from '../lib/editorControl.js';
+import { currentPatternPress, editorLeads, editorMaySend, useCheckingLights, useEditorController } from '../lib/editorControl.js';
 import { lightsHeld } from '../lib/lightsHold.js';
 import { captureCompPress, compReplayKey } from './compReplay.js';
 
@@ -41,8 +41,8 @@ export function CompCardPreview({ frame, design, segments, compiled, cardLink, p
   // A repeated tile spends one press. While its renderer waits for a
   // fresh frame, keep checking that grant without sending or asking again.
   const waitingForReplay = Boolean(press && previewError?.waiting);
-  const held = Boolean(checking || control.busy || powerHold || paused || reason || busy || (previewError && !waitingForReplay));
-  const blocked = viewer || held;
+  const held = Boolean(checking || control.busy || powerHold || reason || busy || (previewError && !waitingForReplay));
+  const blocked = viewer || paused || held;
   const armed = wanted && !blocked && owner === 'patterns';
   const running = armed && !waitingForReplay;
   const live = useLiveFrameStream({
@@ -63,6 +63,14 @@ export function CompCardPreview({ frame, design, segments, compiled, cardLink, p
   const stopped = useFollowStopped(design, () => setWanted(false));
   useImperativeHandle(replayRef, () => event => {
     if (!replayKey || held || stopped || owner || wanted || lightsHeld() || live?.state === 'stopping') return;
+    if (paused) {
+      if (leading && event?.isTrusted && event.type === 'click'
+        && currentPatternPress(cardLink, cardId, projectId)()
+        && editorMaySend(cardId, projectId, 'pattern', control.generation)) {
+        resumeSharedPreview(cardId, projectId, control.generation);
+      }
+      return;
+    }
     const captured = captureCompPress(event, { link: cardLink, projectId, outputs: compiled.outputs, scope: replayScope, control });
     if (!captured) return;
     setProblem('');

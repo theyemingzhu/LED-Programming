@@ -38,6 +38,18 @@
   .found-card { flex-direction: column; }
   .found-card-body { width: 100%; }
   .found-card-actions .btn { flex: 1 1 100%; }
+  /* Keep the search controls in reach without moving the choices when the
+     search ends. Only the Wi-Fi result's heading shares its thumbnail row. */
+  .find-card-result .found-card {
+    display: grid;
+    grid-template-columns: var(--space-12) minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+  .find-card-result .found-card > .project-preview { width: 100%; }
+  .find-card-result .found-card-body { display: contents; }
+  .find-card-result .found-card-body > :not(h3) { grid-column: 1 / -1; }
+  .find-card-result .found-card-where { white-space: normal; }
 }
 
 .usb-card-form { display: grid; gap: var(--space-3); }

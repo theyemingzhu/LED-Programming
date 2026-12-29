@@ -5,6 +5,7 @@ import { cardState } from './harness/cardStates';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 import { createPracticeCard } from './harness/practiceTiming';
 import { openStudioPlace } from './harness/rooms';
+import { allowLocalNetwork, installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 
 // Connect is one action: you either reach the card or you don't. The LED
 // triage ("look at the lights and choose what you see") was a second connect
@@ -124,7 +125,12 @@ test('an already-set-up card offers installed control and opens Patterns from St
   const installed = page.getByRole('region', { name: 'Installed project' });
   await expect(installed.getByRole('button', { name: 'Control installed project', exact: true })).toBeEnabled();
   await waitForCardProject(page, card.state.projectId);
-  await expect(installed.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
+  // This fresh browser knows the card, but has no project file or saved artwork.
+  // A matching playback copy must never be presented as a full restoration.
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').origin,
+  )).toMatchObject({ kind: 'card-partial', cardId: card.state.cardId });
+  await expect(installed.getByTestId('card-draft-difference')).toHaveText('Playback matches. This copy lacks the original artwork.');
   await expect(installed.getByRole('button', { name: 'Open installed project', exact: true })).toHaveCount(0);
   await expect(page.locator('[data-testid^="setup-phase-"]')).toHaveCount(0);
 
@@ -197,7 +203,7 @@ for (const width of [390, 1280]) {
     await expect(result).toContainText('Tree');
     await expect(result.getByTitle(cardId)).toContainText('Reachable');
     await expect(picker).toContainText('Card found at this address.');
-    await expect(picker.getByRole('status')).toContainText('Sky');
+    await expect(picker.getByRole('status')).toContainText('Oxygen');
     await expect(picker.getByRole('status')).toContainText(cardId);
     await page.screenshot({ path: testInfo.outputPath(`first-address-verify-${width}.png`) });
     expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
@@ -245,7 +251,7 @@ for (const next of ['offline', 'reassigned'] as const) {
     await expect(row(sky)).toContainText('Tree');
     await expect(row(spirit)).toContainText('Reachable');
     if (next === 'reassigned') {
-      await expect(picker.getByRole('status')).toContainText('Spirit');
+      await expect(picker.getByRole('status')).toContainText('Neon');
       await expect(picker.getByRole('status')).toContainText(spirit);
       await row(sky).getByRole('button', { name: /^Connect / }).click();
       await expect(picker.getByRole('alert')).toContainText('A different card answered at this address.');
@@ -309,20 +315,20 @@ test('a new worker can leave a slow Wi-Fi search for one exact address without p
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  let requested = false;
-  let answered = false;
+  let requested = 0;
+  let answered = 0;
   await page.route('http://lightweaver.local/api/status', async route => {
-    requested = true;
+    requested += 1;
     await hold;
     try {
       await route.fulfill({ json: readyStatus(other) });
     } finally {
-      answered = true;
+      answered += 1;
     }
   });
   try {
     await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
-    await expect.poll(() => requested).toBe(true);
+    await expect.poll(() => requested).toBeGreaterThan(0);
     await expect(dialog.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
     const shortcut = dialog.getByRole('button', { name: 'Enter a known card IP' });
     await expect(shortcut).toBeVisible({ timeout: 3_000 });
@@ -334,8 +340,13 @@ test('a new worker can leave a slow Wi-Fi search for one exact address without p
     expect(card.requests).toHaveLength(0);
     await dialog.getByRole('button', { name: 'Find at this address' }).click();
     await expect(dialog).toContainText(cardId);
+    // A local HTTP page also polls independently. Make that read race the
+    // cancelled dialog search instead of relying on the runner being slow.
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(() => requested).toBeGreaterThan(1);
     release();
-    await expect.poll(() => answered).toBe(true);
+    await expect.poll(() => answered >= 2 && answered === requested).toBe(true);
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     await expect(dialog).not.toContainText(other);
     await expect(dialog).toContainText(cardId);
     await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeEnabled();
@@ -369,6 +380,48 @@ test('a new worker can ignore the address shortcut and finish automatic discover
   } finally {
     release();
   }
+});
+
+for (const granted of [true, false]) test(`ordinary Guest search clears a silent result on short ID lookup · ${granted ? 'granted' : 'unconfirmed'}`, async ({ page, baseURL }, info) => {
+  const id = 'lw-40402bad4f7c';
+  const { card } = createPracticeCard({
+    ...cardState('installed-different'), projectName: 'Tree', exactWrites: true, ownerNoTouch: true,
+  } as any, { timing: 'real', cardId: id, overrides: { spontaneousSilence: null, unsettledAfterRestart: null } });
+  // The public HTTPS origin must request local access. Local HTTP can
+  // reach the network directly and has no permission result to rely on.
+  if (granted) {
+    await allowLocalNetwork(page);
+    await installHttpsStudio(page, baseURL!);
+  }
+  await page.goto((granted ? STUDIO_ORIGIN : '') + '/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  const picker = dialog.getByRole('region', { name: 'Lightweaver cards' });
+  const field = picker.getByLabel('Card address');
+  if (!granted) await page.clock.install();
+  await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
+  if (granted) {
+    await expect(dialog.getByRole('heading', { name: 'Use the card ID or address' })).toBeVisible({ timeout: 9_000 });
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+  } else {
+    await expect(dialog).toContainText(/Looking for your card|Connecting…/);
+    await page.clock.fastForward(46_000);
+    await expect(dialog.getByRole('alert')).toContainText('No reply from the card');
+  }
+  await expect(field).toBeEnabled();
+  await card.install(page, ['lightweaver-4f7c.local']);
+  await field.fill('4f7c');
+  await picker.getByRole('button', { name: 'Check address' }).click();
+  const row = picker.locator(`[data-card-id="${id}"]`);
+  await expect(row).toContainText('Reachable', { timeout: 9_000 });
+  await expect(row).toContainText('Oxygen');
+  await expect(dialog).not.toContainText(/Card not found|No reply from the card|Use the card ID or address/);
+  await page.screenshot({ path: info.outputPath('guest-reachable.png') });
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  await row.getByRole('button', { name: /^Connect / }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id), { timeout: 12_000 }).toBe(id);
+  await expect(dialog).not.toContainText(/Card not found|No reply from the card|Use the card ID or address/);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
 
 test('a clean worker can find a known IP in one submission after local-name discovery fails', async ({ page }) => {

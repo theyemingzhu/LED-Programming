@@ -1,4 +1,4 @@
-import { CARD_WORDS } from '../src/lib/cardWords.js';
+import { CARD_ELEMENTS } from '../src/lib/cardElements.js';
 import { test, expect } from '@playwright/test';
 import { openCardFromBar } from './harness/cardTab';
 import { createCardSimulator } from './harness/cardSimulator';
@@ -141,9 +141,9 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   await picker.getByLabel('Card address').fill(cards[2].host);
   await picker.getByRole('button', { name: 'Check address' }).click();
   await expect(picker.locator('[data-card-id]')).toHaveCount(3);
-  // These three ids end alike, so they start with one word. None may share it.
+  // All three IDs suggest the same element. Studio must distinguish them.
   const words = await picker.locator('[data-card-id] strong').allTextContents();
-  expect(words.every(word => CARD_WORDS.includes(word))).toBe(true);
+  expect(words.every(word => CARD_ELEMENTS.includes(word))).toBe(true);
   expect(new Set(words).size).toBe(3);
   const riverWord = (await row(cards[2].id).locator('strong').innerText()).trim();
   const moonWord = (await row(cards[1].id).locator('strong').innerText()).trim();
@@ -154,7 +154,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
     await row(id).getByRole('button', { name: 'Save name' }).click();
   }
   await expect(row(cards[1].id)).toContainText('Gallery artwork');
-  // Two cards given one name are told apart by their words.
+  // When two cards share a custom name, their elements distinguish them.
   for (const { id } of cards.slice(1)) await expect(row(id)).toContainText(/Gallery artwork[\s\S]*[A-Z][a-z]+ · /);
   const readsBeforeVerify = reads.get(cards[1].host)!;
   await row(cards[1].id).getByRole('button', { name: /Verify/ }).click();
@@ -193,7 +193,7 @@ test('finds distinct cards, remembers duplicate names, and switches only to veri
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' }).getByText('Connection details')).toHaveCount(0);
   const writesBeforeVerification = writes.length;
   await row(cards[1].id).getByRole('button', { name: /Verify/ }).click();
-  await expect(picker.getByRole('status')).toContainText('Controls remain connected to Echo');
+  await expect(picker.getByRole('status')).toContainText('Controls remain connected to Fluorine');
   await page.getByRole('dialog', { name: 'Connect Lightweaver' }).screenshot({ path: testInfo.outputPath('card-picker-narrow.png') });
   wrongAddress = true;
   await row(cards[2].id).getByRole('button', { name: /Connect/ }).click();

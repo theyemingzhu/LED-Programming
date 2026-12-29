@@ -4,7 +4,9 @@ import { cardState } from './harness/cardStates';
 import { createCardSimulator } from './harness/cardSimulator';
 import { isPrivateHost, isLoopbackHost, physicalCardAllowed } from './harness/networkGuard';
 
-test('a restored paused 12-light Layout survives its first slow picture on open and reload without taking control', async ({ page }) => {
+for (const slowStill of [false, true]) test(slowStill
+  ? 'a returning Ripple piece opens Arrange with Timeline idle on a late first still, including after reload'
+  : 'a restored paused 12-light Layout survives its first slow picture on open and reload without taking control', async ({ page }) => {
   if (physicalCardAllowed) throw Error('Use the isolated engineering test configuration.');
   const id = 'lw-010203040516', host = 'lightweaver.local';
   const spec = { ...cardState('playing'), cardNameSupported: true, cardName: 'Spirit', projectName: 'Mandala Test',
@@ -26,11 +28,25 @@ test('a restored paused 12-light Layout survives its first slow picture on open 
     groupings: { version: 3, activeId: 'g1', swatches: {}, groupings: [{ id: 'g1', name: 'By GPIO', seeded: true,
       stripLooks: {}, layers: [{ id: 'p16', name: 'GPIO 16', mirrorOf: null, look: { swatchId: 'fire' }, children: [{ stripId: 's16' }] }] }] },
   });
-  await page.addInitScript(({ project, identity }) => {
+  if (slowStill) {
+    const [comp] = project.layout.groupings.groupings;
+    comp.whole = { look: { swatchId: 'ripple' } };
+    delete comp.layers[0].look;
+    project.devices.standaloneController.playlist = ['Aurora', 'Fire'].map(label => ({
+      id: label.toLowerCase(), type: 'pattern', label, patternId: label.toLowerCase(),
+      dwellSeconds: 30, enabled: true, fade: { ms: 1500, kind: 'crossfade' },
+    }));
+  }
+  await page.addInitScript(({ project, identity, slowStill }) => {
     if (window !== top) return;
     if (!localStorage.getItem('lw_autosave_v3')) {
       localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
       localStorage.setItem('lw_card_host', identity.address);
+      if (slowStill) {
+        localStorage.setItem('lw_layout_owner_mode', '1');
+        localStorage.setItem('lw_layout_mode:' + project.id, 'arrange');
+        localStorage.setItem('lw_timeline_open', '1');
+      }
       localStorage.setItem('lw_chip_card_host', identity.address);
       localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
     }
@@ -43,24 +59,37 @@ test('a restored paused 12-light Layout survives its first slow picture on open 
         const port = this.port1;
         port.addEventListener('message', event => {
           if (event.data?.id !== 1 || !(event.data?.pixels instanceof Uint8Array) || event.data.pixels.length !== 36) return;
+          if (slowStill && !location.hash.includes('screen=layout')) return;
           const reply = port.onmessage;
           event.stopImmediatePropagation();
           setTimeout(() => {
             reply?.call(port, event);
             (window as any).__coldPictures++;
-          }, 800);
+          }, slowStill ? 1800 : 800);
         });
       }
     };
-  }, { project, identity: { version: 1, id, address: host, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, exactWritesRequired: true } });
+  }, { project, slowStill, identity: { version: 1, id, address: host, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, exactWritesRequired: true } });
   for (const reload of [false, true]) {
     if (reload) await page.reload({ waitUntil: 'domcontentloaded' });
-    else await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    else if (slowStill) {
+      await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('pattern-tile-ripple')).toBeVisible();
+      await page.getByTestId('room-switch').getByRole('button', { name: 'Layout' }).click();
+    } else await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', id, { timeout: 15_000 });
     await expect(page.getByTestId('layout-stage')).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window as any).__coldPictures)).toBeGreaterThan(0);
     await expect(page.getByTestId('layout-preview-error')).toHaveCount(0);
-    await expect(page.locator('iframe[data-pattern-isolation]').first()).toBeAttached();
+    if (slowStill) {
+      await expect(page.getByTestId('layers-panel')).toBeVisible();
+      await expect(page.getByTestId('layout-preview-play')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('layout-light')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+      await expect(page.getByTestId('timeline')).toHaveAttribute('data-engaged', 'false');
+      await expect(page.getByTestId('timeline-moment-aurora')).toBeVisible();
+      await expect(page.getByTestId('timeline-moment-fire')).toBeVisible();
+    } else await expect(page.locator('iframe[data-pattern-isolation]').first()).toBeAttached();
     expect(card.requests.filter(r => r.method === 'POST' && /^\/api\/(controller|control|stream|config|wiring|projects)\b/.test(r.path))).toEqual([]);
   }
 });

@@ -74,7 +74,9 @@ test('bridge: a save whose reply times out is sent once, and ends Saved after th
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config'), 'the save is never sent twice').toHaveLength(1);
 });
 
-test('Patterns: Recover lights through an 18 s restart ends asking about warm white, never "did not reconnect"', async ({ page }) => {
+for (const earlyReady of [false, true]) test(earlyReady
+  ? 'Patterns: Recover lights on an early-ready card while the screen reads the current look'
+  : 'Patterns: Recover lights through an 18 s restart ends asking about warm white, never "did not reconnect"', async ({ page }) => {
   // Recover lights restarts the card on purpose. 18 s = the measured 14 s
   // restart plus a slow Wi-Fi rejoin; the old 15 s limit failed it.
   const card = createCardSimulator(cardState('playing'));
@@ -86,9 +88,32 @@ test('Patterns: Recover lights through an 18 s restart ends asking about warm wh
   const recover = page.getByTestId('recover-lights');
   await expect(recover).toBeEnabled({ timeout: 20000 });
   card.setRestartSilence(18000);
-  await startFalseFailureWatch(page, ['did not reconnect in time', 'did not answer', 'not connected', 'card stopped responding', 'update rolled back', 'could not reach']);
+  let delayedProbe = false;
+  if (earlyReady) {
+    const firstBoot = card.state.bootId;
+    await page.route(`http://${MATRIX_HOST}/api/status`, async route => {
+      if (card.state.bootId !== firstBoot && !card.isRestarting()) {
+        // Wi-Fi returns after the driver is ready. Let the two keepalive
+        // replies and the idle look read proceed at ordinary speed. Only
+        // the fresh direct-transport probe explicitly requests JSON.
+        Object.assign(card.state, { bootingUntil: 0 });
+        if (!delayedProbe && route.request().headers().accept === 'application/json') {
+          delayedProbe = true;
+          await new Promise(resolve => setTimeout(resolve, 680));
+        }
+      }
+      await route.fallback();
+    });
+  }
+  await startFalseFailureWatch(page, ['did not reconnect in time', 'did not answer', 'not connected', 'card stopped responding', 'update rolled back', 'could not reach',
+    ...(earlyReady ? ['check the card again before recovering'] : [])]);
   await recover.click();
   await expect(page.getByText('Do you see warm white', { exact: false }).first()).toBeVisible({ timeout: 70000 });
   expect(await falseFailures(page)).toEqual([]);
   expect(card.requests.filter(r => r.path === '/api/reboot')).toHaveLength(1);
+  if (earlyReady) {
+    expect(delayedProbe, 'the final transport probe ran after the boot changed').toBe(true);
+    expect(card.requests.filter(r => r.method === 'POST' && ['/api/recover-lights', '/api/reboot'].includes(r.path)).map(r => r.path))
+      .toEqual(['/api/recover-lights', '/api/reboot', '/api/recover-lights']);
+  }
 });

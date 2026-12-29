@@ -17,17 +17,59 @@
 // failed claim is remembered here, at module scope, where remounting cannot
 // forget it. The card then offers the project instead of auto-opening it.
 
+import { installedProjectIdFromCardStatus } from './cardReadiness.js';
+
 const INTENT_PARAMS = Object.freeze(['editPattern', 'editLook']);
 
 let abandonedIntent = '';
+let pendingEdit = null;
 
-export function readCardEditIntent(search = '') {
+// A reboot or an unanswered poll isn't a different project. Compare only
+// confirmed selections. The authorization still verifies the exact boot,
+// firmware, project and fingerprint separately before the edit is consumed.
+export function cardEditTarget(link) {
+  if (link?.state !== 'connected-direct' && link?.state !== 'connected-bridge') return null;
+  const reportedId = String(link.readiness?.cardId || '').trim().toLowerCase();
+  const cardId = String(link.card?.id || reportedId).trim().toLowerCase();
+  if (!cardId || (reportedId && reportedId !== cardId)) return null;
+  return { cardId, projectId: installedProjectIdFromCardStatus(link.readiness) };
+}
+
+export function cardEditTargetChanged(from, to) {
+  return Boolean(from && to && (from.cardId !== to.cardId
+    || (from.projectId && to.projectId && from.projectId !== to.projectId)));
+}
+
+export function readCardEditIntent(search = '', link) {
   const params = new URLSearchParams(String(search || ''));
   const pattern = String(params.get('editPattern') || '').trim();
   const look = String(params.get('editLook') || '').trim();
-  if (pattern) return `pattern:${pattern}`;
-  if (look) return `look:${look}`;
-  return '';
+  const intent = pattern ? `pattern:${pattern}` : look ? `look:${look}` : '';
+  // USB and routing callers only inspect the query. A card handoff also
+  // binds it to the first known destination, across screen remounts.
+  const target = cardEditTarget(link);
+  if (!intent || !target) return intent;
+  if (pendingEdit?.intent === intent && cardEditTargetChanged(pendingEdit, target)) return '';
+  if (pendingEdit?.intent !== intent || !pendingEdit?.projectId) pendingEdit = { intent, ...target };
+  return intent;
+}
+
+// The shell may switch cards without mounting either Card or Patterns.
+// Remove only the stale edit. An explicit new press can ask for the same
+// look on another card, even if the previous attempt was refused.
+export function syncCardEditIntent(link, { fresh = false, page = window } = {}) {
+  const { location, history } = page;
+  if (fresh || !readCardEditIntent(location.search)) {
+    pendingEdit = null;
+    if (!fresh) return;
+    clearAbandonedCardEditIntent();
+  }
+  if (readCardEditIntent(location.search, link)) return;
+  const search = searchWithoutCardEditIntent(location.search);
+  if (search === null) return;
+  history.replaceState(history.state, '', `${location.pathname}${search}${location.hash}`);
+  pendingEdit = null;
+  clearAbandonedCardEditIntent();
 }
 
 // Patterns could not claim this intent. Record it so the card stops trying to

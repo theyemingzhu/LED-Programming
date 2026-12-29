@@ -22,17 +22,36 @@ const bindings = { ...React, isCardLinkConnected, cardForProject, lastPieceForCa
   useFoundCard: () => ({ project, memory: { accountCards: [] } }) };
 const source = readFileSync(new URL('./useFindCard.js', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace('export function useFindCard', 'function useFindCard');
-const useFindCard = Function(...Object.keys(bindings), source + '\nreturn useFindCard;')(...Object.values(bindings));
-function find(readiness = {}, link = {}) {
+function find(readiness = {}, link = {}, firstCable, overrides = {}) {
+  const hooks = { ...bindings, ...overrides };
+  const useFindCard = Function(...Object.keys(hooks), source + '\nreturn useFindCard;')(...Object.values(hooks));
   let result;
   function ReadOffer() {
-    result = useFindCard({ cardLink: { state: 'connected-direct', card: { id: spirit }, expectedCard: paired,
+    result = useFindCard({ firstCable, cardLink: { state: 'connected-direct', card: { id: spirit }, expectedCard: paired,
       validatedBootId: 'boot', readiness: { ...status, ...readiness }, ...link } });
     return null;
   }
   renderToStaticMarkup(React.createElement(ReadOffer));
   return result;
 }
+
+test('Find another card starts both searches after a Wi-Fi-only connection and retires any previous cable check', async () => {
+  for (const hasCable of [false, true]) {
+    const calls = [];
+    // Card Home passes an empty string before any USB setup or identification.
+    const firstCable = hasCable ? { id: spirit, retire: () => calls.push('retire') } : '';
+    const offer = find({}, {}, firstCable, {
+      stopQuietCardSearch: () => {},
+      readUsbCards: async () => { calls.push('usb'); return []; },
+      searchPickerCards: async () => { calls.push('wifi'); return { cards: [] }; },
+    });
+    await offer.look({ others: true });
+    assert.deepEqual(calls, hasCable ? ['retire', 'usb', 'wifi'] : ['usb', 'wifi']);
+    calls.length = 0;
+    offer.reset();
+    assert.deepEqual(calls, hasCable ? ['retire'] : []);
+  }
+});
 
 test('a fresh answer from the selected card outweighs an older binding for the find offer only', () => {
   for (const state of ['connected-direct', 'connected-bridge']) {

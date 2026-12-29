@@ -52,6 +52,9 @@ export function whereItLooked(find, cards, canUseUsb) {
     : onWifi ? `${count(onWifi)} on Wi-Fi` : find.busy || find.checkingUsbWifi ? 'Looking on Wi-Fi' : find.cut ? 'Wi-Fi search stopped' : 'No card found on Wi-Fi';
   if (!canUseUsb) return `${wifi}.`;
   if (find.cableState === 'silent') return `${wifi}. ${USB_NO_REPLY}`;
+  if (activeOnly && !onUsb && !find.cableState && find.setupUsbId === find.liveId) {
+    return `${wifi}. USB checked during setup.`;
+  }
   if (overlap && onUsb === 1) {
     const [id] = find.cableIds;
     const name = onWifi === 1 ? 'The same card' : cardDisplayName(id, undefined, { cardName: cards.find(card => card.id === id)?.cardName });

@@ -13,14 +13,14 @@ import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useOpenArtwork } from '../components/projects/useOpenArtwork.js';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { EMPTY_CARD_BACKUP, readCardBackupResult, useOpenCardProject } from './CardPickup.jsx';
-import { deriveCardProjectLink } from '../lib/cardProjectLink.js';
+import { deriveCardProjectLink, libraryVersionForPartial, verifyLibraryVersion } from '../lib/cardProjectLink.js';
 import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { readCardProjectMemory, rememberCardProject } from '../lib/cardProjectMemory.js';
 import { projectFromCardParts } from '../lib/cardPickup.js';
 import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
-import { cardWord } from '../lib/cardWords.js';
+import { cardElement } from '../lib/cardElements.js';
 import { LOAD_VERSION_ROUTE, NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 
@@ -37,10 +37,10 @@ function useLibrarySafely() {
   try { return useCloudLibrary(); } catch { return null; }
 }
 
-/** "Sky strips": the name for a project made from a card's strips. */
+/** Suggest a name only when making a new project from a card's strips. */
 export function nameForCardStrips(cardId) {
-  const word = cardWord(cardId);
-  if (word) return `${word} strips`;
+  const element = cardElement(cardId);
+  if (element) return `${element} strips`;
   const short = String(cardId || '').replace(/^lw-/, '').slice(0, 6);
   return short ? `Card ${short} strips` : 'Card strips';
 }
@@ -56,7 +56,7 @@ function backupSelectionKey(link) {
 
 export function useCardProjectLink() {
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
-  const { projectId, projectName, origin: projectOrigin, starterPending, serializeProject, replaceProject, projectLifecycle, readProjectLifecycle } = useProject();
+  const { projectId, projectName, origin: projectOrigin, starterPending, serializeProject, replaceProject, projectLifecycle, readProjectLifecycle, isProjectLifecycleMarkerCurrent } = useProject();
   const switchingCard = useSyncExternalStore(subscribeCardSwitch,
     () => cardSwitchPending(projectLifecycle, readProjectLifecycle?.()), cardSwitchPending);
   const library = useLibrarySafely();
@@ -141,18 +141,36 @@ export function useCardProjectLink() {
   const libraryReady = Boolean(library) && (signedIn
     ? library.librarySettled === true && (role === 'owner' || role === 'worker')
     : library.session?.status === 'unauthenticated');
+  const partialCopy = useMemo(() => {
+    if (!connected || !projectOrigin) return null;
+    const project = serializeProject();
+    return projectCopyKind(project) === 'card-partial' ? project : null;
+  }, [connected, projectOrigin, serializeProject]);
+  const partial = Boolean(partialCopy);
+  const version = partial && installedId === projectId && readiness?.cardId === cardId
+    && readiness.bootId && readiness.bootId === cardLink.validatedBootId && !wifiJoinPending(readiness.wifi)
+    ? libraryVersionForPartial(library, cardId, partialCopy) : null;
+  const versionKey = version && JSON.stringify([bootKey, version.id, version.revision, version.createdBy,
+    version.hash, version.title, version.boundCardId, version.boundCardRevision,
+    library.session.accountId || library.session.id || library.session.username, role]);
+  const offered = useRef(null);
+  useEffect(() => {
+    offered.current = versionKey;
+    return () => { offered.current = null; };
+  }, [versionKey]);
   const libraryMatch = useMemo(() => {
     const found = installedId && Array.isArray(active)
       ? active.find(project => project.embeddedProjectId === installedId) : null;
     return found ? {
       cloudId: found.id,
+      canOpenVersion: Boolean(version && version.id === found.id),
       title: found.title || '',
       revision: found.revision,
       updatedAt: found.updatedAt,
       cardRevision: found.boundCardRevision,
       fingerprint: found.projectFingerprint,
     } : null;
-  }, [active, installedId]);
+  }, [active, installedId, version]);
   // The same record, found among the archived projects.
   const archivedList = library?.archivedProjects;
   const archivedRecord = useMemo(() => (installedId && Array.isArray(archivedList)
@@ -168,9 +186,6 @@ export function useCardProjectLink() {
   // After an unarchive the active list arrives on a later render.
   const activeRef = useRef(active);
   activeRef.current = active;
-  const partial = useMemo(() => Boolean(connected && projectOrigin
-    && projectCopyKind(serializeProject()) === 'card-partial'), [connected, projectOrigin, serializeProject]);
-
   const artworks = library?.artworks;
   const openRemoteId = library?.activeRemoteProject?.id || '';
   const newVersion = useMemo(
@@ -264,6 +279,21 @@ export function useCardProjectLink() {
       }
     }
     switch (actionId) {
+      case 'open-library-version': {
+        // The ordinary library opener saves this copy first. Recheck the
+        // selection, the editor and the downloaded document before replacing it.
+        const marker = { generation: projectLifecycle.generation, revision: projectLifecycle.editedRevision };
+        const stillCurrent = () => {
+          const live = getCardLinkState();
+          return versionKey && offered.current === versionKey && isProjectLifecycleMarkerCurrent(marker)
+            && !cardSwitchPending() && isCardLinkConnected(live) && !wifiJoinPending(live.readiness?.wifi)
+            && backupSelectionKey(live) === bootKey;
+        };
+        if (link?.primary?.id !== actionId || !stillCurrent()) return { ok: false, reason: 'card-project-mismatch' };
+        return openCardProject({ cloudId: version.id, report, switchCheck: {
+          current: stillCurrent, verify: remote => stillCurrent() && verifyLibraryVersion(version, remote, cardId),
+        } });
+      }
       case 'open-library-project':
         return openCardProject({ cloudId: libraryMatch?.cloudId, report });
       case 'open-offline-backup':
@@ -343,7 +373,7 @@ export function useCardProjectLink() {
     }
   }, [backup, libraryMatch, library, link?.artworkId, link?.secondary?.id, readiness?.projectHead, makeFromStrips, partial, projectName, openCardProject, restoreArchived,
     cardId, cardLink?.card?.id, cardLink?.operationGeneration, readiness?.bootId, installedId, newVersion, openArtwork,
-    projectLifecycle, readProjectLifecycle]);
+    projectLifecycle, readProjectLifecycle, isProjectLifecycleMarkerCurrent, version, versionKey, bootKey, link?.primary?.id]);
 
   return { link: switchingCard ? null : link, run, cardId, installedId };
 }

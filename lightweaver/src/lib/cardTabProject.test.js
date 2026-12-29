@@ -102,3 +102,59 @@ test('a late card or session change cannot certify the replacement or restore th
     assert.equal(calls.length, 1);
   }
 });
+
+function sharedTab() {
+  const { options, calls } = tab();
+  const remote = options.remote;
+  Object.assign(remote, { revision: 9, createdBy: 'maker', archived: false });
+  remote.document.layout.groupings = {
+    activeId: 'g1', groupings: [{ id: 'g1', name: 'Tree', columns: [{ id: 'c1', name: 'Original' }, { id: 'c2', name: 'Winter' }] }],
+  };
+  const { document, ...metadata } = remote;
+  const snapshot = { remoteId: remote.id, project: structuredClone(document), marker: { generation: 4, revision: 3 } };
+  options.saved = { ok: true, destination: 'cloud', snapshot };
+  options.online = { active: { ...metadata }, projects: [{ ...metadata }] };
+  return { options, calls };
+}
+
+test('an active shared online composition survives both an exact install and an older installed browser copy', async () => {
+  for (const matches of [false, true]) {
+    const { options, calls } = sharedTab();
+    const document = options.saved.snapshot.project;
+    const fingerprint = cardProjectFingerprint(document);
+    assert.ok(fingerprint);
+    assert.notEqual(fingerprint, options.link.readiness.projectFingerprint);
+    if (matches) options.link.readiness.projectFingerprint = fingerprint;
+    const before = structuredClone(document);
+    const result = await openVerifiedTabCopy(options);
+    assert.equal(result?.source, 'current');
+    assert.equal(result.ok, true);
+    assert.equal(result.project.document, document);
+    assert.deepEqual(document, before);
+    assert.deepEqual(calls, [], 'neither open an offline copy nor certify an installation from an ID');
+  }
+});
+
+test('a competing project, changed owner, unresolved save or superseded switch cannot detach the open design', async () => {
+  for (const change of [
+    o => { o.online = null; },
+    o => { o.online.active.createdBy = 'other'; },
+    o => { o.online.active.id = 'other-cloud-copy'; },
+    o => { o.online.projects.push({ ...o.online.active, id: 'other-cloud-copy' }); },
+    o => { o.saved.snapshot.remoteId = 'other-cloud-copy'; },
+    o => { o.remote.id = 'other-cloud-copy'; },
+    o => { o.remote.revision++; },
+    o => { o.remote.draftOfProjectId = 'official'; },
+    o => { o.remote.archived = true; },
+    o => { o.saved.ok = false; },
+    o => { o.saved.snapshot.project.origin = { kind: 'card-partial', cardId: 'lw-123456789abc' }; },
+    o => { o.link.validatedBootId = 'another-boot'; },
+    o => { o.canApply = () => false; },
+    o => { o.stillCurrent = () => false; },
+  ]) {
+    const { options, calls } = sharedTab();
+    change(options);
+    assert.equal((await openVerifiedTabCopy(options))?.ok, false, String(change));
+    assert.deepEqual(calls, [], String(change));
+  }
+});

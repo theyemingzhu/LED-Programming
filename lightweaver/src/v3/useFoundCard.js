@@ -16,7 +16,7 @@ import { readKeepOwed } from '../lib/keepOnPiece.js';
 import { beginCardSwitch } from '../lib/cardSwitch.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
-import { probeKnownStation } from '../lib/cardTransport.js';
+import { interruptedStatusRead, probeCardTransport, probeKnownStation } from '../lib/cardTransport.js';
 import { suspendLights } from '../lib/lightsHold.js';
 import { savedPiece } from '../lib/cardMemory.js';
 import { matchesPickerProject, rememberPickerCard, selectPickerCard, wifiJoinPending } from '../lib/cardPicker.js';
@@ -64,6 +64,8 @@ function switchCheckFor(selected, stillSelected, signal, expectedProject) {
   const blank = selected.cardBlank === true;
   const frozen = { ...selected.readiness };
   const { bootId, projectRevision, projectFingerprint } = frozen;
+  const { host, operationGeneration, disconnectGeneration } = selected;
+  let checkingLayout = false, unanswered = false;
   // A join can start during the read without changing the boot or project.
   // Once seen, this switch must stop, even if a later cached answer looks ready.
   let wifiPending = wifiJoinPending(selected.readiness?.wifi);
@@ -77,15 +79,31 @@ function switchCheckFor(selected, stillSelected, signal, expectedProject) {
       && next.projectRevision === projectRevision && next.projectFingerprint === projectFingerprint && next.projectHead === projectHead
       && installedProjectIdFromCardStatus(next) === projectId && matchesPickerProject(next, projectAfterLayoutBackup(live, expectedProject));
   };
-  const current = () => !signal?.aborted && stillSelected() && matches(getCardLinkState().readiness);
-  const verifyTarget = async () => {
+  const current = () => {
+    if (signal?.aborted || !stillSelected()) return false;
+    const live = getCardLinkState();
+    return (!checkingLayout || (live.host === host && live.state === 'connected-direct' && live.validatedBootId === bootId
+      && live.operationGeneration === operationGeneration && live.disconnectGeneration === disconnectGeneration))
+      && matches(live.readiness);
+  };
+  const verifyTarget = async ({ offlineLayout = false } = {}) => {
+    checkingLayout = offlineLayout && selected.state === 'connected-direct';
     if (!current()) return false;
     if (selected.state !== 'connected-direct') return true;
-    const probe = await probeKnownStation({ host: selected.host, expectedCardId: cardId, signal }, current);
+    // After streaming the offline copy a busy card may take longer to
+    // answer. Give only the existing silent-GET retry the same four seconds
+    // as the initial selection. No other address or command is tried.
+    let retry = false;
+    const probe = await probeKnownStation({ host, expectedCardId: cardId, signal }, current, checkingLayout ? options => {
+      const timeoutMs = retry ? 4000 : options.timeoutMs;
+      retry = true;
+      return probeCardTransport({ ...options, timeoutMs });
+    } : undefined);
+    unanswered = checkingLayout && interruptedStatusRead(probe) && current();
     return probe.connected && matches(probe.readiness) && current();
   };
   const verify = remote => Boolean(projectId && remote?.document?.id === projectId) && verifyTarget();
-  return { current, verify, verifyTarget, projectId, get wifiPending() { return wifiPending; } };
+  return { current, verify, verifyTarget, projectId, get wifiPending() { return wifiPending; }, get unanswered() { return unanswered; } };
 }
 
 // Never infer the previous installation from the tab or from a later poll.
@@ -151,6 +169,7 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
       try { result = await open(selected, check, linked.selection); }
       catch { result = { ok: false, reason: 'open-failed' }; }
       if (check.wifiPending && !result?.ok) result = { ...result, reason: 'wifi-pending' };
+      else if (check.unanswered && result?.reason === 'card-project-mismatch') result = { ...result, reason: 'card-no-answer' };
       if (result?.ok && !signal?.aborted) return result;
     }
     const failed = message => signal?.aborted || result?.reason === 'cancelled'
@@ -164,6 +183,7 @@ export async function openOnCard(card, open, { signal, label = 'Opening the piec
     }
     // A later independent choice must not be undone by this attempt either.
     const readProblem = result?.reason === 'wifi-pending' ? CONNECT_PROBLEMS['wifi-pending']
+      : result?.reason === 'card-no-answer' ? 'The card did not answer the final check. Try opening it again.'
       : result?.reason === 'card-read-timeout' ? 'Opening the saved project timed out.'
       : result?.reason === 'layout-read-failed' ? 'Studio could not read the saved layout. Try opening the card again.'
       : result?.reason === 'card-project-mismatch' ? 'The card or project changed while Studio was opening the piece.' : '';
@@ -294,18 +314,21 @@ export function useFoundCard() {
     return (await cardActions?.saveBeforeSwitch?.())?.ok === true;
   }, [cardActions, starter]);
 
-  const openPiece = useCallback(async (card, { preferInstalled = false } = {}) => {
+  const openPiece = useCallback(async (card, { preferInstalled = false, foundProject = false } = {}) => {
     const tab = cards?.tabs.find(item => item.id === card.id);
-    const piece = tab?.piece || card.projectTitle || 'the piece';
+    // Find and the tab poll independently. Pin the project the person
+    // pressed in Find, including its revision, before changing the link.
+    const expectedProject = foundProject && card.projectId ? card : undefined;
+    const piece = (expectedProject ? card.projectTitle || card.name : tab?.piece || card.projectTitle) || 'the piece';
     return openOnCard(card, async (selected, switchCheck) => {
-      const expected = tab?.answer?.projectId || card.projectId;
+      const expected = expectedProject?.projectId || tab?.answer?.projectId || card.projectId;
       if (expected && expected !== switchCheck.projectId) return { ok: false, reason: 'card-project-mismatch' };
       const starterCurrent = starter ? guardStarterPickup(selected, lifecycle, () => true) : undefined;
       let message = '';
       const report = value => { if (value?.message) message = value.message; };
       const result = await openCardProject({ report, starterCurrent, switchCheck, preferInstalled });
       return result?.ok ? { ok: true } : { ...result, ok: false, message: message || OPEN_PROBLEM };
-    }, { label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
+    }, { expectedProject, label: `Opening ${piece} on ${tab?.displayName || 'the card'}…` });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, openCardProject, starter]);
 

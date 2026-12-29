@@ -2,7 +2,7 @@
 // Studio's single-card selection, pairing, or project. It only asks an idle
 // member for control after every candidate has answered the read-only check.
 import {
-  canControlCard, cardControlBinding, controllerForCommand, controllerLink, controllerRows, getCardController,
+  canControlCard, cardControlBinding, controllerForCommand, controllerLink, controllerRows, deferPatternHandoff, getCardController,
   knownController, noteControllerScreen, observeCardController, releaseCardControl, requestCardControl,
 } from './cardController.js';
 import { currentCardSwitch } from './cardSwitch.js';
@@ -67,6 +67,23 @@ export function currentPlaceSummary(summary, controls) {
     available += Number(ready) - Number(included);
   }
   return historical ? { ...summary, available, historical } : summary;
+}
+
+// Keep already-owned members in the same press while earlier pieces play.
+// A held grant still needs the original proof at each individual dispatch.
+export async function withPlaceDispatch(reservation, send) {
+  if (!reservation?.controls || reservation.stopped) return send();
+  const pending = [];
+  try {
+    for (const { piece, owner, included } of reservation.controls) {
+      if (!included) continue;
+      const done = deferPatternHandoff(piece.cardId, owner.generation);
+      if (done) pending.push(done);
+    }
+    return await send();
+  } finally {
+    for (const done of pending) done();
+  }
 }
 
 export async function reservePlaceControls(pieces, {

@@ -9,6 +9,9 @@ import { ensureLibraryRecordFor, recallCardProject, rememberCardProject } from '
 import * as storage from './projectStorage.js';
 import { cardPartialOrigin } from './projectCopyLabel.js';
 import { runProjectSwitchSaveBarrier } from './projectSwitchSaveBarrier.js';
+import { installedProjectIdFromCardStatus } from './cardReadiness.js';
+import { matchesPickerProject, wifiJoinPending } from './cardPicker.js';
+import { probeKnownStation, probeCardTransport, interruptedStatusRead } from './cardTransport.js';
 
 const readiness = { cardId: 'lw-one', bootId: 'b1', knownGoodProject: true, commandReady: true, projectId: 'art', projectFingerprint: 'ab12cd34ef56ab12' };
 const starter = { id: 'starter', layout: { starterPending: true } };
@@ -437,8 +440,113 @@ function guestSwitch({ shared = false, failure = '', readLayout, projectHead = '
     + source.slice(source.indexOf('function useOpenCardProject()'), source.indexOf('export function CardPickup('))
     + 'return useOpenCardProject();')(...Object.values(deps));
   const options = { switchCheck: { projectId: status.projectId, current: () => true, verifyTarget: async () => failure !== 'changed' } };
-  return { open: extra => open({ ...options, ...extra }), calls, owner, marker, status, backup };
+  return { open: extra => open({ ...options, ...extra }), calls, owner, marker, status, backup, link };
 }
+
+// Find another card → Open. The first card has a saved layout from an
+// earlier look. It must never supply the second card's project evidence.
+function guestFoundPiece(answer, { polledId, displayed = {}, fromFind = true } = {}) {
+  const { link, open, calls, status } = guestSwitch({ readLayout: layout => layout });
+  Object.assign(status, { app: 'Lightweaver', provisioningContractVersion: 1, runtimePhase: 'ready',
+    buildId: 'b'.repeat(40), firmwareVersion: '1.9.1', outputReady: true, playbackReady: true });
+  Object.assign(link, { operationGeneration: 2, disconnectGeneration: 0, validatedBootId: status.bootId, transport: 'direct' });
+  const previous = { state: 'connected-direct', card: { id: 'lw-111111111111' }, host: 'tree.local',
+    validatedBootId: 'before', readiness: { ...status, cardId: 'lw-111111111111', bootId: 'before',
+      projectId: 'tree', projectHead: 'older-layout', currentPatternId: 'fire' } };
+  let live = previous, reads = 0;
+  const fetchImpl = (url, init) => {
+    assert.equal(url, 'http://spirit.local/api/status');
+    assert.equal(init.method, 'GET');
+    return answer(++reads, init.signal, status, link);
+  };
+  const deps = {
+    useCallback: fn => fn, starter: false, openCardProject: open,
+    cards: { tabs: polledId ? [{ id: link.card.id, answer: { projectId: polledId } }] : [] },
+    beginCardSwitch: () => () => {}, getCardLinkState: () => live, suspendLights: async () => {},
+    readPersistedCardIdentity: () => ({ id: live.card.id, pickerSelectionId: 'choice' }),
+    isCardLinkConnected: snapshot => snapshot.state === 'connected-direct',
+    selectPickerCard: async (card, { expectedProject }) => {
+      if (card.id === previous.card.id) return { ok: false }; // unavailable on return
+      if (!matchesPickerProject(status, expectedProject)) return { reason: 'card-project-mismatch' };
+      live = link;
+      return { connected: true };
+    },
+    disconnectCardLink: () => { calls.push('disconnect'); }, projectAfterLayoutBackup: (_, expected) => expected,
+    matchesPickerProject, wifiJoinPending, installedProjectIdFromCardStatus, interruptedStatusRead,
+    probeKnownStation: (options, current, probe) => probeKnownStation({ ...options, fetchImpl }, current, probe),
+    probeCardTransport: options => probeCardTransport({ ...options, fetchImpl }),
+  };
+  const source = readFileSync(new URL('../v3/useFoundCard.js', import.meta.url), 'utf8');
+  const code = source.slice(source.indexOf('const CONNECT_PROBLEMS'), source.indexOf('export function usePickerConnection(')).replaceAll('export async', 'async')
+    + source.slice(source.indexOf('const openPiece ='), source.indexOf('const prepare = useCallback'));
+  const found = new Function(...Object.keys(deps), code + 'return openPiece;')(...Object.values(deps));
+  const row = { ...link.card, host: link.host, projectId: status.projectId, projectRevision: status.projectRevision,
+    projectFingerprint: status.projectFingerprint, ...displayed };
+  return { calls, reads: () => reads, run: () => found(row, fromFind ? { foundProject: true } : { preferInstalled: true }) };
+}
+
+test('Open a found card checks the search result instead of the older tab answer', async () => {
+  const answer = async (_, signal, status) => Response.json(status);
+  const f = guestFoundPiece(answer, { polledId: 'earlier' });
+  assert.equal((await f.run()).ok, true);
+  assert.equal(f.calls.find(call => Object.hasOwn(call, 'replace')).replace.name, 'Mandala Test');
+  const tab = guestFoundPiece(answer, { polledId: 'earlier', fromFind: false });
+  assert.equal((await tab.run()).ok, false, 'a press on the tab still checks the tab answer');
+});
+
+test('Open a found card refuses another project or revision even if the old tab expected it', async () => {
+  for (const displayed of [{ projectId: 'other' }, { projectRevision: 1 }, { projectFingerprint: 'c'.repeat(16) }]) {
+    const f = guestFoundPiece(async (_, signal, status) => Response.json(status), { polledId: 'art', displayed });
+    assert.equal((await f.run()).ok, false, JSON.stringify(displayed));
+    assert.deepEqual(f.calls, [], 'no selection, outgoing save or replacement');
+    assert.equal(f.reads(), 0);
+  }
+});
+
+test('Open a found card accepts one slow exact verification of the offline layout without a second press', async () => {
+  const f = guestFoundPiece((_, signal, status) => new Promise((resolve, reject) => {
+    const answer = setTimeout(() => resolve(Response.json(status)), 2200);
+    signal.addEventListener('abort', () => { clearTimeout(answer); reject(signal.reason); }, { once: true });
+  }));
+  const result = await f.run();
+  assert.equal(result.ok, true, result.message);
+  assert.equal(f.reads(), 2);
+  assert.deepEqual(f.calls.map(step => typeof step === 'string' ? step : step.replace?.name || step.source),
+    ['save', 'Mandala Test', 'unassociated']);
+});
+
+test('Open a found card distinguishes missing verification from a proven project change', async () => {
+  const f = guestFoundPiece(async () => { throw new TypeError('Failed to fetch'); });
+  const result = await f.run();
+  assert.equal(f.reads(), 2);
+  assert.deepEqual(f.calls, ['save', 'disconnect']);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /did not answer/);
+  assert.doesNotMatch(result.message, /project changed/);
+});
+
+test('Open a found card ignores a late answer from a previous route or selection', async () => {
+  for (const field of ['host', 'validatedBootId', 'operationGeneration', 'disconnectGeneration']) {
+    const f = guestFoundPiece(async (_, signal, status, link) => {
+      link[field] = 'changed';
+      return Response.json(status);
+    });
+    assert.equal((await f.run()).ok, false, field);
+    assert.equal(f.reads(), 1);
+    assert.equal(f.calls.some(c => Object.hasOwn(c, 'replace')), false);
+  }
+});
+
+test('Open a found card never retries an answered mismatch or a refusal', async () => {
+  for (const patch of [{ projectId: 'tree' }, { bootId: 'b2' }, { projectHead: 'other' }, { projectRevision: 3 },
+    { projectFingerprint: 'ab'.repeat(8) }, { cardId: 'lw-111111111111' }, { wifi: { transitionPending: true } }, null]) {
+    const f = guestFoundPiece(async (_, signal, status) => Response.json({ ...status, ...patch }, { status: patch ? 200 : 403 }));
+    const result = await f.run();
+    assert.equal(result.ok, false, JSON.stringify(patch));
+    assert.equal(f.reads(), 1);
+    assert.deepEqual(f.calls, ['save', 'disconnect']);
+  }
+});
 
 test('a tab cannot substitute generated strips for an unreadable saved layout, then a fresh press opens the real copy', async () => {
   let attempts = 0;

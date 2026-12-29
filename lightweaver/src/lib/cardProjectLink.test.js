@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { deriveCardProjectLink } from './cardProjectLink.js';
+import { deriveCardProjectLink, libraryVersionForPartial, verifyLibraryVersion } from './cardProjectLink.js';
 import { BENCH_PROJECT_ID } from './benchConfig.js';
 import { createCardWriteLeaseRegistry } from './cardWriteLease.js';
 import { readCardLayoutBackup } from './cardLayoutBackup.js';
@@ -417,6 +417,128 @@ test('new copy has no dash punctuation', () => {
 });
 
 const onCard = { projectId: 'strip-proj', projectName: 'Test Strip', projectFingerprint: FP_A };
+
+test('a partial card copy keeps playback and offers its library version for an explicit press', () => {
+  const cardId = 'lw-123456789abc';
+  const input = {
+    card: { ...onCard, cardId }, signedIn: true, role: 'worker', libraryReady: true,
+    openProject: { ...testStrip, partial: true, origin: { kind: 'card-partial', cardId } },
+    libraryMatch: { cloudId: 'c1', title: 'Tree', canOpenVersion: true },
+  };
+  const link = deriveCardProjectLink(input);
+  assert.equal(link.state, 'matches');
+  assert.deepEqual(link.primary, { id: 'open-library-version', label: 'Open library version' });
+  assert.match(link.line, /leaves the card unchanged/i);
+  assert.equal(link.secondary, null);
+  for (const unavailable of [
+    { signedIn: false }, { libraryReady: false }, { role: 'customer' },
+    { openProject: testStrip }, { card: { ...onCard, cardId: 'lw-123456789aff' } },
+    { libraryMatch: { cloudId: 'c1', canOpenVersion: false } },
+  ]) assert.equal(deriveCardProjectLink({ ...input, ...unavailable }).primary, null);
+  assert.equal(deriveCardProjectLink({ ...input, openProject: { ...input.openProject, draftMoved: true } }).primary.id, 'save-changes');
+});
+
+test('a card copy never guesses between library versions or follows a changed binding during the read', () => {
+  const cardId = 'lw-123456789abc';
+  const other = 'lw-123456789def';
+  const project = { id: 'tree', origin: { kind: 'card-partial', cardId }, cardBinding: { cardId } };
+  const record = { id: 'c-tree', revision: 7, createdBy: 'owner', embeddedProjectId: project.id,
+    boundCardId: cardId, summary: { art: true } };
+  const library = { librarySettled: true, syncState: { online: true }, activeProjects: [record],
+    session: { role: 'owner', status: 'authenticated' } };
+  assert.equal(libraryVersionForPartial(library, cardId, project), record);
+  for (const patch of [
+    { activeProjects: [record, { ...record, id: 'another' }] }, { activeRemoteProject: record },
+    { session: { role: 'customer', status: 'authenticated' } }, { librarySettled: false },
+    { syncState: { online: false } }, { syncState: { online: true, conflict: {} } },
+    ...[{ boundCardId: other }, { draftOfProjectId: 'parent' }, { archived: true },
+      { summary: { partial: true } }].map(change => ({ activeProjects: [{ ...record, ...change }] })),
+  ]) assert.equal(libraryVersionForPartial({ ...library, ...patch }, cardId, project), null);
+  assert.equal(libraryVersionForPartial(library, other, project), null);
+  assert.equal(libraryVersionForPartial(library, cardId, { ...project, cardBinding: { cardId: other } }), null);
+  const document = { id: project.id, cardBinding: { cardId }, layout: { svgText: '<svg/>' } };
+  const remote = { ...record, document };
+  assert.equal(verifyLibraryVersion(record, remote, cardId), true);
+  for (const patch of [
+    { id: 'another' }, { revision: 8 }, { archived: true }, { draftOfProjectId: 'parent' },
+    { createdBy: 'someone-else' }, { missingRecordingNotice: true }, { boundCardId: other },
+    { document: project }, { document: { ...document, id: 'another' } },
+    { document: { ...document, layout: {} } }, { document: { ...document, cardBinding: null } },
+    { document: { ...document, cardBinding: { cardId: other } } },
+  ]) assert.equal(verifyLibraryVersion(record, { ...remote, ...patch }, cardId), false, JSON.stringify(patch));
+  const unbound = { ...record, boundCardId: null };
+  assert.equal(libraryVersionForPartial({ ...library, activeProjects: [unbound] }, cardId, project), unbound);
+  assert.equal(verifyLibraryVersion(unbound, { ...unbound, document: { ...document, cardBinding: null } }, cardId), true);
+});
+
+test('an explicit library open accepts the chosen older drawing but rejects a swapped hash at the same revision', () => {
+  const cardId = 'lw-123456789abc';
+  const record = { id: 'c-tree', embeddedProjectId: 'tree', title: 'Tree in winter',
+    hash: 'a'.repeat(64), revision: 3, boundCardId: cardId, boundCardRevision: 1 };
+  const document = { id: 'tree', name: record.title, cardBinding: { cardId, projectRevision: 1 } };
+  const remote = { ...record, document };
+  assert.equal(verifyLibraryVersion(record, remote, cardId), true);
+  assert.equal(verifyLibraryVersion(record, { ...remote, hash: 'b'.repeat(64) }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, hash: undefined }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, title: 'Another tree' }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, boundCardRevision: 2 }, cardId), false);
+  assert.equal(verifyLibraryVersion(record, { ...remote, document: { ...document,
+    cardBinding: { cardId, projectRevision: 2 } } }, cardId), false);
+});
+
+test('a changed list entry retires the previous offer even if its project and revision still agree', () => {
+  const source = readFileSync(new URL('../v3/useCardProjectLink.js', import.meta.url), 'utf8');
+  const key = new Function('version', 'library', 'role', 'bootKey',
+    source.slice(source.indexOf('const versionKey ='), source.indexOf('const offered =')) + 'return versionKey;');
+  const record = { id: 'c-tree', embeddedProjectId: 'tree', title: 'Tree in winter',
+    hash: 'a'.repeat(64), revision: 3, boundCardId: 'lw-123456789abc', boundCardRevision: 1 };
+  const offer = patch => key({ ...record, ...patch }, { session: { accountId: 'owner' } }, 'owner', 'card');
+  for (const changed of [{ hash: 'b'.repeat(64) }, { hash: undefined }, { title: 'Other' },
+    { boundCardId: null }, { boundCardRevision: 2 }]) assert.notEqual(offer(changed), offer({}));
+});
+
+test('the explicit library press rechecks both the card and the open edit after loading', async () => {
+  const source = readFileSync(new URL('../v3/useCardProjectLink.js', import.meta.url), 'utf8');
+  const cardId = 'lw-123456789abc';
+  const selected = { card: { id: cardId }, operationGeneration: 1, state: 'connected-direct',
+    readiness: { cardId, bootId: 'a', projectId: 'tree', projectRevision: 5, projectFingerprint: FP_A } };
+  const version = { id: 'c1', revision: 2, embeddedProjectId: 'tree' };
+  const remote = { ...version, document: { id: 'tree', layout: { svgText: '<svg/>' } } };
+  const offered = { current: 'offer' };
+  let live = selected, revision = 3, check;
+  const deps = {
+    cardId, selected, installedProjectIdFromCardStatus, version, versionKey: 'offer', offered, verifyLibraryVersion,
+    projectLifecycle: { generation: 9, editedRevision: revision },
+    link: { primary: { id: 'open-library-version' } }, actionId: 'open-library-version', report: () => {},
+    cardSwitchPending: () => false, getCardLinkState: () => live, isCardLinkConnected: value => value.state === 'connected-direct',
+    isProjectLifecycleMarkerCurrent: marker => marker.generation === 9 && marker.revision === revision,
+    wifiJoinPending: wifi => wifi?.transitionPending,
+    openCardProject: options => { assert.equal(options.cloudId, version.id); check = options.switchCheck; },
+  };
+  const run = new Function(...Object.keys(deps),
+    source.slice(source.indexOf('function backupSelectionKey('), source.indexOf('export function useCardProjectLink('))
+    + 'const bootKey = backupSelectionKey(selected); switch (actionId) {'
+    + source.slice(source.indexOf("case 'open-library-version':"), source.indexOf("case 'open-library-project':")) + '}');
+  assert.equal(check, undefined);
+  run(...Object.values(deps));
+  assert.equal(check.verify(remote), true);
+  for (const patch of [
+    { state: 'reconnecting' }, { operationGeneration: 2 },
+    ...[{ cardId: 'lw-123456789def' }, { bootId: 'b' }, { projectId: 'lotus' }, { projectRevision: 6 },
+      { projectFingerprint: FP_B }, { wifi: { transitionPending: true } }].map(change => ({ readiness: { ...selected.readiness, ...change } })),
+  ]) {
+    live = { ...selected, ...patch };
+    assert.equal(check.verify(remote), false);
+    assert.equal(check.current(), false);
+  }
+  live = selected;
+  offered.current = null;
+  assert.equal(check.current(), false);
+  offered.current = 'offer';
+  revision += 1;
+  assert.equal(check.current(), false);
+  assert.equal(check.verify(remote), false);
+});
 
 test('signed in, library listed, project not in it: offers to save it online', () => {
   const link = deriveCardProjectLink({ card: onCard, openProject: testStrip, signedIn: true, libraryReady: true, role: 'owner' });
