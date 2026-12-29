@@ -271,7 +271,9 @@ test('groups selected strips and merges them into one composite strip', async ({
   await expect(page.getByText('3 strips selected')).toBeVisible();
 
   await page.locator('.la-batch-actions input').fill('Heart outline');
-  await page.getByRole('button', { name: 'Group' }).click();
+  // The project title also contains "group" after importing strip-groups.svg.
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Strip groups');
+  await page.getByRole('button', { name: 'Group', exact: true }).click();
   await expect(page.getByText('Heart outline', { exact: true })).toBeVisible();
   await expect(page.locator('.la-strip-row')).toHaveCount(3);
 
