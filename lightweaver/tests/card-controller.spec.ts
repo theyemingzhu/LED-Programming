@@ -367,6 +367,10 @@ test('a second tab cannot take an old card during the first tab’s pending save
     await openMenu(other);
     const takeover = other.getByTestId('controller-take');
     await expect(takeover).toBeEnabled();
+    // An ownership receipt can precede playback. Establish who is sending
+    // before the save so even a slow first frame cannot skip this proof.
+    await expect.poll(() => sentBy(page), { timeout: 14_000 }).toBeGreaterThan(0);
+    expect(sentBy(other)).toBe(0);
     await page.route(url => url.hostname === HOST && /^\/api\/(exact\/v1\/)?config$/.test(url.pathname), async route => {
       if (route.request().method() === 'POST') {
         started++;
@@ -389,10 +393,12 @@ test('a second tab cannot take an old card during the first tab’s pending save
     // Neither the config nor the exact backup retired this editor. It is
     // still playing on the same boot. Wait for fresh frames, not just the
     // green receipt, before trying to take over from the second window.
-    expect(sentBy(page)).toBeGreaterThan(0);
     expect(sentBy(other)).toBe(0);
+    const priorSends = sentBy(page);
     const savedFrames = card.frames.length;
-    await expect.poll(() => card.frames.length, { timeout: 14_000 }).toBeGreaterThan(savedFrames + 3);
+    await expect.poll(() => Math.min(sentBy(page) - priorSends, card.frames.length - savedFrames),
+      { timeout: 14_000 }).toBeGreaterThan(3);
+    expect(sentBy(other)).toBe(0);
     await controls(page, 'owned');
     await controls(other, 'other');
     // Keep the viewer’s open menu through both the config and backup reads.

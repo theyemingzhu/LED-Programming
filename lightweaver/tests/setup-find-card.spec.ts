@@ -235,7 +235,11 @@ test('a direct Patterns start reconnects without downloading Layout before the f
   await expect(page.getByTestId('layout-stage')).toBeVisible();
   await expect.poll(() => requests).toBe(1);
   expect(card.requests.filter(r => !['GET', 'OPTIONS'].includes(r.method) && r.path !== '/api/owner/capability')).toEqual([]);
-  await page.unrouteAll({ behavior: 'wait' });
+  // A late zones read can arrive even after the editor navigates away.
+  // Keep both the simulator and LAN guard installed until the page closes.
+  await page.goto('about:blank');
+  await card.drainReplies();
+  await page.close();
 });
 
 for (const module of ['main.jsx', 'v3/lw-layout.jsx']) {
