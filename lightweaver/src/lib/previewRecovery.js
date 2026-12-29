@@ -121,6 +121,9 @@ export function createPreviewRecovery({ now = () => performance.now() } = {}) {
     retriedGeneration = generation;
     retryIds = ids;
     recoveredFrames = 0;
+    // The replacement still has to deliver a fresh frame. Count consecutive
+    // misses on that worker without carrying over the one we just retired.
+    lateReplies = 0;
   }
   function useFixed(generation, options, expectedIds, retire, owner = null, stripsFirst = false) {
     const ids = previewIds(options, stripsFirst);

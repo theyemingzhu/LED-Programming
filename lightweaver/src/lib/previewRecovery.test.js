@@ -426,6 +426,43 @@ for (const sun of ['sunset', 'lw2-golden-hour', 'lw2-raking-light']) {
   });
 }
 
+test('the first slow Low sun sample from a replacement worker does not inherit the retired worker’s misses', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const ids = ['lava', 'meteor', 'pulse-ring', 'lw2-raking-light'];
+  const look = { patternId: ids[0], strips: ids.map(patternId => ({ patternId })) };
+  const budget = frameBudget({ ...plasma, sources: ids.map(id => getPatternById(id).code),
+    descriptors: ids.map((id, index) => [id, index]) });
+  for (const timeout of [false, true]) {
+    const recovery = createPreviewRecovery(), owner = {}, sandbox = {};
+    let retired = 0;
+    const frame = { owner, currentOwner: owner, hidden: false, look, retire: () => { retired++; return true; } };
+    recovery.painted(1, owner, look);
+    function sample(ms) {
+      let delayed = false, error;
+      const stop = startFrameDeadline(budget, reason => { error = reason; }, () => { delayed = true; }, () => true);
+      t.mock.timers.tick(ms);
+      stop();
+      if (error) {
+        assert.equal(recovery.takeRetry(1, error, look, frame), true);
+        return false;
+      }
+      return recovery.fresh(1, { ...frame, delayed });
+    }
+    assert.equal(sample(700), false);
+    assert.equal(sample(700), false);
+    assert.equal(sample(timeout ? 2200 : 700), false);
+    assert.equal(retired, timeout ? 0 : 1);
+    assert.equal(recovery.rendererFor(1, sandbox, owner), sandbox);
+    assert.equal(sample(700), false, 'discard a slow replacement sample and wait for a fresh one');
+    assert.equal(sample(40), true);
+    recovery.painted(1, owner, look);
+    assert.equal(sample(700), false);
+    assert.equal(sample(700), false);
+    assert.throws(() => sample(700), /keep up/);
+    assert.equal(retired, timeout ? 0 : 1, 'no third worker');
+  }
+});
+
 test('a delayed signature cannot bypass the shared retry limit, changed source or attachment checks', () => {
   const id = 'lw2-raking-light';
   for (const reason of ['retried', 'custom', 'edited', 'detached', 'owner', 'alias']) {
