@@ -2437,6 +2437,7 @@ import { withHomePage } from '../lib/homeRoute.js';
       // previous card. Keep them if the chooser was simply dismissed.
       if (suppliedPort || factoryReset || inspectionInvalidRef.current) clearWifiForm();
       setPreservingUsbStationHost('');
+      onUsbSetupChecked?.('');
       setCardState({ state: 'finding', hardware: null, error: '' });
       setUsbFirmwareRead({ state: 'idle', progress: 0, bytesRead: 0, totalBytes: 0 });
       setEraseConfirmed(false);
@@ -2556,6 +2557,11 @@ import { withHomePage } from '../lib/homeRoute.js';
                     && (!link.readiness?.bootId || link.readiness.bootId === bootId)
                     && (!link.validatedBootId || link.validatedBootId === bootId),
                 } : null;
+              // Keep only the fact of a manual inspection for Card settings.
+              // The port and any live firmware proof belong to this panel.
+              if (!startupChoice && /^lw-[a-f0-9]{12}$/.test(cardId) && usbReport?.current(getCardLinkState())) {
+                onUsbSetupChecked?.(cardId, 'inspection');
+              }
               setCardState({ state: 'idle', hardware: null, error: '', usbReport });
             };
             const next = usbHelloNextStep(hello);

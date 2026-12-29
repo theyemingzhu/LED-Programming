@@ -18,6 +18,18 @@ test('Card settings describes the active Wi-Fi link without claiming it scanned 
     '2 cards on Wi-Fi. USB cable not checked yet.');
 });
 
+test('an earlier manual inspection describes only the exact active card, separately from cable state', () => {
+  const checked = { liveId, inspectedUsbId: liveId, cableIds: [] };
+  const history = 'This card is connected on Wi-Fi. USB checked earlier.';
+  assert.equal(status.whereItLooked(checked, [], true), history);
+  assert.equal(status.whereItLooked(checked, [], false), history);
+  for (const change of [{ liveId: id }, { liveId: '' }, { busy: true }, { listing: true },
+    { cableIds: [id] }, { cableState: 'silent' }, { cableState: 'changed' }]) {
+    assert.doesNotMatch(status.whereItLooked({ ...checked, ...change }, [], true), /checked earlier/);
+  }
+  assert.match(status.whereItLooked({ ...checked, cableIds: [liveId] }, [], true), /also answered/);
+});
+
 test('a verified USB setup is history for this Wi-Fi card, never evidence for a current cable search', () => {
   const setup = { liveId, setupUsbId: liveId, cableIds: [] };
   assert.equal(status.whereItLooked(setup, [], true),
