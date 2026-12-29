@@ -195,7 +195,7 @@ import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
 import { IdeasPanel, PatternTabs, YoursShelf } from './patterns-tabs.jsx';
 import { createGpioColors } from '../components/layout/shared/gpioColors.js';
 import { CompsGrid, spineColours } from '../components/layout/comps/CompsGrid.jsx';
-import { setRowSelection, useRowSelection } from '../components/layout/comps/rowSelectionStore.js';
+import { useRowSelection } from '../components/layout/comps/rowSelectionStore.js';
 import { carryLooks, ownSwatchIdOf, playOnRows, readAdjust, rowsInWords, shortSwatchName } from '../lib/adjust.js';
 import { activeColumnId, columnView, columnsOf } from '../lib/compColumns.js';
 import { WHOLE_ROW, gridLayerRows } from '../lib/compGrid.js';
@@ -653,7 +653,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     // the page then shows the rows Layout offers, and the first pattern makes the comp.
     // Once an owner has had Layout open the two pages stay on those rows, so what is
     // chosen on one is what the other shows.
-    const rowSelection = useRowSelection();
+    const [rowSelection, setRowSelection] = useRowSelection(projectId, projectLifecycle.generation);
     const [ownerLayout] = useState(() => !legacyInspectorDefault(import.meta.env));
     const carriesRows = Boolean(rowSelection && ((rowSelection.picked && rowSelection.refs.length) || (ownerLayout && rowSelection.by === 'layout')));
     const offeredRows = useMemo(() => (carriesRows ? { gpioColors: wiring?.outputs ? createGpioColors(wiring, strips) : null, layers } : null), [carriesRows, wiring, strips, layers]);
@@ -678,7 +678,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const offersComp = Boolean(paneTab) && !layersMode && strips.length > 0;
     useEffect(() => {
       if (active && offersComp && openArrangement) setRowSelection({ groupingId: openArrangement.id, refs: [layerRef(WHOLE_PIECE)], by: 'patterns' });
-    }, [active, offersComp, openArrangement?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [active, offersComp, openArrangement?.id, projectId, projectLifecycle.generation]); // eslint-disable-line react-hooks/exhaustive-deps
     // Comp edits use the same history on both pages. Layout's canvas handles
     // these shortcuts only while Layout is open.
     useEffect(() => {
@@ -5343,7 +5343,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid key={`${projectId}:${projectLifecycle.generation}`} state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen onAll={shown => setLibraryTab(shown ? 'stacks' : 'patterns')} allShown={libraryTab === 'stacks'}/></div>}
                 </div>
 
                 <div className="pm-library-col" data-pane={paneTab || 'library'}>

@@ -13,15 +13,23 @@ let selection = null;
 const listeners = new Set();
 const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
 
-export const getRowSelection = () => selection;
+// Fresh projects reuse the same grouping, layer and strip IDs. Only share a
+// pick within one open document, including when moving between its screens.
+export const getRowSelection = (projectId, generation) => selection
+  && selection.projectId === projectId && selection.generation === generation ? selection.rows : null;
 
-export function setRowSelection(next) {
+export function setRowSelection(next, projectId, generation) {
+  const current = getRowSelection(projectId, generation);
   const value = next?.groupingId ? { groupingId: next.groupingId, refs: [...(next.refs || [])], by: next.by || '', picked: next.picked !== false } : null;
-  const same = selection === value || (selection && value && selection.groupingId === value.groupingId
-    && selection.refs.join('|') === value.refs.join('|') && selection.picked === value.picked);
+  const same = current === value || (current && value && current.groupingId === value.groupingId
+    && current.refs.join('|') === value.refs.join('|') && current.picked === value.picked);
   if (same) return;
-  selection = value;
+  selection = value && { projectId, generation, rows: value };
   listeners.forEach(listener => listener());
 }
 
-export const useRowSelection = () => useSyncExternalStore(subscribe, getRowSelection, () => null);
+export function useRowSelection(projectId, generation) {
+  const read = () => getRowSelection(projectId, generation);
+  const rows = useSyncExternalStore(subscribe, read, () => null);
+  return [rows, next => setRowSelection(next, projectId, generation), read];
+}

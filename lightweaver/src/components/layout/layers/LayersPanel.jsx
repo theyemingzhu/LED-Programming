@@ -13,7 +13,7 @@ import {
   stripLookOf, stripRef, swatchOf, swatchUsage, unsortedStripIds,
 } from '../../../lib/groupings.js';
 import { rowsInWords } from '../../../lib/adjust.js';
-import { getRowSelection, setRowSelection, useRowSelection } from '../comps/rowSelectionStore.js';
+import { useRowSelection } from '../comps/rowSelectionStore.js';
 import { galleryPaceAll, galleryPaceSentence } from '../../../lib/galleryPaceAll.js';
 import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
@@ -158,7 +158,7 @@ export function nextCompNumber(groupings) {
 }
 
 export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, drawerSlot = null, build = null }) {
-  const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry, patchBoard, setPatchBoard, pushLayoutHistory, undoLayout } = useProject();
+  const { projectId, projectLifecycle, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry, patchBoard, setPatchBoard, pushLayoutHistory, undoLayout } = useProject();
   const {
     strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
     previewPlaying, togglePreviewPlaying, enableLightPreview,
@@ -2074,7 +2074,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // One selection for Layout and Patterns. What was chosen there (or in the Comps sheet) is chosen here, and back.
   const allPicked = wholeSelected ? [layerRef(WHOLE_PIECE)] : topRefs(selectionRefs());
   const allPickedKey = allPicked.join('|');
-  const rowSelection = useRowSelection();
+  const [rowSelection, setRowSelection, getRowSelection] = useRowSelection(projectId, projectLifecycle.generation);
   const selectionSynced = useRef(false);
   const takingOver = useRef(false);
   useEffect(() => {

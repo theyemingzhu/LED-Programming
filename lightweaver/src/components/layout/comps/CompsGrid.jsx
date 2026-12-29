@@ -35,7 +35,7 @@ import { useFollow } from '../../../lib/followState.js';
 import { claimEditor } from '../../../lib/editorControl.js';
 import { getCardLinkState } from '../../../lib/cardLink.js';
 import { resumeEditor } from '../../../lib/installedLook.js';
-import { setRowSelection, useRowSelection } from './rowSelectionStore.js';
+import { useRowSelection } from './rowSelectionStore.js';
 import { WhatPlays } from './WhatPlays.jsx';
 
 const CHEVRON = <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>;
@@ -82,7 +82,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
   const open = pinOpen || storeOpen;
   const view = useCompsView();
   const auditioned = useAudition();
-  const { projectId, setStandaloneController } = useProject();
+  const { projectId, projectLifecycle, setStandaloneController } = useProject();
   const strips = useMemo(() => physicalStrips(state.strips || []), [state.strips]);
   const [groupings, update, saved] = useGroupings(projectId, strips, showTarget ? null : state);
   const suggested = groupings !== saved;
@@ -93,7 +93,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
   const grouping = activeGrouping(groupings);
   const mark = useGridMark();
   const selectedOverlay = useSelectedOverlay();
-  const selection = useRowSelection();
+  const [selection, setRowSelection] = useRowSelection(projectId, projectLifecycle.generation);
   const [renaming, setRenaming] = useState(null);
   const [menu, setMenu] = useState(null); // { kind: 'column'|'cell', x, y, ... }
   const [drag, setDrag] = useState(null); // { id, x, over }
