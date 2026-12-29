@@ -77,8 +77,17 @@ test('opening group control details identifies both firmware builds and boots wi
     const row = list.locator('[data-card-id="' + cardIdAt(i) + '"]');
     await expect(row).toContainText('Firmware build ' + (3500 + i) + ' · Boot 0012ABE' + i);
     await expect(row).not.toContainText('123456789abc');
+    await expect(row.getByTestId('status-samples')).toContainText(/This tab · \d+ status reading/);
     expect(controls(card)).toEqual([]);
   }
+  cards[0].state.bootId = 'boot-abcddcba-123456789abc';
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  const first = list.locator('[data-card-id="' + cardIdAt(0) + '"]');
+  await expect(first).toContainText('Boot ABCDDCBA');
+  await expect(first.getByTestId('status-samples')).toContainText('Longest gap');
+  await expect(first.getByTestId('status-samples')).toContainText('1 boot change');
+  await expect(list.locator('[data-card-id="' + cardIdAt(1) + '"]')).not.toContainText('boot change');
+  expect(cards.map(controls)).toEqual([[], []]);
 });
 
 async function openCustomerPanel(page: Page) {

@@ -7,7 +7,7 @@
 // pairs or writes, and it never raises the browser's permission question.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { currentCardSwitch, subscribeCardSwitch } from '../lib/cardSwitch.js';
-import { noteSeenCard, selectCardController } from '../lib/cardController.js';
+import { noteCardConnection, noteSeenCard, selectCardController } from '../lib/cardController.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { usePlaceLinks } from '../components/projects/usePlaceLinks.js';
@@ -148,6 +148,7 @@ export function CardTabsProvider({ link, lifecycle, blackout = false, enabled = 
   const connected = isCardTransportConnected(link) && !wifiPending;
   useLayoutEffect(() => {
     selectCardController(connected && enabled && !opening ? link : null);
+    if (enabled && !opening) noteCardConnection(link);
   }, [connected, enabled, opening, link]);
   useLayoutEffect(() => () => selectCardController(null), []);
 
