@@ -638,3 +638,5 @@
   .la .la-side-head .la-side-flip,
   .la .la-side-choice .btn { min-height: var(--lw-tap, 44px); }
 }
+:root{--sel-bed:oklch(82% 0.09 82);--sel-edge:oklch(92% 0.075 88);--sel-rim:oklch(86% 0.11 85);--sel-sleeve:oklch(27% 0.03 75)}
+:root[data-theme="daylight"],[data-theme="daylight"]{--sel-bed:oklch(70% 0.17 68);--sel-edge:oklch(66% 0.15 65);--sel-rim:oklch(66% 0.15 65);--sel-sleeve:oklch(94% 0.035 85)}

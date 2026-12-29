@@ -63,6 +63,7 @@ import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
 import { stripFacingAngle } from '../../../lib/stripFacing.js';
+import { chipOutlines, chipSize, pitchOf, tangents } from './LedStyles.jsx';
 import { offsetOutlinePath } from './selectionOutline.js';
 import { selectionTint } from '../layers/layerTints.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
@@ -576,7 +577,9 @@ export function LayoutCanvas({
   // off keeps the thin outline even then.
   const [pointerOverCanvas, setPointerOverCanvas] = useState(false);
   const draggingOnCanvas = Boolean(isEditingGesture || rotateDrag || scaleDrag || endDrag || reflectDrag);
-  const selectionEdges = showSelection && (pointerOverCanvas || draggingOnCanvas);
+  const proto = window.localStorage.getItem('sel_proto') || '';
+  const back = id => (proto === 'C' && selectedStripIdSet.size && !selectedStripIdSet.has(id) ? 0.36 : 1);
+  const selectionEdges = !proto && showSelection && (pointerOverCanvas || draggingOnCanvas);
   const calloutShown = showSelection && (draggingOnCanvas || (Boolean(hoverStripId) && (hoverStripId === selStripId || selectedStripIdSet.has(hoverStripId))));
   // The middle of everything that is showing: name chips sit away from it.
   const pieceCentre = useMemo(() => {
@@ -993,7 +996,7 @@ export function LayoutCanvas({
                 {strips.map(s => !hidden[s.id] && stripFacingAngle(s) === null && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
                   const light = ledLight(stripFrame?.leds?.[i] || stripFrame) || { color: s.color, level: 1 };
-                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={light.color} opacity={Math.min(1, 0.11 * ledGlow) * light.level}/>;
+                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={light.color} opacity={Math.min(1, 0.11 * ledGlow) * light.level * back(s.id)}/>;
                 }))}
               </g>
             )}
@@ -1008,7 +1011,7 @@ export function LayoutCanvas({
                             cx={pt.x} cy={pt.y}
                             r={lightPx * 13}
                             fill={lightColor}
-                            opacity={Math.min(1, 0.2 * ledGlow) * level}/>
+                            opacity={Math.min(1, 0.2 * ledGlow) * level * back(s.id)}/>
                   );
                 }))}
               </g>
@@ -1070,7 +1073,7 @@ export function LayoutCanvas({
                 ? 'oklch(40% 0.01 75)'
                 : sideOfStrip ? sideTint(sideOfStrip.sideIndex) : stripColor;
               return (
-                <g key={s.id} transform={`translate(${s.x || 0} ${s.y || 0})`}>
+                <g key={s.id} opacity={back(s.id)} transform={`translate(${s.x || 0} ${s.y || 0})`}>
                   <path d={s.pathData}
                         data-strip-path={s.id}
                         onPointerEnter={() => setHoverStripId(s.id)}
@@ -1312,7 +1315,7 @@ export function LayoutCanvas({
             ))}
 
             {/* Pointer away from the canvas, or Show selection off: one 1px line beside the strip, nothing over its lights. */}
-            {!selectionEdges && !isEditingGesture && strips
+            {!proto && !selectionEdges && !isEditingGesture && strips
               .filter(strip => selectedStripIdSet.has(strip.id) && !hidden[strip.id] && !markerShows(strip.id))
               .map(strip => {
                 const d = offsetOutlinePath(strip.pixels, annotationScale * 10);
@@ -1335,11 +1338,26 @@ export function LayoutCanvas({
             {ledStyle && showLedDots && !wallView && shownStrips.map(s => {
               const leds = effectiveShowLight ? layoutPatternFrame.get(s.id)?.leds : null;
               const marker = wiringMarker?.get(s.id) || null;
+              const picked = selectedStripIdSet.has(s.id);
+              const wire = s.pixels.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ');
+              const chip = chipSize(ledSpacing, pitchOf(s.pixels), annotationScale);
               return (
-                <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} piece={ledSpacing} scale={annotationScale}
-                               tint={restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
+                <g key={s.id + '-style'} opacity={back(s.id)} data-proto={picked ? proto : undefined} style={{ pointerEvents: 'none' }}>
+                {proto === 'B' && picked && <g fill="none" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: 'var(--sel-bed)' }}>
+                  <path d={wire} strokeWidth={chip * 4.4} opacity={0.26} style={{ filter: `blur(${chip * 1.1}px)` }}/>
+                  <path d={wire} strokeWidth={chip * 1.8} opacity={0.2} style={{ filter: `blur(${chip * 0.4}px)` }}/>
+                </g>}
+                {proto === 'E' && picked && <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={wire} strokeWidth={chip * 2.1} style={{ stroke: 'var(--sel-rim)' }}/>
+                  <path d={wire} strokeWidth={chip * 1.92} style={{ stroke: 'var(--sel-sleeve)' }}/>
+                </g>}
+                <LedStyleStrip style={ledStyle} pixels={s.pixels} piece={ledSpacing} scale={annotationScale}
+                               tint={proto === 'D' && picked ? 'var(--sel-rim)' : restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
                                stripId={s.id} marker={marker} numbers={wireMarks}
                                lightsElsewhere={canvasLights} lit={Boolean(leds?.some(Boolean))} leds={canvasLights ? null : leds}/>
+                {proto === 'D' && picked && <path d={chipOutlines(s.pixels, tangents(s.pixels), chip * 1.06).bodies} fill="none" strokeWidth={chip * 0.13} style={{ stroke: 'var(--sel-edge)' }}/>}
+                {proto === 'A' && picked && <path d={chipOutlines(s.pixels, tangents(s.pixels), chip * 1.42).bodies} fill="none" strokeWidth={chip * 0.1} style={{ stroke: 'var(--sel-rim)' }}/>}
+                </g>
               );
             })}
             {canvasLights && showLedDots && !wallView && (effectiveShowLight || markedStrips.length > 0) && <>
