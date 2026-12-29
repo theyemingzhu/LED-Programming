@@ -15,7 +15,7 @@ import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
 import { importOnlineProjects } from '../lib/onlineProjectImport.js';
 import { beginStudioGoogleSignIn, readStudioPasswordlessMethods, studioGoogleSignInOutcome, studioGoogleSignInReturnHash } from '../lib/studioPasswordlessClient.js';
 import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectResolver.js';
-import { projectSummary } from '../lib/projectSummary.js';
+import { projectSummary, savedTwinCounts, withSavedTwinCounts } from '../lib/projectSummary.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
 import { needsCardBindingSave, verifyEmptyCardProject } from '../lib/emptyCardProject.js';
 import {
@@ -561,6 +561,12 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     renameCard: renameAccountCard,
   } = useAccountCards({ client, session });
   const [projectsByState, setProjectsByState] = useState({ active: [], archived: [] });
+  // Display only. A list refresh carries metadata, not the saved drawing.
+  const [loadedTwinCounts, setLoadedTwinCounts] = useState(() => new Map());
+  const listedProjects = useMemo(() => ({
+    active: withSavedTwinCounts(projectsByState.active, loadedTwinCounts),
+    archived: withSavedTwinCounts(projectsByState.archived, loadedTwinCounts),
+  }), [projectsByState, loadedTwinCounts]);
   const [activeRemoteProject, setActiveRemoteProject] = useState(null);
   const [draftAccount, setDraftAccount] = useState(readActiveRemoteAssociation);
   const [invitationEntry] = useState(() => typeof window !== 'undefined' && (
@@ -716,6 +722,9 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     activeRemoteEpochRef.current += 1;
     activeRemoteRef.current = project;
     setActiveRemoteProject(project);
+    const counts = savedTwinCounts(project);
+    if (counts) setLoadedTwinCounts(current => new Map(current).set(counts.id, counts));
+    if (!project) setLoadedTwinCounts(current => current.size ? new Map() : current);
     if (!keepStored) writeActiveRemoteAssociation(project, syncedDocument, sessionRef.current);
     acknowledgedMarkerRef.current = acknowledgedMarker;
     acknowledgedBindingRef.current = syncedDocument?.cardBinding || null;
@@ -2919,9 +2928,9 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     stageOnlineHandoffAssociation,
     session,
     sessionCheckFailed: session.status === 'error' && libraryReadUnavailable(session.error),
-    projects: [...projectsByState.active, ...projectsByState.archived],
-    activeProjects: projectsByState.active,
-    archivedProjects: projectsByState.archived,
+    projects: [...listedProjects.active, ...listedProjects.archived],
+    activeProjects: listedProjects.active,
+    archivedProjects: listedProjects.archived,
     librarySettled,
     activeRemoteProject,
     restoringOnlineProject,
@@ -2993,7 +3002,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
     exportMaster, listDeletedProjects, changeDeletedProject, exportProject, importProject, listAccounts, listAccessRequests, decideAccessRequest, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
     listAccessLinks, createAccessLink, cancelAccessLink,
-    detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
+    detachProject, loadSession, openMatchingCardProject, openProject, listedProjects, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
     differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, readArtworkPicture, readArtworkProject, saveAccountCard, forgetAccountCard, renameAccountCard,
     session, setAccountRole, setAccountStatus, signIn, stageOnlineHandoffAssociation, syncState, unarchiveProject, unassignProject, workspaceAssets,

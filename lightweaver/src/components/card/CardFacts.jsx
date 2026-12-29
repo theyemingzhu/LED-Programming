@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { WIRING_DISCOVERY_LINK, WiringPinEvidence, WiringReplacementLinks, wiringPinEvidence } from './WiringPinEvidence.jsx';
-import { isUncountedHeadroomCount } from '../../lib/discoveryCommit.js';
-import { designPixelTotal } from '../../lib/designCapacity.js';
+import { cardFactLightCounts } from '../../lib/discoveryCommit.js';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { pushLiveHardwareToCard } from '../../lib/cardLiveControl.js';
 import { cardPowerCeilingReleased, heldCardPowerCeiling, readCardStatusEnvelope, releaseCardPowerCeiling } from '../../lib/cardPushClient.js';
@@ -60,25 +59,6 @@ const Icon = {
 };
 
 
-function discoveryEvidence(project) {
-  const outputs = (Array.isArray(project?.portRoles) ? project.portRoles : [])
-    .filter(output => output?.role === 'strip' && Number(output.pixelCount) > 0);
-  // The count is what the project's strips hold NOW. The Find my strips
-  // record (portRoles) keeps the count first measured; a later change in
-  // Layout or a Set here moves the strips, not that record, so the row read
-  // the old number and refused to save it ("Save to card" disabled at the
-  // original count). The record still decides whether the strip was counted.
-  // D10, todo/plans/practice-card-interruptions.md.
-  const strips = Array.isArray(project?.layout?.strips) ? project.layout.strips : [];
-  const stripTotal = strips.reduce((sum, strip) => sum + (Number(strip?.pixelCount) > 0 ? Number(strip.pixelCount) : 0), 0);
-  return {
-    count: stripTotal > 0 && outputs.length > 0
-      ? stripTotal
-      : outputs.reduce((sum, output) => sum + Number(output.pixelCount || 0), 0),
-    counted: outputs.length > 0 && !outputs.every(output => isUncountedHeadroomCount(output.pixelCount)),
-  };
-}
-
 function Row({ label, hint, hintTone, children, testId, last, note, action, block, wrapHint }) {
   const long = typeof hint === 'string' && hint.length > 24;
   return (
@@ -131,18 +111,16 @@ export function CardFacts({
 }) {
   const { wiring, compiledWiring, standaloneController, setStandaloneController } = useProject();
   const led = currentProject?.devices?.standaloneController?.led || {};
-  const evidence = discoveryEvidence(currentProject);
+  const { count, designCount, stripCount, parallelLights, powerLedCount } = cardFactLightCounts(currentProject);
   const pinEvidence = wiringPinEvidence({ wiring, compiledWiring, portRoles: currentProject?.portRoles, cardLink, projectId: currentProject?.id, origin: currentProject?.origin });
-  const count = evidence.counted ? Number(evidence.count || 0) : 0;
   const colorConfirmed = readCardCommissioningVerification({ standaloneController: currentProject?.devices?.standaloneController }).colorConfirmed;
-  const strips = Array.isArray(currentProject?.layout?.strips) ? currentProject.layout.strips : [];
-  const drawn = currentProject?.layout?.starterPending === false && strips.length > 0;
-  const designCount = drawn ? designPixelTotal(strips) : 0;
+  const drawn = currentProject?.layout?.starterPending === false && stripCount > 0;
   const awaitingFirstCard = currentProject?.layout?.starterPending === true && !count
     && !cardLink?.card?.id && !cardLink?.readiness?.cardId && !cardLink?.expectedCard?.id;
   const powerSupply = readPowerSupplySettings(standaloneController);
-  const powerLedCount = count || designCount;
   const powerRange = recommendPowerRange({ ledCount: powerLedCount, milliampsPerPixel: powerSupply.milliampsPerPixel });
+  const powerAdvice = powerRange ? `${describePowerDraw(powerRange)} ${parallelLights
+    ? `Includes ${parallelLights.toLocaleString()} extra ${parallelLights === 1 ? 'light' : 'lights'} wired in parallel. ` : ''}` : '';
   const brightness255 = Math.round((Number.isFinite(Number(led.brightnessLimit)) ? Number(led.brightnessLimit) : 0.45) * 255);
   const installedBuild = Number.isSafeInteger(firmwareStatus?.installedBuildNumber)
     ? firmwareStatus.installedBuildNumber
@@ -526,7 +504,7 @@ export function CardFacts({
           <Row label="Artwork" hint={resumeLayout ? (arrival.tasks.lights === 'verified' ? 'Lights verified' : 'Artwork in progress') : 'Optional'} testId="fact-artwork" last>
             <a className={`lw-rv lw-rv-link${drawn ? '' : ' is-dim'}`} href={artworkHref} title={artworkAction} onClick={linkTo(artworkHref)}>
               {resumeLayout && !drawn ? artworkAction : <>
-                {drawn ? (strips.length === 1 ? '1 strip' : `${strips.length} strips`) : 'Not drawn'}
+                {drawn ? (stripCount === 1 ? '1 strip' : `${stripCount} strips`) : 'Not drawn'}
                 <span className="lw-sr-only"> {artworkAction}</span>
               </>}
               <Icon.Go />
@@ -576,10 +554,8 @@ export function CardFacts({
           <Row
             label="Power"
             hint={heldCeiling !== null
-              ? `${powerRange ? `${describePowerDraw(powerRange)} ` : ''}This card holds its lights to ${formatCeiling(heldCeiling)}, and Save to card keeps that.`
-              : powerRange
-                ? `${describePowerDraw(powerRange)} Advice only; the card never dims for power.`
-                : 'Advice only; the card never dims for power.'}
+              ? `${powerAdvice}This card holds its lights to ${formatCeiling(heldCeiling)}, and Save to card keeps that.`
+              : `${powerAdvice}Advice only; the card never dims for power.`}
             wrapHint
             testId="fact-power"
             note={heldCeiling !== null && (
