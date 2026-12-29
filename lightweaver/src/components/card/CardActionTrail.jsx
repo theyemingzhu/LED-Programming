@@ -6,7 +6,7 @@ import {
 import './card-action-trail.css';
 
 const titles = {
-  switch: 'Card switch', pattern: 'Pattern change', group: 'Group playback', save: 'Save to card',
+  switch: 'Card switch', pattern: 'Pattern change', composition: 'Composition change', group: 'Group playback', save: 'Save to card',
   usb: 'USB check', install: 'Software installation', restore: 'Project restore', release: 'Release control',
 };
 
@@ -24,7 +24,8 @@ function summary(event) {
 const durationLabel = ms => ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s';
 
 function SaveTiming({ timing }) {
-  const title = timing.patternId && timing.patternId[0].toUpperCase() + timing.patternId.slice(1);
+  const title = timing.kind === 'composition' ? 'Composition'
+    : timing.patternId && timing.patternId[0].toUpperCase() + timing.patternId.slice(1);
   return (
     <div className="check-timing" data-testid="save-timing">
       <strong>{timingHeading(timing)}</strong>

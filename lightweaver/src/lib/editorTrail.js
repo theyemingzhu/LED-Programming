@@ -38,11 +38,21 @@ const framePress = new WeakMap();
 export const pressForFrame = pixels => framePress.get(pixels);
 
 export function beginCompAction(link, projectId, patternId, previousSegments, separate) {
+  return beginPreview(link, projectId, previousSegments, { patternId, separate });
+}
+
+// Composition names, grouping IDs and layer contents stay in this editor.
+// Multiple patterns can make up a single choice, so it has no pattern ID.
+export function beginCompositionSwitch(link, projectId, choice, previousSegments) {
+  return beginPreview(link, projectId, previousSegments, { choice });
+}
+
+function beginPreview(link, projectId, previousSegments, { patternId, separate, choice }) {
   const target = { ...actionTarget(link), projectId, patternId, screen: 'pattern' };
-  const id = beginCardAction('pattern', target);
+  const id = beginCardAction(choice ? 'composition' : 'pattern', target);
   let pending = true;
   let timerAvailable = !separate && previousSegments != null;
-  let source;
+  let source, selectedEdit;
   const finish = (outcome, code) => {
     if (!pending) return;
     pending = false;
@@ -50,23 +60,37 @@ export function beginCompAction(link, projectId, patternId, previousSegments, se
   };
   const press = {
     finish,
-    takeTimer(status) {
-      if (!timerAvailable) return null;
+    selectedGroup: choice?.groupingId,
+    takeTimer(status, edit) {
+      if (!timerAvailable) {
+        if (choice && selectedEdit !== edit) finish('cancelled', 'superseded');
+        return null;
+      }
       timerAvailable = false;
-      return target.cardId && target.bootId && projectId && status?.cardId === target.cardId
-        && status.bootId === target.bootId && status.projectId === projectId && status.projectRevision === target.revision ? id : null;
+      const same = target.cardId && target.bootId && projectId && status?.cardId === target.cardId
+        && status.bootId === target.bootId && status.projectId === projectId && status.projectRevision === target.revision;
+      if (choice) {
+        if (!same || !pending || !edit || edit.groupingId !== choice.groupingId || edit.columnId !== choice.columnId
+          || choice.current?.() === false) {
+          finish('cancelled', 'superseded');
+          return null;
+        }
+        selectedEdit = edit;
+      }
+      return same ? id : null;
     },
-    tag(pixels, segments) {
+    tag(pixels, segments, edit) {
       if (!pending || !pixels || segments === previousSegments) return;
+      if (choice && (!selectedEdit || edit !== selectedEdit)) return;
       if (!source) {
-        if (!segments?.some(s => s.sourcePatternId === patternId)) return;
+        if (!segments?.length || (!choice && !segments.some(s => s.sourcePatternId === patternId))) return;
         source = segments;
         noteCardAction(id, 'preview', target);
       }
       if (segments === source) framePress.set(pixels, press);
     },
     accepted(token) {
-      if (!pending || !target.cardId || !target.bootId || token.cardId !== target.cardId
+      if (!pending || (choice && !source) || !target.cardId || !target.bootId || token.cardId !== target.cardId
         || token.bootId !== target.bootId || token.projectId !== projectId) return;
       if (separate) noteCardAction(id, 'reply', { ...target, code: 'frame-accepted' });
       finish('ok', separate ? 'preview-only' : 'frame-accepted');

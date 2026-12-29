@@ -28,6 +28,47 @@ test('only the original comp edit can link its save countdown to the press', () 
   assert.match(trail.formatCardActionTrail(), /no save deadline/i);
 });
 
+test('a composition receipt requires the selected grouping, column and rendered edit exactly once', () => {
+  const status = { cardId: 'lw-111111111111', bootId: 'first', projectId: 'original', projectRevision: 0 };
+  const old = [{}], fresh = [{ sourcePatternId: 'aurora' }, { sourcePatternId: 'fire' }];
+  const chosen = { groupingId: 'private-group', columnId: 'private-column' };
+  const start = () => editor.beginCompositionSwitch(status, status.projectId, chosen, old);
+  const source = { ...chosen };
+  const stale = editor.beginCompositionSwitch(status, status.projectId, { ...chosen, current: () => false }, old);
+  assert.equal(stale.takeTimer(status, source), null, 'an intervening gesture cannot supply the save');
+  const superseded = start();
+  assert.ok(superseded.takeTimer(status, source));
+  superseded.tag(new Uint8Array(6), fresh, source);
+  superseded.takeTimer(status, { ...source });
+  superseded.accepted(status);
+  assert.equal(recent().at(-1).step, 'cancelled', 'a late reply cannot confirm an edit that was replaced');
+  for (const wrong of [{ groupingId: 'other' }, { columnId: 'other' }]) {
+    const press = start();
+    assert.equal(press.takeTimer(status, { ...source, ...wrong }), null);
+    assert.equal(press.takeTimer(status, source), null);
+  }
+  for (const wrong of [{ cardId: 'lw-222222222222' }, { bootId: 'new' }, { projectId: 'other' }, { projectRevision: 1 }]) {
+    assert.equal(start().takeTimer({ ...status, ...wrong }, source), null);
+  }
+  const press = start(), pixels = new Uint8Array(6);
+  press.tag(pixels, old);
+  assert.equal(editor.pressForFrame(pixels), undefined);
+  const id = press.takeTimer(status, source);
+  assert.ok(id);
+  assert.equal(press.takeTimer(status, source), null);
+  press.tag(pixels, old, source);
+  press.tag(pixels, fresh, { ...source });
+  assert.equal(editor.pressForFrame(pixels), undefined);
+  press.tag(pixels, fresh, source);
+  assert.equal(editor.pressForFrame(pixels), press);
+  press.accepted({ ...status, bootId: 'other' });
+  assert.equal(recent().at(-1).step, 'preview');
+  press.accepted(status);
+  assert.equal(recent().at(-1).step, 'ok');
+  assert.equal(recent().at(-1).kind, 'composition');
+  assert.doesNotMatch(JSON.stringify(recent()), /private-|aurora|fire/);
+});
+
 test('only a deliberate release is recorded, preserving a real controller refusal', async () => {
   const link = { host: '127.0.0.1', card: { id: 'lw-111111111111' } };
   await releaseCardControl(link, { generation: 1, provisional: true });

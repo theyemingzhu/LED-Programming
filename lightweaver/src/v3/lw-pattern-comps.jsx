@@ -208,7 +208,7 @@ export function CompShelf({
               <button type="button" className="project-stack-name-button project-stack-card-head" aria-pressed={selected}
                       aria-label={`Preview the comp ${title}`}
                       title={top ? `A Layout arrangement with overlays on top. ${OVERLAY_CARD_NOTE}` : 'A Layout arrangement. Tuning it here or in Layout changes both.'}
-                      onClick={() => onSelect(selected ? null : grouping.id, columnId)}>
+                      onClick={event => onSelect(selected ? null : grouping.id, columnId, event)}>
                 {top && <span className="comp-overlay-mark" data-testid="comp-overlay-mark" aria-hidden="true">
                   <svg viewBox="0 0 16 16"><path d="M8 2.500 14 5.500 8 8.500 2 5.500zM2 8.500l6 3 6-3M2 11l6 3 6-3"/></svg>
                   <span className="comp-overlay-thumb" style={{ background: placedLookGradient(top.picture) }}/>

@@ -81,7 +81,7 @@ const FIT_MID = 15;
  * into other layers show their chip only; their rows come with them when played.
  * `onAll` shows every comp somewhere else than on the canvas (Patterns).
  */
-export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = null, allShown = false }) {
+export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = null, allShown = false, onChooseComp }) {
   const follow = useFollow();
   const timeline = useTimelineEngagementState();
   const storeOpen = useCompsGridOpen();
@@ -133,7 +133,8 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
   const perform = usePerform();
   const performing = perform.phase !== 'idle';
   const playColumn = columnId => playComp(update, grouping, columnId);
-  const playHeader = columnId => {
+  const playHeader = (columnId, event) => {
+    if (!performing && columnId !== openId) onChooseComp?.(gid, columnId, event);
     if (performing) recordComp(columnId);
     playColumn(columnId);
     // Playing the already selected comp is deliberate, even when it
@@ -432,10 +433,10 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
            onPointerDown={event => { setAudition(null); headerDown(event, column, index); }}
            onPointerEnter={() => { if (!playing && !drag && !performing) setAudition(column.id); }}
            onPointerLeave={() => setAudition(null)}
-           onClick={() => { if (!suppressClick.current && renaming !== column.id) playHeader(column.id); }}
+           onClick={event => { if (!suppressClick.current && renaming !== column.id) playHeader(column.id, event); }}
            onDoubleClick={() => setRenaming(column.id)}
            onContextMenu={event => { event.preventDefault(); setMenu({ kind: 'column', x: event.clientX, y: event.clientY, column }); }}
-           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); playHeader(column.id); } }}>
+           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); playHeader(column.id, event); } }}>
         <ChipMark state={groupings} groupingId={gid} columnId={column.id} strips={strips} colours={spineColours(groupings, view, layerRows)}/>
         {renaming === column.id
           ? <NameField value={column.name} label={`New name for ${column.name}`} onCommit={name => renameComp(column.id, name)} onDone={() => setRenaming(null)}/>
