@@ -583,6 +583,32 @@ export function createCardController({
     const entry = entries.get(target?.id);
     return valid(target, entry) && allowedDuringRestart(target, entry, route);
   }
+  // A 3500 card can name a rival stream, but cannot retire the browser's
+  // editor grant. Remember that loss across Layout and Patterns remounts.
+  function watchEditorStream({ cardId, bootId, host }) {
+    const entry = entries.get(cardId);
+    const target = entry?.target;
+    if (!target?.localOnly || selected !== cardId || target.transport !== 'direct' || target.bootId !== bootId
+      || target.host !== normalizeCardHost(host) || !valid(target, entry)) return null;
+    const visit = selectionVersion;
+    const generation = entry.snapshot.generation;
+    return owner => {
+      if (!owner?.otherWindow || !owner.streamWindow || owner.cardId !== cardId || owner.bootId !== bootId
+        || selected !== cardId || visit !== selectionVersion || entries.get(cardId) !== entry
+        || target.host !== entry.target.host || target.transport !== entry.target.transport
+        || generation !== entry.snapshot.generation || !valid(target, entry)
+        || !['tap', 'take'].includes(entry.snapshot.reason) || entry.snapshot.busy || entry.testing
+        || entry.activation || entry.layoutCommit || entry.commands || entry.expected?.until > now() || entry.restarting
+        || entry.groupSignal?.aborted === false || entry.groupDispatches?.size || entry.interruptedUntil > now()
+        || (entry.flight && entry.action !== 'renew') || blocked(cardId, true)) return;
+      // As on pagehide, retire only this exact record. A different tab's
+      // newer grant is never overwritten, even if the browser lock is busy.
+      try {
+        storage.setItem(RETIRED + cardId, JSON.stringify({ owner: tabId, bootId, generation: entry.wire.generation }));
+      } catch { /* The original grant will expire. */ }
+      stop(entry, 'lost', 'Another Studio window took the lights. Take control to play here.');
+    };
+  }
   function resumeActivation(entry) {
     const due = entry.activation.due;
     entry.activation = null;
@@ -1119,7 +1145,7 @@ export function createCardController({
     return target && { card: { id }, host: target.host, transport: target.transport, readiness: target.status };
   };
   const renewing = id => entries.get(id)?.action === 'renew' && entries.get(id).flight;
-  return { select, observe, request, get, subscribe, canControl, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
+  return { select, observe, request, get, subscribe, canControl, watchEditorStream, headers, renew, release, setTest, note, view, accepted, holdCommand, holdActivation, holdLayoutCommit, renewing,
     sight, rows, deferPatternHandoff, version: () => revision, hasRows: () => seen.size > 0,
     has: id => entries.has(id), lookup,
     setLabel, getLabel: () => ownLabel, close };
@@ -1137,6 +1163,7 @@ export const controllerListVersion = () => registry().version();
 export const hasControllerRows = () => registry().hasRows();
 export const requestCardControl = (link, options) => registry().request(link, options);
 export const canControlCard = link => registry().canControl(link);
+export const watchEditorStream = authority => authority && shared?.watchEditorStream(authority);
 export const cardControllerHeaders = link => registry().headers(link);
 export const noteControllerScreen = (link, screen, options) => registry().note(link, screen, options);
 export const deferPatternHandoff = (id, generation) => registry().deferPatternHandoff(id, generation);

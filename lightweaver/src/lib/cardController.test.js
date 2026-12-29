@@ -41,6 +41,53 @@ function bench(overrides = {}) {
   return { ...controls, sent, advance: ms => { now += ms; } };
 }
 
+test('only the old named stream can retire its own current browser-only editor grant', async () => {
+  const target = link(status(spirit, { capabilities: { studioStreamPriority: 1 }, controller: undefined }));
+  const proof = { cardId: spirit, bootId: 'first', otherWindow: true, streamWindow: 'another-window' };
+  const authority = { ...target.readiness, host: target.host };
+  const memory = storage(), a = bench({ storage: memory });
+  a.select(target);
+  assert.ok((await a.request(target, { editor: true })).ok);
+  const old = a.watchEditorStream(authority);
+  for (const changed of [{ streamWindow: '' }, { otherWindow: false }, { cardId: sky }, { bootId: 'second' }]) {
+    old({ ...proof, ...changed });
+    assert.ok(a.canControl(target));
+  }
+  a.select(null);
+  a.select(target);
+  old(proof);
+  assert.ok(a.canControl(target), 'a late answer cannot follow a switch and return');
+  const earlier = a.watchEditorStream(authority);
+  await a.release(target);
+  assert.ok((await a.request(target, { take: true })).ok);
+  earlier(proof);
+  assert.ok(a.canControl(target), 'a new grant must survive');
+  const current = a.watchEditorStream(authority);
+  const b = bench({ storage: memory, tabId: 'b' });
+  b.select(target);
+  assert.ok((await b.request(target, { take: true })).ok);
+  current(proof);
+  a.observe(target);
+  assert.equal(a.get(spirit).state, 'other');
+  assert.ok(b.canControl(target), 'the new owner in the same browser is not affected');
+  assert.equal(a.sent.length + b.sent.length, 0);
+});
+
+test('a rival frame report cannot release a firmware lease, a group, a light test or a write', async () => {
+  for (const mode of ['firmware', 'group', 'test', 'saving']) {
+    const c = bench();
+    const target = mode === 'firmware' ? link() : link(status(sky, { capabilities: {}, controller: undefined }));
+    c.select(target);
+    assert.ok((await c.request(target, { group: mode === 'group' })).ok);
+    const watch = c.watchEditorStream({ ...target.readiness, host: target.host });
+    if (mode === 'test') assert.ok((await c.setTest(target, true)).ok);
+    const done = mode === 'saving' ? c.holdCommand(target, c.get(sky).generation) : null;
+    watch?.({ cardId: sky, bootId: 'first', otherWindow: true, streamWindow: 'stage-pc' });
+    assert.ok(c.canControl(target), mode);
+    done?.();
+  }
+});
+
 test('a browser-only group rejoin claims only the free generation shown at release', async () => {
   const memory = storage();
   const a = bench({ storage: memory });

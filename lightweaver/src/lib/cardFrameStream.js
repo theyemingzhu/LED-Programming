@@ -734,7 +734,8 @@ export function createHttpFrameTransport(host = '', {
     try {
       const status = await read('/api/status');
       if (!hasStudioStreamPriority(status?.capabilities)) return null;
-      return { otherWindow: cardNamesOtherWindow(status), streamWindow: String(status.streamWindow || ''), streamScreen: String(status.streamScreen || '') };
+      return { cardId: status.cardId, bootId: status.bootId, otherWindow: cardNamesOtherWindow(status),
+        streamWindow: String(status.streamWindow || ''), streamScreen: String(status.streamScreen || '') };
     } catch { return null; }
   };
 
@@ -760,8 +761,10 @@ export function createHttpFrameTransport(host = '', {
           // A card with studioStreamPriority hands the lights to whoever leased last.
           // If it names another window, asking again would take them straight back
           // and the two windows would trade the stream. Report it instead.
-          if (error.status === 409 && (await studioOwner())?.otherWindow === true) {
+          const owner = await studioOwner();
+          if (owner?.otherWindow === true) {
             error.cardNamesOtherWindow = true;
+            error.streamOwner = owner;
             throw error;
           }
           lease = null;
