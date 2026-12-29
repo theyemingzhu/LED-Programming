@@ -1,3 +1,12 @@
+---
+title: "What Lightweaver is for, and the outcome being worked on now"
+kg:
+  id: led:product
+  type: document
+  status: active
+  audience: public
+---
+
 # Lightweaver — product context
 
 <!-- impeccable:product-schema 1 -->
