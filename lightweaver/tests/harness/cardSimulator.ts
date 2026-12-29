@@ -256,6 +256,8 @@ export type CardSimulator = {
   mediaFiles: Map<string, { bytes: number; sha256: string }>;
   /** Raw pixel-array frames received over the frame-stream WebSocket (see `frames` above). */
   frames: string[][];
+  /** Same watchdog as status, sampled without adding a delayed bridge request. */
+  previewIsLive(): boolean;
   lastFrameHost(): string | null;
   /** HTTP frame lease requests taken (windowId/screen present only when the card has studioStreamPriority). */
   readonly httpLeaseLog: Array<Record<string, unknown>>;
@@ -2314,6 +2316,7 @@ export function createCardSimulator(
     unhandled,
     mediaFiles,
     frames,
+    previewIsLive,
     lastFrameHost: () => lastFrameHost,
     playingId: () => state.currentId,
     refuse(path, refusal) {
