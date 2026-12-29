@@ -228,6 +228,35 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
   });
 }
 
+test('playing locked By GPIO after saving TEST opens the existing comp without making a third', async ({ page }) => {
+  await page.setViewportSize({ width: 1340, height: 890 });
+  const { card, menu } = await openSeparateDraft(page, true);
+  const heads = page.locator('[data-testid^="comp-head-"]');
+  const first = page.getByTestId('comp-head-c1');
+  const second = page.getByTestId('comp-head-c2');
+  await page.getByTestId('comp-add').click();
+  await second.getByRole('textbox').fill('TEST');
+  await page.keyboard.press('Enter');
+  await page.getByPlaceholder('Search patterns').fill('forge');
+  await page.getByTestId('pattern-tile-forge').click();
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'forge');
+  await page.locator('header').getByTestId('pattern-install-on-card').click();
+  await expect(page.getByTestId('installed-project-chip')).toHaveText('On the card · Installed project', { timeout: 45_000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(menu).toHaveAttribute('data-state', 'free', { timeout: 20_000 });
+  await expect(heads).toHaveCount(2);
+  await expect(first).toHaveAttribute('data-locked', 'true');
+  await expect(second).toHaveAttribute('data-playing', 'true');
+  await expect(second).toContainText('TEST');
+  await page.getByTestId('comp-name-c1').click();
+  await expect(first).toHaveAttribute('data-playing', 'true');
+  await expect(first).toHaveAttribute('data-locked', 'true');
+  await expect(heads).toHaveCount(2);
+  await expect(page.getByTestId('comp-cell-c1-whole')).toHaveAttribute('data-swatch-id', 'plasma');
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'forge');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(1);
+});
+
 test('switching comps during a quiet wiring check saves only the latest choice after its own quiet interval', async ({ page }) => {
   await page.setViewportSize({ width: 1340, height: 890 });
   const { card, menu, status } = await openSeparateDraft(page, true);
