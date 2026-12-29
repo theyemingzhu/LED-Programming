@@ -159,6 +159,7 @@ export async function readCardLayoutBackup({
     if (layoutCheck) layoutCheck.stage = 'list';
     const listed = await readPart(3000, signal => repository.list({ strict: true, signal }));
     if (!current()) return null;
+    if (binding?.checkEmpty) return Array.isArray(listed) && !listed.length ? emptyResult : null;
     if (Array.isArray(listed) && !listed.length) return binding ? null : emptyResult;
     const entry = listed?.[0];
     if (!entry?.projectId || (binding && (entry.head !== head || entry.projectId !== binding.projectId))) return null;

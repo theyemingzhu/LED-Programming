@@ -211,7 +211,7 @@ test('a delayed layout response cannot supply another revision on the same card 
   assert.equal(await first, null);
 });
 
-test('choosing the same card in a new picker session retires the previous pending permission', async t => {
+function temporaryStorage(t) {
   const values = new Map();
   const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -220,6 +220,11 @@ test('choosing the same card in a new picker session retires the previous pendin
     if (before) Object.defineProperty(globalThis, 'localStorage', before);
     else delete globalThis.localStorage;
   });
+  return storage;
+}
+
+test('choosing the same card in a new picker session retires the previous pending permission', async t => {
+  const storage = temporaryStorage(t);
   persistCardIdentity({ id: cardId, pickerSelectionId: 'first' }, { storage });
   const f = await movedHead(t, 'capability');
   const pending = f.read();
@@ -242,4 +247,61 @@ test('a report for another host, selection, or installation cannot request a gra
   f.current.layoutBackup = null;
   assert.equal(await f.read(), null);
   assert.equal(f.calls.length, 1, 'no additional card request');
+});
+
+// Until a layout exists, some cards report their config fingerprint as the
+// project head. Installing revision zero changes this value on the same boot.
+async function firstLayout(t, exact, occupied = false) {
+  const storage = temporaryStorage(t);
+  persistCardIdentity({ id: cardId, exactWritesRequired: exact }, { storage });
+  const fp = '0123456789abcdef'.repeat(4);
+  const previous = { ...config, cardId, bootId, projectHead: 'f'.repeat(32), projectFingerprint: 'f'.repeat(32),
+    capabilities: { ownerNoTouch: 1, ...(exact && { exactWrites: { version: 1 } }) } };
+  const after = { ...previous, projectHead: fp, projectFingerprint: fp, projectRevision: 0,
+    knownGoodProject: true, commandReady: true };
+  const live = { card: { id: cardId }, host: 'offline.invalid', state: 'connected-direct', transport: 'direct',
+    operationGeneration: 3, validatedBootId: bootId, disconnectGeneration: 1, readiness: previous };
+  const requests = [], chunks = [];
+  const authority = createTransportAuthority({ host: live.host, status: previous, card: live.card, transport: 'direct-lna',
+    link: { getState: () => live },
+    fetchImpl: async (url, init) => {
+      const path = new URL(url).pathname, step = path.split('/').pop();
+      const body = init.body && JSON.parse(init.body);
+      requests.push(step);
+      if (body) {
+        assert.equal(path.startsWith('/api/exact/v1/'), exact);
+        assert.equal(body.expectedProjectHead ?? body.expectedHead, fp);
+        assert.equal(body.cardId, cardId);
+        assert.equal(body.bootId, bootId);
+      }
+      if (step === 'chunk') chunks.push(Buffer.from(body.data, 'base64'));
+      const result = step === 'status' ? after
+        : step === 'capability' ? { cardId, bootId, capability: 'permission', expiresInMs: 60000 }
+        : step === 'list' ? { projects: occupied ? [{ projectId, head: 'd'.repeat(64) }] : [] }
+        : step === 'commit' ? { ok: true, head: body.contentHash, capabilityHeadAdvanced: true }
+        : step === 'read' ? JSON.parse(Buffer.concat(chunks).toString()) : { ok: true };
+      return { ok: true, status: 200, json: async () => result };
+    } });
+  live.readiness = after;
+  const result = await pickup().saveCardBackupAfterInstall({
+    project: { ...createDefaultProject(), id: projectId }, host: live.host, previousStatus: previous,
+    prepared: { cardId, config: after }, linkState: () => live, getAuthority: () => authority, publish: () => {},
+  });
+  return { result, requests };
+}
+
+for (const exact of [false, true]) {
+  test('first layout after revision 0 replaces only an independently empty store, exact=' + exact, async t => {
+    const { result, requests } = await firstLayout(t, exact);
+    assert.equal(result.ok, true, result.reason + ' after ' + requests.join(', '));
+    assert.match(result.verifiedHead, /^[a-f0-9]{64}$/);
+    assert.deepEqual(requests.filter(step => step !== 'chunk'),
+      ['status', 'capability', 'list', 'preflight', 'begin', 'commit', 'read']);
+  });
+}
+
+test('a changed fingerprint does not authorize writing when the layout store is occupied', async t => {
+  const { result, requests } = await firstLayout(t, true, true);
+  assert.equal(result.ok, false);
+  assert.deepEqual(requests, ['status', 'capability', 'list']);
 });

@@ -477,6 +477,11 @@ export function createTransportAuthority({
       const observed = selection?.readiness;
       const head = observed?.projectHead;
       if (!head || head === immutableSnapshot.projectHead || permissionCurrent()) return null;
+      // A first config can move the fingerprint placeholder on this boot.
+      // It is permission to check for an empty store, never a layout receipt.
+      const checkEmpty = head === observed.projectFingerprint
+        && (!immutableSnapshot.projectHead || immutableSnapshot.projectHead === status.projectFingerprint)
+        && (!capabilityExpectedHead || capabilityExpectedHead === immutableSnapshot.projectHead);
       const expected = {
         ...immutableSnapshot, projectId: observed.projectId, projectRevision: observed.projectRevision,
         projectFingerprint: observed.projectFingerprint, disconnectGeneration: selection.disconnectGeneration,
@@ -491,11 +496,12 @@ export function createTransportAuthority({
           && (paired?.id || '') === (selectedAtCreation?.id || '')
           && (paired?.pickerSelectionId || '') === (selectedAtCreation?.pickerSelectionId || '')
           && /^[a-f0-9]{64}$/.test(head) && head === live.readiness.projectHead
-          && head === capabilityExpectedHead && head === copy?.verifiedHead
-          && ['host', 'cardId', 'bootId', 'projectId', 'operationGeneration', 'disconnectGeneration']
-            .every(key => copy[key] === expected[key]);
+          && (checkEmpty ? copy?.cardId !== expected.cardId || copy.bootId !== expected.bootId
+            : head === capabilityExpectedHead && head === copy?.verifiedHead
+              && ['host', 'cardId', 'bootId', 'projectId', 'operationGeneration', 'disconnectGeneration']
+                .every(key => copy[key] === expected[key]));
       };
-      return { head, projectId: expected.projectId, readCurrent };
+      return { head, projectId: expected.projectId, checkEmpty, readCurrent };
     },
     async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal, controllerIntent, layoutRead, readCurrent } = {}) {
       assertCurrent();
