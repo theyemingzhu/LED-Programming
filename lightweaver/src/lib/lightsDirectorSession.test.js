@@ -54,6 +54,26 @@ test('a card that already reports streaming is not refused (nothing is read)', a
   await assert.doesNotReject(() => session.start(['#111111']));
 });
 
+test('frame counters separate long replies, unanswered requests, timeouts and HTTP errors without recording payloads', async () => {
+  const { session, streams, clock } = setup();
+  await session.start(['#111111']);
+  const { onHealth } = streams[0].options;
+  onHealth({ delivered: true });
+  const before = session.deliveryStats();
+  clock.tick(1800);
+  onHealth({ delivered: true });
+  onHealth({ delivered: false, lastError: Object.assign(new Error('private detail'), { name: 'TimeoutError' }) });
+  onHealth({ delivered: false, lastError: { reason: 'http-frame-failed', status: 503 } });
+  onHealth({ delivered: false, lastError: new TypeError('private address') });
+  clock.tick(2200);
+  onHealth({ delivered: true });
+  assert.deepEqual(session.deliveryStats(), { accepted: 3, missed: 3, timeouts: 1, httpErrors: 1, gaps: 2 });
+  assert.equal(before.accepted, 1);
+  await session.stop();
+  onHealth({ delivered: true });
+  assert.equal(session.deliveryStats().accepted, 3);
+});
+
 test('a delivered report sets delivered', async () => {
   const { session, streams } = setup();
   await session.start(['#111111']);

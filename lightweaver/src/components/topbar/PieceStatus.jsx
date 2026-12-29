@@ -22,6 +22,7 @@ const WORDS = {
   'light-test': ['wait', 'Checking the lights…', ''],
   'lights-off': ['off', 'Lights are off', ''],
   reconnecting: ['wait', 'Reconnecting', 'it will follow again by itself'],
+  'frame-delay': ['wait', 'Waiting for the card', 'the preview is delayed'],
   'preview-stopped': ['wait', 'Preview stopped', 'choose another pattern to resume'],
   'preview-waiting': ['wait', 'Waiting for a fresh picture', ''],
   viewing: ['wait', 'Editing a draft', ''],
@@ -61,7 +62,7 @@ function blankSetupId(link, cards) {
 // button, beside the words only when Studio may not store by itself: the card
 // holds another design, the wiring changed, or storing failed.
 // A press on the words stores the design now; nobody has to.
-export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, separateCompDraft = false, allowViewerSave = onPiece, following = null, compact = false, note = '', onKeepNow = null, installerSetup = false, children, testId }) {
+export function PieceStatus({ connected = false, needsSave = false, saving = false, onPiece = false, separateCompDraft = false, allowViewerSave = onPiece, following = null, frameDelayed = false, compact = false, note = '', onKeepNow = null, installerSetup = false, children, testId }) {
   const follow = useFollow();
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const id = link.card?.id || link.expectedCard?.id;
@@ -107,7 +108,8 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
     && canOfferViewerSave({ control, link, cards, paired: readPersistedCardIdentity(), projectId, installation: projectLifecycle.installation })) {
     return <span className={`lw-piece${compact ? ' is-compact' : ''}`} data-follow={state} data-testid="piece-status">{children}</span>;
   }
-  const [tone, words, hint] = WORDS[state];
+  const lateFrame = frameDelayed && connected && !test && state === 'reconnecting';
+  const [tone, words, hint] = WORDS[lateFrame ? 'frame-delay' : state];
   const previewCue = !!test || ['checking-preview', 'retry-preview', 'preview-waiting', 'viewing', 'light-test'].includes(state);
   const powerHold = state === 'lights-off' || state === 'checking-lights';
   const more = test === 'reconnecting' ? 'waiting for the test lights' : state === 'preview-stopped' && follow.who === 'arrange' ? 'press Retry on the artwork' : hint;
@@ -119,6 +121,7 @@ export function PieceStatus({ connected = false, needsSave = false, saving = fal
     : state === 'checking-preview' ? 'Studio is checking playback before storing this pattern.'
     : state === 'retry-preview' ? 'Playback is unconfirmed. Select a pattern to try again.'
     : state === 'preview-waiting' ? 'Studio is waiting for the preview before sending or saving this design.'
+    : lateFrame ? 'The card has not confirmed the latest picture. Automatic saving waits for the preview to catch up.'
     : state === 'viewing' ? 'This screen is not sending lights. Check who has control below.'
     : state === 'paused' ? 'Your draft stays in Studio. Edit to resume the preview or click to store the draft on the piece.'
     : state === 'preview-stopped' ? `Preview stopped. Please ${more}.`
