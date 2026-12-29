@@ -492,16 +492,17 @@ function validateImportDocument(value) {
   return errors;
 }
 
-function useMobileDrawer() {
-  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches);
+function useLabWidth(max) {
+  const media = `(max-width: ${max}px)`;
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(media).matches);
   useEffect(() => {
-    const query = window.matchMedia('(max-width: 640px)');
-    const update = () => setMobile(query.matches);
+    const query = window.matchMedia(media);
+    const update = () => setMatches(query.matches);
     update();
     query.addEventListener?.('change', update);
     return () => query.removeEventListener?.('change', update);
-  }, []);
-  return mobile;
+  }, [media]);
+  return matches;
 }
 
 function safeFilename(name) {
@@ -659,7 +660,8 @@ export default function PatternLabScreen({
   const [workingCopyError, setWorkingCopyError] = useState('');
   const [pendingProjectSave, setPendingProjectSave] = useState(null);
   const [projectActionBusy, setProjectActionBusy] = useState(false);
-  const mobileDrawer = useMobileDrawer();
+  const mobileDrawer = useLabWidth(640);
+  const separateVerdict = useLabWidth(900);
   const drawerOpen = sheetDetent !== 'closed';
   // Modal-ness is a property of ONE detent, not of "the drawer is open".
   // Everything downstream — the preview's `inert`, the dismiss backdrop, the
@@ -2068,8 +2070,8 @@ export default function PatternLabScreen({
   );
 
   // The card verdict: can the piece play this, in one tag and one sentence.
-  // On a laptop it sits in the toolbar beside the steps, so it costs no row of
-  // its own. On a phone it keeps its own line under the toolbar. Either way it
+  // On a wide screen it sits in the toolbar beside the steps. On a tablet
+  // or phone it keeps its own line under the toolbar. Either way it
   // is said before you sculpt, not found in a fold afterwards, and the copy is
   // the same map the Add to Looks button reads, so the two cannot drift.
   const verdict = draft && compatibility && (
@@ -2133,7 +2135,7 @@ export default function PatternLabScreen({
             <BackChevron />
             Back to Patterns
           </button>
-          {!mobileDrawer && verdict}
+          {!separateVerdict && verdict}
           <button
             type="button"
             className="plab-build-scene"
@@ -2162,7 +2164,7 @@ export default function PatternLabScreen({
           </nav>
         </header>
 
-        {mobileDrawer && verdict}
+        {separateVerdict && verdict}
 
         <section className="plab-workspace" aria-label="Pattern authoring workspace" ref={workspaceRef}>
           <div className="plab-preview" inert={sheetModal ? '' : undefined}>

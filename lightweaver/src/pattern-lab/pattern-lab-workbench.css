@@ -547,10 +547,20 @@
     font-size: var(--text-micro);
   }
 
-  /* The card verdict is one slim line on a phone, so the lights get the room. */
-  .plab-screen .plab-scroll > .plab-verdict { gap: var(--space-2); padding: var(--space-1) var(--space-3); flex-wrap: nowrap; }
-  .plab-screen .plab-scroll > .plab-verdict p { overflow: hidden; font-size: var(--text-caption); white-space: nowrap; text-overflow: ellipsis; }
+  /* The verdict gets its own line before the sheet breakpoint. A long
+     message may wrap, but cannot widen the implicit phone grid column. */
+  .plab-screen .plab-scroll { grid-template-columns: minmax(0, 1fr); }
+  .plab-screen .plab-scroll > .plab-verdict { min-width: 0; gap: var(--space-2); padding: var(--space-1) var(--space-3); flex-wrap: nowrap; }
+  .plab-screen .plab-scroll > .plab-verdict p { font-size: var(--text-caption); overflow-wrap: anywhere; }
   .plab-screen .plab-scroll > .plab-verdict .plab-verdict-tag { padding: var(--hair) var(--stack-space); border-radius: 999px; }
+}
+
+@media (max-width: 720px) {
+  .plab-screen .plab-workflow-step .plab-step-icon { display: none; }
+}
+
+@media (min-width: 641px) and (max-width: 720px) {
+  .plab-screen .plab-workflow-step, .plab-screen .plab-build-scene { min-height: 44px; }
 }
 
 /* ── Phone: the same workbench, stacked ────────────────────────────────────
@@ -591,7 +601,6 @@
     background: transparent;
     color: var(--text-mid);
   }
-  .plab-screen .plab-workflow-step > svg { display: none; }
   .plab-screen .plab-workflow-step .plab-workflow-label,
   .plab-screen .plab-workflow-step:last-child .plab-workflow-label {
     display: inline;
@@ -754,4 +763,13 @@
     width: auto;
   }
   .plab-screen .plab-actions > .plab-recipe-files { margin-left: auto; }
+}
+
+@media (max-width: 360px) {
+  .plab-screen .plab-toolbar { gap: 0; padding-inline: 0; }
+  .plab-screen .plab-toolbar-identity { margin-left: var(--space-1); }
+  .plab-screen .plab-toolbar .plab-workflow-step { min-width: var(--lw-tap, 44px); padding-inline: 2px; }
+  .plab-screen .plab-toolbar .plab-workflow-step .plab-workflow-label,
+  .plab-screen .plab-toolbar .plab-build-scene { font-size: var(--text-micro); }
+  .plab-screen .plab-toolbar .plab-build-scene { padding-inline: var(--space-1); }
 }
