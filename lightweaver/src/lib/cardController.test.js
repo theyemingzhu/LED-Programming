@@ -1685,6 +1685,46 @@ test('a combined read cannot excuse a foreign head, stale grant, another project
   }
 });
 
+test('a layout commit fences the old heartbeat until the receipt and the same live lease agree', async () => {
+  for (const order of ['receipt first', 'status first', 'expired', 'rival']) {
+    const c = bench();
+    const before = { ...link(status(spirit, {
+      capabilities: { controllerLease: 1, exactWrites: { version: 1 }, ownerNoTouch: 1 },
+      buildId: 'controller-practice', buildNumber: 3500, firmwareVersion: '1.9.1', provisioningContractVersion: 1, outputReady: true,
+      runtimePhase: 'ready', knownGoodProject: true, commandReady: true, configValid: true,
+    })), operationGeneration: 7 };
+    c.select(before);
+    assert.ok((await c.request(before, { screen: 'Save' })).ok);
+    const next = 'b'.repeat(64);
+    const finish = c.holdLayoutCommit(before, c.get(spirit).generation, {
+      cardId: spirit, bootId: 'first', operationGeneration: 7, projectId: 'mandala', expectedHead: head, contentHash: next,
+    });
+    assert.equal(typeof finish, 'function');
+    // The card already has the new head. A heartbeat with the old one
+    // would get binding-changed even though the boot and owner never moved.
+    const after = { ...before, readiness: { ...before.readiness, projectHead: next,
+      controller: { ...free, active: true, generation: order === 'rival' ? 2 : 1, expiresInMs: 4500 } } };
+    c.advance(5000);
+    await c.renew(spirit);
+    assert.deepEqual(c.sent.map(r => r.action), ['claim'], 'before either answer');
+    const receipt = { ok: true, head: next, capabilityHeadAdvanced: true };
+    if (order === 'status first') c.observe(after);
+    else finish(receipt, before);
+    c.advance(5000);
+    await c.renew(spirit);
+    assert.deepEqual(c.sent.map(r => r.action), ['claim'], order);
+    if (order === 'expired') c.advance(5001);
+    if (order === 'status first') finish(receipt, after);
+    else c.observe(after);
+    if (c.renewing(spirit)) await c.renewing(spirit);
+    const safe = order === 'receipt first' || order === 'status first';
+    assert.equal(c.canControl(before), false);
+    assert.equal(c.canControl(after), safe, order);
+    assert.deepEqual(c.sent.slice(1).map(r => [r.action, r.expectedGeneration, r.expectedProjectHead]),
+      safe ? [['renew', 1, next]] : [], order);
+  }
+});
+
 test('only an accepted config or exact backup head advances the same controller, and old commands are fenced', async () => {
   const c = bench();
   const before = link();

@@ -374,10 +374,12 @@ export function createCardController({
     // The same controller may install a different project or advance the
     // offline copy. Keep its grant only after the exact accepted result is
     // independently reported. Older requests remain bound to the old key.
+    let heartbeatDue = false;
     if (entry?.expected?.keys.has(target.key) && entry.expected.until > now()
       && valid(entry.target, entry) && entry.target.localOnly === target.localOnly) {
       noteLocalSave(entry, target, { required: target.key });
       if (entry.target.status.projectId !== target.status.projectId) publish(entry, { source: '' });
+      heartbeatDue = entry.expected.due;
       entry.expected = null;
       entry.target = target;
     }
@@ -400,6 +402,8 @@ export function createCardController({
     if (target.localOnly) syncLocal(entry);
     else if (target.status.capabilities.controllerLease === 1 && wireInfo(target.status.controller)) {
       report(entry, target.status.controller, target.status.ok !== false);
+      if (heartbeatDue && target.status.ok !== false && target.status.controller === entry.wire
+        && valid(target, entry)) void renew(target.id);
       // A lost reply is not proof of a restart. Only a fresh report of
       // that same live grant can resume its deferred heartbeat.
       if (entry.activation?.unknownAt && entry.activation.unknownAt !== target.status
@@ -465,7 +469,7 @@ export function createCardController({
     }
     keys.delete(target.key);
     if (keys.size) {
-      entry.expected = { keys, until, config, operationGeneration: link.operationGeneration };
+      entry.expected = { keys, until, config, layout: path === '/api/projects/commit', operationGeneration: link.operationGeneration };
       noteLocalSave(entry, target, config ? { replaced: target.key } : { required: [...keys][0] });
     }
   }
@@ -620,7 +624,7 @@ export function createCardController({
   function holdLayoutCommit(link, generation, body, signal) {
     const target = targetOf(link);
     const entry = entries.get(target?.id);
-    if (entry?.layoutCommit) throw failed('controller-busy');
+    if (entry?.layoutCommit || (entry?.flight && !target.localOnly)) throw failed('controller-busy');
     if (!valid(target, entry) || entry.expected || entry.activation || entry.testing || entry.snapshot.busy || selected !== target.id
       || !confirmedConfig(target) || link.validatedBootId !== target.bootId || !supportsExactCardWrites(target.status)
       || !target.head || !target.status.projectFingerprint
@@ -670,6 +674,7 @@ export function createCardController({
         return;
       }
       accepted(link, generation, '/api/projects/commit', body, receipt);
+      if (entry.expected && pending.due) entry.expected.due = true;
       if (advanced) observe(current);
     };
   }
@@ -970,8 +975,14 @@ export function createCardController({
     plan(entry);
     return { ok: true };
   }
+  // Firmware checks the offline head on every controller request. Once a
+  // commit is sent the old head may already be stale, and the receipt alone
+  // cannot authorize its replacement. Keep the original lease deadline.
+  function controllerHold(entry) {
+    return entry.activation || (!entry.target.localOnly && (entry.layoutCommit || (entry.expected?.layout && entry.expected)));
+  }
   function run(entry, action, options = {}) {
-    if (entry.activation) return Promise.resolve(denied('controller-busy'));
+    if (controllerHold(entry)) return Promise.resolve(denied('controller-busy'));
     entry.action = action;
     entry.group = !!options.group;
     const pending = change(entry, action, options).finally(() => { if (entry.flight === pending) entry.flight = null; });
@@ -1047,8 +1058,9 @@ export function createCardController({
       return denied('controller-changed');
     }
     if (entry.flight) return entry.flight;
-    if (entry.activation) {
-      entry.activation.due = true;
+    const hold = controllerHold(entry);
+    if (hold) {
+      hold.due = true;
       plan(entry);
       return denied('controller-busy');
     }
@@ -1088,7 +1100,7 @@ export function createCardController({
     const entry = entries.get(target?.id);
     if (!valid(target, entry)) return denied('controller-required');
     if (entry.flight) await entry.flight;
-    if (!valid(target, entry) || entry.activation) return denied('controller-changed');
+    if (!valid(target, entry) || controllerHold(entry)) return denied('controller-changed');
     entry.testing = !!active;
     return run(entry, 'renew', { screen, clearSource: true, fetchImpl: entry.fetchImpl });
   }
@@ -1227,7 +1239,8 @@ export async function controllerForCommand(link, path, { signal, fetchImpl, scre
   const generation = cardControlGeneration(target.id);
   const activation = !target.localOnly && route === '/api/wiring/activate';
   const setup = route === '/api/config' && firstSetup(target);
-  const renewing = (activation || setup) && registry().renewing(target.id);
+  const layout = !target.localOnly && route === '/api/projects/commit';
+  const renewing = (activation || setup || layout) && registry().renewing(target.id);
   if (renewing) await renewing;
   const headers = registry().headers(link, { layoutRead, route });
   const verify = current => {
