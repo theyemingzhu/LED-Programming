@@ -163,6 +163,68 @@ test('two isolated editors can inspect, claim, take and release without a stale 
   }
 });
 
+test('a named stream in another browser survives ordinary navigation in the old editor', async ({ page, browser }, info) => {
+  const { open, card } = board(true, { matchingStrip: true });
+  const other = await independent(browser, info);
+  const name = () => card.httpLeaseLog.at(-1)?.windowId;
+  const lastLease = () => card.requests.filter(r => r.path === '/api/stream/frame').at(-1)?.body?.leaseId;
+  const received = () => card.frames.length;
+  const changes = () => card.requests.filter(r => r.method === 'POST'
+    && (persisted(r.path) || ['/api/stream/lease', '/api/stream/stop', '/api/control'].includes(r.path)));
+  try {
+    await Promise.all([open(page), open(other)]);
+    for (const operator of [page, other]) {
+      await openMenu(operator);
+      await expect(panel(operator)).toContainText('This browser only. Other computers can still control this card.');
+      await dismiss(operator);
+    }
+    await pick(page, 'Forge');
+    await expect.poll(received).toBeGreaterThan(2);
+    const first = name(), oldLease = lastLease();
+    expect(first).toBeTruthy();
+    expect(oldLease).toBeTruthy();
+    await pick(other, 'Ocean');
+    await expect.poll(name).not.toBe(first);
+    const second = name();
+    expect(second).toBeTruthy();
+    const afterSwitch = received();
+    await expect.poll(received).toBeGreaterThan(afterSwitch + 5);
+    // A new binding on this generation of firmware rejects every later
+    // frame with A's former lease, leaving B in place.
+    const secondLeaseIndex = card.requests.findIndex(r => r.path === '/api/stream/lease' && r.body?.windowId === second);
+    expect(secondLeaseIndex).toBeGreaterThan(0);
+    await expect.poll(() => card.requests.slice(secondLeaseIndex + 1)
+      .some(r => r.path === '/api/stream/frame' && r.body?.leaseId === oldLease)).toBe(true);
+    const previous = changes().length;
+    const accepted = received();
+    await expect.poll(received).toBeGreaterThan(accepted + 4);
+    await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+    await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+    await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+    await expect(page.getByPlaceholder('Search patterns')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('old-operator-return.png') });
+    const atReturn = received();
+    await expect.poll(() => changes().length > previous || received() >= atReturn + 6).toBe(true);
+    expect(changes().slice(previous).map(r => r.path), 'Navigation cannot take back the lights or store an old look').toEqual([]);
+    expect(received()).toBeGreaterThanOrEqual(atReturn + 6);
+    expect(name()).toBe(second);
+    expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toEqual([]);
+    await controls(page, 'view');
+    await openMenu(page);
+    await expect(panel(page)).toContainText('Another Studio window took the lights.');
+    await other.screenshot({ path: info.outputPath('new-operator-playing.png') });
+    await press(page, 'take');
+    await pick(page, 'Plasma');
+    const regained = received();
+    await expect.poll(name).toBe(first);
+    await expect.poll(received).toBeGreaterThan(regained + 3);
+    await controls(other, 'view');
+    expect(card.requests.filter(r => r.method === 'POST' && persisted(r.path))).toEqual([]);
+  } finally {
+    await other.context().close();
+  }
+});
+
 test('old firmware names its browser-only limit and coordinates two tabs without a controller endpoint', async ({ page }, info) => {
   const { open, card } = board(true);
   const other = await page.context().newPage();
