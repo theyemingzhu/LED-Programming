@@ -224,6 +224,26 @@ test('two blank cards become two linked pieces: one press each, the Wi-Fi typed 
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
 });
 
+test('Back to Card remembers the completed USB check without claiming the cable is still connected', async ({ page, request }) => {
+  const { cards, mandala } = await open(page, request);
+  await start(page);
+  await pick(page, 'Mandala');
+  await page.getByTestId('piece-install').click();
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  await expect(page.getByTestId('piece-lit')).toBeVisible({ timeout: 90_000 });
+  expect(cards[0].state.projectId).toBe(mandala.document.id);
+  const commands = () => page.evaluate(() => (window as any).__board.commands.length);
+  const before = await commands();
+  // No one is with the lights to give a visual verdict.
+  await page.getByRole('button', { name: 'Back to Card', exact: true }).click();
+  await expect(page.getByTestId('find-card-where')).toHaveText('This card is connected on Wi-Fi. USB checked during setup.');
+  expect(await commands()).toBe(before);
+  expect(writes(cards[0])).toHaveLength(1);
+  expect(writes(cards[1])).toHaveLength(0);
+});
+
 test('turning the tick off forgets the Wi-Fi at once', async ({ page, request }) => {
   await open(page, request);
   await start(page);
@@ -608,4 +628,73 @@ test('the piece a card last held is picked by the card alone, and any other can 
   await expect(page.getByRole('heading', { name: 'Mandala is playing. Do the lights look right?' })).toBeVisible({ timeout: 90000 });
   expect(cards[1].state.projectId).toBe(mandala.document.id);
   expect(library.artworks.size).toBe(2);
+});
+
+test('rejected Wi-Fi pauses setup without claiming a join or writing a project', async ({ page, request }) => {
+  const { cards } = await open(page, request);
+  await start(page);
+  await pick(page, 'Mandala');
+  await page.getByTestId('piece-install').click();
+  const steps = page.getByTestId('piece-progress');
+  const wifi = steps.locator('[data-step="wifi"]');
+  await expect(page.getByTestId('usb-wifi-setup')).toBeVisible({ timeout: 30_000 });
+  await expect(wifi).toContainText('Waiting for Wi-Fi details');
+  await page.evaluate(() => { (window as any).__board.wrongPassword = true; });
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  await expect(wifi).toHaveAttribute('data-state', 'stopped', { timeout: 30_000 });
+  await expect(wifi).toContainText('Wi-Fi setup paused');
+  await expect(steps).not.toContainText('Joined ');
+  await expect(steps.locator('[data-step="software"]')).toHaveAttribute('data-state', 'done');
+  await expect(steps.locator('[data-step="load"]')).toHaveAttribute('data-state', 'later');
+  await expect(page.getByTestId('piece-lit')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__board.flashes)).toHaveLength(1);
+  expect(writes(cards[0])).toHaveLength(0);
+  expect(writes(cards[1])).toHaveLength(0);
+});
+
+for (const lostReply of [false, true]) test(lostReply
+  ? 'a lost playback reply never repeats setup or a remembered command'
+  : 'the live artwork look and the saved composition remain distinct after setup', async ({ page, request }) => {
+  const { cards, library } = await open(page, request);
+  const project = piece('Mandala Test', 1);
+  project.layout.groupings = {
+    version: 3, activeId: 'g1', swatches: {},
+    groupings: [{ id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {}, whole: { look: { swatchId: 'ripple' } }, layers: [{
+      id: 'p16', name: 'GPIO 16', mirrorOf: null, look: null, children: project.layout.strips.map((strip: { id: string }) => ({ stripId: strip.id })),
+    }] }],
+  };
+  const saved = library.seed('Mandala Test', { revisions: [project] });
+  const place = library.seedPlace('Gallery');
+  const art = library.seedArtwork({ name: 'Mandala', placeId: place.id, projectId: saved.id, cardId: 'lw-0123456789a9', position: 2 });
+  const resume = { look: 'aurora', brightness: 0.25, on: true, mode: 'look', updatedAt: '2026-12-20T10:00:00.000Z' };
+  library.ownerSets.set(art.id, { set: { ...normalizeOwnerSet(null), resume }, version: 1, updatedAt: null });
+  let attempts = 0;
+  await page.route(url => url.hostname === BOARDS[0].host && url.pathname === '/api/exact/v1/control', async route => {
+    if (route.request().method() === 'POST' && route.request().postDataJSON()?.brightness === resume.brightness) {
+      attempts++;
+      if (lostReply) return route.abort('connectionreset');
+    }
+    return route.fallback();
+  });
+  await start(page);
+  await page.getByTestId('piece-picker').getByRole('button', { name: /^Mandala Test/ }).click();
+  await page.getByTestId('piece-takeover').getByRole('button', { name: 'Taking over' }).click();
+  await page.getByTestId('piece-install').click();
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  await page.getByTestId('usb-wifi-password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  const lit = page.getByTestId('piece-lit');
+  await expect(lit).toBeVisible({ timeout: 90_000 });
+  await expect(lit).toContainText('Saved in Artworks and places as Mandala.');
+  await expect(lit.getByTestId('piece-resumed')).toHaveText(lostReply
+    ? 'Studio could not confirm the remembered look. Check playback on the card.'
+    : 'Live look for Mandala · Aurora, 25%. Your saved composition stays the same.');
+  await expect(lit.getByRole('button', { name: 'Start fresh instead' })).toHaveCount(lostReply ? 0 : 1);
+  expect(attempts).toBe(1);
+  expect(writes(cards[0])).toHaveLength(1);
+  expect(cards[0].state.projectId).toBe(saved.document.id);
+  expect(library.projects.get(saved.id)!.document.layout.groupings).toEqual(project.layout.groupings);
+  expect(writes(cards[1])).toHaveLength(0);
 });
