@@ -486,7 +486,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false, onAll = 
                   <WireChip chip={chip}/>
                   {stripRows.get(row.id)?.length > 0 && <button type="button" className={`cg-strips-fold${showsStrips(row.id) ? ' is-open' : ''}`} data-testid={`comp-strips-${row.id}`} aria-expanded={showsStrips(row.id)}
                           aria-label={showsStrips(row.id) ? `Fold the strips of ${row.name}` : `Show the strips of ${row.name}`}
-                          onClick={event => { event.stopPropagation(); setStripsOpen(now => ({ ...now, [row.id]: !showsStrips(row.id) })); }}>{CHEVRON}</button>}
+                          onClick={event => { if (event.ctrlKey || event.metaKey || event.shiftKey) return; /* adding a row to the selection: the row takes it */ event.stopPropagation(); setStripsOpen(now => ({ ...now, [row.id]: !showsStrips(row.id) })); }}>{CHEVRON}</button>}
                   <span className="cg-label-name">{row.name}</span>{row.sides > 0 && <b className="cg-tag" title={`Kaleidoscope, ${row.sides} sides`}>{'\u2726'}{row.sides}</b>}
                 </span>
                 {acrossRow(row, column => swatchCell(column, row, index === layerRows.length - 1))}
