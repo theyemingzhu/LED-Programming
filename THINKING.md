@@ -1598,3 +1598,25 @@ Contract: `docs/cards-bar.md`.
 
 **Open:** not tried with real cards. Numbers are kept per browser, so two computers can
 number the same cards differently until the cards are named.
+
+## 2026-12-29 - Flow, Feel and Sound open into picture cards
+
+**Topic:** Adrian did not know what the icons in the Flow, Feel and Sound rows mean. "Great
+for advanced, easy for beginner."
+
+**Decision:** The icons stay in the row. A click on the row's name opens one card for each
+choice: a small piece that plays what the choice does, the icon, the name and one line. One
+row is open at a time. On a phone the closed row shows only the chosen icon and its name, the
+whole row opens the cards, and they come up from the bottom. The pictures are worked out from
+the time alone (`lib/choicePicture.js`), in the colors the selection shows.
+
+**Rejected, with reasons:**
+- **New names for the rows (Travels, Slow change, Music).** He chose to keep the icons and
+  names for people who know them.
+- **A "Show me" button on each row.** His words: it "is not going to display well on a cell phone".
+- **The cards inside the Adjust panel.** Built first. The panel is short and scrolls, so the
+  cards opened out of sight. They float beside it.
+- **Playing the real pattern engine in each card.** The cards teach one thing each; a made-up
+  piece and a made-up beat show it more clearly, with slow changes shown faster and said so.
+
+**Open:** pointing at a card does not yet play it on the real piece; a click does.
