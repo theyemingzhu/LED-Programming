@@ -177,5 +177,10 @@ export function useKeepOnPiece({ active = true, screen = 'pattern', cardId = '',
     }
     if (!saving && (pending || stored)) savingEdit.current = null;
   }, [active, key, stored, pending, owed, projectId, screen, control.generation, saving, marker]);
-  return { waiting: Boolean(due), failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
+  // The pending edit survives a delivery gap, but its clock cannot write.
+  // Describe that gap only for the current edit and its own preview.
+  const waitingFor = scope && screen === 'pattern' && follow.who === 'patterns'
+    ? rendererWaiting || follow.state === 'preview-waiting' ? 'preview' : follow.state === 'reconnecting' ? 'card' : ''
+    : '';
+  return { waiting: Boolean(due), waitingFor, failed: Boolean(pending && !saving && tries >= KEEP_TRIES) };
 }

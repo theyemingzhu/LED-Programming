@@ -98,6 +98,16 @@ test('the installed chip identifies strip-only playback without hiding a pending
   assert.equal(chipText('matches', { ...partial, cardLifecycle: { projectIdRelationship: 'different' } }), 'Card holds another project');
 });
 
+test('a delay names what this save is waiting for only while the same project has control', () => {
+  const keeping = { waiting: true, waitingFor: 'card' };
+  assert.equal(chipText('matches', { keeping }), 'Save waits for card');
+  assert.equal(chipText('differs', { keeping: { waitingFor: 'preview' } }), 'Save waits for preview');
+  assert.equal(chipText('matches', { keeping, storing: true }), 'Saving changes…');
+  assert.equal(chipText('differs', { keeping, switchingCard: true }), 'Draft kept separately');
+  assert.equal(chipText('differs', { keeping, pieceIsOurs: false }), 'Draft kept separately');
+  assert.equal(chipText('differs', { keeping, cardLifecycle: { projectIdRelationship: 'different' } }), 'Card holds another project');
+});
+
 test('both whole-piece and section previews show the pending save instead of a separate draft or an installed look', () => {
   assert.deepEqual([chipText('differs'), chipText('matches')], ['Save pending', 'Save pending']);
   assert.equal(chipText('differs', { storing: true, keeping: {} }), 'Saving changes…');

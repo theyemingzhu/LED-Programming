@@ -4604,6 +4604,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const saveStatus = !active || switchingCard || !connected || !liveCardId || !projectId
       || cardLink?.readiness?.cardId !== liveCardId || cardLink.readiness.projectId !== projectId ? ''
       : storing && savingHere ? 'Saving changes…'
+      : pieceIsOurs && keeping.waitingFor === 'card' ? 'Save waits for card'
+      : pieceIsOurs && keeping.waitingFor === 'preview' ? 'Save waits for preview'
       : pieceIsOurs && keeping.waiting ? 'Save pending'
       : pieceIsOurs && hasChangedAssignments ? 'Not saved yet' : '';
     const keepsItself = layoutHasLights && !holdPreviewSave && cardSave.status !== 'failed' && (pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed));

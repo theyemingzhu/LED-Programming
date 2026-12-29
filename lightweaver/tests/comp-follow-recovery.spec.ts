@@ -743,11 +743,14 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
   await follows();
   // The nominal save time falls inside a gap in replies on the same live stream.
+  const chip = page.getByTestId('installed-project-chip');
+  await expect(chip).toHaveText('Save pending');
   await page.waitForTimeout(9_500);
   delayFrames(true);
   const started = Date.now();
   try {
     await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 4_000 });
+    await expect.soft(chip).toHaveText('Save waits for card', { timeout: 700 });
     await page.waitForTimeout(Math.max(0, 2_900 - (Date.now() - started)));
     expect(writes(), 'nothing is written while delivery is uncertain').toHaveLength(1);
   } finally {
@@ -756,6 +759,7 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   const released = Date.now();
   const before = card.frames.length;
   await follows();
+  await expect(chip).toHaveText('Save pending');
   await expect.poll(() => card.frames.length).toBeGreaterThan(before);
   await expect.poll(() => writes().length, { timeout: 8_000 }).toBe(2);
   expect(Date.now() - released).toBeGreaterThanOrEqual(3_000);

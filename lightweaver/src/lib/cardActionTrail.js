@@ -171,8 +171,17 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     if (pending.has(id)) { pattern.waiting = saveReason; return; }
     pattern.last = saveReason;
     if (pattern.count >= 12) {
-      const first = recent.findIndex(e => e.click === pattern.action.click && e.step === 'timer');
-      if (first >= 0) recent.splice(first, 1);
+      // Repeated short waits must not bury the reason a two-minute save
+      // took longer. Keep the first start, latest reset and next start.
+      const same = e => e.click === pattern.action.click && e.step === 'timer';
+      const start = e => same(e) && e.saveReason === 'timer-set';
+      const first = recent.findIndex(start);
+      const latest = recent.findLastIndex(start);
+      const reset = recent.findLastIndex(e => same(e) && ![
+        'timer-set', 'frame-wait', 'frame-resume', 'renderer-wait', 'renderer-resume',
+      ].includes(e.saveReason));
+      const oldest = recent.findIndex((e, i) => same(e) && i !== first && i !== latest && i !== reset);
+      if (oldest >= 0) recent.splice(oldest, 1);
     } else pattern.count++;
     append(pattern.action, 'timer', { screen: 'pattern', saveReason }, now());
   }

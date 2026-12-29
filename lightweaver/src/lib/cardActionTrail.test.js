@@ -47,6 +47,33 @@ test('save timer notes follow one accepted edit, stay bounded and stop at a new 
   assert.deepEqual(t.read().recent, []);
 });
 
+test('a long save keeps the start and the latest clock reset through repeated short frame waits', () => {
+  const b = bench(), t = b.trail;
+  const id = t.begin('pattern', { screen: 'pattern' });
+  t.finish(id, 'ok', { code: 'frame-accepted' });
+  b.advance(500);
+  t.timer(id, 'timer-set');
+  b.advance(90_000);
+  t.timer(id, 'new-stream');
+  b.advance(20_000);
+  t.timer(id, 'stream-reset');
+  b.advance(2500);
+  t.timer(id, 'timer-set');
+  for (let i = 0; i < 15; i++) {
+    b.advance(6000);
+    t.timer(id, 'frame-wait');
+    b.advance(1800);
+    t.timer(id, 'frame-resume');
+  }
+  t.timer(id, 'timer-due');
+  const notes = b.load().read().recent.filter(e => e.step === 'timer');
+  assert.equal(notes.length, 12);
+  assert.equal(notes[0].elapsed, 500);
+  assert.ok(notes.some(e => e.saveReason === 'stream-reset' && e.elapsed === 110_500));
+  assert.ok(notes.some(e => e.saveReason === 'timer-set' && e.elapsed === 113_000));
+  assert.deepEqual(notes.slice(-3).map(e => e.saveReason), ['frame-wait', 'frame-resume', 'timer-due']);
+});
+
 test('a frozen failure keeps the previous 30 seconds, including another action and the full duration of a slow save', () => {
   const b = bench();
   const t = b.trail;
