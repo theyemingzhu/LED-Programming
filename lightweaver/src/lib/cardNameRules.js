@@ -41,6 +41,15 @@ export function cardNameFromStatus(status) {
   return typeof status?.cardName === 'string' ? status.cardName.trim().slice(0, 64) : '';
 }
 
+// Only a definite empty string from this card can supersede a cached device
+// name. Normalized readiness keeps that fact separately from an absent name.
+export function reportsEmptyCardName(status, cardId, bootId) {
+  return Boolean(typeof cardId === 'string' && cardId.trim() && typeof bootId === 'string' && bootId.trim()
+    && status?.cardId === cardId && status.bootId === bootId
+    && supportsCardName(status) && (status.cardName === ''
+      || (status.cardNameSupported === true && status.cardNameCleared === true && !Object.hasOwn(status, 'cardName'))));
+}
+
 /** Validates what an owner typed before it is sent. Empty means "no name". */
 export function normalizeCardNameInput(value) {
   const name = typeof value === 'string' ? value.trim() : '';

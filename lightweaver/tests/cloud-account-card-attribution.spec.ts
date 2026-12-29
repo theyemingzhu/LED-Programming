@@ -18,7 +18,13 @@ test.beforeEach(async ({ context, baseURL }) => {
           return () => window.fixture.listeners.delete(listener);
         };
         export const getCardLinkState = () => window.fixture.link;
+        // Keep the whole connection boundary in memory, including the
+        // offline layout receipt consulted after a project has been sent.
+        export const getSharedCardLink = () => ({ getState: getCardLinkState, subscribe: subscribeCardLink });
+        export const projectAfterLayoutBackup = () => null;
+        export const sameLayoutBackupSelection = () => false;
         export const isCardLinkConnected = link => link.state === 'connected-direct';
+        export const isCardTransportConnected = isCardLinkConnected;
         export const isCardLinkUserDisconnected = link => link.reason === 'disconnected-by-user';
       `,
     };

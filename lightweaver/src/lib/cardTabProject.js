@@ -4,19 +4,40 @@ import { cardProjectFingerprintVariants, matchesCardProjectEvidence, resolveCard
 import { installedProjectIdFromCardStatus } from './cardReadiness.js';
 import { sameProjectLibraryRecordSnapshot } from './projectStorage.js';
 
-// Only a deliberate card tab follows the installed version. A null result
-// keeps the normal library choice, including a newer or richer online draft.
+// A card can identify a drawing but cannot distinguish two library records
+// with the same embedded ID. Require the settled record and its fresh read to
+// agree before keeping the editor, its compositions and its undo history.
+function sameOnlineProject(online, remote, snapshot) {
+  const document = snapshot.project;
+  const matches = online?.projects?.filter(item => item.embeddedProjectId === document?.id) || [];
+  const same = item => item?.id === snapshot.remoteId && item.embeddedProjectId === document.id
+    && !item.archived && !item.draftOfProjectId && item.createdBy === remote.createdBy && item.revision === remote.revision;
+  return Boolean(document?.id && remote?.createdBy && Number.isSafeInteger(remote.revision) && remote.revision > 0
+    && !remote.missingRecordingNotice && ![document, remote.document].some(copy =>
+      copy?.origin?.kind === 'card-partial' || copy?.origin?.kind === ARTWORK_READONLY_KIND)
+    && matches.length === 1 && same(matches[0]) && same(online.active) && same(remote));
+}
+
+// Only a deliberate tab opening another project follows an installed browser
+// copy. A null result keeps the ordinary library open path.
 export function openVerifiedTabCopy({
-  remote, link, readBrowserProjects, openPieceItem, onMatchedProjectVerified,
+  remote, link, saved, online, readBrowserProjects, openPieceItem, onMatchedProjectVerified,
   canApply, stillCurrent, verifyTarget,
 }) {
   const status = link?.readiness;
   const projectId = installedProjectIdFromCardStatus(status);
-  if (!isCardLinkConnected(link) || !status?.cardId || link.card?.id !== status.cardId
-    || !status.bootId || link.validatedBootId !== status.bootId || !status.projectHead
-    || status.productionJobId || status.productionJobDigest
-    || !projectId || remote?.document?.id !== projectId || (remote.embeddedProjectId && remote.embeddedProjectId !== projectId)
-    || remote.archived || !readBrowserProjects || !openPieceItem || !onMatchedProjectVerified) return null;
+  const identified = isCardLinkConnected(link) && status?.cardId && link.card?.id === status.cardId
+    && status.bootId && link.validatedBootId === status.bootId && !status.productionJobId && !status.productionJobDigest
+    && projectId && remote?.document?.id === projectId && (!remote.embeddedProjectId || remote.embeddedProjectId === projectId)
+    && !remote.archived;
+  const current = saved?.snapshot;
+  if (current?.remoteId && (current.project?.id === projectId || current.remoteId === remote?.id)) {
+    if (!identified || !saved.ok || saved.destination !== 'cloud' || !canApply() || !stillCurrent()
+      || !sameOnlineProject(online, remote, current)) return { ok: false, reason: 'card-project-mismatch' };
+    // Only the caller's exact fingerprint check can certify this installation.
+    return { ok: true, source: 'current', project: { ...remote, document: current.project } };
+  }
+  if (!identified || !status.projectHead || !readBrowserProjects || !openPieceItem || !onMatchedProjectVerified) return null;
   const evidence = { ...status, projectId };
   const fingerprints = cardProjectFingerprintVariants(remote.document, evidence.capabilities);
   if (!fingerprints[0] || fingerprints.includes(evidence.projectFingerprint)) return null;

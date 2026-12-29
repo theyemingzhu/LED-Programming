@@ -16,17 +16,20 @@ import {
   typedPickerTarget,
 } from '../../lib/cardPicker.js';
 import { usePickerConnection } from '../../v3/useFoundCard.js';
+import { useCardTabs } from '../../v3/CardTabsContext.jsx';
 import { checkedPickerRoutes, startPickerRequest, wifiChoiceFor } from '../../lib/cardPickerRoutes.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import {
   cardKnownToTakeName, cardNameWriteRoute, cardRenameNotice, writeCardName, writeCardNameViaBridge,
 } from '../../lib/cardName.js';
-import { cardWord, giveCardWords } from '../../lib/cardWords.js';
+import { cardElement, giveCardElements } from '../../lib/cardElements.js';
+import { deriveCardHomeName } from '../../lib/cardHomeName.js';
+import { reportsEmptyCardName, supportsCardName } from '../../lib/cardNameRules.js';
 import { useOptionalCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './card-picker.css';
 
 // One rule for every name on this screen: the card's own name, else this
-// browser's label or the account's, else the card's word ("Sky").
+// browser's label or the account's, else the card's element.
 const cardName = pickerCardName;
 
 function shortId(card, cards) {
@@ -53,7 +56,7 @@ function lastSeenDate(value) {
 
 const NO_ACCOUNT_CARDS = [];
 
-export function CardPicker({ activeCardId = '', defaultCard = null, activeProject = null, unavailable = false, onConnected }) {
+export function CardPicker({ activeCardId = '', defaultCard = null, activeProject = null, unavailable = false, onFound, onConnected }) {
   const [cards, setCards] = useState(readCardPickerRecords);
   const [address, setAddress] = useState('');
   const [pending, setPending] = useState('');
@@ -68,6 +71,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   const renameTrigger = useRef(null);
   const cloud = useOptionalCloudLibrary();
   const selectCard = usePickerConnection();
+  const tabs = useCardTabs()?.tabs;
   const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const accountCards = cloud?.cards || NO_ACCOUNT_CARDS;
 
@@ -115,10 +119,17 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   // remembered the last time it was probed.
   const liveReadiness = activeCardId && link?.card?.id === activeCardId && link.readiness?.cardId === activeCardId
     ? link.readiness : null;
-  const currentCards = liveReadiness?.cardNameSupported === true
-    ? mergedCards.map(card => (card.id === activeCardId ? { ...card, cardName: liveReadiness.cardName || '' } : card))
-    : mergedCards;
-  giveCardWords(mergedCards.map(card => card.id));
+  const liveName = supportsCardName(liveReadiness) ? deriveCardHomeName({ link }) : null;
+  const currentCards = mergedCards.map(card => {
+    if (card.id === activeCardId) {
+      return liveName?.ownName || liveName?.cardNameCleared ? { ...card, cardName: liveName.ownName } : card;
+    }
+    // A new picker check wins over an earlier observation from the tab bar.
+    if (!card.cardName || reachable.has(card.id)) return card;
+    const answer = tabs?.find(tab => tab.id === card.id)?.answer;
+    return reportsEmptyCardName(answer, card.id, answer?.bootId) ? { ...card, cardName: '' } : card;
+  });
+  giveCardElements(currentCards);
   const ordered = orderedPickerCards(currentCards, activeCardId, previousOrder.current);
   useLayoutEffect(() => { previousOrder.current = ordered.map(card => card.id); });
   const responder = message?.found && (ordered.find(card => card.id === message.found.id) || message.found);
@@ -173,6 +184,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         hosts: host ? [entered] : [],
         sweep: !host,
         typedAddress: Boolean(host),
+        firstFind: !host && !activeCardId && !defaultCard,
         onPermission: state => {
           if (!signal.aborted) setMessage(state === 'prompt'
             ? { text: 'Waiting for local network access. Choose Allow in your browser.' } : '');
@@ -180,20 +192,24 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
         accountCards,
         signal,
         onCard: (card, check) => {
-          if (!signal.aborted) noteCard(check ? { ...card, checked: { ...check, scan: signal } } : card);
+          if (signal.aborted) return;
+          noteCard(check ? { ...card, checked: { ...check, scan: signal } } : card);
+          onFound?.();
         },
       });
       if (signal.aborted) return;
       if (!host) setSearched(true);
       const count = result.cards.length;
-      if (host) {
-        if (!count) setReachable(previous => checkedPickerRoutes(previous, host));
+      if (host && !count) setReachable(previous => checkedPickerRoutes(previous, host));
+      if (result.reason === 'network-denied') {
+        setMessage({ error: 'Local network access is blocked. Allow it in your browser, then try again.' });
+      } else if (result.reason === 'network-prompt-timeout') {
+        setMessage({ error: 'Still waiting for local network access. Choose Allow in your browser, then try again.' });
+      } else if (result.reason === 'default-not-found') {
+        setMessage('No cards replied. Studio only knew lightweaver.local. Enter a card ID, its last 4 characters or an address, then choose Check address.');
+      } else if (host) {
         if (result.reason === 'wrong-card') {
           setMessage({ error: 'A different card answered. Check the full card ID and try again.' });
-        } else if (result.reason === 'network-denied') {
-          setMessage({ error: 'Local network access is blocked. Allow it in your browser, then check the address again.' });
-        } else if (result.reason === 'network-prompt-timeout') {
-          setMessage({ error: 'Still waiting for local network access. Choose Allow in your browser, then check the address again.' });
         } else {
           setMessage(count ? { found: result.cards[0] }
             : { text: 'No card replied at this address. Check local network access and the address.' });
@@ -379,8 +395,8 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
           {ordered.map(card => {
             const name = cardName(card);
             const suffix = shortId(card, ordered);
-            // Two cards somebody gave one name are told apart by their words.
-            const sameName = ordered.some(other => other.id !== card.id && cardName(other) === name);
+            // Two cards somebody gave one name are told apart by their elements.
+            const sameName = ordered.some(other => other.id !== card.id && cardName(other).toLowerCase() === name.toLowerCase());
             const connected = card.id === activeCardId;
             const live = connected || reachable.has(card.id);
             const lastSeenProject = card.lastSeenAt && (!live || (connected && !activeProject && !reachable.has(card.id)));
@@ -404,7 +420,7 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
                   <div className="card-picker__facts">
                     <strong title={name}>{name}</strong>
                     <span title={projectName(card)}>{lastSeenProject ? 'Last seen: ' : ''}{projectName(card)}</span>
-                    <span title={card.id}>{sameName ? `${cardWord(card.id)} · ` : ''}{status}</span>
+                    <span title={card.id}>{sameName ? `${cardElement(card.id)} · ` : ''}{status}</span>
                   </div>
                   <div className="card-picker__actions">
                     {!connected && !card.incompatible && (

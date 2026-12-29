@@ -1,4 +1,5 @@
-import { physicalStrips } from './stripTwins.js';
+import { physicalStrips, twinLedCount } from './stripTwins.js';
+import { designPixelTotal } from './designCapacity.js';
 // Committing a discovery run into a project-shaped record the rest of Studio
 // already understands. Discovery never writes anything itself; here its findings
 // are turned into the three values a project needs built from either a fresh
@@ -36,6 +37,21 @@ export function countedStripLengthPx(count, {
 
 export function isUncountedHeadroomCount(value) {
   return Math.trunc(Number(value) || 0) === BENCH_DEFAULT_PORT_PIXELS;
+}
+
+// Card Settings uses the current design for the editable count. Port roles
+// still establish that a strip was counted, even after an edit in Layout.
+export function cardFactLightCounts(project) {
+  const outputs = (Array.isArray(project?.portRoles) ? project.portRoles : [])
+    .filter(output => output?.role === 'strip' && Number(output.pixelCount) > 0);
+  const drawing = Array.isArray(project?.layout?.strips) ? project.layout.strips : [];
+  const strips = physicalStrips(drawing);
+  const stripTotal = strips.reduce((sum, strip) => sum + (Number(strip?.pixelCount) > 0 ? Number(strip.pixelCount) : 0), 0);
+  const counted = outputs.some(output => !isUncountedHeadroomCount(output.pixelCount));
+  const count = counted ? stripTotal || outputs.reduce((sum, output) => sum + Number(output.pixelCount), 0) : 0;
+  const designCount = project?.layout?.starterPending === false ? designPixelTotal(strips) : 0;
+  const parallelLights = count || designCount ? twinLedCount(drawing) : 0;
+  return { count, designCount, stripCount: strips.length, parallelLights, powerLedCount: (count || designCount) + parallelLights };
 }
 
 export function starterLedCountFromProject({ strips: rawStrips = [], portRoles = [] } = {}) {

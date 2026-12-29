@@ -1,9 +1,9 @@
 import { openSavedLooks } from './helpers/saved-looks';
 import { test, expect, type Route } from '@playwright/test';
-import { railItem } from './harness/rooms';
+import { openStudioPlace, railItem } from './harness/rooms';
 
-// Looks is one room with three tabs: Choose, Stacks, Lab. Lab stays loaded
-// behind the other tabs, so a tab switch never throws away work in progress.
+// Patterns has a Library and an Ideas tab, and full screens behind them. The Lab
+// stays loaded behind Patterns, so going back and forth never throws away work in progress.
 test.beforeEach(async ({ page }) => {
   const block = (route: Route) => route.abort();
   await page.route('http://lightweaver.local/**', block);
@@ -24,7 +24,7 @@ test('Lab keeps its work when the owner switches to Choose and back', async ({ p
   await expect(page.locator('[data-room-pane="pattern-lab"]')).toBeHidden();
   await expect(page.locator('[data-room-pane="pattern-lab"]')).toHaveAttribute('inert', '');
 
-  await page.getByTestId('room-tab-lab').click();
+  await openStudioPlace(page, 'Lab');
   await expect(page).toHaveURL(/#screen=pattern-lab$/);
   await expect(page.getByRole('textbox', { name: 'Design name' })).toHaveValue('Gallery dusk');
   // Nothing was lost, so nothing had to be recovered.

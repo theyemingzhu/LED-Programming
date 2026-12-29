@@ -453,7 +453,7 @@ test('the same Sky on Wi-Fi and USB is counted once and the successful cable che
   await expect.poll(() => page.evaluate(() => (window as any).__cable.sent.map((s: any) => s.command))).toContain('hello');
   await expect(page.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 45_000 });
   await shot(page, 'usb-same-card');
-  await expect(page.getByTestId('find-card-where')).toHaveText(/1 card on Wi-Fi.*(same|also|already|connected|Sky).*USB/i, { timeout: 2500 });
+  await expect(page.getByTestId('find-card-where')).toHaveText(/1 card on Wi-Fi.*(same|also|already|connected|Oxygen).*USB/i, { timeout: 2500 });
   await expect(page.getByTestId('usb-card')).toHaveCount(0);
   await expect(page.getByTestId('found-card')).toHaveCount(0);
   expect(writes(card).filter((r: any) => r.path !== '/api/owner/capability')).toEqual([]);
@@ -629,7 +629,7 @@ test('a new search after reload cannot call a pending USB join connected or sile
   await expect.poll(() => usb.requests.some(entry => entry.path === '/api/status')).toBe(true);
   await expect(panel.getByTestId('setup-connect-manual')).toBeVisible({ timeout: 40_000 });
   await shot(page, 'usb-pending-after-reload');
-  await expect.soft(wifi).not.toContainText('Spirit · On Wi-Fi', { timeout: 1300 });
+  await expect.soft(wifi).not.toContainText('Neon · On Wi-Fi', { timeout: 1300 });
   await expect.soft(panel.getByTestId('find-card-where')).not.toContainText('2 cards on Wi-Fi', { timeout: 1300 });
   await expect.soft(panel).toContainText(/finishing|not finished|not confirmed|check again|wait.*join|join.*pending|still joining/i, { timeout: 1800 });
   await expect.soft(panel.getByRole('button', { name: /Open Mandala|Put Mandala on the Wi-Fi|Choose another piece/ })).toHaveCount(0, { timeout: 1500 });
@@ -640,7 +640,7 @@ test('a new search after reload cannot call a pending USB join connected or sile
     (window as any).__cable.reportedWifi = { transition: 'station', transitionPending: false, stationIp: '192.168.18.201' };
   });
   await panel.getByTestId('setup-connect-card').click();
-  await expect(wifi).toContainText('Spirit · On Wi-Fi', { timeout: 15_000 });
+  await expect(wifi).toContainText('Neon · On Wi-Fi', { timeout: 15_000 });
   await expect(panel.getByTestId('find-card-where')).toContainText('2 cards on Wi-Fi');
   await expect(panel.getByTestId('usb-card')).toHaveCount(0);
   expect(writes(usb)).toEqual([]);
@@ -1215,8 +1215,8 @@ test('a silent card without a saved design can start a fresh project without ado
   await expect(page.getByTestId('card-tabs').locator('.card-status-state')).toHaveText('Needs project');
   await expect(page.getByTestId('layout-primitive-picker')).toBeVisible();
   await page.screenshot({ path: info.outputPath('fresh-target.png') });
-  await expect.soft(page.getByTestId('card-tabs').locator('.card-status-name')).toHaveText('Spirit', { timeout: 2200 });
-  await expect.soft(page.getByTestId('card-tabs').getByTestId('card-link-status')).toHaveAccessibleName(/Spirit.*Needs project/i, { timeout: 1200 });
+  await expect.soft(page.getByTestId('card-tabs').locator('.card-status-name')).toHaveText('Neon', { timeout: 2200 });
+  await expect.soft(page.getByTestId('card-tabs').getByTestId('card-link-status')).toHaveAccessibleName(/Neon.*Needs project/i, { timeout: 1200 });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(MANDALA_CARD);
   await expect(sky).toContainText('Tree');
   expect(changes(fresh)).toEqual([]);
@@ -1577,13 +1577,13 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
         const fromBoot = fresh.state.bootId;
         const start = writes(fresh).length;
         await expect(page.getByTestId('card-menu-confirm'))
-          .toContainText(`Spirit will play ${project.name} instead of ${previous.name}`);
+          .toContainText(`Neon will play ${project.name} instead of ${previous.name}`);
         expect(configs()).toHaveLength(count - 1);
         await page.getByTestId('card-menu-put-confirm').click();
         // Only the simulated controller has a predetermined wiring answer.
         const simulatedCheck = page.getByRole('button', { name: 'The lights look correct' });
         await expect(simulatedCheck).toBeVisible({ timeout: 45_000 });
-        await expect(page.getByRole('heading', { name: 'Spirit', level: 1 })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Neon', level: 1 })).toBeVisible();
         await simulatedCheck.click();
         await expect(page.getByText('Installed on card', { exact: true })
           .or(page.getByRole('button', { name: 'On the card · Installed project' })).first()).toBeVisible({ timeout: 45_000 });
@@ -1875,7 +1875,7 @@ for (const [outcome, title] of [
   await expect(chip).toHaveCount(1);
   if (!missedConfirmation) {
     await expect(chip.locator('.ct-main')).toHaveAttribute('title', /Nothing is on it yet/);
-    await expect.soft(page.getByTestId('project-on-card')).toHaveText('for Spirit', { timeout: 2000 });
+    await expect.soft(page.getByTestId('project-on-card')).toHaveText('for Neon', { timeout: 2000 });
   }
   expect(changes(card)).toEqual([]);
   expect(changes(next)).toEqual([]);
@@ -1898,7 +1898,7 @@ for (const [outcome, title] of [
   await expect(page.getByText(/USB connection is in use|cable did not answer/i)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('reformatted-restored.png') });
   await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
-  await expect(page.getByTestId('project-on-card')).toHaveText('on Spirit');
+  await expect(page.getByTestId('project-on-card')).toHaveText('on Neon');
   expect(changes(card)).toEqual([]);
   expect(writes(next).filter((r: any) => r.path === '/api/config').map((r: any) => r.exact))
     .toEqual([{ cardId: MANDALA_CARD, bootId: 'boot-reinstalled' }]);

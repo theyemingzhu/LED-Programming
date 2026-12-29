@@ -7,7 +7,7 @@ import { normalizeCardHost } from './cardConnection.js';
 import { cardControlBinding, observeCardController, requestCardControl } from './cardController.js';
 import { classifyCardDeploymentResume, verifyCardWiringTestOutputs } from './cardDeployment.js';
 import { readPersistedCardIdentity } from './cardIdentity.js';
-import { getCardLinkState, isCardTransportConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from './cardLink.js';
+import { getCardLinkState, isCardTransportConnected, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, subscribeCardLink } from './cardLink.js';
 import { CARD_SLOW_READ_MS, readCardStatusEnvelope, withCardReadRetry } from './cardPushClient.js';
 import { waitForCardOutputs } from './cardSetupDeploy.js';
 import { currentCardSwitch } from './cardSwitch.js';
@@ -45,27 +45,34 @@ function selectedSaveTrial({ attempt, generation, selection, assertCurrent }, ge
 const observedTrialBoot = link => link && !link.rivalBootId
   && (isCardTransportConnected(link) ? link.validatedBootId : link.candidateBootId);
 
-// After a restart and a Wi-Fi gap cost two whole polls, avoid serialising
-// two slow GETs. Only pair the next poll once the link has seen the new
-// boot. A response belongs to this poll alone, never a later transaction.
+// After two timeouts, pair the reads on an observed new boot. A new,
+// acknowledged automatic trial can overlap them one poll sooner. Until
+// the link independently sees the new boot its sample is provisional.
 export function saveTrialWiringPoll(trial, {
   getLink = getCardLinkState, getPairing = readPersistedCardIdentity, now = Date.now,
   readWiring = getCardWiringStatus, readStatus = readCardStatusEnvelope,
 } = {}) {
   let timeouts = 0;
+  let polls = 0;
+  let firstTimedOut = false;
   return async options => {
     const { attempt, activationId, generation } = trial;
     trial.outputRead = null;
-    const link = timeouts === 2 && generation != null && !options.activationRefused
+    const early = ++polls === 2 && firstTimedOut && options.timeoutMs === CARD_SLOW_READ_MS
+      && trial.automatic && attempt.resumeAction === 'stage-new' && options.activationAcknowledged;
+    const link = (timeouts === 2 || early) && generation != null && !options.activationRefused
       && options.activationId === activationId && options.host === attempt.host && options.transport === 'direct'
       && canCheckSaveOutputs(attempt) && selectedSaveTrial(trial, getLink, getPairing);
     const bootId = observedTrialBoot(link);
     const started = now();
+    const observeUntil = early && link?.state === 'revalidating' && !link.candidateBootId && !link.rivalBootId
+      && link.validatedBootId === attempt.bootBeforeTest && link.plannedRestartUntil >= started + options.timeoutMs
+      ? started + options.timeoutMs : 0;
     const transaction = readWiring(options);
-    if (bootId && bootId !== attempt.bootBeforeTest && attempt.bootBeforeTest) {
+    if (attempt.bootBeforeTest && (observeUntil || (bootId && bootId !== attempt.bootBeforeTest))) {
       const result = readStatus({ host: attempt.host, transport: 'direct', timeoutMs: options.timeoutMs })
         .then(status => ({ status }), error => ({ error }));
-      trial.outputRead = { bootId, started, result };
+      trial.outputRead = { bootId, started, result, observeUntil };
     }
     try {
       const wiring = await transaction;
@@ -73,9 +80,29 @@ export function saveTrialWiringPoll(trial, {
       return wiring;
     } catch (error) {
       timeouts = error.reason === 'timeout' ? timeouts + 1 : 0;
+      firstTimedOut = polls === 1 && timeouts === 1 && options.timeoutMs === CARD_SLOW_READ_MS;
       throw error;
     }
   };
+}
+
+// A link poll may finish just after both trial reads. Listen only for the
+// unused part of this poll's budget, without publishing either reply.
+async function awaitTrialBoot(check, subscribe, ms) {
+  if (ms <= 0) return;
+  let timer, unsubscribe;
+  try {
+    await new Promise((resolve, reject) => {
+      timer = setTimeout(resolve, ms);
+      unsubscribe = subscribe(() => {
+        try { if (observedTrialBoot(check())) resolve(); }
+        catch (error) { reject(error); }
+      });
+    });
+  } finally {
+    clearTimeout(timer);
+    unsubscribe?.();
+  }
 }
 
 // A planned direct restart needs two matching replies, which the link can
@@ -84,9 +111,11 @@ export function saveTrialWiringPoll(trial, {
 // person's later verdict still takes a new, independent reading.
 export async function settleSaveTrialBoot(trial, {
   getLink = getCardLinkState, report = reportCardStatusEnvelope, readStatus = readCardStatusEnvelope,
-  getPairing = readPersistedCardIdentity, now = Date.now,
+  getPairing = readPersistedCardIdentity, now = Date.now, subscribe = subscribeCardLink,
 } = {}) {
-  const { attempt, activationId, wiring, generation, outputRead } = trial;
+  const { attempt, activationId, wiring, generation } = trial;
+  let { outputRead } = trial;
+  let pairedBoot = outputRead?.bootId;
   if (generation == null || !wiring?.bootedCandidate || !canCheckSaveOutputs(attempt)) return;
   const { host, prepared, bootBeforeTest } = attempt;
   const mismatch = () => changed('The card or the active light test changed. Check the card again.');
@@ -96,7 +125,8 @@ export async function settleSaveTrialBoot(trial, {
   }
   const check = () => {
     const link = selectedSaveTrial(trial, getLink, getPairing);
-    if (!link || (outputRead && observedTrialBoot(link) !== outputRead.bootId)) throw mismatch();
+    if (!link || (outputRead && (link.rivalBootId || (pairedBoot && observedTrialBoot(link) !== pairedBoot)))) throw mismatch();
+    if (outputRead) pairedBoot ||= observedTrialBoot(link);
     return link;
   };
   const until = (outputRead?.started ?? now()) + Math.min(3 * CARD_SLOW_READ_MS, wiring.remainingMs);
@@ -118,7 +148,11 @@ export async function settleSaveTrialBoot(trial, {
       if (error?.reason || error?.status || error?.delivery === 'rejected' || error?.name !== 'AbortError') throw error;
       if (interrupted) throw changed(testOutputTimeout);
       interrupted = true;
+      if (!pairedBoot) outputRead = null;
       continue;
+    }
+    if (!read && outputRead?.observeUntil && !observedTrialBoot(check())) {
+      await awaitTrialBoot(check, subscribe, Math.min(until, outputRead.observeUntil) - now());
     }
     const before = check();
     if (now() >= until) throw changed(testOutputTimeout);
@@ -133,10 +167,17 @@ export async function settleSaveTrialBoot(trial, {
       // earlier, require the ordinary fresh serial read before use.
       const remaining = status.wiringProbation.remainingMs;
       const elapsed = now() - outputRead.started;
-      if (status.bootId !== outputRead.bootId || (wiring.raw?.bootId && wiring.raw.bootId !== status.bootId)
+      if ((pairedBoot && status.bootId !== pairedBoot) || (wiring.raw?.bootId && wiring.raw.bootId !== status.bootId)
         || elapsed < 0 || !Number.isSafeInteger(remaining) || !Number.isSafeInteger(wiring.remainingMs)
         || remaining <= elapsed || (verified.ok && !isExactProbationWiringMutation(
           'wiring-confirm', { activationId }, status, wiring, prepared))) throw mismatch();
+      if (!read && outputRead.observeUntil && (!pairedBoot || now() > outputRead.observeUntil)) {
+        // An uncorroborated sample cannot count toward either boot read.
+        // Fall back to the ordinary serial checks, on the same deadline.
+        if (!verified.ok) throw mismatch();
+        outputRead = null;
+        continue;
+      }
       if (verified.ok && remaining > wiring.remainingMs) {
         if (read) throw mismatch();
         first = status;

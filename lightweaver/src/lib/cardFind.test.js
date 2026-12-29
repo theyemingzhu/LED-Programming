@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bestKnownHost, findAndConnectCard } from './cardFind.js';
-import { getCardLinkState } from './cardLink.js';
+import { discoverCardStatus, reduceCardConnectionState } from './cardConnection.js';
+import { disconnectCardLink, getCardLinkState, reportDirectCardStatus, resumeCardLink } from './cardLink.js';
 
 test('public reconnect prefers a verified paired or remembered IP over unresolved mDNS', () => {
   const previous = globalThis.window;
@@ -161,4 +162,77 @@ test('an unavailable remembered exact card offers only its verified same-tab tar
     globalThis.window = previousWindow;
     globalThis.fetch = previousFetch;
   }
+});
+
+test('a slow background HTTP poll cannot replace the exact unpaired address in the open dialog', async t => {
+  const previous = globalThis.window;
+  const storage = new Map();
+  globalThis.window = {
+    location: { protocol: 'http:', hostname: 'localhost' },
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+  };
+  t.after(() => {
+    disconnectCardLink();
+    resumeCardLink();
+    globalThis.window = previous;
+  });
+  const host = '192.168.8.24';
+  const selected = 'lw-123411112222';
+  const other = 'lw-123411113333';
+  const response = cardId => new Response(JSON.stringify({
+    app: 'Lightweaver', provisioningContractVersion: 1, cardId, firmwareVersion: '1.2.10',
+    buildId: 'a'.repeat(40), bootId: 'boot-1', runtimePhase: 'ready', knownGoodProject: true, commandReady: true,
+    outputReady: true, playbackReady: true,
+  }));
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.method || 'GET', 'GET');
+    if (new URL(url).host === 'lightweaver.local') {
+      await slow;
+      return response(other);
+    }
+    if (new URL(url).host === host) return response(selected);
+    throw new TypeError('No reply');
+  });
+  const poll = discoverCardStatus({ preferredHost: 'lightweaver.local', expectedCard: null, persist: false });
+  const found = await findAndConnectCard({ preferredHost: host, exactHost: true, timeoutMs: 500 });
+  assert.equal(found.how, 'found-unpaired');
+  const offer = getCardLinkState();
+  assert.equal(offer.discoveredCard.id, selected);
+  release();
+  const late = reduceCardConnectionState({}, await poll);
+  assert.equal(late.status.cardId, other);
+  reportDirectCardStatus({ ...late, backgroundWhileChoosing: true });
+  assert.equal(getCardLinkState().discoveredCard.id, selected);
+  assert.equal(getCardLinkState().host, host);
+  reportDirectCardStatus({ checking: true, backgroundWhileChoosing: true });
+  reportDirectCardStatus({ connected: false, backgroundWhileChoosing: true });
+  assert.equal(getCardLinkState(), offer);
+
+  // Another deliberate search may change the offer. Neither one pairs it.
+  await findAndConnectCard({ preferredHost: 'lightweaver.local', exactHost: true, timeoutMs: 500 });
+  assert.equal(getCardLinkState().discoveredCard.id, other);
+  assert.equal(storage.has('lw_card_identity_v1'), false);
+
+  // After closing the panel a new poll can offer a card again.
+  const refreshed = { connected: true, host, status: await response(selected).json() };
+  reportDirectCardStatus({ ...refreshed, backgroundWhileChoosing: false });
+  assert.equal(getCardLinkState().discoveredCard.id, selected);
+  reportDirectCardStatus({ ...late, backgroundWhileChoosing: true });
+  assert.equal(getCardLinkState().discoveredCard.id, other);
+
+  disconnectCardLink();
+  reportDirectCardStatus({ ...late, backgroundWhileChoosing: true });
+  assert.equal(getCardLinkState().discoveredCard, null);
+  assert.equal(getCardLinkState().reason, 'disconnected-by-user');
+  resumeCardLink();
+
+  // An actual pairing always takes precedence over an outstanding offer.
+  await findAndConnectCard({ preferredHost: host, exactHost: true, timeoutMs: 500 });
+  assert.equal(getCardLinkState().discoveredCard.id, selected);
+  storage.set('lw_card_identity_v1', JSON.stringify({ version: 1, id: other, address: late.host }));
+  reportDirectCardStatus({ ...late, backgroundWhileChoosing: true });
+  assert.equal(getCardLinkState().card?.id, other);
+  assert.equal(getCardLinkState().state, 'connected-direct');
 });

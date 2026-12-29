@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { confirmsInstalledLook, editorPaused, resumeEditor, withInstalledLook } from './installedLook.js';
+import { confirmsInstalledLook, editorPaused, resumeEditor, resumeSharedPreview, supersedeOtherEdits, withInstalledLook } from './installedLook.js';
 
 const piece = { cardId: 'c1', bootId: 'first', projectId: 'tree', host: 'tree.local', exact: true };
 const link = { state: 'connected-direct', host: piece.host, card: { id: piece.cardId }, validatedBootId: piece.bootId, readiness: piece };
@@ -12,6 +12,69 @@ const options = {
 const paused = () => editorPaused('c1', 'tree');
 const edit = () => resumeEditor('c1', 'tree');
 test.afterEach(edit);
+
+test('a second card edit parks a still-owned preview after its save marker was cleared', () => {
+  const first = { cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 };
+  const previews = new Map([['c1', first]]);
+  const other = { ...first, cardId: 'c2' };
+  const control = { state: 'owned', generation: 7, reason: 'tap' };
+  const edits = [];
+  supersedeOtherEdits(edits, other, () => control, previews);
+  assert.ok(paused(), 'the completed save must not authorize the other card’s picture');
+  assert.deepEqual(edits, [], 'a preview alone never creates a pending save');
+  assert.equal(resumeSharedPreview('c1', 'tree', 7), true);
+  assert.equal(paused(), false);
+  supersedeOtherEdits(edits, other, () => control, previews);
+  assert.ok(paused(), 'a repeat on the same grant is still separate from saving');
+  assert.deepEqual(edits, []);
+});
+
+test('a preview record never parks a different project, replacement, new grant or one-off test', () => {
+  const first = { cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 };
+  const other = { ...first, cardId: 'c2' };
+  const owned = { state: 'owned', generation: 7, reason: 'tap' };
+  for (const [change, control] of [
+    [{ ...other, projectId: 'another' }, owned], [first, owned],
+    [{ ...other, documentGeneration: 5 }, owned], [other, { ...owned, generation: 8 }],
+    [other, { ...owned, reason: 'test' }], [other, { ...owned, reason: 'group' }],
+    [other, { ...owned, state: 'other' }],
+  ]) {
+    const previews = new Map([['c1', first]]);
+    supersedeOtherEdits([], change, () => control, previews);
+    assert.equal(paused(), false);
+    if (change.documentGeneration !== 4 || control !== owned) assert.equal(previews.size, 0);
+  }
+});
+
+test('a shared composition edit retires only the other card’s permission for this open document', () => {
+  const other = { cardId: 'c2', projectId: 'tree', documentGeneration: 4 };
+  const previous = { ...other, cardId: 'c1', generation: 7, token: 'unsaved' };
+  const unrelated = [{ ...previous, projectId: 'mandala' }, { ...previous, documentGeneration: 3 }, { ...other }];
+  let control = { state: 'owned', generation: 7, reason: 'tap' };
+  supersedeOtherEdits([previous, ...unrelated], other, () => control);
+  assert.equal(previous.superseded, true);
+  assert.equal(previous.token, 'unsaved');
+  assert.ok(unrelated.every(item => !item.superseded));
+  assert.ok(paused());
+  assert.equal(editorPaused('c2', 'tree'), false);
+  assert.equal(editorPaused('c1', 'mandala'), false);
+  assert.equal(resumeSharedPreview('c1', 'tree', 6), false);
+  assert.ok(paused());
+  assert.equal(resumeSharedPreview('c1', 'tree', 7), true);
+  assert.equal(paused(), false);
+  assert.equal(previous.superseded, true, 'an audition alone cannot authorize storing');
+  supersedeOtherEdits([previous], other, () => control);
+  control = { ...control, generation: 8 };
+  assert.equal(paused(), false, 'a later deliberate grant does not inherit the pause');
+});
+
+test('a shared composition does not replace a deliberate installed-look pause', async () => {
+  await withInstalledLook(piece, () => true, options);
+  supersedeOtherEdits([{ cardId: 'c1', projectId: 'tree', documentGeneration: 4, generation: 7 }],
+    { cardId: 'c2', projectId: 'tree', documentGeneration: 4 }, () => ({ state: 'owned', generation: 7, reason: 'tap' }));
+  assert.equal(resumeSharedPreview('c1', 'tree', 7), false);
+  assert.ok(paused());
+});
 
 test('refresh settles a lost reply only for the intended look on the same project and boot', () => {
   const status = { ...piece, currentPatternId: 'fire', currentLookId: 'fire' };

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { updateSwatch } from '../../../lib/groupings.js';
-import { REACTIONS, SOUND_MOTION_UPDATE_MESSAGE, SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysMotion, cardPlaysReactions, normalizeReact } from '../../../lib/soundReaction.js';
+import { REACTIONS, SOUND_MOTION_UPDATE_MESSAGE, SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysMotion, cardPlaysReactions, normalizeReact, reactAtStrength, reactStrength, reactStyle } from '../../../lib/soundReaction.js';
 import { soundSource, testSoundName } from '../../../lib/soundSourceControl.js';
 import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { InputMenu } from './InputMenu.jsx';
 import { KICK_INPUTS } from '../../../lib/lightInputs.js';
+import { swatchPictureColours } from './choiceColours.js';
+import { ChoiceTray, RowName, useChoiceTray } from './ChoiceCards.jsx';
 import './flow-row.css';
 
 // A sound reaction is how a swatch answers the room: six ready-made choices in
@@ -80,15 +82,18 @@ export const SoundMark = ({ inline = false, band = null }) => {
 export const reactsToSound = look => normalizeReact(look?.react) !== null;
 
 // `tools` shows Listen and Test sound in a bare row too (the options windows).
-export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOptions = null }) {
+export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOptions = null, onEdit = null, mixed = false, children = null }) {
+  const [open, toggle, trayId, close] = useChoiceTray();
   const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!swatch) return null;
   const react = normalizeReact(swatch.react);
-  const current = react === null ? 'off' : typeof react === 'string' ? react : 'custom';
+  const current = mixed ? '' : react === null ? 'off' : reactStyle(react) || 'custom';
   const choose = id => {
     if (id === current) return;
-    update(state => updateSwatch(state, swatch.id, { react: id }));
+    // Another reaction keeps how strongly this one answered.
+    const next = id === 'off' ? id : reactAtStrength(id, reactStrength(react));
+    if (onEdit) onEdit({ react: next }); else update(state => updateSwatch(state, swatch.id, { react: next }));
   };
   const testing = source.mode === 'test';
   const on = source.mode !== 'off';
@@ -100,13 +105,13 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
     && !cardPlaysReactions(cardLink.readiness.capabilities);
 
   // Not a fault, so it stays in the row's hover words and takes no space.
-  const simpler = typeof react === 'string' && connected && Boolean(cardLink?.readiness) && !needsUpdate
+  const simpler = Boolean(reactStyle(react)) && connected && Boolean(cardLink?.readiness) && !needsUpdate
     && !cardPlaysMotion(cardLink.readiness.capabilities);
 
   return (
     <div className={bare ? 'ptn-feel ptn-feel-bare' : 'ptn-flow ptn-feel'} data-testid="sound-row" role="group" aria-label="Sound">
       <div className="ptn-flow-row">
-        <span className="ptn-flow-label">Sound</span>
+        <RowName name="Sound" kind="sound" open={open} onToggle={toggle} trayId={trayId}/>
         <div className="ptn-flow-choices ptn-sound-choices" role="group" aria-label="How this pattern answers sound">
           {REACTIONS.map(reaction => (
             <button key={reaction.id} type="button" className="ptn-flow-choice" aria-pressed={current === reaction.id}
@@ -124,7 +129,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
           )}
         </div>
         <span className="ptn-flow-now ptn-sound-now" data-testid="sound-now"
-              title={simpler ? SOUND_MOTION_UPDATE_MESSAGE : undefined}>{current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
+              title={simpler ? SOUND_MOTION_UPDATE_MESSAGE : undefined}>{mixed ? 'Mixed' : current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
         {(!bare || tools) && (
           <div className="ptn-sound-tools">
             {on && <SoundMeter kick={KICK_INPUTS.includes(source.mode)}/>}
@@ -137,6 +142,14 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
           </div>
         )}
       </div>
+      {open && (
+        <ChoiceTray id={trayId} kind="sound" onClose={close} question="Does it answer music?"
+                    hint="These pictures answer a made-up beat."
+                    items={REACTIONS.map(reaction => ({ id: reaction.id, name: reaction.name, note: reaction.description, icon: SoundIcon[reaction.id] }))}
+                    current={current} colours={swatchPictureColours(swatch)} onChoose={choose}>
+          {children}
+        </ChoiceTray>
+      )}
       {(source.error || needsUpdate) && (
         <div className="ptn-sound-notes">
           {source.error && <p className="ptn-sound-note" role="status" data-testid="sound-error">{source.error}</p>}

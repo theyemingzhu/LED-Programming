@@ -1,5 +1,7 @@
 import { updateSwatch } from '../../../lib/groupings.js';
 import { FEELS } from '../../../lib/swatchFeel.js';
+import { swatchPictureColours } from './choiceColours.js';
+import { ChoiceTray, RowName, useChoiceTray } from './ChoiceCards.jsx';
 import './flow-row.css';
 
 // A feel is a slow movement laid over a swatch's pattern, chosen with one
@@ -17,17 +19,18 @@ const FeelIcon = {
   evolve: svg(<path d="M1.500 8c.700-2 1.400-2 2.100 0s1.100 2.600 2.200 0 1.800-3.400 3.400 0 2.700 4 4.800-1.500"/>),
 };
 
-export function FeelRow({ swatch, update, bare = false }) {
+export function FeelRow({ swatch, update, bare = false, onEdit = null, mixed = false, children = null }) {
+  const [open, toggle, trayId, close] = useChoiceTray();
   if (!swatch) return null;
-  const current = swatch.feel || 'still';
+  const current = mixed ? '' : swatch.feel || 'still';
   const choose = feel => {
     if (feel === current) return;
-    update(state => updateSwatch(state, swatch.id, { feel }));
+    if (onEdit) onEdit({ feel }); else update(state => updateSwatch(state, swatch.id, { feel }));
   };
   return (
     <div className={bare ? 'ptn-feel ptn-feel-bare' : 'ptn-flow ptn-feel'} data-testid="feel-row" role="group" aria-label="Feel">
       <div className="ptn-flow-row">
-        <span className="ptn-flow-label">Feel</span>
+        <RowName name="Feel" kind="feel" open={open} onToggle={toggle} trayId={trayId}/>
         <div className="ptn-flow-choices" role="group" aria-label="A slow movement over this pattern">
           {FEELS.map(feel => (
             <button key={feel.id} type="button" className="ptn-flow-choice" aria-pressed={current === feel.id}
@@ -37,8 +40,16 @@ export function FeelRow({ swatch, update, bare = false }) {
             </button>
           ))}
         </div>
-        <span className="ptn-flow-now" data-testid="feel-now">{FEELS.find(feel => feel.id === current)?.name || ''}</span>
+        <span className="ptn-flow-now" data-testid="feel-now">{mixed ? 'Mixed' : FEELS.find(feel => feel.id === current)?.name || ''}</span>
       </div>
+      {open && (
+        <ChoiceTray id={trayId} kind="feel" onClose={close} question="Does it also change slowly, all by itself?"
+                    hint="Shown faster here, so you can see it."
+                    items={FEELS.map(feel => ({ id: feel.id, name: feel.name, note: feel.description, icon: FeelIcon[feel.id] }))}
+                    current={current} colours={swatchPictureColours(swatch)} onChoose={choose}>
+          {children}
+        </ChoiceTray>
+      )}
     </div>
   );
 }

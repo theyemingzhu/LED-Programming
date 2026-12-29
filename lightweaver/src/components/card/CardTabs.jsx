@@ -9,7 +9,7 @@ import { isCardTransportConnected } from '../../lib/cardConnectionFlow.js';
 import { cardIdAtHand, getCardLinkState } from '../../lib/cardLink.js';
 import { beginCardAction, finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
-import { checkedCardTab, fitCardTabs, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
+import { cardTabWidth, checkedCardTab, fitCardTabs, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
 import { ControllerMenu } from './ControllerMenu.jsx';
 import { controllerMenuScope, hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
 import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js';
@@ -28,9 +28,6 @@ const PLUS = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.500v9M3.5
 const ARROW = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 10L8 6.500 11.500 10"/></svg>;
 // The card's own update, as a mark; its words are the mouse-over and the menu.
 export const UPDATE_MARK = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11.500V4.500M5 7.500l3-3 3 3"/></svg>;
-// Size by identity, never by which card has the pencil or a fresh frame.
-// The dot, menu, gaps and Following fit inside the same tab on each press.
-const tabBaseWidth = tab => 112 + Math.min(150, tab.displayName.length * 7) + (tab.groupStart ? 22 : 0);
 export const OPEN_CARD_MENU = 'lw-open-card-menu';
 
 /** What the connected card says in one word, and whether it asks for a press of its own. */
@@ -198,10 +195,11 @@ export function CardTabs({
   const pencil = visibleEditedCardId(edited?.id, connected ? liveId : '', globalThis.location?.hash);
   const controllerWidth = !showController && !seen ? 0 : width < 540 ? 28 : 84;
   const room = width - controllerWidth - (onFindCard ? 30 : 0) - (status.quiet ? 0 : 130);
-  // Share space for both titles before either card answers so a late name
-  // cannot move Control or Add under a finger.
-  const pairSpace = tabs.length === 2 ? Math.max(0, (room - tabBaseWidth(tabs[0]) - tabBaseWidth(tabs[1])) / 2) : null;
-  const tabWidth = tab => tabBaseWidth(tab) + Math.min(144, pairSpace ?? (tab.piece || '').length * 6.5);
+  // Share the remaining space before any project titles arrive. A late
+  // answer must not move the other tabs, Control or Add under a finger.
+  const baseWidth = tabs.reduce((total, tab) => total + cardTabWidth(tab), 0);
+  const titleSpace = Math.min(144, Math.max(0, room - baseWidth) / Math.max(1, tabs.length));
+  const tabWidth = tab => cardTabWidth(tab, titleSpace);
   const { shown, hidden } = fitCardTabs(tabs, {
     width: room, compact: width < 480, tabWidth,
     keep: [edited?.id, liveId], connectedId: connected ? liveId : '',

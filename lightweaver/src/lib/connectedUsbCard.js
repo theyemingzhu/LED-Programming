@@ -8,6 +8,23 @@ export function protectsConnectedCard(link, id) {
   return Boolean(id && isCardTransportConnected(link) && (link.card?.id === id || link.readiness?.cardId === id));
 }
 
+// A successful USB join carries the exact session's frozen identity. A saved
+// setup record or a later LAN recovery cannot supply that USB answer.
+export function verifiedSetupUsbId(expected, session, result) {
+  const identity = session?.identity;
+  return identity?.bootId && /^lw-[0-9a-f]{12}$/.test(identity.cardId) && identity.cardId === expected?.cardId
+    && result?.state === 'station' && result.stationIp && result.identity === identity ? identity.cardId : '';
+}
+
+// Setup can restart the card and release the port. The ID is only history
+// for the same verified card, never evidence of a current USB connection.
+export function connectedSetupUsbId(link, id) {
+  return id && isCardLinkConnected(link) && link.card?.id === id && link.readiness?.cardId === id
+    && (!link.expectedCard?.id || link.expectedCard.id === id)
+    && link.validatedBootId && link.readiness.bootId === link.validatedBootId
+    && !link.requiresStableRevalidation && !link.handoffCorrelation && !link.missedPings ? id : '';
+}
+
 // Keep this evidence in the current inspection only. A granted serial port
 // or a remembered card alone says nothing about what is plugged in now.
 export function captureConnectedUsb(link, { port, hello, hardware } = {}) {

@@ -9,6 +9,31 @@ Use one test preview, the normal network guard and the installed Playwright
 browser. These checks run with practice cards and no automatic retries.
 They cannot verify which LEDs lit up, the real USB port, or the live release.
 
+## Diagnose long waits before repeating the whole workflow
+
+From `lightweaver/`, this command isolates a lost permission reply or a
+window taking back a live pattern. It advances a controlled clock across
+the expiry boundary and checks the holder, the stream and the save.
+Follow the result with the implicated browser route below.
+
+```sh
+node --test --test-concurrency=1 --test-name-pattern="lost 40 s renewal|missed renewal|different profile taking|only the old named stream|rival frame report|delayed owner read" src/lib/lightsDirector.test.js src/lib/cardController.stream.test.js src/lib/cardController.test.js src/lib/lightsDirectorSession.test.js
+```
+
+| Failure | First browser reproduction in `lightweaver/tests/` |
+| --- | --- |
+| No card offered on either route | `cards-bar.spec.ts` Guest opens the offline piece, and `find-card-one-screen.spec.ts` a protected card explains why USB cannot interrupt controller-held |
+| Preview shown, backup missing | `journey-direct-preview.spec.ts` delivered without zone reads |
+| Preview restarts before saving | `comp-follow-recovery.spec.ts` one lost permission reply |
+| A background editor sends again | `card-controller.spec.ts` a named stream in another browser |
+
+For a batch, group failures by the first missing event. Check the same
+cause against each failed route. Record the build, project, browser and
+timing profile for each result. Deduplicate only identical cases in the
+same mode. Retain the first failure, retry and outcome separately.
+Compare elapsed time from the first failure to a verified release and
+a fresh device check. Timing the unit check alone cannot measure that.
+
 ## Pick the smallest useful check
 
 Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
@@ -18,6 +43,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `pair` | A page reload interrupts its control renewal | A change saves once on the intended card. After reloading, the two installations still match. A solo choice leaves the other piece alone. All reaches both exactly once. |
 | `usb` | A slow Wi-Fi reply arrives after the cable closes | The selected card and its new boot are verified without writing again. |
 | `revision` | Another writer changes the installed revision while the design still looks identical | Returning to the draft must not cause an automatic save or restart. The release suite also checks a verified return and a missing fingerprint. |
+| `latest` | I changed comps during a save and the earlier pattern came back | Hold the wiring reply while changing Aurora to Ocean. Require one Ocean write after a new quiet interval and verify the stored startup pattern. |
 | `native` | A native USB port closes after one delayed status check | Studio releases RTS before DTR and acknowledges only the same boot. The release suite also checks a real restart in the simulator. |
 | `install` | The reply to the initial Wi-Fi setup is lost | A reload resumes the same card attempt without sending the network details again. |
 | `switch` | Five successive changes in Patterns | Each choice reaches just the selected card without a manual save or reconnect. |
@@ -34,7 +60,10 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `addresses` | A worker has a stale address and an ID-only record | Find the first card via its artwork and the other via its default name. Check both full IDs before playing separately and together. |
 | `startup` | Guest returns to a stale draft after switching | Reopen the installed pattern and wiring. Keep the other draft. |
 | `restart` | A delayed restart collides with the editor connection | Recover once on the verified new boot. Stop if another editor has taken control. |
-| `parallel` | Several of these paths changed | Run all nineteen checks in up to three workers. The normal guard blocks local card traffic. |
+| `elements` | A label or a numbered element opens the wrong card | Fill the first 118 names. Select Oxygen 2 and Neon 2 by ID after reopening. |
+| `press` | A second window cannot play a pattern on the same card | Click a pattern while the previous editor is idle. Check the selected look on the same installation and verify the old window stops sending. |
+| `shared` | Returning to a saved card plays another card’s edit without a press | Save Ocean, select the other card with the same project, choose Ripple, then return. The editor keeps Ripple. The first card receives no new frames or writes. |
+| `parallel` | Several of these paths changed | Run all twenty-three checks in up to three workers. The normal guard blocks local card traffic. |
 | `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
 | `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
 

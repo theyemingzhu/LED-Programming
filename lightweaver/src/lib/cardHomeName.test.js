@@ -12,10 +12,10 @@ const link = (readiness = {}, extra = {}) => ({
   ...extra,
 });
 
-test('an unnamed card is titled by its word, not by the project', () => {
+test('an unnamed card uses its element independently of its project', () => {
   resetCardHomeNameForTests();
   const result = deriveCardHomeName({ link: link(), storage: store() });
-  assert.equal(result.title, 'Steel');
+  assert.equal(result.title, 'Rhodium');
   assert.equal(result.named, false);
   assert.equal(result.takesName, true);
   assert.equal(result.project, 'Untitled Project');
@@ -29,10 +29,18 @@ test('the card name wins over a browser label and an account name', () => {
   assert.equal(deriveCardHomeName({ link: link(), storage: store(), accountName: 'Acct' }).title, 'Acct');
 });
 
+test('a deliberate name matching the automatic element stays editable as an owner name', () => {
+  resetCardHomeNameForTests();
+  const browser = store({ [`lw_card_picker_label_v1:${ID}`]: 'Rhodium' });
+  assert.equal(deriveCardHomeName({ link: link(), storage: browser }).named, true);
+  assert.equal(deriveCardHomeName({ link: link({ cardName: 'Rhodium' }), storage: store() }).named, true);
+  assert.equal(deriveCardHomeName({ link: link(), accountName: 'Rhodium', storage: store() }).named, true);
+});
+
 test('a card without the capability never has its cardName read', () => {
   resetCardHomeNameForTests();
   const result = deriveCardHomeName({ link: link({ capabilities: {}, cardName: 'Hall lotus' }), storage: store() });
-  assert.equal(result.title, 'Steel');
+  assert.equal(result.title, 'Rhodium');
   assert.equal(result.takesName, false);
 });
 
@@ -65,7 +73,19 @@ test('a refused write says so in a sentence and keeps the browser label', async 
   });
   assert.equal(result.ok, false);
   assert.match(result.failure, /could not take it/);
-  assert.equal(deriveCardHomeName({ link: link(), storage: store() }).title, 'Steel');
+  assert.equal(deriveCardHomeName({ link: link(), storage: store() }).title, 'Rhodium');
+});
+
+test('a just-saved name covers a delayed status on this boot only, not a verified empty name after reinstall', async () => {
+  resetCardHomeNameForTests();
+  const storage = store({ [`lw_card_picker_label_v1:${ID}`]: 'Studio label' });
+  await saveCardHomeName({ link: link(), name: 'Hallway', renameLocal: () => true,
+    writeDirect: async () => ({ ok: true, cardName: 'Hallway' }) });
+  assert.equal(deriveCardHomeName({ link: link({ cardName: '' }), storage }).title, 'Hallway');
+  const fresh = link({ cardName: '', bootId: 'new' }, { validatedBootId: 'new' });
+  assert.equal(deriveCardHomeName({ link: fresh, storage }).title, 'Studio label');
+  assert.equal(deriveCardHomeName({ link: fresh, storage }).ownName, '');
+  resetCardHomeNameForTests();
 });
 
 test('a card without the capability saves to this browser and the account only', async () => {
@@ -85,5 +105,5 @@ test('a card without the capability saves to this browser and the account only',
 
 test('the footer summary names the card by its own name', () => {
   assert.equal(deriveCardSummary({ cardId: ID, cardName: 'Hallway', storage: store() }).name, 'Hallway');
-  assert.equal(deriveCardSummary({ cardId: ID, storage: store() }).name, 'Steel');
+  assert.equal(deriveCardSummary({ cardId: ID, storage: store() }).name, 'Rhodium');
 });

@@ -6,7 +6,7 @@ import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { beginUsbAction } from '../lib/usbActionTrail.js';
 import { factoryInstallIssue } from '../lib/factoryInstallIssue.js';
-import { captureConnectedUsb, connectedUsbIdentity, protectsConnectedCard } from '../lib/connectedUsbCard.js';
+import { captureConnectedUsb, connectedUsbIdentity, protectsConnectedCard, verifiedSetupUsbId } from '../lib/connectedUsbCard.js';
 import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
 import { WipedCardNote } from '../components/card/WipedCardNote.jsx';
 import { CardOnCable, NewCardIntro, NewCardReady } from '../components/card/NewCard.jsx';
@@ -1661,7 +1661,7 @@ import { withHomePage } from '../lib/homeRoute.js';
     return onTitle ? null : <Heading>{children}</Heading>;
   }
 
-  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onTitle, onConnectCard, onOpenCardSettings, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false, newCard = false }) {
+  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onTitle, onConnectCard, onOpenCardSettings, onUsbSetupChecked, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false, newCard = false }) {
     const { serializeProject, flushProjectAutosave, markProjectPersisted, projectLifecycle } = useProject();
     const capabilities = detectInstallerCapabilities();
     // From a blank card to a saved piece playing (docs/blank-card-path.md).
@@ -2936,7 +2936,11 @@ import { withHomePage } from '../lib/homeRoute.js';
     const completeWifiSetup = async (postFlashNetwork) => {
       const context = wifiInstallRef.current;
       if (!context) return;
-      await wifiSessionRef.current?.close();
+      const session = wifiSessionRef.current;
+      const checkedId = verifiedSetupUsbId(context.expected, session, postFlashNetwork);
+      await session?.close();
+      if (checkedId && mountedRef.current && !usbSelectionRef.current?.aborted
+        && wifiInstallRef.current === context && wifiSessionRef.current === session) onUsbSetupChecked?.(checkedId);
       wifiSessionRef.current = null;
       clearWifiForm();
       if (context.kind === 'preserving-update') {
@@ -4037,6 +4041,7 @@ import { withHomePage } from '../lib/homeRoute.js';
     );
     if (piecePhase === 'working') return pieceShell(
       <PieceProgress piece={piece} title={pieceTitle} percent={installState === 'installing' ? progress : null}
+        wifiState={installState === 'wifi-setup' ? wifiStatus.state : ''}
         onRetry={retryPiece} onByHand={piece.setup.problem?.step === 'software' ? null : finishPieceByHand}>
         {installDetails}
         {installState === 'wifi-setup' && !piece.setup.problem && (checkingWifiUsb || pieceAutoJoin || ['joining', 'joined'].includes(wifiStatus.state)

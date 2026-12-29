@@ -16,9 +16,9 @@ export function CardProjectLinkRow({ onChangesPending = null, reviewingSave = fa
   // Card Home steps its own Control button down (Impeccable pass 2026-12-16).
   const savePending = Boolean(link?.changesNotOnCard && link.primary?.id === 'save-changes');
   useEffect(() => { onChangesPending?.(savePending); }, [onChangesPending, savePending]);
-  // A matching card stays quiet, except to offer the online save and to say it worked.
+  // A matching card may still offer to open artwork missing from a partial copy.
   // On an owner's screen only a version the maker sent is theirs to act on.
-  const quiet = !link || (versionsOnly && link.state !== 'new-version') || (QUIET_STATES.has(link.state) && !link.notInLibrary && !link.changesNotOnCard);
+  const quiet = !link || (versionsOnly && link.state !== 'new-version') || (QUIET_STATES.has(link.state) && !link.primary);
   if (quiet && !message) return null;
   if (quiet) {
     return (

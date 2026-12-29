@@ -1,0 +1,68 @@
+/* The picture cards a Flow, Feel or Sound row opens into. */
+
+/* The row's name is the button that opens them. */
+.ptn-row-open { display: inline-flex; align-items: center; gap: calc(var(--space-1) / 2); height: var(--control-h-sm); padding: 0; border: 0; border-radius: var(--r-md); background: none; font-family: inherit; text-align: left; cursor: pointer; transition: color var(--dur-in) var(--ease-out); }
+.ptn-row-open svg { flex: none; width: var(--space-2); height: var(--space-2); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; transition: transform var(--dur-out) var(--ease-out), opacity var(--dur-in) var(--ease-out); }
+.ptn-row-open:hover, .ptn-row-open[aria-expanded="true"] { color: var(--text-hi); }
+.ptn-row-open:hover svg, .ptn-row-open[aria-expanded="true"] svg { opacity: 1; }
+.ptn-row-open[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ptn-row-open:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+
+.choice-tray { position: fixed; z-index: 1200; display: grid; gap: var(--space-3); box-sizing: border-box; width: min(calc(var(--space-12) * 11), calc(100vw - var(--space-4))); max-height: calc(100vh - var(--space-4)); overflow-y: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: calc(var(--r-lg) * 2); background: var(--bg-panel); box-shadow: 0 var(--space-3) var(--space-12) var(--light-well), 0 0 0 1px var(--border-hair); animation: choice-open var(--dur-out) var(--ease-out); }
+/* Seven cards sit four and three. */
+.choice-tray[data-count="7"] { width: min(calc(var(--space-12) * 14.5), calc(100vw - var(--space-4))); }
+/* Controls instead of cards: Colors and On top. */
+.choice-tray.is-narrow { width: min(calc(var(--space-12) * 7), calc(100vw - var(--space-4))); }
+@keyframes choice-open { from { opacity: 0; transform: translateX(var(--space-2)) scale(0.985); } }
+@keyframes choice-rise { from { transform: translateY(100%); } }
+@keyframes choice-dim { from { opacity: 0; } }
+.choice-head { display: flex; align-items: flex-start; gap: var(--space-3); }
+.choice-done { flex: none; margin-left: auto; min-height: var(--control-h-touch); padding: 0 var(--space-4); border: 1px solid var(--control-selected-edge); border-radius: var(--r-lg); background: var(--control-selected); color: var(--control-selected-ink); font: 600 var(--text-control) var(--font-ui); }
+.choice-ask { margin: 0; color: var(--text-hi); font-size: var(--text-small); }
+.choice-hint { color: var(--text-lo); font-size: var(--text-caption); }
+.choice-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-12) * 3), 1fr)); gap: var(--space-2); }
+
+.choice-card { position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: var(--space-1); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev); color: var(--text-mid); font-family: inherit; text-align: left; cursor: pointer; transition: transform var(--dur-out) var(--ease-out), border-color var(--dur-in) var(--ease-out), background var(--dur-in) var(--ease-out), box-shadow var(--dur-out) var(--ease-out); }
+.choice-card:hover { transform: translateY(calc(var(--space-1) / -2)); border-color: var(--control-edge); background: var(--bg-elev-2); box-shadow: 0 var(--space-1) var(--space-3) var(--light-well); }
+.choice-card:active { transform: none; }
+.choice-card[aria-pressed="true"] { border-color: var(--accent-hi); background: var(--control-selected); box-shadow: 0 0 0 1px var(--accent-hi); }
+.choice-card:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+
+/* The small piece, on the dark that light is always shown on. */
+.choice-art { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--r-md); background: radial-gradient(circle at 50% 45%, var(--bg-canvas-lit), var(--light-well) 75%); }
+.choice-art-lines, .choice-art-light { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+.choice-art-lines path { fill: none; stroke: var(--border); stroke-width: 0.028; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
+.choice-art-lines .choice-art-path { stroke: var(--live); stroke-width: 0.02; stroke-dasharray: 0.06 0.05; opacity: 0.6; }
+.choice-card:hover .choice-art, .choice-card[aria-pressed="true"] .choice-art { background: radial-gradient(circle at 50% 45%, var(--bg-app), var(--light-well) 80%); }
+
+.choice-name { display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-1); color: var(--text-hi); font-size: var(--text-small); font-weight: 600; }
+.choice-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice-name > svg { flex: none; width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--text-mid); }
+.choice-card[aria-pressed="true"] .choice-name > svg { color: var(--control-selected-ink); }
+.choice-name > .choice-tick { margin-left: auto; color: var(--accent-hi); stroke-width: 2; }
+.choice-note { padding: 0 var(--space-1); color: var(--text-mid); font-size: var(--text-caption); line-height: calc(1em * 1.35); }
+
+/* On a phone the closed row shows only the chosen icon and its name, the whole
+   row opens the cards, and the cards do the choosing, two side by side. */
+@media (max-width: 640px) {
+  .ptn-flow-row:has(> .ptn-row-open) { position: relative; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choice[aria-pressed="false"] { display: none; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choices { border-color: transparent; pointer-events: none; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-choice[aria-pressed="true"] { background: none; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-flow-now { text-align: left; }
+  .ptn-row-open::after { content: ""; position: absolute; inset: 0; }
+  .ptn-flow-row:has(> .ptn-row-open) .ptn-sound-tools { position: relative; z-index: 1; }
+  .ptn-row-open { height: var(--control-h-touch); }
+  .choice-sheet-back { position: fixed; inset: 0; z-index: 1200; background: color-mix(in oklch, var(--light-well) 55%, transparent); animation: choice-dim var(--dur-out) var(--ease-out); }
+  .choice-tray.is-sheet { left: 0; right: 0; bottom: 0; width: auto; max-height: 78vh; border-width: 1px 0 0; border-radius: calc(var(--r-lg) * 3) calc(var(--r-lg) * 3) 0 0; padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); animation: choice-rise var(--dur-out) var(--ease-out); }
+  .choice-tray.is-sheet::before { content: ""; justify-self: center; width: var(--space-8); border-top: var(--space-1) solid var(--border); border-radius: var(--r-lg); }
+  .choice-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .choice-note { font-size: var(--text-small); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice-tray, .choice-tray.is-sheet, .choice-sheet-back { animation: none; }
+  .choice-card, .ptn-row-open svg { transition: none; }
+  .choice-card:hover { transform: none; }
+}
+/* The small arrow beside the row's name sits in the gap before the icons, so the row keeps its width. */
+.ptn-flow-row .ptn-row-open { width: calc(var(--space-8) + var(--space-3)); margin-right: calc(var(--space-2) * -1); font-size: var(--text-caption); white-space: nowrap; }

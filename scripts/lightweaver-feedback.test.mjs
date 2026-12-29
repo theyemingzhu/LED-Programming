@@ -115,12 +115,18 @@ test('a green unrelated case cannot clear a requested failed reinstall', t => {
   assert.deepEqual(readRuns(file), []);
 });
 
-test('a missing USB return, moved artwork, stale Guest startup and restart each have their own reproduction', () => {
+test('USB, addresses, startup, names and window handoff select their focused checks', () => {
   for (const [path, key] of [
     ['lib/cardCommissioningReturn.test.js', 'reinstall'],
     ['lib/cardDiscoveryHints.js', 'addresses'],
     ['lib/cardTabRecovery.js', 'startup'],
     ['lib/cardLiveControl.js', 'restart'],
+    ['lib/cardElements.js', 'elements'],
+    ['lib/cardDisplayName.js', 'elements'],
+    ['lib/editorControl.js', 'press'],
+    ['lib/installedLook.js', 'shared'],
+    ['lib/cardTabProject.js', 'shared'],
+    ['v3/CompCardPreview.jsx', 'shared'],
   ]) {
     assert.equal(chooseCheck([], ['lightweaver/src/' + path]), key);
     assert.equal(chooseCheck([record(key, 3, 'failed')]), key);

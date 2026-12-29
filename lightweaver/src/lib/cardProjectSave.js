@@ -22,6 +22,7 @@ export async function saveProjectToCardFromGesture({
   expectedHead = null,
   commissioningProof,
   reuseLayoutPermission = false,
+  layoutCheck,
   repositoryFactory = createCardProjectRepository,
   signal,
   onProgress = () => {},
@@ -36,12 +37,16 @@ export async function saveProjectToCardFromGesture({
       && commissioningProof === 'owner-confirmed-physical-control'
       && authority.ownerCapability && authority.ownerCapabilityRemainingMs >= 46000
       && (authority.ownerCapabilityExpectedHead || null) === (expectedHead || null);
-    if (!reuse) await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead, signal, controllerIntent: 'Save to card' });
+    if (!reuse) {
+      if (layoutCheck) layoutCheck.stage = 'permission';
+      await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead, signal, controllerIntent: 'Save to card' });
+    }
     onProgress('pairing');
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
     onProgress('uploading');
     const repository = repositoryFactory({ authority });
-    const saved = await repository.save(envelope, expectedHead, { signal });
+    if (layoutCheck) layoutCheck.stage = 'prepare';
+    const saved = await repository.save(envelope, expectedHead, { signal, layoutCheck });
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
     onProgress('verifying');
     onProgress('complete');

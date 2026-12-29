@@ -167,6 +167,21 @@ export function mediaReceiptMatches(receipt, status) {
     && (!receipt.current || receipt.current()));
 }
 
+// Keep the installation verified by the post-upload status through the
+// config sender's own reads. A replacement may target a *different* project.
+// Firmware 3500 reports piece.id here and only exposes the head on status.
+export function mediaConfigGuard(receipt, status, canApply) {
+  const projectId = status.projectId ?? status.piece?.id;
+  return evidence => Boolean(evidence && evidence.ok !== false && !wifiJoinPending(evidence.wifi)
+    && evidence.cardId === receipt.cardId && evidence.bootId === receipt.bootId
+    && evidence.buildId === status.buildId && evidence.projectRevision === status.projectRevision
+    && evidence.projectFingerprint === status.projectFingerprint
+    && (evidence.projectId ?? evidence.piece?.id) === projectId
+    && (evidence.piece?.id === undefined || evidence.piece.id === projectId)
+    && (evidence.projectHead === undefined || evidence.projectHead === receipt.projectHead)
+    && (!receipt.current || receipt.current()) && (!canApply || canApply(evidence)));
+}
+
 export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   host, transport, signal, project, confirmPairing = () => true,
   onProgress = () => {},

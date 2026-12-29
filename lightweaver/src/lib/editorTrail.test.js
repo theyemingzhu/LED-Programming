@@ -10,6 +10,24 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const recent = () => trail.readCardActionTrail().recent;
 test.beforeEach(() => trail.clearCardActionTrail());
 
+test('only the original comp edit can link its save countdown to the press', () => {
+  const status = { cardId: 'lw-111111111111', bootId: 'first', projectId: 'original', projectRevision: 0 };
+  const start = (previous = [], separate = false) => editor.beginCompAction(status, status.projectId, 'ocean', previous, separate);
+  for (const changed of [{ cardId: 'lw-222222222222' }, { bootId: 'new' }, { projectId: 'other' }, { projectRevision: 1 }]) {
+    assert.equal(start().takeTimer({ ...status, ...changed }), null);
+  }
+  assert.equal(start(null).takeTimer(status), null, 'same-tile audition');
+  assert.equal(start([], true).takeTimer(status), null, 'separate preview');
+  const press = start();
+  const id = press.takeTimer(status);
+  assert.ok(id);
+  assert.equal(press.takeTimer(status), null, 'a later edit cannot borrow this click');
+  press.accepted(status);
+  trail.noteCardTimer(id, 'no-deadline');
+  assert.equal(recent().at(-1).step, 'timer');
+  assert.match(trail.formatCardActionTrail(), /no save deadline/i);
+});
+
 test('only a deliberate release is recorded, preserving a real controller refusal', async () => {
   const link = { host: '127.0.0.1', card: { id: 'lw-111111111111' } };
   await releaseCardControl(link, { generation: 1, provisional: true });
@@ -109,6 +127,7 @@ test('a quiet save without write permission is blocked, never reported as stored
   await save({ byItself: true });
   assert.deepEqual(recent().map(e => [e.kind, e.step, e.code]),
     [['save', 'start', 'quiet-save'], ['save', 'blocked', 'not-ready']]);
+  assert.match(trail.formatCardActionTrail(), /could not confirm control/i);
 });
 
 test('manual wiring confirmation records only a verified current save, never a trial, refusal or rollback', async () => {

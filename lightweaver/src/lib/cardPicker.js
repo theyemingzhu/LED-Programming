@@ -264,9 +264,9 @@ async function probePickerCard(host, { expectedCardId = '', fetchImpl, signal, t
   });
 }
 
-// Only an address the worker entered gets a browser decision window.
+// Wait for the browser only on one explicit lookup, never per scan address.
 // The transport starts its normal device deadline when Allow arrives.
-async function probeTypedAddress({ host, id }, { fetchImpl, signal, current, permission, onPermission }) {
+async function probeRequestedAddress({ host, id }, { fetchImpl, signal, current, permission, onPermission }) {
   let timer;
   let access;
   try {
@@ -413,6 +413,7 @@ export async function searchPickerCards({
   signal,
   onCard = () => {},
   typedAddress = false,
+  firstFind = false,
   permission = localNetworkPermission,
   onPermission = () => {},
   sweep = false,
@@ -453,16 +454,21 @@ export async function searchPickerCards({
       if (card && !card.address && !card.host) candidates.add(name);
     }
   }
+  // A clean Guest's Find cards click has no route except the shared name.
+  // A native Allow prompt can easily outlast that one GET's device budget.
+  const sharedOnly = firstFind && sweep && !hosts.length && !paired?.id && !records.length && !accountRecords.length
+    && candidates.size === 1 && candidates.has(DEFAULT_CARD_HOST);
   const found = new Map();
   const stationHints = new Map();
   let addressReason = '';
   const check = async (host, timeoutMs, expectedCardId = '') => {
     if (!canContinue()) return;
-    const probe = typed
-      ? await probeTypedAddress(typed, { fetchImpl, signal, current: canContinue, permission, onPermission })
+    const requested = typed || (sharedOnly && host === DEFAULT_CARD_HOST ? { host, id: '' } : null);
+    const probe = requested
+      ? await probeRequestedAddress(requested, { fetchImpl, signal, current: canContinue, permission, onPermission })
       : await probePickerCard(host, { fetchImpl, signal, timeoutMs, expectedCardId });
     if (!probe || !canContinue()) return;
-    if (typed && ['network-denied', 'network-prompt-timeout'].includes(probe.reason)) addressReason = probe.reason;
+    if (requested && ['network-denied', 'network-prompt-timeout'].includes(probe.reason)) addressReason = probe.reason;
     const card = discoveryRecord(probe, browserProjects);
     if (!card || (expectedCardId && card.id !== expectedCardId)) return;
     // Discovery can also display incompatible replies. A name is only an
@@ -492,6 +498,9 @@ export async function searchPickerCards({
 
   for (const batch of batches([...candidates], SWEEP_CONCURRENCY)) {
     await Promise.all(batch.map(host => check(host, undefined, byName.get(host)?.id)));
+  }
+  if (sharedOnly && !found.size && canContinue()) {
+    return { cards: [], unavailable: true, reason: addressReason || 'default-not-found' };
   }
   // A good saved route needs no extra probe or wait for name resolution.
   const missing = [...byName].filter(([host, card]) => card && !candidates.has(host) && !found.has(card.id));

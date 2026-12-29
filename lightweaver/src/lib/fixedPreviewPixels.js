@@ -62,6 +62,27 @@ const kernels = new Map([
     const curtain = fbm(x * 3 - phase * 0.7, drift * 2, 4);
     return hsv(mix(0.35, 0.82, curtain), 0.85, Math.pow(curtain, 1.2));
   }],
+  ['lava', (_, x, y, t, time, params) => {
+    const phase = t * tuner(params, 'speed');
+    const blob = fbm(x * 2 + Math.sin(phase * 0.3) * 0.5, y * 2 - phase + Math.cos(phase * 0.2) * 0.3, 5);
+    return hsv(mix(0, 0.12, blob), 1, Math.pow(clamp(blob * 1.8 - 0.3), 0.7));
+  }],
+  ['meteor', (_, x, y, t, time, params, beat, progress) => {
+    const distance = fract(numeric(progress) - fract(time * tuner(params, 'speed')) + 1);
+    const tail = tuner(params, 'tailLen');
+    return hsv(0.62, 0.6, distance < tail ? Math.pow(1 - distance / tail, 2) : 0);
+  }],
+  ['pulse-ring', (_, x, y, t, time, params, beat) => {
+    const radius = Math.sqrt((x - 0.5) ** 2 + (y - 0.5) ** 2);
+    const distance = Math.abs(radius - fract(1 - numeric(beat)));
+    const width = tuner(params, 'ringWidth');
+    return hsv(0.58 + beat * 0.15, 0.9, distance < width ? Math.pow(1 - distance / width, 2) : 0);
+  }],
+  ['sunset', (_, x, y, t, time, params) => {
+    const phase = fract(x * 0.8 + y * 0.2 + time * tuner(params, 'speed') * 0.25);
+    const wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+    return hsv(fract(0.9 + wave * 0.22), 0.85, 0.55 + 0.3 * wave);
+  }],
 ]);
 
 // Use the same geometry collector and packet limits as the worker. Check
@@ -82,8 +103,8 @@ export function fixedPreviewFor(ids) {
       const pixels = new Uint8Array(packet.sampleCount * 3);
       for (let i = 0; i < packet.sampleCount; i++) {
         const draw = byIndex.get(packet.sourceIndices[i]);
-        const [index, x, y, t, time, , , , , params] = samples[i].args;
-        pixels.set(draw(numeric(index), numeric(x), numeric(y), numeric(t), numeric(time), params), 3 * i);
+        const [index, x, y, t, time, , , beat, , params, , progress = 0] = samples[i].args;
+        pixels.set(draw(numeric(index), numeric(x), numeric(y), numeric(t), numeric(time), params, beat, progress), 3 * i);
       }
       return pixels;
     },

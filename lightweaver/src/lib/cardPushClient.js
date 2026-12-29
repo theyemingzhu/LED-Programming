@@ -321,8 +321,8 @@ export const CARD_DID_NOT_ANSWER_MESSAGE = 'The card did not answer. Check it ha
 export const CARD_BUSY_WAIT_MS = 15000;
 export const CARD_BUSY_RETRY_MS = 1500;
 
-// Quiet saves belong to the exact installed copy seen by the editor. An
-// identity check alone cannot rule out a newer revision of the same piece.
+// Quiet saves and verified uploads belong to the exact installed copy.
+// Card identity alone cannot rule out a newer revision of the same piece.
 function requireSaveInstallation(options, evidence) {
   if (!options.canApply || (evidence && options.canApply(evidence))) return;
   const error = new CardPushError('project-changed', 'Studio could not confirm the same version on the card. Check the card before saving again.');
@@ -941,6 +941,10 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
   // Physical output changes are never written over the running/known-good
   // layout. The card owns a separate candidate slot and issues the activation
   // identifier that the UI must use for test, confirmation, or rollback.
+  const checkWiringTarget = options.mediaVerified && options.canApply ? status => {
+    options.checkWiringTarget?.(status);
+    requireSaveInstallation(options, status);
+  } : options.checkWiringTarget;
   if (rebootPlan.layoutChanged) {
     try {
       await assignCardWiringIdentityForChange(preparedPayload.config, rebootPlan.current);
@@ -948,7 +952,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
         host,
         timeoutMs: options.timeoutMs || 6000,
         transport,
-        checkWiringTarget: options.checkWiringTarget,
+        checkWiringTarget,
         fetchImpl: options.fetchImpl,
         bridgeRequestImpl: options.bridgeRequestImpl,
       });
@@ -1014,7 +1018,7 @@ export async function pushConfigToCard(runtimePackage, options = {}) {
             await assignCardWiringIdentityForChange(preparedPayload.config, retryRebootPlan.current);
             return await stageCardWiringCandidate(preparedPayload.config, {
               host: found.host, timeoutMs: options.timeoutMs || 6000, transport,
-              checkWiringTarget: options.checkWiringTarget,
+              checkWiringTarget,
               fetchImpl: options.fetchImpl, bridgeRequestImpl: options.bridgeRequestImpl,
             });
           }

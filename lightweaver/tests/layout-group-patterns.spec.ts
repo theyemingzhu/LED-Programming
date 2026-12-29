@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+// More tests of what plays on a selection. They run with this file, so the lists of specs in package.json stay as they are.
+import './patterns-ideas-adjust.cases';
 
 // One pattern over a group or the whole piece, the square that hides it and brings it back,
 // Mirror, Group and Clear, in the Layers panel. The rules are unit tested in src/lib/groupCover.test.js.
@@ -201,4 +203,72 @@ test('Group makes two GPIOs one closed row with one pattern, and Ungroup brings 
   await expect(group).toHaveCount(0);
   await expect(page.getByTestId('layer-row-p18')).toBeVisible();
   await says(page, 'strip-1', 'playing', 'fire');
+});
+
+// The Adjust panel: one selection for both pages, one click for everything selected, and
+// "only these" against "every". The rules are unit tested in src/lib/adjust.test.js.
+const strip = (page: Page, id: string) => page.getByTestId(`layer-strip-${id}`);
+const looks = (page: Page) => page.evaluate(() => {
+  const { swatches, groupings: [comp] } = JSON.parse(localStorage.getItem('lw_autosave_v3')!).layout.groupings;
+  const of = (id?: string) => (id ? { pattern: swatches[id]?.patternId || id, speed: swatches[id]?.speed ?? 1 } : null);
+  return Object.fromEntries(['strip-1', 'strip-2', 'strip-3', 'strip-4', 'strip-5'].map(id => [id, of(comp.stripLooks?.[id]?.swatchId)]));
+});
+
+test('one click fills every selected strip, and the selection and its speed are the same on Patterns', async ({ page }) => {
+  await openTree(page, { 'strip-3': 'ocean' });
+  await strip(page, 'strip-1').click();
+  await strip(page, 'strip-2').click({ modifiers: ['ControlOrMeta'] });
+  await choose(page, 'ocean');
+  const panel = page.getByTestId('motion-panel');
+  await expect(panel.getByTestId('motion-target')).toHaveText('Ocean');
+  await expect(panel.getByTestId('adjust-place')).toHaveText('2 strips');
+  await expect.poll(async () => (await looks(page))['strip-2']?.pattern).toBe('ocean');
+
+  // Only these two: the third strip that plays Ocean keeps its speed.
+  await expect(panel.getByTestId('adjust-only')).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByTestId('adjust-speed').press('Home');
+  await expect.poll(async () => (await looks(page))['strip-1']!.speed).toBeLessThan(0.5);
+  const slow = (await looks(page))['strip-1']!.speed;
+  expect((await looks(page))['strip-2']!.speed).toBe(slow);
+  expect((await looks(page))['strip-3']).toEqual({ pattern: 'ocean', speed: 1 });
+
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const tune = page.getByTestId('comp-tune-pane');
+  await expect(tune.getByTestId('adjust-place')).toHaveText('2 strips');
+  await expect(tune.getByTestId('comp-tuning-scope')).toHaveText('Ocean');
+  // Every Ocean: the third strip follows.
+  await tune.getByTestId('adjust-every').click();
+  await tune.getByTestId('adjust-speed').press('End');
+  await expect.poll(async () => (await looks(page))['strip-3']!.speed).toBeGreaterThan(1);
+  expect((await looks(page))['strip-1']!.speed).toBe((await looks(page))['strip-3']!.speed);
+
+  // A strip chosen on Patterns is the one selected back in Layout.
+  await page.getByTestId('comp-strip-strip-4').click();
+  await expect(tune.getByTestId('adjust-place')).toHaveText('Low left');
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).toHaveText('Low left');
+  // The trunk is alone in its layer, so that layer's row stands for it.
+  await strip(page, 'strip-5').click();
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  await expect(page.getByTestId('comp-label-p17')).toHaveAttribute('aria-selected', 'true');
+
+  // Chosen on Patterns for a pattern, a row does not narrow what Wiring checks.
+  await page.getByTestId('comp-strip-strip-4').click();
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).toHaveText('Low left');
+  await page.getByTestId('mode-wiring').click();
+  await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+  await expect(page.getByTestId('motion-panel')).toBeVisible();
+  await expect(page.getByTestId('motion-panel').getByTestId('adjust-place')).toHaveCount(0);
+});
+
+test('a strip whose pattern is under another one says so, and brings its own to the front', async ({ page }) => {
+  await openTree(page, { 'strip-1': 'fire' });
+  await pick(page, 'p15');
+  await choose(page, 'ocean');
+  await strip(page, 'strip-1').click();
+  await expect(page.getByTestId('adjust-covered')).toContainText('Ocean on GPIO 15 plays over this');
+  await page.getByTestId('adjust-uncover').click();
+  await says(page, 'strip-1', 'playing', 'fire');
+  await expect(page.getByTestId('adjust-covered')).toHaveCount(0);
 });
