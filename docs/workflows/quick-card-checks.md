@@ -41,6 +41,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | Name | Fault to reproduce | What must hold |
 | --- | --- | --- |
 | `pair` | A page reload interrupts its control renewal | A change saves once on the intended card. After reloading, the two installations still match. A solo choice leaves the other piece alone. All reaches both exactly once. |
+| `library` | The previous look returns on the second visit to a project | Save Ocean, leave, return and save Plasma. The online default, playlist and five sections agree with the verified installation even if both visits use edit number 1. Reopen the saved project. |
 | `usb` | A slow Wi-Fi reply arrives after the cable closes | The selected card and its new boot are verified without writing again. |
 | `revision` | Another writer changes the installed revision while the design still looks identical | Returning to the draft must not cause an automatic save or restart. The release suite also checks a verified return and a missing fingerprint. |
 | `latest` | I changed comps during a save and the earlier pattern came back | Hold the wiring reply while changing Aurora to Ocean. Require one Ocean write after a new quiet interval and verify the stored startup pattern. |

@@ -9,6 +9,32 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Group after separate saves · 28 Dec, 20:33 PST · active
+
+PR #898 merged at `2d7fe651`. Hardware retest is still open.
+On the next branch, `codex/verified-playback-on-return`, five practice
+changes with the normal quiet interval saved once each. Their offline
+copies and both reopens matched. All together found two cards, but their
+saved looks had no name in common. The follow-up now offers live patterns
+only when both report compatible built-ins and complete, matching details.
+A short five-save repeat reached Warm Fade on both with no extra save.
+A separate incomplete-list check sent nothing. Confirm this on the
+published client before relying on it. The signed firmware is unchanged.
+
+### Same edit number on two visits · 28 Dec, 20:25 PST · active
+
+After Ocean, leave Tree and return to save Plasma. On two practice runs
+the card and backup held Plasma. Studio said “Saved online” but reopened
+Ocean. The second visit reused edit number 1. Use
+`node scripts/lightweaver-dev.mjs quick library` for the focused case.
+The correction on `codex/verified-playback-on-return` passed with both
+normal and delayed library replies. All five short practice saves, their
+readbacks and both reopens passed. All found both controllers but offered
+no common look when the two saved lists were disjoint. Keep group testing
+separate from installation. A genuine wiring change also blocked a save
+silently. The correction explains the light test without sending or
+opening setup. No new physical or optical result is implied by these checks.
+
 ### Pattern changed during a pending save · 28 Dec, 19:23 PST · active
 
 PR #898. Hold the wiring reply for Aurora, then choose Ocean in another
