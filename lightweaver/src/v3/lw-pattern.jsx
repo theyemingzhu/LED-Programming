@@ -591,7 +591,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
   function PatternEditor({ connected, cardLink, cardLifecycle, restoringCardConnection, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
     const cardTabs = useCardTabs();
     const switchingCard = Boolean(cardTabs?.switchingCard);
-    const { workspaceAssets, session: cloudSession } = useCloudLibrary();
+    const { workspaceAssets, session: cloudSession, capturePatternInstall } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
     // zones report a blackout — read here so the hero status line can say so
     // and the existing Recover lights button (data-testid="recover-lights",
@@ -3285,6 +3285,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       try {
         const requestedRevision = projectLifecycle.editedRevision;
         const requestedGeneration = projectLifecycle.generation;
+        const rememberPlayback = capturePatternInstall?.(projectId);
         const requestedDraftLooks = { ...draftLooks };
         const requestedBoard = board;
         const requestedController = standaloneController;
@@ -3501,10 +3502,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         const layoutReport = storedByCard(saveAction, verification.cardId, exactPrepared.config, evidence?.bootId);
         dispatchCardSave({ type: 'confirm' });
         setSavingLayoutCopy(true);
-        const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
-          && JSON.stringify(latestBoardRef.current) !== JSON.stringify(nextBoard);
-        const commitController = JSON.stringify(latestControllerRef.current) === JSON.stringify(requestedController)
-          && JSON.stringify(latestControllerRef.current) !== JSON.stringify(nextController);
+        const sameBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard);
+        const sameController = JSON.stringify(latestControllerRef.current) === JSON.stringify(requestedController);
+        const commitBoard = sameBoard && JSON.stringify(requestedBoard) !== JSON.stringify(nextBoard);
+        const commitController = sameController && JSON.stringify(requestedController) !== JSON.stringify(nextController);
         if (commitBoard || commitController) {
           commitProjectStateWithoutEdit(() => {
             if (commitBoard) setPatchBoard(nextBoard);
@@ -3517,13 +3518,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             || JSON.stringify(currentLook) !== JSON.stringify(requestedDraftLooks[targetId])
           )),
         ));
-        markProjectInstalled({
+        const installed = markProjectInstalled({
           revision: requestedRevision,
           generation: requestedGeneration,
           cardId: verification.cardId,
           projectRevision: exactPrepared.config.projectRevision,
           projectFingerprint: exactPrepared.config.projectFingerprint,
         });
+        if ((commitBoard || commitController) && sameBoard && sameController && editCurrent()) {
+          rememberPlayback?.(installed);
+        }
         markCardLookConfirmed({
           ...nextLook,
           zone: selectedTarget?.kind === 'section' ? selectedTarget.zoneId || selectedTarget.id : '',
