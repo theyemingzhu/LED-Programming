@@ -112,6 +112,7 @@ async function mockLocalCard(page: any, options: any = {}) {
       card.operations.push('config');
       const incoming = JSON.parse(request.postData() || '{}');
       card.attemptedConfigs.push(incoming);
+      if (options.untilConfigReply) await options.untilConfigReply;
       if (options.delayConfig) await new Promise(resolve => setTimeout(resolve, options.delayConfig));
       if (options.failConfig) {
         await route.fulfill({ status: options.failConfigStatus || 500, json: { ok: false, error: options.failConfigMessage || 'boom' } });
@@ -129,7 +130,7 @@ async function mockLocalCard(page: any, options: any = {}) {
         return;
       }
       card.savedConfig = incoming;
-      await route.fulfill({ json: { ok: true, requiresReboot: false } });
+      await route.fulfill({ json: { ok: true, requiresReboot: Boolean(options.restartAfterConfig) } });
       return;
     }
     if (pathname === '/api/wiring/candidate') {
@@ -481,6 +482,42 @@ test('a successful push is pending until acknowledgement and records the exact i
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
   expect(card.operations).toContain('config');
   expect(card.savedConfig).not.toBeNull();
+});
+
+test('a replacement save keeps one set of instructions through the automatic restart', async ({ page }) => {
+  const { wiring, strips, layerGroups: groups } = createDefaultProject().layout;
+  const outputs = compileWiring({ wiring, strips, groups }).outputs;
+  const reply = Promise.withResolvers<void>();
+  const card = await mockLocalCard(page, {
+    cardId: EXACT_CARD_ID, currentOutputs: outputs, untilConfigReply: reply.promise, restartAfterConfig: true,
+    savedConfig: {
+      piece: { id: 'previous-project', name: 'Previous project' },
+      projectRevision: 3, projectFingerprint: 'a'.repeat(64),
+      led: { type: 'WS2812B', pixels: 44, maxMilliamps: 1500, colorOrder: 'RGB', outputs },
+    },
+  });
+  await gotoWire(page, { cardId: EXACT_CARD_ID, verified: true,
+    url: '/#screen=card&section=setup&task=install-project&next=patterns' });
+  await page.getByTestId('replace-card-project').click();
+  const todo = page.getByTestId('setup-todo');
+  const action = page.getByTestId('layout-send-to-card');
+  try {
+    await expect.poll(() => card.attemptedConfigs.length).toBe(1);
+    await expect(action).toBeDisabled();
+    await expect.soft(action).toHaveText('Saving…', { timeout: 1000 });
+    await expect.soft(todo).not.toContainText(/Connect to your card|Finish the earlier steps first/, { timeout: 1000 });
+  } finally {
+    reply.resolve();
+  }
+  await expect(page.getByTestId('card-install-restarting')).toBeVisible();
+  await expect(todo).toContainText('Checking the save');
+  await expect.soft(todo).not.toContainText(/Connect first|Finish the earlier steps first/, { timeout: 1000 });
+  await expect.soft(todo.locator('[aria-current="step"]')).toHaveCount(1, { timeout: 1000 });
+  await expect.soft(todo).not.toContainText('Find and verify the lights', { timeout: 1000 });
+  await expect(action).toBeDisabled();
+  card.bootId = 'after-save';
+  await expect(page).toHaveURL(/#screen=pattern$/, { timeout: 30000 });
+  expect(card.attemptedConfigs).toHaveLength(1);
 });
 
 test('two install actions in one turn send only one card config', async ({ page }) => {

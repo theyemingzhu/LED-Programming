@@ -417,13 +417,20 @@ export function deriveSetupJourney({
     });
   }
 
+  // Resolving a saved copy changes which project we can offer. It does
+  // not undo the connection or the working lights the card just reported.
+  const projectChoicePhase = () => {
+    const cardHasLights = cardLink?.readiness?.knownGoodProject === true
+      && Number(cardLink?.readiness?.led?.pixels) > 0;
+    return cardHasLights || lightsComplete(progress, resolution) ? 'verify' : 'lights';
+  };
   const savedMatch = blockers.length === 0
     && resolution?.savedProjectMatch === true
     && resolution?.provisionalSetup !== true;
   if (savedMatch) {
     return withTask({
       diagnosis: { state: 'saved-match' },
-      phases: phasesFor('connect', progress, currentLayoutProgress),
+      phases: phasesFor(connectedExactCard(cardLink) ? projectChoicePhase() : 'connect', progress, currentLayoutProgress),
       blockers: [],
       currentPhaseId: null,
       nextAction: { id: 'load-matching-project' },
@@ -448,9 +455,7 @@ export function deriveSetupJourney({
     // card has counts. The only open question is which project to keep, and
     // that is the save step. It used to read "Step 1 of 3 · 0 of 3 done ·
     // Connect to your card" over a connected, working card.
-    const cardHasLights = cardLink?.readiness?.knownGoodProject === true
-      && Number(cardLink?.readiness?.led?.pixels) > 0;
-    const unresolvedPhaseId = cardHasLights || lightsComplete(progress, resolution) ? 'verify' : 'lights';
+    const unresolvedPhaseId = projectChoicePhase();
     return withTask({
       diagnosis: { state: 'card-project-unresolved' },
       phases: phasesFor(unresolvedPhaseId, progress, currentLayoutProgress),

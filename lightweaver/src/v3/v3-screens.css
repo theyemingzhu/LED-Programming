@@ -76,6 +76,15 @@
 .card-support-panel h2, .card-support-panel p { margin: 0; }
 .card-support-panel p { max-width: 70ch; color: var(--text-mid); line-height: 1.55; }
 .card-support-panel .btn { justify-self: start; }
+.card-matching-project { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.card-matching-project .btn {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
 .technician-embedded, .technician-embedded-scroll, .prod-embedded, .prod-embedded-scroll { min-width: 0; }
 .technician-embedded .technician-disclosure { margin: 0; }
 .technician-disclosure-label { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-soft); color: var(--text-hi); font-weight: 650; }
