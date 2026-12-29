@@ -1,5 +1,6 @@
 // Finding a card, start to finish, on the public site. Each test is one of the
 // three dead ends an owner photographed on 2026-12-26, or the way out of it.
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Frame, type Locator, type Page } from '@playwright/test';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { normalizeSavedLooks } from '../src/lib/sectionLookModel.js';
@@ -1103,12 +1104,16 @@ test('a cable the browser has not been shown yet takes one press and the browser
   await shot(page, 'usb-old');
 });
 
+// Read the simulated chip identity from this checkout, independently of
+// the installer's browser fetch and verification of the signed firmware.
+const signedRelease = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+
 // The same cable, on a card that can be erased. Only the chip's loader is
 // stood in for; the signed release is fetched and checked as it is live.
-async function erasableCable(page: Page, request: any, {
+async function erasableCable(page: Page, {
   cardId = MANDALA_CARD, chipId = cardId, silent = false, cancelChange = false, reportedProject, handoff = false, previous, missedConfirmation = false, refusedRelease = false,
 }: { cardId?: string; chipId?: string; silent?: boolean; cancelChange?: boolean; reportedProject?: { projectId: string; projectName: string; hasProject?: boolean }; handoff?: boolean; missedConfirmation?: boolean; refusedRelease?: boolean; previous?: ReturnType<typeof createPracticeCard>['card'] } = {}) {
-  const release = await (await request.get('/firmware/release-manifest.json')).json();
+  const release = signedRelease;
   const { firmwareVersion, buildId, buildNumber } = release;
   const spec = { ...cardState('factory-blank'), exactWrites: true, ownerNoTouch: true, firmwareVersion, buildId, buildNumber } as any;
   const { card } = createPracticeCard(spec, {
@@ -1220,8 +1225,8 @@ async function inspectNewCard(page: Page, baseURL: string) {
   return card;
 }
 
-for (const point of ['recovery record', 'firmware file read'] as const) test(`USB inspection checks the live card again after the ${point} and before erasing`, async ({ page, baseURL, request }) => {
-  await erasableCable(page, request);
+for (const point of ['recovery record', 'firmware file read'] as const) test(`USB inspection checks the live card again after the ${point} and before erasing`, async ({ page, baseURL }) => {
+  await erasableCable(page);
   const sky = await inspectNewCard(page, baseURL!);
   await expect(page.getByTestId('install-card-identity')).toContainText(MANDALA_CARD);
   await page.getByRole('checkbox', { name: /I understand this will erase/ }).check();
@@ -1272,8 +1277,8 @@ for (const point of ['recovery record', 'firmware file read'] as const) test(`US
   expect(changes(sky)).toEqual([]);
 });
 
-test('USB inspection refuses a chip different from the card that answered on the same port', async ({ page, baseURL, request }) => {
-  await erasableCable(page, request, { chipId: 'lw-aabbccddeeff' });
+test('USB inspection refuses a chip different from the card that answered on the same port', async ({ page, baseURL }) => {
+  await erasableCable(page, { chipId: 'lw-aabbccddeeff' });
   const sky = await inspectNewCard(page, baseURL!);
   expect(await page.evaluate(() => (window as any).__cable.sent.some((s: any) => s.command === 'hello'))).toBe(true);
   await shot(page, 'usb-chip-mismatch');
@@ -1284,9 +1289,9 @@ test('USB inspection refuses a chip different from the card that answered on the
   expect(changes(sky)).toEqual([]);
 });
 
-test('USB inspection keeps the running firmware reported by the same card when the optional scan finds nothing', async ({ page, baseURL, request }) => {
-  const target = await (await request.get('/firmware/release-manifest.json')).json();
-  await erasableCable(page, request);
+test('USB inspection keeps the running firmware reported by the same card when the optional scan finds nothing', async ({ page, baseURL }) => {
+  const target = signedRelease;
+  await erasableCable(page);
   const sky = await inspectNewCard(page, baseURL!);
   await expect(page.getByTestId('install-card-identity')).toContainText(MANDALA_CARD);
   const plan = page.getByTestId('install-update-plan');
@@ -1297,8 +1302,8 @@ test('USB inspection keeps the running firmware reported by the same card when t
   expect(changes(sky)).toEqual([]);
 });
 
-test('USB inspection explains a silent runtime without reporting an installed build or requiring erase', async ({ page, baseURL, request }) => {
-  await erasableCable(page, request, { silent: true });
+test('USB inspection explains a silent runtime without reporting an installed build or requiring erase', async ({ page, baseURL }) => {
+  await erasableCable(page, { silent: true });
   const sky = await inspectNewCard(page, baseURL!);
   await expect(page.getByTestId('install-card-identity')).toContainText(MANDALA_CARD);
   await expect(page.getByTestId('install-update-plan')).toContainText('Current firmwareUnknown');
@@ -1310,8 +1315,8 @@ test('USB inspection explains a silent runtime without reporting an installed bu
   expect(changes(sky)).toEqual([]);
 });
 
-test('USB inspection drops consent as soon as Change connected card opens even when the picker is dismissed', async ({ page, baseURL, request }) => {
-  await erasableCable(page, request, { cancelChange: true });
+test('USB inspection drops consent as soon as Change connected card opens even when the picker is dismissed', async ({ page, baseURL }) => {
+  await erasableCable(page, { cancelChange: true });
   const sky = await inspectNewCard(page, baseURL!);
   const check = page.getByRole('checkbox', { name: /I understand this will erase/ });
   await check.check();
@@ -1324,8 +1329,8 @@ test('USB inspection drops consent as soon as Change connected card opens even w
   expect(changes(sky)).toEqual([]);
 });
 
-test('a partial Mandala from a card is labelled incomplete before erasing even when it has lights', async ({ page, baseURL, request }) => {
-  await erasableCable(page, request);
+test('a partial Mandala from a card is labelled incomplete before erasing even when it has lights', async ({ page, baseURL }) => {
+  await erasableCable(page);
   const { card } = await studio(page, baseURL!, { ...connectedTree, partialMandala: true });
   await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Find the card on USB' }).click();
@@ -1338,8 +1343,8 @@ test('a partial Mandala from a card is labelled incomplete before erasing even w
   expect(changes(card)).toEqual([]);
 });
 
-for (const evidence of ['chip only', 'name only', 'empty'] as const) test('a USB check distinguishes a remembered Mandala from the current contents: ' + evidence, async ({ page, baseURL, request }) => {
-  await erasableCable(page, request, {
+for (const evidence of ['chip only', 'name only', 'empty'] as const) test('a USB check distinguishes a remembered Mandala from the current contents: ' + evidence, async ({ page, baseURL }) => {
+  await erasableCable(page, {
     silent: evidence === 'chip only',
     reportedProject: { projectId: '', projectName: evidence === 'name only' ? 'Mandala' : '', hasProject: evidence !== 'empty' },
   });
@@ -1357,10 +1362,10 @@ for (const evidence of ['chip only', 'name only', 'empty'] as const) test('a USB
   expect(changes(sky)).toEqual([]);
 });
 
-for (const known of [true, false]) test('the live USB project outranks the remembered Mandala before and after a reset: ' + (known ? 'Tree' : 'unsaved Lotus'), async ({ page, baseURL, request }) => {
+for (const known of [true, false]) test('the live USB project outranks the remembered Mandala before and after a reset: ' + (known ? 'Tree' : 'unsaved Lotus'), async ({ page, baseURL }) => {
   test.setTimeout(110_000);
   const reportedProject = known ? { projectId: tree.id, projectName: 'Tree' } : { projectId: 'lwproj-lotus', projectName: 'Lotus' };
-  const fresh = await erasableCable(page, request, { reportedProject });
+  const fresh = await erasableCable(page, { reportedProject });
   const sky = await inspectNewCard(page, baseURL!);
   await expect(page.getByTestId('install-card-identity')).toContainText(MANDALA_CARD);
   const before = page.getByTestId('card-on-cable');
@@ -1387,8 +1392,8 @@ for (const known of [true, false]) test('the live USB project outranks the remem
   expect(changes(fresh)).toEqual([]);
 });
 
-test('a manual artwork link cannot promise a backup before erasing or offer the wrong project after', async ({ page, baseURL, request }) => {
-  const fresh = await erasableCable(page, request);
+test('a manual artwork link cannot promise a backup before erasing or offer the wrong project after', async ({ page, baseURL }) => {
+  const fresh = await erasableCable(page);
   const { card } = await studio(page, baseURL!, { ...connectedTree, manualLinkOnly: true });
   await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Find the card on USB' }).click({ timeout: 30_000 });
@@ -1412,11 +1417,11 @@ test('a manual artwork link cannot promise a backup before erasing or offer the 
   expect(changes(fresh)).toEqual([]);
 });
 
-test('a silent card without a saved design can start a fresh project without adopting Tree', async ({ page, baseURL, request }, info) => {
+test('a silent card without a saved design can start a fresh project without adopting Tree', async ({ page, baseURL }, info) => {
   test.setTimeout(210_000);
   // The legacy place has an entry called Mandala, but both rows use Tree.
   // Only the simulated loader is disposable here.
-  const fresh = await erasableCable(page, request, { silent: true, handoff: true });
+  const fresh = await erasableCable(page, { silent: true, handoff: true });
   const { card, library } = await studio(page, baseURL!, { ...connectedTree, manualLinkOnly: true });
   const target = page.locator('.ct-tab[data-card="' + MANDALA_CARD + '"]');
   const sky = page.locator('.ct-tab[data-card="' + TREE_CARD + '"]');
@@ -1558,8 +1563,8 @@ test('a silent card without a saved design can start a fresh project without ado
   }
 });
 
-for (const state of ['later join', 'restart', 'matching join'] as const) test('new card checks the USB join before offering restore: ' + state, async ({ page, baseURL, request }) => {
-  const fresh = await erasableCable(page, request, { handoff: true, reportedProject: { projectId: mandala.id, projectName: 'Mandala' } });
+for (const state of ['later join', 'restart', 'matching join'] as const) test('new card checks the USB join before offering restore: ' + state, async ({ page, baseURL }) => {
+  const fresh = await erasableCable(page, { handoff: true, reportedProject: { projectId: mandala.id, projectName: 'Mandala' } });
   const changed = state !== 'matching join';
   if (state === 'later join') fresh.state.wifiHandoffGeneration = 2;
   if (state === 'restart') fresh.state.bootId = 'boot-after-a-restart';
@@ -1591,14 +1596,14 @@ for (const state of ['later join', 'restart', 'matching join'] as const) test('n
     (window as any).__cable.sent.filter((r: any) => r.command === 'provision').length])).toEqual([1, 1]);
 });
 
-for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via Choose another piece', 'Mandala via Choose another piece', 'a linked Mandala at a new Wi-Fi address', 'a linked restore with project swap and a shared pattern', 'a linked restore with project swap under two controller leases'] as const) test(`with the tree connected, a new card on USB is erased and gets ${end}, and the tree is not touched during setup`, async ({ page, baseURL, request }, info) => {
+for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via Choose another piece', 'Mandala via Choose another piece', 'a linked Mandala at a new Wi-Fi address', 'a linked restore with project swap and a shared pattern', 'a linked restore with project swap under two controller leases'] as const) test(`with the tree connected, a new card on USB is erased and gets ${end}, and the tree is not touched during setup`, async ({ page, baseURL }, info) => {
   const guarded = end === 'a linked restore with project swap under two controller leases';
   const full = guarded || end === 'a linked restore with project swap and a shared pattern';
   const repeat = end === 'a second USB reinstall via Choose another piece';
   const linkedRestore = full || repeat || end === 'a linked Mandala at a new Wi-Fi address';
   const quietMs = defaultTimingName() === 'real' ? 300_000 : 6_000;
   test.setTimeout(full || repeat ? 450_000 + quietMs : linkedRestore ? 245_000 : end === 'a new piece' ? 120_000 : 180_000);
-  let fresh = await erasableCable(page, request, { reportedProject: { projectId: mandala.id, projectName: 'Mandala' }, handoff: full || repeat });
+  let fresh = await erasableCable(page, { reportedProject: { projectId: mandala.id, projectName: 'Mandala' }, handoff: full || repeat });
   // Keep both firmware generations in the rehearsal. On a supporting board
   // every restart invalidates the previous controller, including during a swap.
   const sky = new ControllerGuard();
@@ -1742,7 +1747,7 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
       await allowLocalNetwork(page);
       await card.install(page, [connectedTree.pairedAddress]);
       await previous.install(page, [previous.state.stationIp!]);
-      fresh = await erasableCable(page, request, {
+      fresh = await erasableCable(page, {
         previous, handoff: true, reportedProject: { projectId: previous.state.projectId, projectName: previous.state.projectName },
       });
       Object.assign(fresh.state, { sharedClock: true });
@@ -1973,8 +1978,8 @@ for (const end of ['a new piece', 'a saved piece', 'a second USB reinstall via C
   }
 });
 
-test('the connected card on the cable is refused before anything restarts or is erased', async ({ page, baseURL, request }, info) => {
-  await erasableCable(page, request, { cardId: TREE_CARD });
+test('the connected card on the cable is refused before anything restarts or is erased', async ({ page, baseURL }, info) => {
+  await erasableCable(page, { cardId: TREE_CARD });
   const { card } = await studio(page, baseURL!, {
     ...connectedTree, beforeOpen: async current => { current.state.bootId = 'boot-old'; },
   });
@@ -1988,8 +1993,8 @@ test('the connected card on the cable is refused before anything restarts or is 
   expect(changes(card)).toEqual([]);
 });
 
-test('a stale USB boot is still protected but never claims a fresh cable match', async ({ page, baseURL, request }) => {
-  await erasableCable(page, request, { cardId: TREE_CARD });
+test('a stale USB boot is still protected but never claims a fresh cable match', async ({ page, baseURL }) => {
+  await erasableCable(page, { cardId: TREE_CARD });
   const { card } = await studio(page, baseURL!, connectedTree);
   expect(card.state.bootId).not.toBe('boot-old');
   await page.getByTestId('set-up-new-card').first().click({ timeout: 30_000 });
@@ -2003,10 +2008,10 @@ test('a stale USB boot is still protected but never claims a fresh cable match',
   expect(changes(card)).toEqual([]);
 });
 
-test('one press of Open installer after the same USB card warning reaches the installer without a reset', async ({ page, baseURL, request }, info) => {
+test('one press of Open installer after the same USB card warning reaches the installer without a reset', async ({ page, baseURL }, info) => {
   const id = 'lw-012345670099';
-  await erasableCable(page, request, { cardId: id });
-  const { firmwareVersion, buildId, buildNumber } = await (await request.get('/firmware/release-manifest.json')).json();
+  await erasableCable(page, { cardId: id });
+  const { firmwareVersion, buildId, buildNumber } = signedRelease;
   const { card } = await studio(page, baseURL!, {
     ...connectedTree, paired: id, cardId: id, release: { firmwareVersion, buildId, buildNumber },
     beforeOpen: async current => { current.state.bootId = 'boot-old'; },
@@ -2034,19 +2039,19 @@ for (const [outcome, title] of [
   ['normal', 'the selected Spirit can be reformatted and choose the saved Mandala on the new boot without diverging from its tab'],
   ['lost', 'after a missed USB confirmation the same blank Spirit can restore Mandala on Wi-Fi without another erase'],
   ['close', 'after a failed USB release the same blank Spirit can restore Mandala on Wi-Fi without another erase'],
-] as const) test(title, async ({ page, baseURL, request }, info) => {
+] as const) test(title, async ({ page, baseURL }, info) => {
   const missedConfirmation = outcome !== 'normal';
   const refusedRelease = outcome === 'close';
   test.setTimeout(210_000);
   const address = '192.168.18.22';
-  const { firmwareVersion, buildId, buildNumber } = await (await request.get('/firmware/release-manifest.json')).json();
+  const { firmwareVersion, buildId, buildNumber } = signedRelease;
   let next!: Awaited<ReturnType<typeof erasableCable>>;
   const { card, library } = await studio(page, baseURL!, {
     paired: MANDALA_CARD, pairedAddress: address, host: address, cardId: MANDALA_CARD,
     priorPiece: mandala, release: { firmwareVersion, buildId, buildNumber },
     beforeOpen: async previous => {
       previous.state.stationIp = address;
-      next = await erasableCable(page, request, { previous, missedConfirmation, refusedRelease, reportedProject: { projectId: mandala.id, projectName: mandala.name } });
+      next = await erasableCable(page, { previous, missedConfirmation, refusedRelease, reportedProject: { projectId: mandala.id, projectName: mandala.name } });
     },
   });
   const chip = page.locator('.ct-tab[data-card="' + MANDALA_CARD + '"]');
