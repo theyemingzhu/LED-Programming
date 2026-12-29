@@ -193,7 +193,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const selectedIds = useMemo(() => new Set([...(selectedStripIds || []), selStripId].filter(Boolean)), [selectedStripIds, selStripId]);
 
   const advancedStrip = selectedIds.size === 1 ? (stripById.get([...selectedIds][0]) || (allStrips || []).find(strip => strip.id === [...selectedIds][0]) || null) : null;
-  const [layerSel, setLayerSel] = useState(() => new Set());
+  const [pickedLayers, setLayerSel] = useState(() => new Set());
+  const [lastGroup, setLastGroup] = useState(null);
+  // The canvas history restores strip IDs. If Undo removed the selected
+  // group, recover the actual rows that went into it. A different selection,
+  // document, arrangement or set of strips must not inherit these rows.
+  const layerSel = lastGroup?.selection === pickedLayers
+    && lastGroup.generation === projectLifecycle.generation && lastGroup.arrangement === grouping.id
+    && !findLayer(grouping, lastGroup.id) && lastGroup.strips.length === selectedIds.size
+    && lastGroup.strips.every(id => selectedIds.has(id))
+    ? lastGroup.layers : pickedLayers;
   const toggledRef = useRef(null); // the row whose pattern square was pressed last, for a double-click
   const [renaming, setRenaming] = useState(null); // { kind: 'strip' | 'layer' | 'grouping', id }
   const [optionsTarget, setOptionsTarget] = useState(null); // { kind: 'layer', id }: Layer options is open
@@ -768,8 +777,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       const made = groupRows(current, grouping.id, { refs: picked, stripName: id => stripById.get(id)?.name });
       if (made.layerId) {
         setClosedIds(closedNow => new Set([...closedNow, made.layerId]));
-        setLayerSel(new Set([made.layerId]));
+        const selection = new Set([made.layerId]);
+        setLayerSel(selection);
         const ids = stripIdsIn(findLayer(made.state.groupings.find(item => item.id === grouping.id), made.layerId));
+        setLastGroup({ id: made.layerId, selection, generation: projectLifecycle.generation, arrangement: grouping.id,
+          strips: ids, layers: new Set(picked.filter(isLayerRef).map(idOfRef)) });
         selectStrips?.(ids);
       }
       return made.state;

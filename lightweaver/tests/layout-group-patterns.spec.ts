@@ -164,6 +164,26 @@ test('Mirror then Undo keeps both selected GPIO layers intact for Group', async 
   ]);
 });
 
+test('Group then Undo can group those same layers again without selecting loose strips', async ({ page }) => {
+  await openTree(page);
+  await page.getByTestId('layer-arrow-p15').click();
+  await pick(page, 'p15');
+  await page.keyboard.press('Shift+ArrowDown');
+  const group = page.locator('[data-testid^="layer-row-"]', { hasText: 'GPIO 15 + GPIO 18' });
+  await page.getByTestId('layer-group').click();
+  await expect(group).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(group).toHaveCount(0);
+  for (const id of ['p15', 'p18']) await expect(page.getByTestId('layer-row-' + id)).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('layer-group').click();
+  await expect(group).toBeVisible();
+  await expect(page.getByTestId('layer-row-p18')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(group).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(group).toHaveAttribute('aria-selected', 'true');
+});
+
 test('Shift+Down selects the next GPIO without moving either strip group, including after Group and Undo', async ({ page }) => {
   await openTree(page, { 'strip-1': 'fire' });
   const offsets = () => page.locator('[data-strip-path]').evaluateAll(paths =>
