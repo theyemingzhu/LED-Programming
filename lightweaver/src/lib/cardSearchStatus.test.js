@@ -18,6 +18,21 @@ test('Card settings describes the active Wi-Fi link without claiming it scanned 
     '2 cards on Wi-Fi. USB cable not checked yet.');
 });
 
+test('a verified USB setup is history for this Wi-Fi card, never evidence for a current cable search', () => {
+  const setup = { liveId, setupUsbId: liveId, cableIds: [] };
+  assert.equal(status.whereItLooked(setup, [], true),
+    'This card is connected on Wi-Fi. USB checked during setup.');
+  assert.equal(status.whereItLooked({ ...setup, liveId: id }, [], true),
+    'This card is connected on Wi-Fi. USB cable not checked yet.');
+  assert.equal(status.whereItLooked({ ...setup, cableIds: [liveId] }, [], true),
+    'This card is connected on Wi-Fi. The same card also answered on the USB cable.');
+  assert.equal(status.whereItLooked({ ...setup, cableState: 'changed' }, [], true),
+    'This card is connected on Wi-Fi. Check the USB cable again.');
+  for (const changed of [{ liveId: '' }, { cableIds: [id] }, { busy: true }, { cableState: 'silent' }]) {
+    assert.doesNotMatch(status.whereItLooked({ ...setup, ...changed }, [], true), /during setup/);
+  }
+});
+
 test('after Stop and Look for another card, a fresh answer from Spirit still counts as an answer', () => {
   const noCable = { ...search, cableIds: [] };
   assert.equal(status.cardSearchMessage(status.NO_OTHER, [found], noCable), '');

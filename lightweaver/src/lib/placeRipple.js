@@ -7,6 +7,7 @@
 // beyond it. Every write goes through placeSession.js, so the binding to the
 // card and the brightness ceiling are the same as for "all at once".
 import { recallScene, sendToOne } from './placeSession.js';
+import { withPlaceDispatch } from './placeController.js';
 
 export const RIPPLE_STEP_MS = 600;
 export const RIPPLE_STEP_MIN_MS = 200;
@@ -71,7 +72,11 @@ const defaultNow = () => (typeof performance !== 'undefined' ? performance.now()
 // started yet are never written to and answer 'skipped'; a ring that already
 // started finishes, so a glow still puts its brightness back.
 // Answers { results, spreadMs } with one result per piece, in the pieces' order.
-async function rippleRun(pieces, task, { startArtworkId, stepMs, signal = null, wait = defaultWait, now = defaultNow } = {}) {
+function rippleRun(pieces, task, { reservation, ...options }) {
+  return withPlaceDispatch(reservation, () => playRings(pieces, task, options));
+}
+
+async function playRings(pieces, task, { startArtworkId, stepMs, signal = null, wait = defaultWait, now = defaultNow }) {
   const list = Array.isArray(pieces) ? pieces : [];
   const delays = rippleDelays(rippleOrder(list, startArtworkId), stepMs);
   const delayOf = new Map(delays.map(entry => [entry.artworkId, entry.delayMs]));
@@ -116,7 +121,7 @@ export async function sendRipple(pieces, actionFor, { startArtworkId, stepMs, si
     if (!action) return { ...base, status: 'skipped' };
     const result = await send(piece, action, options);
     return { ...base, status: result?.status || 'failed', ...(result?.reason ? { reason: result.reason } : {}) };
-  }, { startArtworkId, stepMs, signal, wait, now });
+  }, { startArtworkId, stepMs, signal, wait, now, reservation: options.reservation });
 }
 
 // Recall a mood as a ripple. Each piece gets its own writes from sceneActions
@@ -134,7 +139,7 @@ export async function recallRipple(scene, pieces, { startArtworkId, stepMs, sign
     const mine = entries.filter(entry => entry.artworkId === piece.artworkId);
     const [result] = await recallScene({ ...scene, pieces: mine }, [piece], options);
     return result || { artworkId: piece.artworkId, name: piece.name, status: 'skipped', actions: [] };
-  }, { startArtworkId, stepMs, signal, wait, now });
+  }, { startArtworkId, stepMs, signal, wait, now, reservation: options.reservation });
   const byId = new Map(results.map(result => [result.artworkId, result]));
   return { results: entries.map(entry => byId.get(entry.artworkId)).filter(Boolean), spreadMs };
 }
@@ -181,7 +186,7 @@ export async function sendGlow(pieces, { startArtworkId, stepMs, signal, holdMs 
     }
     const ok = dipped?.status === 'changed' && restored?.status === 'changed';
     return { ...base, status: ok ? 'changed' : 'failed', ...(ok ? {} : { reason: (dipped?.status !== 'changed' ? dipped?.reason : restored?.reason) || 'failed' }) };
-  }, { startArtworkId, stepMs, signal, wait, now });
+  }, { startArtworkId, stepMs, signal, wait, now, reservation: options.reservation });
 }
 
 function joinNames(names) {

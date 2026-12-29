@@ -194,6 +194,69 @@ for (const proof of ['verified', 'changed revision', 'missing fingerprint'] as c
   });
 }
 
+test('switching comps during a quiet wiring check saves only the latest choice after its own quiet interval', async ({ page }) => {
+  await page.setViewportSize({ width: 1340, height: 890 });
+  const { card, menu, status } = await openSeparateDraft(page, true);
+  const save = page.locator('header').getByTestId('pattern-install-on-card');
+  const chip = page.getByTestId('installed-project-chip');
+  const configs = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  const choose = async (column: string, id: string) => {
+    const cell = page.getByTestId(`comp-cell-${column}-whole`);
+    await cell.click();
+    await page.getByPlaceholder('Search patterns').fill(id);
+    const pressed = Date.now();
+    await page.getByTestId('pattern-tile-' + id).click();
+    await expect(cell).toHaveAttribute('data-swatch-id', id);
+    return pressed;
+  };
+
+  // Install both comps together, then let Studio verify the returning card itself.
+  await page.getByTestId('comp-add').click();
+  await page.keyboard.press('Escape');
+  // Plus locks the original. Unlock it so an edit switches to c1 instead of copying it into c3.
+  await page.getByTestId('comp-lock-c1').click();
+  await choose('c2', 'ripple');
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  await save.click();
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 45_000 });
+  await expect(save).not.toContainText('Saving layout', { timeout: 15_000 });
+  expect(configs()).toHaveLength(1);
+  const bootId = card.state.bootId;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(menu).toHaveAttribute('data-state', 'free', { timeout: 20_000 });
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 15_000 });
+  const quietMs = 6_000;
+  await page.evaluate(ms => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms; }, quietMs);
+  await choose('c2', 'aurora');
+  await expect(status).toHaveAttribute('data-follow', 'follows');
+  await expect(chip).toHaveText('Save pending');
+
+  // Only the read is in flight. The second edit must land before any config leaves Studio.
+  const start = card.requests.length;
+  const checks = () => card.requests.slice(start).filter(r => r.method === 'GET' && r.path === '/api/wiring/status');
+  const release = card.holdNextReply('/api/wiring/status');
+  let pickedAt: number;
+  try {
+    await expect.poll(() => checks().length, { timeout: 18_000 }).toBe(1);
+    await expect(save).toHaveAttribute('aria-busy', 'true');
+    pickedAt = await choose('c1', 'ocean');
+    expect(checks()).toHaveLength(1);
+    expect(configs()).toHaveLength(1);
+  } finally {
+    release();
+  }
+  await expect.poll(() => configs().length, { timeout: 20_000 }).toBe(2);
+  const write = configs()[1];
+  expect((write.body as any).zones.map((zone: any) => zone.patternId)).toEqual(['ocean']);
+  expect(write.at - pickedAt).toBeGreaterThanOrEqual(quietMs);
+  expect(write.exact).toEqual({ cardId: MATRIX_CARD_ID, bootId });
+  await expect(chip).toHaveText('On the card · Installed project', { timeout: 45_000 });
+  const startup = card.state.installedLooks?.find(look => look.id === card.state.installedStartupPatternId);
+  expect(startup).toMatchObject({ mode: 'combo', zones: [{ patternId: 'ocean' }] });
+  expect(card.state.installedZones).toMatchObject([{ patternId: 'ocean', ranges: [{ start: 0, count: 12 }] }]);
+  expect(configs()).toHaveLength(2);
+});
+
 test('a separate comp says Live preview only and keeps the draft when the installed look returns', async ({ page }) => {
   await page.setViewportSize({ width: 1340, height: 890 });
   const { card, status, menu } = await openSeparateDraft(page);

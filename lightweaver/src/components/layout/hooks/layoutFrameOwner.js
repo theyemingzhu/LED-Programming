@@ -17,11 +17,11 @@ export function layoutPreviewNotice(error) {
  * identity owns a fresh isolated service; late promises can never publish.
  * Failures leave the consumer's last valid frame intact until retry/change.
  */
-export function createLayoutFrameOwner({ createService, renderFrame, onFrame, onError, onWaiting }) {
+export function createLayoutFrameOwner({ createService, renderFrame, onFrame, onError, onWaiting, isPreviewCurrent }) {
   const recovery = createPreviewRecovery();
   let disposed = false, generation = 0, identity, service = null;
   let running = false, stopped = false, latest = null, queued = false;
-  let waiting = false;
+  let waiting = false, delayed = false;
   function ready() {
     if (waiting) { waiting = false; onWaiting?.(false); }
   }
@@ -34,35 +34,53 @@ export function createLayoutFrameOwner({ createService, renderFrame, onFrame, on
   }
   function drain() {
     if (disposed || running || stopped || !queued) return;
-    queued = false; running = true;
+    queued = false;
     const currentGeneration = generation, input = latest;
+    const openingStill = identity?.openingStill === true && isPreviewCurrent?.(identity, input) === true;
+    const owner = identity?.animated || openingStill ? identity : null;
+    const visible = () => !owner || isPreviewCurrent?.(owner, input) === true;
+    if (!visible()) return;
+    running = true; delayed = false;
+    const look = input?.inputs?.options;
+    const context = () => owner && ({ owner, currentOwner: identity, hidden: !visible(), layoutPreview: true });
     // Include preparation failures in the same fail-closed path as worker errors.
     let result;
     try {
-      service ||= createService({ layoutPreview: true, onWaiting: () => {
-        if (disposed || currentGeneration !== generation) return;
-        waiting = true;
-        onWaiting?.(true);
-      } });
-      result = renderFrame(input, service);
+      const renderer = recovery.rendererFor(currentGeneration, service, owner);
+      if (!renderer) {
+        service = createService({ layoutPreview: true, animatedPreview: Boolean(owner?.animated), openingStill, onWaiting: () => {
+          if (disposed || currentGeneration !== generation) return;
+          delayed = true;
+          if (!waiting) { waiting = true; onWaiting?.(true); }
+        } });
+      }
+      result = renderFrame(input, renderer || service);
     }
     catch (error) { result = Promise.reject(error); }
-    Promise.resolve(result).then(frame => {
-      if (disposed || currentGeneration !== generation) return;
-      recovery.painted(currentGeneration);
-      running = false; onFrame(frame); ready(); drain();
-    }, error => {
+    function fail(error) {
       if (disposed || currentGeneration !== generation) return;
       running = false;
       service?.dispose(); service = null;
-      if (recovery.takeRetry(currentGeneration, error, input?.inputs?.options)) {
-        // Only the newest picture matters after a stall. Start it in a new
-        // sandbox, without changing generation or resetting the retry budget.
-        queued = true; drain(); return;
+      if (visible() && recovery.takeRetry(currentGeneration, error, look, context())) {
+        // Resample a running animation at its next tick. Only a still needs
+        // the previous request, since no more clock ticks are expected.
+        queued = !owner?.animated; drain(); return;
       }
       stopped = true; queued = false;
       onError(error instanceof Error ? error : new Error('Light preview unavailable.'));
-    });
+    }
+    Promise.resolve(result).then(frame => {
+      if (disposed || currentGeneration !== generation) return;
+      running = false;
+      if (!visible()) { ready(); drain(); return; }
+      try {
+        if (owner?.animated && !recovery.fresh(currentGeneration, { ...context(), delayed, look, retire: service?.retirePreview })) {
+          queued = false; return;
+        }
+      } catch (error) { fail(error); return; }
+      recovery.painted(currentGeneration, owner, look);
+      onFrame(frame); ready(); drain();
+    }, fail);
   }
   return {
     request(input, nextIdentity) {

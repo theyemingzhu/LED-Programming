@@ -146,6 +146,12 @@ refuses a record that is not exactly that.
 - One quiet line, "Tree picked up where it left off: Moss, 40%", and "Start fresh
   instead". That forgets the record and plays the start look. Looks and layout stay.
   "As it arrived" forgets it too.
+- During guided setup, a project with a composition can show a different live look.
+  For example, **Live look for Mandala · Fire, 100%. Your saved composition stays
+  the same.** The card can report Fire in All together while Patterns still shows
+  Ripple in the saved composition. The control reply must come from the verified
+  installation. If it is uncertain, setup stops sending and says which result is
+  unconfirmed. It withholds **Start fresh instead** until there is a confirmed look.
 
 Not covered: a setup that waits for a wiring check on the card, a new version loaded in
 the phone player, and brightness on an iPhone, where it is set on the piece's own page.

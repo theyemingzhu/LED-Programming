@@ -78,6 +78,48 @@ const claimOf = (director, id, frame, extra = {}) => director.claim({
 const editorTarget = { host: 'card.local', cardId: 'c1', projectId: 'p1', bootId: 'boot-1' };
 const editorClaim = { ...editorTarget, livePreview: true, editorFollow: true };
 
+test('only an accepted, exact Patterns session can prove a short gap and its return', async () => {
+  const { director, sessions, clock } = setup({ undelivered: true });
+  let allowed = true;
+  director.setFrontScreen('pattern');
+  const target = { ...editorTarget, controllerGeneration: 8 };
+  const claim = claimOf(director, 'editor', '#abba11', { ...editorClaim, ...target,
+    screen: 'pattern', source: 'By GPIO · Aurora', validate: () => allowed });
+  await director.whenSettled();
+  const proof = (patch = {}) => director.patternDelivery({ ...target, ...patch });
+  assert.equal(proof(), null);
+  const ack = session => session.emit({ state: 'live', delivered: true, frameTag: session.tag });
+  ack(sessions[0]);
+  const first = proof();
+  assert.ok(first.stream && first.delivered);
+  for (const changed of [{ host: 'else.local' }, { bootId: 'b2' }, { cardId: 'c2' },
+    { projectId: 'p2' }, { controllerGeneration: 9 }]) assert.equal(proof(changed), null);
+  allowed = false;
+  assert.equal(proof(), null);
+  allowed = true;
+  await clock.advance(1600);
+  assert.equal(proof(), null, 'old receipt before the stall callback');
+  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 1600 });
+  assert.deepEqual(proof(), { stream: first.stream, delivered: false, ageMs: 1600, ackAt: 0 });
+  ack(sessions[0]);
+  assert.equal(proof().stream, first.stream);
+  assert.equal(proof().ackAt, 1600);
+  claim.setSource('Another look');
+  claim.setSource('By GPIO · Aurora');
+  assert.equal(proof(), null, 'round trip through another source');
+  await clock.advance(60);
+  ack(sessions[0]);
+  const second = proof();
+  assert.notEqual(second.stream, first.stream);
+  sessions[0].emit({ state: 'error', error: new Error('lost'), permissionRefused: true });
+  assert.equal(proof(), null);
+  await clock.advance(100);
+  ack(sessions[1]);
+  assert.notEqual(proof().stream, second.stream, 'same claim after reopening the stream');
+  claim.release();
+  assert.equal(proof(), null);
+});
+
 test('losing the foreground grant during handoff never asks for new frame permission', async () => {
   let current = true;
   const { director, sessions, log } = setup({ director: {
@@ -1005,6 +1047,116 @@ test('a reconnecting claim does not retry while its screen is behind, and retrie
 
 // ---- reconnect after the card restarted, and a refused permission ----
 import { ensureLiveStreamPermission } from './lightsDirector.js';
+
+// One exact on-air comp. A lost permission response does not take down
+// its existing frame lease. Only the browser's 60 s permission expires.
+async function runningCompRenewal({ failure = new DOMException('late', 'TimeoutError'), again = false } = {}) {
+  const cardId = 'lw-001122334455';
+  const link = { host: 'card.local', transport: 'direct', state: 'connected-direct', card: { id: cardId },
+    expectedCard: { id: cardId, pickerSelectionId: 'one' }, validatedBootId: 'boot-1', operationGeneration: 1, disconnectGeneration: 0,
+    readiness: { cardId, bootId: 'boot-1', projectId: 'p1', projectRevision: 0, projectHead: 'head',
+      projectFingerprint: 'f'.repeat(32), capabilities: { exactWrites: { version: 1 } } } };
+  const calls = [];
+  const state = { link, allowed: true, frames: true, expires: 0, grant: '' };
+  state.authority = {
+    transport: 'direct-lna', exactWritesRequired: true, cardId, bootId: 'boot-1', operationGeneration: 1,
+    ownerCapabilityExpectedHead: 'head',
+    get ownerCapability() { return clock.now() < state.expires ? state.grant : ''; },
+    get ownerCapabilityRemainingMs() { return Math.max(0, state.expires - clock.now()); },
+    async issueOwnerCapability({ expectedProjectHead }) {
+      assert.equal(expectedProjectHead, 'head');
+      calls.push(clock.now());
+      if (calls.length === 2 || (again && calls.length === 3)) {
+        await new Promise(resolve => clock.setTimeoutImpl(resolve, 2500));
+        throw failure;
+      }
+      state.expires = clock.now() + 60000;
+      state.grant = 'permission-' + calls.length;
+      return state.grant;
+    },
+  };
+  const { director, sessions, clock } = setup({ director: {
+    fps: 2,
+    visibility: { isHidden: () => state.hidden, subscribe: () => {} },
+    ensurePermission: (host, options) => ensureLiveStreamPermission(host, {
+      ...options, getCardLink: () => state.link, getAuthority: () => state.authority,
+      readCardId: () => cardId, socketOpen: false, exactWritesRequired: true,
+      reacquire: () => assert.fail('a renewal must not reopen a route'),
+    }),
+  } });
+  director.setFrontScreen('pattern');
+  const target = { ...editorTarget, cardId, controllerGeneration: 3 };
+  const claim = claimOf(director, 'comp', '#111111', { ...editorClaim, ...target,
+    getFrame: () => Array(12).fill('#111111'), screen: 'pattern', source: 'By GPIO · Aurora',
+    validate: () => state.allowed });
+  await director.whenSettled();
+  const ack = () => {
+    const session = sessions.at(-1);
+    if (!state.frames || session.state !== 'live') return;
+    if (!state.authority.ownerCapability) {
+      session.emit({ state: 'error', permissionRefused: true, error: new Error('owner-capability-required') });
+    } else session.emit({ state: 'live', delivered: true, frameTag: session.tag });
+  };
+  ack();
+  clock.setIntervalImpl(ack, 500);
+  const proof = () => director.patternDelivery(target);
+  const first = proof().stream;
+  await clock.advance(40000);
+  assert.deepEqual(calls, [0, 40000]);
+  return { state, link, claim, calls, clock, sessions, director, proof, first };
+}
+
+test('one lost 40 s renewal on the same healthy comp keeps the original stream beyond 60 s', async () => {
+  for (const failure of [new DOMException('late', 'TimeoutError'), new TypeError('Failed to fetch')]) {
+    const run = await runningCompRenewal({ failure });
+    await run.clock.advance(81000);
+    assert.equal(run.sessions.length, 1, 'a permission lapse would retire the save deadline');
+    assert.equal(run.proof().stream, run.first);
+    assert.deepEqual(run.calls, [0, 40000, 42500, 80000, 120000]);
+  }
+});
+
+test('a missed renewal never retries across a handoff, lost proof, expiry or refusal', async () => {
+  for (const interrupt of [
+    ({ claim }) => claim.release({ immediate: true }),
+    ({ claim }) => claim.setSource('By GPIO · Fire'),
+    ({ director }) => director.setFrontScreen('layout'),
+    ({ state }) => { state.allowed = false; },
+    ({ state }) => { state.hidden = true; },
+    ({ state }) => { state.frames = false; },
+    ({ state }) => { state.expires = 44000; },
+    ({ state }) => { state.grant = 'newer'; },
+    ({ state }) => { state.authority.readOnlyPermission = true; },
+    ({ state }) => { state.authority.ownerCapabilityExpectedHead = 'earlier'; },
+    ({ state }) => { state.authority = { ...state.authority }; },
+    ...[{ host: 'other.local' }, { transport: 'bridge' }, { operationGeneration: 2 }, { disconnectGeneration: 1 },
+      { expectedCard: { id: 'lw-001122334455', pickerSelectionId: 'two' } }].map(patch =>
+      ({ state, link }) => { state.link = { ...link, ...patch }; }),
+    ...[{ bootId: 'boot-2' }, { cardId: 'lw-other' }, { projectRevision: 1 }, { projectHead: 'new' }].map(patch =>
+      ({ state, link }) => { state.link = { ...link, readiness: { ...link.readiness, ...patch } }; }),
+  ]) {
+    const run = await runningCompRenewal();
+    interrupt(run);
+    await run.clock.advance(3500); // before the short grant's ordinary expiry
+    assert.deepEqual(run.calls, [0, 40000], String(interrupt));
+  }
+  for (const failure of [new DOMException('cancelled', 'AbortError'), new Error('unverified permission'),
+    Object.assign(new TypeError('rejected'), { status: 403, reason: 'http' })]) {
+    const run = await runningCompRenewal({ failure });
+    await run.clock.advance(6000);
+    assert.deepEqual(run.calls, [0, 40000]);
+  }
+});
+
+test('a second missed renewal ends at the original expiry and requires a new session', async () => {
+  const run = await runningCompRenewal({ again: true });
+  await run.clock.advance(19999);
+  assert.deepEqual(run.calls, [0, 40000, 42500]);
+  assert.equal(run.state.expires, 60000);
+  await run.clock.advance(1001);
+  assert.equal(run.sessions.length, 2);
+  assert.notEqual(run.proof().stream, run.first);
+});
 
 test('a local HTTP page requests the exact owner permission before streaming to a paired card', async () => {
   const calls = [];

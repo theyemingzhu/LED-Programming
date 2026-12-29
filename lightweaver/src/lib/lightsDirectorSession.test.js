@@ -312,6 +312,23 @@ test('a card that does not name another window leaves a failing stream to the or
   assert.equal(session.status().otherWindow, false);
 });
 
+test('a delayed owner read cannot stand down a stream after a newer accepted frame', async () => {
+  const { session, streams } = setup();
+  await session.start(['#111111']);
+  let reply;
+  streams[0].studioOwner = () => new Promise(resolve => { reply = resolve; });
+  const lastError = Object.assign(new Error('refused'), { reason: 'http-frame-failed', status: 500 });
+  streams[0].stats = { consecutiveFailures: 1, failingForMs: 10, lastError };
+  streams[0].options.onHealth({ delivered: false, lastError });
+  streams[0].options.onHealth({ delivered: true });
+  reply({ otherWindow: true, streamWindow: 'old-report' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(session.status().state, 'live');
+  assert.equal(session.status().delivered, true);
+  assert.equal(streams[0].stops.length, 0);
+  await session.stop();
+});
+
 test('a refusal the transport already traced to another window ends the stream at once', async () => {
   const { session, streams } = setup();
   await session.start(['#111111']);

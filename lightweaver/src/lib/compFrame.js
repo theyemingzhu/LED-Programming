@@ -66,6 +66,17 @@ export function compFrame({ view: stored, strips = [], colours = () => [], t = 0
   return mixOverlays({ baseByStrip: base, overlays, strips, t, grouping: view });
 }
 
+// A hover previews another column on the canvas only. A click transitions the
+// playing picture, even if the pointer moves again before the fade finishes.
+export function compStageFrames(base, auditioning, fading, render, now = Date.now()) {
+  const hover = auditioning ? render(auditioning) : null;
+  const k = fading ? (now - fading.at) / fading.ms : 1;
+  if (k >= 1) return hover ? { hover, playing: base } : null;
+  const eased = k * k * (3 - 2 * k);
+  const from = auditioning === fading.from ? hover : render(fading.from);
+  return { hover, playing: mixFrames(from, base, eased) };
+}
+
 /** A frame between two: `k` 0 gives `a`, 1 gives `b`. Strips missing from one use the other. */
 export function mixFrames(a, b, k) {
   if (!a || k >= 1) return b;

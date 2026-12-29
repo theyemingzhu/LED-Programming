@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { reduceCardLink } from './cardLink.js';
+import { pushConfigToCard } from './cardPushClient.js';
+import { mediaConfigGuard } from './cardRecordedMedia.js';
 import { syncRuntimePackageToCard } from './cardSectionSync.js';
 import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
 
@@ -27,6 +29,13 @@ function fixture() {
   });
   const calls = [];
   const f = { calls, before, link, status: { ...copied }, final: { ...copied } };
+  const mediaResponse = (path, body) => {
+    calls.push([path, body.expectedHead]);
+    if (path === '/api/media/begin') return { batchId: 'batch', chunkBytes: 2048, uploadId: 'file' };
+    if (path === '/api/media/chunk') return { received: 1 };
+    if (path === '/api/media/abort') return { ok: true };
+    return { file, sha256: sha, bytes: 1 };
+  };
   const authority = {
     connected: true, ...selection, cardId: old.cardId, bootId: old.bootId, ownerSessionId: 'session',
     readiness: old, revalidate: async () => f.status,
@@ -35,25 +44,25 @@ function fixture() {
       return 'permission';
     },
     request: async (path, { body, headers }) => {
-      calls.push([path, body.expectedHead]);
       assert.equal(headers['X-Lightweaver-Expected-Head'], body.expectedHead);
-      if (path === '/api/media/begin') return { batchId: 'batch', chunkBytes: 2048, uploadId: 'file' };
-      if (path === '/api/media/chunk') return { received: 1 };
-      if (path === '/api/media/abort') return { ok: true };
-      return { file, sha256: sha, bytes: 1 };
+      return mediaResponse(path, body);
     },
   };
   f.authority = authority;
-  f.run = () => syncRuntimePackageToCard({
+  f.run = (options = {}) => syncRuntimePackageToCard({
     host, transport: 'direct', runtimePackage, requiredZoneIds: [],
     mediaInstall: {
       activeAuthority: () => authority, linkState: () => f.link,
+      readStatus: async () => f.status,
+      sendBridge: async (type, body) => type === 'owner-capability' ? { capability: 'permission' }
+        : mediaResponse(type.replace('media-', '/api/media/'), body),
       readEvidence: async () => ({ ...copied, capabilities: {
         ownerNoTouch: 1, sequenceMedia: { version: 2, maxBytes: 4096, chunkBytes: 2048 },
       } }),
     },
     readMediaStatus: async () => { f.beforeFinal?.(); return f.final; },
     pushConfig: async () => { calls.push(['config']); return { ok: true }; },
+    ...options,
   });
   return f;
 }
@@ -88,6 +97,96 @@ test('a changed target after media readback still stops configuration', async ()
     await assert.rejects(f.run(), /changed after media upload/);
     assert.equal(f.calls.at(-1)[0], '/api/media/abort');
     assert.equal(f.calls.some(([path]) => path === 'config' || path.includes('delete')), false);
+  }
+});
+
+// The last status after media can still be correct, with only the config
+// sender's own firmware-info reads revealing a new installation.
+test('manual media save checks the installed copy again during config preflight', async t => {
+  const previous = globalThis.window;
+  globalThis.window = { location: { protocol: 'http:' }, localStorage: {
+    getItem: key => key === 'lw_card_identity_v1' ? JSON.stringify({ version: 1, id: copied.cardId }) : null,
+  } };
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  // Firmware 3500 uses piece.id here and only /api/status carries projectHead.
+  const info = {
+    app: 'Lightweaver', cardId: copied.cardId, buildId: copied.buildId, bootId: copied.bootId,
+    firmwareVersion: '1.9.1', piece: { id: copied.projectId }, outputs: [{ pin: 16, pixels: 8 }],
+    projectRevision: copied.projectRevision, projectFingerprint: copied.projectFingerprint,
+  };
+  for (const [name, change] of [
+    ['matching', null], ['intentional replacement', null], ['bridge', null],
+    ['changed revision', { projectRevision: 1 }], ['changed head', { projectHead: 'f'.repeat(64) }],
+    ['different installation', { piece: { id: 'other' } }], ['earlier mismatch', { projectFingerprint: 'c'.repeat(64) }],
+    ['bridge change', { projectRevision: 1 }], ['contradictory IDs', { projectId: 'other' }],
+    ['boot', { bootId: 'other' }], ['build', { buildId: 'other' }], ['missing proof', { projectRevision: undefined }],
+    ['lost authority during look check', {}], ['quiet permission lost', {}],
+    ['matching before staging wiring', null], ['changed before staging wiring', {}],
+    ['bridge changed before staging wiring', {}],
+  ]) await t.test(name, async () => {
+    const f = fixture();
+    const calls = [];
+    const bridge = name.startsWith('bridge');
+    const wiring = name.endsWith('staging wiring');
+    const answer = path => {
+      calls.push(path);
+      if (wiring && (path === '/api/status' || (path === '/api/firmware-info' && calls.length === 4))) {
+        return { ...info, projectHead: copied.projectHead, projectRevision: change ? 1 : 0 };
+      }
+      if (path.includes('candidate')) return { ok: true, state: 'staged', activationId: 'candidate' };
+      if (path === '/api/firmware-info') {
+        const changed = calls.length === (bridge || name === 'earlier mismatch' ? 1 : 2);
+        return changed ? { ...info, ...change } : info;
+      }
+      if (path === '/api/patterns' && name === 'lost authority during look check') f.authority.revoked = true;
+      return { ok: true };
+    };
+    const writing = f.run({
+      transport: bridge ? 'bridge' : 'direct',
+      runtimePackage: { ...runtimePackage, config: {
+        ...runtimePackage.config, piece: name === 'intentional replacement' ? { id: 'replacement' } : info.piece,
+        led: { pixels: 8, outputs: wiring ? [{ pin: 17, pixels: 8 }] : info.outputs }, looks: [],
+      } },
+      allowProjectChange: true, allowLayoutChange: wiring,
+      canApply: name === 'quiet permission lost' ? () => !calls.includes('/api/patterns') : undefined,
+      pushConfig: (pkg, options) => pushConfigToCard(pkg, {
+        ...options, autoDiscover: false,
+        initialConfigAuthorityImpl: () => false,
+        bridgeRequestImpl: async type => answer('/api/' + type),
+        fetchImpl: async url => Response.json(answer(new URL(url).pathname)),
+      }),
+    });
+    if (change) {
+      const error = await writing.catch(error => error);
+      assert.equal(calls.includes('/api/config'), false, calls.join(' → '));
+      assert.equal(calls.some(path => path.includes('candidate')), false, calls.join(' → '));
+      assert.equal(error.reason, 'project-changed');
+      assert.equal(error.delivery, 'not-sent');
+      if (name === 'earlier mismatch') assert.deepEqual(calls, ['/api/firmware-info']);
+    } else if (wiring) {
+      await assert.rejects(writing, { reason: 'wiring-test-required' });
+      assert.deepEqual(calls.slice(-2), ['/api/status', '/api/wiring/candidate']);
+      assert.equal(calls.includes('/api/config'), false);
+    } else {
+      assert.equal((await writing).ok, true);
+      assert.equal(calls.filter(path => path === '/api/config').length, 1);
+    }
+    assert.equal(f.calls.at(-1)[0], '/api/media/abort');
+  });
+});
+
+test('legacy and empty media targets must keep their own identity through first config', () => {
+  for (const projectId of ['', 'legacy-piece']) {
+    const status = { ...copied, projectId, projectFingerprint: '', projectRevision: 0, projectHead: '' };
+    const guard = mediaConfigGuard(status, status);
+    const info = {
+      cardId: status.cardId, bootId: status.bootId, buildId: status.buildId,
+      piece: { id: projectId }, projectFingerprint: '', projectRevision: 0,
+    };
+    assert.equal(guard(info), true);
+    assert.equal(guard({ ...info, piece: { id: 'installed-since' } }), false);
+    assert.equal(guard({ ...info, projectHead: copied.projectHead }), false);
+    assert.equal(guard({ ...info, wifi: { transitionPending: true } }), false);
   }
 });
 

@@ -576,7 +576,7 @@ test('a 700ms first reply after adding a built-in layer succeeds, but a missing 
       }
     };
   });
-  const { follows, pick, status, attempts } = await tree(page, undefined, { wholePlasma: true });
+  const { card, follows, pick, status, attempts } = await tree(page, undefined, { wholePlasma: true });
   const branch = page.getByTestId('comp-cell-c2-p16');
   const arm = (drop: boolean) => page.evaluate(drop => {
     (window as any).__firstLayerReply = { received: 0, drop };
@@ -591,17 +591,34 @@ test('a 700ms first reply after adding a built-in layer succeeds, but a missing 
   const before = attempts();
   await expect.poll(attempts).toBeGreaterThan(before + 3);
 
+  // With only fixed stock kernels in the mix, the attached sandbox's
+  // deadline must switch to a fresh local render, never freeze the old one.
   await arm(true);
   await pick('Fire');
   await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
+  await expect.poll(received).toBe(1);
+  const heldAt = Date.now();
+  await expect.poll(() => Date.now() - heldAt).toBeGreaterThan(2_200);
+  await follows();
+  const start = card.frames.length;
+  const picture = () => latestPicture(card.frames.slice(start));
+  await expect.poll(picture).toHaveLength(708);
+  const first = picture();
+  await expect.poll(picture).not.toEqual(first);
+  expect(await received()).toBe(1);
+  await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
+
+  // Forge has no fixed kernel. The same missing reply must leave preview
+  // stopped until the user presses that same tile again.
+  await arm(true);
+  await pick('Forge');
+  await expect(branch).toHaveAttribute('data-swatch-id', 'forge');
   await expect(status).toContainText('Preview stopped', { timeout: 5_000 });
   expect(await received()).toBe(1);
 
-  // Retrying the selected built-in should not require picking a different
-  // pattern, changing the composition or clicking a separate Live button.
   const stopped = attempts();
-  await pick('Fire');
-  await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
+  await pick('Forge');
+  await expect(branch).toHaveAttribute('data-swatch-id', 'forge');
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'plasma');
   await expect(status).not.toContainText('Preview stopped', { timeout: 5_000 });
   await follows();
@@ -646,6 +663,89 @@ for (const delayMs of [750, 1_400]) test(`two delayed Plasma replies after paint
   await follows();
   await expect(marker).toHaveAttribute('aria-label', 'Playing on the piece');
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(0);
+});
+
+test('one lost permission reply does not restart a healthy preview before its quiet save', async ({ page }, info) => {
+  test.setTimeout(155_000);
+  const { card, follows, pick } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config').length;
+  const checks: number[] = [];
+  const opening = Date.now();
+  let countWhenLate = 0;
+  let missed = false;
+  await page.route('**/api/exact/v1/owner/capability', async route => {
+    if (route.request().method() === 'POST') {
+      const elapsed = Date.now() - opening;
+      checks.push(elapsed);
+      if (elapsed > 28_000 && !missed) {
+        missed = true;
+        countWhenLate = card.frames.length;
+        await new Promise(resolve => setTimeout(resolve, 3_000));
+        return route.abort('timedout').catch(() => {});
+      }
+    }
+    return route.fallback();
+  });
+  expect(writes()).toBe(1);
+  await page.evaluate(() => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = 68_000; });
+  await pick('Aurora');
+  await follows();
+  const bindingCount = card.httpLeaseLog.length;
+  expect(bindingCount).toBeGreaterThan(0);
+  await expect.poll(() => missed, { timeout: 50_000 }).toBe(true);
+  await expect.poll(() => card.frames.length).toBeGreaterThan(countWhenLate + 2);
+  await expect.poll(() => checks.filter(t => t > 28_000).length, { timeout: 9_000 }).toBe(2);
+  await expect.poll(() => Date.now() - opening, { timeout: 29_000 }).toBeGreaterThan(64_000);
+  await follows();
+  expect(card.httpLeaseLog).toHaveLength(bindingCount);
+  expect(writes()).toBe(1);
+  await expect.poll(writes, { timeout: 14_000 }).toBe(2);
+  await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('saved-after-renewal.png') });
+  expect(writes()).toBe(2);
+});
+
+test('a short late frame pauses a confirmed pattern save without losing the elapsed quiet time', async ({ page }) => {
+  const { card, follows, status, pick, delayFrames } = await tree(page, undefined, { wholePlasma: true, firstSave: true });
+  const quietMs = 12_000;
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config');
+  expect(writes()).toHaveLength(1);
+  await page.evaluate(ms => { (window as any).__LW_KEEP_QUIET_MS_FOR_TEST__ = ms; }, quietMs);
+  await pick('Aurora');
+  await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'aurora');
+  await follows();
+  // The nominal save time falls inside a gap in replies on the same live stream.
+  await page.waitForTimeout(9_500);
+  delayFrames(true);
+  const started = Date.now();
+  try {
+    await expect(status).toHaveAttribute('data-follow', 'reconnecting', { timeout: 4_000 });
+    await page.waitForTimeout(Math.max(0, 2_900 - (Date.now() - started)));
+    expect(writes(), 'nothing is written while delivery is uncertain').toHaveLength(1);
+  } finally {
+    delayFrames(false);
+  }
+  const released = Date.now();
+  const before = card.frames.length;
+  await follows();
+  await expect.poll(() => card.frames.length).toBeGreaterThan(before);
+  await expect.poll(() => writes().length, { timeout: 8_000 }).toBe(2);
+  expect(Date.now() - released).toBeGreaterThanOrEqual(3_000);
+  expect(JSON.stringify(writes()[1].body)).toContain('aurora');
+  await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 30000 });
+  await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+  const recent = page.getByTestId('card-action-text');
+  await expect(recent).toBeVisible();
+  const receipts = (await recent.inputValue()).split('\n');
+  const picked = receipts.find(line => line.includes(' · aurora · frame-accepted'));
+  const action = picked?.match(/#\d+ ·/)?.[0];
+  expect(action).toBeTruthy();
+  const history = receipts.filter(line => action && line.includes(action)).join('\n');
+  expect(history).toContain('Save paused while waiting for a frame to reach the card');
+  expect(history).toContain('Save countdown resumed after the frame arrived');
+  expect(history).toContain('Save countdown reached its deadline');
+  expect(history).not.toContain(card.state.cardId);
+  expect(writes()).toHaveLength(2);
 });
 
 for (const screen of ['Patterns', 'Layout']) test(screen + ' stopped preview holds the quiet save until rendering resumes', async ({ page }, info) => {
@@ -1007,6 +1107,41 @@ for (const path of ['direct', 'after Test lights', 'after stopped preview and Te
   });
 }
 
+test('Wiring requires fresh answers after an interrupted color check recovers', async ({ page }, info) => {
+  const { card, follows, status, delayFrames } = await tree(page);
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await page.getByTestId('mode-wiring').click();
+  await follows();
+  const toggle = page.getByTestId('wire-colors-check');
+  const yes = page.getByTestId('wire-colors-yes');
+  const retry = page.getByTestId('wire-colors-retry');
+  await toggle.click();
+  await expect(yes).toBeEnabled();
+  const start = card.requests.length;
+  const first = card.frames.length;
+  delayFrames(true);
+  try {
+    await expect(yes).toHaveCount(0, { timeout: 4_000 });
+    await expect(page.getByTestId('wire-colors')).toContainText('Color check interrupted.');
+  } finally {
+    delayFrames(false);
+  }
+  await expect.poll(() => card.frames.length).toBeGreaterThan(first);
+  await expect(retry).toBeEnabled();
+  await expect(yes).toHaveCount(0);
+  await expect(page.getByTestId('wire-colors-no')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('ask-colors-again.png') });
+  await retry.click();
+  await expect(yes).toBeEnabled();
+  await expect(retry).toHaveCount(0);
+  await expect(status).toHaveAttribute('data-follow', 'light-test');
+  await expect.poll(() => new Set(latestPicture(card.frames))).toEqual(new Set(['400000', '004000', '000040']));
+  expect(card.requests.slice(start).filter(r => r.method === 'POST'
+    && ['/api/control', '/api/config', '/api/stream/stop'].includes(r.path))).toEqual([]);
+  await toggle.click();
+  await follows();
+});
+
 test('Wiring Check colors on GPIO 16 leaves the other three strips dark in the preview and the stream', async ({ page }, info) => {
   test.setTimeout(95_000);
   const { card, follows, status } = await tree(page);
@@ -1080,6 +1215,94 @@ for (const layout of [false, true]) {
     await expect(page.getByTestId('comp-head-c2')).toContainText('TEST');
   });
 }
+
+test('Layout hover previews a comp locally until the operator selects it', async ({ page }, info) => {
+  const { card, follows, marker } = await tree(page);
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+  await follows();
+  const current = page.getByTestId('comp-head-c2');
+  const other = page.getByTestId('comp-head-c1');
+  // Leave TEST intentionally blank. Even a single packet of the other
+  // comp's Fire would be visible despite the active comp still saying TEST.
+  const clear = page.getByTestId('layers-clear-patterns');
+  await clear.click();
+  await expect(clear).toBeDisabled();
+  const lit = (pixels: string[]) => pixels.some(pixel => pixel !== '000000');
+  await expect.poll(() => {
+    const picture = latestPicture(card.frames);
+    return picture.length === 708 && !lit(picture);
+  }).toBe(true);
+  const checkHover = async (expectedLit: boolean) => {
+    const start = card.frames.length;
+    await expect.poll(() => card.frames.length, { timeout: 12_000 }).toBeGreaterThanOrEqual(start + 18);
+    const frames = card.frames.slice(start);
+    if (expectedLit) {
+      expect(latestPicture(frames).some(pixel => pixel !== '000000')).toBe(true);
+    } else {
+      expect(frames.filter(lit).length, 'No hovered pixels may reach the card').toBe(0);
+    }
+  };
+  const posts = card.requests.length;
+  await other.hover();
+  await expect(current).toHaveAttribute('data-playing', 'true');
+  await expect(marker).toHaveAttribute('aria-label', 'Playing on the piece');
+  await page.screenshot({ path: info.outputPath('hover-while-playing.png') });
+  await checkHover(false);
+  await page.mouse.move(5, 5);
+  await checkHover(false);
+  await other.click();
+  await expect(other).toHaveAttribute('data-playing', 'true');
+  await expect.poll(() => lit(latestPicture(card.frames))).toBe(true);
+  await checkHover(true);
+  expect(card.requests.slice(posts).filter(r => r.method === 'POST'
+    && ['/api/config', '/api/projects/commit', '/api/wiring/activate'].includes(r.path))).toEqual([]);
+});
+
+test('A picture trial and Before stay in Layout while a chosen overlay reaches the card', async ({ page }) => {
+  const { card, follows } = await tree(page);
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await page.getByTestId('mode-arrange-tab').or(page.getByTestId('mode-arrange')).first().click();
+  await follows();
+  await page.getByTestId('layers-clear-patterns').click();
+  const blank = (p: string) => p === '000000';
+  const hasBlue = (pixels: string[]) => pixels.some(p => parseInt(p.slice(4, 6), 16) > parseInt(p.slice(0, 2), 16));
+  const onScreen = () => page.locator('[data-testid^="strip-led-"] circle').evaluateAll(elements =>
+    elements.some(node => {
+      const [r, , b] = (node.getAttribute('fill')?.match(/\d+/g) ?? []).map(Number);
+      return b > r;
+    }));
+  const readFrames = async () => {
+    const start = card.frames.length;
+    await expect.poll(() => card.frames.length, { timeout: 12_000 }).toBeGreaterThanOrEqual(start + 18);
+    return card.frames.slice(start).flat();
+  };
+  await expect.poll(() => latestPicture(card.frames).filter(blank).length).toBe(708);
+  await page.getByTestId('dock-tab-overlays').click();
+  const clouds = page.getByTestId('placed-swatch-loop-clouds');
+  await clouds.hover();
+  await expect.poll(onScreen).toBe(true);
+  expect.soft((await readFrames()).every(blank), 'A pointer preview is local').toBe(true);
+  await clouds.click();
+  await expect.poll(() => hasBlue(latestPicture(card.frames))).toBe(true);
+  await page.getByTestId('overlay-colour').click();
+  await page.getByTestId('overlay-look-gold').click();
+  await expect.poll(onScreen).toBe(false);
+  await expect.poll(() => hasBlue(latestPicture(card.frames))).toBe(false);
+  const before = page.getByTestId('overlay-before');
+  await before.focus();
+  await page.keyboard.down('Space');
+  try {
+    await expect.poll(onScreen).toBe(true);
+    const outgoing = await readFrames();
+    expect(outgoing.every(blank), 'Keep the placed picture playing').toBe(false);
+    expect(hasBlue(outgoing), 'Holding Before only changes the screen').toBe(false);
+  } finally {
+    await page.keyboard.up('Space');
+  }
+  await expect.poll(onScreen).toBe(false);
+  await follows();
+});
 
 test('the 708-pixel comp keeps moving after a lost renderer and a quiet period', async ({ page }) => {
   const holdMs = defaultTimingName() === 'real' ? 300_000 : 5_000;

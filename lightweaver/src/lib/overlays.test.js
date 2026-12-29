@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MAX_OVERLAYS, addOverlay, copyOverlays, hasVisibleOverlays, mixOverlays, moveOverlay, normalizeOverlay, normalizeOverlays,
+  MAX_OVERLAYS, addOverlay, copyOverlays, hasVisibleOverlays, layoutOverlayFrames, mixOverlays, moveOverlay, normalizeOverlay, normalizeOverlays,
   removeOverlay, setOverlayHidden, soloOverlay, updateOverlay, setOverlayTargets, addOverlayTarget, overlayStripIds, overlaysOnRef,
 } from './overlays.js';
 import {
@@ -9,6 +9,7 @@ import {
   removeLayer, renameLayer, moveNodes, insertStripAfter, findLayer,
 } from './groupings.js';
 import { normalizePlacedLook, placedLookSample } from './placedLook.js';
+import { withoutColour } from './overlayColourLooks.js';
 
 // Two strips of four LEDs on a line, x = 0..30 and x = 100..130.
 const strip = (id, x0) => ({ id, pixelCount: 4, pixels: [0, 10, 20, 30].map(dx => ({ x: x0 + dx, y: 0 })) });
@@ -20,6 +21,30 @@ const pictureOverA = (extra = {}) => normalizePlacedLook({
   frame: { x: 15, y: 0, halfWidth: 20, halfHeight: 10, turn: 0 }, glow: 0, ...extra,
 });
 const record = () => normalizeGroupings({ groupings: [{ id: 'g1', name: 'Whole tree', layers: [{ id: 'l1', name: 'All', children: [{ stripId: 'a' }, { stripId: 'b' }] }] }] }, STRIPS);
+
+test('trying a picture or holding Before only changes the canvas, then an explicit choice plays', () => {
+  const blue = base({ r: 0, g: 0, b: 200 });
+  const trial = normalizeOverlay({ id: 'trial', picture: pictureOverA() });
+  const green = normalizeOverlay({ id: 'o1', picture: pictureOverA(), effects: { tint: [[0, 200, 0], [0, 200, 0]] } });
+  const before = { ...green, effects: withoutColour(green.effects) };
+  const sent = [], compared = [];
+  const draw = (placed, showing = placed) => layoutOverlayFrames({
+    strips: STRIPS, baseByStrip: blue, placed, showing,
+    trails: { keep: ids => sent.push([...ids]) }, previewTrails: { keep: ids => compared.push([...ids]) },
+  });
+  const first = frame => frame.get('a').leds[0];
+  const trying = draw([], [trial]);
+  assert.equal(first(trying.preview).r, 200);
+  assert.equal(trying.playing || blue, blue);
+  const holding = draw([green], [before]);
+  assert.equal(first(holding.preview).r, 200);
+  assert.equal(first(holding.playing).g, 200);
+  const kept = draw([green]);
+  assert.equal(kept.preview, null);
+  assert.deepEqual(kept.playing, holding.playing);
+  assert.deepEqual(sent, [['o1'], ['o1']], 'a trial never changes the active effects history');
+  assert.deepEqual(compared, [['trial'], ['o1']], 'no second mix after leaving the trial');
+});
 
 test('an overlay is clamped and filled in; bad blends and amounts fall back', () => {
   const overlay = normalizeOverlay({ id: 'o1', picture: { mode: 'sweep' }, amount: 7, blend: 'multiply', hidden: 'yes' });

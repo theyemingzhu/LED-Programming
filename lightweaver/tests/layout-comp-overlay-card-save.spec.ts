@@ -204,6 +204,42 @@ test('Layout\'s Save to card sends a comp with an overlay as a 20 second recordi
   await page.screenshot({ path: info.outputPath('overlay-save.png') });
 });
 
+test('a newer revision in the last card check after overlay verification stops the manual save', async ({ page }, info) => {
+  const card = await installedWithComp(page);
+  await expect.poll(() => card.state.projectStore?.head, { timeout: SETTLE_MS }).toBeTruthy();
+  const before = card.requests.length;
+  const head = card.state.projectStore!.head;
+  // Model a second editor on the first identity read after media was
+  // closed and verified. The shared connection still knows the old version.
+  const revision = card.state.projectRevision;
+  let changed = false;
+  await page.route(url => url.hostname === 'lightweaver.local' && url.pathname === '/api/firmware-info', async route => {
+    if (!changed && route.request().method() === 'GET') {
+      const paths = card.requests.slice(before).map(r => r.path);
+      const end = paths.lastIndexOf('/api/media/abort');
+      if (end >= 0 && paths.lastIndexOf('/api/status') > end) {
+        changed = true;
+        card.state.projectRevision = revision + 1;
+      }
+    }
+    await route.fallback();
+  });
+  await page.getByTestId('layout-check-and-install').click();
+  await expect.poll(() => changed, { timeout: SETTLE_MS }).toBe(true);
+  try {
+    await expect(page.getByRole('alert').filter({ hasText: /could not confirm the same version on the card/i }))
+      .toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: info.outputPath('overlay-late-revision.png') });
+  } finally {
+    const mutations = card.requests.slice(before).filter(r => r.method === 'POST'
+      && ['/api/config', '/api/wiring/candidate', '/api/reboot', '/api/projects/commit', '/api/projects/delete'].includes(r.path));
+    expect(mutations.map(r => r.path)).toEqual([]);
+    expect(card.state.projectStore!.head).toBe(head);
+    expect(card.state.projectRevision).toBe(revision + 1);
+  }
+  await expect(page.getByTestId('comp-save-notice')).toHaveCount(0);
+});
+
 test('an external change after uploading the overlay still blocks configuration', async ({ page }, info) => {
   const card = await installedWithComp(page);
   await expect.poll(() => card.state.projectStore?.head, { timeout: SETTLE_MS }).toBeTruthy();

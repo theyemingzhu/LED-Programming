@@ -307,7 +307,7 @@ for (const mode of ['unassigned', 'offline', 'wrong-card'] as const) {
     const { list, row, first, writes } = await openArtworkBench(page, mode);
     await expect(row).toContainText('Uses Tree');
     await row.locator('.artworks-pick').click();
-    await expect(list.getByRole('alert')).toContainText(mode === 'unassigned' ? 'Choose a card for Mandala' : 'Spirit', { timeout: 8_000 });
+    await expect(list.getByRole('alert')).toContainText(mode === 'unassigned' ? 'Choose a card for Mandala' : 'Neon', { timeout: 8_000 });
     await expect(row.locator('.artworks-pick')).not.toHaveAttribute('aria-current', 'true');
     expect(await page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe(first.id);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(SKY);
@@ -327,15 +327,15 @@ for (const mode of ['online', 'blank'] as const) test('a Mandala row still assig
   if (await list.isVisible()) {
     await expect.soft(row.getByTestId('artwork-send')).toContainText('Tree', { timeout: 1_200 });
     await expect(list.getByRole('alert')).toContainText(/Tree/);
-    await expect(list.getByRole('alert')).toContainText(/Mandala|Spirit/);
+    await expect(list.getByRole('alert')).toContainText(/Mandala|Neon/);
     // The notice must not be hidden below the last place at laptop height.
     await expect(list.getByRole('alert')).toBeInViewport({ ratio: 0.98, timeout: 2_000 });
     expect(current).toBe(first.id);
   } else {
     expect(current).toBe(second.id);
     expect(id).toBe(SPIRIT);
-    await expect.soft(page.getByRole('button', { name: /Save to Sky|Put on Sky/ })).toHaveCount(0, { timeout: 1300 });
-    await expect.soft(page.getByTestId('project-on-card')).not.toHaveText('on Sky', { timeout: 1300 });
+    await expect.soft(page.getByRole('button', { name: /Save to Oxygen|Put on Oxygen/ })).toHaveCount(0, { timeout: 1300 });
+    await expect.soft(page.getByTestId('project-on-card')).not.toHaveText('on Oxygen', { timeout: 1300 });
     await expect.soft(page.locator(`.ct-tab[data-card="${SKY}"]`)).not.toHaveAttribute('data-edited', 'true', { timeout: 1300 });
   }
   expect(writes()).toEqual([]);
@@ -349,7 +349,7 @@ test('a worker opening the copied Mandala from its checklist gets a safe way bac
   const notice = page.getByTestId('piece-notice');
   await expect.soft(notice).toContainText('Tree', { timeout: 6_000 });
   await page.screenshot({ path: info.outputPath('copied-worker.png') });
-  await expect.soft(notice).toContainText(/Mandala|Spirit/, { timeout: 1_500 });
+  await expect.soft(notice).toContainText(/Mandala|Neon/, { timeout: 1_500 });
   expect(await page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe(first.id);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(SKY);
   expect(writes()).toEqual([]);
@@ -446,7 +446,7 @@ for (const change of ['none', 'restart', 'join', 'new project']) {
     fixture.holdRead(second.projectId);
     try {
       await row.locator('.artworks-pick').click();
-      await expect(page.getByTestId('card-opening')).toContainText('Mandala on Spirit', { timeout: 8500 });
+      await expect(page.getByTestId('card-opening')).toContainText('Mandala on Neon', { timeout: 8500 });
       // Stop as soon as the user-facing error appears. Do not wait for a
       // library response after the card selection itself was refused.
       const result = await Promise.race([
@@ -501,7 +501,7 @@ for (const screen of ['Layout', 'Patterns']) test('a verified empty Spirit offer
   await expect.soft(page.getByTestId('piece-status')).not.toContainText(/Reconnecting|will follow again by itself/i, { timeout: 3200 });
   await page.screenshot({ path: info.outputPath(name + '.png') });
   const action = page.getByTestId(layout ? 'layout-check-and-install' : 'pattern-install-on-card').first();
-  await expect.soft(action).toHaveAccessibleName(/Spirit|[Ss]ave to card|[Ss]et up|[Nn]eeds project|[Tt]est and save/i, { timeout: 1600 });
+  await expect.soft(action).toHaveAccessibleName(/Neon|[Ss]ave to card|[Ss]et up|[Nn]eeds project|[Tt]est and save/i, { timeout: 1600 });
   await action.click({ timeout: 3000 });
   await expect.soft(page.getByTestId('blank-card-save')).toBeVisible({ timeout: 7500 });
   await page.screenshot({ path: info.outputPath(name + '-action.png') });
@@ -554,7 +554,7 @@ test('an old current Mandala selection cannot mark the wrong card current or ope
   await expect(row.locator('.artworks-pick')).not.toHaveAttribute('aria-current', 'true', { timeout: 1500 });
   await row.getByTestId('piece-bar').click();
   await page.getByRole('button', { name: 'Open in Studio' }).click();
-  await expect(page.getByTestId('piece-notice')).toContainText('Spirit');
+  await expect(page.getByTestId('piece-notice')).toContainText('Neon');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(SKY);
   expect(writes()).toEqual([]);
 });
@@ -658,6 +658,27 @@ test('an owner makes a place with three pieces in one go, in the order typed', a
   const made = [...fixture.artworks.values()].sort((a: any, b: any) => a.position - b.position);
   expect(made.map((item: any) => [item.name, item.position, item.cardId ?? null])).toEqual([['Lotus', 0, null], ['Tree', 1, null], ['Rings', 2, null]]);
   expect(new Set(made.map((item: any) => item.placeId)).size).toBe(1);
+});
+
+test('cards with the same account name and last four digits have distinct choices in a place', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const place = fixture.seedPlace('Art Studio');
+  fixture.seedArtwork({ name: 'Lotus', placeId: place.id, projectId: project.id });
+  const first = 'lw-001000114f7c', second = 'lw-001000224f7c';
+  fixture.seedAccountCard({ cardId: second, name: 'gallery', address: '192.168.18.88' });
+  fixture.seedAccountCard({ cardId: first, name: 'Gallery', address: '192.168.18.87' });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const list = (await openProjects(page)).getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  const select = list.getByLabel('Card', { exact: true });
+  for (const [label, id] of [['Oxygen · Gallery', first], ['Neon · gallery', second]]) {
+    await expect(select.locator(`option[value="${id}"]`)).toHaveText(label);
+    await select.selectOption({ label });
+    await expect(select).toHaveValue(id);
+  }
 });
 
 test('an owner types a card id the account has never seen, and a wrong one is refused with a sentence', async ({ page }) => {

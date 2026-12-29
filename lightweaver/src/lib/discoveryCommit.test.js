@@ -6,6 +6,7 @@ import {
   createStripDiscoverySession,
 } from './stripDiscovery.js';
 import {
+  cardFactLightCounts,
   countedStripLengthPx,
   discoveryProjectParts,
   projectSkeletonFromCardStatus,
@@ -23,6 +24,21 @@ const portRoles = [
   { pin: 18, role: 'control', pixelCount: 0, controlKind: 'knob' },
   { pin: 21, role: 'unused', pixelCount: 0, controlKind: '' },
 ];
+
+test('Card Settings reads and edits addresses while parallel lights still draw power', () => {
+  const strips = [155, 127, 126, 145].map((pixelCount, i) => ({ id: 's' + i, pixelCount }));
+  strips.push({ id: 'parallel', pixelCount: 155, twinOf: 's0', hidden: true });
+  const layout = { strips, starterPending: false };
+  const measured = { ...portRoles[0], pixelCount: 21 };
+  assert.deepEqual(cardFactLightCounts({ layout, portRoles: [measured] }), {
+    count: 553, designCount: 553, stripCount: 4, parallelLights: 155, powerLedCount: 708,
+  });
+  assert.deepEqual(cardFactLightCounts({ layout }), {
+    count: 0, designCount: 553, stripCount: 4, parallelLights: 155, powerLedCount: 708,
+  });
+  assert.equal(cardFactLightCounts({ portRoles: [measured] }).count, 21);
+  assert.equal(cardFactLightCounts({ layout: { ...layout, starterPending: true } }).powerLedCount, 0);
+});
 
 function runDiscovery(events) {
   let state = createStripDiscoverySession({ portRoles, benchLayout });

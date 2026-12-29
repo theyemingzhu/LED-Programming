@@ -123,7 +123,12 @@ test('a slow wiring activation keeps the station route through both new boot rea
     let activation, pending, shown;
     const deps = {
       wiringCandidate: { attempt, activationId: 'this-trial' },
-      getCardLinkState: () => state, cardControlBinding, readPersistedCardIdentity: () => card, saveTrialWiringPoll,
+      wiringTestState: outcome === 'testing' ? 'auto-starting' : 'staged',
+      getCardLinkState: () => state, cardControlBinding, readPersistedCardIdentity: () => card,
+      saveTrialWiringPoll: restart => {
+        assert.equal(restart.automatic, outcome === 'testing');
+        return saveTrialWiringPoll(restart);
+      },
       withCardWriteOwnership: (_, _host, run) => run(), withStudioHardwareOperation: (_, run) => run(),
       CARD_SLOW_READ_MS: 15000, CARD_RESTART_WAIT_MS: 45000,
       noteCardRestartPlanned: opts => noteCardRestartPlanned({ ...opts, link }),

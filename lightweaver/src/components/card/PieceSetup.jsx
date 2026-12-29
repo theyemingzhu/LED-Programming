@@ -2,7 +2,8 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { PiecePicker } from './PiecePicker.jsx';
 import { buildHomeItems, sortHomeItems } from '../../lib/homeItems.js';
 import {
-  PIECE_STEPS, keepsPageWifi, namesSentence, pageWifiName, pieceStepLabel, piecesTogether, setKeepPageWifi, subscribePieceSetup,
+  PIECE_STEPS, keepsPageWifi, namesSentence, pageWifiName, pieceArtworkName, pieceStepLabel, pieceStepState,
+  piecesTogether, setKeepPageWifi, subscribePieceSetup,
 } from '../../lib/pieceSetup.js';
 import './find-card.css';
 import './piece-setup.css';
@@ -84,27 +85,25 @@ export function PieceChoice({ piece, title: Title, busy, busyText, disabled, not
 }
 
 // Step 3: one list, in order. A line gets its mark only after a real answer.
-export function PieceProgress({ piece, title: Title, percent = null, children, onRetry, onByHand }) {
+export function PieceProgress({ piece, title: Title, percent = null, wifiState = '', children, onRetry, onByHand }) {
   const { setup } = piece;
   const stopped = setup.problem?.step || '';
+  const rows = PIECE_STEPS.map(step => ({ step, state: pieceStepState(step, setup, wifiState) }));
+  const paused = rows.some(row => row.state === 'stopped');
   return (
     <div className="piece-setup" data-testid="piece-progress">
       <header className="install-intro">
         <Title>{`Setting up ${setup.name}`}</Title>
-        <p>{stopped ? 'Setup paused.' : setup.done.includes('wifi') ? 'About a minute more.' : 'About two minutes.'} Leave the cable in.</p>
+        <p>{paused ? 'Setup paused.' : setup.done.includes('wifi') ? 'About a minute more.' : 'About two minutes.'} Leave the cable in.</p>
       </header>
       <ol className="card piece-steps" aria-live="polite">
-        {PIECE_STEPS.map(step => {
-          const state = setup.done.includes(step) ? 'done' : stopped === step ? 'stopped' : setup.step === step ? 'now' : 'later';
-          return (
-            <li key={step} data-step={step} data-state={state}>
-              <span className="piece-mark" aria-hidden="true">{state === 'done' ? '✓' : state === 'stopped' ? '!' : ''}</span>
-              <span>{pieceStepLabel(step, { name: setup.name, network: setup.network })}
-                {step === 'software' && state === 'now' && percent > 0 && percent < 1 ? ` ${Math.round(percent * 100)}%` : ''}
-                <span className="sr-only">{{ done: ' (done)', stopped: ' (stopped)', now: ' (in progress)', later: ' (waiting)' }[state]}</span></span>
-            </li>
-          );
-        })}
+        {rows.map(({ step, state }) => (
+          <li key={step} data-step={step} data-state={state}>
+            <span className="piece-mark" aria-hidden="true">{state === 'done' ? '✓' : state === 'stopped' ? '!' : ''}</span>
+            <span>{pieceStepLabel(step, { state, name: setup.name, network: setup.network, percent, wifiState })}
+              <span className="sr-only">{{ done: ' (done)', stopped: ' (stopped)', now: ' (in progress)', later: ' (waiting)' }[state]}</span></span>
+          </li>
+        ))}
       </ol>
       {stopped && (
         <section className="card piece-question">
@@ -123,11 +122,13 @@ export function PieceProgress({ piece, title: Title, percent = null, children, o
 // Step 4 and 5: the piece plays. The person's eyes are the last check.
 export function PieceLit({ piece, title: Title, onNext, onOff, onTogether }) {
   const { setup } = piece;
+  const artworkName = pieceArtworkName(setup);
   const together = piecesTogether(setup.pieces);
   return (
     <div className="piece-setup" data-testid="piece-lit">
       <header className="install-intro">
         <Title>{`${setup.name} is playing. Do the lights look right?`}</Title>
+        {artworkName && <p>Saved in Artworks and places as <bdi>{artworkName}</bdi>.</p>}
         <p>{pageWifiName() ? 'The next card starts at the pictures, with the Wi-Fi already filled in.' : 'The next card starts at the pictures.'} "Something is off" opens the light check.</p>
         {setup.resumed && <p className="piece-note" role="status" data-testid="piece-resumed">{setup.resumed.sentence}</p>}
       </header>

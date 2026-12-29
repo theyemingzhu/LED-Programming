@@ -8,7 +8,7 @@ import { clearPlaceTogetherRequest, getPlaceTogetherRequest, subscribePlaceToget
 import { usePlaceLinks } from './usePlaceLinks.js';
 import { placeMembers } from '../../lib/placeSet.js';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
-import { cardDisplayName } from '../../lib/cardDisplayName.js';
+import { cardChoiceNames, cardDisplayName } from '../../lib/cardDisplayName.js';
 import { artworkStatus } from '../../lib/artworkStatus.js';
 import { canManageStudio } from '../../lib/studioAccess.js';
 import { onlineProjectLabels } from '../../lib/onlineProjectLabels.js';
@@ -69,6 +69,7 @@ function CardSelect({ id, label, value, cards, onChange, onProblem }) {
     if (result.ok) onChange(result.value);
   };
   const problem = typing ? normalizeCardId(text) : { ok: true };
+  const choices = cardChoiceNames({ accountCards: cards, liveId: !typing && !known ? value : '' });
   return (
     <>
       <select id={id} className="pm-input" aria-label={label} value={typing ? TYPE_CARD : value || ''} onChange={event => {
@@ -79,8 +80,8 @@ function CardSelect({ id, label, value, cards, onChange, onProblem }) {
         onChange(next || null);
       }}>
         <option value="">No card</option>
-        {value && !known && !typing && <option value={value}>{cardLabel(value, cards)}</option>}
-        {cards.map(card => <option key={card.cardId} value={card.cardId}>{cardLabel(card.cardId, cards)}</option>)}
+        {value && !known && !typing && <option value={value}>{choices.get(value)}</option>}
+        {cards.map(card => <option key={card.cardId} value={card.cardId}>{choices.get(card.cardId)}</option>)}
         <option value={TYPE_CARD}>Type a card id</option>
       </select>
       {typing && (

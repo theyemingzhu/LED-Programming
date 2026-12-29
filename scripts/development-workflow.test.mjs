@@ -12,7 +12,10 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.equal(pair.command, 'node');
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
-  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart'];
+  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest'];
+  const [latest] = resolveDevelopmentSteps('quick', ['latest']);
+  assert.ok(latest.args.includes('tests/comp-replay-wait.spec.ts'));
+  assert.equal(latest.args[latest.args.indexOf('--grep') + 1], 'switching comps during a quiet wiring check');
   for (const name of [...actions, 'parallel']) {
     const [job] = resolveDevelopmentSteps('quick', [name]);
     assert.equal(job.env.LW_ALLOW_PHYSICAL_CARD, '0');
@@ -27,6 +30,12 @@ test('quick runs isolate one failure or run the independent practice checks toge
     assert.ok(job.args.some(arg => arg.startsWith('--output=test-results/quick-')));
     assert.ok(!job.args.includes('--pass-with-no-tests'));
   }
+  const [shared] = resolveDevelopmentSteps('quick', ['shared']);
+  const filter = new RegExp(shared.args[shared.args.indexOf('--grep') + 1]);
+  const title = 'quick return to the shared composition keeps the other card’s edit off this card until a new press';
+  assert.ok(shared.args.includes('tests/cards-bar.spec.ts'));
+  assert.ok(filter.test(title + ' (saved)'));
+  assert.ok(!filter.test(title) && !filter.test(title + ' (control only)') && !filter.test(title + ' saved'));
   const config = await readFile(new URL('lightweaver/tests/quick-playwright.config.ts', repoRoot), 'utf8');
   assert.match(config, /screenshot:\s*'only-on-failure'/);
   const [parallel] = resolveDevelopmentSteps('quick', ['parallel']);
@@ -51,6 +60,9 @@ test('the local release runs each unfiltered desktop spec once', async () => {
     }
   }
   assert.ok(seen.has('tests/first-card-usb.spec.ts') && seen.has('tests/slow-card-lights-strip-count.spec.ts'));
+  assert.ok(seen.has('tests/card-control-stability.spec.ts'), 'Check that changing card names or owners cannot move a control during a click');
+  const journeys = JSON.parse(await readFile(new URL('lightweaver/package.json', repoRoot), 'utf8')).scripts['ci:browser-smoke-journeys'];
+  assert.ok(journeys.split(/\s+/).includes('tests/card-control-stability.spec.ts'), 'Test the card controls during branch review');
   assert.ok(seen.has('tests/card-layout-backup.spec.ts'), 'The offline layout recovery must run in the release suite');
   assert.equal(duplicates.length, 0, 'Repeated desktop specs: ' + duplicates.length + ' including ' + duplicates.slice(0, 3).join(', '));
 });

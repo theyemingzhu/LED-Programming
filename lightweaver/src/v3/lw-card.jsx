@@ -8,7 +8,7 @@ import { currentPlatformCapabilities } from '../lib/platformCapabilities.js';
 import { NewCardLink } from '../components/card/NewCard.jsx';
 import { firstVisitCards, markFirstRunGuideDone, readFirstRunGuideDone } from '../lib/firstRunGuide.js';
 import { findFirstCardOverUsb, readFirstUsbStation } from '../lib/firstCardUsb.js';
-import { connectedUsbIdentity } from '../lib/connectedUsbCard.js';
+import { connectedUsbIdentity, connectedSetupUsbId } from '../lib/connectedUsbCard.js';
 import { deriveCardAction } from '../lib/cardActionAuthority.js';
 import { rememberCardReturnIntent } from '../lib/cardReturnIntent.js';
 import { requestGrantedInspection } from '../lib/usbInspection.js';
@@ -132,7 +132,7 @@ function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checkin
 }
 
 function cardEditIntent() {
-  return readCardEditIntent(window.location.search);
+  return readCardEditIntent(window.location.search, getCardLinkState());
 }
 
 // Card Home's evidence panels — formerly the whole "Card status" overview.
@@ -1336,6 +1336,10 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
   });
   const firstFind = useRef(null);
   const [firstCable, setFirstCable] = useState(null);
+  const [setupUsbId, setSetupUsbId] = useState('');
+  const setupId = connectedSetupUsbId(cardLink, setupUsbId);
+  useEffect(() => { if (route.section === 'install') setSetupUsbId(''); }, [route.section]);
+  useEffect(() => { setSetupUsbId(''); }, [cardLink?.disconnectGeneration]);
   const firstCableId = connectedUsbIdentity(cardLink, firstCable)?.id;
   useEffect(() => {
     if (!firstCable) return;
@@ -1404,6 +1408,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     let selectedPort = null;
     onFirstFindSelection?.(null);
     setFirstCable(null);
+    setSetupUsbId('');
     const outcome = await findFirstCardOverUsb({
       choose, retryStation, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
       onSelectedPort: port => { selectedPort = port; },
@@ -1642,7 +1647,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
           wifiCheck={{ station: retryStation, problem: firstFindIssue, retry: () => findStarter(false, retryStation) }}
           connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         findAnother={findAnother}
-        firstCable={firstCableId && { id: firstCableId, retire: () => setFirstCable(null) }}
+        firstCable={(firstCableId || setupUsbId) && { id: firstCableId, setupId, retire: () => { setFirstCable(null); setSetupUsbId(''); } }}
         settingsHasNewCardLink={settingsHasNewCardLink}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
@@ -1724,6 +1729,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
       key={`${verificationEntry}:${cardRoute.get('intent') === 'new-card'}`}
       newCard={cardRoute.get('intent') === 'new-card'}
       onOpenCardSettings={openConnectedSettings}
+      onUsbSetupChecked={setSetupUsbId}
       onTitle={setInstallTitle}
       onVerificationRegion={onVerificationRegion}
       embedded

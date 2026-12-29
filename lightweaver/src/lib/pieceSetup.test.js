@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   choosePlace, clearPieceSetup, finishPieceStep, forgetPageWifi, getPieceSetup, keepsPageWifi, namesSentence, nextPieceCard,
   otherPieceOnCard, pageWifi, pageWifiName, patchPieceSetup, piecesTogether, pieceTie, rememberPageWifi, secondName,
-  makesPieces, setKeepPageWifi, startPieceStep, suggestedPiece, wiringIsComplete,
+  makesPieces, PIECE_STEPS, pieceArtworkName, pieceStepLabel, pieceStepState, setKeepPageWifi, startPieceStep, stopPieceStep,
+  suggestedPiece, wiringIsComplete,
 } from './pieceSetup.js';
 import { reachJoinedCard, runPieceSetup, waitForLight } from './pieceSetupRun.js';
 
@@ -44,6 +45,60 @@ function watchStorage() {
 }
 
 test.beforeEach(clearPieceSetup);
+
+test('a partial write and a Wi-Fi join never read like success, even at the end of the write', () => {
+  assert.equal(pieceStepLabel('software', { state: 'now', percent: 0.21 }), 'Installing card software… 21%');
+  assert.equal(pieceStepLabel('software', { state: 'now', percent: 0.999 }), 'Installing card software… 99%');
+  assert.equal(pieceStepLabel('software', { state: 'now', percent: 1 }), 'Checking card software…');
+  assert.equal(pieceStepLabel('software', { state: 'now', percent: null, wifiState: 'connecting' }), 'Checking card software…');
+  assert.equal(pieceStepLabel('software', { state: 'done' }), 'Card software installed');
+  const details = { network: 'Art Studio', password: SECRET };
+  assert.equal(pieceStepLabel('wifi', { ...details, state: 'now', wifiState: 'joining' }), 'Joining Wi-Fi…');
+  assert.equal(pieceStepLabel('wifi', { ...details, state: 'now', wifiState: 'joined' }), 'Checking the Wi-Fi connection…');
+  assert.equal(pieceStepLabel('wifi', { ...details, state: 'done' }), 'Joined Art Studio');
+  assert.equal(pieceStepLabel('wifi', { state: 'done' }), 'Joined Wi-Fi');
+});
+
+test('the five setup steps have separate waiting, working, unconfirmed and complete messages', () => {
+  for (const step of PIECE_STEPS) {
+    const labels = ['later', 'now', 'stopped', 'done'].map(state =>
+      pieceStepLabel(step, { state, network: 'Studio network', name: 'Mandala Test', password: SECRET }));
+    assert.equal(new Set(labels).size, 4, step);
+    assert.ok(labels.every(label => label && !label.includes(SECRET)));
+    for (const label of labels.slice(0, 3)) {
+      assert.doesNotMatch(label, /installed|joined|Studio network|^loaded|lights on|^added/i);
+    }
+  }
+});
+
+test('a USB failure pauses only the current line and leaves completed steps alone on retry', () => {
+  startPieceStep('software');
+  assert.equal(pieceStepState('software', getPieceSetup(), 'error'), 'stopped');
+  assert.equal(pieceStepState('wifi', getPieceSetup(), 'error'), 'later');
+  finishPieceStep('software');
+  startPieceStep('wifi');
+  for (const wifiState of ['failed', 'error', 'save-pending', 'configured']) {
+    assert.equal(pieceStepState('software', getPieceSetup(), wifiState), 'done');
+    assert.equal(pieceStepState('wifi', getPieceSetup(), wifiState), 'stopped');
+  }
+  assert.equal(pieceStepState('wifi', getPieceSetup(), 'joining'), 'now');
+  finishPieceStep('wifi');
+  stopPieceStep('load', 'Check the card.');
+  assert.equal(pieceStepState('wifi', getPieceSetup(), 'joined'), 'done');
+  assert.equal(pieceStepState('load', getPieceSetup(), 'joined'), 'stopped');
+  assert.equal(pieceStepState('lights', getPieceSetup(), 'joined'), 'later');
+});
+
+test('the success note names only the same artwork on the same card if the project title differs', () => {
+  const setup = { name: 'Mandala Test', card: { cardId: 'lw-ee68' }, artworkId: 'wall-art' };
+  const artwork = { name: 'East wall', cardId: 'lw-ee68', artworkId: 'wall-art' };
+  const name = change => pieceArtworkName({ ...setup, pieces: [{ ...artwork, ...change }] });
+  assert.equal(name({}), 'East wall');
+  assert.equal(name({ cardId: 'lw-4f7c' }), '');
+  assert.equal(name({ artworkId: 'other' }), '');
+  assert.equal(name({ name: 'Mandala Test' }), '');
+  assert.equal(pieceArtworkName({ pieces: [{ name: 'Unrelated' }] }), '');
+});
 
 test('the Wi-Fi is kept in memory only: nothing is stored, sent or logged', () => {
   const watch = watchStorage();

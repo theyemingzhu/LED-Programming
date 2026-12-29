@@ -8,6 +8,7 @@
 // it stays well under a kilobyte whatever the project holds.
 
 import { projectCopyKind } from './projectCopyLabel.js';
+import { isTwin, physicalStrips } from './stripTwins.js';
 
 export const PROJECT_SUMMARY_VERSION = 1;
 const PREVIEW_W = 56;
@@ -24,6 +25,37 @@ function viewBoxOf(layout) {
   const parts = String(layout?.viewBox || '').trim().split(/[\s,]+/).map(Number);
   if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) return parts;
   return null;
+}
+
+function lightCounts(drawing) {
+  const strips = physicalStrips(drawing);
+  let leds = 0;
+  for (const strip of strips) {
+    leds += Math.max(0, Math.floor(finite(strip?.pixelCount) ?? (Array.isArray(strip?.pixels) ? strip.pixels.length : 0)));
+  }
+  return { leds, strips: strips.length };
+}
+
+// An older library row can include parallel strips in both counts. Only a
+// saved document identifies those strips. Never infer them from a thumbnail,
+// a card's current wiring or the project being edited.
+export function savedTwinCounts(saved) {
+  const strips = saved?.document?.layout?.strips;
+  if (!Array.isArray(strips) || !strips.some(isTwin) || !saved.id || !saved.embeddedProjectId
+    || saved.document.id !== saved.embeddedProjectId || !Number.isSafeInteger(saved.revision) || saved.revision < 1) return null;
+  const { id, revision, embeddedProjectId, hash } = saved;
+  return { id, revision, embeddedProjectId, hash, ...lightCounts(strips) };
+}
+
+export function withSavedTwinCounts(rows, loaded) {
+  if (!loaded.size) return rows;
+  return rows.map(row => {
+    const known = loaded.get(row.id);
+    if (!known || known.revision !== row.revision || known.hash !== row.hash
+      || known.embeddedProjectId !== row.embeddedProjectId || row.summary?.v !== PROJECT_SUMMARY_VERSION
+      || (row.summary.leds === known.leds && row.summary.strips === known.strips)) return row;
+    return { ...row, summary: { ...row.summary, leds: known.leds, strips: known.strips } };
+  });
 }
 
 // Which GPIO each strip plays on: wiring outputs list run ids, runs name strips.
@@ -55,21 +87,21 @@ export function projectSummary(document) {
     .filter(output => !Array.isArray(output?.runIds) || output.runIds.length > 0)
     .map(output => finite(output?.pin))
     .filter(pin => pin !== null && pin >= 0))].sort((a, b) => a - b);
-  let leds = 0;
+  const { leds, strips: stripCount } = lightCounts(strips);
   const points = [];
   for (const strip of strips) {
-    const count = Math.max(0, Math.floor(finite(strip?.pixelCount) ?? (Array.isArray(strip?.pixels) ? strip.pixels.length : 0)));
-    leds += count;
+    // Both sides of a parallel strip appear in the artwork on the same output.
+    const pin = pins.get(isTwin(strip) ? strip.twinOf : strip?.id) ?? -1;
     for (const pixel of Array.isArray(strip?.pixels) ? strip.pixels : []) {
       const x = finite(pixel?.x);
       const y = finite(pixel?.y);
-      if (x !== null && y !== null) points.push({ x, y, pin: pins.get(strip.id) ?? -1 });
+      if (x !== null && y !== null) points.push({ x, y, pin });
     }
   }
 
   // `art`: the project carries its artwork drawing (Home's "Has artwork" filter).
   const art = typeof layout?.svgText === 'string' && layout.svgText.trim().length > 0;
-  const summary = { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips: strips.length, art, preview: null };
+  const summary = { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips: stripCount, art, preview: null };
   // A lights-only design may be intentional or a partial card reconstruction.
   // Older summaries lack this field, so readers must not infer a complete copy.
   if (leds && !art) summary.partial = projectCopyKind(document) === 'card-partial';

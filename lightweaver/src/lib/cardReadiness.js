@@ -1,5 +1,5 @@
 import { readCardOutputCapabilities } from './cardHardwareContract.js';
-import { cardNameFromStatus, supportsCardName, supportsCardNameBridge } from './cardNameRules.js';
+import { cardNameFromStatus, reportsEmptyCardName, supportsCardName, supportsCardNameBridge } from './cardNameRules.js';
 
 export const CARD_READINESS_CONTRACT_VERSION = 1;
 
@@ -161,6 +161,7 @@ export function normalizeCardReadiness(raw = {}) {
     // Written only when the card advertises it, so an older card keeps its shape.
     ...(supportsCardName(source) ? {
       cardNameSupported: true,
+      ...(reportsEmptyCardName(source, cardId, bootId) && { cardNameCleared: true }),
       ...(supportsCardNameBridge(source) ? { cardNameBridgeSupported: true } : {}),
       ...(cardNameFromStatus(source) ? { cardName: cardNameFromStatus(source) } : {}),
     } : {}),

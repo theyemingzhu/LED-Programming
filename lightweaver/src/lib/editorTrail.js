@@ -27,9 +27,9 @@ export function beginEditorSave(link, screen, automatic) {
 }
 
 export function storedByCard(id, cardId, config, bootId) {
-  const receipt = { cardId, projectId: config.projectId, revision: config.projectRevision, bootId };
+  const receipt = { cardId, projectId: config.projectId || config.piece?.id, revision: config.projectRevision, bootId };
   noteCardAction(id, 'verified', receipt);
-  finishCardAction(id, 'ok', { ...receipt, code: 'stored' });
+  return finishCardAction(id, 'ok', { ...receipt, code: 'stored' });
 }
 
 // Only an actual rendered frame from this press may settle its preview.
@@ -41,6 +41,7 @@ export function beginCompAction(link, projectId, patternId, previousSegments, se
   const target = { ...actionTarget(link), projectId, patternId, screen: 'pattern' };
   const id = beginCardAction('pattern', target);
   let pending = true;
+  let timerAvailable = !separate && previousSegments != null;
   let source;
   const finish = (outcome, code) => {
     if (!pending) return;
@@ -49,6 +50,12 @@ export function beginCompAction(link, projectId, patternId, previousSegments, se
   };
   const press = {
     finish,
+    takeTimer(status) {
+      if (!timerAvailable) return null;
+      timerAvailable = false;
+      return target.cardId && target.bootId && projectId && status?.cardId === target.cardId
+        && status.bootId === target.bootId && status.projectId === projectId && status.projectRevision === target.revision ? id : null;
+    },
     tag(pixels, segments) {
       if (!pending || !pixels || segments === previousSegments) return;
       if (!source) {

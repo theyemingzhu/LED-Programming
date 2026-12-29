@@ -114,7 +114,7 @@ export function CardActionsProvider({ deps, children }) {
         issueCardEditAuthorization,
         issueSignedProductionCardEditAuthorization,
         clearAbandonedCardEditIntent,
-        getCardEditIntent: () => readCardEditIntent(window.location.search),
+        getCardEditIntent: () => readCardEditIntent(window.location.search, getCardLinkState()),
       },
       ui: { report, openPatterns },
       // A caller that wants cross-call single-flight passes its own ref-like
@@ -191,8 +191,8 @@ export function CardActionsProvider({ deps, children }) {
     }
     const canApply = switchCheck ? () => switchCheck.current() && (!starterCurrent || starterCurrent()) : starterCurrent;
     const openInstalledCopy = preferInstalled && !cloudId && switchCheck
-      ? (remote, beforeReplace, sessionCurrent) => openVerifiedTabCopy({
-        remote, link, readBrowserProjects: app.readBrowserProjects,
+      ? (remote, beforeReplace, sessionCurrent, online) => openVerifiedTabCopy({
+        remote, link, saved, online, readBrowserProjects: app.readBrowserProjects,
         openPieceItem: app.openPieceItem, onMatchedProjectVerified: app.onMatchedProjectVerified,
         canApply: () => beforeReplace() && (starterCurrent ? true : Boolean(saved?.snapshot && app.isProjectSwitchSnapshotCurrent(saved.snapshot))),
         stillCurrent: () => sessionCurrent() && switchCheck.current() && isCardLinkConnected(getCardLinkState()),
@@ -202,6 +202,9 @@ export function CardActionsProvider({ deps, children }) {
     if (result?.replacementCommitted) return result;
     if (!result?.ok) return { ok: false, reason: result?.reason || 'open-failed' };
     if (result.source === 'browser') return result;
+    if (result.source === 'current' && (!canApply() || !app.isProjectSwitchSnapshotCurrent(saved.snapshot))) {
+      return { ok: false, reason: 'card-project-mismatch' };
+    }
     const document = result.project?.document;
     const cardId = String(link?.card?.id || readiness.cardId || '').trim();
     const cardFingerprint = String(readiness.projectFingerprint || '').trim().toLowerCase();

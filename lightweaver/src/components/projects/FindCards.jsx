@@ -6,7 +6,7 @@ import {
   defaultFoundNames, foundKnownSentence, newFoundCards, planFoundPieces,
 } from '../../lib/artworkSetup.js';
 import { cardDisplayName } from '../../lib/cardDisplayName.js';
-import { giveCardWords } from '../../lib/cardWords.js';
+import { giveCardElements } from '../../lib/cardElements.js';
 import { BROWSER_ASK_SENTENCE, localNetworkAnswer } from '../../lib/placeSession.js';
 import { foundRow, glowFoundCard, glowFoundSentence, moveCard, orderedFresh } from '../../lib/linkPieces.js';
 
@@ -20,7 +20,7 @@ function rememberedHosts(artworks) {
   return artworks.flatMap(artwork => [artwork.cardAddress, artwork.cardHostname]).filter(Boolean);
 }
 
-// The card's name, else its word ("Sky"), never a part of its number.
+// The card's name, else its element, never a part of its number.
 function foundTitle(card) {
   return card.cardName || card.label || cardDisplayName(card.id);
 }
@@ -86,7 +86,7 @@ export function FindCards({
       const { fresh, known } = newFoundCards(result.cards, artworks);
       setFound(result.cards);
       setChecked({});
-      giveCardWords(result.cards.map(card => card.id));
+      giveCardElements(result.cards);
       setOrder(fresh.map(card => card.id));
       setNames(defaultFoundNames(fresh));
       setPhase('done');
