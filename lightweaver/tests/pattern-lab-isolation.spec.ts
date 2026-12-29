@@ -45,9 +45,7 @@ test('Pattern Lab is a lazy Studio route reachable from the rail and from Patter
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
 
   const patterns = page.getByRole('button', { name: 'Patterns', exact: true });
-  const lab = page.getByTestId('room-tab-lab');
   await expect(patterns).toBeVisible();
-  await expect(lab).toBeVisible();
   await expect(patterns).toHaveAttribute('aria-current', 'page');
 
   await page.getByTestId('open-pattern-lab').click();

@@ -1,8 +1,8 @@
-// What Patterns' Design and Lab tabs do to the comps record, as pure functions.
+// What the Ideas tab and the opened rows of Adjust do to the comps record, as pure functions.
 //
-// Design plays an idea on the selected rows; the ideas you pass by leave nothing
-// behind. Lab changes what the selected rows play: colors and pace on the pattern
-// itself, character and layers on its recipe (lib/builtPattern.js). A pattern that
+// Ideas plays an idea on the selected rows; the ideas you pass by leave nothing
+// behind. Adjust changes colors, character and layers on the recipe of what the
+// rows play (lib/builtPattern.js). A pattern that
 // is a program has no recipe, so its first such change makes a version of layers
 // that keeps its colors and moves in a like way. Everything lands as an ordinary
 // swatch, so Library, Layout and the card read it with nothing extra.
@@ -37,8 +37,7 @@ export function playIdea(state, groupingId, refs, tile, { passing = null, playli
   const kept = keepTile(state, tile);
   if (!kept.swatchId) return { state, swatchId: null, made: false };
   const made = !had.has(kept.swatchId);
-  let next = made ? updateSwatch(kept.state, kept.swatchId, { made: 'design' }) : kept.state;
-  next = playOnRows(next, groupingId, refs, kept.swatchId);
+  let next = playOnRows(kept.state, groupingId, refs, kept.swatchId);
   if (passing && passing !== kept.swatchId && swatchOf(next, passing) && !inUse(next, playlist, passing)) next = removeSwatch(next, passing);
   return { state: next, swatchId: kept.swatchId, made };
 }
@@ -46,7 +45,7 @@ export function playIdea(state, groupingId, refs, tile, { passing = null, playli
 // How a program moves, as the starter that moves most like it.
 const LIKE = { wave: 'sea-mist', colour: 'rainbow', breath: 'still-glow', flicker: 'candle', sparkle: 'starfield', beat: 'heartbeat', travel: 'ember-tide' };
 
-/** The recipe the Lab shows for a swatch: its own, or the version of layers a change would make. */
+/** The recipe Adjust shows for a swatch: its own, or the version of layers a change would make. */
 export function recipeFor(state, swatchId, palette = null) {
   const swatch = swatchOf(state, swatchId);
   if (!swatch) return null;
@@ -76,24 +75,24 @@ export function reworkRows(state, groupingId, refs, swatchId, change, { palette 
       id = copy.swatchId;
     }
     // The colors are in the recipe now, so a set laid over it would only hide them.
-    return { state: updateSwatch(setSwatchRecipe(next, id, recipe), id, { palette: null, made: 'lab' }), swatchId: id };
+    return { state: updateSwatch(setSwatchRecipe(next, id, recipe), id, { palette: null }), swatchId: id };
   }
   const added = addBuiltSwatch(state, recipe, `${shortSwatchName(swatch)} reworked`);
   if (!added.swatchId) return { state, swatchId };
   const { brightness, hueShift, feel, react = 'off' } = swatch;
-  const next = updateSwatch(added.state, added.swatchId, { brightness, hueShift, feel, react, made: 'lab' });
+  const next = updateSwatch(added.state, added.swatchId, { brightness, hueShift, feel, react });
   return { state: playOnRows(next, groupingId, rows, added.swatchId), swatchId: added.swatchId };
 }
 
 /** Keep what the rows play under a name: a new pattern of the owner's own, and the rows move onto it. */
-export function keepAs(state, groupingId, refs, swatchId, name, { made = 'lab', stripIds = [], playlist = null } = {}) {
+export function keepAs(state, groupingId, refs, swatchId, name, { stripIds = [], playlist = null } = {}) {
   const swatch = swatchOf(state, swatchId);
   const label = String(name || '').trim();
   if (!swatch || !label) return { state, swatchId: null };
   const { playing } = readAdjust(state, groupingId, refs, { stripIds, playlist });
   const rows = playing.filter(source => source.swatchId === swatchId).map(source => source.ref);
   const copy = duplicateSwatch(state, swatchId, label);
-  return { state: playOnRows(updateSwatch(copy.state, copy.swatchId, { made }), groupingId, rows, copy.swatchId), swatchId: copy.swatchId };
+  return { state: playOnRows(copy.state, groupingId, rows, copy.swatchId), swatchId: copy.swatchId };
 }
 
 /** A name nobody has yet: "Slow ocean", "Slow ocean 2". */

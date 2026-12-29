@@ -159,7 +159,7 @@ export function heldElsewhere(state, groupingId, sources, swatchId, playlist) {
 }
 
 // Every swatch of the same pattern that is in use somewhere, this one first: "every Ocean".
-const familyOf = (state, swatchId, playlist) => {
+export const familyOf = (state, swatchId, playlist) => {
   const patternId = swatchOf(state, swatchId)?.patternId;
   return unique([swatchId, ...Object.keys(state?.swatches || {}), patternId]).filter(id => id === swatchId
     || (swatchOf(state, id)?.patternId === patternId && (holdersOf(state, id).length > 0 || usedByMoment(playlist, id))));

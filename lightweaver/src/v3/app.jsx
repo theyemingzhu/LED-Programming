@@ -163,7 +163,7 @@ import {
   studioTabFromHash,
   studioPageTitle,
 } from '../lib/studioRoute.js';
-import { PATTERN_TABS } from './pattern-tabs.js';
+import { PATTERN_FULL_SCREENS, PATTERN_TABS } from './pattern-tabs.js';
 import { canonicalProjectFileName, PROJECT_IMPORT_ACCEPT } from '../lib/projectFiles.js';
 import { clearScreenFailure, rememberScreenFailure } from '../lib/screenRecoveryDiagnostics.js';
 import { createStudioFreshnessMonitor } from '../lib/studioFreshness.js';
@@ -803,32 +803,17 @@ function RoomPanes({ views, activeView, children }) {
 /* ---------- Room header: the tabs of a room that holds more than one job ---------- */
 // Each tab is a route (view + optional tab key), so switching tabs moves the
 // URL and the screen follows, exactly like the rail.
-const ROOM_TABS = {
-  // Patterns' own page draws these four on its left panel (patterns-tabs.jsx).
-  // The full screens behind Design, Lab and Sound show them here, so there is
-  // always a way back to the panel.
-  looks: PATTERN_TABS,
-};
+// Patterns draws its two tabs on its own left panel (patterns-tabs.jsx). The full
+// screens behind it show them here, as the way back, and then their own name.
 function RoomHeader({ room, view, onSelect }) {
-  const tabs = view === 'pattern' ? [] : ROOM_TABS[room.id] || [];
+  const full = PATTERN_FULL_SCREENS[view];
   return (
     <div className="room-header" data-testid={`room-header-${room.id}`}>
-      {tabs.length > 0 && <div className="room-tabs" role="tablist" aria-label={`${room.label} tabs`}>
-        {tabs.map(item => {
-          const selected = item.full === view;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              data-testid={`room-tab-${item.id}`}
-              className={`room-tab${selected ? ' on' : ''}`}
-              title={selected ? `Back to ${item.label} on Patterns` : undefined}
-              onClick={() => onSelect('pattern', item.tab)}
-            >{item.label}</button>
-          );
-        })}
+      {full && <div className="room-tabs" role="tablist" aria-label={`${room.label} tabs`}>
+        {PATTERN_TABS.map(item => (
+          <button key={item.id} type="button" role="tab" aria-selected={false} data-testid={`room-tab-${item.id}`} className="room-tab" onClick={() => onSelect('pattern', item.tab)}>{item.label}</button>
+        ))}
+        <button type="button" role="tab" aria-selected data-testid={`room-tab-${full.id}`} className="room-tab on">{full.label}</button>
       </div>}
       <div className="room-slots">
         <div className="room-slot room-slot-status" data-room-slot="status" />
@@ -3682,7 +3667,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Looks and Play hold more than one job, so they get a tab row above the
   // screen. Card and Layout keep their own full-height screens.
   const currentRoom = roomForView(underlyingView);
-  const roomHasTabs = Boolean(currentRoom && ROOM_TABS[currentRoom.id]);
+  const roomHasTabs = currentRoom?.id === 'looks';
   const wrapRoom = content => (roomHasTabs ? (
     <div className="room-shell" data-room={currentRoom.id}>
       <RoomHeader room={currentRoom} view={underlyingView} onSelect={navigateRoomTab} />

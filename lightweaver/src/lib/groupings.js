@@ -94,8 +94,6 @@ const settingsOf = source => ({
   // Other colours for the pattern (lib/lookPalette.js); absent = its own.
   ...(normalizeLookPalette(source?.palette) ? { palette: normalizeLookPalette(source.palette) } : {}),
 });
-// Where a pattern of the owner's own was made: Patterns' Design or Lab tab. Only its badge reads it.
-const madeIn = source => (source?.made === 'design' || source?.made === 'lab' ? { made: source.made } : {});
 // Custom swatch ids look like s1, s2. A built-in id is any pattern id.
 const looksLikeCustomId = id => /^s\d+$/.test(id);
 
@@ -408,7 +406,7 @@ function normalizeSwatches(raw, built = {}) {
     if (patternId === id) {
       if (!sameSettings(settings, DEFAULT_SETTINGS)) out[id] = { patternId, ...settings };
     } else {
-      out[id] = { patternId, name: text(entry.name) || patternId, ...settings, ...madeIn(entry) };
+      out[id] = { patternId, name: text(entry.name) || patternId, ...settings };
     }
   }
   return out;
@@ -1137,7 +1135,7 @@ export function swatchOf(state, swatchId) {
   const entry = state?.swatches?.[id];
   if (entry && entry.patternId !== id) {
     const settings = settingsOf(entry);
-    return { id, patternId: entry.patternId, name: text(entry.name) || entry.patternId, ...settings, ...madeIn(entry), custom: true, changed: !sameSettings(settings, DEFAULT_SETTINGS) };
+    return { id, patternId: entry.patternId, name: text(entry.name) || entry.patternId, ...settings, custom: true, changed: !sameSettings(settings, DEFAULT_SETTINGS) };
   }
   if (!entry && (looksLikeCustomId(id) || isBuiltPatternId(id))) return null;
   return { id, patternId: id, name: '', ...settingsOf(entry), custom: false, changed: Boolean(entry) };
@@ -1174,9 +1172,8 @@ export function updateSwatch(state, swatchId, patch = {}) {
   const swatches = { ...(state.swatches || {}) };
   if (current.custom) {
     const name = text(patch?.name) || current.name;
-    const made = madeIn(patch?.made ? patch : current);
-    if (name === current.name && made.made === current.made && sameSettings(next, current)) return state;
-    swatches[current.id] = { patternId: current.patternId, name, ...next, ...made };
+    if (name === current.name && sameSettings(next, current)) return state;
+    swatches[current.id] = { patternId: current.patternId, name, ...next };
   } else {
     if (sameSettings(next, current)) return state;
     if (sameSettings(next, DEFAULT_SETTINGS)) delete swatches[current.id];
@@ -1200,7 +1197,7 @@ export function duplicateSwatch(state, swatchId, name = '') {
     label = `${base} copy`;
     for (let n = 2; taken.has(label); n += 1) label = `${base} copy ${n}`;
   }
-  swatches[id] = { patternId: source.patternId, name: label, ...settingsOf(source), ...madeIn(source) };
+  swatches[id] = { patternId: source.patternId, name: label, ...settingsOf(source) };
   return { state: { ...state, swatches }, swatchId: id };
 }
 

@@ -6,7 +6,6 @@ import { bootSetUp } from './ux/journeySeed';
 // moving between tabs moves nothing, every fader has a name, and no page writes
 // an em dash or capitals for decoration.
 const ROOM = [
-  ['pattern', 'choose'],
   ['look-design', 'design'],
   ['pattern-lab', 'lab'],
   ['show', 'live-sound'],
@@ -27,7 +26,8 @@ test('the pages under Patterns share one look and their tabs never move', async 
     }).toPass({ timeout: 20_000 });
     await expect(page.locator('.screen:visible').first()).toBeVisible();
     await expect.poll(() => page.locator('.lw-loader').count()).toBe(0);
-    const tabs = await page.locator('.room-tab').evaluateAll(items => items.map(item => {
+    // Library and Ideas, the way back, stand in one place; the third tab is the screen's own name.
+    const tabs = await page.locator('.room-tab:not(.on)').evaluateAll(items => items.map(item => {
       const box = item.getBoundingClientRect();
       return `${Math.round(box.x)},${Math.round(box.y)}`;
     }).join(' '));
