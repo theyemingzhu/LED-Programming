@@ -8,6 +8,7 @@
 // it yet."). A past rollback this browser did not start must never block or
 // relabel anything. Plan: todo/plans/false-failures.md (F-D1).
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState, MATRIX_FIRMWARE_VERSION, MATRIX_BUILD_ID } from './harness/cardStates';
 import { seedKnownCard, startFalseFailureWatch, falseFailures } from './harness/falseFailureWatch';
@@ -47,7 +48,7 @@ test('a bench card with an old rollback record shows no failure wording and no U
   expect(await falseFailures(page)).toEqual([]);
 });
 
-test('Patterns: a card that answers with a different build is named, never "did not answer" (F-D3)', async ({ page }) => {
+async function openPlayingCard(page: Page) {
   const card = createCardSimulator(cardState('playing'));
   await card.install(page);
   await seedKnownCard(page);
@@ -58,6 +59,11 @@ test('Patterns: a card that answers with a different build is named, never "did 
   await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
   const button = page.getByTestId('pattern-install-on-card');
   await expect(button).toBeEnabled({ timeout: 20000 });
+  return { card, button };
+}
+
+test('Patterns: a card that answers with a different build is named, never "did not answer" (F-D3)', async ({ page }) => {
+  const { card, button } = await openPlayingCard(page);
   await page.waitForTimeout(1500);
   // The card answers at once, but as a different firmware build than the one
   // Studio adopted (another browser flashed it, say).
@@ -68,4 +74,25 @@ test('Patterns: a card that answers with a different build is named, never "did 
   await page.waitForTimeout(3000);
   expect(await falseFailures(page)).toEqual([]);
   expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
+});
+
+test('Patterns cannot store or play after a background check changes the build on the same boot', async ({ page }, info) => {
+  const { card, button } = await openPlayingCard(page);
+  const boot = card.state.bootId;
+  const start = card.requests.length;
+  // A status poll may update the displayed version (F13) before the worker presses Save.
+  // A different firmware image cannot have started without a reboot.
+  card.state.buildId = 'f'.repeat(40);
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').buildId,
+  )).toBe(card.state.buildId);
+  expect(card.state.bootId).toBe(boot);
+  expect(card.requests.slice(start).some(r => r.method === 'GET' && r.path === '/api/status')).toBe(true);
+  await button.click();
+  await expect(page.getByText(/different firmware build without restarting/i).first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('save-refused.png') });
+  await page.waitForTimeout(3000);
+  expect(card.requests.slice(start).filter(r =>
+    r.method === 'POST' && ['/api/config', '/api/control'].includes(r.path),
+  ).map(r => r.path)).toEqual([]);
 });

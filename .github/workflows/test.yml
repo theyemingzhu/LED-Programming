@@ -234,8 +234,19 @@ jobs:
           LW_REAL_TIMING_SPECS: 'slow-card-|step3-activate|https-direct-reconnect|find-card-one-screen'
         run: |
           for pass in --grep-invert --grep; do
-            npm run ci:browser-smoke-journeys -- --fully-parallel --shard ${{ matrix.shard }}/10 "$pass" "$LW_REAL_TIMING_SPECS"
+            # Playwright clears its output directory on each invocation.
+            npm run ci:browser-smoke-journeys -- --fully-parallel --shard ${{ matrix.shard }}/10 "$pass" "$LW_REAL_TIMING_SPECS" --output="test-results/${pass#--}"
           done
+      - name: Keep first failures after a successful retry
+        if: success() && hashFiles('lightweaver/test-results/**/trace.zip') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-retry-${{ matrix.shard }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            lightweaver/test-results/**/trace.zip
+            lightweaver/test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload failed browser traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

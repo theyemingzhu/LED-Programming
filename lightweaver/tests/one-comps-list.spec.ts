@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { waitForSavedRings } from './helpers/saved-rings';
 import type { Page } from '@playwright/test';
 import { installReplacementFixture } from './harness/replacementFixture';
 
@@ -18,7 +19,7 @@ async function seed(page: Page) {
   const picker = page.getByTestId('layout-primitive-picker');
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(1);
+  await waitForSavedRings(page);
   await page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const [first, ...rest] = project.layout.strips.map((strip: any) => ({ stripId: strip.id }));

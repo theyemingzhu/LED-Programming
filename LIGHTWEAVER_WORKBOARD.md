@@ -7,7 +7,31 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
-## Studio and card control — active, 2026-12-28
+## Studio and card control — active, 2026-12-29
+
+### First failures hidden by retries · 29 Dec, 00:09 PST · active
+
+Shipped — Studio build 3528, firmware build 3500 (#905, phone layout).
+The last real pair check used Studio 3526. On #904 revision 7e6df13b
+the practice pair stored all five looks, reopened both projects and
+played All in 12.4 minutes. All 24 GitHub jobs finished green, but
+three tests needed retries. Do not use a green total as first-try proof.
+
+On the same boot, a new build reported just before Save caused both
+configuration and control writes in three of three practice cases.
+85fb7c74 remembers the first live build for that boot. All six browser
+rechecks blocked the unsafe save. A fresh verified boot can still save.
+The new regression also checks the visible recovery message.
+
+The Arrange timeout came from editing the two-strip starter before Rings
+had saved. Check all three strips and the end of starter mode first.
+The Card summary test also reported a match once. The old test did not
+record the two counts. Require 44 vs 41, the actual wording and no write.
+Keep failed traces for both browser passes even when the retry works.
+
+After publication, start regular Chrome on the public site. Inspect
+Neon over COM4, switch to Oxygen and check that only Tree is offered.
+Then try Guest, five quiet saves and linked control. No further erase.
 
 ### Interrupted linked playback · 28 Dec, 23:13 PST · active
 

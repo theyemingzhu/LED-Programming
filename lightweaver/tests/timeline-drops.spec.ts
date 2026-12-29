@@ -2,6 +2,7 @@
 // Layers panel sends (lw:drag-over, lw:timeline-swatch-drop, lw:timeline-comp-drop,
 // lw:timeline-reveal, lw:swatch-focus); the spec sends them itself.
 import { test, expect } from '@playwright/test';
+import { waitForSavedRings } from './helpers/saved-rings';
 import type { Page } from '@playwright/test';
 
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
@@ -16,7 +17,7 @@ async function seed(page: Page) {
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
   await expect(page.getByTestId('mode-arrange')).toBeVisible();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await waitForSavedRings(page);
   await page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const ids: string[] = project.layout.strips.map((strip: any) => strip.id);
