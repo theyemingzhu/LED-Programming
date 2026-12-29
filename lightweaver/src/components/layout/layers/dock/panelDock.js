@@ -35,6 +35,7 @@ export const isGroupable = id => DOCK_IDS.includes(id) && !NOT_GROUPABLE.include
 // These are the heights before the owner drags one. Comps is only its tab row. Swatches fits Recent, two swatch rows and the name bar; Adjust fits every row.
 export const DOCKED_DEFAULT_H = { layers: 300, properties: 180, swatches: 248, overlays: 200, motion: 268, advanced: 196 };
 // On a short screen Layers gives way first, down to the floor, so Adjust's sliders are on screen without scrolling.
+// While its Selection section is open it needs the room, so panel-dock.css puts the full height back.
 export const DOCKED_DEFAULT_SHARE = { layers: { vh: 26, floor: 220 } };
 
 // Panels that start closed: an arrangement saved before one existed gets it closed, so nobody's layout changes until they open it from the Window menu.

@@ -11,6 +11,14 @@
 /* Layers with a height of its own is exactly that tall; the tree scrolls inside and what is left is clipped. */
 .dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]) { min-height: 0; overflow: hidden; }
 .dock-panel[data-dock-panel="layers"]:not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 40); }
+/* At a set height the tree gives way before the footer, so its buttons are never cut off or under the resize edge. */
+.dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 15); }
+.dock-panel[data-dock-panel="layers"][data-sized] > .lyr-foot { flex: none; }
+/* Lines are selected in the artwork: Layers takes back its full height, so every selected line can be reached. */
+.dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]):has(> .sel) { min-height: var(--dock-full-h, 0); }
+/* The last panel is squeezed to its smallest and pushed past the bottom of a short screen: its bar stays in view at the bottom edge, so it is never lost. */
+.dock-panel[data-filler]:not([data-dock-panel="layers"]):not([data-floating]) { position: sticky; bottom: calc(var(--space-1) * -9.5); z-index: 2; }
+.dock-panel[data-filler]:not([data-dock-panel="layers"]):not([data-floating]):has(.dock-menu) { z-index: 85; }
 /* Layers with no height at all (a phone) may not let the tree push the panels below off screen: past about eleven rows it scrolls inside. */
 .dock-panel[data-dock-panel="layers"]:not([data-floating]):not([data-sized]) > .lyr-scroll { max-height: calc(var(--space-1) * 70); }
 /* Frames read as separate groups: a gap of the side's own background between them, and a hairline edge on each. */

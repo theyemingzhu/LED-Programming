@@ -520,7 +520,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h ?? undefined }
     : (isFiller
       ? { flex: '1 1 0', minHeight: id === 'layers' ? undefined : DOCKED_MIN_H }
-      : (height != null ? { flex: `0 0 ${narrow ? `${height}px` : frameBasis(state, id)}` } : undefined)));
+      : (height != null ? { flex: `0 0 ${narrow ? `${height}px` : frameBasis(state, id)}`, '--dock-full-h': narrow || state.heights[host] != null ? undefined : `${height}px` } : undefined)));
 
   // The panel's slot among the docked ones, for the insertion line and release.
   const dropAt = (clientY, others) => insertionIndex(clientY, others.map(el => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; }));
@@ -938,6 +938,14 @@ export function DockBarTools({ extra = null }) {
     setMenu(null);
     if (refocus) buttonRef.current?.focus();
   }, []);
+
+  // Near the bottom of the window there is no room below the button, so the menu opens above it.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!menu || !list || menu.top + list.offsetHeight <= window.innerHeight - 8) return;
+    const top = Math.max(8, buttonRef.current.getBoundingClientRect().top - 2 - list.offsetHeight);
+    if (top !== menu.top) setMenu({ left: menu.left, top });
+  }, [menu]);
 
   useEffect(() => {
     if (!menu) return undefined;
