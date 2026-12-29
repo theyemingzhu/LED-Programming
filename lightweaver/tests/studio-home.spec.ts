@@ -278,17 +278,17 @@ test('the status block names the account, the network and the card', async ({ pa
 
 // A file the browser remembers. The file picker is answered from the page's
 // own private file system, which hands out real, storable file handles.
-async function stubFilePickers(page: Page) {
-  await page.addInitScript(() => {
+async function stubFilePickers(page: Page, names: string[] = []) {
+  await page.addInitScript(files => {
     const w = window as any;
     let last: any = null;
     w.showSaveFilePicker = async (options: any) => {
       const root = await navigator.storage.getDirectory();
-      last = await root.getFileHandle(options.suggestedName, { create: true });
+      last = await root.getFileHandle(files.shift() ?? options.suggestedName, { create: true });
       return last;
     };
     w.showOpenFilePicker = async () => [last];
-  });
+  }, names);
 }
 
 async function readOpfs(page: Page, name: string) {
@@ -298,6 +298,28 @@ async function readOpfs(page: Page, name: string) {
     return (await handle.getFile()).text();
   }, name);
 }
+
+test('the switcher names both copies of one project and opens the selected file', async ({ page }) => {
+  const original = 'Tree.lw.json', copy = 'Tree (2).lw.json';
+  await stubFilePickers(page, [original, copy]);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  for (const name of [original, copy]) {
+    await page.getByTestId('topbar-brand').click();
+    await home(page).getByRole('button', { name: 'Save a copy to computer…' }).click();
+    await expect(home(page)).toHaveCount(0);
+    expect(JSON.parse(await readOpfs(page, name)).name).toBe('Untitled Project');
+  }
+  await page.getByTestId('topbar-project-switcher').click();
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  for (const name of [original, copy]) {
+    const item = menu.getByRole('menuitem').filter({ hasText: name });
+    await expect(item).toHaveAttribute('title', 'Untitled Project · ' + name);
+  }
+  await menu.getByRole('menuitem').filter({ hasText: original }).click();
+  await expect(menu).toHaveCount(0);
+  await page.getByTestId('topbar-brand').click();
+  await expect(home(page).getByRole('button', { name: 'Save to ' + original, exact: true })).toBeVisible();
+});
 
 test('Save a copy to computer remembers the file, and Save to the file writes back to it', async ({ page }) => {
   await stubFilePickers(page);
