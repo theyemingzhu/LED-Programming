@@ -600,9 +600,10 @@ export function useLayoutStrips(ctx) {
     // "Strip 2" -> "Strip 2A", "Strip 2B", and a cut of "Strip 2A" -> "Strip 2A1", "Strip 2A2"
     // (rule: nextCutNames in lib/stripSplit.js). Dividing into N sections keeps its own numbered
     // naming, which the connected "Part N" display is built on.
+    const fromArtwork = Boolean(source.calibratedFromArtwork || source.sourceLayerId || source.sourcePathId);
     const names = cut
       ? nextCutNames(source.name, counts.counts.length, strips.filter(st => st.id !== id).map(st => st.name))
-      : isGeneratedStripName(source.name, projectName)
+      : isGeneratedStripName(source.name, projectName, fromArtwork)
         ? nextStripNames(strips, counts.counts.length, id)
         : nextSplitNames(source.name, counts.counts.length, strips.map(st => st.name));
 

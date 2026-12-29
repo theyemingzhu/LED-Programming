@@ -5,6 +5,7 @@ import { resolvePreviewPatternId } from '../../lib/patternPiecePreview.js';
 
 export function LayoutPatternGallery({ stripName, currentPatternId, previewSegment, onChoose, onClose, cardStatus = '' }) {
   const firstRef = useRef(null);
+  const pointerPreview = useRef(false);
   const [auditionId, setAuditionId] = useState(currentPatternId);
   useEffect(() => { firstRef.current?.focus(); }, []);
   const audition = REAL_PATTERN_BY_ID.get(auditionId);
@@ -38,13 +39,18 @@ export function LayoutPatternGallery({ stripName, currentPatternId, previewSegme
       <span>{audition?.label || auditionId} · {stripName}</span>
       {cardStatus && <p className="la-pattern-card-status" role="status" style={{ margin: 0 }}>{cardStatus}</p>}
     </div>
-    <div className="la-pattern-gallery-list" onPointerLeave={() => setAuditionId(currentPatternId)}>
+    <div className="la-pattern-gallery-list" onPointerLeave={() => {
+      if (pointerPreview.current) setAuditionId(currentPatternId);
+      pointerPreview.current = false;
+    }}>
       {REAL_PATTERNS.map((pattern, index) => <button type="button" key={pattern.id}
           ref={pattern.id === currentPatternId || (index === 0 && !REAL_PATTERN_BY_ID.has(currentPatternId)) ? firstRef : undefined}
           className="la-pattern-choice" aria-label={pattern.label}
           aria-pressed={currentPatternId === pattern.id}
-          onPointerEnter={() => setAuditionId(pattern.id)}
-          onFocus={() => setAuditionId(pattern.id)}
+          // Opening or scrolling this list can put a button under a still
+          // pointer. Let actual movement take over from the keyboard.
+          onPointerMove={() => { pointerPreview.current = true; setAuditionId(pattern.id); }}
+          onFocus={() => { pointerPreview.current = false; setAuditionId(pattern.id); }}
           onClick={event => { setAuditionId(pattern.id); onChoose(pattern.id, event.isTrusted); }}>
         <span className="la-pattern-preview" style={{ background: pattern.grad }} aria-hidden="true"/>
         <span>{pattern.label}</span>
