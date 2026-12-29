@@ -527,6 +527,34 @@ for (const restart of [false, true]) test('a slow preview release is checked bef
   expect(posted().filter(r => r.path === '/api/config')).toHaveLength(0);
 });
 
+test('another computer taking the stream during release prevents a pattern write', async ({ page }, info) => {
+  const { card } = await tree(page);
+  await openCardFromBar(page);
+  const next = page.getByRole('button', { name: 'Next pattern' });
+  await expect(next).toBeEnabled();
+  const from = card.requests.length;
+  const posted = () => card.requests.slice(from).filter(r => r.method === 'POST');
+  const release = card.holdNextReply('/api/stream/stop');
+  try {
+    await next.click();
+    await expect.poll(() => posted().filter(r => r.path === '/api/stream/stop').length, { timeout: 5000 }).toBe(1);
+    // The stop itself has landed. Another writer starts before the editor
+    // sees the acknowledgement. Only a fresh read can detect this change.
+    await expect.poll(async () => ((await card.handleBridge('status', {})).response as { streaming: boolean }).streaming).toBe(false);
+    card.takeLeaseAs('other-computer', 'Layout');
+  } finally {
+    release();
+  }
+  const alert = page.locator('#card-control-drawer').getByRole('alert');
+  await expect.soft(alert).toContainText(/live stream|another stream/i, { timeout: 4500 });
+  await page.waitForTimeout(1100);
+  await page.screenshot({ path: info.outputPath('another-screen.png') });
+  expect(posted().filter(r => r.path === '/api/stream/stop')).toHaveLength(1);
+  const stop = posted().findIndex(r => r.path === '/api/stream/stop');
+  expect(posted().slice(stop + 1).filter(r => ['/api/stream/frame', '/api/stream/lease', '/api/config', '/api/control'].includes(r.path))).toEqual([]);
+  expect(((await card.handleBridge('status', {})).response as { streaming: boolean }).streaming).toBe(true);
+});
+
 test('a stalled or rejected stream never claims the selected comp is playing on the card', async ({ page }) => {
   const { card, status, marker, follows, delayFrames, rejectFrames } = await tree(page);
   await expect(marker).toHaveAttribute('aria-label', 'Playing on the piece');

@@ -1336,6 +1336,40 @@ test('a stopped practice socket expires but an independent live lease still bloc
   expect(status().streaming).toBe(true);
 });
 
+test('the practice HTTP stream keeps the most recent frame for its full lease', async ({ page }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const { card } = createPracticeCard(cardState('installed-different'), {
+    timing: 'fast', previewPlayback: { syncZones: false, zones: [] },
+  });
+  await card.install(page, ['127.0.0.1']);
+  await page.route('http://127.0.0.1/check', route => route.fulfill({ contentType: 'text/html', body: '<title>Local lease test</title>' }));
+  await page.goto('http://127.0.0.1/check');
+  const status = () => card.handleBridge('status', {}).response as { streaming: boolean };
+  const post = (path: string, body: object) => page.evaluate(async ({ path, body }) => {
+    const answer = await fetch('/api/stream/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { code: answer.status, data: await answer.json() };
+  }, { path, body });
+  const { data } = await post('lease', {});
+  expect(data.expiresInMs).toBe(6000);
+  expect(status().streaming).toBe(false);
+  const frame = { leaseId: data.leaseId, sequence: 1, pixels: ['ff0000'] };
+  expect((await post('frame', frame)).code).toBe(200);
+  const at = Date.now();
+  await page.waitForTimeout(2400);
+  expect(status().streaming).toBe(true);
+  expect((await post('frame', { ...frame, sequence: 2 })).code).toBe(200);
+  await page.waitForTimeout(3900);
+  expect(Date.now() - at).toBeGreaterThan(6000);
+  expect(status().streaming).toBe(true);
+  await expect.poll(() => status().streaming, { intervals: [140], timeout: 3600 }).toBe(false);
+  expect((await post('frame', { ...frame, sequence: 3 })).code).toBe(409);
+  card.takeLeaseAs('another-window', 'Layout');
+  expect((await post('stop', { leaseId: data.leaseId })).code).toBe(409);
+  expect(status().streaming).toBe(true);
+  card.reboot();
+  expect(status().streaming).toBe(false);
+});
+
 // A project's edit counter starts over when it is opened again. On each
 // visit the library can finish one save before the card has its final look.
 test('two visits with the same edit number keep the last installed look online', async ({ page, baseURL }) => {

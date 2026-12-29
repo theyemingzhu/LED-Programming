@@ -1052,21 +1052,30 @@ export function createCardSimulator(
   const frames: string[][] = [];
   const openFrameSockets = new Set<{ close(options?: { code?: number; reason?: string }): Promise<void> | void }>();
   let lastFrameHost: string | null = null;
-  let httpLease: { id: string; windowId: string; screen: string } | null = null;
+  // LightweaverHttpFrameStream.h renews this lease on each accepted frame.
+  // A page reload does not release it. A card restart does.
+  const httpLeaseMs = 6000;
+  let httpLease: { id: string; windowId: string; screen: string; boot: string; until: number } | null = null;
   let httpLeaseCount = 0;
   let httpStreaming = false;
+  function expireHttpStream() {
+    if (httpLease && (httpLease.boot !== state.bootId || Date.now() > httpLease.until)) {
+      httpLease = null;
+      httpStreaming = false;
+    }
+  }
   // LightweaverFrameSourcePolicy.h applies a 2 s watchdog to WebSocket
   // frames. The separate HTTP lease can keep its own stream alive longer.
   let socketFrame: { at: number; bootId: string } | null = null;
   function previewIsLive() {
-    return Boolean(previewPlayback?.streaming || httpStreaming
+    expireHttpStream();
+    return Boolean(httpStreaming
       || (socketFrame && socketFrame.bootId === state.bootId && Date.now() - socketFrame.at < 2000));
   }
   const httpLeaseLog: Array<Record<string, unknown>> = [];
   const previewPlayback = options.previewPlayback && {
     syncZones: options.previewPlayback.syncZones,
     zones: options.previewPlayback.zones.map(zone => ({ ...zone })),
-    streaming: false,
   };
   if (previewPlayback) {
     state.zoneIds = previewPlayback.zones.map(zone => zone.id);
@@ -1533,6 +1542,7 @@ export function createCardSimulator(
 
   // Direct requests and the bridge relay share this card state.
   function respond(method: string, path: string, body: unknown): { body: unknown; status: number } {
+    expireHttpStream();
     const ok = (value: unknown) => ({ body: value, status: 200 });
     const payload = (body || {}) as Record<string, unknown>;
     const refusal = refusals.get(path);
@@ -1604,20 +1614,22 @@ export function createCardSimulator(
       case '/api/stream/lease': {
         const priority = Boolean((state as { studioStreamPriority?: boolean }).studioStreamPriority);
         const lease = { id: `lease-${++httpLeaseCount}`, windowId: priority ? String(payload.windowId || '') : '', screen: priority ? String(payload.screen || '') : '' };
-        httpLease = lease;
-        if (previewPlayback) previewPlayback.streaming = true;
+        if (httpLease && httpLease.windowId !== lease.windowId) httpStreaming = false;
+        httpLease = { ...lease, boot: state.bootId, until: Date.now() + httpLeaseMs };
         httpLeaseLog.push({ ...payload, capability: undefined });
-        return ok({ ok: true, leaseId: lease.id, expiresInMs: 6000, nextSequence: 1 });
+        return ok({ ok: true, leaseId: lease.id, expiresInMs: httpLeaseMs, nextSequence: 1 });
       }
       case '/api/stream/frame': {
         if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
-        if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; if (previewPlayback) previewPlayback.streaming = true; }
+        if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; }
+        httpLease.until = Date.now() + httpLeaseMs;
         httpStreaming = true;
-        return ok({ ok: true, expiresInMs: 6000, nextSequence: Number(payload.sequence || 0) + 1 });
+        return ok({ ok: true, expiresInMs: httpLeaseMs, nextSequence: Number(payload.sequence || 0) + 1 });
       }
       case '/api/stream/stop':
-        if (httpLease && String(payload.leaseId || '') === httpLease.id) { httpLease = null; httpStreaming = false; }
-        if (previewPlayback) previewPlayback.streaming = false;
+        if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
+        httpLease = null;
+        httpStreaming = false;
         return ok({ ok: true });
       case '/api/crash-log':
         return ok({ total: 0, records: [], ...((state as { crashLog?: object }).crashLog || {}) });
@@ -1781,7 +1793,7 @@ export function createCardSimulator(
           state.stateRevision += 1;
         }
         if (previewPlayback) {
-          if (payload.cancelStream) { previewPlayback.streaming = false; socketFrame = null; }
+          if (payload.cancelStream) socketFrame = null;
           if (typeof payload.syncZones === 'boolean') previewPlayback.syncZones = payload.syncZones;
           const id = typeof payload.patternId === 'string' ? payload.patternId : '';
           const installed = options.previewPlayback?.installedLook;
@@ -2251,7 +2263,6 @@ export function createCardSimulator(
         httpLease = null;
         httpStreaming = false;
         socketFrame = null;
-        if (previewPlayback) previewPlayback.streaming = false;
       })
       : respond(method, path, body);
 
@@ -2400,7 +2411,7 @@ export function createCardSimulator(
     get httpLeaseLog() { return httpLeaseLog; },
     /** Another Studio window (maybe on another device) takes the lease. */
     takeLeaseAs(windowId: string, screen = '') {
-      httpLease = { id: `lease-${++httpLeaseCount}`, windowId, screen };
+      httpLease = { id: `lease-${++httpLeaseCount}`, windowId, screen, boot: state.bootId, until: Date.now() + httpLeaseMs };
       httpStreaming = true;
     },
     dropFrameSockets(restarted = false) {
@@ -2411,7 +2422,6 @@ export function createCardSimulator(
         httpLease = null;
         httpStreaming = false;
       }
-      if (previewPlayback) previewPlayback.streaming = false;
       for (const socket of [...openFrameSockets]) { try { void socket.close({ code: 1006, reason: 'card restarted' }); } catch { /* already closed */ } }
       openFrameSockets.clear();
     },
