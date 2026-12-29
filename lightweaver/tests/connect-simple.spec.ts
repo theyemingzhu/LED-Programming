@@ -315,20 +315,20 @@ test('a new worker can leave a slow Wi-Fi search for one exact address without p
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  let requested = false;
-  let answered = false;
+  let requested = 0;
+  let answered = 0;
   await page.route('http://lightweaver.local/api/status', async route => {
-    requested = true;
+    requested += 1;
     await hold;
     try {
       await route.fulfill({ json: readyStatus(other) });
     } finally {
-      answered = true;
+      answered += 1;
     }
   });
   try {
     await dialog.getByRole('button', { name: 'Find card already on Wi-Fi' }).click();
-    await expect.poll(() => requested).toBe(true);
+    await expect.poll(() => requested).toBeGreaterThan(0);
     await expect(dialog.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
     const shortcut = dialog.getByRole('button', { name: 'Enter a known card IP' });
     await expect(shortcut).toBeVisible({ timeout: 3_000 });
@@ -340,8 +340,13 @@ test('a new worker can leave a slow Wi-Fi search for one exact address without p
     expect(card.requests).toHaveLength(0);
     await dialog.getByRole('button', { name: 'Find at this address' }).click();
     await expect(dialog).toContainText(cardId);
+    // A local HTTP page also polls independently. Make that read race the
+    // cancelled dialog search instead of relying on the runner being slow.
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(() => requested).toBeGreaterThan(1);
     release();
-    await expect.poll(() => answered).toBe(true);
+    await expect.poll(() => answered >= 2 && answered === requested).toBe(true);
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     await expect(dialog).not.toContainText(other);
     await expect(dialog).toContainText(cardId);
     await expect(dialog.getByRole('button', { name: 'Connect this card', exact: true })).toBeEnabled();
