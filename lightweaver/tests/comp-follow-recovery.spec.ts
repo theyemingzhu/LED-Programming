@@ -576,7 +576,7 @@ test('a 700ms first reply after adding a built-in layer succeeds, but a missing 
       }
     };
   });
-  const { follows, pick, status, attempts } = await tree(page, undefined, { wholePlasma: true });
+  const { card, follows, pick, status, attempts } = await tree(page, undefined, { wholePlasma: true });
   const branch = page.getByTestId('comp-cell-c2-p16');
   const arm = (drop: boolean) => page.evaluate(drop => {
     (window as any).__firstLayerReply = { received: 0, drop };
@@ -591,17 +591,34 @@ test('a 700ms first reply after adding a built-in layer succeeds, but a missing 
   const before = attempts();
   await expect.poll(attempts).toBeGreaterThan(before + 3);
 
+  // With only fixed stock kernels in the mix, the attached sandbox's
+  // deadline must switch to a fresh local render, never freeze the old one.
   await arm(true);
   await pick('Fire');
   await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
+  await expect.poll(received).toBe(1);
+  const heldAt = Date.now();
+  await expect.poll(() => Date.now() - heldAt).toBeGreaterThan(2_200);
+  await follows();
+  const start = card.frames.length;
+  const picture = () => latestPicture(card.frames.slice(start));
+  await expect.poll(picture).toHaveLength(708);
+  const first = picture();
+  await expect.poll(picture).not.toEqual(first);
+  expect(await received()).toBe(1);
+  await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
+
+  // Forge has no fixed kernel. The same missing reply must leave preview
+  // stopped until the user presses that same tile again.
+  await arm(true);
+  await pick('Forge');
+  await expect(branch).toHaveAttribute('data-swatch-id', 'forge');
   await expect(status).toContainText('Preview stopped', { timeout: 5_000 });
   expect(await received()).toBe(1);
 
-  // Retrying the selected built-in should not require picking a different
-  // pattern, changing the composition or clicking a separate Live button.
   const stopped = attempts();
-  await pick('Fire');
-  await expect(branch).toHaveAttribute('data-swatch-id', 'fire');
+  await pick('Forge');
+  await expect(branch).toHaveAttribute('data-swatch-id', 'forge');
   await expect(page.getByTestId('comp-cell-c2-whole')).toHaveAttribute('data-swatch-id', 'plasma');
   await expect(status).not.toContainText('Preview stopped', { timeout: 5_000 });
   await follows();
