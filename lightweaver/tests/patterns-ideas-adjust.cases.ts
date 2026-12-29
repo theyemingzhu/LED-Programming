@@ -3,6 +3,7 @@ import { expect, test } from './studioTest';
 // Patterns: choose on the left (Library with "Yours", and Ideas), change on the
 // right (Adjust, whose rows open). What is kept there shows in Library and in
 // Layout, because all of it is one list of swatches.
+test.describe('Ideas, Yours and the rows of Adjust', () => {
 test.use({ viewport: { width: 1440, height: 900 } });
 
 async function openPatterns(page: any) {
@@ -126,4 +127,5 @@ test('the full Lab, the look designer and the live show open from the panel and 
   await page.getByTestId('sound-open').click();
   await page.getByTestId('adjust-open-show').click();
   await expect(page).toHaveURL(/#screen=show/);
+});
 });

@@ -1,4 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+// More tests of what plays on a selection. They run with this file, so the lists of specs in package.json stay as they are.
+import './choice-cards.cases';
+import './patterns-ideas-adjust.cases';
 
 // One pattern over a group or the whole piece, the square that hides it and brings it back,
 // Mirror, Group and Clear, in the Layers panel. The rules are unit tested in src/lib/groupCover.test.js.
