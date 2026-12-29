@@ -1,0 +1,46 @@
+/* The Adjust panel: one column of labels, one of controls, one of values. */
+.adj { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-2); container-type: inline-size; --adj-label-w: calc(var(--space-12) + var(--space-4)); --adj-value-w: calc(var(--space-12) + var(--space-1)); }
+.adj-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.adj-chip { flex: none; width: var(--space-8); height: var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+.adj-name { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-hi); font-size: var(--text-control); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.adj-place { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--text-mid); font-size: var(--text-caption); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+
+.adj-scope { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); overflow: hidden; }
+.adj-scope button { min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-2); border: 0; background: transparent; color: var(--text-mid); font-size: var(--text-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adj-scope button:hover:not(:disabled) { color: var(--text-hi); }
+.adj-scope button[aria-pressed="true"] { background: var(--control-selected); color: var(--control-selected-ink); }
+.adj-scope button:disabled { color: var(--text-faint); }
+.adj-scope button:focus-visible, .adj-word:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+
+.adj-slider { display: grid; grid-template-columns: var(--adj-label-w) minmax(0, 1fr) var(--adj-value-w); align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); }
+.adj-slider-label { color: var(--text-mid); font-size: var(--text-caption); }
+.adj-slider input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent-hi); }
+.adj-slider input[type="range"]:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.adj-slider-value { overflow: hidden; color: var(--text-hi); font-size: var(--text-caption); font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+
+.adj-word { min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-2); overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
+.adj-word:hover { border-color: var(--text-mid); }
+.adj-covered { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--live); border-radius: var(--r-md); }
+.adj-covered p { flex: 1 1 100%; margin: 0; color: var(--text-hi); font-size: var(--text-caption); }
+.adj-note { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0; padding-left: calc(var(--adj-label-w) + var(--space-2)); color: var(--text-mid); font-size: var(--text-caption); }
+
+@media not all and (pointer: coarse) { .adj .ptn-flow-choice { width: calc(var(--space-6) - var(--space-1) / 2); } }
+
+/* Colors, Flow, Feel and Sound keep their own rows; here they line up with the sliders. */
+.adj .ptn-flow { padding: 0; container-type: normal; }
+.adj .ptn-flow-label { width: var(--adj-label-w); }
+.adj .ptn-flow-fields { padding-left: calc(var(--adj-label-w) + var(--space-2)); }
+.adj .ptn-colours { grid-template-columns: var(--adj-label-w) minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-2); padding: 0; min-height: var(--control-h-sm); }
+.adj .ptn-colours-head { display: contents; }
+.adj .ptn-colours-label { grid-column: 1; grid-row: 1; font-size: var(--text-caption); }
+.adj .ptn-colours-chips { grid-column: 2; grid-row: 1; }
+.adj .ptn-colours-now { grid-column: 3; grid-row: 1; max-width: var(--adj-value-w); font-size: var(--text-caption); }
+.adj .ptn-colours-chip { width: var(--space-4); }
+.adj .ptn-colours-note { grid-column: 1 / -1; }
+.adj-stop { width: var(--space-4); height: var(--space-4); border-radius: var(--r-sm); }
+
+@media (pointer: coarse) {
+  .adj-slider, .adj .ptn-colours { min-height: var(--lw-tap); }
+  .adj-scope button, .adj-word { height: var(--lw-tap); }
+  .adj .ptn-colours-chip { width: var(--space-12); height: var(--control-h); }
+}

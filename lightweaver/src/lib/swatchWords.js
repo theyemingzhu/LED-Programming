@@ -1,5 +1,5 @@
 // A swatch's motion in one short plain line, from the fields it already carries:
-// its speed, its feel and its sound reaction. The same names the Motion panel shows.
+// its speed, its feel and its sound reaction. The same names the Adjust panel shows.
 
 import { FEELS, feelOf } from './swatchFeel.js';
 import { REACTIONS, normalizeReact } from './soundReaction.js';

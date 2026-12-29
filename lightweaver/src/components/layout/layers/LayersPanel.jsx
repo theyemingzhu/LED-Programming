@@ -12,6 +12,8 @@ import {
   WHOLE_PIECE, WHOLE_PIECE_NAME, canMirror, clearPatterns, groupRows, patternClickOf, patternStateOf, playLayerLook, playStripLook, playedGrouping, setLayerMirror, setPatternShown, ungroupLayer,
   stripLookOf, stripRef, swatchOf, swatchUsage, unsortedStripIds,
 } from '../../../lib/groupings.js';
+import { rowsInWords } from '../../../lib/adjust.js';
+import { getRowSelection, setRowSelection, useRowSelection } from '../comps/rowSelectionStore.js';
 import { galleryPaceAll, galleryPaceSentence } from '../../../lib/galleryPaceAll.js';
 import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
@@ -49,7 +51,7 @@ import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 import { handleMenuKey } from '../../../lib/menuNav.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { EmptyHint } from './EmptyHint.jsx';
-import { OverlaysPanel, PatternPanel, editingSwatchOf, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
+import { OverlaysPanel, PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { MotionPanel } from './MotionPanel.jsx';
 import { PropertiesPanel } from './PropertiesPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
@@ -480,6 +482,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const stripIdsOfRef = ref => (isLayerRef(ref) ? stripIdsIn(findLayer(grouping, idOfRef(ref))) : [idOfRef(ref)]);
   // The rows with no row above them that is also in the list.
   const topRefs = refs => refs.filter(ref => !ancestorLayerIds(ref).some(id => refs.includes(layerRef(id))));
+  // A row's name, and several rows in words: "3 strips", "2 layers", "2 layers and 1 strip".
+  const rowName = ref => {
+    if (ref === layerRef(WHOLE_PIECE)) return WHOLE_PIECE_NAME;
+    return (isLayerRef(ref) ? findLayer(grouping, idOfRef(ref)) : stripById.get(idOfRef(ref)))?.name || '';
+  };
   const layerIdsInside = layerId => {
     const out = [];
     const walk = layer => { for (const child of layer.children) if (!child.stripId) { out.push(child.id); walk(child); } };
@@ -1302,10 +1309,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
   // After a pattern is applied: the run along its strips on the canvas, and the
   // light preview switched on and playing so the owner sees it move on the artwork.
-  const landOnCanvas = (effective, swatchId) => {
+  const landOnCanvas = (effective, swatchId) => { // one target, or a list of them
     const gradient = gradientOfSwatch(swatchId) || '';
     landToken.current += 1;
-    onPatternLanded?.({ stripIds: stripIdsOfEffective(effective), gradient, token: landToken.current });
+    onPatternLanded?.({ stripIds: [...new Set([effective].flat().flatMap(stripIdsOfEffective))], gradient, token: landToken.current });
     if (previewPlaying) return;
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The toggle turns the light on and plays it. Reduced motion gets the light, and Play stays the owner's.
@@ -1314,6 +1321,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
 
   // The swatch click path: the Pattern panel has applied it to the target it shows.
   const patternClicked = swatchId => {
+    if (patternTarget.kind === 'rows') {
+      const effectives = patternTarget.refs.map(effectiveTargetOf).filter(Boolean);
+      pushRecent(swatchId);
+      const changed = effectives.filter(effective => patternNowOn(effective) !== swatchId);
+      if (changed.length) land(changed.flatMap(landingRefsOf), swatchId);
+      landOnCanvas(effectives, swatchId);
+      return;
+    }
     const effective = patternTarget.kind === 'layer'
       ? { kind: 'layer', id: patternTarget.layer.id }
       : patternTarget.kind === 'none' ? null
@@ -2017,7 +2032,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     : 'Kaleidoscope: add one. Put layers inside it. Each plays as one strip, cut into equal parts.';
   const layerCount = rows.filter(row => row.type === 'layer').length;
 
-  // What the Pattern panel edits: one selected layer, or else one selected strip.
+  // What the Pattern panel and Adjust edit: the selected layers and strips, all of them.
   // A strip inside a mirror layer cannot hold a pattern: it carries the layer it shows instead.
   const loneStripIds = [...selectedIds].filter(id => stripById.has(id) && stripIsSelected(id));
   let patternTarget = { kind: 'none' };
@@ -2044,8 +2059,45 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     : patternTarget.kind === 'none' ? null
       : patternTarget.mirrorSource ? layerRef(patternTarget.mirrorSource.id) : stripRef(patternTarget.stripId);
   if (patternTargetRef && isLocked(patternTargetRef)) patternTarget = { kind: 'none' };
+  const pickedRefs = wholeSelected ? [layerRef(WHOLE_PIECE)] : topRefs(selectionRefs()).filter(ref => !isLocked(ref));
+  const pickedKey = pickedRefs.join('|');
+  if (pickedRefs.length > 1) {
+    // One click fills them all. The swatch they share is marked, when they share one.
+    const looks = pickedRefs.map(ref => { const target = effectiveTargetOf(ref); return target ? patternNowOn(target) : null; });
+    patternTarget = { kind: 'rows', refs: pickedRefs, name: rowsInWords(pickedRefs), look: looks.every(id => id && id === looks[0]) ? { swatchId: looks[0] } : null };
+  } else if (patternTarget.kind === 'none' && pickedRefs.length === 1) {
+    // One row is left once the locked ones are taken out.
+    patternTarget = { kind: 'rows', refs: pickedRefs, name: rowName(pickedRefs[0]), look: ownLookOf(pickedRefs[0]) };
+  }
+  const played = pickedRefs.map(ref => { const effect = effects.get(ref); return effect?.look?.swatchId || effect?.patternId || ''; });
+  const playingId = played.length && played.every(id => id === played[0]) ? played[0] : '';
+  // One selection for Layout and Patterns. What was chosen there (or in the Comps sheet) is chosen here, and back.
+  const allPicked = wholeSelected ? [layerRef(WHOLE_PIECE)] : topRefs(selectionRefs());
+  const allPickedKey = allPicked.join('|');
+  const rowSelection = useRowSelection();
+  const selectionSynced = useRef(false);
+  useEffect(() => {
+    if (!rowSelection || rowSelection.groupingId !== grouping.id) return;
+    if (rowSelection.by === 'layout' && selectionSynced.current) return;
+    const refs = rowSelection.refs.filter(ref => ref === layerRef(WHOLE_PIECE) || info.has(ref));
+    if (!refs.length || refs.join('|') === allPickedKey) return;
+    if (refs[0] === layerRef(WHOLE_PIECE)) selectLayer(WHOLE_PIECE, false); else applySelection(refs);
+  }, [rowSelection, grouping.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const first = !selectionSynced.current;
+    selectionSynced.current = true;
+    // On arrival the shared selection is taken over (above) before this one is told to anybody.
+    if (first && !allPicked.length && getRowSelection()?.groupingId === grouping.id) return;
+    setRowSelection({ groupingId: grouping.id, refs: allPicked, by: 'layout', picked: allPicked.length > 1 || anchorRef.current != null });
+  }, [allPickedKey, grouping.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const adjust = {
+    groupings, groupingId: grouping.id, refs: pickedRefs, place: pickedRefs.length === 1 ? rowName(pickedRefs[0]) : rowsInWords(pickedRefs), nameOf: rowName,
+    stripIds: strips.map(strip => strip.id), playlist: playlistEntries, update,
+    lookOf: stripId => (sectionTargets || []).find(item => item.kind === 'section' && item.stripId === stripId)?.look || null,
+    onSelect: ref => (ref === layerRef(WHOLE_PIECE) ? selectLayer(WHOLE_PIECE, false) : applySelection([ref])), onEditSwatch: setEditingSwatch,
+  };
   // Flow is offered for one selected layer that plays; the canvas draws its arrow or centre.
-  // The swatch clicked while nothing is selected; Swatches sets it and Motion edits it.
+  // The swatch clicked while nothing is selected; Swatches sets it and Adjust edits it.
   const [swatchFocusId, setSwatchFocusId] = useState(null);
   const flowLayer = patternTarget.kind === 'layer' && layerCanFlow(grouping, patternTarget.layer.id) ? findLayer(grouping, patternTarget.layer.id) : null;
   const flowShownId = mode === 'arrange' && flowLayer?.flow ? flowLayer.id : null;
@@ -2072,7 +2124,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (made.swatchId) setEditingSwatch(made.swatchId);
     return made.state;
   });
-  // The empty Motion and Advanced bodies offer this: pick the first layer (else the first strip) so they have something to show.
+  // The empty Adjust and Advanced bodies offer this: pick the first layer (else the first strip) so they have something to show.
   const selectFirstForPanels = (grouping.layers.length || strips.length)
     ? () => applySelection([grouping.layers.length ? layerRef(grouping.layers[0].id) : stripRef(strips[0].id)])
     : null;
@@ -2450,7 +2502,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {modeRow}
       <PanelDock>
       <DockPanel id="swatches" title="Swatches">
-      <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update}
+      <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} playingId={playingId} update={update}
                     focusId={swatchFocusId} onFocusId={setSwatchFocusId}
                     recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu} swatchActions={swatchActions}
                     onGalleryAll={galleryAll}
@@ -2469,9 +2521,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                                         onHide: overlay => update(current => setOverlayHidden(current, grouping.id, overlay.id, !overlay.hidden)) } }}/>
       </DockPanel>
 
-      <DockPanel id="motion" title="Motion">
-      <MotionPanel groupingId={grouping.id} update={update} flowLayer={flowLayer} onEditSwatch={setEditingSwatch} onSelectLayer={selectFirstForPanels}
-                   swatch={editingSwatchOf(groupings, patternTarget, swatchFocusId)}/>
+      <DockPanel id="motion" title="Adjust">
+      <MotionPanel adjust={{ ...adjust, focusId: patternTarget.kind === 'none' ? swatchFocusId : null, onSelectFirst: selectFirstForPanels }}/>
       </DockPanel>
 
       <DockPanel id="comps" title="Arrangements" resize={false}>

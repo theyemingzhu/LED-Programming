@@ -5,7 +5,7 @@
 //           panel lists them (strips are not rows).
 //   cells   what one comp plays on one row.
 
-import { WHOLE_PIECE, WHOLE_PIECE_NAME, allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf, layerRef, patternStateOf } from './groupings.js';
+import { WHOLE_PIECE, WHOLE_PIECE_NAME, allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf, layerRef, patternStateOf, stripIdsIn, stripRef } from './groupings.js';
 import { activeColumnId, addOverlayRow, columnView, columnsOf, hasColumns, setOverlayCell } from './compColumns.js';
 import { MAX_OVERLAYS } from './overlays.js';
 import { rowsForEdit } from './compColumnCore.js';
@@ -32,6 +32,25 @@ export function gridLayerRows(grouping) {
     sides: isKaleidoscope(layer) ? kaleidoscopeSidesOf(layer) : 0,
     mirrorOfName: layer.mirrorOf ? names.get(layer.mirrorOf) || '' : '',
   }));
+}
+
+/**
+ * The strips under each layer row, as Patterns lists them: Map(layer id -> [{ id, ref, name, parentName }]).
+ * A group is one row, so its layers' strips are listed under it. A layer that is one strip with no
+ * pattern of its own needs no second row. Mirrors have none: they play what they copy.
+ */
+export function gridStripRows(grouping, strips = []) {
+  const names = new Map(strips.map(strip => [strip.id, strip.name || strip.id]));
+  const out = new Map();
+  for (const row of gridLayerRows(grouping)) {
+    const layer = allLayers(grouping.layers).find(item => item.id === row.id);
+    if (!layer || layer.mirrorOf || isKaleidoscope(layer)) continue;
+    const ids = row.group ? stripIdsIn(layer) : layer.children.filter(node => node.stripId).map(node => node.stripId);
+    const known = ids.filter(id => names.has(id));
+    if (!known.length || (known.length === 1 && layer.children.length === 1 && !grouping.stripLooks?.[known[0]])) continue;
+    out.set(row.id, known.map(id => ({ id, ref: stripRef(id), name: names.get(id), parentName: row.name })));
+  }
+  return out;
 }
 
 /** The row above the layers: one pattern over the whole piece. */

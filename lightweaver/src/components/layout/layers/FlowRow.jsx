@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
-import { MAX_FLOW_REPEATS, MIN_FLOW_REPEATS, setLayerFlow } from '../../../lib/groupings.js';
+import { MAX_FLOW_REPEATS, MIN_FLOW_REPEATS } from '../../../lib/groupings.js';
+import { setFlowOnLayers } from '../../../lib/adjust.js';
 import { overlayHistoryStep } from './overlayStore.js';
 import './flow-row.css';
 
@@ -49,11 +50,12 @@ export function useCardLacks(capability) {
   return isCardLinkConnected(cardLink) && Boolean(cardLink?.readiness) && !(Number(cardLink.readiness.capabilities?.[capability]) >= 1);
 }
 
-export function FlowRow({ layer, groupingId, update }) {
+// `layerIds`: every selected layer takes the choice; the row shows the first one's.
+export function FlowRow({ layer, groupingId, update, layerIds = [layer.id] }) {
   const lacksFlow = useCardLacks('layerFlow');
   const flow = layer.flow || null;
   const write = next => update(
-    current => setLayerFlow(current, groupingId, layer.id, next),
+    current => setFlowOnLayers(current, groupingId, layerIds, next),
     { history: overlayHistoryStep(`flow:${layer.id}`) },
   );
   // Switching kind keeps what still applies: repeats, reverse, and a chosen centre.

@@ -80,15 +80,15 @@ export const SoundMark = ({ inline = false, band = null }) => {
 export const reactsToSound = look => normalizeReact(look?.react) !== null;
 
 // `tools` shows Listen and Test sound in a bare row too (the options windows).
-export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOptions = null }) {
+export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOptions = null, onEdit = null, mixed = false }) {
   const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!swatch) return null;
   const react = normalizeReact(swatch.react);
-  const current = react === null ? 'off' : typeof react === 'string' ? react : 'custom';
+  const current = mixed ? '' : react === null ? 'off' : typeof react === 'string' ? react : 'custom';
   const choose = id => {
     if (id === current) return;
-    update(state => updateSwatch(state, swatch.id, { react: id }));
+    if (onEdit) onEdit({ react: id }); else update(state => updateSwatch(state, swatch.id, { react: id }));
   };
   const testing = source.mode === 'test';
   const on = source.mode !== 'off';
@@ -124,7 +124,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
           )}
         </div>
         <span className="ptn-flow-now ptn-sound-now" data-testid="sound-now"
-              title={simpler ? SOUND_MOTION_UPDATE_MESSAGE : undefined}>{current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
+              title={simpler ? SOUND_MOTION_UPDATE_MESSAGE : undefined}>{mixed ? 'Mixed' : current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
         {(!bare || tools) && (
           <div className="ptn-sound-tools">
             {on && <SoundMeter kick={KICK_INPUTS.includes(source.mode)}/>}

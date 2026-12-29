@@ -1598,3 +1598,26 @@ Contract: `docs/cards-bar.md`.
 
 **Open:** not tried with real cards. Numbers are kept per browser, so two computers can
 number the same cards differently until the cards are named.
+
+## 2026-12-29 - One Adjust panel, and one selection for Layout and Patterns
+
+**Topic:** Adrian could drop a pattern on a strip but could not find where to slow it down
+or recolor it, and the selection died between the two pages. He picked "Yes, build it" on a
+drawing of one Adjust panel.
+
+**Decision:** `AdjustRows` is the only place that edits what a selection plays, drawn by both
+pages on the same record (`lib/adjust.js`). What is selected is one store
+(`rowSelectionStore`). A change goes to "only these" by default, which makes a private copy
+when another row plays the same pattern; "every Ocean" is one press away. One click on a
+pattern fills everything selected. A project with no comp yet shows the same rows on both
+pages, and a pattern tried on Patterns becomes its first comp on the way to Layout.
+
+**Rejected, with reasons:**
+- **Changing the pattern everywhere by default.** It is what Patterns did before, silently:
+  slowing one strip slowed others the person was not looking at.
+- **A second sliders panel for strips.** Two places for one speed is what he could not follow.
+- **Keeping the panel's height by shrinking the swatches on a short screen.** Below that no
+  swatch can be clicked. Layers gives way instead.
+
+**Open:** sliding a pattern along its lights ("shift") does not exist anywhere yet. It looks
+like it needs card software, so it waits for a question to Adrian.

@@ -25,14 +25,14 @@ export function photoPalettesOf(groupings) {
   });
 }
 
-export function ColoursRow({ swatch, groupings, ownColours, update }) {
+export function ColoursRow({ swatch, groupings, ownColours, update, onEdit = null, mixed = false }) {
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!canRecolour(swatch.patternId)) {
     return <p className="ptn-colours-note" data-testid="colours-fixed">{LOOK_PALETTE_FIXED}</p>;
   }
   const choices = [...LOOK_PALETTES, ...photoPalettesOf(groupings).filter(choice => `photo-${swatch.id}` !== choice.id)];
   const chosen = swatch.palette ? choices.find(choice => sameLookPalette(choice, swatch.palette)) : null;
-  const pick = palette => update(current => updateSwatch(current, swatch.id, { palette }));
+  const pick = palette => (onEdit ? onEdit({ palette }) : update(current => updateSwatch(current, swatch.id, { palette })));
   // A built pattern's colours ride in its recipe; only bank patterns wait for the card.
   // A signature look on a card without bank 4 plays its stand-in, in these colours.
   const entry = CARD_BANK_PATTERN_BY_ID.get(swatch.patternId);
@@ -48,11 +48,11 @@ export function ColoursRow({ swatch, groupings, ownColours, update }) {
     <div className="ptn-colours" data-testid="colours-row">
       <div className="ptn-colours-head">
         <span className="ptn-colours-label">Colors</span>
-        <span className="ptn-colours-now">{swatch.palette ? chosen?.name || 'Custom' : 'Original'}</span>
+        <span className="ptn-colours-now">{mixed ? 'Mixed' : swatch.palette ? chosen?.name || 'Custom' : 'Original'}</span>
       </div>
       <div className="ptn-colours-chips" role="group" aria-label="Colors">
-        {chip('original', 'Original', ownColours, !swatch.palette, () => pick(null))}
-        {choices.map(choice => chip(choice.id, choice.name, choice.stops, chosen?.id === choice.id,
+        {chip('original', 'Original', ownColours, !mixed && !swatch.palette, () => pick(null))}
+        {choices.map(choice => chip(choice.id, choice.name, choice.stops, !mixed && chosen?.id === choice.id,
           () => pick({ id: choice.id, stops: choice.stops })))}
       </div>
       {waits && <p className="ptn-colours-note" role="status" data-testid="colours-card-update">{LOOK_PALETTE_WAITS}</p>}

@@ -5,7 +5,7 @@
 // No React here; PanelDock.jsx holds this in state and saves it.
 
 // The column is stacked from the top: a folded or resized panel never moves the ones above it.
-// Motion (Flow, Feel and Sound) sits below the Swatches frame as a frame of its own. A saved arrangement that does not
+// Adjust (id 'motion', its name until 2026-12-29: speed, colors, Flow, Feel, Sound of what is selected) sits below the Swatches frame as a frame of its own. A saved arrangement that does not
 // know it yet gains it there (normaliseDock puts a missing panel after the nearest earlier default one).
 export const DOCK_IDS = ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced'];
 // v5: Swatches and Overlays are two panels (they were one, "patterns"), and stacks and closed panels are kept.
@@ -23,7 +23,7 @@ export const LEGACY_FOLD_KEYS = {
   advanced: 'lw_layout_advanced_collapsed',
 };
 // What each panel is called, in the Window menu and the rail.
-export const PANEL_TITLES = { layers: 'Layers', comps: 'Arrangements', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced', properties: 'Properties' };
+export const PANEL_TITLES = { layers: 'Layers', comps: 'Arrangements', swatches: 'Swatches', overlays: 'Overlays', motion: 'Adjust', advanced: 'Advanced', properties: 'Properties' };
 const OLD_IDS = ['layers', 'comps', 'patterns', 'advanced'];
 // Comps is only a tab row: it has no height of its own to trade.
 export const NOT_RESIZABLE = ['comps'];
@@ -32,8 +32,10 @@ export const isResizable = id => DOCK_IDS.includes(id) && !NOT_RESIZABLE.include
 export const NOT_GROUPABLE = [];
 export const isGroupable = id => DOCK_IDS.includes(id) && !NOT_GROUPABLE.includes(id);
 // A docked panel keeps one height whatever it holds, and scrolls inside it.
-// These are the heights before the owner drags one. Comps is only its tab row. Swatches fits Recent, two swatch rows and the name bar; Motion fits Flow with its fields, Feel and Sound.
-export const DOCKED_DEFAULT_H = { layers: 300, properties: 180, swatches: 248, overlays: 200, motion: 120, advanced: 196 };
+// These are the heights before the owner drags one. Comps is only its tab row. Swatches fits Recent, two swatch rows and the name bar; Adjust fits every row.
+export const DOCKED_DEFAULT_H = { layers: 300, properties: 180, swatches: 248, overlays: 200, motion: 268, advanced: 196 };
+// On a short screen Layers gives way first, down to the floor, so Adjust's sliders are on screen without scrolling.
+export const DOCKED_DEFAULT_SHARE = { layers: { vh: 26, floor: 220 } };
 
 // Panels that start closed: an arrangement saved before one existed gets it closed, so nobody's layout changes until they open it from the Window menu.
 export const CLOSED_BY_DEFAULT = ['properties'];
@@ -549,6 +551,13 @@ export function frameHeight(state, id) {
   if (state.heights?.[host] != null) return state.heights[host];
   const defaults = visibleTabs(state, host).map(tab => DOCKED_DEFAULT_H[tab]).filter(finite);
   return defaults.length ? Math.max(...defaults) : null;
+}
+// The same height as a CSS length: a height the owner set is exact, a default one may give way.
+export function frameBasis(state, id) {
+  const px = frameHeight(state, id);
+  if (px == null) return null;
+  const share = state.heights?.[hostOf(state, id)] == null ? DOCKED_DEFAULT_SHARE[shownIn(state, id)] : null;
+  return share && px > share.floor ? `clamp(${share.floor}px, ${share.vh}vh, ${px}px)` : `${px}px`;
 }
 
 // ---- folds ----

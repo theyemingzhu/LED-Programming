@@ -106,3 +106,11 @@ button.cg-lock { cursor: pointer; }
 button.cg-lock:hover { color: var(--text-hi); }
 button.cg-lock:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 [data-fit="tiny"] .cg-chip-box:not(.is-playing) .cg-lock { display: none; }
+
+/* Patterns: the strips under their layer. */
+.cg-label--strip { color: var(--text-mid); font-weight: 400; }
+.cg-label--strip.is-picked { color: var(--text-hi); }
+.cg-strips-fold { flex: none; display: grid; place-items: center; width: var(--space-4); align-self: stretch; padding: 0; border: 0; background: none; color: var(--text-lo); transform: rotate(-90deg); cursor: pointer; }
+.cg-strips-fold.is-open { transform: none; }
+.cg-strips-fold:hover { color: var(--text-hi); }
+.cg-strips-fold:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }

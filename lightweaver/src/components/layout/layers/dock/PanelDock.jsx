@@ -4,7 +4,7 @@ import {
 import './panel-dock.css';
 import {
   DOCKED_MIN_H, DOCK_ACTIVATE_EVENT, DOCK_EVENT, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W, SECOND_MAX_W, SECOND_MIN_W,
-  clampDivider, clampFloating, closePanel, columnHosts, columnOf, dockedOrder, fillerHost, floatPanel, frameHeight, frameIds, groupOf, hasSecondColumn, hostOf, iconicTop, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, moveDocked,
+  clampDivider, clampFloating, closePanel, columnHosts, columnOf, dockedOrder, fillerHost, floatPanel, frameBasis, frameHeight, frameIds, groupOf, hasSecondColumn, hostOf, iconicTop, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, moveDocked,
   neighbourBelow, readDock, resetDock, secondOrder, secondWidth, setActiveTab, setFolded, setHeight, setIconic, setSecondWidth, shownIn, stackFrame, stackOf, takeOut, tidy, visibleTabs, windowPanels, writeDock } from './panelDock.js';
 import { ICONS } from './SideRail.jsx';
 import { quietMs } from '../../../../lib/quietMotion.js';
@@ -520,7 +520,7 @@ export function DockPanel({ id, title, resize = true, children }) {
     ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h ?? undefined }
     : (isFiller
       ? { flex: '1 1 0', minHeight: id === 'layers' ? undefined : DOCKED_MIN_H }
-      : (height != null ? { flex: `0 0 ${height}px` } : undefined)));
+      : (height != null ? { flex: `0 0 ${narrow ? `${height}px` : frameBasis(state, id)}` } : undefined)));
 
   // The panel's slot among the docked ones, for the insertion line and release.
   const dropAt = (clientY, others) => insertionIndex(clientY, others.map(el => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; }));
