@@ -16,6 +16,56 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('the first paused 553-light Layout paints the same still when renderer startup stalls', async ({ page }) => {
+  await page.evaluate(async () => {
+    const React = (await import('/node_modules/.vite/deps/react.js')).default;
+    const client = await import('/node_modules/.vite/deps/react-dom_client.js');
+    const { usePlayingLayoutFrame } = await import('/src/components/layout/hooks/useIsolatedLayoutFrame.js');
+    const { useFrameStore } = await import('/src/components/layout/hooks/frameStore.js');
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    const strips = Array.from({ length: 12 }, (_, index) => {
+      const size = index ? 46 : 47;
+      return { id: 'strip' + index, patternId: 'plasma',
+        pts: Array.from({ length: size }, (_, x) => ({ x, y: index, p: x / (size - 1) })) };
+    });
+    const inputs = { options: { patternId: 'aurora', strips }, mapping: { renderSegments: [] } };
+    function Still() {
+      const { store, error } = usePlayingLayoutFrame(inputs, { playing: false, lit: false });
+      const frame = useFrameStore(store);
+      const leds = Array.from(frame.values()).flatMap((strip: any) => strip.leds);
+      return React.createElement('output', { 'data-count': leds.length }, error?.message || JSON.stringify(leds));
+    }
+    const root = (client.createRoot || client.default.createRoot)(host);
+    root.render(React.createElement(Still));
+    (window as any).stallNextOpening = () => {
+      let starts = 0;
+      window.MessageChannel = class extends MessageChannel {
+        constructor() {
+          super();
+          this.port1.addEventListener('message', event => {
+            if (event.data?.ready !== true) return;
+            host.dataset.held = String(++starts);
+            event.stopImmediatePropagation();
+          });
+        }
+      };
+      root.render(React.createElement(Still, { key: 'cold' }));
+    };
+  });
+  const still = page.locator('output');
+  await expect(still).toHaveAttribute('data-count', '553');
+  const normal = await still.textContent();
+  await page.evaluate(() => (window as any).stallNextOpening());
+  const held = page.locator('[data-held]');
+  await expect(held).toHaveAttribute('data-held', '1');
+  await expect(still).toHaveAttribute('data-count', '0');
+  await expect(still).toHaveAttribute('data-count', '553', { timeout: 8000 });
+  expect(await still.textContent()).toBe(normal);
+  await expect(held).toHaveAttribute('data-held', '1');
+  await expect(page.locator('iframe[data-pattern-isolation]')).toHaveCount(0);
+});
+
 for (const [patternId, size, stall] of [['ripple', 12, 'ready'], ['fire', 553, 'pixels']] as const) {
   test(`the first ${patternId} preview survives a missing ${stall} reply with the iframe still attached`, async ({ page }) => {
     await page.evaluate(async ({ patternId, size, stall }) => {
