@@ -9,7 +9,7 @@ import {
 } from './cardIdentity.js';
 import { cardWriteError, exactCardWriteRequest, isCardMutation, supportsExactCardWrites } from './cardExactWrites.js';
 import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
-import { getSharedCardLink, isCardLinkUserDisconnected } from './cardLink.js';
+import { getSharedCardLink, isCardLinkUserDisconnected, sameLayoutBackupSelection } from './cardLink.js';
 import { allowLanProbes } from './usbInspection.js';
 import { currentCardSwitch } from './cardSwitch.js';
 import {
@@ -296,6 +296,7 @@ export function createTransportAuthority({
   let capabilityExpectedHead = null;
   let capabilityExpiresAt = 0;
   let capabilityGeneration = cardControlGeneration(immutableSnapshot.cardId);
+  let permissionRequest = 0;
   let readOnlyPermission = false;
   const liveLink = () => {
     const state = link?.getState?.();
@@ -470,9 +471,37 @@ export function createTransportAuthority({
       }
       return nextStatus;
     },
-    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal, controllerIntent, layoutRead } = {}) {
+    // A layout commit can advance the head without replacing this transport.
+    // Once its grant expires, use the newer head only for this verified read.
+    layoutReadBinding(selection) {
+      const observed = selection?.readiness;
+      const head = observed?.projectHead;
+      if (!head || head === immutableSnapshot.projectHead || permissionCurrent()) return null;
+      const expected = {
+        ...immutableSnapshot, projectId: observed.projectId, projectRevision: observed.projectRevision,
+        projectFingerprint: observed.projectFingerprint, disconnectGeneration: selection.disconnectGeneration,
+      };
+      const readCurrent = () => {
+        const live = liveLink(), copy = live.layoutBackup, paired = readPersistedCardIdentity();
+        return !revoked && expected.cardId === observed.cardId && expected.bootId === observed.bootId
+          && expected.operationGeneration === selection.operationGeneration
+          && (!paired || paired.id === expected.cardId) && (!live.expectedCard || live.expectedCard.id === expected.cardId)
+          && expected.host === selection.host && expected.projectId && expected.projectFingerprint
+          && Number.isSafeInteger(expected.projectRevision) && sameLayoutBackupSelection(live, expected)
+          && (paired?.id || '') === (selectedAtCreation?.id || '')
+          && (paired?.pickerSelectionId || '') === (selectedAtCreation?.pickerSelectionId || '')
+          && /^[a-f0-9]{64}$/.test(head) && head === live.readiness.projectHead
+          && head === capabilityExpectedHead && head === copy?.verifiedHead
+          && ['host', 'cardId', 'bootId', 'projectId', 'operationGeneration', 'disconnectGeneration']
+            .every(key => copy[key] === expected[key]);
+      };
+      return { head, projectId: expected.projectId, readCurrent };
+    },
+    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal, controllerIntent, layoutRead, readCurrent } = {}) {
       assertCurrent();
       if (!String(commissioningProof).trim()) throw new Error('Existing commissioning proof or deliberate physical-pairing confirmation is required.');
+      if (readCurrent && (!layoutRead || !readCurrent())) throw authorityError('transport-revoked');
+      const requestId = ++permissionRequest;
       const result = await request('/api/owner/capability', {
         method: 'POST',
         controllerIntent,
@@ -484,6 +513,7 @@ export function createTransportAuthority({
           commissioningProof: String(commissioningProof).slice(0, 160),
         },
       });
+      if (readCurrent && (signal?.aborted || requestId !== permissionRequest || !readCurrent())) throw authorityError('transport-revoked');
       if (!result?.capability || result.cardId !== immutableSnapshot.cardId || result.bootId !== immutableSnapshot.bootId) {
         throw new Error('The card did not issue an exact owner capability.');
       }

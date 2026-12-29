@@ -1,0 +1,245 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { clearCardActionTrail, formatCardActionTrail, readCardActionTrail } from './cardActionTrail.js';
+import { beginEditorSave, storedByCard } from './editorTrail.js';
+import { createDefaultProject } from './projectModel.js';
+import { createProjectEnvelope } from './projectRepository.js';
+import { layoutBackupFromProject, readCardLayoutBackup } from './cardLayoutBackup.js';
+import { saveInstalledLayoutBackup } from './installedLayoutBackup.js';
+import { createTransportAuthority } from './cardTransport.js';
+import { persistCardIdentity } from './cardIdentity.js';
+
+// Use the same shared read as Patterns, including a read begun by another
+// consumer before the verified configuration receipt arrives.
+function pickup() {
+  const src = readFileSync(new URL('../v3/CardPickup.jsx', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('export const EMPTY_CARD_BACKUP'), src.indexOf('export function useOpenCardProject'))
+    .replaceAll('export ', '');
+  return Function('readCardLayoutBackup', 'saveInstalledLayoutBackup', 'getCardLinkState',
+    body + 'return { readCardBackupResult, saveCardBackupAfterInstall };')(
+    readCardLayoutBackup, saveInstalledLayoutBackup, () => ({ disconnectGeneration: 1 }));
+}
+
+const cardId = 'lw-aabbccddeeff', projectId = 'private-piece', bootId = 'new-boot';
+const link = { card: { id: cardId }, readiness: { cardId, projectId, bootId: 'old-boot', projectRevision: 1 } };
+const config = { projectId, piece: { id: projectId }, projectRevision: 2, projectFingerprint: 'b'.repeat(16) };
+function confirmed() {
+  const id = beginEditorSave(link, 'pattern', true);
+  return storedByCard(id, cardId, config, bootId);
+}
+
+async function exercise(fault, expected = fault ? 'timeout' : 'verified') {
+  clearCardActionTrail();
+  const api = pickup();
+  const project = { ...createDefaultProject(), id: projectId, name: 'Private artwork title' };
+  const old = createProjectEnvelope(layoutBackupFromProject(project), { localRevision: 1, source: { kind: 'browser' } });
+  const status = { ...config, cardId, bootId, projectHead: old.contentHash, knownGoodProject: true, commandReady: true,
+    capabilities: { ownerNoTouch: 1 } };
+  const calls = [], chunks = [];
+  let committed = false;
+  const authority = {
+    cardId, bootId, host: 'offline.invalid', transport: 'direct-lna', operationGeneration: 2, ownerSessionId: 'secret-session', readiness: status,
+    ownerCapabilityRemainingMs: 55000, ownerCapabilityExpectedHead: status.projectHead,
+    ownerCapability: fault === 'permission' ? '' : 'secret-proof',
+    issueOwnerCapability({ signal }) {
+      calls.push('permission');
+      if (fault !== 'permission') throw new Error('Unexpected permission request');
+      // A timed-out read sometimes surfaces as AbortError rather than
+      // TimeoutError. Exercise the real deadline on this same shared request.
+      return new Promise((_, reject) => {
+        const guard = setTimeout(() => reject(new Error('No deadline')), 6000);
+        signal.addEventListener('abort', () => {
+          clearTimeout(guard);
+          reject(new DOMException('Private artwork title', 'AbortError'));
+        }, { once: true });
+      });
+    },
+    advanceOwnerCapabilityHead(head) { this.ownerCapabilityExpectedHead = head; },
+    async request(path, init) {
+      const action = path.includes('/read?') ? (committed ? 'readback' : 'previous') : path.split('/').pop();
+      calls.push(action);
+      assert.equal(JSON.stringify(init.body || {}).includes('layoutCheck'), false);
+      if (fault === action && expected === 'refused') throw Object.assign(new Error('Timeout private'), { status: 403 });
+      if (fault === action) throw new DOMException('Private artwork title /secret-path', 'TimeoutError');
+      if (action === 'status') return status;
+      if (action === 'list') return [{ projectId, head: old.contentHash }];
+      if (action === 'previous') return old;
+      if (action === 'chunk') chunks.push(Buffer.from(init.body.data, 'base64'));
+      if (action === 'commit') {
+        committed = true;
+        return { ok: true, head: init.body.contentHash, capabilityHeadAdvanced: true };
+      }
+      if (action === 'readback') return JSON.parse(Buffer.concat(chunks).toString());
+      return { ok: true };
+    },
+  };
+  const current = { card: link.card, readiness: status, disconnectGeneration: 1, host: authority.host };
+  const report = confirmed();
+  api.readCardBackupResult(current, authority);
+  const result = await api.saveCardBackupAfterInstall({
+    layoutCheck: report?.check, project, prepared: { cardId, config }, previousStatus: status, host: authority.host,
+    linkState: () => current, getAuthority: () => authority, publish: () => {}, wait: async () => {},
+  });
+  report?.finish(result);
+  const rows = readCardActionTrail().recent;
+  assert.deepEqual(rows.map(e => e.step), ['start', 'verified', 'ok', 'layout']);
+  const [,, saved, layout] = rows;
+  assert.equal(saved.code, 'stored');
+  for (const key of ['click', 'revision', 'projectId', 'bootId', 'cardId']) assert.equal(layout[key], saved[key], key);
+  assert.equal(layout.layoutStage, fault || 'readback');
+  assert.equal(layout.layoutResult, expected);
+  const copy = formatCardActionTrail();
+  assert.doesNotMatch(copy, /secret|private|offline\.invalid|aabbccddeeff|new-boot/i);
+  assert.match(copy, /playback saved/i);
+  assert.equal(result.ok, !fault, fault);
+  return calls;
+}
+
+for (const fault of ['list', 'previous', 'preflight', 'begin', 'chunk', 'commit', 'readback', '']) {
+  test('the same verified playback save reports the offline layout ' + (fault ? fault + ' timeout' : 'readback'), async () => {
+    const calls = await exercise(fault);
+    assert.equal(calls.filter(c => c === 'list').length, 1, 'one shared list');
+    for (const operation of ['preflight', 'begin', 'commit']) assert.ok(calls.filter(c => c === operation).length <= 1);
+    if (fault === 'previous') assert.ok(!calls.includes('preflight'));
+    if (fault === 'chunk') assert.equal(calls.filter(c => c === 'chunk').length, 1);
+    if (fault === 'readback') assert.equal(calls.filter(c => c === 'commit').length, 1);
+  });
+}
+
+test('a timed-out permission request and a refused previous read are distinct, without a second call', async () => {
+  assert.deepEqual(await exercise('permission'), ['permission', 'status']);
+  assert.deepEqual(await exercise('previous', 'refused'), ['list', 'status', 'previous']);
+  assert.match(formatCardActionTrail(), /request refused · reading the previous copy/i);
+});
+
+test('late layout receipts stay on the right action, require independent proof and respect Clear', () => {
+  clearCardActionTrail();
+  const first = confirmed(), second = confirmed();
+  const saved = readCardActionTrail().recent.filter(e => e.code === 'stored');
+  second.check.stage = 'private-stage';
+  second.check.issue = 'verified';
+  second.finish({ ok: true, error: 'secret' });
+  first.check.stage = 'commit';
+  first.finish({ ok: false, reason: 'private' });
+  first.finish({ ok: true, verifiedHead: 'a'.repeat(64) });
+  const events = readCardActionTrail().recent.filter(e => e.step === 'layout');
+  assert.deepEqual(events.map(e => [e.click, e.layoutStage, e.layoutResult]), [
+    [saved[1].click, undefined, 'unconfirmed'], [saved[0].click, 'commit', 'unconfirmed'],
+  ]);
+  assert.doesNotMatch(formatCardActionTrail(), /private|secret/);
+  const last = confirmed();
+  clearCardActionTrail();
+  last.finish({ ok: false, reason: 'failed' });
+  assert.deepEqual(readCardActionTrail().recent, []);
+});
+
+// A live transport can outlast both a verified layout commit and its grant.
+// The firmware rejects a grant for the head seen only at initial connection.
+async function movedHead(t, pause = '') {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const api = pickup();
+  const envelope = createProjectEnvelope(layoutBackupFromProject({ ...createDefaultProject(), id: projectId }),
+    { localRevision: 2, source: { kind: 'browser' } });
+  const oldHead = 'a'.repeat(64), head = envelope.contentHash;
+  const status = { ...config, cardId, bootId, projectHead: oldHead, capabilities: { ownerNoTouch: 1 } };
+  const current = { host: 'offline.invalid', state: 'connected-direct', transport: 'direct', validatedBootId: bootId,
+    card: { id: cardId }, readiness: status, operationGeneration: 3, disconnectGeneration: 1 };
+  const calls = [];
+  let resume, started;
+  const gate = new Promise(resolve => { resume = resolve; });
+  const paused = new Promise(resolve => { started = resolve; });
+  let grant = 0;
+  const authority = createTransportAuthority({ host: current.host, status, card: current.card, transport: 'direct-lna',
+    link: { getState: () => current },
+    fetchImpl: async (url, init) => {
+      const request = new URL(url).pathname.split('/').pop();
+      const expected = init.body ? JSON.parse(init.body).expectedProjectHead : init.headers['X-Lightweaver-Expected-Head'];
+      const ok = expected === current.readiness.projectHead;
+      calls.push([request, init.method || 'GET', ok]);
+      const result = request === 'capability' ? { capability: 'grant-' + ++grant, cardId, bootId, expiresInMs: 60000 }
+        : request === 'list' ? [{ projectId, head }] : envelope;
+      if (request === pause && (calls.length === 2 || request === 'read')) {
+        started();
+        await gate;
+      }
+      return { ok, status: ok ? 200 : 409, json: async () => ok ? result : { error: 'card, boot, or project head changed' } };
+    } });
+  await authority.issueOwnerCapability({ commissioningProof: 'confirmed' });
+  authority.advanceOwnerCapabilityHead(head);
+  current.readiness = { ...status, projectHead: head };
+  current.layoutBackup = { ...status, host: current.host, operationGeneration: 3, disconnectGeneration: 1, verifiedHead: head };
+  now += 120000;
+  assert.equal(authority.ownerCapability, '');
+  const grants = t.mock.fn(authority.issueOwnerCapability);
+  const reader = Object.create(authority, { issueOwnerCapability: { value: grants } });
+  const read = (change = {}) => api.readCardBackupResult({ ...current, ...change }, reader);
+  return { current, authority, head, read, calls, grants, paused, resume };
+}
+
+test('a later read on the same boot requests the verified newer layout head once and stays read-only', async t => {
+  const f = await movedHead(t);
+  const result = await f.read();
+  assert.equal(result?.head, f.head);
+  assert.equal((await f.read()).head, f.head);
+  assert.deepEqual(f.calls, [['capability', 'POST', true], ['capability', 'POST', true], ['list', 'GET', true], ['read', 'GET', true]]);
+  const [ask] = f.grants.mock.calls[0].arguments;
+  assert.equal(ask.layoutRead, true);
+  assert.equal(ask.controllerIntent, undefined);
+});
+
+test('the delayed grant for an earlier shared layout read cannot replace a newer permission', async t => {
+  const f = await movedHead(t, 'capability');
+  const first = f.read();
+  await f.paused;
+  await f.authority.issueOwnerCapability({ commissioningProof: 'confirmed', expectedProjectHead: f.head });
+  assert.equal(f.authority.ownerCapability, 'grant-3');
+  f.resume();
+  assert.equal(await first, null);
+  assert.equal(f.authority.ownerCapability, 'grant-3');
+  assert.deepEqual(f.calls.map(c => c[0]), ['capability', 'capability', 'capability']);
+  assert.equal(f.calls[1][2], true, 'the delayed request was itself valid when sent');
+});
+
+test('a delayed layout response cannot supply another revision on the same card and boot', async t => {
+  const f = await movedHead(t, 'read');
+  const first = f.read();
+  await f.paused;
+  f.current.readiness = { ...f.current.readiness, projectRevision: config.projectRevision + 1 };
+  f.resume();
+  assert.equal(await first, null);
+});
+
+test('choosing the same card in a new picker session retires the previous pending permission', async t => {
+  const values = new Map();
+  const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else delete globalThis.localStorage;
+  });
+  persistCardIdentity({ id: cardId, pickerSelectionId: 'first' }, { storage });
+  const f = await movedHead(t, 'capability');
+  const pending = f.read();
+  await f.paused;
+  persistCardIdentity({ id: cardId, pickerSelectionId: 'second' }, { storage });
+  f.resume();
+  assert.equal(await pending, null);
+  assert.equal(f.authority.ownerCapability, '');
+  assert.deepEqual(f.calls.map(c => c[0]), ['capability', 'capability']);
+});
+
+test('a report for another host, selection, or installation cannot request a grant for a moved layout', async t => {
+  const f = await movedHead(t);
+  for (const change of [{ host: 'another.invalid' }, { disconnectGeneration: 2 }, { operationGeneration: 8 },
+    { readiness: { ...f.current.readiness, cardId: 'lw-bbaaccddeeff' } }, { readiness: { ...f.current.readiness, bootId: 'old' } },
+    { readiness: { ...f.current.readiness, projectRevision: 3 } },
+    { readiness: { ...f.current.readiness, projectFingerprint: 'f'.repeat(16) } }]) {
+    assert.equal(await f.read(change), null, Object.keys(change)[0]);
+  }
+  f.current.layoutBackup = null;
+  assert.equal(await f.read(), null);
+  assert.equal(f.calls.length, 1, 'no additional card request');
+});

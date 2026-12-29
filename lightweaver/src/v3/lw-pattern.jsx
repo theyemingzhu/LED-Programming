@@ -3459,7 +3459,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           dispatchCardSave({ type: 'reset' });
           return;
         }
-        storedByCard(saveAction, verification.cardId, exactPrepared.config, evidence?.bootId);
+        const layoutReport = storedByCard(saveAction, verification.cardId, exactPrepared.config, evidence?.bootId);
         dispatchCardSave({ type: 'confirm' });
         setSavingLayoutCopy(true);
         const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
@@ -3510,6 +3510,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // A new browser opens the card's layout copy. Keep it in sync with
         // the exact draft just verified, even if another edit is in progress.
         const backup = await saveCardBackupAfterInstall({
+          layoutCheck: layoutReport?.check,
           host: safety.host || cardHost, prepared: exactPrepared, previousStatus: cardStatus, session: cloudSession,
           sameBootSave: response.rebooting ? null : {
             link: cardLink, evidence,
@@ -3521,6 +3522,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
             devices: { ...snapshot.devices, standaloneController: nextController },
           },
         }).catch(() => ({ ok: false, reason: 'failed' }));
+        layoutReport?.finish(backup);
         setSavedDraft({ id: projectId, generation: requestedGeneration, revision: requestedRevision });
         const plan = restartingSave.current;
         if (plan && evidence?.bootId && evidence.bootId !== plan.bootId) {

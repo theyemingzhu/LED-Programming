@@ -8,7 +8,7 @@ import { activeCardUpdateState } from './cardLifecycle.js';
 import { recordStatusRead } from './cardConnection.js';
 import { canControlCard, cardControlGeneration, knownController, observeCardController } from './cardController.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
-import { LAYOUT_BACKUP_KIND, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
+import { LAYOUT_BACKUP_KIND, noteLayoutIssue, readCardLayoutBackup, writeCardLayoutBackup } from './cardLayoutBackup.js';
 import { layoutBackupSignal } from './cardProjectRepository.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -50,10 +50,11 @@ export async function saveInstalledLayoutBackup({
   host, project, prepared, session, previousStatus, replaceProject = false, firstInstall = null, sameBootSave = null,
   linkState = getCardLinkState, getAuthority = getActiveCardTransportAuthority,
   reacquire = reacquireCardTransportAuthority, read = readCardLayoutBackup,
-  write = writeCardLayoutBackup, wait = delay,
+  write = writeCardLayoutBackup, wait = delay, layoutCheck,
   publish = event => getSharedCardLink().dispatch(event),
 } = {}) {
   try {
+    if (layoutCheck) layoutCheck.stage = 'status';
     const cardId = prepared?.cardId;
     const config = prepared?.config;
     if (!cardId || !project?.id || !config?.projectFingerprint || config.piece?.id !== project.id) {
@@ -91,7 +92,11 @@ export async function saveInstalledLayoutBackup({
         reading = linkState();
         started = performance.now();
       }
-      status = await authority.request('/api/status', { signal: AbortSignal.timeout(3000) }).catch(() => null);
+      const signal = AbortSignal.timeout(3000);
+      status = await authority.request('/api/status', { signal }).catch(error => {
+        if (attempt === 2) noteLayoutIssue(layoutCheck, error, signal);
+        return null;
+      });
       if (status?.bootId && authority.bootId === status.bootId) break;
       status = null;
     }
@@ -127,7 +132,8 @@ export async function saveInstalledLayoutBackup({
     let owner = session?.status === 'authenticated' && session.username
       ? { accountId: session.username, name: session.displayName || session.username } : null;
     if (head || firstInstall) {
-      const existing = await read({ authority, card: status, emptyResult: empty });
+      if (layoutCheck) layoutCheck.stage = 'previous';
+      const existing = await read({ authority, card: status, emptyResult: empty, layoutCheck });
       if (!existing) return skipped('unreadable-copy');
       if (existing !== empty) {
         if (firstInstall) return skipped('head-conflict');
@@ -147,8 +153,9 @@ export async function saveInstalledLayoutBackup({
     const pending = { copy };
     writing = pending;
     try {
+      if (layoutCheck) layoutCheck.stage = 'prepare';
       pending.done = write({
-        authority, project, card: status, owner, expectedHead: head, signal: layoutBackupSignal(),
+        authority, project, card: status, owner, expectedHead: head, signal: layoutBackupSignal(), layoutCheck,
       });
       const result = await pending.done;
       if (result?.ok && result.verifiedHead && writing === pending && !authority.revoked && stillSelected()) {
@@ -158,7 +165,8 @@ export async function saveInstalledLayoutBackup({
     } finally {
       if (writing === pending) writing = null;
     }
-  } catch {
+  } catch (error) {
+    noteLayoutIssue(layoutCheck, error);
     // The main save was already verified. Only the offline copy can fail here.
     return skipped('failed');
   }

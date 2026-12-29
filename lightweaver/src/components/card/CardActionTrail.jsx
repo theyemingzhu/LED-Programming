@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  clearCardActionTrail, formatCardActionTrail, readCardActionTrail, saveReasonText, subscribeCardActionTrail,
+  clearCardActionTrail, formatCardActionTrail, layoutSummary, readCardActionTrail, saveReasonText, subscribeCardActionTrail,
 } from '../../lib/cardActionTrail.js';
 
 const titles = {
@@ -15,7 +15,7 @@ function summary(event) {
     : event.step === 'ok' ? 'confirmed' : event.step === 'start' ? 'started' : event.step;
   const duration = event.elapsed < 1000 ? event.elapsed + ' ms' : (event.elapsed / 1000).toFixed(1) + ' s';
   const reason = saveReasonText(event.saveReason);
-  const result = event.step === 'timer' && reason ? reason : [titles[event.kind], outcome, reason].filter(Boolean).join(' · ');
+  const result = layoutSummary(event) || (event.step === 'timer' && reason ? reason : [titles[event.kind], outcome, reason].filter(Boolean).join(' · '));
   return '#' + event.click + ' · ' + result + ' · ' + duration;
 }
 

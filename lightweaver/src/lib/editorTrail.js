@@ -27,9 +27,9 @@ export function beginEditorSave(link, screen, automatic) {
 }
 
 export function storedByCard(id, cardId, config, bootId) {
-  const receipt = { cardId, projectId: config.projectId, revision: config.projectRevision, bootId };
+  const receipt = { cardId, projectId: config.projectId || config.piece?.id, revision: config.projectRevision, bootId };
   noteCardAction(id, 'verified', receipt);
-  finishCardAction(id, 'ok', { ...receipt, code: 'stored' });
+  return finishCardAction(id, 'ok', { ...receipt, code: 'stored' });
 }
 
 // Only an actual rendered frame from this press may settle its preview.
