@@ -1128,7 +1128,7 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
   .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) { position: absolute; z-index: 5; top: 0; right: 0; left: 50%; box-sizing: border-box; height: var(--control-h-touch); padding: 0 var(--space-2) 0 0; background: transparent; }
   .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) .la-sheet-handle { flex: 1 1 0; align-self: stretch; min-width: var(--space-6); }
   .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) .la-sheet-handle > strong { display: none; }
-  .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) .lw-piece-words.is-off > :not(i) { display: none; }
-  .la .side:not(.is-collapsed):has(> .la-mode-nav:not(.la-installer-nav)) [data-testid="layers-modes"] { height: var(--control-h-touch); padding-right: 50%; }
-  .la .side:not(.is-collapsed):has(> .la-mode-nav:not(.la-installer-nav)) [data-testid="layers-modes"] :is(.arr-tab, .arr-wire) { height: var(--control-h-touch); }
+  .la .side:not(.is-collapsed):has([data-testid="layers-modes"]) > .la-mode-nav:not(.la-installer-nav) .lw-piece-words.is-off > b { display: none; }
+  .la .side:not(.is-collapsed):has(> .la-mode-nav:not(.la-installer-nav)) .lyr-modes { height: var(--control-h-touch); padding-right: 50%; }
+  .la .side:not(.is-collapsed):has(> .la-mode-nav:not(.la-installer-nav)) .lyr-modes :is(.arr-tab, .arr-wire) { height: var(--control-h-touch); }
 }
