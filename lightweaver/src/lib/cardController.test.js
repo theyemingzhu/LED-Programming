@@ -3,6 +3,8 @@ import test from 'node:test';
 import { beginControllerTest, cardControlBinding, controllerForCommand, controllerMenuScope, createCardController,
   holdConfigCommand, requestCardControl, observeCardController, setCardControllerTest } from './cardController.js';
 import { createTransportAuthority } from './cardTransport.js';
+import { normalizeCardReadiness } from './cardReadiness.js';
+import { pieceFromReads } from './placeSession.js';
 
 const sky = 'lw-40402bad4f7c';
 const spirit = 'lw-283e4e8fee68';
@@ -40,6 +42,68 @@ function bench(overrides = {}) {
     tabId: 'a', controllerId: 'not-a-public-secret-012345', ...overrides });
   return { ...controls, sent, advance: ms => { now += ms; } };
 }
+
+test('output samples from existing active and group reads distinguish missing FPS from zero without controlling anything', () => {
+  const room = bench();
+  const readings = id => room.rows().find(row => row.id === id)?.readings;
+  const raw = status(sky, { uptimeMs: 8500, lwOutput: {
+    contract: 1, measuredFps: 45, sourceClass: 'local', timing: { loopPassMaxUs: 8900, showMaxUs: 1800, privateValue: 'private' },
+  } });
+  const active = link(normalizeCardReadiness(normalizeCardReadiness(raw)));
+  room.select(active);
+  room.observe(active);
+  const sight = (id, fields) => room.sight(pieceFromReads({ id: 'wall', cardId: id },
+    link(status(id)).host, status(id, fields), {}, {}));
+  sight(spirit, { lwOutput: { contract: 1, measuredFps: 22 } });
+  const first = readings(sky).output;
+  assert.deepEqual(first, { count: 1, zero: 0, lastFps: 45, source: 'local', uptimeMs: 8500, maxLoopUs: 8900, maxShowUs: 1800 });
+  room.advance(30000);
+  sight(sky, { uptimeMs: 38500, lwOutput: { contract: 1, measuredFps: 0, sourceClass: 'external',
+    timing: { loopPassMaxUs: 1500000, showMaxUs: 900 } } });
+  assert.deepEqual(readings(sky).output, { count: 2, zero: 1, lastFps: 0, source: 'external', uptimeMs: 38500, maxLoopUs: 1500000, maxShowUs: 1800 });
+  assert.equal(first.count, 1);
+  assert.deepEqual(readings(spirit).output, { count: 1, zero: 0, lastFps: 22 });
+  sight(sky, { bootId: 'second' });
+  assert.equal(readings(sky).bootChanges, 1);
+  assert.deepEqual(readings(sky).output, { count: 2, zero: 1, maxLoopUs: 1500000, maxShowUs: 1800 });
+  assert.equal(room.canControl(active), false);
+  assert.deepEqual(room.sent, []);
+});
+
+test('ignore the startup FPS window and count one status per card, boot and uptime', () => {
+  const room = bench();
+  const sample = (uptimeMs, bootId = 'first') => status(sky, { uptimeMs, bootId,
+    lwOutput: { contract: 1, measuredFps: 0, timing: { loopPassMaxUs: 0, showMaxUs: 0 } } });
+  const readings = () => room.rows()[0].readings;
+  room.select(link(normalizeCardReadiness(sample(999))));
+  assert.equal(readings().count, 1);
+  assert.equal(readings().output, undefined);
+  room.advance(1000);
+  room.observe(link(normalizeCardReadiness(sample(1999))));
+  room.advance(7);
+  room.sight(pieceFromReads({ cardId: sky }, link().host, sample(1999), {}, {}));
+  assert.equal(readings().count, 2);
+  assert.deepEqual(readings().output, { count: 1, zero: 1, lastFps: 0, uptimeMs: 1999, maxLoopUs: 0, maxShowUs: 0 });
+  room.sight(pieceFromReads({ cardId: sky }, link().host, sample(1999, 'second'), {}, {}));
+  assert.equal(readings().count, 3);
+  assert.equal(readings().output.count, 2);
+  assert.equal(readings().bootChanges, 1);
+  assert.deepEqual(room.sent, []);
+});
+
+test('only bounded output readings from a matching card enter the history', () => {
+  const room = bench();
+  for (const measuredFps of [null, false, '', '0', NaN, -1, 2.5, 65536, Infinity]) {
+    room.select(link(status(sky, { lwOutput: { contract: 1, measuredFps } })));
+  }
+  room.select(link(status(sky, { lwOutput: { contract: 2, measuredFps: 0 } })));
+  assert.equal(room.rows()[0].readings.output, undefined);
+  const bad = status(sky, { uptimeMs: 2 ** 32, lwOutput: { contract: 1, measuredFps: 23, sourceClass: 'private',
+    timing: { loopPassMaxUs: '9000', showMaxUs: -1 } } });
+  assert.equal(pieceFromReads({ cardId: spirit }, 'other.local', bad, {}, {}).outputSample, undefined);
+  room.select(link(bad));
+  assert.deepEqual(room.rows()[0].readings.output, { count: 1, zero: 0, lastFps: 23 });
+});
 
 test('the same lost connection counts once, even with several miss reports and an independent group lookup', () => {
   const room = bench();

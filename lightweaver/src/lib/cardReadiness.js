@@ -1,4 +1,5 @@
 import { readCardOutputCapabilities } from './cardHardwareContract.js';
+import { cardOutputSample } from './cardStatusSamples.js';
 import { cardNameFromStatus, reportsEmptyCardName, supportsCardName, supportsCardNameBridge } from './cardNameRules.js';
 
 export const CARD_READINESS_CONTRACT_VERSION = 1;
@@ -115,8 +116,10 @@ export function normalizeCardReadiness(raw = {}) {
     && hasBoundedText(source.firmwareVersion, 48)
     && hasBoundedText(source.buildId, 96);
 
+  const outputSample = cardId && bootId && cardOutputSample(source);
   return Object.freeze({
     app,
+    ...(outputSample && { outputSample }),
     provisioningContractVersion: contractVersion,
     contractVersion,
     contractSupported,

@@ -28,6 +28,7 @@
 // thing this module must not touch.
 import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
 import { cardNameFromId } from './cardDiscoveryHints.js';
+import { cardOutputSample } from './cardStatusSamples.js';
 import { reportsEmptyCardName } from './cardNameRules.js';
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
@@ -146,8 +147,10 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
   const studio = status?.frameSource === 'studio' ? status.studioStream !== false
     : !status?.frameSource && status?.studioStream === true;
   const lookIds = [status?.currentLookId, status?.currentPatternId, patterns?.currentId].map(text).filter(Boolean);
+  const outputSample = status?.cardId === artwork.cardId && text(status?.bootId) && cardOutputSample(status);
   return {
     artworkId: artwork.id,
+    ...(outputSample && { outputSample }),
     name: text(artwork.name),
     ...(typeof status?.cardName === 'string' && status.cardName.trim()
       && { cardName: status.cardName.trim(), cardNameSupported: status.cardNameSupported === true }),

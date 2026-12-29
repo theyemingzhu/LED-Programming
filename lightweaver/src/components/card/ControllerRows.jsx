@@ -31,7 +31,7 @@ function duration(ms, round) {
 
 function StatusSamples({ readings }) {
   if (!readings) return null;
-  const { count, spanMs, longestMs, missed, bootChanges, reconnects } = readings;
+  const { count, spanMs, longestMs, missed, bootChanges, reconnects, output } = readings;
   return (
     <div data-testid="status-samples">
       This tab · {count} status {count === 1 ? 'reading' : 'readings in ' + duration(spanMs, Math.floor)}
@@ -39,6 +39,13 @@ function StatusSamples({ readings }) {
       {missed > 0 && ' · ' + missed + (missed === 1 ? ' missed lookup' : ' missed lookups')}
       {reconnects > 0 && ' · ' + reconnects + (reconnects === 1 ? ' reconnect' : ' reconnects')}
       {bootChanges > 0 && ' · ' + bootChanges + (bootChanges === 1 ? ' boot change' : ' boot changes')}
+      {output && <div data-testid="output-samples">
+        Last output sample · {output.lastFps != null ? output.lastFps + ' fps' : 'No current reading'}
+        {output.source && ' · ' + output.source}
+        <div>{output.count} {output.count === 1 ? 'sample' : 'samples'} · {output.zero} at zero fps</div>
+        {output.maxLoopUs != null && 'Longest loop ' + output.maxLoopUs / 1000 + ' ms'}
+        {output.maxShowUs != null && (output.maxLoopUs != null ? ' · ' : '') + 'Longest show ' + output.maxShowUs / 1000 + ' ms'}
+      </div>}
     </div>
   );
 }
