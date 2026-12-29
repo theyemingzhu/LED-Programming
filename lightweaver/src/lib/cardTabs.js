@@ -147,6 +147,7 @@ export function deriveCardTabs({ records = [], answers = {}, checking = false, l
       saved: empty || firstCheck ? null : saved || (last?.item ? last : null),
       empty,
       answer: answer?.reachable ? answer.piece : null,
+      ...(answer?.poll && !answer.cached && { poll: answer.poll }),
     };
   });
   // Count names across the whole bar before any cards move into More.

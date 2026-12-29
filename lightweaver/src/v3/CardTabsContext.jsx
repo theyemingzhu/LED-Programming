@@ -16,12 +16,12 @@ import { cardHomeNameVersion, deriveCardHomeName, subscribeCardHomeName } from '
 import { canPushDirectlyToCard } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
-import { mergeAccountCards, readCardPickerRecords } from '../lib/cardPicker.js';
+import { mergeAccountCards, pickerCardFromStatus, readCardPickerRecords } from '../lib/cardPicker.js';
 import { wifiJoinPending } from '../lib/wifiJoinPending.js';
 import { numberCards } from '../lib/cardNumbers.js';
 import { applyCardTabPoll, cardTabHosts as hostsOf, cardTabRecords, deriveCardTabs, editedCardId, linkedCardGroups } from '../lib/cardTabs.js';
 import { localNetworkAnswer } from '../lib/localNetworkPermission.js';
-import { findPiece, pieceFromReads } from '../lib/placeSession.js';
+import { readCardTab, pieceFromReads } from '../lib/placeSession.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
 
 export const CARD_LOOK_MS = 30000;
@@ -87,9 +87,12 @@ function useOtherCards(cards, liveId) {
     }
     if (mine !== round.current) return;
     await Promise.all(others.map(async card => {
-      const piece = await findPiece({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hostsOf(card) } });
+      const checkedAt = Date.now();
+      const { piece, status } = await readCardTab({ id: card.id, name: card.id, cardId: card.id }, { found: { [card.id]: hostsOf(card) } });
       if (mine !== round.current || card.id === liveRef.current) return;
-      setAnswers(now => applyCardTabPoll(now, card, tabAnswer(piece)));
+      const station = piece.reachable && piece.exact && piece.bootId ? pickerCardFromStatus(piece.host, status) : null;
+      const poll = { checkedAt, bootId: piece.bootId, station, missed: !piece.reachable };
+      setAnswers(now => applyCardTabPoll(now, card, { ...tabAnswer(piece), poll }));
     }));
     if (mine === round.current) setChecking(false);
   }, []);

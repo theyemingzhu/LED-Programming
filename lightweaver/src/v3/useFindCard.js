@@ -6,7 +6,7 @@ import { findAndConnectCard } from '../lib/cardFind.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { cardForProject, describeFoundCard, lastPieceForCard } from '../lib/cardMemory.js';
 import { findCardById, stopQuietCardSearch } from '../lib/cardFindById.js';
-import { NO_ANSWER, NO_OTHER, cardSearchMessage, mergeFoundCard, wifiScanPending } from '../lib/cardSearchStatus.js';
+import { NO_ANSWER, NO_OTHER, cardSearchMessage, laterStation, mergeFoundCard, searchRowStatus, wifiScanPending } from '../lib/cardSearchStatus.js';
 import { pickerCardFromStatus, readCardPickerRecords, searchPickerCards, wifiJoinPending } from '../lib/cardPicker.js';
 import { isCardLinkConnected } from '../lib/cardLink.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
@@ -93,7 +93,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     for (const row of rows) {
       const pending = wifiJoinPending(row.usb.hello.wifi);
       const selected = row.id === liveId && !pending;
-      answers.set(row.id, { id: row.id, connection: selected ? connection : '' });
+      answers.set(row.id, { id: row.id, connection: selected ? connection : '', checkedAt: Date.now() });
       if (selected) continue;
       others.push(row);
       addCard(pending ? { ...row, wifiPending: true } : row);
@@ -101,6 +101,9 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     setCableAnswers([...answers.values()]);
     // One that says it is on a Wi-Fi may be on this one: then it is an
     // ordinary card, found at the address it gave.
+    await checkStations(others, signal);
+  };
+  const checkStations = async (others, signal) => {
     const hosts = others.filter(row => row.usb.onWifi).map(row => row.usb.hello.wifi.stationIp);
     if (!hosts.length) return;
     // This check can outlast the full scan, or run on its own after a cable
@@ -112,6 +115,13 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
       } });
     } catch { /* The cable row still offers Wi-Fi recovery. */ }
     finally { setUsbWifiSignal(active => active === signal ? null : active); }
+  };
+  const checkStation = card => {
+    if (occupied() || state.busy || checkingUsbWifi || !found.includes(card) || card.id === liveId
+      || !card.usb?.onWifi || card.wifiPending) return;
+    cable.current?.abort();
+    cable.current = new AbortController();
+    return checkStations([card], cable.current.signal);
   };
   const beginCableCheck = () => {
     cable.current?.abort();
@@ -194,6 +204,9 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
       return { ok: false, cancelled: true };
     }
     session.joining = true;
+    // After a submit, only the join's own verification can settle the row.
+    // Back from an unsubmitted draft may still use the latest Wi-Fi reply.
+    setCableAnswers(answers => answers.map(answer => answer.id === card.id ? { ...answer, checkedAt: undefined } : answer));
     const knownHosts = [
       ...memory.accountCards.filter(row => row?.cardId === card.id),
       ...readCardPickerRecords().filter(row => row.id === card.id),
@@ -272,7 +285,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
 
   // A choice ends the search: the person has decided which card this is about.
   const act = async (card, action, ...args) => {
-    if (occupied() || card.wifiPending) return;
+    if (occupied() || card.wifiPending || card.changed || card.missed) return;
     acting.current = true;
     run.current?.abort();
     run.current = null;
@@ -285,7 +298,23 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     setChosen({ card, busy: false, action, args, reason: result.reason || '', message: result.message || '' });
   };
 
-  const rows = liveId ? found.filter(card => card.id !== liveId) : found;
+  // A late reply after the scan can retire an obsolete cable offer. Never
+  // unmount a worker's form, interrupt an action or confirm a pending join.
+  useEffect(() => {
+    if (!actions.tabs || usbWorking || usbBusy || chosen || usbSession.current || acting.current || choosing.current) return;
+    for (const card of found) {
+      if (!card.usb?.onWifi || card.id === liveId) continue;
+      const checkedAt = cableAnswers.find(answer => answer.id === card.id)?.checkedAt;
+      const poll = actions.tabs.find(tab => tab.id === card.id)?.poll;
+      if (!poll || poll.checkedAt < Date.now() - 30_000) continue;
+      const station = laterStation({ ...card, checkedAt }, poll);
+      if (station) setFound(list => list.map(row => row === card ? { ...station, observedBootId: poll.bootId } : row));
+    }
+  }, [actions.tabs, found, cableAnswers, liveId, usbWorking, usbBusy, chosen]);
+  const rows = found.filter(card => card.id !== liveId).map(card => {
+    const poll = actions.tabs?.find(tab => tab.id === card.id)?.poll;
+    return searchRowStatus(card, poll);
+  });
   const message = cardSearchMessage(state.message, rows, { usbBusy, cableState, usbNote, cableIds });
   return {
     // The connected card is the page itself, so it is never one to find.
@@ -296,6 +325,6 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     elsewhere: Boolean(liveId && designCardId && designCardId !== liveId && !installedHere),
     usbNote, usbReload: usbReload && Boolean(usbNote), cableIds, setupUsbId: firstCable?.setupId, inspectedUsbId: firstCable?.inspectedId,
     usbBusy, usbWorking, cableState: usbBusy ? 'reading' : cableState, lookOnUsb, usbStarted, usbChanged, joinWifi,
-    look, stop, reset, act, clearChosen: () => setChosen(null),
+    look, stop, reset, act, checkStation, clearChosen: () => setChosen(null),
   };
 }

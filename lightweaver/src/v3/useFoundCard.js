@@ -375,7 +375,7 @@ export function useFoundCard() {
   }, [cardActions, saveOpenWork]);
 
   return {
-    memory, pieces, starter, project, remoteId: cloud?.activeRemoteProject?.id || '',
+    memory, pieces, starter, project, tabs: cards?.tabs, remoteId: cloud?.activeRemoteProject?.id || '',
     saveOpenWork, openItem: item => cardActions?.openPieceItem?.(item),
     openPiece, putPiece, newPiece, newLayout,
   };

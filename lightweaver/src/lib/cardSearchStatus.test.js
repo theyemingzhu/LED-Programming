@@ -8,6 +8,37 @@ const found = { id, cardName: 'Spirit' };
 const cable = { ...found, usb: { onWifi: true } };
 const search = { liveId, targetId: liveId, targetPiece: { name: 'Tree' }, listing: true, cableIds: [id] };
 
+test('a new answer from a changed installation cannot revive an old replacement choice', () => {
+  const row = { ...found, lastSeenAt: new Date(10).toISOString(), projectId: 'piece',
+    projectRevision: 3, projectFingerprint: 'abc', observedBootId: 'boot' };
+  const poll = { checkedAt: 11, bootId: 'boot', station: { ...row, exactWrites: true } };
+  assert.equal(status.searchRowStatus(row, poll), row);
+  assert.equal(status.searchRowStatus(row, { ...poll, checkedAt: 10, missed: true }), row);
+  assert.equal(status.searchRowStatus(row, { ...poll, missed: true }).missed, true);
+  assert.equal(status.searchRowStatus(row, { ...poll, bootId: 'other' }).changed, true);
+  for (const patch of [{ id: liveId }, { projectId: 'other' }, { projectRevision: 4 },
+    { projectFingerprint: 'def' }, { wifiPending: true }, { incompatible: true }, { exactWrites: false }]) {
+    assert.equal(status.searchRowStatus(row, { ...poll, station: { ...poll.station, ...patch } }).changed, true);
+  }
+});
+
+test('a later station reply can replace a USB offer only for the same card, boot and project', () => {
+  const onCable = { ...cable, projectId: 'piece', checkedAt: 10,
+    usb: { ...cable.usb, hello: { bootId: 'b' } } };
+  const station = { ...found, host: 'studio.local', exactWrites: true, projectId: 'piece' };
+  const poll = { checkedAt: 11, bootId: 'b', station };
+  assert.equal(status.laterStation(onCable, poll), station);
+  for (const patch of [{ id: liveId }, { host: '' }, { exactWrites: false }, { wifiPending: true },
+    { projectId: 'changed' }, { noProject: true }, { incompatible: true }]) {
+    assert.equal(status.laterStation(onCable, { ...poll, station: { ...station, ...patch } }), null);
+  }
+  for (const patch of [{ checkedAt: 9 }, { checkedAt: 10 }, { bootId: 'old' }, { station: null }]) {
+    assert.equal(status.laterStation(onCable, { ...poll, ...patch }), null);
+  }
+  assert.equal(status.laterStation({ ...onCable, wifiPending: true }, poll), null);
+  assert.equal(status.laterStation({ ...onCable, usb: null }, poll), null);
+});
+
 test('Card settings describes the active Wi-Fi link without claiming it scanned the network', () => {
   const idle = { ...search, listing: false, connected: true, busy: false, ended: false, cableIds: [] };
   assert.equal(status.whereItLooked(idle, [], true), 'This card is connected on Wi-Fi. No USB check for this connection.');
