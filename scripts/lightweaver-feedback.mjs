@@ -18,6 +18,8 @@ export const quickCases = new Map([
     'Hold one member in a second tab. Check release and the next deliberate group choice separately.']],
   ['revision', ['comp-replay-wait', 'after a deliberate comp save only a verified return permits the next quiet save · changed revision', /\bkeepOnPiece|viewerSave|comp-replay-wait|applyLedCountToCard/i,
     'Install a separate draft once, reload after a second writer advances the revision, then edit. No second configuration or restart is allowed.']],
+  ['latest', ['comp-replay-wait', 'switching comps during a quiet wiring check', /quietEdit|quietSnapshot|comp-replay-wait/i,
+    'Hold the wiring reply. Change Aurora to Ocean before sending. Check one Ocean write after a fresh quiet interval and the startup pattern on the new boot.']],
   ['native', ['fresh-install-usb-wifi', 'native post-flash USB close: missed read', /serialPortSelection|usbWifiProvisioning|usbCardHello|fresh-install-usb-wifi/i,
     'Drop the first status reply. Verify one firmware write, one Wi-Fi submission and one handoff to the same boot.']],
   ['install', ['fresh-install-usb-wifi', 'reload after a lost USB provision reply', /[pP]rovision|[fF]resh[-A-Za-z]*[iI]nstall|[uU]sbWifi/,

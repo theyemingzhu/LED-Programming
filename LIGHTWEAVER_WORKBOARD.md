@@ -9,6 +9,18 @@ Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
 ## Studio and card control — active, 2026-12-28
 
+### Pattern changed during a pending save · 28 Dec, 19:23 PST · active
+
+PR #898. Hold the wiring reply for Aurora, then choose Ocean in another
+comp. Twice the practice card received Aurora. At 1e43517b it received
+only Ocean after the new quiet interval and reported Ocean on the next boot.
+The focused replay and all six related checks passed. Use
+`node scripts/lightweaver-dev.mjs quick latest` to repeat just that case.
+Verify the public build, five quiet saves, two reopens and linked playback
+on the real pair. The earlier physical run on 3520 saved cleanly only
+twice in five switches. The connected Tree copy lacks its original drawing.
+Keep the separate artwork file. No optical proof or Windows restart claim.
+
 ### Save and restart under load · 28 Dec, 18:39 PST · active
 
 PR #898, codex/card-elements-and-active-controls. The first integrated

@@ -12,7 +12,10 @@ test('quick runs isolate one failure or run the independent practice checks toge
   assert.equal(pair.command, 'node');
   assert.ok(pair.args.includes('tests/cards-bar.spec.ts'));
   assert.match(pair.args[pair.args.indexOf('--grep') + 1], /quick two-card check/);
-  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared'];
+  const actions = ['pair', 'usb', 'switch', 'save', 'handoff', 'install', 'swap', 'popup', 'guest', 'lookup', 'preview', 'native', 'revision', 'restore', 'viewer', 'reinstall', 'addresses', 'startup', 'restart', 'elements', 'press', 'shared', 'latest'];
+  const [latest] = resolveDevelopmentSteps('quick', ['latest']);
+  assert.ok(latest.args.includes('tests/comp-replay-wait.spec.ts'));
+  assert.equal(latest.args[latest.args.indexOf('--grep') + 1], 'switching comps during a quiet wiring check');
   for (const name of [...actions, 'parallel']) {
     const [job] = resolveDevelopmentSteps('quick', [name]);
     assert.equal(job.env.LW_ALLOW_PHYSICAL_CARD, '0');

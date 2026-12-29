@@ -43,6 +43,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `pair` | A page reload interrupts its control renewal | A change saves once on the intended card. After reloading, the two installations still match. A solo choice leaves the other piece alone. All reaches both exactly once. |
 | `usb` | A slow Wi-Fi reply arrives after the cable closes | The selected card and its new boot are verified without writing again. |
 | `revision` | Another writer changes the installed revision while the design still looks identical | Returning to the draft must not cause an automatic save or restart. The release suite also checks a verified return and a missing fingerprint. |
+| `latest` | I changed comps during a save and the earlier pattern came back | Hold the wiring reply while changing Aurora to Ocean. Require one Ocean write after a new quiet interval and verify the stored startup pattern. |
 | `native` | A native USB port closes after one delayed status check | Studio releases RTS before DTR and acknowledges only the same boot. The release suite also checks a real restart in the simulator. |
 | `install` | The reply to the initial Wi-Fi setup is lost | A reload resumes the same card attempt without sending the network details again. |
 | `switch` | Five successive changes in Patterns | Each choice reaches just the selected card without a manual save or reconnect. |
@@ -62,7 +63,7 @@ Use `node scripts/lightweaver-dev.mjs quick` followed by one name below.
 | `elements` | A label or a numbered element opens the wrong card | Fill the first 118 names. Select Oxygen 2 and Neon 2 by ID after reopening. |
 | `press` | A second window cannot play a pattern on the same card | Click a pattern while the previous editor is idle. Check the selected look on the same installation and verify the old window stops sending. |
 | `shared` | Returning to a saved card plays another card’s edit without a press | Save Ocean, select the other card with the same project, choose Ripple, then return. The editor keeps Ripple. The first card receives no new frames or writes. |
-| `parallel` | Several of these paths changed | Run all twenty-two checks in up to three workers. The normal guard blocks local card traffic. |
+| `parallel` | Several of these paths changed | Run all twenty-three checks in up to three workers. The normal guard blocks local card traffic. |
 | `next` | Resume work after an interruption | Check the last unresolved failure first. Check a recovery again, then use changed paths to choose a check. |
 | `report` | Review evidence | List first misses, recovery state, elapsed check times and the next suggested check without launching a browser. |
 
