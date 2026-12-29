@@ -54,7 +54,7 @@ function canRefreshPatternSave(save, before, link, status) {
 // Read back the exact installed revision before updating the layout. A late
 // completion from another boot or project must never overwrite a newer copy.
 export async function saveInstalledLayoutBackup({
-  host, project, prepared, session, previousStatus, replaceProject = false, firstInstall = null, sameBootSave = null,
+  host, project, prepared, session, previousStatus, verifiedBootId, replaceProject = false, firstInstall = null, sameBootSave = null,
   linkState = getCardLinkState, getAuthority = getActiveCardTransportAuthority,
   reacquire = reacquireCardTransportAuthority, read = readCardLayoutBackup,
   write = writeCardLayoutBackup, wait = delay, layoutCheck,
@@ -72,8 +72,14 @@ export async function saveInstalledLayoutBackup({
     const generation = sameBootSave && knownController(cardId) ? cardControlGeneration(cardId) : null;
     const sameGrant = current => generation === null
       || (cardControlGeneration(cardId) === generation && canControlCard(current));
-    const stillSelected = () => {
+    let settling;
+    const stillSelected = verifiedHead => {
       const current = linkState();
+      if (settling) {
+        if (!sameLayoutBackupSelection(current, settling) || current.transport !== settling.transport) return false;
+        const head = current.readiness.projectHead;
+        if (head !== settling.projectHead && (!verifiedHead || head !== verifiedHead)) return false;
+      }
       if (firstInstall && ((current?.host && current.host !== host)
         || wifiJoinPending(current?.readiness?.wifi)
         || (current?.readiness?.bootId && current.readiness.bootId !== firstInstall.bootId))) return false;
@@ -87,7 +93,8 @@ export async function saveInstalledLayoutBackup({
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt) await wait(1200);
       if (!stillSelected()) return skipped('card-changed');
-      if (!authority || authority.revoked || attempt) {
+      if (settling && authority.revoked) return skipped('card-changed');
+      if (!authority || authority.revoked || (attempt && !settling)) {
         const fresh = await reacquire({
           host, expectedCardId: cardId, transport: linkState().transport, timeoutMs: 3000,
         }).catch(() => null);
@@ -104,7 +111,31 @@ export async function saveInstalledLayoutBackup({
         if (attempt === 2) noteLayoutIssue(layoutCheck, error, signal);
         return null;
       });
-      if (status?.bootId && authority.bootId === status.bootId) break;
+      if (verifiedBootId && status?.bootId && status.bootId !== verifiedBootId) return skipped('card-changed');
+      if (status?.bootId && authority.bootId === status.bootId) {
+        // Firmware-info can prove the saved config before the new boot
+        // accepts commands. Spend only the remaining status reads on this
+        // exact installation, before requesting any upload permission.
+        if (!settling && (!verifiedBootId || verifiedBootId === previousStatus?.bootId || status.commandReady !== false)) break;
+        if (status.ok !== true || status.cardId !== cardId || !previousStatus?.bootId || previousStatus.cardId !== cardId
+          || status.buildId !== previousStatus.buildId || status.firmwareVersion !== previousStatus.firmwareVersion
+          || status.projectId !== project.id || status.projectRevision !== config.projectRevision
+          || status.projectFingerprint !== config.projectFingerprint || status.projectHead !== previousStatus.projectHead
+          || status.knownGoodProject !== true || status.hasCandidate || status.wiringProbation?.active || status.provisionalSetup
+          || status.safeMode || wifiJoinPending(status.wifi) || activeCardUpdateState(status.firmwareUpdate)
+          || cardNeedsTouch(status)) return skipped('project-changed');
+        if (status.commandReady === true) {
+          if (!classifyCardReadiness(status, { expectedCard: previousStatus }).connected) return skipped('not-ready');
+          break;
+        }
+        if (status.commandReady !== false || attempt === 2) return skipped('not-ready');
+        const current = linkState();
+        settling ||= { cardId, host, transport: current.transport, operationGeneration: current.operationGeneration,
+          disconnectGeneration: current.disconnectGeneration, bootId: verifiedBootId, projectId: project.id,
+          projectRevision: config.projectRevision, projectFingerprint: config.projectFingerprint, projectHead: status.projectHead };
+        continue;
+      }
+      if (settling) return skipped('card-changed');
       status = null;
     }
     if (!status || !stillSelected() || status.cardId !== cardId) return skipped('card-changed');
@@ -165,7 +196,7 @@ export async function saveInstalledLayoutBackup({
         authority, project, card: status, owner, expectedHead: head, signal: layoutBackupSignal(), layoutCheck,
       });
       const result = await pending.done;
-      if (result?.ok && result.verifiedHead && writing === pending && !authority.revoked && stillSelected()) {
+      if (result?.ok && result.verifiedHead && writing === pending && !authority.revoked && stillSelected(result.verifiedHead)) {
         publish({ type: 'layout-backup-verified', copy: { ...copy, verifiedHead: result.verifiedHead } });
       }
       return result;

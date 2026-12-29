@@ -7,6 +7,8 @@ import { canControlCard, cardControlGeneration, observeCardController } from './
 import { createTransportAuthority } from './cardTransport.js';
 import { readCardLayoutBackup } from './cardLayoutBackup.js';
 import { createDefaultProject } from './projectModel.js';
+import { normalizeCardProjectEvidence } from './cardIdentity.js';
+import { waitForCardDeploymentVerification } from './cardDeployment.js';
 
 function fixture() {
   const cardId = 'lw-tree';
@@ -46,6 +48,89 @@ test('only the verified post-restart project is backed up with its existing owne
   assert.deepEqual(writes[0].owner, previous.owner);
   assert.equal(writes[0].expectedHead, 'layout-a');
   assert.ok(writes[0].signal instanceof AbortSignal);
+});
+
+// After a Patterns save, firmware-info can already prove the exact config
+// while /status still reports the first 1.5 s of boot with commands paused.
+async function restartingPatterns(change = '') {
+  const { opts, status, authority, link, writes, previous } = fixture();
+  const head = 'e'.repeat(64);
+  previous.head = opts.previousStatus.projectHead = head;
+  Object.assign(status, {
+    app: 'Lightweaver', ok: true, firmwareVersion: '1.9.1', buildId: 'practice', buildNumber: 3500,
+    projectHead: head, projectFingerprint: 'a'.repeat(64), provisioningContractVersion: 1,
+    runtimePhase: 'ready', playbackReady: false, commandReady: false, outputReady: true,
+  });
+  Object.assign(opts.previousStatus, { firmwareVersion: status.firmwareVersion, buildId: status.buildId });
+  Object.assign(link, { host: opts.host, state: 'connected-direct', transport: 'direct',
+    operationGeneration: 4, validatedBootId: status.bootId });
+  opts.prepared.config.projectFingerprint = status.projectFingerprint;
+  const evidence = normalizeCardProjectEvidence(status);
+  const verified = await waitForCardDeploymentVerification(opts.prepared, {
+    readEvidence: async () => evidence, restartFromBootId: opts.previousStatus.bootId, restartWaitMs: 45000,
+  });
+  assert.equal(verified.ok, true);
+  opts.verifiedBootId = evidence.bootId;
+  let elapsed = 0, reads = 0;
+  const reports = [];
+  const checks = [];
+  opts.wait = async ms => {
+    elapsed += ms;
+    if (change === 'switch') link.card = { id: 'lw-other' };
+    if (change === 'reselect') link.operationGeneration++;
+    if (change === 'revoked') authority.revoked = true;
+  };
+  opts.read = async () => { reads++; return previous; };
+  opts.publish = event => reports.push(event.copy.verifiedHead);
+  if (change === 'poll during commit') {
+    opts.write = async input => {
+      writes.push(input);
+      link.readiness = { ...input.card, projectHead: 'b'.repeat(64) };
+      return { ok: true, verifiedHead: link.readiness.projectHead };
+    };
+  }
+  authority.request = async path => {
+    assert.equal(path, '/api/status');
+    checks.push(elapsed);
+    const ready = elapsed >= 1500 && change !== 'still starting';
+    const reply = { ...status, commandReady: ready, playbackReady: ready };
+    if (change === 'unverified boot') reply.bootId = authority.bootId = 'second restart';
+    if (change === 'other card') reply.cardId = 'lw-other';
+    if (change === 'other project') reply.projectId = 'another';
+    if (change === 'candidate') reply.hasCandidate = true;
+    if (change === 'wifi') reply.wifi = { transitionPending: true };
+    if (change === 'second boot' && elapsed) reply.bootId = 'changed';
+    if (change === 'other revision' && elapsed) reply.projectRevision++;
+    if (change === 'changed head' && elapsed) reply.projectHead = 'f'.repeat(64);
+    if (change === 'incomplete return' && ready) delete reply.outputReady;
+    if (change === 'wrong firmware' && ready) reply.buildId = 'different';
+    return reply;
+  };
+  const result = await saveInstalledLayoutBackup(opts);
+  return { result, checks, reads, writes, reports };
+}
+
+test('a verified Patterns restart waits for commands on this boot before refreshing the offline layout once', async () => {
+  const { result, checks, reads, writes } = await restartingPatterns();
+  assert.ok(result.ok, result.reason);
+  assert.deepEqual(checks, [0, 1200, 2400]);
+  assert.equal(reads, 1);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].expectedHead, 'e'.repeat(64));
+  const polled = await restartingPatterns('poll during commit');
+  assert.deepEqual(polled.reports, ['b'.repeat(64)]);
+});
+
+test('the restart wait never crosses a changed card, selection, boot or installed copy', async () => {
+  for (const change of ['unverified boot', 'other card', 'other project', 'candidate', 'wifi', 'switch', 'reselect',
+    'revoked', 'second boot', 'other revision', 'changed head', 'still starting', 'incomplete return', 'wrong firmware']) {
+    const { result, checks, reads, writes } = await restartingPatterns(change);
+    assert.equal(result.ok, false, change);
+    const count = ['second boot', 'other revision', 'changed head'].includes(change) ? 2
+      : ['still starting', 'incomplete return', 'wrong firmware'].includes(change) ? 3 : 1;
+    assert.equal(checks.length, count, change);
+    assert.equal(reads + writes.length, 0, change);
+  }
 });
 
 test('a new project on an empty no-touch card needs no additional choice', async () => {

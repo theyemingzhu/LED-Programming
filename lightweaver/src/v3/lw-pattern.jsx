@@ -3512,6 +3512,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         const backup = await saveCardBackupAfterInstall({
           layoutCheck: layoutReport?.check,
           host: safety.host || cardHost, prepared: exactPrepared, previousStatus: cardStatus, session: cloudSession,
+          verifiedBootId: response.rebooting ? evidence?.bootId : undefined,
           sameBootSave: response.rebooting ? null : {
             link: cardLink, evidence,
             current: () => installIntentRef.current === installIntent && !cardSwitchPending() && previewEditor.current?.active,
