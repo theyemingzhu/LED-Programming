@@ -315,7 +315,7 @@ function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmet
     return retry;
   }
   if (symmetryRejection) warnings.push({ code: 'symmetry-ignored', message: symmetryRejection });
-  if (countZones && zones.length > capabilities.maxZones) errors.push({ code: 'zone-limit', message: `Compiled wiring uses ${zones.length} zones.` });
+  if (countZones && zones.length > capabilities.maxZones) errors.push({ code: 'zone-limit', message: `This piece has ${zones.length} separate parts and a card plays up to ${capabilities.maxZones}. Put some strips together in one layer.` });
   for (const zone of zones) if (zone.ranges.length > capabilities.maxRangesPerZone) errors.push({ code: 'zone-range-limit', zoneId: zone.id, message: `Zone ${zone.id} has too many ranges.` });
   const kaleidoscope = compileCardKaleidoscopeMappings({ strips, pixels, zones });
   errors.push(...kaleidoscope.errors);

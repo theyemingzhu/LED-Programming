@@ -258,7 +258,7 @@ test('a drawing of many paths is counted by its layers, not its paths, and refus
   const build = groupings => prepareCardDeployment({
     projectId: 'piece', projectName: 'Piece', projectRevision: 1, strips, patchBoard: createDefaultPatchBoard(strips), wiring: makeDefaultWiring(strips), groupings, standaloneController: {},
   });
-  assert.throws(() => build(undefined), /uses 20 zones/);
+  assert.throws(() => build(undefined), /20 separate parts and a card plays up to 12/);
   let loose = normalizeGroupings(null, strips);
   loose = { ...loose, groupings: loose.groupings.map(grouping => ({ ...grouping, layers: [] })) };
   assert.throws(() => build(loose), /12/);
