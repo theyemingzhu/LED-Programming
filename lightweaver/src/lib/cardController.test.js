@@ -73,6 +73,33 @@ test('only the old named stream can retire its own current browser-only editor g
   assert.equal(a.sent.length + b.sent.length, 0);
 });
 
+test('after another browser takes the stream, Take control works before the next status poll but never over a newer local holder', async () => {
+  for (const newer of [false, true]) {
+    const memory = storage();
+    const a = bench({ storage: memory });
+    const target = link(status(spirit, { capabilities: { studioStreamPriority: 1 }, controller: undefined }));
+    a.select(target);
+    assert.ok((await a.request(target, { editor: true })).ok);
+    const lost = a.watchEditorStream({ ...target.readiness, host: target.host });
+    lost({ cardId: spirit, bootId: 'first', otherWindow: true, streamWindow: 'second-device' });
+    assert.equal(a.canControl(target), false);
+    assert.equal(a.get(spirit).state, 'view');
+    assert.match(a.get(spirit).message, /Another Studio window/);
+    // No poll, selection, attempted write or navigation between loss and Take.
+    const b = bench({ storage: memory, tabId: 'newer' });
+    if (newer) {
+      b.select(target);
+      assert.ok((await b.request(target, { editor: true })).ok);
+    }
+    const answer = await a.request(target, { take: true, screen: 'Patterns' });
+    if (newer) assert.equal(answer.reason, 'controller-changed');
+    else assert.equal(answer.ok, true, answer.message);
+    assert.equal(a.canControl(target), !newer);
+    assert.equal(b.canControl(target), newer);
+    assert.deepEqual(a.sent, []);
+  }
+});
+
 test('a rival frame report cannot release a firmware lease, a group, a light test or a write', async () => {
   for (const mode of ['firmware', 'group', 'test', 'saving']) {
     const c = bench();

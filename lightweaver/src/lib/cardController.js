@@ -635,6 +635,9 @@ export function createCardController({
         storage.setItem(RETIRED + cardId, JSON.stringify({ owner: tabId, bootId, generation: entry.wire.generation }));
       } catch { /* The original grant will expire. */ }
       stop(entry, 'lost', 'Another Studio window took the lights. Take control to play here.');
+      // This tab gets no storage event for its own retirement. Observe it now
+      // so the next Take compares against that loss, still rejecting a new owner.
+      if (!readLocal(entry.target)) syncLocal(entry);
     };
   }
   function resumeActivation(entry) {
