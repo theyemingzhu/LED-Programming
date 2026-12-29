@@ -1055,6 +1055,13 @@ export function createCardSimulator(
   let httpLease: { id: string; windowId: string; screen: string } | null = null;
   let httpLeaseCount = 0;
   let httpStreaming = false;
+  // LightweaverFrameSourcePolicy.h applies a 2 s watchdog to WebSocket
+  // frames. The separate HTTP lease can keep its own stream alive longer.
+  let socketFrame: { at: number; bootId: string } | null = null;
+  function previewIsLive() {
+    return Boolean(previewPlayback?.streaming || httpStreaming
+      || (socketFrame && socketFrame.bootId === state.bootId && Date.now() - socketFrame.at < 2000));
+  }
   const httpLeaseLog: Array<Record<string, unknown>> = [];
   const previewPlayback = options.previewPlayback && {
     syncZones: options.previewPlayback.syncZones,
@@ -1614,7 +1621,8 @@ export function createCardSimulator(
         return ok({ ok: true });
       case '/api/crash-log':
         return ok({ total: 0, records: [], ...((state as { crashLog?: object }).crashLog || {}) });
-      case '/api/status':
+      case '/api/status': {
+        const live = previewIsLive();
         return ok({
           ...statusBody(state),
           ...pendingRestartStatus(),
@@ -1625,11 +1633,12 @@ export function createCardSimulator(
             streamScreen: httpLease?.screen || '',
           } : {}),
           ...(previewPlayback ? {
-            streaming: previewPlayback.streaming || httpStreaming,
-            frameSource: previewPlayback.streaming || httpStreaming ? 'studio' : 'internal',
-            lwOutput: { ...(statusBody(state) as { lwOutput: object }).lwOutput, sourceClass: previewPlayback.streaming ? 'external' : 'local' },
+            streaming: live,
+            frameSource: live ? 'studio' : 'internal',
+            lwOutput: { ...(statusBody(state) as { lwOutput: object }).lwOutput, sourceClass: live ? 'external' : 'local' },
           } : {}),
         });
+      }
       case '/api/firmware-info':
         return ok({
           ...statusBody(state),
@@ -1772,7 +1781,7 @@ export function createCardSimulator(
           state.stateRevision += 1;
         }
         if (previewPlayback) {
-          if (payload.cancelStream) previewPlayback.streaming = false;
+          if (payload.cancelStream) { previewPlayback.streaming = false; socketFrame = null; }
           if (typeof payload.syncZones === 'boolean') previewPlayback.syncZones = payload.syncZones;
           const id = typeof payload.patternId === 'string' ? payload.patternId : '';
           const installed = options.previewPlayback?.installedLook;
@@ -2226,7 +2235,7 @@ export function createCardSimulator(
       const count = Math.max(0, Math.min(2048, Number(projectQuery.get('count') || 0) | 0, Math.max(0, state.pixels - start)));
       const frame = Buffer.alloc(20 + count * 3);
       frame.write('LWF1', 0, 'ascii');
-      frame[4] = (previewPlayback?.streaming ? 1 : 0) | (state.currentId === 'blackout' ? 2 : 0);
+      frame[4] = (previewIsLive() ? 1 : 0) | (state.currentId === 'blackout' ? 2 : 0);
       frame[5] = Math.max(0, state.currentIndex || 0) & 0xff;
       frame[6] = 0;
       frame[7] = 255;
@@ -2241,6 +2250,7 @@ export function createCardSimulator(
       ? state.controllerGuard.handle(state, path, body, request.headers(), () => respond(method, path, body), () => {
         httpLease = null;
         httpStreaming = false;
+        socketFrame = null;
         if (previewPlayback) previewPlayback.streaming = false;
       })
       : respond(method, path, body);
@@ -2394,6 +2404,7 @@ export function createCardSimulator(
       httpStreaming = true;
     },
     dropFrameSockets(restarted = false) {
+      socketFrame = null;
       // A reboot also discards the in-memory HTTP lease. A late frame from
       // before the restart cannot count as the new stream coming back.
       if (restarted) {
@@ -2434,7 +2445,7 @@ export function createCardSimulator(
               if (Array.isArray(pixels)) {
                 frames.push(pixels);
                 lastFrameHost = host;
-                if (previewPlayback) previewPlayback.streaming = true;
+                if (previewPlayback) socketFrame = { at: Date.now(), bootId: state.bootId };
               }
             } catch { /* not a frame chunk this simulator understands — ignored, not fatal */ }
           });

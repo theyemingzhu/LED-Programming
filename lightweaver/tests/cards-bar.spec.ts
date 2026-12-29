@@ -1277,6 +1277,65 @@ test('All keeps built-ins out of an incomplete set of saved looks', async ({ pag
   }
 });
 
+// A row belongs to the project in which it was chosen. Another project
+// with no saved comp keeps its own whole-piece editor and individual sections.
+test('a Mandala row cannot select a new composition on Tree', async ({ page, baseURL }, info) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const { cards, edited, library } = await keeping(page, baseURL!, true, true);
+  await edited(TREE_CARD);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+  const section = page.getByTestId('section-target-all');
+  await expect(section).toBeVisible();
+  const whole = page.getByTestId('comp-cell-c1-whole');
+  await edited(MANDALA_CARD);
+  await expect.poll(() => openId(page)).toBe(mandala.id);
+  await whole.click({ timeout: 5_000 });
+  await edited(TREE_CARD);
+  await expect.poll(() => openId(page)).toBe(tree.id);
+  await page.getByTestId('pattern-tile-plasma').click({ timeout: 5_000 });
+  await page.screenshot({ path: info.outputPath('back-on-tree.png') });
+  await expect(page.getByTestId('section-pattern-all')).toHaveText('Plasma', { timeout: 3_000 });
+  await expect(section).toBeVisible();
+  await expect(whole).toHaveCount(0);
+  // Before an installation, section edits are in the open design. Later
+  // coverage checks the compiled patches after the quiet save.
+  await expect.poll(() => library.projects.get('c-tree')!.document.pattern.activePatternId).toBe('plasma');
+  expect(library.projects.get('c-tree')!.document.layout.groupings?.groupings?.[0]?.whole?.look?.swatchId).toBeFalsy();
+  expect(library.projects.get('c-mandala')!.document.layout.groupings.groupings[0].whole.look.swatchId).toBe('ripple');
+  expect(configWrites(cards.mandala)).toEqual([]);
+});
+
+test('a stopped practice socket expires but an independent live lease still blocks', async ({ page }) => {
+  if (physicalCardAllowed) throw Error('Practice cards only');
+  const { card } = createPracticeCard(cardState('installed-different'), {
+    timing: 'fast', previewPlayback: { syncZones: false, zones: [] },
+  });
+  await card.install(page, ['127.0.0.1']);
+  await page.goto('data:text/html,<title>Practice socket</title>');
+  const status = () => card.handleBridge('status', {}).response as { streaming: boolean };
+  const frame = async () => {
+    const seen = card.frames.length;
+    await page.evaluate(() => {
+      const socket = new WebSocket('ws://127.0.0.1:81/ws');
+      socket.onopen = () => {
+        socket.send(JSON.stringify({ seg: [{ i: ['0000ff'] }] }));
+        setTimeout(() => socket.close(), 100);
+      };
+    });
+    await expect.poll(() => card.frames.length, { timeout: 1800 }).toBe(seen + 1);
+    expect(status().streaming).toBe(true);
+  };
+  await frame();
+  await expect.poll(() => status().streaming, { intervals: [150], timeout: 3100 }).toBe(false);
+  await frame();
+  card.reboot();
+  expect(status().streaming).toBe(false);
+  await frame();
+  card.takeLeaseAs('different-window', 'patterns');
+  await page.waitForTimeout(2200);
+  expect(status().streaming).toBe(true);
+});
+
 // A project's edit counter starts over when it is opened again. On each
 // visit the library can finish one save before the card has its final look.
 test('two visits with the same edit number keep the last installed look online', async ({ page, baseURL }) => {
