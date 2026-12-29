@@ -115,6 +115,7 @@ export function CardFacts({
   const pinEvidence = wiringPinEvidence({ wiring, compiledWiring, portRoles: currentProject?.portRoles, cardLink, projectId: currentProject?.id, origin: currentProject?.origin });
   const colorConfirmed = readCardCommissioningVerification({ standaloneController: currentProject?.devices?.standaloneController }).colorConfirmed;
   const drawn = currentProject?.layout?.starterPending === false && stripCount > 0;
+  const parallelStrips = drawn ? currentProject.layout.strips.length - stripCount : 0;
   const awaitingFirstCard = currentProject?.layout?.starterPending === true && !count
     && !cardLink?.card?.id && !cardLink?.readiness?.cardId && !cardLink?.expectedCard?.id;
   const powerSupply = readPowerSupplySettings(standaloneController);
@@ -505,6 +506,7 @@ export function CardFacts({
             <a className={`lw-rv lw-rv-link${drawn ? '' : ' is-dim'}`} href={artworkHref} title={artworkAction} onClick={linkTo(artworkHref)}>
               {resumeLayout && !drawn ? artworkAction : <>
                 {drawn ? (stripCount === 1 ? '1 strip' : `${stripCount} strips`) : 'Not drawn'}
+                {parallelStrips > 0 && ` + ${parallelStrips} parallel`}
                 <span className="lw-sr-only"> {artworkAction}</span>
               </>}
               <Icon.Go />

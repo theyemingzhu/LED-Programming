@@ -1610,8 +1610,9 @@ export function SetupScreen({
         const colorConfirmed = readCardCommissioningVerification({ standaloneController: currentProject?.devices?.standaloneController }).colorConfirmed;
         const strips = Array.isArray(currentProject?.layout?.strips) ? currentProject.layout.strips : [];
         const drawn = currentProject?.layout?.starterPending === false && strips.length > 0;
+        const lightsSource = offlineReview && !lastSeenOutputs.length ? 'Recorded · ' : rememberedInstalled ? 'Last seen: ' : '';
         const lightsValue = shownEvidence.count > 0
-          ? `${rememberedInstalled ? 'Last seen: ' : ''}${shownEvidence.count} on ${pins.length ? pins.map(formatGpio).join(', ') : `${shownEvidence.outputs.length} output${shownEvidence.outputs.length === 1 ? '' : 's'}`}`
+          ? `${lightsSource}${shownEvidence.count} on ${pins.length ? pins.map(formatGpio).join(', ') : `${shownEvidence.outputs.length} output${shownEvidence.outputs.length === 1 ? '' : 's'}`}`
           : showCardLights ? 'Not reported by card' : 'Not counted yet';
         const lightsHint = showCardLights ? rememberedInstalled ? 'Last seen configuration · reconnecting' : 'Configured on the card · physical checks kept separately' : evidence.count > 0
           ? `${colorConfirmed ? `${led.colorOrder} confirmed` : 'Color order not confirmed'} · ${drawn ? `${strips.length} strip${strips.length === 1 ? '' : 's'} drawn` : 'not drawn'}`

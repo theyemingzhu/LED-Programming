@@ -393,7 +393,7 @@ test('the count editor keeps 553 addresses when a 155-light branch is wired in p
   const field = count.getByLabel('Light count');
   if (await field.isVisible()) await expect(field).toHaveValue('553');
   else await expect(count).toContainText('553');
-  await expect(page.getByTestId('fact-artwork')).toContainText('4 strips');
+  await expect(page.getByTestId('fact-artwork')).toContainText('4 strips + 1 parallel');
   await expect(page.getByTestId('fact-power')).toContainText('Includes 155 extra lights wired in parallel.');
   expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
 });
