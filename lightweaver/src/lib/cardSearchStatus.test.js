@@ -10,7 +10,7 @@ const search = { liveId, targetId: liveId, targetPiece: { name: 'Tree' }, listin
 
 test('Card settings describes the active Wi-Fi link without claiming it scanned the network', () => {
   const idle = { ...search, listing: false, connected: true, busy: false, ended: false, cableIds: [] };
-  assert.equal(status.whereItLooked(idle, [], true), 'This card is connected on Wi-Fi. USB cable not checked yet.');
+  assert.equal(status.whereItLooked(idle, [], true), 'This card is connected on Wi-Fi. No USB check for this connection.');
   assert.equal(status.whereItLooked(idle, [], false), 'This card is connected on Wi-Fi.');
   assert.equal(status.whereItLooked({ ...idle, cableIds: [liveId] }, [], true),
     'This card is connected on Wi-Fi. The same card also answered on the USB cable.');
@@ -35,7 +35,7 @@ test('a verified USB setup is history for this Wi-Fi card, never evidence for a 
   assert.equal(status.whereItLooked(setup, [], true),
     'This card is connected on Wi-Fi. USB checked during setup.');
   assert.equal(status.whereItLooked({ ...setup, liveId: id }, [], true),
-    'This card is connected on Wi-Fi. USB cable not checked yet.');
+    'This card is connected on Wi-Fi. No USB check for this connection.');
   assert.equal(status.whereItLooked({ ...setup, cableIds: [liveId] }, [], true),
     'This card is connected on Wi-Fi. The same card also answered on the USB cable.');
   assert.equal(status.whereItLooked({ ...setup, cableState: 'changed' }, [], true),

@@ -9,6 +9,7 @@ import { isCardTransportConnected } from '../../lib/cardConnectionFlow.js';
 import { cardIdAtHand, getCardLinkState } from '../../lib/cardLink.js';
 import { beginCardAction, finishCardAction, noteCardAction } from '../../lib/cardActionTrail.js';
 import { cardFooterNeedsSave } from '../../lib/cardLifecycle.js';
+import { checkingJoinedPieceId, subscribePieceSetup } from '../../lib/pieceSetup.js';
 import { cardTabWidth, checkedCardTab, fitCardTabs, visibleEditedCardId, waitForCardTab } from '../../lib/cardTabs.js';
 import { ControllerMenu } from './ControllerMenu.jsx';
 import { controllerMenuScope, hasControllerRows, subscribeCardControllers } from '../../lib/cardController.js';
@@ -188,6 +189,9 @@ export function CardTabs({
   }, []);
 
   const live = tabs.find(tab => tab.isLive);
+  const joiningId = useSyncExternalStore(subscribePieceSetup, checkingJoinedPieceId, checkingJoinedPieceId);
+  const checkingWifi = joiningId && surface === 'setup' && lifecycle?.state === 'disconnected'
+    && !connected && !savePending && !switchingCard && (!liveId || liveId === joiningId);
   const seen = useSyncExternalStore(subscribeCardControllers, hasControllerRows, hasControllerRows);
   const controlTarget = connected && !switchingCard && live && link.card?.id === live.id
     && link.readiness?.cardId === live.id && link.readiness.bootId && !link.requiresStableRevalidation;
@@ -319,7 +323,8 @@ export function CardTabs({
         <span key={tab.id} className="ct-slot" style={{ '--ct-slot-width': `${tabWidth(tab) + (inlineCard && tab.isLive ? 130 : 0)}px` }}
           data-linked={tab.group === null ? undefined : ''} data-start={tab.groupStart || undefined} data-end={tab.groupEnd || undefined}>
           {tab.groupStart && <span className="ct-linked" title="These cards play together" role="img" aria-label="Linked cards">{LINKED}</span>}
-          <CardTab tab={tab} edited={pencil === tab.id} open={openId === tab.id} streaming={tab.isLive && following}
+          <CardTab tab={checkingWifi && tab.id === joiningId ? { ...tab, dot: 'busy', status: 'Checking Wi-Fi' } : tab}
+            edited={pencil === tab.id} open={openId === tab.id} streaming={tab.isLive && following}
             action={inlineCard && tab.isLive ? control : null}
             live={tab.isLive ? { ...status, state: lifecycle?.state || '', tooOld: summary.tooOld, needsYou: liveMenu.needsYou } : null}
             badge={tab.isLive ? firmwareBadge : updateReady(tab)
@@ -330,7 +335,9 @@ export function CardTabs({
       ))}
       {hidden.length > 0 && <MoreCards tabs={hidden} edited={pencil} onPick={id => press(tabs.find(tab => tab.id === id))} />}
       {!live && firmwareBadge}
-      {!status.quiet && !inlineCard && control}
+      {!status.quiet && !inlineCard && (checkingWifi
+        ? <span className="sb-firmware" data-testid="card-link-status" role="status">Checking Wi-Fi…</span>
+        : control)}
       {showController && <ControllerMenu key={controlTarget ? controllerMenuScope(link) : 'list'}
         link={controlTarget ? link : null} name={live?.displayName} compact={width < 540} saving={savePending} tabs={tabs} />}
       {!showController && seen && <span aria-hidden="true" style={{ flex: `0 0 ${controllerWidth - 4}px` }} />}

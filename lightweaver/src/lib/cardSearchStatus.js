@@ -58,6 +58,7 @@ export function whereItLooked(find, cards, canUseUsb) {
   if (activeOnly && !onUsb && !find.cableState && find.setupUsbId === find.liveId) {
     return `${wifi}. USB checked during setup.`;
   }
+  if (activeOnly && !onUsb && !find.cableState) return `${wifi}. No USB check for this connection.`;
   if (overlap && onUsb === 1) {
     const [id] = find.cableIds;
     const name = onWifi === 1 ? 'The same card' : cardDisplayName(id, undefined, { cardName: cards.find(card => card.id === id)?.cardName });
