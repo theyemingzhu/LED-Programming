@@ -1345,11 +1345,12 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         || linkState === 'revalidating'
         || linkState === 'reconnecting-bridge'
         || (linkState === 'connected-bridge' && !cardLink?.readiness);
-      const explicitReadinessLoss = Boolean(cardLink?.readiness)
-        && classifyCardReadiness(cardLink.readiness, { expectedCard: cardLink?.expectedCard || null }).playbackAccess !== 'ready';
+      const readiness = cardLink?.readiness && classifyCardReadiness(cardLink.readiness, { expectedCard: cardLink.expectedCard || null });
       const loss = passivePatternAccessLoss({
-        previousAccess, access: patternCardAccess, transitionalBridgeCheck, explicitReadinessLoss,
+        previousAccess, access: patternCardAccess, transitionalBridgeCheck, explicitReadinessLoss: Boolean(readiness) && readiness.playbackAccess !== 'ready',
         switchingCard: switchingCard || cardSwitchPending(), userDisconnected: isCardLinkUserDisconnected(cardLink),
+        saving: cardSave.status === 'pending' && activeSave && readiness?.reason === 'runtime-not-ready'
+          ? { save: activeSave, link: cardLink, projectId, lifecycle: projectLifecycle, drafts: draftLooks } : null,
       });
       if (loss) {
         previousPatternAuthorityKeyRef.current = patternPreviewAuthorityKey;
@@ -1371,7 +1372,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         invalidatePendingPreview();
       }
       if (patternCardAccess !== 'ready' && !transitionalBridgeCheck) setHandoffUrl('');
-    }, [blockPatternCardEffect, cardLink?.expectedCard, cardLink?.readiness, cardLink?.reason, cardLink?.state, invalidatePendingPreview, patternCardAccess, patternPreviewAuthorityKey, switchingCard]);
+    }, [blockPatternCardEffect, cardLink, invalidatePendingPreview, patternCardAccess, patternPreviewAuthorityKey, switchingCard,
+      activeSave, cardSave.status, projectId, projectLifecycle, draftLooks]);
 
     // Warm default so first load reads warm (Lava Lamp-like) like the mockup,
     // unless a real saved default look exists.
