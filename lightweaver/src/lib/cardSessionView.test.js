@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deriveCardSessionView } from './cardSessionView.js';
+import { deriveCardLifecycle } from './cardLifecycle.js';
 import { normalizeCardReadiness } from './cardReadiness.js';
 const link = {state:'connected-direct',card:{id:'lw-one'},expectedCard:{id:'lw-one'},readiness:{cardId:'lw-one',bootId:'boot1',runtimePhase:'ready',knownGoodProject:true,commandReady:true,outputReady:true,playbackReady:true,projectId:'art',projectRevision:1,projectFingerprint:'aaa'}};
 test('installed authority is independent from a differing draft',()=>{const v=deriveCardSessionView({link,project:{id:'art',revision:2,fingerprint:'bbb'}}); assert.equal(v.summaryCode,'INSTALLED_READY'); assert.equal(v.draft.relationship,'differs'); assert.deepEqual(v.draft.changedDomains,[]); assert.equal(v.capabilities.installedControl,true); assert.equal(v.capabilities.draftEdit,false); assert.equal(v.playback.state,'unknown');});
@@ -163,6 +164,59 @@ test('a change to the open project takes precedence over the last installed fing
     assert.equal(view.draft.relationship, 'differs');
     assert.equal(view.capabilities.draftEdit, false);
   }
+});
+
+test('a later count from this exact installation prevents a contradictory match', () => {
+  const project = { id: 'art', revision: 4, fingerprint: 'f'.repeat(32),
+    layout: { strips: [{ pixelCount: 27 }, { pixelCount: 17 }] } };
+  const readiness = { ...link.readiness, projectRevision: 4, projectFingerprint: project.fingerprint, projectHead: 'latest' };
+  const status = { ...readiness, outputs: [{ pin: 18, pixels: 41 }], led: { pixels: 41 } };
+  for (const state of ['connected-direct', 'connected-bridge']) {
+    const live = { ...link, state, readiness };
+    const view = deriveCardSessionView({ link: live, project, status });
+    assert.match(view.differenceCopy, /light counts/i);
+    assert.equal(view.draft.relationship, 'differs');
+    assert.deepEqual(view.draft.changedDomains, ['wiring']);
+    assert.equal(view.capabilities.draftEdit, false);
+    assert.equal(view.capabilities.installedControl, true);
+    assert.deepEqual(view.installation.outputs, status.outputs);
+    assert.equal(view.installation.pixels, 41);
+    for (const change of [{ cardId: 'other' }, { bootId: 'old' }, { projectId: 'other' },
+      { projectRevision: 3 }, { projectFingerprint: 'a'.repeat(32) }, { projectHead: 'old' },
+      { identityValid: false }, { piece: { id: 'other' } }, { projectFingerprint: '' }]) {
+      const stale = deriveCardSessionView({ link: live, project, status: { ...status, ...change } });
+      assert.deepEqual(stale.draft.changedDomains, [], JSON.stringify(change));
+      assert.deepEqual(stale.installation.outputs, [], JSON.stringify(change));
+      assert.equal(stale.installation.pixels, 0, JSON.stringify(change));
+    }
+    const newer = deriveCardSessionView({ link: { ...live, readiness: { ...readiness, led: { pixels: 44 } } },
+      project, status });
+    assert.equal(newer.draft.relationship, 'matches', 'a newer count on the link supersedes a cached one');
+    assert.equal(newer.installation.pixels, 44);
+    assert.deepEqual(newer.installation.outputs, []);
+  }
+  const normalized = normalizeCardReadiness({ ...readiness, app: 'Lightweaver', buildId: 'release', firmwareVersion: '1.9.1' });
+  const normalizedView = change => deriveCardSessionView({ link: { ...link, readiness: normalized }, project, status: { ...status, ...change } });
+  assert.equal(normalizedView({}).installation.pixels, 41);
+  assert.equal(normalizedView({ projectRevision: 3 }).installation.pixels, 0);
+  assert.equal(normalizedView({ projectFingerprint: '' }).installation.pixels, 0);
+  const latest = { ...link, readiness: status };
+  const lifecycle = deriveCardLifecycle({ link: latest, project: { ...project, totalPixels: 41 } });
+  assert.equal(lifecycle.state, 'ready');
+  assert.match(deriveCardSessionView({ link: latest, project, lifecycle }).differenceCopy, /light counts/i);
+});
+
+test('the card summary compares 553 addressed lights, excluding the 155 mirrored positions', () => {
+  const strips = [155, 127, 126, 145].map((pixelCount, index) => ({ id: 's' + index, pixelCount }));
+  strips.push({ id: 'twin', twinOf: 's0', pixelCount: 155 });
+  const project = { id: 'art', revision: 1, fingerprint: 'a'.repeat(32), layout: { strips } };
+  const live = { ...link, readiness: { ...link.readiness, projectFingerprint: project.fingerprint } };
+  const status = { ...live.readiness, led: { pixels: 553 } };
+  const mirrored = deriveCardSessionView({ link: live, project, status });
+  assert.equal(mirrored.draft.relationship, 'matches');
+  assert.equal(mirrored.installation.pixels, 553);
+  const more = { ...status, led: { pixels: 708 } };
+  assert.match(deriveCardSessionView({ link: live, project, status: more }).differenceCopy, /light counts/i);
 });
 test('installed facts carry exact observation outputs and never take stale status outputs',()=>{
   const observed = {...link,readiness:{...link.readiness,outputs:[{pin:18,pixels:41}],projectName:'Installed art'}};
