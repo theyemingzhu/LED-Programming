@@ -371,7 +371,36 @@ test('signed in, library list still loading: nothing is offered until it arrives
   await expect(page.getByTestId('card-project-link-primary')).toHaveText('Save this project online', { timeout: 30000 });
 });
 
-test('a partial playback copy can open its full saved drawing without rewriting either copy', async ({ page }) => {
+test('the count editor keeps 553 addresses when a 155-light branch is wired in parallel', async ({ page }) => {
+  const card = createCardSimulator(cardState('installed-match'));
+  await new LibraryFixture('owner').install(page);
+  await card.install(page);
+  await readyInstallProject(page, project => {
+    project.id = MATRIX_PROJECT_ID;
+    project.name = 'Matrix piece';
+    const strips = [155, 127, 126, 145].map((pixelCount, i) => ({
+      ...project.layout.strips[0], id: 'segment-' + i, pixelCount,
+      pixels: Array.from({ length: pixelCount }, (_, x) => ({ x, y: i * 20 })),
+    }));
+    const mirror = { ...strips[0], id: 'reflection', twinOf: strips[0].id,
+      pixels: strips[0].pixels.map(({ x }: { x: number }) => ({ x: -x, y: 0 })) };
+    project.layout.strips = [...strips, mirror];
+  });
+  await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+  const count = page.getByTestId('fact-lights');
+  await expect(count).toContainText('Lights in Studio');
+  const field = count.getByLabel('Light count');
+  if (await field.isVisible()) await expect(field).toHaveValue('553');
+  else await expect(count).toContainText('553');
+  await expect(page.getByTestId('fact-artwork')).toContainText('4 strips');
+  await expect(page.getByTestId('fact-power')).toContainText('Includes 155 extra lights wired in parallel.');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
+for (const fromMenu of [false, true]) test(fromMenu
+  ? 'opening the library copy from Patterns after taking control does not send it to the card'
+  : 'a partial playback copy can open its full saved drawing without rewriting either copy', async ({ page }) => {
   const library = new LibraryFixture('owner');
   const project = portable('Matrix piece', MATRIX_PROJECT_ID);
   project.layout.starterPending = false;
@@ -407,11 +436,30 @@ test('a partial playback copy can open its full saved drawing without rewriting 
   await expect(primary).toHaveText('Open library version');
   await expect(page.getByTestId('card-project-link-line')).toContainText('Opening it leaves the card unchanged.');
   await expect(page.getByTestId('card-draft-difference')).toHaveText('Playback matches. This copy lacks the original artwork.');
-  await primary.click();
+  if (fromMenu) {
+    await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+    const control = page.getByTestId('controller-menu');
+    await expect(control).toHaveAttribute('data-card-id', card.state.cardId);
+    await control.click();
+    await page.getByTestId('controller-claim').click();
+    await expect(control).toHaveAttribute('data-state', 'owned');
+    if (await page.getByTestId('controller-panel').isVisible()) await control.click();
+    const tab = page.locator(`.ct-tab[data-card="${card.state.cardId}"]`);
+    await tab.click({ button: 'right' });
+    const open = page.getByTestId('card-summary-project-primary');
+    await expect(open).toHaveText(/^(Edit Matrix piece|Open library version)$/);
+    await open.click();
+  } else await primary.click();
   await expect.poll(() => page.evaluate(() => {
     const opened = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     return [opened.id, opened.layout?.svgText?.includes('full-drawing')];
   }), { timeout: 30000 }).toEqual([MATRIX_PROJECT_ID, true]);
+  if (fromMenu) {
+    await expect(page.getByTestId('controller-menu')).toHaveAttribute('data-card-id', card.state.cardId);
+    await expect(page.getByText('Matrix piece', { exact: true }).first()).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(card.frames).toHaveLength(0);
+  }
   await expect(primary.filter({ hasText: 'Open library version' })).toHaveCount(0);
   expect(library.projects.get(saved.id)!.document).toEqual(before);
   expect(library.projects.get(saved.id)!.revision).toBe(1);

@@ -675,6 +675,20 @@ test('a short late frame pauses a confirmed pattern save without losing the elap
   await expect.poll(() => writes().length, { timeout: 8_000 }).toBe(2);
   expect(Date.now() - released).toBeGreaterThanOrEqual(3_000);
   expect(JSON.stringify(writes()[1].body)).toContain('aurora');
+  await expect(page.getByText('Saved to card', { exact: true }).first()).toBeVisible({ timeout: 30000 });
+  await page.goto('/#screen=card&section=support&tool=connection-log', { waitUntil: 'domcontentloaded' });
+  const recent = page.getByTestId('card-action-text');
+  await expect(recent).toBeVisible();
+  const receipts = (await recent.inputValue()).split('\n');
+  const picked = receipts.find(line => line.includes(' · aurora · frame-accepted'));
+  const action = picked?.match(/#\d+ ·/)?.[0];
+  expect(action).toBeTruthy();
+  const history = receipts.filter(line => action && line.includes(action)).join('\n');
+  expect(history).toContain('Save paused while waiting for a frame to reach the card');
+  expect(history).toContain('Save countdown resumed after the frame arrived');
+  expect(history).toContain('Save countdown reached its deadline');
+  expect(history).not.toContain(card.state.cardId);
+  expect(writes()).toHaveLength(2);
 });
 
 for (const screen of ['Patterns', 'Layout']) test(screen + ' stopped preview holds the quiet save until rendering resumes', async ({ page }, info) => {
