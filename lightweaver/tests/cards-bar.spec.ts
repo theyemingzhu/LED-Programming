@@ -1285,7 +1285,7 @@ test('two visits with the same edit number keep the last installed look online',
   const { cards, edited, quiet, firstSave, library } = await keeping(page, baseURL!, true, true);
   const { tree: sky, mandala: spirit } = cards;
   await firstSave(sky);
-  sky.setRestartSilence(1_400);
+  sky.setRestartSilence(1_400, 3_400);
   await quiet(4_000);
   await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
   const online = () => library.projects.get('c-tree')!.document;
@@ -1303,7 +1303,21 @@ test('two visits with the same edit number keep the last installed look online',
     d.devices.standaloneController.playlist[0]?.patternId, ...d.layout.patchBoard.patches.map((p: any) => p.playback.patternId)];
   for (const choice of ['ocean', 'plasma']) {
     await selectTree();
+    // An accepted tap can briefly be labelled as refused during the expected
+    // storage restart. Checking only the final badge misses this interruption.
+    const refusal = await page.evaluateHandle(() => {
+      const messages = new Set<string>();
+      const watch = new MutationObserver(() => {
+        const notice = document.querySelector('[data-testid="pattern-gate-notice"]');
+        if (notice) messages.add((notice as HTMLElement).innerText);
+      });
+      watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+      return () => { watch.disconnect(); return [...messages]; };
+    });
     const count = copies().length, before = writes().length;
+    const reboots = () => sky.requests.filter(r => r.path === '/api/reboot').length;
+    const seen = reboots();
+    const release = sky.holdNextReply('/api/reboot');
     const held = process.env.LW_DURABLE_PAIR === 'delayed' && choice === 'plasma';
     if (held) library.holdNextUpdate();
     try {
@@ -1311,12 +1325,23 @@ test('two visits with the same edit number keep the last installed look online',
       await expect(chip).toHaveText('Save pending');
       if (held) await library.delayedUpdateStarted;
       else await expect.poll(() => online().pattern.activePatternId).toBe(choice);
+      await expect.poll(reboots, { intervals: [100], timeout: 15_000 }).toBe(seen + 1);
+      // A foreground check receives the saved revision while the old boot
+      // still answers and the restart acknowledgement hasn't arrived.
+      const reads = () => sky.requests.filter(r => r.path === '/api/status').length;
+      const atReboot = reads();
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect.poll(reads, { intervals: [80], timeout: 2_400 }).toBeGreaterThan(atReboot);
+      await page.waitForTimeout(320);
+      await page.screenshot({ path: test.info().outputPath('saving-' + choice + '.png') });
+      release();
       await expect.poll(() => copies().length, { timeout: 35_000 }).toBe(count + 1);
       await expect(chip).toHaveText('On the card · Installed project');
       expect(writes()).toHaveLength(before + 1);
       expect(sky.state.installedStartupPatternId).toBe(choice);
       expect(playback(JSON.parse(sky.state.projectStore!.text).project)).toEqual(Array(7).fill(choice));
-    } finally { if (held) library.releaseUpdate(); }
+      expect(await refusal.evaluate(stop => stop())).toEqual([]);
+    } finally { release(); if (held) library.releaseUpdate(); }
     await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
     await expect.poll(() => playback(online()), { timeout: 5_000 }).toEqual(Array(7).fill(choice));
     expect(configWrites(spirit)).toHaveLength(0);
@@ -3098,6 +3123,13 @@ for (const width of [1333, 390, 320]) {
     const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
     const entry = dialog.getByRole('button', { name: 'Enter card ID or address' });
     await expect(entry).toBeVisible({ timeout: 5_000 });
+    // A first visit has no saved card-specific host. Make the direct path
+    // apparent before the worker spends time trying generic addresses.
+    await expect(dialog.getByText(/Already on Wi-Fi\?.*last four characters.*IP address/)).toBeVisible({ timeout: 2_000 });
+    const usb = dialog.getByRole('button', { name: 'Inspect card over USB' });
+    const search = dialog.getByRole('button', { name: 'Find card already on Wi-Fi' });
+    expect((await usb.boundingBox())!.y).toBeLessThan((await entry.boundingBox())!.y);
+    expect((await entry.boundingBox())!.y).toBeLessThan((await search.boundingBox())!.y);
     const picker = dialog.getByRole('region', { name: 'Lightweaver cards' });
     const field = picker.getByLabel('Card address');
     const fits = async () => {

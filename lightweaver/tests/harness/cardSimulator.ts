@@ -358,9 +358,10 @@ export type CardSimulator = {
   /**
    * The real card's save rule at runtime: every accepted save restarts the
    * card, silent for `ms` (real: ~14000). 0 turns it off. Same as
-   * `options.restartAfterSaveMs`.
+   * `options.restartAfterSaveMs`. Optionally model a config that has been
+   * committed but is still waiting for the reboot, as on build 3500.
    */
-  setRestartSilence(ms: number): void;
+  setRestartSilence(ms: number, pendingMs?: number): void;
 
   // ── Timed playlist (F2/F26 contract) ─────────────────────────────────────
   /**
@@ -1091,6 +1092,11 @@ export function createCardSimulator(
   // Planned post-save restart (options.restartAfterSaveMs).
   let restartPendingTimer: ReturnType<typeof setTimeout> | null = null;
   let restartAfterSaveMs = Number(options.restartAfterSaveMs) || 0;
+  let savePendingMs = 0;
+  function pendingRestartStatus() {
+    return savePendingMs && restartPendingTimer
+      ? { runtimePhase: 'recovering', commandReady: false, playbackReady: false } : {};
+  }
   let restartingUntil = 0;
   let restartGeneration = 0;
   const delayedAnswers: { path: string | null; ms: number; times: number }[] = [];
@@ -1113,7 +1119,7 @@ export function createCardSimulator(
     if (!restartAfterSaveMs || restartPendingTimer || quietNow()) return;
     // Firmware: delay(250) then ESP.restart() on /api/reboot, or its own 5 s
     // fallback. 300 ms keeps the reply to the save itself deliverable.
-    restartPendingTimer = setTimeout(() => { restartPendingTimer = null; beginPlannedRestart(); }, 300);
+    restartPendingTimer = setTimeout(() => { restartPendingTimer = null; beginPlannedRestart(); }, savePendingMs || 300);
   }
   /** Hang until the quiet window ends; true when the caller should drop the request. */
   async function waitOutQuiet(): Promise<boolean> {
@@ -1611,6 +1617,7 @@ export function createCardSimulator(
       case '/api/status':
         return ok({
           ...statusBody(state),
+          ...pendingRestartStatus(),
           ...(httpStreaming ? { streaming: true, frameSource: 'studio' } : {}),
           ...((state as { studioStreamPriority?: boolean }).studioStreamPriority ? {
             studioStream: httpStreaming,
@@ -1626,6 +1633,7 @@ export function createCardSimulator(
       case '/api/firmware-info':
         return ok({
           ...statusBody(state),
+          ...pendingRestartStatus(),
           // The real card's firmware-info carries these two at top level
           // (fixtures/real-card-bench-2026-11-21/firmware-info.json); the
           // count write compares them with /api/status before it sends.
@@ -2316,7 +2324,10 @@ export function createCardSimulator(
     silenceFor(ms) { silentUntil = Math.max(silentUntil, Date.now() + ms); },
     answerAfter(path, ms, times = 1) { delayedAnswers.push({ path, ms, times }); },
     isRestarting() { return Date.now() < restartingUntil || restartPendingTimer !== null; },
-    setRestartSilence(ms) { restartAfterSaveMs = Math.max(0, Number(ms) || 0); },
+    setRestartSilence(ms, pendingMs = 0) {
+      restartAfterSaveMs = Math.max(0, Number(ms) || 0);
+      savePendingMs = Math.max(0, Number(pendingMs) || 0);
+    },
     truncateNext(path, times = 1) { truncations.set(path, times); },
     cutAfterNextReply() { cutAfterReply = true; },
     goOffline() { offline = true; },
