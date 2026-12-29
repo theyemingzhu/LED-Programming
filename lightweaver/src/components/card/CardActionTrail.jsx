@@ -18,7 +18,7 @@ function summary(event) {
   const duration = event.elapsed < 1000 ? event.elapsed + ' ms' : (event.elapsed / 1000).toFixed(1) + ' s';
   const reason = saveReasonText(event.saveReason);
   const result = layoutSummary(event) || (event.step === 'timer' && reason ? reason : [titles[event.kind], outcome, reason].filter(Boolean).join(' · '));
-  return '#' + event.click + ' · ' + result + ' · ' + duration;
+  return ['#' + event.click, result, duration, event.studioBuild && 'Studio ' + event.studioBuild].filter(Boolean).join(' · ');
 }
 
 const durationLabel = ms => ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s';
@@ -97,7 +97,7 @@ export function CardActionTrail({ onClose, link }) {
       {timing && <SaveTiming timing={timing} />}
       {trail.firstIssue && trail.firstIssue.click !== issue?.click && <p>First issue in this tab · {summary(trail.firstIssue)}</p>}
       {issue && issue.click !== latest?.click && <p>Last issue · {summary(issue)}</p>}
-      {latest && <p>Each number follows one action. A failed or blocked action keeps the previous 30 seconds.
+      {latest && <p>Each number follows one action. A failure, blocked action or unverified offline copy keeps the previous 30 seconds.
         {' '}Card and project names stay private.</p>}
       {!trail.persistent && <p>Storage is unavailable. Copy the check before reloading.</p>}
       <div className="set-actions">

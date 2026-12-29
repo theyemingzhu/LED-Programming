@@ -198,6 +198,41 @@ test('never join a manual, stale or incomplete save to a previous pattern, even 
   assert.equal(recentSaveTiming(incomplete), null);
 });
 
+test('retain the first incomplete offline copy even after a later success, another problem and reload', () => {
+  const b = bench(), t = b.trail;
+  const commit = () => t.finish(t.begin('save', { screen: 'pattern' }), 'ok', { code: 'stored' });
+  const first = commit();
+  assert.equal(t.read().firstIssue, undefined, 'the copy is still pending');
+  first.check.stage = 'readback';
+  first.check.issue = 'refused';
+  first.finish({ ok: false });
+  assert.equal(t.read().firstIssue?.layoutResult, 'refused');
+  assert.equal(t.read().frozen.at(-1).click, 1);
+  commit().finish({ ok: true, verifiedHead: 'a'.repeat(64) });
+  b.advance(31_000);
+  t.finish(t.begin('usb'), 'failed', { code: 'no-reply' });
+  const after = b.load().read();
+  assert.equal(after.firstIssue.click, 1);
+  assert.equal(after.frozen.at(-1).click, 3);
+  assert.match(formatCardActionTrail(after), /First issue in this tab.*Playback saved. Offline layout · request refused · reading the copy back/);
+  assert.equal(quietSave().firstIssue, undefined);
+});
+
+test('preserve the Studio build of each action on reload and reject forged version strings', () => {
+  const b = bench();
+  const earlier = createCardActionTrail({ storage: b.storage, studioBuild: 3501 });
+  earlier.finish(earlier.begin('switch'), 'blocked', { code: 'wrong-card' });
+  const later = createCardActionTrail({ storage: b.storage, studioBuild: 3502 });
+  later.finish(later.begin('usb'), 'ok', { code: 'opened' });
+  const all = later.read();
+  assert.equal(all.firstIssue?.studioBuild, 3501);
+  assert.equal(all.recent.at(-1).studioBuild, 3502);
+  assert.match(formatCardActionTrail(all), /Studio 3501.*wrong-card/);
+  assert.match(formatCardActionTrail(all), /Studio 3502.*opened/);
+  for (const e of [...all.recent, ...all.frozen, all.firstIssue]) e.studioBuild = 'private-data';
+  assert.doesNotMatch(formatCardActionTrail(all), /private-data/);
+});
+
 test('a frozen failure keeps the previous 30 seconds, including another action and the full duration of a slow save', () => {
   const b = bench();
   const t = b.trail;

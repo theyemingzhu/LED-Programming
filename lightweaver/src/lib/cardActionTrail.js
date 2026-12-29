@@ -1,3 +1,5 @@
+import { getRunningStudioRelease } from './studioRelease.js';
+
 // Milestones only. No frames, polling, request bodies or arbitrary messages.
 // This is observation, never a source of authority for a card operation.
 const KEY = 'lw_card_action_trail_v1';
@@ -102,6 +104,9 @@ const fields = {
     readback-match readback-conflict`),
 };
 const number = value => Number.isSafeInteger(value) && value >= 0;
+const validBuild = n => number(n) && n > 0 && n <= 0xffffffff;
+const issue = event => event.step === 'failed' || event.step === 'blocked'
+  || (event.kind === 'save' && event.step === 'layout' && event.layoutResult !== 'verified');
 const validLabel = value => typeof value === 'string' && /^[A-F0-9]{8}$/.test(value);
 
 // Short labels let a worker spot a change of card, boot or project without
@@ -139,7 +144,8 @@ function restore(events) {
       || !(event.step === 'start' || steps.has(event.step) || outcomes.has(event.step))) return [];
     const { click, kind, at, step, elapsed } = event;
     const pause = kind === 'pattern' && step === 'timer' ? timerDetails(event.saveReason, event.pausedMs, event.counts) : {};
-    return [{ click, kind, at, step, elapsed, ...allowed(event), ...pause }];
+    const build = validBuild(event.studioBuild) ? { studioBuild: event.studioBuild } : {};
+    return [{ click, kind, at, step, elapsed, ...build, ...allowed(event), ...pause }];
   });
 }
 
@@ -156,7 +162,14 @@ function session() {
   } catch { return null; }
 }
 
-export function createCardActionTrail({ now = Date.now, storage = session() } = {}) {
+function runningBuild() {
+  try { return getRunningStudioRelease().buildNumber; } catch { return null; }
+}
+
+export function createCardActionTrail({ now = Date.now, storage = session(), studioBuild = runningBuild() } = {}) {
+  // An older page may have recorded an issue before this tab reloaded.
+  // Do not label a restored event with the build that reads it.
+  const build = validBuild(studioBuild) ? { studioBuild } : {};
   let saved;
   try {
     const raw = storage?.getItem(KEY);
@@ -166,7 +179,6 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     ? saved.windowId : Math.floor(Math.random() * 4294967296).toString(16).padStart(8, '0').toUpperCase();
   let recent = restore(saved?.recent);
   let frozen = restore(saved?.frozen);
-  const issue = event => event.step === 'failed' || event.step === 'blocked';
   let firstIssue = restore([saved?.firstIssue]).find(issue) || frozen.find(issue);
   let click = Math.max(0, ...recent.map(e => e.click), ...frozen.map(e => e.click));
   const pending = new Map();
@@ -185,7 +197,7 @@ export function createCardActionTrail({ now = Date.now, storage = session() } = 
     }
   }
   function append(action, step, details, at) {
-    const event = { at, click: action.click, kind: action.kind, step, elapsed: Math.max(0, at - action.start), ...details };
+    const event = { at, click: action.click, kind: action.kind, step, elapsed: Math.max(0, at - action.start), ...build, ...details };
     recent.push(event);
     if (recent.length > LIMIT) recent.shift();
     if (issue(event)) {
@@ -291,6 +303,7 @@ export const clearCardActionTrail = () => trail().clear();
 function describe(event) {
   const { at, click, kind, step, elapsed, cardId, bootId, projectId, revision, patternId, transport, screen, code } = event;
   return [new Date(at).toISOString(), '#' + click, kind, step, '+' + elapsed + 'ms', screen, transport,
+    event.studioBuild && 'Studio ' + event.studioBuild,
     cardId && 'card ' + cardId, bootId && 'boot ' + bootId, projectId && 'project ' + projectId,
     revision != null && 'rev ' + revision, patternId, code, saveReasonText(event.saveReason),
     event.pausedMs && (event.pausedMs / 1000).toFixed(1) + ' s paused', layoutSummary(event)].filter(Boolean).join(' · ');
@@ -352,7 +365,7 @@ export function formatCardActionTrail(snapshot = readCardActionTrail()) {
   if (timing?.counts) lines.push('Final preview · ' + frameCountText(timing.counts));
   const failure = frozen.at(-1);
   const first = restore([snapshot.firstIssue])[0];
-  if (first && first.click !== failure?.click && (first.step === 'failed' || first.step === 'blocked')) {
+  if (first && first.click !== failure?.click && issue(first)) {
     lines.push('First issue in this tab · ' + describe(first));
   }
   if (failure) lines.push('Last issue · preceding 30 seconds', ...frozen.map(describe));
