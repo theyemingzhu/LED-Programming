@@ -89,6 +89,46 @@ test('an unproven or superseded layout cannot acquire media permission or touch 
   }
 });
 
+test('a changed project observed during readback blocks configuration even if permission expires first', async () => {
+  for (const outcome of ['receipt', 'transport-revoked', 'controller-changed']) {
+    const f = fixture();
+    const request = f.authority.request;
+    const failure = Object.assign(new Error('lost authority'), { reason: outcome, requestSent: true });
+    f.authority.request = async (path, options) => {
+      const response = await request(path, options);
+      if (path === '/api/media/read') {
+        f.link = { ...f.link, readiness: { ...copied, projectHead: 'f'.repeat(64) } };
+        if (outcome !== 'receipt') throw failure;
+      }
+      return response;
+    };
+    await assert.rejects(f.run(), error => {
+      assert.equal(error.reason, 'card-changed');
+      assert.match(error.message, /changed after media upload.*configuration was not sent/i);
+      if (outcome !== 'receipt') assert.equal(error.cause, failure);
+      return true;
+    });
+    assert.equal(f.calls.filter(([path]) => path === 'owner').length, 1);
+    assert.equal(f.calls.some(([path]) => path === 'config' || path.includes('delete')), false);
+  }
+});
+
+test('permission loss alone is not evidence that the project changed during upload', async () => {
+  for (const update of [{}, { projectHead: '' }, { projectHead: 'invalid' },
+    { cardId: 'another', projectHead: 'f'.repeat(64) }, { bootId: 'other', projectHead: 'f'.repeat(64) }]) {
+    const f = fixture();
+    const request = f.authority.request;
+    const failure = Object.assign(new Error('lost authority'), { reason: 'transport-revoked' });
+    f.authority.request = async (path, options) => {
+      if (path !== '/api/media/read') return request(path, options);
+      f.link = { ...f.link, readiness: { ...copied, ...update } };
+      throw failure;
+    };
+    await assert.rejects(f.run(), error => error === failure);
+    assert.equal(f.calls.some(([path]) => path === 'config'), false);
+  }
+});
+
 test('a changed target after media readback still stops configuration', async () => {
   for (const key of ['cardId', 'bootId', 'projectHead', 'projectId', 'projectRevision', 'projectFingerprint']) {
     const f = fixture();

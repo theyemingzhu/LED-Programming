@@ -3,7 +3,7 @@ import { cardZoneRangesMatch, readCardZonesFromCard } from './cardLiveControl.js
 import { prepareCardDeployment, verifyCardPostSaveState, waitForCardRestart } from './cardDeployment.js';
 import { connectedCardCapabilities } from './cardCapabilityEvidence.js';
 import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled } from './cardLink.js';
-import { installRecordedMediaForRuntimePackage, mediaConfigGuard, mediaReceiptMatches } from './cardRecordedMedia.js';
+import { installRecordedMediaForRuntimePackage, mediaConfigGuard, mediaProjectChanged, mediaReceiptMatches } from './cardRecordedMedia.js';
 
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -109,7 +109,7 @@ export async function syncRuntimePackageToCard({
     if (mediaInstall.signal?.aborted) throw new CardPushError('cancelled', 'Recording install was canceled before configuration changed.');
     const fresh = await readMediaStatus({ host, transport });
     if (!mediaReceiptMatches(mediaReceipt, fresh) || (canApply && !canApply(fresh))) {
-      throw new CardPushError('card-changed', 'The card or installed project changed after media upload. Timeline configuration was not sent.');
+      throw mediaProjectChanged();
     }
     canApply = mediaConfigGuard(mediaReceipt, fresh, canApply);
   }
