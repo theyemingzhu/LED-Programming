@@ -176,6 +176,7 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     looks,
     currentLookId: lookIds[0] || '',
     ...(new Set(lookIds).size > 1 && { lookConflict: true }),
+    ...(typeof status?.streaming === 'boolean' && { reportsStreaming: true }),
     ...(status?.streaming === true && { stream: studio ? 'Studio stream' : 'Live stream' }),
     brightness: zone ? unit(zone.brightness) : null,
     mixedBrightness,
@@ -439,8 +440,8 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
     sent();
     const response = await fetchImpl(request.url, { ...init, signal: controller.signal });
     const ack = await checkControlReply(response, piece, body, reservation.liveChoice);
-    if (reservation.lateReceipt?.(piece, body, ack, onLateReceipt)) return;
-    reservation.verify(piece);
+    if (!onLateReceipt || !reservation.lateReceiptAllowed?.(piece, body, ack)) reservation.verify(piece);
+    return { ack, proof };
   } catch (error) {
     if (controller.signal.aborted) throw Object.assign(new Error('timeout'), { reason: 'timeout' });
     throw error;
@@ -523,17 +524,23 @@ export async function sendToAll(pieces, action, {
     }
     let sent = false;
     let uncertain;
+    let receipt;
+    // Firmware 3500 reports the installed look's own ID in both fields,
+    // even when its zones use distinct patterns. Older replies may lack
+    // the stream contract entirely and retain their original checks.
+    const checkOutput = Boolean(piece.exact && body.patternId && (action?.livePatternId
+      || piece.reportsStreaming || piece.capabilities?.studioStreamPriority || piece.firmwareBuild >= 3500));
     const checkPlayback = async () => {
       try {
         const fresh = await read(piece);
-        const proof = reservation.verify(piece);
+        const proof = receipt?.proof || reservation.verify(piece);
         if (action?.livePatternId && !sameLiveProject(piece, fresh, action)) return 'unknown';
-        return roomReadback(piece, body, fresh, proof, Boolean(action?.livePatternId));
+        return roomReadback(piece, body, fresh, proof, checkOutput);
       } catch { return 'unknown'; }
     };
     const write = async () => {
       try {
-        await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt,
+        receipt = await postControl(piece, body, { fetchImpl, timeoutMs, reservation, onLateReceipt,
           sent: () => { sent = true; sentAt.push(now()); mark('sent'); } });
       } catch (error) {
         if (!sent || !reservation.live() || !['unconfirmed', 'timeout', undefined].includes(error.reason)) throw error;
@@ -554,6 +561,11 @@ export async function sendToAll(pieces, action, {
       if (uncertain) return uncertain;
       throw error;
     }
+    // The underlying look may have changed underneath a new stream. Confirm
+    // output before publishing even to a piece the user just switched away from.
+    const readback = !uncertain && checkOutput ? await checkPlayback() : null;
+    if (receipt && onLateReceipt && (!checkOutput || readback === 'matches')
+      && reservation.lateReceiptAllowed?.(piece, body, receipt.ack)) onLateReceipt(piece);
     reservation.verify(piece);
     if (uncertain) {
       // The editor must stay paused if the card now plays the intended
@@ -563,15 +575,9 @@ export async function sendToAll(pieces, action, {
     }
     accepted.add(piece.cardId);
     mark('reply', 'command-accepted');
-    // A Studio control changes the underlying pattern even when a new stream
-    // takes the lights during the press. Never resend or cancel that stream.
-    if (action?.livePatternId) {
-      const readback = await checkPlayback();
-      reservation.verify(piece);
-      if (readback !== 'matches') {
-        mark('checking', readback === 'different' ? 'readback-conflict' : 'unconfirmed');
-        return { status: 'failed', reason: readback === 'stream-active' ? readback : 'unconfirmed', readback };
-      }
+    if (checkOutput && readback !== 'matches') {
+      mark('checking', readback === 'different' ? 'readback-conflict' : 'unconfirmed');
+      return { status: 'failed', reason: readback === 'stream-active' ? readback : 'unconfirmed', readback };
     }
     reservation.accepted?.(piece, action);
     if (piece.exact && body.patternId) verified.add(piece.cardId);

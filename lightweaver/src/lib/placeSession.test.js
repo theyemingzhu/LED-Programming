@@ -299,6 +299,88 @@ test('a live look acknowledgement under a late stream is accepted but cannot ver
   assert.equal(r.calls.filter(call => call.pathname.endsWith('/control')).length, 2);
 });
 
+test('installed group looks verify each card’s own look ID and never credit a late foreign stream', async () => {
+  const r = liveRoom(9);
+  for (const card of r.cards) {
+    card.patterns.patterns.push({ id: 'evening-' + card.artwork.id, label: 'Evening', zones: [{ patternId: 'ocean' }] });
+  }
+  const pieces = await r.read();
+  const confirmed = [];
+  const sent = await sendToAll(pieces, { kind: 'look', name: 'Evening' }, {
+    prepareLook: (piece, id) => () => confirmed.push([piece.cardId, id]),
+    fetchImpl: async (url, init) => {
+      const reply = await r.fetchImpl(url, init);
+      if (url.endsWith('/control') && new URL(url).host === pieces[1].host) {
+        Object.assign(r.cards[1].status, { streaming: true, frameSource: 'studio', streamWindow: 'another-window' });
+      }
+      return reply;
+    },
+  });
+  assert.equal(sent.summary.accepted, 2);
+  assert.equal(sent.summary.verified, 1);
+  assert.equal(sent.results[1].reason, 'stream-active');
+  assert.equal(sent.results[1].reportedLookId, undefined);
+  assert.deepEqual(confirmed, [[pieces[0].cardId, 'evening-piece-1']]);
+  assert.deepEqual(r.calls.filter(c => c.pathname.endsWith('/control')).map(c => JSON.parse(c.init.body)), [
+    { patternId: 'evening-piece-1', syncZones: true }, { patternId: 'evening-piece-2', syncZones: true },
+  ]);
+});
+
+test('a late solo receipt can update the previous piece only after its installed look is uncovered', async () => {
+  const r = liveRoom('a');
+  const [piece] = await r.read();
+  for (const streaming of [true, false]) {
+    let current = true;
+    const updates = [];
+    Object.assign(r.cards[0].status, { streaming: false, frameSource: 'internal' });
+    r.calls.length = 0;
+    await sendToOne(piece, { kind: 'look-id', lookId: 'piece-1' }, {
+      current: () => current,
+      onLateReceipt: previous => { updates.push(previous.cardId); return true; },
+      fetchImpl: async (url, init) => {
+        const reply = await r.fetchImpl(url, init);
+        if (url.endsWith('/control')) {
+          current = false;
+          if (streaming) Object.assign(r.cards[0].status, { streaming: true, frameSource: 'artnet' });
+        }
+        return reply;
+      },
+    });
+    assert.deepEqual(updates, streaming ? [] : [piece.cardId]);
+    assert.equal(r.calls.filter(call => call.pathname.endsWith('/control')).length, 1);
+    assert.equal(r.calls.filter(call => call.pathname.endsWith('/status')).length, 2);
+  }
+});
+
+test('the installed look survives an editor handoff, but a zone preset cannot prove its selection', async () => {
+  const r = liveRoom('b');
+  const own = r.cards[0].status;
+  Object.assign(own, { streaming: true, frameSource: 'studio', studioStream: true, streamWindow: studioWindowId() });
+  r.cards[0].patterns.patterns.push({ id: 'evening', label: 'Evening', zones: [{ patternId: 'ocean' }] });
+  const [piece] = await r.read();
+  const seen = [];
+  const options = {
+    editorFollowing: id => id === own.cardId && own.streaming,
+    withLook: async (target, write) => {
+      assert.equal(target.cardId, own.cardId);
+      Object.assign(own, { streaming: false, frameSource: 'internal', studioStream: false });
+      return write();
+    },
+    prepareLook: (_, id) => () => seen.push(id),
+    fetchImpl: r.fetchImpl,
+  };
+  const action = { kind: 'look-id', lookId: 'evening' };
+  assert.equal((await sendToOne(piece, action, options)).status, 'changed');
+  const result = await sendToOne(piece, action, { ...options, fetchImpl: async (url, init) => {
+    const reply = await r.fetchImpl(url, init);
+    if (url.endsWith('/control')) own.currentLookId = own.currentPatternId = 'ocean';
+    return reply;
+  } });
+  assert.equal(result.readback, 'different');
+  assert.deepEqual(seen, ['evening']);
+  assert.equal(r.calls.filter(c => c.pathname.endsWith('/control')).length, 2);
+});
+
 test('live play checks the exact output once even after a missing reply, without retrying a command', async () => {
   const r = liveRoom(8);
   const pieces = await r.read();

@@ -202,12 +202,11 @@ export async function reservePlaceControls(pieces, {
   };
   // A positive receipt may update the original member after selection moves.
   // It never authorizes another send, a clock, a save or editor adoption.
-  const lateReceipt = (piece, body, ack, notify) => {
-    if (live() || signal?.aborted || assignment?.aborted || !notify || !piece.exact || ack?.cardId !== piece.cardId
+  const lateReceiptAllowed = (piece, body, ack) => {
+    if (live() || signal?.aborted || assignment?.aborted || !piece.exact || ack?.cardId !== piece.cardId
       || !verifyMember(piece)) return false;
-    if (body.patternId ? ack.appliedPatternId !== body.patternId
-      : typeof body.blackout !== 'boolean' || ack.blackout !== body.blackout) return false;
-    return notify(piece) === true;
+    return body.patternId ? ack.appliedPatternId === body.patternId
+      : typeof body.blackout === 'boolean' && ack.blackout === body.blackout;
   };
   for (const piece of pieces) {
     if (failures.has(piece.artworkId)) continue;
@@ -241,15 +240,15 @@ export async function reservePlaceControls(pieces, {
     if (failure && !controllerRefusals.includes(failure.reason)) return [];
     return [{ piece, owner: getCardController(piece.cardId), included: !failure }];
   });
-  return { failures, stopped, verify, accepted, live, lateReceipt, discovered, available: pieces.length - failures.size, controls };
+  return { failures, stopped, verify, accepted, live, lateReceiptAllowed, discovered, available: pieces.length - failures.size, controls };
 }
 
-export function roomReadback(piece, body, status, proof, livePattern = false) {
+export function roomReadback(piece, body, status, proof, checkOutput = false) {
   if (roomMismatch(piece, status)) return 'unknown';
   if (piece.capabilities?.controllerLease && (!status.controller?.active || status.controller.busy
     || String(status.controller.generation) !== proof?.headers?.['X-Lightweaver-Controller-Generation'])) return 'unknown';
   if (body.patternId && status.streaming === true) return 'stream-active';
-  if (livePattern && (status.streaming !== false || !status.currentPatternId || !status.currentLookId)) return 'unknown';
+  if (checkOutput && (status.streaming !== false || !status.currentPatternId || !status.currentLookId)) return 'unknown';
   const look = status.currentLookId || status.currentPatternId;
   if (body.patternId && look) {
     if (!piece.exact || !piece.projectId || status.streaming || status.blackout || status.safeMode
