@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { conflictsWithHeldRoute, discoverCardStatus, holdCountRestartRoute, VERIFIED_CARD_HEAD_START_MS } from './cardConnection.js';
 import { createCardLink, captureCardStatusRecheck, initialCardLinkState, reduceCardLink } from './cardLink.js';
 import { beginStudioHardwareOperation, hasStudioHardwareOperation } from './studioHardwareOperation.js';
-import { countSetupMatches, discoveryTarget, sameCountSetup } from './stripDiscoverySweep.js';
+import { countSetupMatches, discoveryTarget, readCountInstallStatus, sameCountSetup } from './stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, mayStartCounting, sameCountingRoute } from './stripDiscoveryRecovery.js';
 
 const cardId = 'lw-d15c0ae00001';
@@ -239,7 +239,7 @@ function countInstallFixture(t) {
       useRef: current => ({ current }), useLayoutEffect: effect => { leave = effect(); },
       subscribeCardSwitch: callback => { switchCard = callback; return () => { switchCard = null; }; },
       subscribeCardLink: callback => { changeLink = callback; return () => { changeLink = null; }; },
-      holdCountRestartRoute, countingRoute, sameCountSetup,
+      holdCountRestartRoute, countingRoute, sameCountSetup, readCountInstallStatus,
       portRoles: roles, selectablePortRoles: roles, PORT_ROLE_STRIP: 'strip', cardMaxOutputs: 4,
       DISCOVERY_BENCH_HEADROOM: 100, benchOutputOptions: {}, normalizePortRoles: list => list,
       newPinNeedsReplacement: () => false, countBridgeBlocker: noop, getCardBridgeState: () => ({}),
@@ -255,6 +255,71 @@ function countInstallFixture(t) {
   };
   return { host, paired, linkFor, mount };
 }
+
+test('the installer and the shared link use the same two independent reads of the new counting boot', async t => {
+  const { host, paired, mount } = countInstallFixture(t);
+  const observe = (link, readiness) => reduceCardLink(link, {
+    type: 'direct-ping-ok', host, card: paired, expectedCard: paired, readiness,
+  });
+  const source = observe(initialCardLinkState(host), blank);
+  const layout = [{ pin: 18, count: 256 }];
+  const config = { projectRevision: restored.projectRevision, projectFingerprint: restored.projectFingerprint };
+  const ready = { ...restored, outputs: [{ pin: 18, pixels: 256 }] };
+  const starting = { ...ready, commandReady: false, playbackReady: false };
+  let live = source, next = blank, read;
+  const reports = [];
+  const view = mount(source, {
+    getCardLinkState: () => live,
+    buildBenchConfig: () => ({ config, layout }),
+    readCardStatusEnvelope: async () => next,
+    reportCardStatusEnvelope: ({ status }) => { reports.push(status); live = observe(live, status); },
+    installBenchConfig: async options => { read = options.statusImpl ?? (async () => next); },
+  });
+  await view.run({ focusPin: 18 });
+  assert.equal(typeof read, 'function');
+  const request = { host, transport: 'direct' };
+  next = starting;
+  for (const change of [{ disconnectGeneration: 5 }, { handoffCorrelation: 'other' },
+    { expectedCard: { ...paired, pickerSelectionId: 'new' } }]) {
+    live = { ...source, ...change };
+    await read(request);
+    assert.equal(reports.length, 0, JSON.stringify(change));
+  }
+  live = source;
+  assert.equal(await read(request), starting);
+  assert.equal(live.state, 'revalidating');
+  assert.equal(live.candidateBootId, ready.bootId);
+  assert.equal(discoveryTarget(live), '');
+  const candidate = live;
+  for (const change of [{ cardId: 'lw-d15c0ae00002' }, { buildId: 'different' }, { buildNumber: 902 },
+    { firmwareVersion: 'new' }, { bootId: blank.bootId }, { bootId: 'rival' }, { ok: false },
+    { projectId: 'art' }, { provisionalSetup: false }, { projectFingerprint: 'different' }, { projectRevision: 5 },
+    { outputs: [{ pin: 15, pixels: 256 }] }, { outputs: [] }, { playbackReady: false }, { commandReady: false },
+    { outputReady: false }, { capabilities: {} }, { firmwareUpdate: { phase: 'sending' } }, { wifi: { transitionPending: true } }]) {
+    next = { ...ready, ...change };
+    assert.equal(await read(request), next);
+    assert.equal(live, candidate, JSON.stringify(change));
+  }
+  next = ready;
+  const late = read(request);
+  live = { ...candidate };
+  await late;
+  assert.equal(reports.length, 1);
+  for (const change of [{ rivalBootId: 'other' }, { disconnectGeneration: 5 }, { operationGeneration: 8 },
+    { expectedCard: { ...paired, pickerSelectionId: 'new' } }, { host: '192.168.4.1' }, { transport: 'bridge' }]) {
+    live = { ...candidate, ...change };
+    await read(request);
+    assert.equal(reports.length, 1, JSON.stringify(change));
+  }
+  live = candidate;
+  await read(request);
+  assert.equal(live.state, 'connected-direct');
+  assert.equal(live.validatedBootId, ready.bootId);
+  assert.equal(countSetupMatches(live, { ...countingRoute(source), ...config }, layout), true);
+  await read(request);
+  assert.deepEqual(reports, [starting, ready]);
+  view.leave();
+});
 
 test('a poll started during the reboot cannot take the setup hotspot before the installer confirms the new boot', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

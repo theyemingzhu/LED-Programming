@@ -22,7 +22,7 @@ import { captureCardStatusRecheck, getCardLinkState, isCardLinkConnected, report
 import { currentCardSwitch, subscribeCardSwitch } from '../../lib/cardSwitch.js';
 import { beginStudioHardwareOperation } from '../../lib/studioHardwareOperation.js';
 import { getCardWiringStatus, rollbackCardWiringCandidate } from '../../lib/cardWiringSafety.js';
-import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, sameCountSetup, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
+import { consumeDiscoverySweep, countBridgeBlocker, COUNT_ORDER_UNSUPPORTED, countSetupMatches, discoveryResumeBlocker, discoveryTarget, readCountInstallStatus, sameCountSetup, startDiscoveryTest } from '../../lib/stripDiscoverySweep.js';
 import { clearTemporaryDiscovery, countingRoute, INSTALLED_PROJECT, mayStartCounting, sameCountingRoute, WIRING_BUSY } from '../../lib/stripDiscoveryRecovery.js';
 import {
   BenchInstallError,
@@ -1301,6 +1301,10 @@ export function StripDiscoveryPanel({
         host: link.host,
         config: selectedBench.config,
         expectedCard, beforeInstall: fresh, selectionCurrent,
+        statusImpl: options => readCountInstallStatus(options, {
+          source: link, bench: selectedBench, readLink: getCardLinkState, selected: selectionCurrent,
+          read: readCardStatusEnvelope, report: reportCardStatusEnvelope,
+        }),
         onPlaybackReady: ready => noteSetupPlayback(ready, link),
         flowId: flowIdRef.current,
         initial: true,

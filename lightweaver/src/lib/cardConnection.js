@@ -465,14 +465,19 @@ function matchesDirectRoute(link, expectedCard, host) {
 // Keep the address only for that link snapshot during the two-read check.
 // This is a choice of address to read, never acceptance of the candidate.
 const countConfirmations = new WeakMap();
-export function holdCountRestartRoute(link, source, bootId) {
+export function isCountRestartCandidate(link, source, bootId) {
   const card = source?.expectedCard;
   if (!bootId || bootId === source?.validatedBootId || source?.transport !== 'direct'
     || !matchesDirectRoute(source, card, source.host) || link?.transport !== 'direct'
     || !matchesPairing(link, card, source.host) || link.validatedBootId !== source.validatedBootId
     || link.disconnectGeneration !== source.disconnectGeneration || link.state !== 'revalidating'
     || !link.requiresStableRevalidation || link.operationGeneration !== source.operationGeneration + 1
-    || link.candidateBootId !== bootId || link.rivalBootId) return;
+    || link.candidateBootId !== bootId || link.rivalBootId) return false;
+  return true;
+}
+
+export function holdCountRestartRoute(link, source, bootId) {
+  if (!isCountRestartCandidate(link, source, bootId)) return;
   const token = {};
   countConfirmations.set(link, token);
   return () => { if (countConfirmations.get(link) === token) countConfirmations.delete(link); };
