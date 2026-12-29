@@ -1792,6 +1792,16 @@ import { withHomePage } from '../lib/homeRoute.js';
       installed: installedFirmware,
       available: releaseState.state === 'ready' ? releaseState.release.manifest : null,
     }), [installedFirmware, releaseState]);
+    useEffect(() => {
+      const report = cardState.usbReport;
+      if (!report) return;
+      const forget = () => setCardState(previous => previous.usbReport === report
+        ? { ...previous, usbReport: null } : previous);
+      if (!report.current(cardLink)) { forget(); return; }
+      const disconnected = event => { if ((event.port || event.target) === report.port) forget(); };
+      navigator.serial?.addEventListener?.('disconnect', disconnected);
+      return () => navigator.serial?.removeEventListener?.('disconnect', disconnected);
+    }, [cardState.usbReport, cardLink]);
     // The footer lives in the shell. Tell it the same identity this panel
     // already printed, including through the USB write — inspection is cleared
     // when flashing starts, but the card on the desk has not become unknown.
@@ -2525,6 +2535,26 @@ import { withHomePage } from '../lib/homeRoute.js';
             const releaseBuild = releaseState.state === 'ready' ? releaseState.release.manifest.buildNumber : null;
             setUsbEmptyCardId(hello.hasProject === false ? hello.cardId : '');
             const note = [describeUsbHello(hello, releaseBuild)];
+            // A failed Wi-Fi lookup does not undo a valid USB read. This is
+            // display evidence only, never hardware or permission to install.
+            const finishHello = joined => {
+              const { cardId, bootId, firmwareVersion, buildNumber } = hello;
+              const selected = joined?.ok ? captureUsbSelection() : selection;
+              const usbReport = cardId && bootId && firmwareVersion && Number.isSafeInteger(buildNumber) && buildNumber > 0
+                && (!joined || canReuseUsbHello(joined)) && selected.current()
+                && (!selected.paired?.id || selected.paired.id === cardId) && helloPort.connected !== false
+                ? {
+                  port: helloPort,
+                  label: `${firmwareVersion} · ${formatFirmwareBuildLabel(hello)} (reported over USB)`,
+                  current: link => !signal.aborted && selected.current() && helloPort.connected !== false
+                    && (!link.card?.id || link.card.id === cardId)
+                    && (!link.expectedCard?.id || link.expectedCard.id === cardId)
+                    && (!link.readiness?.cardId || link.readiness.cardId === cardId)
+                    && (!link.readiness?.bootId || link.readiness.bootId === bootId)
+                    && (!link.validatedBootId || link.validatedBootId === bootId),
+                } : null;
+              setCardState({ state: 'idle', hardware: null, error: '', usbReport });
+            };
             const next = usbHelloNextStep(hello);
             if (next === 'connect-wifi') {
               trail.note('wifi', hello, 'wifi');
@@ -2537,7 +2567,7 @@ import { withHomePage } from '../lib/homeRoute.js';
               if (!joined.ok && joined.message) note.push(joined.message);
               setUsbHelloNote(note.join(' '));
               setUsbHelloCard(canChangeWifiOverUsb(hello) && canReuseUsbHello(joined) ? { hello, port: helloPort } : null);
-              setCardState({ state: 'idle', hardware: null, error: '' });
+              finishHello(joined);
               return;
             }
             if (next === 'usb-wifi-setup') {
@@ -2553,7 +2583,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             }
             setUsbHelloNote(note.join(' '));
             setUsbHelloCard(canChangeWifiOverUsb(hello) ? { hello, port: helloPort } : null);
-            setCardState({ state: 'idle', hardware: null, error: '' });
+            finishHello();
             trail.problem('not-reached');
             return;
           }
@@ -4288,8 +4318,9 @@ import { withHomePage } from '../lib/homeRoute.js';
     const resetOption = !preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
       <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
     );
-    const lastKnown = cardState.state !== 'ready' && Boolean(updatePlan.installedLabel);
-    const installHeadline = {
+    const usbLabel = cardState.usbReport?.current(cardLink) ? cardState.usbReport.label : '';
+    const lastKnown = !usbLabel && cardState.state !== 'ready' && Boolean(updatePlan.installedLabel);
+    const installHeadline = !usbLabel && {
       same: lastKnown ? 'Matches the last known build. Reinstalling still erases the card.'
         : 'This build is already on the card. Reinstalling still erases it.',
       downgrade: lastKnown ? 'This release is older than the last known build.'
@@ -4386,7 +4417,7 @@ import { withHomePage } from '../lib/homeRoute.js';
             <div className="install-firmware-summary">
               <span>{lastKnown ? 'Last known firmware' : 'Current firmware'}</span>
               <strong>{bootAreaErased ? 'No boot firmware detected'
-                : updatePlan.installedLabel || cardState.reportedFirmware || (cardState.state !== 'ready' ? 'Not checked yet'
+                : usbLabel || updatePlan.installedLabel || cardState.reportedFirmware || (cardState.state !== 'ready' ? 'Not checked yet'
                   : usbFirmwareRead.state === 'reading' ? 'Checking…' : 'Unknown')}</strong>
               <span>Install</span>
               <strong>Official Lightweaver {releaseState.release.manifest.firmwareVersion} · {formatFirmwareBuildLabel(releaseState.release.manifest)} verified and ready</strong>
