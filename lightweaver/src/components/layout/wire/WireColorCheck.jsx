@@ -108,7 +108,9 @@ export function WireColorCheck({ cardId, projectId, wholePiece, scopeLabel, setC
       {error ? <p className="lyr-wire-colors-error" role="alert">{error}</p>
         : interrupted ? recovered() ? <>
           <p role="status">The test signal is back. Check the colors again.</p>
-          <button type="button" className="btn" data-testid="wire-colors-retry" disabled={busy} onClick={retry}>Check again</button>
+          <button type="button" className="btn" data-testid="wire-colors-retry" disabled={busy}
+            title="Read the current color order and ask the color questions again"
+            data-tooltip="Read the current color order and ask the color questions again" onClick={retry}>Check again</button>
         </> : <p role="status">Color check interrupted. Waiting for fresh test colors…</p>
         : !connected ? <p>Connect the card to see these colors on the piece.</p>
         : !wholePiece ? <>
