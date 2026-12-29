@@ -144,6 +144,10 @@ export async function prepareEditorSave(link, automatic = false) {
   };
   if (!sameTarget() || before.busy) return null;
   const selected = getCardLinkState();
+  if (selected.bootFirmware && selected.bootFirmware.buildId !== selected.readiness?.buildId) {
+    if (automatic) return null;
+    throw new Error('The card reported a different firmware build without restarting. Nothing was sent. Reconnect the card before saving.');
+  }
   if (!canControlCard(selected)) {
     if (automatic) return null;
     const result = await requestCardControl(selected, { screen: 'Save to card', save: true });
