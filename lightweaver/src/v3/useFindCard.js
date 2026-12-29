@@ -79,7 +79,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
     run.current = null;
     setState(IDLE);
   }, []);
-  const reset = useCallback(() => { stop(); cable.current?.abort(); firstCable?.retire(); setFound([]); setChosen(null); setUsbNote(''); setCableIds([]); setCableState(''); }, [stop, firstCable]);
+  const reset = useCallback(() => { stop(); cable.current?.abort(); firstCable?.retire?.(); setFound([]); setChosen(null); setUsbNote(''); setCableIds([]); setCableState(''); }, [stop, firstCable]);
 
   const showUsbCards = async (rows, signal) => {
     if (signal.aborted) return;
@@ -102,7 +102,7 @@ export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   const beginCableCheck = () => {
     cable.current?.abort();
     // A different card may now be on the same cable. Require a fresh hello.
-    firstCable?.retire();
+    firstCable?.retire?.();
     setFound(list => list.filter(card => !card.usb && !card.wifiPending));
     setCableIds([]);
     setCableState('');
