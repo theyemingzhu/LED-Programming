@@ -15,7 +15,7 @@
 .dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 15); }
 .dock-panel[data-dock-panel="layers"][data-sized] > .lyr-foot { flex: none; }
 /* Lines are selected in the artwork, or an overlay plays (on everything, or as a row in the tree): Layers takes back its full height, so those rows do not squeeze the tree away. */
-.dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]):has(> .sel, [data-testid^="overlay-row-"]) { min-height: var(--dock-full-h, 0); }
+.dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]):has(> .sel) { min-height: var(--dock-full-h, 0); }
 /* The last panel is squeezed to its smallest and pushed past the bottom of a short screen: its bar stays in view at the bottom edge, so it is never lost. */
 .dock-panel[data-filler]:not([data-dock-panel="layers"]):not([data-floating]) { position: sticky; bottom: calc(var(--space-1) * -9.5); z-index: 2; }
 .dock-panel[data-filler]:not([data-dock-panel="layers"]):not([data-floating]):has(.dock-menu) { z-index: 85; }

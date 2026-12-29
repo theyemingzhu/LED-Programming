@@ -121,7 +121,7 @@ export function AdjustRows({
                   shown={mixedSpeed ? 'Mixed' : !many && pace?.short ? pace.short : `${first.speed.toFixed(2)}×`} onChange={position => edit({ speed: sliderValueToLookSpeed(position) }, 'speed')}/>
       {slowDown && (
         <p className="adj-note"><span>Busy on a wall.</span>
-          <button type="button" className="adj-word" data-testid="look-gallery-pace" onClick={() => edit({ speed: pace.gallerySpeed })}>Slow it down</button></p>
+          <button type="button" className="adj-word" data-testid="adjust-gallery-pace" onClick={() => edit({ speed: pace.gallerySpeed })}>Slow it down</button></p>
       )}
       {colourable.length
         ? <ColoursRow swatch={colourable[0]} groupings={groupings} ownColours={own(colourable[0])} onEdit={edit} mixed={!same(colourable, item => item.palette)}/>
