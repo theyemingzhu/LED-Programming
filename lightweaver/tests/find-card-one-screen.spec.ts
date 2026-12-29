@@ -184,6 +184,21 @@ test('another saved piece goes on the found card with one press that names both'
   await expect(page.locator('body')).toContainText('Mandala');
 });
 
+test('a Wi-Fi card restart before confirming a replacement cancels the choice', async ({ page, baseURL }) => {
+  const { card } = await studio(page, baseURL!);
+  await page.getByTestId('setup-connect-card').click();
+  const found = page.getByTestId('found-card');
+  await found.getByTestId('found-card-another').click({ timeout: 40_000 });
+  await page.getByTestId('piece-picker').getByRole('button', { name: 'Mandala' }).click();
+  const put = found.getByTestId('found-card-put');
+  await expect(put).toBeVisible();
+  card.state.bootId = 'restart-before-confirm';
+  await put.click();
+  await expect(found.getByRole('alert')).toContainText(/card changed|project on this card changed/i, { timeout: 10_000 });
+  await expect(page).not.toHaveURL(/task=install-project/);
+  expect(writes(card).filter((request: any) => request.path === '/api/config')).toEqual([]);
+});
+
 test('a card restart while Choose another piece reads Mandala cancels the replacement', async ({ page, baseURL }) => {
   const { card, library } = await studio(page, baseURL!);
   await page.getByTestId('setup-connect-card').click();
