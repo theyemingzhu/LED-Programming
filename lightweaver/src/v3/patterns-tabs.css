@@ -1,6 +1,6 @@
 /* The left panel of Patterns: tabs like the ones on Layout's panels, the shelf
    of your own patterns, and Ideas. Every size is a token (v3-styles.css). */
-.pm.pm-workspace.pm-studio .pt-tabs { display: flex; flex: none; align-items: stretch; height: calc(var(--control-h) + 1px); padding: 0; border-bottom: 1px solid var(--border); background: var(--bg-elev-2); }
+.pm.pm-workspace.pm-studio .pt-tabs { display: flex; flex: none; align-items: stretch; box-sizing: content-box; height: var(--control-h); padding: 0; border-bottom: 1px solid var(--border); background: var(--bg-elev-2); }
 .pt-tab { flex: none; padding: 0 var(--space-4); border-top: 2px solid transparent; color: var(--text-mid); font: 500 var(--text-control)/1 var(--font-ui); }
 .pt-tab:hover { color: var(--text-hi); }
 .pt-tab[aria-selected="true"] { margin-bottom: -1px; border-top-color: var(--accent); background: var(--bg-panel); color: var(--text-hi); }
@@ -25,8 +25,8 @@
 .pt-tile:hover { border-color: var(--border); }
 .pt-tile[aria-pressed="true"] { border-color: var(--control-selected-edge); }
 .pt-tile-pic { display: block; flex: none; width: 100%; height: var(--pl-tile-shape-led-h); }
-.pt-tile-pic > * { display: block; width: 100%; height: 100%; }
-.pt-tile-strip { height: 100%; }
+.pt-tile-pic > * { display: block; width: 100%; block-size: 100%; }
+.pt-tile-strip { block-size: 100%; }
 .pt-tile-name { flex: 1 1 auto; padding: 0 var(--space-1); overflow: hidden; color: var(--text-mid); font: 400 var(--text-small)/1.6 var(--font-ui); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .pt-tile[aria-pressed="true"] .pt-tile-name { color: var(--text-hi); }
 .pt-yours { display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-3); }

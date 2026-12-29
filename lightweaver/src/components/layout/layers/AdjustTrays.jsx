@@ -8,6 +8,7 @@ import { LAYER_KINDS, addLayer, kindOf, layerControls, removeLayerAt, updateLaye
 import { labRecipeFromBuilt } from '../../../lib/patternConvert.js';
 import { writePatternLabEditHandoff } from '../../../lib/patternEditSession.js';
 import { REACT_STRENGTH_MIN, normalizeReact, reactAtStrength, reactStrength, reactStyle } from '../../../lib/soundReaction.js';
+import { TestSound } from './SoundRow.jsx';
 import { soundSource } from '../../../lib/soundSourceControl.js';
 import { INPUT_FILE_ACCEPT, inputBandNames, lightInput } from '../../../lib/lightInputs.js';
 import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js';
@@ -66,7 +67,6 @@ export function reworkEntry(state, { groupingId, refs, entry, scope, focused, op
 
 const NewVersion = ({ entry }) => <p className="adj-line" data-testid="adjust-new-version">{`${shortSwatchName(entry)} has a fixed design. Your first change makes a new version in its colors.`}</p>;
 
-const PICK_COLOR = '#ffffff';
 
 function ColorStops({ stops, most, onChange }) {
   const input = useRef(null);
@@ -95,7 +95,7 @@ function ColorStops({ stops, most, onChange }) {
         {at !== null && at < stops.length && stops.length > BUILT_LIMITS.paletteMin && (
           <button type="button" className="adj-word" data-testid="adjust-color-remove" onClick={() => { onChange(stops.filter((_, index) => index !== at)); setAt(null); }}>Remove color</button>
         )}
-        <input ref={input} type="color" className="adj-color-input" tabIndex={-1} aria-hidden="true" value={stops[at ?? 0] || PICK_COLOR} data-testid="adjust-color-input"
+        <input ref={input} type="color" className="adj-color-input" tabIndex={-1} aria-hidden="true" value={stops[at] || stops[0]} data-testid="adjust-color-input"
                onChange={event => { if (at !== null) onChange(stops.map((color, index) => (index === at ? event.target.value : color)), `color-${at}`); }}/>
       </div>
     </div>
@@ -239,7 +239,7 @@ export function SoundTray({ entries, edit }) {
         {styles.includes('custom') && <p className="adj-line">This one has its own mix, set in Layout's Swatch options.</p>}
         <Fader label="How strongly" testId="sound-strength" min={REACT_STRENGTH_MIN} max={100} value={strength} disabled={!does || does === 'off' || does === 'custom'}
                shown={same ? `${strength}%` : 'Mixed'} onChange={value => edit({ react: reactAtStrength(does, value) }, 'strength')}/>
-        <div className="adj-chips"><button type="button" className="adj-word" data-testid="adjust-open-show" onClick={() => { window.location.hash = '#screen=show'; }}>Open the live show</button></div>
+        <div className="adj-chips"><TestSound word="Test sound" className="adj-word"/><button type="button" className="adj-word" data-testid="adjust-open-show" onClick={() => { window.location.hash = '#screen=show'; }}>Open the live show</button></div>
     </>
   );
 }

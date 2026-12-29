@@ -56,7 +56,7 @@
 .adj-top { display: grid; grid-template-columns: var(--adj-label-w) minmax(0, 1fr); align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); font-size: var(--text-caption); }
 .adj-top span:first-child { color: var(--text-mid); }
 .adj-top span:last-child { overflow: hidden; color: var(--text-hi); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-.adj-line { margin: 0; color: var(--text-mid); font-size: var(--text-caption); line-height: 1.4; overflow-wrap: anywhere; }
+.adj-line { margin: 0; color: var(--text-mid); font: 400 var(--text-caption)/1.4 var(--font-ui); overflow-wrap: anywhere; }
 .adj-kicker { margin: 0; color: var(--text-hi); font: 600 var(--text-caption)/1.25 var(--font-ui); }
 .adj-group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .adj-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -70,7 +70,7 @@
 .adj-stop-wrap[data-drop] { outline: 2px solid var(--accent-hi); }
 .adj-stop { width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
 .adj-stop[aria-pressed="true"] { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
-.adj-color-input { position: absolute; bottom: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.adj-color-input { position: absolute; bottom: 0; left: 0; width: var(--space-1); height: var(--space-1); padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .adj-fader-row { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-h-sm); }
 .adj-fader-row input { flex: 1 1 0; min-width: 0; margin: 0; accent-color: var(--accent-hi); }
 .adj-value { flex: none; min-width: var(--space-12); color: var(--text-hi); font: 400 var(--text-small)/1 var(--font-ui); font-variant-numeric: tabular-nums; text-align: right; }

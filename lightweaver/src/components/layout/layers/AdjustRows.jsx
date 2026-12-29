@@ -153,7 +153,7 @@ export function AdjustRows({
       )}
       <FeelRow swatch={first} onEdit={edit} mixed={!same(entries, item => item.feel || 'still')}/>
       <OpenRow id="sound" label="Sound" open={open === 'sound'} onToggle={setOpen} tray={<SoundTray entries={entries} edit={edit}/>}>
-        <SoundRow swatch={first} onEdit={edit} mixed={!same(entries, item => item.react)} onOpenOptions={onEditSwatch}/>
+        <SoundRow test={false} swatch={first} onEdit={edit} mixed={!same(entries, item => item.react)} onOpenOptions={onEditSwatch}/>
       </OpenRow>
       {oneRecipe && (
         <OpenRow id="top" label="On top" open={open === 'top'} onToggle={setOpen} tray={<TopTray entry={first} groupings={groupings} palette={own(first)} rework={rework}/>}>

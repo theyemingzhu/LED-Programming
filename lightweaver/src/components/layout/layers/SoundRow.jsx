@@ -79,8 +79,24 @@ export const SoundMark = ({ inline = false, band = null }) => {
 };
 export const reactsToSound = look => normalizeReact(look?.react) !== null;
 
+/** Silent beats that only feed the lights: each press is the next one, then off. */
+export function TestSound({ word = '', className = 'ptn-sound-tool' }) {
+  const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
+  const testing = source.mode === 'test';
+  const title = testing
+    ? `Test sound: ${testSoundName(source.testKind)}. Silent, it only feeds the lights. Press for the next.`
+    : 'Test sound: off. Silent, it only feeds the lights. Press to start.';
+  return (
+    <button type="button" className={className} aria-pressed={testing} data-testid="sound-test"
+            data-test-kind={testing ? source.testKind : 'off'} title={title} aria-label={title} onClick={() => soundSource.cycleTest()}>
+      {word ? `${word}${testing ? `: ${testSoundName(source.testKind)}` : ''}` : WAVE_ICON}
+    </button>
+  );
+}
+
 // `tools` shows Listen and Test sound in a bare row too (the options windows).
-export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOptions = null, onEdit = null, mixed = false }) {
+// `test` is off where the row opens: Test sound is in what it opens into.
+export function SoundRow({ swatch, update, bare = false, tools = false, test = true, onOpenOptions = null, onEdit = null, mixed = false }) {
   const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!swatch) return null;
@@ -92,11 +108,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
     const next = id === 'off' ? id : reactAtStrength(id, reactStrength(react));
     if (onEdit) onEdit({ react: next }); else update(state => updateSwatch(state, swatch.id, { react: next }));
   };
-  const testing = source.mode === 'test';
   const on = source.mode !== 'off';
-  const testTitle = testing
-    ? `Test sound: ${testSoundName(source.testKind)}. Silent, it only feeds the lights. Press for the next.`
-    : 'Test sound: off. Silent, it only feeds the lights. Press to start.';
   const connected = isCardLinkConnected(cardLink);
   const needsUpdate = Boolean(react) && connected && Boolean(cardLink?.readiness)
     && !cardPlaysReactions(cardLink.readiness.capabilities);
@@ -131,11 +143,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
           <div className="ptn-sound-tools">
             {on && <SoundMeter kick={KICK_INPUTS.includes(source.mode)}/>}
             <InputMenu/>
-            <button type="button" className="ptn-sound-tool" aria-pressed={testing} data-testid="sound-test"
-                    data-test-kind={testing ? source.testKind : 'off'} title={testTitle} aria-label={testTitle}
-                    onClick={() => soundSource.cycleTest()}>
-              {WAVE_ICON}
-            </button>
+            {test && <TestSound/>}
           </div>
         )}
       </div>
