@@ -203,7 +203,7 @@ export default function WallView({ place, artworks: held, readProject, lightsOf 
             <>
               <PlayToggle pieces={heard} name={forWhom} disabled={sending} onSend={send} />
               <WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={controlSummary.historical ? '' : playing} disabled={sending}
-                label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} />
+                label={all ? undefined : `Looks of ${forWhom}`} onPick={send} />
               <label className="wall-brightness">
                 <span>Brightness</span>
                 <input ref={sliderRef} type="range" className="lw" min="0" max="100" step="1" aria-label={all ? 'Brightness on all' : `Brightness of ${forWhom}`} disabled={sending}

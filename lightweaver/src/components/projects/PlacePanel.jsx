@@ -194,7 +194,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
           {heard.length > 0 && (
             <>
               <Suspense fallback={null}><WallLooks choices={all ? choices : lookChoices(heard)} pieces={heard} current={controlSummary.historical ? '' : playing} disabled={sending}
-                label={all ? undefined : `Looks of ${forWhom}`} onPick={name => void send({ kind: 'look', name })} /></Suspense>
+                label={all ? undefined : `Looks of ${forWhom}`} onPick={send} /></Suspense>
               <div className="place-controls" data-testid="place-controls">
                 <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
                   aria-label={all ? 'Brightness on all' : `Brightness of ${forWhom}`} title="Brightness" disabled={sending} style={{ '--fill': `${slider === null ? 0 : percent(slider)}%` }}
@@ -224,7 +224,7 @@ export function PlacePanel({ place, artworks: inPlace, onClose, scenes = null, c
                     if (name) void sendAll({ kind: 'look', name });
                   }}>
                   <option value="">Look on all</option>
-                  {choices.map(choice => <option key={choice.key} value={choice.name}>{lookChoiceLabel(choice)}</option>)}
+                  {choices.filter(choice => !choice.livePatternId).map(choice => <option key={choice.key} value={choice.name}>{lookChoiceLabel(choice)}</option>)}
                 </select>
                 <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
                   disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'play' })}><IconPlay size={16} /></button>

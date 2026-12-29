@@ -17,10 +17,11 @@ import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
 import { RIPPLE_STEP_MS, glowSentence, middlePiece, recallRipple, sendGlow, sendRipple } from '../../lib/placeRipple.js';
 import { SEARCHING_SENTENCE, matchFoundCards, rememberBody, searchAccountRows, searchSentence } from '../../lib/placeSearch.js';
 import {
-  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, findPlace, localNetworkAnswer, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
+  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, checkPlaceInventory, findPiece, findPlace, localNetworkAnswer, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
   controlBody, controlFailureSentence, currentPlacePieces, placeFeedback, placeMembershipKey, reservePlace, sceneActions, sceneMembers, sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
 import { ALL_PIECES, sharedLook, wallClockPlan, wallSentence } from '../../lib/placeSet.js';
+import { activeLivePattern } from '../../lib/placeLivePatterns.js';
 
 function pendingJoinMessage(pieces) {
   const pending = pieces.filter(piece => piece.reason === 'wifi-pending');
@@ -115,9 +116,9 @@ export function usePlaceSession({
     const asked = secure ? await localNetworkAnswer(permissions) : 'unknown';
     if (!live.current || mine !== generation.current) return;
     if (asked === 'prompt') setSentence(BROWSER_ASK_SENTENCE);
-    const found = await findPlace(artworks, asked === 'prompt'
-      ? { timeoutMs: PLACE_ASK_TIMEOUT_MS, ...optionsRef.current }
-      : optionsRef.current);
+    const found = await findPlace(artworks, {
+      ...optionsRef.current, linked, ...(asked === 'prompt' && { timeoutMs: PLACE_ASK_TIMEOUT_MS }),
+    });
     if (!live.current || mine !== generation.current) return;
     found.forEach(noteSeenCard);
     setPieces(found);
@@ -161,7 +162,9 @@ export function usePlaceSession({
     if (!live.current || mine !== generation.current) return;
     const got = read.filter(entry => entry.piece.reachable);
     for (const { piece } of read) noteSeenCard(piece);
-    const next = (piecesRef.current || before).map(piece => read.find(entry => entry.piece.artworkId === piece.artworkId)?.piece || piece);
+    const updated = (piecesRef.current || before).map(piece => read.find(entry => entry.piece.artworkId === piece.artworkId)?.piece || piece);
+    const next = await checkPlaceInventory(updated, { ...optionsRef.current, linked });
+    if (!live.current || mine !== generation.current) return;
     foundRef.current = { ...foundRef.current, ...Object.fromEntries(got.map(entry => [entry.piece.cardId, [entry.piece.host]])) };
     optionsRef.current = { ...optionsRef.current, found: foundRef.current };
     // The library learns where each piece was found, quietly. A failure changes nothing.
@@ -218,8 +221,8 @@ export function usePlaceSession({
   // What a piece shows once the card confirmed one write, without reading it again.
   const applied = (piece, action) => {
     if (action.kind === 'look') {
-      const wanted = piece.looks.find(look => look.name.trim().toLowerCase() === action.name.trim().toLowerCase());
-      return wanted ? applied(piece, { kind: 'look-id', lookId: wanted.id }) : piece;
+      const lookId = controlBody(piece, action)?.patternId;
+      return lookId ? applied(piece, { kind: 'look-id', lookId }) : piece;
     }
     if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId, blackout: false, playing: false, stream: '', lookConflict: false };
     if (action.kind === 'power') return { ...piece, blackout: !action.on };
@@ -331,10 +334,10 @@ export function usePlaceSession({
       if (live.current) setSending(false);
     }
   };
-  const prepare = async (list, ready, retry, subset, actionId) => {
+  const prepare = async (list, ready, retry, subset, actionId, liveChoice) => {
     const permissions = round();
     const reservation = await reservePlace(list, {
-      ...permissions, ready, excluded: subset,
+      ...permissions, ready, excluded: subset, liveChoice,
     });
     if (!permissions.current()) {
       if (actionId) finishCardAction(actionId, 'cancelled', { code: 'superseded' });
@@ -368,7 +371,8 @@ export function usePlaceSession({
     const list = together(piecesRef.current);
     const actionId = beginGroupLook(action);
     const permissions = await prepare(list, piece => Boolean(controlBody(piece, action)),
-      available => sendAll(action, { wall, subset: available }), subset, actionId);
+      action.livePatternId ? null : available => sendAll(action, { wall, subset: available }), subset, actionId,
+      action.livePatternId ? action : null);
     if (!permissions) return;
     // Brightness is dragged, and Off should not travel, so both go out at once.
     const { results, spreadMs, summary } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
@@ -507,6 +511,10 @@ export function usePlaceSession({
   const saveScene = async (name, existing) => {
     const api = scenesRef.current;
     if (!api || sceneBusy) return false;
+    if (together(piecesRef.current).some(activeLivePattern)) {
+      setSentence('Built-in patterns are live only. Choose a saved look before saving a mood.');
+      return false;
+    }
     setSceneBusy(true);
     setSentence('');
     const payload = sceneFromPieces(together(piecesRef.current));

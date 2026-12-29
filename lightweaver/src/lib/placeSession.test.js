@@ -9,6 +9,8 @@ import {
 } from './placeSession.js';
 import { recallRipple } from './placeRipple.js';
 import * as session from './placeSession.js';
+import { groupLookReport, playingAfter, pieceLookLine } from './placePlaying.js';
+import { resumeOf } from './pieceResume.js';
 
 const LOOKS = {
   a: [{ id: 'l-ember', label: 'Ember' }, { id: 'l-drift', label: 'Drift' }],
@@ -70,6 +72,204 @@ const CARDS = [
   { cardId: 'lw-000000000002', hostname: 'lw-000000000002.local', address: '192.168.1.22' },
   { cardId: 'lw-000000000003', hostname: 'lw-000000000003.local', address: null },
 ];
+
+// Distinct installed looks, each card with the same built-in pattern bank.
+// /api/firmware-info, not /api/status, vouches for the complete inventory.
+function liveRoom(number = 0) {
+  const calls = [];
+  const cards = [1, 2].map(index => {
+    const id = 'piece-' + index;
+    const cardId = 'lw-0200000000' + number + index;
+    const host = 'piece-' + index + '.local';
+    const status = {
+      app: 'Lightweaver', cardId, bootId: 'boot-' + index, firmwareVersion: '1.9.1', buildNumber: 3500,
+      buildId: 'a'.repeat(40), knownGoodProject: true, safeMode: false, provisionalSetup: false,
+      commandReady: true, playbackReady: true, configValid: true, outputReady: true,
+      capabilities: { exactWrites: { version: 1 }, patternBank: 4, controllerLease: 1, warmFade: 1 },
+      controller: { active: false, busy: false, generation: 0, label: '', screen: '', expiresInMs: 0 },
+      projectId: id, projectRevision: 1, projectFingerprint: String(index).repeat(16),
+      currentLookId: id, currentPatternId: id,
+    };
+    return {
+      artwork: { ...ART(id, id, cardId), cardHostname: host }, host, status,
+      info: { ...status, projectId: undefined, piece: { id }, lookCount: 1 },
+      patterns: { currentId: id, patterns: [{ id, label: 'Custom ' + index }] },
+      zones: { blackout: false, zones: [{ id: 'a', brightness: 0.5, patternId: id }] },
+    };
+  });
+  const fetchImpl = async (url, init) => {
+    const { host, pathname } = new URL(url);
+    const card = cards.find(item => item.host === host);
+    calls.push({ host, pathname, init });
+    const { cardId, bootId } = card.status;
+    if (pathname === '/api/controller') {
+      const body = JSON.parse(init.body);
+      card.status.controller = { active: body.action !== 'release', busy: false, generation: 1, label: body.label, screen: body.screen, expiresInMs: 15000 };
+      return { ok: true, json: async () => ({ ok: true, cardId, bootId, controller: card.status.controller }) };
+    }
+    if (pathname === '/api/exact/v1/control') {
+      const { patternId } = JSON.parse(init.body);
+      const appliedPatternId = card.refuse ? 'other' : patternId;
+      card.patterns.currentId = card.status.currentLookId = card.status.currentPatternId = appliedPatternId;
+      return { ok: true, json: async () => ({ ok: true, cardId, appliedPatternId, affectedOutputCount: 1,
+        patternId, confirmedLook: { patternId, zone: '', syncZones: true } }) };
+    }
+    const response = { '/api/status': card.status, '/api/patterns': card.patterns,
+      '/api/zones': card.zones, '/api/firmware-info': card.info }[pathname];
+    return { ok: !!response, json: async () => structuredClone(response) };
+  };
+  return { cards, calls, fetchImpl, read: () => findPlace(cards.map(item => item.artwork), { fetchImpl }) };
+}
+
+test('a complete disjoint group offers verified built-ins for live play without adding installed looks', async () => {
+  const { read, calls } = liveRoom();
+  const pieces = await read();
+  const choices = lookChoices(pieces).filter(item => item.onAll);
+  assert.deepEqual(choices.map(item => item.name), ['Aurora', 'Fire', 'Ocean', 'Plasma', 'Ripple', 'Warm Fade']);
+  assert.equal(calls.filter(call => call.pathname === '/api/firmware-info').length, 2);
+  assert.ok(calls.every(call => !call.init.method || call.init.method === 'GET'));
+  for (const piece of pieces) {
+    assert.equal(piece.looks.length, 1);
+    assert.equal(lookIdFor(piece, 'Aurora'), null);
+    assert.equal(controlBody(piece, { kind: 'look', name: 'Aurora' }), null);
+    assert.deepEqual(controlBody(piece, choices[0]), { patternId: 'aurora', syncZones: true });
+  }
+});
+
+test('a stock request cannot reinterpret custom IDs or labels, a solo or a shared installed choice', async () => {
+  const r = liveRoom();
+  r.cards[0].patterns.patterns = [{ id: 'aurora', label: ' Custom ' }];
+  r.cards[1].patterns.patterns = [{ id: 'other', label: ' fIRe ' }];
+  const pieces = await r.read();
+  assert.deepEqual(lookChoices(pieces).filter(c => c.onAll).map(c => c.name), ['Ocean', 'Plasma', 'Ripple', 'Warm Fade']);
+  assert.deepEqual(lookChoices([pieces[0]]).map(c => c.name), ['Custom']);
+  assert.ok(!lookChoices([...pieces, { artworkId: 'unknown', reachable: false }]).some(c => c.livePatternId));
+  r.cards[1].patterns.patterns = [{ id: 'other', label: 'CUSTOM' }];
+  r.calls.length = 0;
+  const installed = await r.read();
+  assert.deepEqual(lookChoices(installed).map(c => c.name), ['Custom']);
+  assert.equal(controlBody(installed[1], { kind: 'look', name: 'Custom' }).patternId, 'other');
+  assert.ok(!r.calls.some(call => call.pathname === '/api/firmware-info'));
+});
+
+test('after five overlapping names only Warm Fade remains, with explicit support and no ID or name collision', async () => {
+  const r = liveRoom();
+  const [a, b] = r.cards;
+  a.patterns.patterns = ['aurora', 'plasma', 'ripple'].map(id => ({ id, label: id }));
+  b.patterns.patterns = ['ocean', 'fire'].map(id => ({ id, label: id }));
+  a.info.lookCount = 3;
+  b.info.lookCount = 2;
+  const choices = async () => lookChoices(await r.read()).filter(c => c.onAll);
+  const live = await choices();
+  assert.deepEqual(live.map(c => c.livePatternId), ['warm-fade']);
+  b.info.capabilities = { ...b.info.capabilities, warmFade: undefined };
+  assert.deepEqual(await choices(), []);
+  b.info.capabilities.warmFade = 1;
+  a.status.capabilities = { ...a.status.capabilities, warmFade: undefined };
+  assert.deepEqual(await choices(), []);
+  a.status.capabilities.warmFade = 1;
+  a.info.lookCount++;
+  a.patterns.patterns.push({ id: 'other', label: ' Warm Fade ' });
+  assert.deepEqual(await choices(), []);
+  a.patterns.patterns[3] = { id: 'warm-fade', label: 'Custom' };
+  assert.deepEqual(await choices(), []);
+});
+
+test('a partial, mixed or conflicting group cannot advertise a live pattern', async () => {
+  for (const change of [
+    card => { card.info = null; },
+    card => { card.zones = null; },
+    card => { card.patterns = null; },
+    card => { card.info.lookCount = 2; },
+    card => { card.patterns.patterns[0].label = ''; },
+    card => { card.info.piece.id = 'other'; },
+    card => { card.info.projectRevision++; },
+    card => { card.info.projectFingerprint = 'other'; },
+    card => { card.info.cardId = 'lw-111111111111'; },
+    card => { card.info.bootId = 'newer'; },
+    card => { card.info.buildId = 'newer'; },
+    card => { card.info.buildNumber = card.status.buildNumber = 3501; },
+    card => { card.info.firmwareVersion = card.status.firmwareVersion = 'newer'; },
+    card => { card.status.capabilities.patternBank = 3; },
+    card => { card.status.capabilities.exactWrites = null; },
+    card => { card.status.outputReady = false; },
+    card => { card.status.safeMode = true; },
+    card => { card.zones.blackout = true; },
+    card => { card.patterns.currentId = 'other'; },
+    card => { card.status.wifi = { transitionPending: true }; },
+  ]) {
+    const r = liveRoom();
+    change(r.cards[1]);
+    assert.ok(!lookChoices(await r.read()).some(c => c.livePatternId), String(change));
+    assert.ok(r.calls.every(call => call.init.method !== 'POST'), String(change));
+  }
+});
+
+test('live choices are bound to the complete discovery and a fresh matching preflight before any writes', async () => {
+  const r = liveRoom(1);
+  const pieces = await r.read();
+  const choice = lookChoices(pieces)[0];
+  assert.equal(choice.livePatternId, 'aurora');
+  const denied = await reservePlace(pieces, { fetchImpl: r.fetchImpl, liveChoice: choice, ready: () => false });
+  assert.equal(denied.stopped, true);
+  await sendToOne(pieces[0], choice, { fetchImpl: r.fetchImpl });
+  await sendToAll(await r.read(), choice, { fetchImpl: r.fetchImpl });
+  await sendToAll(pieces, { ...choice }, { fetchImpl: r.fetchImpl });
+  for (const change of [{ bootId: 'later' }, { projectRevision: 2 }, { projectHead: 'new' },
+    { projectFingerprint: 'changed' }, { commandReady: false }, { capabilities: { exactWrites: { version: 1 }, patternBank: 2 } }]) {
+    const original = r.cards[1].status;
+    r.cards[1].status = { ...original, ...change };
+    const sent = await sendToAll(pieces, choice, { fetchImpl: r.fetchImpl, allowPartial: true });
+    assert.equal(sent.summary.accepted, 0);
+    r.cards[1].status = original;
+  }
+  assert.ok(r.calls.every(call => call.init.method !== 'POST'));
+});
+
+test('a live pattern receipt must apply to all sections with a positive output count', async () => {
+  const pieces = await liveRoom(4).read();
+  const choice = lookChoices(pieces)[0];
+  const report = { ok: true, cardId: pieces[0].cardId, appliedPatternId: 'aurora', affectedOutputCount: 1,
+    confirmedLook: { patternId: 'aurora', zone: '', syncZones: true } };
+  const check = change => session.checkControlReply({ ok: true, json: async () => ({ ...report, ...change }) },
+    pieces[0], controlBody(pieces[0], choice), choice);
+  await check({});
+  for (const wrong of [{ affectedOutputCount: undefined }, { affectedOutputCount: 0 },
+    { confirmedLook: undefined }, { confirmedLook: { ...report.confirmedLook, zone: 'only-one' } },
+    { confirmedLook: { ...report.confirmedLook, syncZones: false } }, { appliedPatternId: 'fire' }]) {
+    await assert.rejects(check(wrong), { reason: 'unconfirmed' });
+  }
+});
+
+test('verified built-ins use exact per-card control and remain live after a fresh read without touching memory', async () => {
+  const r = liveRoom(2);
+  const pieces = await r.read();
+  const choice = lookChoices(pieces)[0];
+  const sent = await sendToAll(pieces, choice, { fetchImpl: r.fetchImpl });
+  assert.deepEqual(sent.results.map(item => item.status), ['changed', 'changed'], JSON.stringify(sent.results));
+  assert.equal(sent.summary.verified, 2);
+  const controls = r.calls.filter(call => call.pathname.endsWith('/control'));
+  assert.equal(controls.length, 2);
+  for (const { init, pathname, host } of controls) {
+    assert.equal(pathname, '/api/exact/v1/control');
+    const piece = pieces.find(p => p.host === host);
+    assert.equal(init.headers.get('X-Lightweaver-Card-Id'), piece.cardId);
+    assert.equal(init.headers.get('X-Lightweaver-Boot-Id'), piece.bootId);
+    assert.deepEqual(JSON.parse(init.body), { patternId: 'aurora', syncZones: true });
+  }
+  const read = await r.read();
+  assert.equal(groupLookReport(read).playing, 'Aurora');
+  assert.equal(pieceLookLine(read[0]), 'Aurora · Live only');
+  assert.equal(resumeOf(read[0]), null);
+  const remembered = { all: { look: 'Custom', brightness: 0.3 }, own: {} };
+  assert.equal(playingAfter(remembered, { who: 'all', pieces: read }), remembered);
+  assert.equal(groupLookReport([{ ...read[0], stream: 'Live stream' }, read[1]]).playing, null);
+  r.cards[1].refuse = true;
+  const partial = await sendToAll(read, lookChoices(read)[1], { fetchImpl: r.fetchImpl });
+  assert.equal(partial.summary.accepted, 1);
+  assert.equal(partial.summary.verified, 1);
+  assert.equal(r.calls.filter(call => call.pathname.endsWith('/control')).length, 4);
+});
 
 test('a room read distinguishes current streams from the installed look and stale source labels', () => {
   const art = ART('a', 'Tree', CARDS[0].cardId);

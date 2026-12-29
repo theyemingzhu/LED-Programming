@@ -35,6 +35,7 @@ import { withControllerHeaders } from './cardController.js';
 import { currentPlaceSummary, reservePlaceControls, roomReadback, withPlaceDispatch } from './placeController.js';
 import { noteCardAction } from './cardActionTrail.js';
 import { actionTarget } from './editorTrail.js';
+import { availableLivePatterns, checkLivePatterns, livePatternCandidate, sameLiveProject } from './placeLivePatterns.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
 export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
@@ -163,6 +164,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     lookLimit: Number(status?.limits?.looks) || 32,
     lastCrashReason: text(status?.lastCrash?.reason),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
+    ...(status?.cardId === artwork.cardId && livePatternCandidate(status, patterns, zones)
+      && { firmwareVersion: status.firmwareVersion }),
     buildId: text(status?.buildId),
     projectId: text(status?.projectId) || text(status?.piece?.id),
     projectRevision: status?.projectRevision ?? null,
@@ -270,9 +273,19 @@ export async function readCrashLog(piece, { fetchImpl = globalThis.fetch, timeou
   try { return await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/crash-log`, {}, timeoutMs); } catch { return null; }
 }
 
-// Find every piece of a place at once. One round, nothing kept.
-export function findPlace(artworks, options = {}) {
-  return Promise.all(artworks.map(artwork => findPiece(artwork, options)));
+// Keep the ordinary three reads for single cards and shared installed looks.
+// Only a complete group without a shared look needs an independent count.
+export async function checkPlaceInventory(pieces, { linked, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+  const group = linked ? pieces.filter(piece => linked.includes(piece.artworkId)) : pieces;
+  if ((linked && group.length !== linked.length) || lookChoices(group).some(choice => choice.onAll)) return pieces;
+  const liveGroup = await checkLivePatterns(group, piece =>
+    readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/firmware-info', { redirect: 'error' }, timeoutMs));
+  return liveGroup ? pieces.map(piece => group.includes(piece) ? { ...piece, liveGroup } : piece) : pieces;
+}
+
+export async function findPlace(artworks, options = {}) {
+  const pieces = await Promise.all(artworks.map(artwork => findPiece(artwork, options)));
+  return checkPlaceInventory(pieces, options);
 }
 
 // ---- looks matched by name ----
@@ -296,7 +309,8 @@ export function lookChoices(pieces) {
     const missing = reachable.filter(piece => !entry.have.has(piece.artworkId)).map(piece => piece.name);
     return { key, name: entry.name, onAll: missing.length === 0, missing };
   });
-  return [...choices.filter(choice => choice.onAll), ...choices.filter(choice => !choice.onAll)];
+  const common = choices.filter(choice => choice.onAll);
+  return [...(common.length ? common : availableLivePatterns(pieces)), ...choices.filter(choice => !choice.onAll)];
 }
 
 export function lookChoiceLabel(choice) {
@@ -323,6 +337,9 @@ function joinNames(names) {
 // Brightness never goes above the ceiling the piece reports.
 export function controlBody(piece, action) {
   if (action?.kind === 'look') {
+    if (action.livePatternId) {
+      return piece.liveGroup?.choices.includes(action) ? { patternId: action.livePatternId, syncZones: true } : null;
+    }
     const id = lookIdFor(piece, action.name);
     return id ? { patternId: id, syncZones: true } : null;
   }
@@ -366,7 +383,7 @@ export function boundControlRequest(piece, body) {
 
 // A write may have landed even if the reply was cut off. Never retry it here,
 // guess that it worked, or let a reply from another card confirm this one.
-export async function checkControlReply(response, piece, body) {
+export async function checkControlReply(response, piece, body, liveChoice) {
   const reject = reason => { throw Object.assign(new Error(reason), { reason }); };
   let ack;
   try { ack = await response.json(); } catch { reject('unconfirmed'); }
@@ -381,6 +398,9 @@ export async function checkControlReply(response, piece, body) {
     // The card echoes accepted requests in patternId and confirmedLook.
     // Only appliedPatternId says which look the whole piece actually plays.
     if (piece.exact && (ack.cardId !== piece.cardId || ack.appliedPatternId !== body.patternId)) reject('unconfirmed');
+    if (liveChoice && (liveChoice.livePatternId !== body.patternId || !Number.isSafeInteger(ack.affectedOutputCount)
+      || ack.affectedOutputCount < 1 || ack.confirmedLook?.patternId !== body.patternId
+      || ack.confirmedLook.zone !== '' || ack.confirmedLook.syncZones !== true)) reject('unconfirmed');
     const ids = [ack.patternId, ack.appliedPatternId, ack.confirmedLook?.patternId];
     if (ids.some(id => id !== undefined && id !== body.patternId) || ack.blackout === true) reject('unconfirmed');
   }
@@ -418,7 +438,7 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
     end = proof?.holdCommand?.();
     sent();
     const response = await fetchImpl(request.url, { ...init, signal: controller.signal });
-    const ack = await checkControlReply(response, piece, body);
+    const ack = await checkControlReply(response, piece, body, reservation.liveChoice);
     if (reservation.lateReceipt?.(piece, body, ack, onLateReceipt)) return;
     reservation.verify(piece);
   } catch (error) {
@@ -430,12 +450,23 @@ async function postControl(piece, body, { fetchImpl, timeoutMs, reservation, sen
   }
 }
 
-export function reservePlace(pieces, options = {}) {
-  const { fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = options;
-  return reservePlaceControls(pieces, {
+export async function reservePlace(pieces, options = {}) {
+  const { fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS, liveChoice } = options;
+  const reservation = await reservePlaceControls(pieces, {
     ...options,
-    read: piece => readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs),
+    ...(liveChoice && {
+      guardControllers: true, allowPartial: false, excluded: null,
+      ready: piece => availableLivePatterns(pieces).includes(liveChoice) && (!options.ready || options.ready(piece)),
+    }),
+    read: async piece => {
+      const status = await readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);
+      if (liveChoice && !sameLiveProject(piece, status, liveChoice)) {
+        throw Object.assign(new Error('Check the group again.'), { reason: 'preview-changed' });
+      }
+      return status;
+    },
   });
+  return liveChoice ? { ...reservation, liveChoice } : reservation;
 }
 
 // The default is all or none before dispatch. Once sent, each acknowledgement
@@ -454,6 +485,7 @@ export async function sendToAll(pieces, action, {
   const read = piece => readJson(fetchImpl, cardHostToUrl(piece.host) + '/api/status', { redirect: 'error' }, timeoutMs);
   const reservation = held || await reservePlace(pieces, {
     ready: piece => Boolean(controlBody(piece, action)), timeoutMs, fetchImpl, allowPartial, guardControllers, signal, assignment, current, excluded,
+    liveChoice: action?.livePatternId ? action : null,
   });
   const sentAt = [];
   const accepted = new Set();
@@ -462,6 +494,7 @@ export async function sendToAll(pieces, action, {
     const refusal = reservation.failures.get(piece.artworkId);
     if (refusal) return refusal;
     if (reservation.stopped) return { status: 'ready' };
+    if (action?.livePatternId && reservation.liveChoice !== action) return { status: 'skipped' };
     reservation.verify(piece);
     const body = controlBody(piece, action);
     if (!body) return { status: 'skipped' };
