@@ -191,3 +191,7 @@
 /* LED detail by zoom (LedStyles ledDetail): numbers and data direction close in. */
 .lw-led-number { fill: var(--text-mid); font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-weight: 500; }
 .lw-led-chevron { fill: none; stroke: var(--text-lo); stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── The rounded frame around a selected strip (SelectedSleeves.jsx) ───── */
+.lw-selected-sleeve-edge { stroke: var(--strip-frame); }
+.lw-selected-sleeve-inside { stroke: var(--strip-frame-inside); }

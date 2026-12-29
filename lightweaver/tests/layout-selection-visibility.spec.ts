@@ -26,21 +26,21 @@ test('selected identity stays compact and its overlays leave the strip grabbable
   await createTwoLineStrips(page);
   const id = await page.locator('.la-strip-item').first().getAttribute('data-strip-id');
   const hit = page.locator(`[data-strip-path="${id}"]`);
-  const halo = page.getByTestId('selected-strip-halo');
-  const core = page.getByTestId('selected-strip-core');
+  const edge = page.locator('.lw-selected-sleeve-edge');
+  const inside = page.locator('.lw-selected-sleeve-inside');
   const label = page.getByTestId(`strip-callout-${id}`);
   await expect(label).toHaveAttribute('data-selected', 'true');
   await expect(page.getByTestId('selected-strip-badge')).toHaveCount(0);
-  await expect(halo).toHaveAttribute('d', (await hit.getAttribute('d'))!);
-  await expect(halo).toHaveAttribute('stroke', 'oklch(66% 0.025 75)');
-  for (const overlay of [halo, core]) await expect(overlay).toHaveCSS('pointer-events', 'none');
+  await expect(edge).toHaveAttribute('d', (await hit.getAttribute('d'))!);
+  for (const overlay of [edge, inside]) await expect(overlay).toHaveCSS('pointer-events', 'none');
   await expect(label).toHaveCSS('pointer-events', 'all');
   await expect(hit).toHaveCSS('cursor', 'grab');
   for (const zoomedOut of [false, true]) {
     if (zoomedOut) for (let i = 0; i < 8; i++) await zoomOut(page);
     await overCanvas(page);
-    expect(await screenSize(halo, 'stroke-width')).toBeCloseTo(4.5, 1);
-    expect(await screenSize(core, 'stroke-width')).toBeCloseTo(2.25, 1);
+    // The gold edge is 1.25 screen pixels on each side of the inside, at any zoom.
+    expect(await screenSize(edge, 'stroke-width') - await screenSize(inside, 'stroke-width')).toBeCloseTo(2.5, 1);
+    expect(await screenSize(inside, 'stroke-width')).toBeGreaterThan(10);
     expect(await screenSize(label.locator('text').first(), 'font-size')).toBeCloseTo(11, 1);
   }
   await fitAll(page);
@@ -169,8 +169,8 @@ test('selected annotation and selection strokes remain screen-sized at both nume
   test.setTimeout(60_000);
   await createTwoLineStrips(page);
   const label = page.locator('.lw-strip-callout[data-selected="true"]');
-  const halo = page.getByTestId('selected-strip-halo');
-  const core = page.getByTestId('selected-strip-core');
+  const edge = page.locator('.lw-selected-sleeve-edge');
+  const inside = page.locator('.lw-selected-sleeve-inside');
   const chip = label.locator('rect');
   const originalName = (await page.locator('.la-strip-row .layer-name').first().innerText()).trim();
   const paintedWidth = async () => await screenSize(chip, 'width') + await screenSize(chip, 'stroke-width');
@@ -187,8 +187,9 @@ test('selected annotation and selection strokes remain screen-sized at both nume
       expect(Number(maximum?.split(/\s+/)[2])).toBeLessThanOrEqual(640 / 1e6 * 1.001);
     }
     await expect(label).toBeVisible();
-    expect(await screenSize(halo, 'stroke-width')).toBeCloseTo(4.5, 1);
-    expect(await screenSize(core, 'stroke-width')).toBeCloseTo(2.25, 1);
+    // The gold edge is 1.25 screen pixels on each side of the inside, at any zoom.
+    expect(await screenSize(edge, 'stroke-width') - await screenSize(inside, 'stroke-width')).toBeCloseTo(2.5, 1);
+    expect(await screenSize(inside, 'stroke-width')).toBeGreaterThan(10);
     expect(await screenSize(label.locator('text').first(), 'font-size')).toBeCloseTo(11, 1);
     const box = await label.locator('rect').boundingBox();
     expect(box!.width).toBeGreaterThan(100);
@@ -207,7 +208,7 @@ test('selected annotation and selection strokes remain screen-sized at both nume
     await nameSelectedStrip(page, originalName);
     expect(await paintedWidth()).toBeCloseTo(compactFitWidth, 1);
     await nameSelectedStrip(page, longStripName);
-    for (const overlay of [halo, core]) await expect(overlay).toHaveCSS('pointer-events', 'none');
+    for (const overlay of [edge, inside]) await expect(overlay).toHaveCSS('pointer-events', 'none');
     await expect(label).toHaveCSS('pointer-events', 'all');
   }
 });

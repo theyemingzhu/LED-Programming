@@ -63,7 +63,7 @@ import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
 import { stripFacingAngle } from '../../../lib/stripFacing.js';
-import { offsetOutlinePath } from './selectionOutline.js';
+import { SelectedSleeves } from './SelectedSleeves.jsx';
 import { selectionTint } from '../layers/layerTints.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
@@ -531,31 +531,8 @@ export function LayoutCanvas({
     return colors.size === 1 ? [...colors][0] : 'var(--text-mid)';
   }, [selectedStripIdSet, selectionColorOf]);
   const selectedDotRadius = annotationScale * 5.8;
-  const selectedBloomRadius = Math.max(vbScale * 3.1, annotationScale * 4.5);
   // True when the wiring aid paints this strip (white, blue first, red last).
   const markerShows = id => Boolean(wiringMarker?.get(id)?.some(mark => mark !== 'dim'));
-  const selectedLedOutlines = useMemo(() => {
-    if (!showLedDots || !selectedStripIdSet.size) return [];
-    const widest = selectedDotRadius + annotationScale * 1.1;
-    return strips
-      .filter(strip => selectedStripIdSet.has(strip.id) && !hidden[strip.id] && strip.pixels.length > 0)
-      .map(strip => {
-        // Each ring stays inside its own pixel's share of the strip, so
-        // neighbours never touch and every pixel can be counted.
-        const [first, second] = strip.pixels;
-        const pitch = second ? Math.hypot(second.x - first.x, second.y - first.y) : Infinity;
-        const radius = Math.max(annotationScale * 2.6, Math.min(widest, pitch * 0.36));
-        const arc = `a ${radius} ${radius} 0 1 0 ${radius * 2} 0 a ${radius} ${radius} 0 1 0 ${-radius * 2} 0 Z`;
-        return {
-          id: strip.id,
-          path: strip.pixels.map(pixel => `M ${pixel.x - radius} ${pixel.y} ${arc}`).join(' '),
-          // One line through the strip's pixels: the selection reads as a band
-          // along the strip, not a ring around every light.
-          band: strip.pixels.map((pixel, index) => `${index ? 'L' : 'M'} ${pixel.x} ${pixel.y}`).join(' '),
-          bandWidth: radius * 2.6,
-        };
-      });
-  }, [showLedDots, selectedStripIdSet, selectedDotRadius, annotationScale, strips, hidden]);
   // The path is the drag/select target behind the LED dots. Keep its corridor
   // usable in screen pixels when the camera is zoomed far out; artwork geometry
   // and the LED positions themselves remain unchanged.
@@ -570,10 +547,10 @@ export function LayoutCanvas({
   };
   // Names are not drawn on every strip any more: each strip has a small numbered
   // dot at its first light, and a name chip shows for the selected and the hovered strip.
-  // While the pointer is in a side panel or the timeline the selected strip only wears a thin outline beside it,
-  // so the lights can be watched while swatches are changed. The box, handles, name chip, LED 1 callout and the
-  // band come back when the pointer is over the canvas, and stay during any drag. "Show selection on canvas"
-  // off keeps the thin outline even then.
+  // While the pointer is in a side panel or the timeline the selected strip only wears its rounded frame
+  // (SelectedSleeves.jsx), so the lights can be watched while swatches are changed. The box, handles, name chip
+  // and LED 1 callout come back when the pointer is over the canvas, and stay during any drag. "Show selection
+  // on canvas" off keeps only the frame even then.
   const [pointerOverCanvas, setPointerOverCanvas] = useState(false);
   const draggingOnCanvas = Boolean(isEditingGesture || rotateDrag || scaleDrag || endDrag || reflectDrag);
   const selectionEdges = showSelection && (pointerOverCanvas || draggingOnCanvas);
@@ -1030,6 +1007,10 @@ export function LayoutCanvas({
               </g>
             )}
 
+            {/* The selection: one rounded frame per strip, over the glow and under every line and light. */}
+            {!wallView && <SelectedSleeves strips={strips.filter(strip => selectedStripIdSet.has(strip.id) && !hidden[strip.id])}
+                                           piece={ledSpacing} scale={annotationScale} numbers={wireMarks}/>}
+
             {/* ── Strip paths ── */}
             {/* A selected closed shape can be grabbed from its empty center.
                 Keep this fill behind every strip stroke so an overlapping
@@ -1129,10 +1110,9 @@ export function LayoutCanvas({
                         data-twin={isTwin(s) ? s.twinOf : undefined}
                         stroke={railColor}
                         strokeDasharray={isTwin(s) ? `${annotationScale * 5} ${annotationScale * 3}` : undefined}
-                        strokeWidth={annotationScale * (inSelection ? 2 : 1.6)} fill="none"
+                        strokeWidth={annotationScale * 1.6} fill="none"
                         pointerEvents="none"
-                        opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection ? 0.95 : 0.85}
-                        style={{ filter: isSel && !isEditingGesture && selectionEdges ? `drop-shadow(0 0 3px ${stripColor})` : 'none' }}/>
+                        opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection && showLedDots ? 0.3 : 0.85}/>
                   {!isHid && hoverStripId === s.id && !inSelection && !isEditingGesture && !spaceHeld && (
                     <path className="lw-hover-pre" data-testid={`hover-pre-${s.id}`} d={s.pathData}
                           stroke={selectionColorOf(s.id)} strokeWidth={annotationScale * 2.5} aria-hidden="true"/>
@@ -1182,34 +1162,6 @@ export function LayoutCanvas({
                       pointerEvents="none"
                       opacity={0.42}
                     />
-                  )}
-                  {isSel && !isHid && selectionEdges && (
-                    <>
-                      {/* Thin translucent ribbon, not a thick tube — keeps LED dots readable */}
-                      <path
-                        data-testid="selected-strip-halo"
-                        d={s.pathData}
-                        fill="none"
-                        stroke="oklch(66% 0.025 75)"
-                        strokeWidth={annotationScale * 4.5}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        pointerEvents="none"
-                        opacity={0.55}
-                      />
-                      {/* Faint core spine, not a solid line — same readability goal */}
-                      <path
-                        data-testid="selected-strip-core"
-                        d={s.pathData}
-                        fill="none"
-                        stroke="white"
-                        strokeWidth={annotationScale * 2.25}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        pointerEvents="none"
-                        opacity={0.35}
-                      />
-                    </>
                   )}
                 </g>
               );
@@ -1300,28 +1252,6 @@ export function LayoutCanvas({
                 <circle r={vbScale * 3}/>
               </g>
             )}
-
-            {/* The selection under the lights, never over them: the LED dots below are drawn after it. */}
-            {/* In Wiring the white chips with blue and red ends already show the selection, so the band steps aside. */}
-            {selectionEdges && selectedLedOutlines.filter(({ id }) => !markerShows(id)).map(({ id, band, bandWidth }) => (
-              <g key={id} className="lw-selected-leds" data-testid={`selected-leds-${id}`}
-                 fill="none" pointerEvents="none" aria-hidden="true">
-                {/* The selection colour used everywhere else on this canvas, as a soft band along the strip. */}
-                <path d={band} stroke={selectionColorOf(id)} strokeWidth={bandWidth} strokeLinecap="round" strokeLinejoin="round" opacity={0.3}/>
-              </g>
-            ))}
-
-            {/* Pointer away from the canvas, or Show selection off: one 1px line beside the strip, nothing over its lights. */}
-            {!selectionEdges && !isEditingGesture && strips
-              .filter(strip => selectedStripIdSet.has(strip.id) && !hidden[strip.id] && !markerShows(strip.id))
-              .map(strip => {
-                const d = offsetOutlinePath(strip.pixels, annotationScale * 10);
-                return d ? (
-                  <path key={`${strip.id}-thin`} data-testid={`selected-outline-${strip.id}`} className="lw-selected-outline" d={d}
-                        fill="none" stroke={selectionColorOf(strip.id)} strokeWidth="1" vectorEffect="non-scaling-stroke"
-                        strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" aria-hidden="true"/>
-                ) : null;
-              })}
 
             {/* ── What a tap lands on while an LED is being picked (LedDots.jsx) ── */}
             {showLedDots && strips.filter(s => !hidden[s.id] && (LED_DOTS_READABLE || firstLedPicker?.stripId === s.id || kaleidoscopeEditor?.stripId === s.id)).map(s => (

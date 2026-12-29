@@ -64,13 +64,11 @@ test('a saved v5 arrangement that does not know Adjust gains it after Overlays',
 test('the selection box, handles and LED 1 callout wait for the pointer to enter the canvas', async ({ page }) => {
   await openArrangeWithLine(page);
   await overPanel(page);
-  // Away from the canvas: one thin outline beside the strip, nothing over the lights.
-  await expect(page.locator('[data-testid^="selected-outline-"]')).toHaveCount(1);
+  // Away from the canvas: one rounded frame around the strip's lights, nothing over them.
+  await expect(page.locator('.lw-selected-sleeve-edge')).toHaveCount(1);
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
   await expect(page.getByTestId('selection-handle-nw')).toHaveCount(0);
   await expect(page.getByTestId('first-led-marker')).toHaveCount(0);
-  await expect(page.getByTestId('selected-strip-halo')).toHaveCount(0);
-  await expect(page.locator('.lw-selected-leds')).toHaveCount(0);
   await expect(page.locator('.lw-strip-chip')).toHaveCount(0);
   await expect(page.locator('[data-testid^="strip-end-"]')).toHaveCount(0);
   // The lights draw whole: the dots layer is after everything that marks the selection.
@@ -78,8 +76,8 @@ test('the selection box, handles and LED 1 callout wait for the pointer to enter
     const svg = document.querySelector('.lw-viewport svg')!;
     const all = [...svg.querySelectorAll('*')];
     const dot = all.findIndex(node => node.getAttribute('data-testid')?.startsWith('strip-led-'));
-    const mark = all.findIndex(node => node.classList.contains('lw-selected-outline') || node.classList.contains('lw-selected-leds'));
-    return mark < dot;
+    const mark = all.findIndex(node => node.classList.contains('lw-selected-sleeves'));
+    return mark >= 0 && mark < dot;
   });
   expect(lastIsDots).toBe(true);
 
@@ -87,7 +85,7 @@ test('the selection box, handles and LED 1 callout wait for the pointer to enter
   await overCanvas(page);
   await expect(page.getByTestId('selection-box')).toBeVisible();
   await expect(page.getByTestId('selection-handle-nw')).toBeVisible();
-  await expect(page.locator('[data-testid^="selected-outline-"]')).toHaveCount(0);
+  await expect(page.locator('.lw-selected-sleeve-edge')).toHaveCount(1);
   await expect(page.getByTestId('first-led-marker')).toHaveCount(0);
   // On the strip itself: the LED 1 callout shows.
   const at = await page.locator('[data-strip-path]').first().evaluate((node: SVGPathElement) => {
@@ -104,7 +102,7 @@ test('the selection box, handles and LED 1 callout wait for the pointer to enter
   await expect(page.getByTestId('first-led-marker')).toHaveCount(0);
 });
 
-test('View > Show selection on canvas off keeps only the thin outline, even over the canvas, and is remembered', async ({ page }) => {
+test('View > Show selection on canvas off keeps only the rounded frame, even over the canvas, and is remembered', async ({ page }) => {
   await openArrangeWithLine(page);
   await overCanvas(page);
   await expect(page.getByTestId('selection-box')).toBeVisible();
@@ -113,7 +111,7 @@ test('View > Show selection on canvas off keeps only the thin outline, even over
   await page.getByTestId('zoom-menu-view-show-selection').click();
   await overCanvas(page);
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
-  await expect(page.locator('[data-testid^="selected-outline-"]')).toHaveCount(1);
+  await expect(page.locator('.lw-selected-sleeve-edge')).toHaveCount(1);
   expect(await page.evaluate(() => localStorage.getItem('lw_layout_show_selection_v1'))).toBe('off');
   await page.getByTestId('layout-canvas-zoom').click();
   await expect(page.getByTestId('zoom-menu-view-show-selection')).toHaveAttribute('aria-checked', 'false');

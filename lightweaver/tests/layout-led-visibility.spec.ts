@@ -49,9 +49,10 @@ test('resting divided strips keep legible LEDs and a subdued selection ribbon at
   await expectLegibleDots();
   await page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } });
 
-  const halo = page.getByTestId('selected-strip-halo');
-  await expect(halo).toHaveAttribute('stroke', 'oklch(66% 0.025 75)');
-  await expect(halo).not.toHaveAttribute('stroke', await rails.first().getAttribute('stroke') || '');
+  // One frame, around the selected strip only, in its own colour rather than the strip's.
+  const frame = page.locator('.lw-selected-sleeve-edge');
+  await expect(frame).toHaveCount(1);
+  expect(await frame.evaluate(node => getComputedStyle(node).stroke)).not.toBe(await rails.first().getAttribute('stroke'));
 });
 
 test('an LED remains easy to select and drag beside its center at 17% zoom', async ({ page }) => {
