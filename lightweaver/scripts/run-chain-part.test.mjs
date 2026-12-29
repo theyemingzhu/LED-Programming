@@ -18,13 +18,29 @@ test('a single part is the whole chain, and a part out of range is refused', () 
   assert.throws(() => chainPart('a && b', 4, 3), RangeError);
 });
 
-test('the browser smoke lane split five ways loses nothing and leaves no part empty', () => {
-  // Five matches the matrix in test.yml and branch-tests.yml. The chain is
-  // ordered so the slow commands (both halves of find-strips-combined, the
-  // LED-count save set, fresh install) are dealt into different parts.
+test('splitting the browser smoke chain loses nothing and leaves no part empty', () => {
   const chain = scripts['ci:browser-smoke'];
-  const parts = [1, 2, 3, 4, 5].map(part => chainPart(chain, part, 5));
-  assert.deepEqual(parts.flat().sort(), chainCommands(chain).sort());
-  for (const part of parts) assert.ok(part.length > 0);
+  for (const count of [3, 5]) {
+    const parts = Array.from({ length: count }, (_, i) => chainPart(chain, i + 1, count));
+    assert.deepEqual(parts.flat().sort(), chainCommands(chain).sort());
+    for (const part of parts) assert.ok(part.length > 0);
+  }
   assert.equal(scripts['ci:browser-smoke:part'], 'node scripts/run-chain-part.mjs ci:browser-smoke');
+});
+
+test('all thirteen browser jobs share the work and the long suites run separately', () => {
+  for (const workflow of ['branch-tests.yml', 'test.yml']) {
+    const source = readFileSync(new URL('../../.github/workflows/' + workflow, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const critical = source.slice(source.indexOf('  browser:\n'), source.indexOf('  browser_journeys:\n'));
+    const journeys = source.slice(source.indexOf('  browser_journeys:\n'), source.indexOf('  browser_windowless:\n'));
+    assert.match(critical, /part: \[1, 2, 3\]/);
+    assert.match(critical, /ci:browser-smoke:part -- \$\{\{ matrix.part \}\}\/3/);
+    assert.match(critical, /if: matrix.part == 3[\s\S]*?npm run ci:pr-lane-node-specs/);
+    assert.match(journeys, /shard: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10\]/);
+    assert.match(journeys, /for pass in --grep-invert --grep; do/);
+    assert.match(journeys, /ci:browser-smoke-journeys -- --fully-parallel --shard \$\{\{ matrix.shard \}\}\/10 "\$pass"/);
+  }
+  const parts = [1, 2, 3].map(part => chainPart(scripts['ci:browser-smoke'], part, 3).join(' '));
+  const slowSpecs = ['layout-live-lights', 'layout-layers-panel', 'fresh-install-usb-wifi'];
+  for (const part of parts) assert.equal(slowSpecs.filter(name => part.includes(name + '.spec.ts')).length, 1);
 });
