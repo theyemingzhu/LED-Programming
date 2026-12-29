@@ -7,6 +7,7 @@ import { conflictsWithHeldRoute, discoverCardStatus } from '../../../lib/cardCon
 import { cardControlBinding } from '../../../lib/cardController.js';
 import { initialCardLinkState, noteCardRestartPlanned, noteCardRestartSettled, reduceCardLink } from '../../../lib/cardLink.js';
 import { activateAndWaitForCardWiring } from '../../../lib/cardWiringSafety.js';
+import { saveTrialWiringPoll } from '../../../lib/wiringTrial.js';
 
 const source = await readFile(new URL('./CardPushControl.jsx', import.meta.url), 'utf8');
 
@@ -122,7 +123,7 @@ test('a slow wiring activation keeps the station route through both new boot rea
     let activation, pending, shown;
     const deps = {
       wiringCandidate: { attempt, activationId: 'this-trial' },
-      getCardLinkState: () => state, cardControlBinding, readPersistedCardIdentity: () => card,
+      getCardLinkState: () => state, cardControlBinding, readPersistedCardIdentity: () => card, saveTrialWiringPoll,
       withCardWriteOwnership: (_, _host, run) => run(), withStudioHardwareOperation: (_, run) => run(),
       CARD_SLOW_READ_MS: 15000, CARD_RESTART_WAIT_MS: 45000,
       noteCardRestartPlanned: opts => noteCardRestartPlanned({ ...opts, link }),

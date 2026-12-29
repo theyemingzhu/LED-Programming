@@ -21,7 +21,7 @@ const NETWORK_MESSAGES = {
   blocked: 'This browser cannot look for a card on your Wi-Fi. Use Chrome or Edge on a computer.',
 };
 
-export function useFindCard({ cardLink, onFound = () => {} }) {
+export function useFindCard({ cardLink, firstCable, onFound = () => {} }) {
   const actions = useFoundCard();
   const { memory, project, remoteId, starter } = actions;
   const [state, setState] = useState(IDLE);
@@ -38,7 +38,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   const occupied = () => choosing.current || usbSession.current || acting.current;
   // A Wi-Fi row replaces a USB row for the same id. Keep the cable evidence
   // separately, including when the card is already the connected one.
-  const [cableIds, setCableIds] = useState([]);
+  const [searchCableIds, setCableIds] = useState([]);
   const [usbWifiSignal, setUsbWifiSignal] = useState(null);
   const checkingUsbWifi = Boolean(usbWifiSignal && !usbWifiSignal.aborted);
   // 'silent' requires an open port. 'unopened' carries separate recovery advice.
@@ -56,6 +56,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   const paired = readPersistedCardIdentity();
   const pairedId = paired?.id || cardLink?.expectedCard?.id || cardLink?.card?.id || '';
   const liveId = isCardLinkConnected(cardLink) ? cardLink.card?.id || '' : '';
+  const cableIds = firstCable?.id === liveId ? [liveId] : searchCableIds;
   const designCardId = starter ? '' : cardForProject(project, { ...memory, remoteId, prefer: liveId || pairedId });
   // A design can be on two cards. A fresh answer from this one outweighs
   // its older association for the switch offer only, never for a save.
@@ -78,7 +79,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     run.current = null;
     setState(IDLE);
   }, []);
-  const reset = useCallback(() => { stop(); cable.current?.abort(); setFound([]); setChosen(null); setUsbNote(''); setCableIds([]); setCableState(''); }, [stop]);
+  const reset = useCallback(() => { stop(); cable.current?.abort(); firstCable?.retire(); setFound([]); setChosen(null); setUsbNote(''); setCableIds([]); setCableState(''); }, [stop, firstCable]);
 
   const showUsbCards = async (rows, signal) => {
     if (signal.aborted) return;
@@ -101,6 +102,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   const beginCableCheck = () => {
     cable.current?.abort();
     // A different card may now be on the same cable. Require a fresh hello.
+    firstCable?.retire();
     setFound(list => list.filter(card => !card.usb && !card.wifiPending));
     setCableIds([]);
     setCableState('');
@@ -194,7 +196,7 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
   };
 
   // Recheck previous addresses, but only display answers from this search.
-  const look = async ({ pair = false, cardPage = false, others = false } = {}) => {
+  const look = async ({ pair = false, cardPage = false, others = false, wifiOnlyId = '' } = {}) => {
     if (occupied() || (run.current && !others)) return;
     run.current?.abort();
     stopQuietCardSearch();
@@ -202,19 +204,21 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     run.current = controller;
     const { signal } = controller;
     const current = () => run.current === controller && !signal.aborted;
+    const listing = others || Boolean(wifiOnlyId);
     const note = card => {
-      if (!current() || !card || (!others && card.id === targetId && card.exactWrites)) return;
+      if (!current() || !card || (wifiOnlyId && card.id !== wifiOnlyId)
+        || (!listing && card.id === targetId && card.exactWrites)) return;
       addCard({ ...card, incompatible: card.incompatible || !card.exactWrites });
     };
     setFound([]);
     setChosen(null);
     setUsbNote('');
-    setState({ ...IDLE, busy: true, pairing: pair, listing: others });
-    if (!pair && !cardPage) lookOnCables();
+    setState({ ...IDLE, busy: true, pairing: pair, listing });
+    if (!pair && !cardPage && !wifiOnlyId) lookOnCables();
     else cable.current?.abort();
     const onProgress = message => { if (current()) setState(value => ({ ...value, message })); };
     const end = result => {
-      if (current()) setState({ ...IDLE, listing: others, ended: !result.ok, message: result.message || '', pageHost: result.cardPageHost || '', localHandoff: result.localHandoff || null });
+      if (current()) setState({ ...IDLE, listing, ended: !result.ok, message: result.message || '', pageHost: result.cardPageHost || '', localHandoff: result.localHandoff || null });
       // Connected: the search is over. A card still on a cable is worth keeping.
       if (current() && result.ok) { setFound(list => list.filter(card => card.usb)); onFound(); }
     };
@@ -224,11 +228,12 @@ export function useFindCard({ cardLink, onFound = () => {} }) {
     const slow = setTimeout(() => { if (current()) setState(value => ({ ...value, slow: true })); }, SLOW_AFTER_MS);
     try {
       let result;
-      if (others) {
-        onProgress('Looking for other cards on your Wi-Fi.');
+      if (listing) {
+        onProgress(wifiOnlyId ? 'Looking for this card on Wi-Fi.' : 'Looking for other cards on your Wi-Fi.');
         const hosts = found.map(card => card.host).filter(Boolean);
         const search = await searchPickerCards({ hosts, sweep: true, accountCards: memory.accountCards, signal, onCard: note });
-        end({ ok: false, message: search.cards.some(card => card.id !== liveId) ? '' : NO_OTHER });
+        const answered = search.cards.some(card => wifiOnlyId ? card.id === wifiOnlyId : card.id !== liveId);
+        end({ ok: false, message: answered ? '' : wifiOnlyId ? 'This card did not answer on Wi-Fi. Check its Wi-Fi setup and try again.' : NO_OTHER });
         return;
       }
       if (pair || cardPage) {

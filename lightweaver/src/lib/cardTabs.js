@@ -4,6 +4,8 @@
 // it is a fact about it. See docs/cards-bar.md.
 import { cardForProject, lastPieceForCard, savedPiece } from './cardMemory.js';
 import { normalizeCardId, seenWhere } from './artworkSetup.js';
+import { cardNameFromId, cardTabHosts } from './cardDiscoveryHints.js';
+export { cardTabHosts };
 
 const NO_NAME = new Set(['', 'lightweaver', 'untitled', 'untitled project']);
 const named = value => (NO_NAME.has(String(value || '').trim().toLowerCase()) ? '' : String(value).trim());
@@ -11,7 +13,24 @@ const named = value => (NO_NAME.has(String(value || '').trim().toLowerCase()) ? 
 // A manually entered card may never have answered here. Give it a tab and
 // local address hints only. Its assigned project says nothing about playback.
 export function cardTabRecords(records, artworks) {
-  const byId = new Map(records.map(record => [record.id, record]));
+  const byId = new Map();
+  for (const record of records) {
+    const hints = new Set();
+    // Account cards and browser observations can have an obsolete IP
+    // even when the artwork has a usable address. Keep both to check.
+    const name = cardNameFromId(record.id);
+    if (name && (record.fromAccount || record.lastSeenAt || record.exactWrites)) {
+      for (const artwork of artworks) {
+        if (artwork?.cardId !== record.id) continue;
+        const where = seenWhere({ address: artwork.cardAddress, hostname: artwork.cardHostname });
+        if (where.cardAddress && where.cardAddress !== '192.168.4.1') hints.add(where.cardAddress);
+        if (where.cardHostname && where.cardHostname !== 'lightweaver.local') hints.add(where.cardHostname);
+      }
+      if (!record.hostname && !record.host?.endsWith('.local')) hints.add(name);
+      for (const host of cardTabHosts(record)) hints.delete(host);
+    }
+    byId.set(record.id, hints.size ? { ...record, lookupHosts: [...hints] } : record);
+  }
   for (const artwork of artworks) {
     const id = artwork?.cardId;
     if (!id || normalizeCardId(id).value !== id || byId.has(id)) continue;
@@ -33,7 +52,7 @@ export function applyCardTabPoll(answers, record, answer) {
 // One press may wait for the scheduled first poll, never a later retry.
 // A changed address, assignment or connection retires that choice.
 const choiceKey = (tab, link) => JSON.stringify([
-  tab.id, tab.record.projectId, tab.record.address, tab.record.host, tab.record.hostname,
+  tab.id, tab.record.projectId, tab.record.address, tab.rememberedHost, tab.record.hostname, tab.record.lookupHosts,
   link?.card?.id, link?.validatedBootId, link?.operationGeneration, link?.disconnectGeneration,
   link?.expectedCard?.pickerSelectionId, link?.readiness?.projectId,
 ]);
@@ -48,7 +67,7 @@ export function checkedCardTab(press, tab, link, now = performance.now()) {
   if (!press || !tab || tab.isLive || now >= press.until || choiceKey(tab, link) !== press.key) return 'cancel';
   if (tab.firstCheck) return 'wait';
   const answer = tab.answer;
-  return tab.dot === 'on' && answer?.exact && answer.bootId && answer.cardId === press.id
+  return tab.dot === 'on' && answer?.exact && answer.bootId && answer.cardId === press.id && answer.host === tab.record.host
     && answer.projectId === tab.record.projectId ? 'switch' : 'menu';
 }
 
@@ -99,15 +118,21 @@ export function deriveCardTabs({ records = [], answers = {}, checking = false, l
     const reported = named(said?.projectName);
     const empty = said ? !projectId && !reported : record.noProject === true;
     const firstCheck = Boolean(checking && !isLive && !answer && projectId && !empty && !record.incompatible
-      && (record.address || record.host || record.hostname));
+      && cardTabHosts(record).length);
     // A saved copy can have a different title from the one installed on
     // this card. Its name and the card's nickname remain independent.
     const verified = isLive ? live.verified : said?.cardId === record.id && said?.bootId;
     const installed = projectId && !wifiPending && verified ? reported : '';
     const legacy = !wifiPending && (isLive ? live.verified !== false : !said?.cardId || said.cardId === record.id);
+    // A press still has to verify this address before switching. Give it
+    // the route that just answered, without changing the remembered one
+    // or treating a change of the underlying hints as the same press.
+    const answeredHere = !isLive && verified && !wifiPending && !answer.cached && said.exact
+      && cardTabHosts(record).includes(said.host);
     return {
       id: record.id,
-      record,
+      rememberedHost: record.host,
+      record: answeredHere && said.host !== record.host ? { ...record, host: said.host } : record,
       name: nameFor(record),
       isLive,
       firstCheck,

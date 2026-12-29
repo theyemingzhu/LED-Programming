@@ -25,7 +25,17 @@ function readEdits(storage) {
     return edits.filter(e => e?.projectId && e.cardId && e.token).slice(-20);
   } catch { return []; }
 }
-export function setKeepOwed(projectId, owed, storage = globalThis.localStorage, edit) {
+// Both lists are shared, even when the edits are on different cards. Read
+// them only after acquiring the same origin-wide lock, and release it before
+// doing anything asynchronous (in particular, before waiting on a card).
+export async function setKeepOwed(projectId, owed, storage = globalThis.localStorage, edit, locks = globalThis.navigator?.locks) {
+  const update = () => updateKeepOwed(projectId, owed, storage, edit);
+  if (typeof locks?.request !== 'function') return update();
+  try { return await locks.request(KEY, { mode: 'exclusive' }, update); }
+  catch { return readKeepOwed(storage); }
+}
+
+function updateKeepOwed(projectId, owed, storage, edit) {
   const current = readKeepOwed(storage);
   const edits = readEdits(storage);
   const same = e => e.projectId === projectId && e.cardId === edit?.cardId;

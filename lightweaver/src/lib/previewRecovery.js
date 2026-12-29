@@ -2,6 +2,7 @@ import { isShippedPreviewSource } from './patternRegistry.js';
 import { fixedPreviewFor } from './fixedPreviewPixels.js';
 
 const FRAMES_TO_REARM_RECOVERY = 300;
+const LATE_REPLY_WINDOW_MS = 30_000;
 
 // Only exact bundled bytes can earn scheduling tolerance, including every
 // strip and blend. Mapper, custom code and caller-supplied limits stay put.
@@ -62,6 +63,10 @@ function previewIds(options) {
     ...(options.strips || []).map(strip => strip?.patternId)].filter(Boolean))];
 }
 
+function sameIds(ids, expected) {
+  return ids.length === expected.length && ids.every((id, i) => id === expected[i]);
+}
+
 function shippedPreview(options) {
   const ids = previewIds(options);
   return ids.length > 0 && ids.every(id => isShippedPreviewSource(id));
@@ -74,14 +79,15 @@ export function canRetryPreviewTile({ trusted, error, selected, id, strips }) {
 
 // Retry a lost worker once. A second attached timeout for a previously
 // painted stock look can switch to fixed math instead of retrying again.
-export function createPreviewRecovery() {
+export function createPreviewRecovery({ now = () => performance.now() } = {}) {
   let paintedGeneration = null, retriedGeneration = null, recoveredFrames = 0;
   let paintedOwner = null, paintedIds = [];
   let lateGeneration = null, lateOwner = null, lateReplies = 0;
+  const recentDelays = [];
   let fixedGeneration = null, fixed = null, retryIds = [];
   function useFixed(generation, options, expectedIds, retire) {
     const ids = previewIds(options);
-    if (fixedGeneration === generation || ids.length !== expectedIds.length || ids.some((id, i) => id !== expectedIds[i])) return false;
+    if (fixedGeneration === generation || !sameIds(ids, expectedIds)) return false;
     const next = fixedPreviewFor(ids);
     if (!next || (retire && !retire())) return false;
     fixed = next;
@@ -93,19 +99,30 @@ export function createPreviewRecovery() {
       return fixedGeneration === generation && fixed ? fixed : service;
     },
     fresh(generation, { owner, currentOwner, hidden, delayed, look, retire }) {
-      if (hidden || owner !== currentOwner) return false;
+      if (hidden || owner !== currentOwner) { recentDelays.length = 0; return false; }
       if (!delayed) return true;
       if (generation !== lateGeneration || owner !== lateOwner) {
         lateGeneration = generation; lateOwner = owner; lateReplies = 0;
+        recentDelays.length = 0;
       }
-      // Discard all three. If this same owner previously painted this exact
-      // stock look, retire the late worker and resample on the next tick.
-      if (++lateReplies >= 3 && !(owner && owner === paintedOwner && paintedGeneration === generation
-        && retire && useFixed(generation, look, paintedIds, retire))) throw new Error('The preview could not keep up.');
+      // A good frame still breaks a run of misses, but three slow replies
+      // in half a minute keep interrupting the same preview. Only the
+      // verified stock renderer can replace that worker. Never use a late
+      // picture or stop an unsupported look for intermittent delays.
+      const consecutive = ++lateReplies >= 3;
+      if (owner && owner === paintedOwner && paintedGeneration === generation && retire && sameIds(previewIds(look), paintedIds)) {
+        const at = now();
+        const recurring = recentDelays.length === 2 && at - recentDelays[0] <= LATE_REPLY_WINDOW_MS;
+        if (recentDelays.length === 2) recentDelays.shift();
+        recentDelays.push(at);
+        if ((consecutive || recurring) && useFixed(generation, look, paintedIds, retire)) return false;
+      } else recentDelays.length = 0;
+      if (consecutive) throw new Error('The preview could not keep up.');
       return false;
     },
     painted(generation, owner, look) {
       if (generation !== paintedGeneration || owner !== paintedOwner) {
+        recentDelays.length = 0;
         paintedOwner = owner;
         paintedIds = previewIds(look);
       }

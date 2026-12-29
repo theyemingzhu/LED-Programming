@@ -13,7 +13,7 @@ import { saveCardBackupAfterInstall, useOpenCardProject } from './CardPickup.jsx
 import { useCardTabs } from './CardTabsContext.jsx';
 import { cardSwitchPending } from '../lib/cardSwitch.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
-import { passivePatternAccessLoss, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
+import { awaitingPatternSave, passivePatternAccessLoss, splitPatternCardNotice, shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
 import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave, trustedRestoreTile } from '../lib/restartPatternPreview.js';
 import { canRetryPreviewTile } from '../lib/previewRecovery.js';
 import { cardPickupKey } from '../lib/cardPickup.js';
@@ -496,7 +496,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
   // notice rendered next to the pattern grid.
   function patternGateMessage(gate) {
     if (gate === 'blank') return 'This card has no project yet. Set up its LED strips, then install this Studio project.';
-    if (gate === 'project') return 'Open Hardware and verify that this exact Studio project is still installed on this card before sending lights.';
+    if (gate === 'project') return 'Open Card and verify that this exact Studio project is still installed on this card before sending lights.';
     if (gate === 'restarting') return 'The card is restarting to apply your save. Your pick is kept in Studio; tap it again once the card is back.';
     return 'This card is not ready for pattern commands. Recover and verify it before sending lights.';
   }
@@ -589,7 +589,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
   }
 
   function PatternEditor({ connected, cardLink, cardLifecycle, restoringCardConnection, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
-    const switchingCard = Boolean(useCardTabs()?.switchingCard);
+    const cardTabs = useCardTabs();
+    const switchingCard = Boolean(cardTabs?.switchingCard);
     const { workspaceAssets, session: cloudSession } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
     // zones report a blackout — read here so the hero status line can say so
@@ -1271,7 +1272,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
     const projectAuthorizationRef = useRef(projectAuthorizationCurrent);
     projectAuthorizationRef.current = projectAuthorizationCurrent;
     const previousProjectAuthorizationRef = useRef(projectAuthorizationCurrent);
+    const activeSave = installIntentRef.current?.save;
     const previousArrangements = useRef(arrangements);
+    const splitCardNotice = active && connected && patternCardAccess === 'ready'
+      ? splitPatternCardNotice(cardTabs, cardLink, projectId) : '';
     useEffect(() => {
       const previous = previousProjectAuthorizationRef.current;
       previousProjectAuthorizationRef.current = projectAuthorizationCurrent;
@@ -1284,6 +1288,14 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         if (hasCurrentProjectAuthorization()) {
           previousProjectAuthorizationRef.current = true;
           refreshPatternAuthorization();
+          return;
+        }
+        // The save's configuration and the shared card status update
+        // independently. Recheck the warning when either changes or the
+        // save finishes. Never clear an existing refusal or error.
+        if (previous === 'saving' && cardSave.status === 'failed') return;
+        if (awaitingPatternSave(activeSave, { link: cardLink, projectId, lifecycle: projectLifecycle, drafts: draftLooks })) {
+          previousProjectAuthorizationRef.current = 'saving';
           return;
         }
         // A local composition edit changes the draft fingerprint. If the
@@ -1301,11 +1313,16 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // still reach the strip. Say the true thing — installs need
         // revalidating — and leave the pattern grid alone.
         setColorOrderOpen(false);
+        // Connect may deliberately leave an edited draft on another card.
+        // Describe that pairing only while it is current, without a sticky
+        // installation warning or any change to the authorization itself.
+        if (splitCardNotice && !installIntentRef.current) return;
         setStatusKind('err');
         setStatus(patternGateMessage('project'));
       }
     }, [arrangements, colorOrderOpen, compId, currentPatternInstallAccess, hasCurrentProjectAuthorization,
-      lastExactBinding, patternAuthorizationBinding, projectAuthorizationCurrent]);
+      lastExactBinding, patternAuthorizationBinding, projectAuthorizationCurrent, splitCardNotice,
+      activeSave, cardLink, cardSave.status, draftLooks, projectId, projectLifecycle]);
 
     useEffect(() => {
       // Card authority is tied to the exact readiness envelope that existed
@@ -2888,9 +2905,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       }));
     };
 
-    const checkCardLayoutWriteSafety = async (runtimePackageForCard, actionLabel = 'saving') => {
+    const checkCardLayoutWriteSafety = async (runtimePackageForCard, actionLabel = 'saving', forSave = false) => {
       const localPixels = Number(runtimePackageForCard?.config?.led?.pixels) || 0;
-      const discovered = await discoverCardStatus({ preferredHost: cardHost, timeoutMs: 650, persist: true });
+      const discovered = await discoverCardStatus({ preferredHost: cardHost, timeoutMs: 650, persist: true,
+        activeLink: forSave ? getCardLinkState() : null });
       if (!discovered.connected) return { ok: true, host: cardHost };
       if (discovered.host) { setCardHost(discovered.host); writeStoredCardHost(discovered.host); }
       const cardPixels = Number(discovered.status?.led?.pixels);
@@ -3248,7 +3266,8 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         setStatusKind('');
         setStatus('');
         prepareCardStoragePayload(packageForCard, { maxBytes: connectedCardConfigLimitBytes() });
-        const safety = await checkCardLayoutWriteSafety(packageForCard, 'saving');
+        if (!stillOurs()) return reportStoppedSave(byItself);
+        const safety = await checkCardLayoutWriteSafety(packageForCard, 'saving', true);
         if (!safety.ok) return;
         if (currentPatternInstallAccess() !== 'ready') {
           blockPatternCardEffect(currentPatternInstallAccess());
@@ -3325,6 +3344,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
           draftFingerprint: pendingDraftFingerprint(requestedBoard, requestedController, requestedDraftLooks),
         };
         pendingSaveRef.current = { ...receipt, reading: cardReadingRef.current };
+        installIntent.save = { receipt, link: cardLink, before: cardStatus, drafts: draftLooks };
         if (writePendingCardSave(receipt)) pending = receipt;
         dispatchCardSave({ type: 'start', revision: requestedRevision });
         noteCardAction(saveAction, 'storing', { cardId: before.cardId, projectId, revision: receipt.projectRevision });
@@ -3455,7 +3475,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         }
         // "Finished, so nothing to report" is only true if nothing happened
         // while we were working. Losing the project authorization mid-save
-        // raises "Open Hardware and verify that this exact Studio project is
+        // raises "Open Card and verify that this exact Studio project is
         // still installed before sending lights", and this clear used to wipe
         // it about 12ms after it appeared — leaving the owner with no warning
         // at all and a card that may no longer hold their project. A finished
@@ -3465,6 +3485,10 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
         // the exact draft just verified, even if another edit is in progress.
         const backup = await saveCardBackupAfterInstall({
           host: safety.host || cardHost, prepared: exactPrepared, previousStatus: cardStatus, session: cloudSession,
+          sameBootSave: response.rebooting ? null : {
+            link: cardLink, evidence,
+            current: () => installIntentRef.current === installIntent && !cardSwitchPending() && previewEditor.current?.active,
+          },
           project: {
             ...snapshot,
             layout: { ...snapshot.layout, patchBoard: nextBoard },
@@ -4360,9 +4384,23 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       editKey: `${projectLifecycle.editedRevision}|${JSON.stringify(draftLooks)}`,
       loadKey: `${projectLifecycle.generation}|${scratchScope}`,
       pending: connected && pieceIsOurs && !recordedLook, stored: connected && pieceIsOurs && pieceHasLook,
-      held: wiringUntested || Boolean(appliedInPlace) || holdPreviewSave || Boolean(comp && compPreviewError), saving: storing,
+      held: wiringUntested || Boolean(appliedInPlace) || holdPreviewSave || Boolean(comp && compPreviewError && !compPreviewError.waiting),
+      rendererWaiting: Boolean(comp && compPreviewError?.waiting), saving: storing,
       save: () => { void savePreviewToCard({ byItself: true }); },
     });
+    // A section preview can leave the installed document unchanged. A comp
+    // changes it. Neither comparison describes a pending save. Once the
+    // write starts, the busy install gate closes even for our own attempt.
+    const pendingInstall = pendingSaveRef.current;
+    const savingHere = cardSave.status === 'pending'
+      ? pendingInstall?.cardId === liveCardId && pendingInstall.projectId === projectId
+        && pendingInstall.generation === projectLifecycle.generation && pendingInstall.projectRevision === projectLifecycle.editedRevision
+      : pieceIsOurs;
+    const saveStatus = !active || switchingCard || !connected || !liveCardId || !projectId
+      || cardLink?.readiness?.cardId !== liveCardId || cardLink.readiness.projectId !== projectId ? ''
+      : storing && savingHere ? 'Saving changes…'
+      : pieceIsOurs && keeping.waiting ? 'Save pending'
+      : pieceIsOurs && hasChangedAssignments ? 'Not saved yet' : '';
     const keepsItself = layoutHasLights && !holdPreviewSave && cardSave.status !== 'failed' && (pieceHasLook || (pieceIsOurs && !wiringUntested && !keeping.failed));
     // A single look is played by the card itself, so "follows" means it plays this one.
     const lookOnCardNow = !previewDiffers && preview.following;
@@ -4426,6 +4464,11 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       // lets the gate notice own the announcement — same fix, no duplicate.
       // The look-loss banner carries the same refusal with its own buttons;
       // the floating notice stood over "Keep the card's looks" (L1).
+      if (!status && splitCardNotice && !isPatternRecoveryConfirmFlow && !patternCardGate && !lookLoss) {
+        publishNotice({ key: 'pattern-card-status', testId: 'pattern-card-status', tone: 'info',
+          title: splitCardNotice, source: 'pattern-status' });
+        return () => dismissNoticeKey('pattern-card-status');
+      }
       if (!status || obsoleteRestart || isPatternRecoveryConfirmFlow || patternCardGate || lookLoss) {
         dismissNoticeKey('pattern-card-status');
         return;
@@ -4462,7 +4505,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
       });
       // Unlike an error this progress notice must not outlive its editor.
       if (status === SAVE_RESTART_NOTICE) return () => dismissNoticeKey('pattern-card-status');
-    }, [status, statusKind, obsoleteRestart, isPatternRecoveryConfirmFlow, patternCardGate, lookLoss, handoffUrl, onOpenLocalHandoff, projectId, sameTabPreviewCard, showFlashAction, hasPreviewFailureAction, previewFailure]);
+    }, [status, statusKind, splitCardNotice, obsoleteRestart, isPatternRecoveryConfirmFlow, patternCardGate, lookLoss, handoffUrl, onOpenLocalHandoff, projectId, sameTabPreviewCard, showFlashAction, hasPreviewFailureAction, previewFailure]);
 
     useEffect(() => {
       if (!hardwareConfigurationIssue || stackInstallBlockerIds) {
@@ -4697,7 +4740,7 @@ const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6
                     routed back to the setup ladder just because this chip's
                     taskId happens to match the ladder's own attribute. */}
                 {!patternCardGate && (
-                  <span className="pm-journey-chip"><SetupJourneyChip cardLink={cardLink} cardLifecycle={cardLifecycle} project={currentProject} /></span>
+                  <span className="pm-journey-chip"><SetupJourneyChip cardLink={cardLink} cardLifecycle={cardLifecycle} project={currentProject} saveStatus={saveStatus} /></span>
                 )}
               </div>
               </RoomSlot>

@@ -123,6 +123,57 @@ test('a poll started before the USB answer cannot undo it, including a reinstall
   assert.equal(later[A], sky);
 });
 
+test('the account tab first check can use its own artwork address without borrowing a project or overwriting an old route', () => {
+  const artwork = { cardId: B, cardAddress: '192.168.42.73', projectId: 'not-installed' };
+  for (const address of ['', '192.168.42.72']) {
+    const row = { id: B, address, projectId: 'p-mandala', fromAccount: true };
+    const records = cardTabRecords([row], [artwork, { cardId: A, cardAddress: '192.168.42.74' }]);
+    const result = deriveCardTabs({ records, checking: true }).find(tab => tab.id === B);
+    assert.equal(result.firstCheck, true);
+    assert.equal(result.record.address, address);
+    assert.equal(result.projectId, row.projectId);
+    const hints = bar.cardTabHosts(result.record);
+    assert.ok(hints.includes(artwork.cardAddress));
+    if (address) assert.equal(hints[0], address);
+    assert.ok(!hints.includes('192.168.42.74'));
+    assert.equal(result.answer, null);
+  }
+});
+
+test('only an account or remembered tab may look up a full ID, and a queued press retires when its route changes', () => {
+  const row = { id: B, projectId: 'p-mandala', fromAccount: true };
+  const tabs = artworks => deriveCardTabs({ records: cardTabRecords([row], artworks), checking: true });
+  const first = tabs([])[0];
+  assert.equal(first.firstCheck, true);
+  assert.deepEqual(bar.cardTabHosts(first.record), ['lightweaver-ee68.local']);
+  const link = { card: { id: A }, validatedBootId: 'start', readiness: { cardId: A, bootId: 'start' } };
+  const press = bar.waitForCardTab(first, link, 0);
+  assert.ok(press);
+  assert.equal(bar.checkedCardTab(press, tabs([{ cardId: B, cardAddress: '192.168.42.73' }])[0], link, 10), 'cancel');
+  const [manual] = cardTabRecords([], [{ cardId: B }]);
+  assert.deepEqual(bar.cardTabHosts(manual), []);
+});
+
+test('a queued press rechecks the actual same-card route that answered without changing the saved host', () => {
+  const row = { id: B, host: '192.168.42.72', projectId: 'p-mandala', fromAccount: true };
+  const records = cardTabRecords([row], [{ cardId: B, cardAddress: '192.168.42.73' }]);
+  const link = { card: { id: A }, validatedBootId: 'start', readiness: { cardId: A, bootId: 'start' } };
+  const [pending] = deriveCardTabs({ records, checking: true });
+  const press = bar.waitForCardTab(pending, link, 0);
+  const answered = (piece, extra) => deriveCardTabs({ records, answers: { [B]: { reachable: true, piece, ...extra } } })[0];
+  for (const host of ['192.168.42.73', 'lightweaver-ee68.local']) {
+    const fresh = { cardId: B, bootId: 'b', exact: true, projectId: row.projectId, host };
+    const ready = answered(fresh);
+    assert.equal(ready.record.host, host);
+    assert.equal(bar.checkedCardTab(press, ready, link, 500), 'switch');
+    assert.equal(answered(fresh, { cached: true }).record.host, row.host);
+    for (const bad of [{ cardId: A }, { host: '192.168.42.74' }, { exact: false }, { bootId: '' }]) {
+      assert.equal(answered({ ...fresh, ...bad }).record.host, row.host);
+    }
+  }
+  assert.equal(records[0].host, '192.168.42.72');
+});
+
 test('a linked card has one offline tab without inheriting the other card’s project or its address', () => {
   const original = { id: A, projectId: 'p-tree', address: '192.168.18.50' };
   const artworks = [

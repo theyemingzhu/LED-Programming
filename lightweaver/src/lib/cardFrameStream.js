@@ -173,7 +173,11 @@ export function createBridgeFrameTransport(host = '') {
       }
       return lastReply || { ok: true };
     },
-    sendCancel() {
+    async sendCancel(confirm) {
+      if (confirm) {
+        const status = await sendCardBridgeRequest('status', {}, { host, timeoutMs: 2500, retryOnTimeout: false });
+        if (!status || !confirm(status)) throw revokedStreamError();
+      }
       return sendCardBridgeRequest('control', { cancelStream: true }, { host, timeoutMs: 2500 });
     },
     close() { /* the card page owns the socket */ },
@@ -264,16 +268,18 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     openChecks = null;
   }
 
-  async function verifyTarget(physicalOrder = false, openingSignal = null) {
+  async function verifyTarget(physicalOrder = false, openingSignal = null, confirm = null) {
     const started = nowFn();
     const identity = await guardDirectCardMutation(resolvedHost, {
       fetchImpl: openingSignal
         ? (url, init) => doFetch(url, { ...init, signal: AbortSignal.any([init.signal, openingSignal]) })
         : doFetch,
       timeoutMs: openingSignal && !hasOpened ? DIRECT_FRAME_OPEN_MS : DIRECT_FRAME_READ_MS,
+      ...(confirm && { endpoints: ['status'] }),
       onVerified: reply => {
         openingSignal?.throwIfAborted();
         requireLegacyFrameTarget(reply);
+        if (confirm && !confirm(reply)) throw revokedStreamError();
         if (physicalOrder && reply?.capabilities?.physicalFrameOrder?.version === 1) physicalSupportVerified = true;
       },
     });
@@ -438,13 +444,13 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       }
       return { ok: true };
     },
-    async sendCancel() {
+    async sendCancel(confirm) {
       // A board that never accepted physical ordering or opened a socket
       // has no stream from this transport to cancel.
-      if (physicalUnsupported && !hasOpened) return { ok: true };
+      if (physicalUnsupported && !hasOpened) return { ok: !confirm };
       requireLegacyFrameTarget();
       try {
-        await verifyTarget();
+        await verifyTarget(false, null, confirm);
       } catch (error) {
         // A disappearing address can fail this GET before even one frame
         // is marked late. Preserve the distinction from a lost POST reply,
@@ -458,13 +464,18 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
         throw error;
       }
       requireLegacyFrameTarget();
+      if (confirm && !confirm()) throw revokedStreamError();
       const response = await fetchCardMutation(`${cardHostToUrl(resolvedHost)}/api/control`, {
         method: 'POST',
         signal: AbortSignal.timeout(DIRECT_FRAME_READ_MS),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cancelStream: true }),
       }, doFetch, binding);
-      const body = response?.json ? await response.json().catch(() => ({ ok: true })) : { ok: true };
+      const missing = { ok: !confirm };
+      const body = response?.json ? await response.json().catch(() => missing) : missing;
+      if (confirm && (!response?.ok || response.redirected
+        || (body?.cardId !== undefined && body.cardId !== binding.cardId)
+        || (body?.bootId !== undefined && body.bootId !== binding.bootId))) throw revokedStreamError();
       // A refusal (the card answered, but not with yes) is not a release.
       return response?.ok === false ? { ...body, ok: false, status: response.status } : body;
     },
@@ -757,14 +768,14 @@ export function createHttpFrameTransport(host = '', {
         }
       }
     },
-    async sendCancel() {
+    async sendCancel(confirm) {
       cancelPendingOpen();
       if (revoked) return { ok: true, revoked: true };
       assertAuthority();
-      if (lease) await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
+      const reply = lease && await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
       revoked = true;
       lease = null;
-      return { ok: true };
+      return confirm ? reply : { ok: true };
     },
     close() { cancelPendingOpen(); revoked = true; lease = null; },
   });
@@ -1141,16 +1152,17 @@ export function createCardFrameStream({
     return true;
   }
 
-  function stop({ cancel } = {}) {
+  function stop({ cancel, requireRelease = false } = {}) {
     if (stoppingPromise) return stoppingPromise;
     if (!active) {
       ownership?.release?.();
       ownership = null;
       closeTransport();
+      if (requireRelease) return Promise.reject(revokedStreamError());
       return Promise.resolve();
     }
     const claim = ownership;
-    const ownsCard = () => !yielded && canRelease() && (claim?.isOwner?.() ?? true);
+    const ownsCard = reply => !yielded && canRelease(reply) && (claim?.isOwner?.() ?? true);
     const pendingSend = inflightPromise;
     active = false;
     sendGeneration += 1;
@@ -1173,14 +1185,15 @@ export function createCardFrameStream({
         if (ownsCard()) {
           if (cancel) await cancel(ownsCard, wire.kind === 'http' ? () => wire.sendCancel() : null);
           else {
-            const reply = await wire.sendCancel();
+            const reply = await wire.sendCancel(requireRelease ? ownsCard : undefined);
+            if (requireRelease && (!ownsCard() || reply?.ok !== true || reply.revoked || reply.stopped === false)) throw revokedStreamError();
             // The card refusing the release must not read as the look being back.
             if (bridgeReplyFailed(reply)) throw Object.assign(new Error('The card did not accept the release of the lights'), { reason: 'release-refused', status: reply.status });
           }
-        }
+        } else if (requireRelease) throw revokedStreamError();
       } catch (error) {
         lastError = error;
-        if (cancel) throw error;
+        if (cancel || requireRelease) throw error;
       } finally {
         claim?.release?.();
         ownership = null;

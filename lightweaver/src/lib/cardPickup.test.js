@@ -82,6 +82,25 @@ test('only a just-recovered and saved partial can follow a freshly checked sibli
   ]) assert.equal(picker.canFollowPickerCopy({ ...source, ...change }), false, JSON.stringify(change));
 });
 
+test('Guest Connect can leave an untouched strip recovery for another checked project, even without a source layout', () => {
+  const source = sameIdPicker();
+  const next = { ...source.next, projectId: 'other' };
+  const input = { ...source, next };
+  assert.equal(picker.canFollowPickerCopy(input), true);
+  const exactEmpty = { ...input, status: { ...input.status, projectHead: '' } };
+  assert.equal(picker.canFollowPickerCopy(exactEmpty), true);
+  for (const change of [
+    { pending: true }, { freshRecovery: () => false }, { freshRecovery: undefined },
+    { status: { ...source.status, projectHead: undefined } }, { status: { ...source.status, bootId: '' } },
+    { project: { ...input.project, cardBinding: null } }, { project: { ...input.project, origin: cardPartialOrigin(next.id) } },
+    ...[{ restored: true }, { editedRevision: 1 }, { installation: { ...source.read().installation, verified: false } },
+      { installation: { ...source.read().installation, projectRevision: 3 } },
+    ].map(values => ({ read: () => ({ ...source.read(), ...values }) })),
+    ...[{ noProject: true }, { exactWrites: false }, { projectFingerprint: '' }, { wifiChoice: null },
+      { host: 'other.local' }, { projectRevision: null }].map(values => ({ next: { ...next, ...values } })),
+  ]) assert.equal(picker.canFollowPickerCopy({ ...exactEmpty, ...change }), false, JSON.stringify(change));
+});
+
 test('same-ID Connect requires an exact copy and propagates a committed change even when the handoff fails', async () => {
   const { project, status, next, read } = sameIdPicker();
   const source = readFileSync(new URL('../v3/useFoundCard.js', import.meta.url), 'utf8');
@@ -114,6 +133,53 @@ test('same-ID Connect requires an exact copy and propagates a committed change e
     assert.deepEqual(calls, ['none', 'committed'].includes(failure) ? [backup] : []);
   }
 });
+test('a Guest strip recovery follows only a current checked offline layout and never transfers a draft or cloud work', async () => {
+  const source = readFileSync(new URL('../v3/useFoundCard.js', import.meta.url), 'utf8');
+  const code = source.slice(source.indexOf('function returnTarget('), source.indexOf('export async function openOnCard('))
+    + source.slice(source.indexOf('function usePickerConnection()'), source.indexOf('export function useFoundCard()'));
+  const { project, status, next, read } = sameIdPicker();
+  const target = { ...next, projectId: 'different' };
+  const EMPTY_CARD_BACKUP = Symbol();
+  for (const scenario of ['layout', 'empty head', 'changed', 'unreadable', 'no layout', 'cloud', 'cloud changed', 'draft', 'pending', 'implicit']) {
+    const before = { card: { id: status.cardId }, expectedCard: { id: status.cardId }, host: 'tree.local',
+      validatedBootId: status.bootId, readiness: { ...status, projectHead: scenario === 'empty head' ? '' : status.projectHead } };
+    const destination = { ...status, projectId: target.projectId, cardId: target.id, projectHead: 'head-two' };
+    const backup = { head: destination.projectHead, projectId: target.projectId, project: { id: target.projectId } };
+    const guest = { current: false };
+    const calls = [];
+    const selection = { ok: true, connected: true };
+    const deps = {
+      ...picker, EMPTY_CARD_BACKUP, CHANGED_TARGET: { ok: false }, useRef: () => guest,
+      useProject: () => ({ serializeProject: () => project, readProjectLifecycle: read,
+        hasSavedCardPickup: (_, options) => scenario !== 'draft' && options.fresh }),
+      useOptionalCloudLibrary: () => ({ session: { status: 'unauthenticated' }, activeRemoteProject: scenario === 'cloud' }),
+      isCardLinkConnected: () => true, installedProjectIdFromCardStatus: s => s.projectId,
+      wifiJoinPending: () => false, getCardLinkState: () => before, pendingLayoutBackup: () => false,
+      readKeepOwed: () => scenario === 'pending' ? [project.id] : [],
+      selectPickerCard: () => { calls.push('connection only'); return selection; },
+      openOnCard: (_, open) => open({ readiness: destination },
+        { current: () => true, verifyTarget: async () => scenario !== 'changed' }, selection),
+      readInstalledBackup: async () => {
+        calls.push('read');
+        if (scenario === 'cloud changed') guest.current = false;
+        return scenario === 'unreadable' ? null : scenario === 'no layout' ? EMPTY_CARD_BACKUP : backup;
+      },
+      useOpenCardProject: () => async options => {
+        assert.equal(options.useBackup, true);
+        assert.equal(options.backup, backup);
+        assert.equal(options.starterCurrent(), true);
+        calls.push('open layout');
+        return { ok: true };
+      },
+    };
+    const connect = new Function(...Object.keys(deps), code + 'return usePickerConnection();')(...Object.values(deps));
+    const result = await connect(target, { connect: true, explicitReconnect: scenario !== 'implicit' });
+    assert.equal(result.ok, !['changed', 'unreadable', 'cloud changed'].includes(scenario), scenario);
+    assert.deepEqual(calls, ['layout', 'empty head'].includes(scenario) ? ['read', 'open layout']
+      : ['cloud', 'draft', 'pending', 'implicit'].includes(scenario) ? ['connection only'] : ['read'], scenario);
+  }
+});
+
 test('owner work, an unproven card or a production job never picks up', () => {
   assert.equal(cardPickupKey({ ...ok, project: { ...starter, layout: { starterPending: false } } }), '');
   assert.equal(cardPickupKey({ ...ok, projectLifecycle: markEdited(createProjectLifecycle()) }), '');

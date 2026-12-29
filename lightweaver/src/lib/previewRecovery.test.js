@@ -235,6 +235,60 @@ test('three late Aurora replies are discarded before the same visible owner take
   assert.equal(recovery.rendererFor(10, null), null);
 });
 
+test('three spaced Ripple delays retire the late worker despite healthy frames between them', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let now = 0, retired = 0;
+  const owner = {}, recovery = createPreviewRecovery({ now: () => now });
+  const look = { patternId: 'ripple', strips: [{ id: 'whole', patternId: 'ripple',
+    pts: Array.from({ length: 12 }, (_, i) => ({ x: i, y: i % 3, p: i / 11 })) }] };
+  const frame = { owner, currentOwner: owner, look, retire: () => { retired++; return true; } };
+  recovery.painted(9, owner, look);
+  for (const time of [114000, 123000, 135000]) {
+    now = time;
+    let delayed = false;
+    const stop = startFrameDeadline(frameBudget({ ...plasma, descriptors: [['ripple', 0]],
+      sources: [getPatternById('ripple').code] }), () => assert.fail('early timeout'), () => { delayed = true; }, () => true);
+    t.mock.timers.tick(549);
+    assert.equal(delayed, false);
+    t.mock.timers.tick(1);
+    assert.equal(delayed, true);
+    t.mock.timers.tick(250);
+    stop();
+    assert.equal(recovery.fresh(9, { ...frame, delayed }), false, 'never use the late pixels');
+    if (time === 135000) break;
+    assert.equal(retired, 0);
+    for (let i = 0; i < 210; i++) {
+      assert.equal(recovery.fresh(9, frame), true);
+      recovery.painted(9, owner, look);
+    }
+  }
+  assert.equal(retired, 1);
+  const fixed = recovery.rendererFor(9, null);
+  const first = await renderIsolatedPixelFrame({ ...look, t: 136 }, fixed);
+  const second = await renderIsolatedPixelFrame({ ...look, t: 136.2 }, fixed);
+  assert.deepEqual(second, renderPixelFrame({ ...look, t: 136.2 }));
+  assert.notDeepEqual(second, first);
+});
+
+test('intermittent delays cannot retire an unrelated, detached, unknown or long-recovered preview', () => {
+  for (const changed of ['owner', 'generation', 'hidden', 'age', 'unsupported', 'detached', 'custom', 'look']) {
+    let now = 0, owner = {}, generation = 1;
+    const recovery = createPreviewRecovery({ now: () => now });
+    const look = { patternId: changed === 'unsupported' ? 'lw2-forge' : changed === 'custom' ? 'custom-test' : 'ripple' };
+    const retire = () => { assert.equal(changed, 'detached'); return false; };
+    for (let i = 0; i < 3; i++) {
+      if (i === 2 && changed === 'owner') owner = {};
+      if (i === 2 && changed === 'generation') generation++;
+      now += changed === 'age' ? 150000 : 8000;
+      recovery.painted(generation, owner, look);
+      const sampled = changed === 'look' && i === 1 ? { patternId: 'fire' } : look;
+      assert.equal(recovery.fresh(generation, { owner, currentOwner: owner, look: sampled, retire,
+        delayed: true, hidden: changed === 'hidden' && i === 1 }), false);
+    }
+    assert.equal(recovery.rendererFor(generation, null), null);
+  }
+});
+
 test('a late worker can never authorize a new owner, unseen source, or detached renderer', () => {
   const owner = {};
   const look = { patternId: 'aurora' };

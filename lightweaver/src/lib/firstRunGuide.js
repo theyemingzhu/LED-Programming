@@ -4,6 +4,7 @@
 // turn on the lights. It never owns a gate: every door is an ordinary action
 // that stays available elsewhere. "Not now" puts it away for good.
 // This file is pure data; components/card/FirstRunGuide.jsx draws it.
+import { cardTabHosts } from './cardDiscoveryHints.js';
 
 export const FIRST_RUN_GUIDE_KEY = 'lw_first_run_guide_v1';
 // Set for the rest of this browser session once the guide has shown, so that
@@ -33,7 +34,7 @@ export function firstVisitCards(library, tabs = []) {
     const { answer, saved, record, projectId } = tab;
     if (tab.dot !== 'on' || tab.isLive || tab.wifiPending || tab.empty || tab.linkedOnly || !tab.piece || !projectId) return false;
     if (!answer?.reachable || !answer.exact || !answer.bootId || answer.cardId !== tab.id || answer.projectId !== projectId
-      || !answer.host || record?.id !== tab.id || ![record.address, record.host, record.hostname].includes(answer.host)) return false;
+      || !answer.host || record?.id !== tab.id || !cardTabHosts(record).includes(answer.host)) return false;
     if (saved?.item?.source !== 'online' || !saved.item.id || saved.partial || saved.projectId !== projectId) return false;
     const account = library.cards?.find(row => row.cardId === tab.id);
     return Boolean(account && (!account.projectId || account.projectId === projectId))

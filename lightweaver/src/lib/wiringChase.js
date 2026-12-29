@@ -1,4 +1,5 @@
 import { createCardFrameStream } from './cardFrameStream.js';
+import { beginControllerTest, cardControlBinding } from './cardController.js';
 
 export const CHASE_FPS = 4;
 // The FIRST frame of a session has to open the realtime stream, which on a card
@@ -155,9 +156,76 @@ export function wiringChaseReducer(state, action) {
   return state;
 }
 
+const changedMarkerTarget = () => new Error('The card or installed project changed. Check the card again before testing.');
+const sameMarkerSession = (a, b) => a && b && a.host === b.host && a.transport === b.transport
+  && a.validatedBootId === b.validatedBootId && a.operationGeneration === b.operationGeneration
+  && a.disconnectGeneration === b.disconnectGeneration && a.bridgeLifecycle === b.bridgeLifecycle;
+
+// The flow can survive a reload or a later project installation. The marker
+// positions belong to this restored snapshot, never just to the same hardware.
+export function verifiedMarkerLink({ flow, link, status, restore, getLink, report }) {
+  const project = flow.project;
+  if (!project.restoredAt || !project.snapshot?.id || !project.fingerprint || !Number.isSafeInteger(project.revision)
+    || project.restoredFingerprint !== project.fingerprint
+    || status.projectId !== project.snapshot.id || (status.piece?.id && status.piece.id !== status.projectId)
+    || status.projectRevision !== project.revision || status.projectFingerprint !== project.restoredFingerprint) {
+    throw new Error('Studio could not confirm the restored project on this card. Check the card again before testing.');
+  }
+  const expected = cardControlBinding({ ...link, readiness: status });
+  const before = cardControlBinding(link);
+  if (!expected || !before || status.projectHead !== link.readiness.projectHead) throw changedMarkerTarget();
+  if (expected === before) return link;
+
+  // A verified restore can finish before the status poll catches up. Only
+  // this mount's independent readback can bridge that gap, on its old link.
+  const prior = restore?.link;
+  if (!prior || restore.flow.flowId !== flow.flowId || restore.flow.project.restoredAt !== project.restoredAt
+    || restore.flow.project.fingerprint !== project.fingerprint || restore.flow.project.revision !== project.revision
+    || !sameMarkerSession(prior, link) || cardControlBinding(prior) !== before
+    || typeof status.projectHead !== 'string' || status.projectHead !== prior.readiness.projectHead
+    || status.buildId !== link.readiness.buildId || status.firmwareVersion !== link.readiness.firmwareVersion
+    || getLink() !== link) throw changedMarkerTarget();
+  const updated = report({ host: link.host, transport: link.transport, status });
+  if (!sameMarkerSession(link, updated) || cardControlBinding(updated) !== expected
+    || updated.readiness.projectHead !== status.projectHead) throw changedMarkerTarget();
+  return updated;
+}
+
+// The commissioning lock fences the setup flow, not the lights. Only the
+// deliberate marker press can reserve them. Never follow a newer selection.
+export async function createCommissioningMarkerSession({
+  link, status, getLink, assertAuthority, beginTest = beginControllerTest, createStream,
+}) {
+  const binding = cardControlBinding(link);
+  const matches = reply => binding && reply?.projectHead === link.readiness.projectHead
+    && cardControlBinding({ ...link, readiness: reply }) === binding;
+  const selected = () => {
+    const current = getLink();
+    return sameMarkerSession(link, current) && current.readiness?.projectHead === link.readiness.projectHead
+      && cardControlBinding(current) === binding;
+  };
+  assertAuthority();
+  if (!matches(status) || !selected()) throw changedMarkerTarget();
+  const grant = await beginTest(link, 'Check the lights');
+  if (!grant.ok && ['controller-held', 'controller-required'].includes(grant.reason)) {
+    throw new Error('To test the lights, open Control, check who is using this card and choose Take control.');
+  }
+  if (!grant.ok) throw new Error(grant.message || 'Take control of this card before testing the lights.');
+  try {
+    assertAuthority();
+    const current = reply => grant.current() && selected() && (!reply || matches(reply));
+    if (!current()) throw changedMarkerTarget();
+    return createWiringChaseSession({ host: link.host, createStream, test: { current, end: grant.end } });
+  } catch (error) {
+    await grant.end();
+    throw error;
+  }
+}
+
 export function createWiringChaseSession({
   createStream = createCardFrameStream,
   host,
+  test = null,
   priorLook = null,
   restoreLook = null,
   setTimeoutImpl = setTimeout,
@@ -173,9 +241,16 @@ export function createWiringChaseSession({
   const finish = async ({ restorePrior = true } = {}) => {
     if (restoring) return restoring;
     restoring = (async () => {
-      await stream.stop();
       if (refreshTimer != null) clearIntervalImpl(refreshTimer);
       refreshTimer = null;
+      try {
+        await stream.stop({ requireRelease: !!test });
+      } catch (cause) {
+        if (!test) throw cause;
+        throw new Error('Studio could not confirm that the marker test stopped. Check the card before testing again.', { cause });
+      } finally {
+        await test?.end();
+      }
       if (restorePrior && priorLook && typeof restoreLook === 'function') await restoreLook(priorLook);
     })();
     return restoring;
@@ -187,11 +262,14 @@ export function createWiringChaseSession({
     if (timer != null) clearTimeoutImpl(timer);
     timer = null;
     ended = true;
-    try { await finish({ restorePrior: !['stream-superseded', 'stream-reclaimed'].includes(error?.reason) }); } finally { reject(error); }
+    try { await finish({ restorePrior: !['stream-superseded', 'stream-reclaimed'].includes(error?.reason) }); }
+    catch (releaseError) { reject(releaseError); return; }
+    reject(error);
   };
   const stream = createStream({
     host,
     fps: CHASE_FPS,
+    ...(test && { canSendFrame: test.current, canRelease: test.current }),
     onHealth(health) {
       if (!pending || ended) return;
       if (health?.wsOpen === false || Number(health?.consecutiveFailures || 0) > 0) {

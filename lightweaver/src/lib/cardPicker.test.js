@@ -1021,6 +1021,27 @@ test('a delayed Save to another card checks the previously seen project and boot
   }
 });
 
+test('returning to a card with a verified empty layout head rejects a new or missing head before pairing', async t => {
+  storageFixture(t);
+  const link = getSharedCardLink();
+  t.after(() => link.destroy());
+  const expectedProject = { projectId: 'evening-loop', bootId: 'boot-1', projectRevision: 7,
+    projectFingerprint: 'a'.repeat(32), projectHead: '' };
+  persistCardIdentity({ id: cardA, address: hostA });
+  for (const projectHead of ['f'.repeat(32), undefined]) {
+    const reply = status(cardB, { ...expectedProject, projectHead, capabilities: { exactWrites: { version: 1 } } });
+    const calls = [];
+    const result = await selectPickerCard({ id: cardB, host: hostB }, {
+      connect: true, expectedProject, fetchImpl: routeStatuses({ [hostB]: reply }, calls),
+    });
+    assert.equal(result.reason, 'card-project-mismatch');
+    assert.equal(readPersistedCardIdentity().id, cardA);
+    assert.deepEqual(calls.map(({ init }) => init.method || 'GET'), ['GET']);
+  }
+  assert.equal(picker.matchesPickerProject(status(cardB, expectedProject), expectedProject), true);
+  assert.equal(picker.matchesPickerProject(status(cardB), { projectId: expectedProject.projectId }), true);
+});
+
 test('an exact selection cannot replace a newer active pairing after a late response', async t => {
   storageFixture(t);
   persistCardIdentity({ id: cardA, address: hostA });
@@ -1122,6 +1143,51 @@ test('an unrecorded card can only be renamed on request, and forgetting clears r
   assert.equal(forgetPickerCard(cardB), true);
   assert.equal(readPickerLabel(cardB), '');
   assert.deepEqual(readCardPickerRecords().map(card => card.id), []);
+});
+
+test('Find cards reads the full account ID’s local name without pairing or broadening an explicit search', async t => {
+  storageFixture(t);
+  const host = 'lightweaver-b123.local';
+  const accountCards = [accountRow(cardB), accountRow('b123'), accountRow('lw-1234')];
+  const requests = [];
+  const fetchImpl = routeStatuses({ [host]: status(cardB) }, requests);
+  const { cards } = await searchPickerCards({ accountCards, fetchImpl });
+  assert.deepEqual(cards.map(row => [row.id, row.host]), [[cardB, host]]);
+  assert.deepEqual(requests.map(row => new URL(row.url).hostname).sort(), ['lightweaver.local', host].sort());
+  assert.ok(requests.every(({ init }) => init.method === 'GET' && init.redirect === 'error'));
+  assert.equal(readPersistedCardIdentity(), null);
+  assert.deepEqual(readCardPickerRecords(), []);
+  requests.length = 0;
+  await searchPickerCards({ accountCards, hosts: [hostA], fetchImpl });
+  assert.deepEqual(requests.map(row => new URL(row.url).hostname), [hostA]);
+});
+
+test('Find cards rejects a different full ID on a remembered suffix and forget retires the hint', async t => {
+  storageFixture(t);
+  const host = 'lightweaver-b123.local';
+  rememberPickerCard({ id: cardB, address: hostB });
+  const requests = [];
+  const fetchImpl = routeStatuses({ [host]: status('lw-ffffffffb123') }, requests);
+  const found = [];
+  const { cards } = await searchPickerCards({ fetchImpl, onCard: row => found.push(row) });
+  assert.ok(requests.some(row => new URL(row.url).hostname === host), 'checked a name for the remembered full ID');
+  assert.deepEqual(cards, []);
+  assert.deepEqual(found, []);
+  assert.equal(readPersistedCardIdentity(), null);
+  assert.ok(forgetPickerCard(cardB));
+  requests.length = 0;
+  await searchPickerCards({ fetchImpl });
+  assert.deepEqual(requests.map(row => new URL(row.url).hostname), ['lightweaver.local']);
+});
+
+test('an ambiguous remembered suffix is not queried and a good address needs no name lookup', async t => {
+  storageFixture(t);
+  const requests = [];
+  const fetchImpl = routeStatuses({ [hostA]: status(cardA), 'lightweaver-b123.local': status(cardB) }, requests);
+  const accountCards = [accountRow(cardA, { address: hostA }), accountRow(cardB), accountRow('lw-ffffffffb123')];
+  const { cards } = await searchPickerCards({ accountCards, fetchImpl });
+  assert.deepEqual(cards.map(row => row.id), [cardA]);
+  assert.deepEqual(requests.map(row => new URL(row.url).hostname), [hostA, 'lightweaver.local']);
 });
 
 test('Find cards probes account addresses first and sweeps the subnet they name', async t => {

@@ -216,6 +216,28 @@ test('a returning worker reaches Card without the layout editor, then opens Layo
   await page.unrouteAll({ behavior: 'wait' });
 });
 
+test('a direct Patterns start reconnects without downloading Layout before the first tile', async ({ page, baseURL }) => {
+  await blockUnmodelledLan(page);
+  const { card } = realCard('playing');
+  await card.install(page);
+  let requests = 0;
+  await startStudio(page, baseURL!, true, '', async () => {
+    await page.route('**/src/v3/lw-layout.jsx*', route => {
+      requests++;
+      return route.fallback();
+    });
+  }, STUDIO_ORIGIN + '/#screen=pattern');
+  await expect(page.getByTestId('pattern-tile-plasma')).toBeVisible();
+  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
+  expect((await evidence(page)).identity?.id).toBe(MATRIX_CARD_ID);
+  expect(requests).toBe(0);
+  await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
+  await expect(page.getByTestId('layout-stage')).toBeVisible();
+  await expect.poll(() => requests).toBe(1);
+  expect(card.requests.filter(r => !['GET', 'OPTIONS'].includes(r.method) && r.path !== '/api/owner/capability')).toEqual([]);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 for (const module of ['main.jsx', 'v3/lw-layout.jsx']) {
   test('a failed Studio runtime load offers a working reload for ' + module, async ({ page, baseURL }) => {
     let failLoad = true;

@@ -8,6 +8,7 @@ import { currentPlatformCapabilities } from '../lib/platformCapabilities.js';
 import { NewCardLink } from '../components/card/NewCard.jsx';
 import { firstVisitCards, markFirstRunGuideDone, readFirstRunGuideDone } from '../lib/firstRunGuide.js';
 import { findFirstCardOverUsb, readFirstUsbStation } from '../lib/firstCardUsb.js';
+import { connectedUsbIdentity } from '../lib/connectedUsbCard.js';
 import { deriveCardAction } from '../lib/cardActionAuthority.js';
 import { rememberCardReturnIntent } from '../lib/cardReturnIntent.js';
 import { requestGrantedInspection } from '../lib/usbInspection.js';
@@ -1334,6 +1335,17 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     rememberedCard: Boolean(readPersistedCardIdentity()?.id || cardLink?.expectedCard?.id),
   });
   const firstFind = useRef(null);
+  const [firstCable, setFirstCable] = useState(null);
+  const firstCableId = connectedUsbIdentity(cardLink, firstCable)?.id;
+  useEffect(() => {
+    if (!firstCable) return;
+    if (!firstCableId) { setFirstCable(null); return; }
+    const disconnected = event => {
+      if ((event.port || event.target) === firstCable.port) setFirstCable(null);
+    };
+    navigator.serial?.addEventListener?.('disconnect', disconnected);
+    return () => navigator.serial?.removeEventListener?.('disconnect', disconnected);
+  }, [firstCable, firstCableId]);
   const [findStage, setFindStage] = useState('');
   const checkingCable = Boolean(findStage);
   const [firstFindIssue, setFirstFindIssue] = useState(null);
@@ -1391,9 +1403,11 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
     let issue = null;
     let selectedPort = null;
     onFirstFindSelection?.(null);
+    setFirstCable(null);
     const outcome = await findFirstCardOverUsb({
       choose, retryStation, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
       onSelectedPort: port => { selectedPort = port; },
+      onVerifiedCable: proof => { if (firstFind.current === controller) setFirstCable(proof); },
       onNetworkQuestion: () => { if (firstFind.current === controller) setFindStage('network'); },
       onProblem: problem => { issue = problem; },
     });
@@ -1628,6 +1642,7 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
           wifiCheck={{ station: retryStation, problem: firstFindIssue, retry: () => findStarter(false, retryStation) }}
           connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         findAnother={findAnother}
+        firstCable={firstCableId && { id: firstCableId, retire: () => setFirstCable(null) }}
         settingsHasNewCardLink={settingsHasNewCardLink}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}

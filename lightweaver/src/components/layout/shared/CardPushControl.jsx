@@ -49,7 +49,7 @@ import { isUncertainCardWriteFailure } from '../../../lib/cardTransientFailure.j
 import { captureCardMutation } from '../../../lib/cardTransport.js';
 import { prepareEditorSave } from '../../../lib/editorControl.js';
 import { cardControlBinding, controllerCapable, knownController } from '../../../lib/cardController.js';
-import { authorizeSaveTrial, settleSaveTrialBoot, testOutputTimeout, waitForSaveTrial } from '../../../lib/wiringTrial.js';
+import { authorizeSaveTrial, saveTrialWiringPoll, settleSaveTrialBoot, testOutputTimeout, waitForSaveTrial } from '../../../lib/wiringTrial.js';
 import { readPersistedCardIdentity } from '../../../lib/cardIdentity.js';
 import { installedByThisBrowser } from '../../../lib/projectLifecycle.js';
 import { connectedCardConfigLimitBytes, preflightCardStorage } from '../../../lib/cardCapabilityEvidence.js';
@@ -400,6 +400,8 @@ export function CardPushControl({
     const claim = acquireCardWriteLease({ cardId, operation });
     if (!claim.ok) {
       setWriteOwnerConflict({ operation: claim.conflict.operation, message: claim.message });
+      // No activation was sent. Leave this staged change for a deliberate retry.
+      if (operation === 'activate-wiring' && wiringTestState === 'auto-starting') setWiringTestState('staged');
       return undefined;
     }
     setWriteOwnerConflict(null);
@@ -792,13 +794,12 @@ export function CardPushControl({
           failedAttemptRef.current = { ...attempt, awaitingCandidateReadback: true };
           throw new CardPushError('candidate-conflict', 'The staged wiring did not match the exact card, build, project, and wiring identity. Nothing else was sent.');
         }
-        setWiringCandidate({ activationId: response.activationId, attempt });
-        setWiringTestState('staged');
-        failedAttemptRef.current = null;
-        // The owner just pressed Save and is looking at the lights: start the
-        // test without a second press. Only a candidate THIS press staged —
-        // one resumed after a reload still waits for "Start light test".
+        // Only this Save starts its own test. Never paint the manual Start
+        // and Cancel actions while the activation effect is still pending.
         testAfterStageRef.current = response.activationId;
+        setWiringCandidate({ activationId: response.activationId, attempt });
+        setWiringTestState('auto-starting');
+        failedAttemptRef.current = null;
         setPushStatus('New wiring is ready to test. Your current working setup is still safe.');
         return;
       }
@@ -985,18 +986,19 @@ export function CardPushControl({
     setWiringTestState('starting');
     setPushStatus('Restarting the card with the test wiring…');
     setLightTestActivity('starting');
-    let restartGeneration;
+    const restart = { attempt: wiringCandidate.attempt, activationId: wiringCandidate.activationId, assertCurrent: assertCurrentAttempt };
     try {
       assertCurrentAttempt(wiringCandidate.attempt);
       const { attempt } = wiringCandidate;
       const selected = getCardLinkState();
-      const selection = readPersistedCardIdentity()?.pickerSelectionId;
+      restart.selection = readPersistedCardIdentity()?.pickerSelectionId;
       const binding = cardControlBinding(selected);
       const testingStatus = await activateAndWaitForCardWiring(wiringCandidate.activationId, {
         host: attempt.host,
         transport: selected.transport,
         timeoutMs: CARD_RESTART_WAIT_MS,
         requestTimeoutMs: CARD_SLOW_READ_MS,
+        statusImpl: saveTrialWiringPoll(restart),
         // Only after dispatch. A slow second boot read must not race the
         // setup hotspot and move the link away from the trial's address.
         onRestart() {
@@ -1006,7 +1008,7 @@ export function CardPushControl({
             || current.operationGeneration !== selected.operationGeneration || cardControlBinding(current) !== binding
             || current.card?.id !== attempt.prepared.cardId || current.validatedBootId !== attempt.bootBeforeTest) return;
           noteCardRestartPlanned({ waitMs: CARD_RESTART_WAIT_MS });
-          restartGeneration = getCardLinkState().operationGeneration;
+          restart.generation = getCardLinkState().operationGeneration;
         },
       });
       setWiringCandidate(current => current ? {
@@ -1014,7 +1016,7 @@ export function CardPushControl({
         expiresAt: Date.now() + (testingStatus.remainingMs || 90000),
         expiryChecks: 0,
       } : current);
-      await showActiveWiringTest(attempt, wiringCandidate.activationId, { wiring: testingStatus, generation: restartGeneration, selection });
+      await showActiveWiringTest(attempt, wiringCandidate.activationId, { ...restart, wiring: testingStatus });
     } catch (error) {
       setLightTestActivity('');
       const exactStaged = error.reason === 'activation-staged' && classifyCardDeploymentResume({
@@ -1023,7 +1025,7 @@ export function CardPushControl({
       setWiringTestState(exactStaged ? 'staged' : 'activation-unverified');
       setPushStatus(error.message || 'Studio could not read the light test status. Check again before starting or confirming a test.');
     } finally {
-      if (restartGeneration != null && getCardLinkState().operationGeneration === restartGeneration) noteCardRestartSettled();
+      if (restart.generation != null && getCardLinkState().operationGeneration === restart.generation) noteCardRestartSettled();
     }
     }));
   };
@@ -1240,7 +1242,7 @@ export function CardPushControl({
   useEffect(() => () => setLightTestActivity(''), []);
   const testAfterStageRef = useRef('');
   useEffect(() => {
-    if (wiringTestState !== 'staged' || !wiringCandidate?.activationId) return;
+    if (wiringTestState !== 'auto-starting' || !wiringCandidate?.activationId) return;
     if (testAfterStageRef.current !== wiringCandidate.activationId) return;
     testAfterStageRef.current = '';
     void startWiringTest();
@@ -1341,7 +1343,7 @@ export function CardPushControl({
       {pushStatus && !(installerSetup && wiringTestState === 'testing') && (
         <div
           className={`la-card-push-banner ${action.status === 'confirmed' ? 'is-ok' : action.status === 'failed' ? 'is-err' : 'is-pending'}`}
-          aria-busy={wiringTestState === 'starting' || finishingWiring || undefined}
+          aria-busy={wiringTestState === 'auto-starting' || wiringTestState === 'starting' || finishingWiring || undefined}
           {...(installAlreadyCurrent
             ? { 'data-testid': 'card-install-already-current' }
             : installRestarting ? { 'data-testid': 'card-install-restarting' } : {})}

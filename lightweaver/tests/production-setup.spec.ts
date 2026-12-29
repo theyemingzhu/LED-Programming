@@ -481,11 +481,7 @@ test('HTTPS production transport performs exact blank config then runtime frame 
 });
 
 test('a delayed hotspot status cannot retarget or resurrect recovery after the production run is replaced', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   const job = await serveJob(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => ({}) } });
@@ -550,11 +546,7 @@ test('a delayed hotspot status cannot retarget or resurrect recovery after the p
 });
 
 test('an erased card retries once after WiFi returns and lets a slow ESP station page finish', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   const job = await serveJob(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => ({}) } });
@@ -685,11 +677,7 @@ test('an erased card retries once after WiFi returns and lets a slow ESP station
 });
 
 test('HTTPS ProductionScreen commissions a blank card through bridge, human light checks, final reads, and pass', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   const job = await serveJob(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => ({}) } });
@@ -1840,11 +1828,7 @@ test('firmware preflight restarts the inspected ESP into its application before 
 });
 
 test('an exact card already verified on station LAN reaches firmware evidence without re-entering WiFi handoff', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   await serveJob(page); await installDriver(page, { stationPreflight: true });
   await page.goto('https://led.mandalacodes.com/#screen=production');
   await page.getByRole('button', { name: /Moon · batch 7/ }).click();
@@ -1945,11 +1929,7 @@ test('read-only firmware preflight reuses one named card tab to escape a stale s
 });
 
 test('an AP-host bridge with handoff-ready station metadata is not final station authority', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   await serveJob(page); await installDriver(page, { handoffPreflight: true });
   await page.goto('https://led.mandalacodes.com/#screen=production');
   await page.getByRole('button', { name: /Moon · batch 7/ }).click();
@@ -1963,11 +1943,7 @@ test('an AP-host bridge with handoff-ready station metadata is not final station
 });
 
 test('fresh exact station evidence arriving after the card page opens completes preflight', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   await serveJob(page); await installDriver(page, { stationAfterConnect: true });
   await page.goto('https://led.mandalacodes.com/#screen=production');
   await page.getByRole('button', { name: /Moon · batch 7/ }).click();
@@ -2000,11 +1976,7 @@ test('an interrupted restart response still releases USB and verifies the exact 
 });
 
 test('an unreachable card page ends the post-release busy state with exact-card recovery actions', async ({ page }) => {
-  await page.route('https://led.mandalacodes.com/**', async route => {
-    const requested = new URL(route.request().url());
-    const upstream = await page.request.fetch(`http://localhost:${testPort}${requested.pathname}${requested.search}`);
-    await route.fulfill({ response: upstream });
-  });
+  await installHttpsStudio(page, testBaseURL);
   await serveJob(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => ({}) } });

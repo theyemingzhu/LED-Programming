@@ -34,6 +34,14 @@ export const quickCases = new Map([
     'Hold the default name lookup open. Check the typed card first and reject a late answer from the other one.']],
   ['preview', ['layout-cold-preview', 'a restored paused 12-light Layout survives its first slow picture', /previewRecovery|patternFrameIsolation|layoutFrameOwner|layout-cold-preview/i,
     'Delay the first picture on a paused piece. Reopen it and check it stays paused without taking control.']],
+  ['reinstall', ['find-card-one-screen', 'after a missed USB confirmation the same blank Spirit', /cardCommissioning(Return|Flow)|useFirmwareReleaseIdentity|lw-setup\.jsx/i,
+    'Miss the USB reply after a single factory write. Reload, find the same blank boot over Wi-Fi, restore once and count every write.']],
+  ['addresses', ['cards-bar', 'a clean worker can use the artwork address and the card name from the ID', /cardDiscoveryHints|firstRunGuide/i,
+    'Start without browser state. One card has only an ID. The other moved. Verify each before playing a solo or group look.']],
+  ['startup', ['guest-card-return', 'Guest returns to the verified Fire installation', /cardTabRecovery|cardProjectAdoption/i,
+    'Open the other piece from Guest, then return. Match the actual startup pattern, branch wiring and saved drafts.']],
+  ['restart', ['slow-card-bridge', 'Recover lights through an 18 s restart', /cardLiveControl|cardRecoverLights/i,
+    'Confirm one restart and one recovery on the new boot. Another editor must still stop the operation.']],
   ['popup', ['journey-open-studio', 'a verified open-studio bridge message applies', /[cC]ardBridge|[oO]pen[-S].*tudio/,
     'Check the source window, boot and saved project before the queued edit. Verify that leaving cancels it.']],
 ]);
@@ -157,9 +165,10 @@ export function summarizeRuns(rows) {
 }
 
 export default class Feedback {
-  constructor({ file = historyFile, mode = process.env.LW_QUICK_MODE, list = process.argv.includes('--list') } = {}) {
+  constructor({ file = historyFile, mode = process.env.LW_QUICK_MODE, action = process.env.LW_QUICK_ACTION, list = process.argv.includes('--list') } = {}) {
     this.file = file;
     this.mode = mode;
+    this.action = action;
     this.list = list;
     this.surface = process.env.LW_TEST_ROOT ? 'built' : 'preview';
     this.seen = new Set();
@@ -169,7 +178,11 @@ export default class Feedback {
     if (this.list) return;
     const found = [...quickCases].find(([, [spec, name]]) =>
       basename(test.location.file) === spec + '.spec.ts' && test.title.includes(name));
-    if (!found || !modes.includes(this.mode)) return;
+    if (!found || !modes.includes(this.mode)
+      || (this.mode === 'single' && this.action && this.action !== found[0])) {
+      this.incomplete = true;
+      return;
+    }
     const [key] = found;
     const row = {
       version: 1, key, mode: this.mode, surface: this.surface, at: new Date().toISOString(), result: result.status,
@@ -186,7 +199,7 @@ export default class Feedback {
   }
   onEnd(run) {
     if (this.list) return;
-    if (!this.seen.size && !process.env.LW_QUICK_MODE) return;
+    if (!this.seen.size && !this.mode) return;
     const expected = this.mode === 'parallel' ? quickCases.size : 1;
     const incomplete = (this.seen.size !== expected || this.incomplete) && run.status === 'passed';
     const rows = readRuns(this.file);

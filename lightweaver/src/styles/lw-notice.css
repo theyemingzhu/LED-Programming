@@ -49,6 +49,10 @@
 }
 .lw-notice-layer > * { pointer-events: auto; }
 
+/* The open Control panel shares this corner. Keep notices just below its
+   desktop (45) and phone (80) layers without raising Control above dialogs. */
+body:has(> .ct-control-panel) .lw-notice-layer { z-index: 44; }
+
 /* ── A notice ──────────────────────────────────────────────
    Severity is a 2px left edge, not a full outline. The full
    amber border was why a progress note read as an alarm — the

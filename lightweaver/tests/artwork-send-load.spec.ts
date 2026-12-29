@@ -432,6 +432,58 @@ test('a confirmed load no longer offers to reinstall the same version if the nex
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config').length).toBeLessThanOrEqual(1);
 });
 
+test('a delayed published project survives a customer card reconnect during Open Lotus', async ({ page }) => {
+  const fixture = new LibraryFixture('customer', 'client@example.test');
+  fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  const { artwork, second } = seedLibrary(fixture, { cardId: CARD_ID, publishedRevision: 2 });
+  fixture.grantArtworks('client', { artworkId: artwork.id });
+  const card = practiceCardFor(second);
+  await fixture.install(page);
+  await card.install(page);
+  let resumeCard!: () => void, resumeProject!: () => void;
+  const returning = new Promise<void>(resolve => { resumeCard = resolve; });
+  const opening = new Promise<void>(resolve => { resumeProject = resolve; });
+  let waiting = false, reads = 0;
+  await page.route(url => url.hostname === 'lightweaver.local' && ['/api/status', '/api/firmware-info'].includes(url.pathname), async route => {
+    if (route.request().method() === 'GET') {
+      waiting = true;
+      await returning;
+    }
+    await route.fallback();
+  });
+  await page.route(url => /^\/api\/library\/artworks\/[^/]+\/published$/.test(url.pathname), async route => {
+    if (route.request().method() === 'GET') {
+      reads++;
+      await opening;
+    }
+    await route.fallback();
+  });
+  const marker = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}')?.origin?.kind || '');
+  try {
+    await openCardHome(page, card);
+    const button = page.getByRole('button', { name: 'Open Lotus' });
+    await expect(button).toBeVisible();
+    await expect.poll(() => waiting).toBe(true);
+    // The thumbnail may also read the published file. Keep both pending while the
+    // card reconnects, and prove a separate Open request actually started.
+    const before = reads;
+    await button.click();
+    await expect(button).toBeDisabled();
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    resumeCard();
+    await expect.poll(() => card.requests.some(r => r.path === '/api/status')).toBe(true);
+    // Simulate a published file taking three seconds longer than Wi-Fi.
+    // Customer Home must not silently open a reconstructed card draft first.
+    await new Promise(resolve => setTimeout(resolve, 3100));
+  } finally {
+    resumeCard();
+    resumeProject();
+  }
+  await expect(page).toHaveURL(/screen=piece(&|$)/);
+  await expect.poll(marker).toBe('artwork-readonly');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+});
+
 test('a customer at the card sees the new version, loads it in one press, and the row then reads that version', async ({ page }) => {
   const { fixture, card, artwork } = await customerAtCard(page);
 

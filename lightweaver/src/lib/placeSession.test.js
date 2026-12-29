@@ -204,6 +204,24 @@ test('a card that reports another id is refused', async () => {
   assert.equal(impostor.state.writes.length, 0);
 });
 
+test('a place can read a known account card with only its full ID and refuses a suffix collision', async () => {
+  const cardId = 'lw-000000000001';
+  const artwork = ART('a1', 'Tree', cardId);
+  const cards = [{ cardId }];
+  const card = cardAt({ id: 'lw-ffffffff0001' });
+  const { fetchImpl, calls } = network({ 'lightweaver-0001.local': card });
+  const wrong = await findPiece(artwork, { cards, fetchImpl });
+  assert.equal(wrong.reason, 'wrong-card');
+  assert.equal(wrong.reachable, false);
+  card.state.id = cardId;
+  const right = await findPiece(artwork, { cards, fetchImpl });
+  assert.equal(right.host, 'lightweaver-0001.local');
+  assert.equal(right.reachable, true);
+  assert.equal(card.state.statusReads, 2);
+  assert.ok(calls.every(({ host, init }) => host === right.host && (init.method || 'GET') === 'GET'));
+  assert.deepEqual(candidateHosts(artwork), [], 'an artwork link alone is not a remembered account card');
+});
+
 test('a stale address is skipped when the name answers, and the right card is read', async () => {
   const lotus = cardAt({ id: 'lw-000000000001' });
   const stranger = cardAt({ id: 'lw-0000000000ee' });

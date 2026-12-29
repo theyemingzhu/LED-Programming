@@ -32,6 +32,7 @@
 // used: it binds to the single paired card of the shared link, which is the
 // thing this module must not touch.
 import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
+import { cardNameFromId } from './cardDiscoveryHints.js';
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 import { wifiJoinPending } from './wifiJoinPending.js';
 import { withControllerHeaders } from './cardController.js';
@@ -97,6 +98,8 @@ export function candidateHosts(artwork, { cards = [], connected = null, found = 
   // browser whose account never met the card still find it.
   add(artwork?.cardHostname);
   add(artwork?.cardAddress);
+  // Only an account card, never a bare artwork link, supplies an ID hint.
+  if (known && !known.hostname) add(cardNameFromId(known.cardId));
   return hosts;
 }
 
@@ -247,9 +250,9 @@ export function placeFeedback(choice, feedback, outcome) {
 async function readPieceAt(artwork, host, { fetchImpl, timeoutMs }) {
   const base = cardHostToUrl(host);
   const [status, patterns, zones] = await Promise.all([
-    readJson(fetchImpl, `${base}/api/status`, {}, timeoutMs),
-    readJson(fetchImpl, `${base}/api/patterns`, {}, timeoutMs).catch(() => null),
-    readJson(fetchImpl, `${base}/api/zones`, {}, timeoutMs).catch(() => null),
+    readJson(fetchImpl, `${base}/api/status`, { redirect: 'error' }, timeoutMs),
+    readJson(fetchImpl, `${base}/api/patterns`, { redirect: 'error' }, timeoutMs).catch(() => null),
+    readJson(fetchImpl, `${base}/api/zones`, { redirect: 'error' }, timeoutMs).catch(() => null),
   ]);
   if (text(status?.cardId) !== text(artwork.cardId)) {
     throw Object.assign(new Error('another card'), { reason: 'wrong-card' });

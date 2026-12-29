@@ -62,3 +62,45 @@ test('a separate comp never replaces a safety notice or unlocks a blocked save',
   assert.match(render({ lightCheckState: () => 'light-test' }), /Checking the lights/);
   assert.match(render({ storing: true }), /Keeping it on the piece/);
 });
+
+// Render the actual installation chip with the props supplied by Patterns.
+// A comp changes the document. A native section changes the preview only,
+// so the remainder of that document can still match the installed copy.
+function chipText(relationship, overrides = {}) {
+  const chip = source('../SetupJourneyChip.jsx').replace(/^import .*$/gm, '')
+    .replace('export function SetupJourneyChip', 'function SetupJourneyChip').replace('export default SetupJourneyChip;', '');
+  const chipStart = patterns.indexOf('<SetupJourneyChip ');
+  const chipSlot = patterns.slice(chipStart, patterns.indexOf('/>', chipStart) + 2);
+  const local = patterns.indexOf('const pendingInstall = pendingSaveRef.current;');
+  const state = local < 0 ? '' : patterns.slice(local, patterns.indexOf('const keepsItself =', local));
+  const link = { card: { id: 'one' }, readiness: { cardId: 'one', projectId: 'art' } };
+  const values = {
+    React, useSetupJourney: () => ({}),
+    deriveCardSessionView: () => ({ capabilities: { installedControl: true }, draft: { relationship } }),
+    cardLink: link, cardLifecycle: {}, currentProject: { id: 'art' }, projectId: 'art', liveCardId: 'one',
+    projectLifecycle: { generation: 2, editedRevision: 1 }, active: true, connected: true, switchingCard: false,
+    keeping: { waiting: true }, pieceIsOurs: true, storing: false, cardSave: { status: 'idle' },
+    hasChangedAssignments: relationship === 'matches', pendingSaveRef: { current: null }, ...overrides,
+  };
+  const jsx = chip + '\nconst Slot = () => {' + state + 'return (' + chipSlot + ');};';
+  const { code } = transformSync(jsx, { loader: 'jsx' });
+  const Slot = Function(...Object.keys(values), code + '\nreturn Slot;')(...Object.values(values));
+  return renderToStaticMarkup(React.createElement(Slot)).replace(/<[^>]*>/g, '');
+}
+
+test('both whole-piece and section previews show the pending save instead of a separate draft or an installed look', () => {
+  assert.deepEqual([chipText('differs'), chipText('matches')], ['Save pending', 'Save pending']);
+  assert.equal(chipText('differs', { storing: true, keeping: {} }), 'Saving changes…');
+  const write = { keeping: {}, pieceIsOurs: false, storing: true, cardSave: { status: 'pending' } };
+  const receipt = { cardId: 'one', projectId: 'art', generation: 2, projectRevision: 1 };
+  const sent = change => chipText('differs', { ...write, pendingSaveRef: { current: { ...receipt, ...change } } });
+  assert.equal(sent({}), 'Saving changes…');
+  for (const changed of [{ cardId: 'two' }, { projectId: 'other' }, { generation: 3 }, { projectRevision: 0 }]) {
+    assert.equal(sent(changed), 'Draft kept separately');
+  }
+  assert.equal(chipText('matches', { keeping: {} }), 'Not saved yet');
+  assert.equal(chipText('matches', { keeping: {}, hasChangedAssignments: false }), 'On the card · Installed project');
+  assert.equal(chipText('differs', { keeping: {}, pieceIsOurs: false }), 'Draft kept separately');
+  assert.equal(chipText('differs', { switchingCard: true }), 'Draft kept separately');
+  assert.equal(chipText('differs', { cardLifecycle: { projectIdRelationship: 'different' } }), 'Card holds another project');
+});

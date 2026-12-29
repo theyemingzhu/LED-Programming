@@ -1,6 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { passivePatternAccessLoss, shouldClearRecoveryGate } from './patternGate.js';
+import * as patternGate from './patternGate.js';
+
+test('only a matching Patterns save may defer its own project change warning while two receipts arrive', () => {
+  const before = {
+    cardId: 'lw-card', bootId: 'boot', buildId: 'build', firmwareVersion: '1.8', projectId: 'tree',
+    projectRevision: 2, projectFingerprint: 'old', projectHead: 'layout',
+  };
+  const link = { host: 'test.invalid', card: { id: before.cardId }, validatedBootId: before.bootId,
+    operationGeneration: 1, disconnectGeneration: 0, transport: 'direct', readiness: before };
+  const drafts = { all: { patternId: 'plasma' } };
+  const receipt = { cardId: before.cardId, generation: 4, projectId: 'tree', projectRevision: 3, projectFingerprint: 'new' };
+  const pending = { receipt, link, before, drafts };
+  const editor = { link, projectId: 'tree', lifecycle: { generation: 4, editedRevision: 3 }, drafts };
+  const changed = { ...before, projectRevision: 3, projectFingerprint: 'new' };
+  const installed = { ...editor.lifecycle, installation: { ...receipt, verified: true }, installedRevision: 3 };
+  // A poll can reach the new config before the editor is committed, or the
+  // verified editor can land while the shared status still has the old one.
+  assert.equal(patternGate.awaitingPatternSave(pending, { ...editor, link: { ...link, readiness: changed } }), true);
+  assert.equal(patternGate.awaitingPatternSave(pending, { ...editor, lifecycle: installed, drafts: {} }), true);
+  const check = patch => patternGate.awaitingPatternSave(pending, { ...editor, ...patch });
+  assert.equal(check({ drafts: { all: { patternId: 'ripple' } } }), false);
+  assert.equal(check({ lifecycle: { ...editor.lifecycle, editedRevision: 4 } }), false);
+  assert.equal(check({ lifecycle: { ...editor.lifecycle, generation: 5 } }), false);
+  assert.equal(check({ projectId: 'mandala' }), false);
+  for (const patch of [{ projectRevision: 4 }, { projectFingerprint: 'foreign' }, { bootId: 'other' },
+    { cardId: 'different' }, { buildId: 'other' }, { projectId: 'different' }]) {
+    assert.equal(check({ link: { ...link, readiness: { ...changed, ...patch } } }), false, JSON.stringify(patch));
+  }
+});
+
+test('Patterns explains a separate connected card and save destination only while both still match', () => {
+  const sky = { id: 'sky', projectId: 'tree', displayName: 'Sky' };
+  const spirit = { id: 'spirit', projectId: 'mandala', displayName: 'Spirit' };
+  const cards = { edited: sky, tabs: [sky, spirit], liveId: 'spirit', connected: true };
+  const link = { card: { id: 'spirit' }, validatedBootId: 's2', readiness: { cardId: 'spirit', bootId: 's2', projectId: 'mandala' } };
+  const message = (c = cards, l = link, id = 'tree') => patternGate.splitPatternCardNotice(c, l, id);
+  assert.equal(message(), 'Connected to Spirit. Save still goes to Sky. Choose the Spirit tab to open its project.');
+  for (const patch of [{ edited: spirit }, { liveId: sky.id }, { edited: null }, { switchingCard: true },
+    { connected: false }, { tabs: [sky] }]) assert.equal(message({ ...cards, ...patch }), '');
+  assert.equal(message(cards, { ...link, validatedBootId: 's3' }), '');
+  assert.equal(message(cards, { ...link, readiness: { ...link.readiness, projectId: 'tree' } }), '');
+  assert.equal(message(cards, link, 'mandala'), '');
+});
 
 test('switching cards or disconnecting invalidates previews without inventing a refused tap', () => {
   const loss = { previousAccess: 'ready', access: 'recovery' };

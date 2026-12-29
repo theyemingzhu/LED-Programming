@@ -147,7 +147,7 @@ export async function helloUsbCard({
       return null;
     }
     opened = true;
-    await releaseUartLines(port);
+    await releaseUartLines(port, () => !signal?.aborted && !done);
     if (signal?.aborted || done) return null;
     // A Windows driver can need two seconds to open the port. Keep the
     // overall cap and start the short silence check only once it is open.

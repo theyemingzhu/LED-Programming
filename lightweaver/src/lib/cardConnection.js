@@ -366,7 +366,8 @@ export async function discoverCardStatus({
   // A live operation holds permission for one host. A background race to
   // the setup hotspot must not invalidate that permission on a slow reply.
   // Continue checking the actual route, including identity and boot.
-  const pinned = pinLiveRoute && knownHost && (live || restartingDirectRoute(activeLink, expectedCard, preferredHost));
+  const pinned = (live && activeLink.checkHoldUntil > Date.now())
+    || (pinLiveRoute && knownHost && (live || restartingDirectRoute(activeLink, expectedCard, preferredHost)));
   const firstHost = pinned ? preferredHost : sessionPreferred || (live ? preferredHost : '');
   const preferredTierHosts = firstHost ? [firstHost] : cardSpecificHosts(expectedCard);
   const fallbackHosts = pinned ? [] : hosts.filter(host => !preferredTierHosts.includes(host));
@@ -490,6 +491,21 @@ function restartingDirectRoute(link, expectedCard, host) {
 export function conflictsWithHeldRoute(result, link, expectedCard, host) {
   return Boolean(result.connected && result.host !== host && statusCardId(result.status) === expectedCard?.id
     && (matchesDirectRoute(link, expectedCard, host) || restartingDirectRoute(link, expectedCard, host)));
+}
+
+// An ambient poll can start before Save pinned the route. Defer only a new
+// address for the same installation. Conflicting evidence must still reach
+// the link and invalidate the save, even during its short preflight hold.
+export function redundantSaveRoute(result, link, expectedCard, host) {
+  if (!result?.connected || result.host === host || !(link?.checkHoldUntil > Date.now())
+    || !matchesDirectRoute(link, expectedCard, host)) return false;
+  const next = result.status;
+  const current = link.readiness;
+  return ['ok', 'app', 'cardId', 'bootId', 'buildId', 'firmwareVersion', 'buildNumber', 'projectId', 'projectRevision',
+    'projectFingerprint', 'projectHead', 'knownGoodProject', 'provisionalSetup', 'safeMode', 'commandReady', 'outputReady']
+    .every(key => next?.[key] === current[key])
+    && next.wifi?.transitionPending === current.wifi?.transitionPending
+    && ['capabilities', 'controller', 'wiringProbation'].every(key => JSON.stringify(next[key]) === JSON.stringify(current[key]));
 }
 
 // The first background poll after startup or a host change can reuse a live check.
